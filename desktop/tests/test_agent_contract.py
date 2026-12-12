@@ -36,15 +36,24 @@ class AgentContractTest(unittest.TestCase):
 
     def test_export_formats_match_cli_and_live_client(self) -> None:
         formats, cli = self.contract["exportFormats"], importlib.import_module("agent_live_cli")
+        aliases = formats["agentAliases"]
         sub = next(a for a in cli._parser()._actions if getattr(a, "choices", None) and "export" in a.choices).choices
-        self.assertEqual(tuple(next(a for a in sub["export"]._actions if a.dest == "format").choices), tuple(formats["live"]))
+        # Agents may name each wire format, or its agent-facing name ("reze" for "smd").
+        self.assertEqual(set(next(a for a in sub["export"]._actions if a.dest == "format").choices), set(formats["live"]) | set(aliases))
         for cmd in ("create", "save"):
-            self.assertEqual(tuple(next(a for a in sub[cmd]._actions if a.dest == "format").choices), tuple(formats["createAndSave"]))
+            self.assertEqual(set(next(a for a in sub[cmd]._actions if a.dest == "format").choices), set(formats["createAndSave"]) | set(aliases))
         client, calls, agent_live = self._recording_client()
         rev = "a" * self.contract["revision"]["length"]
         for fmt in formats["live"]:
             client.export_document("tab-1", format=fmt, expected_revision=rev)
         self.assertEqual([c[1]["format"] for c in calls], formats["live"])
+        calls.clear()
+        for alias, wire in aliases.items():
+            client.export_document("tab-1", format=alias, expected_revision=rev)
+            client.document_action(None, "create_document", content="# A", format=alias)
+            client.document_action("tab-1", "save_document", expected_revision=rev, format=alias)
+            self.assertEqual([c[1]["format"] for c in calls], [wire] * 3)
+            calls.clear()
         with self.assertRaises(agent_live.LiveBridgeError):
             client.export_document("tab-1", format="docx", expected_revision=rev)
 
@@ -71,13 +80,16 @@ class AgentContractTest(unittest.TestCase):
             (Path(root) / "note.md").write_text("# Disk\n", encoding="utf-8")
             tools = importlib.import_module("mcp_server").build_mcp_server([root], live_client=fake_live)[0]._tool_manager._tools
             doc_action, doc_view = tools["document_action"].fn, tools["document_view"].fn
-            for fmt in self.contract["exportFormats"]["live"]:
-                self.assertEqual(doc_action("export_document", path="tab:t1", format=fmt, expected_revision=rev)["format"], fmt)
+            aliases = self.contract["exportFormats"]["agentAliases"]
+            agent_name = {wire: alias for alias, wire in aliases.items()}
+            for fmt in [*self.contract["exportFormats"]["live"], *aliases]:
+                self.assertEqual(doc_action("export_document", path="tab:t1", format=fmt, expected_revision=rev)["format"],
+                                 agent_name.get(fmt, fmt))
             with self.assertRaisesRegex(docs_mod.AgentDocumentError, "mdzip requires a live tab"):
                 doc_action("export", path="note.md", output_path="out.zip", format="mdzip")
-            for fmt in ("md", "smd"):
+            for fmt in ("md", "reze", "smd"):
                 self.assertEqual(Path(doc_action("export", path="note.md", output_path=f"copy.{fmt}", format=fmt)["path"]).name, f"copy.{fmt}")
-            for fmt in self.contract["exportFormats"]["createAndSave"]:
+            for fmt in [*self.contract["exportFormats"]["createAndSave"], *self.contract["exportFormats"]["agentAliases"]]:
                 doc_action("create_document", content="# Hi", format=fmt)
                 doc_action("save_document", path="tab:t1", format=fmt, expected_revision=rev)
             for bad_fmt in ("pdf", "mdzip"):

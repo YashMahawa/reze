@@ -275,7 +275,7 @@ impl Context<'_, '_> {
     }
 }
 
-/// The note-link destination with `.smd` renamed to `.md` (or dropped, for
+/// The note-link destination with `.reze` (or old `.smd`/`.fmd`) renamed to `.md` (or dropped, for
 /// wikilinks, which Obsidian resolves by name). `None` keeps the link.
 fn note_link(target: &str, wiki: bool) -> Option<String> {
     if target.contains("://") || target.starts_with("mailto:") {
@@ -286,7 +286,10 @@ fn note_link(target: &str, wiki: bool) -> Option<String> {
         None => (target, ""),
     };
     let lower = path.to_ascii_lowercase();
-    let stem = lower.strip_suffix(".smd").or_else(|| lower.strip_suffix(".fmd")).map(|_| &path[..path.len() - 4])?;
+    let stem = [".reze", ".smd", ".fmd"]
+        .iter()
+        .find(|suffix| lower.ends_with(*suffix))
+        .map(|suffix| &path[..path.len() - suffix.len()])?;
     Some(if wiki { format!("{stem}{anchor}") } else { format!("{stem}.md{anchor}") })
 }
 
@@ -470,13 +473,13 @@ mod tests {
 
     #[test]
     fn keeps_obsidian_syntax_and_relinks_images() {
-        let (text, vault) = export("---\ntags: [ml]\n---\n# T\n\n![A](<pics/a b.png>) and ![[a.png|200]] and ![web](https://x.org/i.png)\n\n$$x^2$$ and $y$, [[Other.smd#Part|other]], [n](Other.smd#h), [w](https://x.org/a.smd)\n\n```mermaid\nA-->B\n```\n\n:::callout tip \"Remember\"\nBody\n\nMore\n:::\n");
+        let (text, vault) = export("---\ntags: [ml]\n---\n# T\n\n![A](<pics/a b.png>) and ![[a.png|200]] and ![web](https://x.org/i.png)\n\n$$x^2$$ and $y$, [[Other.smd#Part|other]], [n](Other.smd#h), [r](Third.reze), [w](https://x.org/a.smd)\n\n```mermaid\nA-->B\n```\n\n:::callout tip \"Remember\"\nBody\n\nMore\n:::\n");
         assert!(text.starts_with("---\ntags: [ml]\n---\n"));
         assert!(text.contains("![A](assets/a-b.png)"), "{text}");
         assert!(text.contains("![[assets/a-b.png|200]]"), "{text}");
         assert!(text.contains("https://x.org/i.png"));
         assert!(text.contains("$$x^2$$") && text.contains("$y$"));
-        assert!(text.contains("[[Other#Part|other]]") && text.contains("](Other.md#h)") && text.contains("https://x.org/a.smd"));
+        assert!(text.contains("[[Other#Part|other]]") && text.contains("](Other.md#h)") && text.contains("](Third.md)") && text.contains("https://x.org/a.smd"));
         assert!(text.contains("```mermaid\nA-->B\n```"));
         assert!(text.contains("> [!tip] Remember\n> Body\n>\n> More\n"), "{text}");
         assert!(!text.contains(":::"));

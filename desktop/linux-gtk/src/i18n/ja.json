@@ -197,7 +197,7 @@
  "Edit in Live": "ライブで編集",
  "Edit step Markdown": "ステップの Markdown を編集",
  "Edit table Markdown": "表の Markdown を編集",
- "Editable Markdown and its images in one .smd file.": "編集可能な Markdown と画像を 1 つの .smd ファイルに。",
+ "Editable Markdown and its images in one .reze file.": "編集可能な Markdown と画像を 1 つの .reze ファイルに。",
  "Editable Markdown with an accompanying assets folder.": "編集可能な Markdown と、付随するアセットフォルダー。",
  "Enclose a standalone LaTeX environment": "単独の LaTeX 環境を囲む",
  "Enclose a standalone formula missing dollar signs": "ドル記号のない独立した数式を囲む",

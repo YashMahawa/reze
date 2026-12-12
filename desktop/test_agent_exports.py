@@ -174,13 +174,13 @@ class AgentExportsTest(unittest.TestCase):
         shared.write_text(script); shared.chmod(0o777)
         candidates = [planted, not_executable] + ([shared] if os.name == "posix" else [])
         for engine in candidates:
-            for export in ("pdf", "smd", "obsidian"):
-                output = {"pdf": "out.pdf", "smd": "out.smd", "obsidian": "out.zip"}[export]
+            for export in ("pdf", "reze", "smd", "obsidian"):
+                output = {"pdf": "out.pdf", "reze": "out.reze", "smd": "out.smd", "obsidian": "out.zip"}[export]
                 stdout = io.StringIO()
                 with contextlib.redirect_stdout(stdout):
                     status = agent_cli_main(["--root", str(self.root), "export", "note.md", export, output,
                                              "--engine", str(engine)])
-                if export != "smd":  # a note without local images packs without the engine
+                if export not in ("reze", "smd"):  # a note without local images packs without the engine
                     self.assertEqual(status, 2, (engine, export, stdout.getvalue()))
         self.assertFalse(marker.exists(), "a caller-named program never runs")
         self.assertEqual(agent_exports.trusted_engine(self.engine), self.engine.resolve())

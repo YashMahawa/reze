@@ -1,11 +1,11 @@
 # Super Markdown features and compatibility
 
-In version 0.4.0, `.md` is plain Markdown and `.smd` is a portable container
-holding Markdown and images. Old text `.smd` and portable `.fmd` files remain
-readable. New portable files use `"format":"supermd-smd"`; their source editor
-shows Markdown only. The complete current guide is
+`.md` is plain Markdown and `.reze` is a portable container holding Markdown
+and images (called `.smd` from 0.4.0 until 0.7.0). Older `.smd` files, text or
+portable, and portable `.fmd` files remain readable. Portable files keep the
+`"format":"supermd-smd"` marker inside; their source editor shows Markdown only. The complete current guide is
 [docs/AUTHORING.md](docs/AUTHORING.md). The Markdown features below work in
-plain `.md` and inside portable `.smd` alike.
+plain `.md` and inside portable `.reze` alike.
 
 ## Callouts
 
@@ -284,12 +284,12 @@ Markdown form above instead.
 
 ### Markdown ZIP (Obsidian)
 
-Markdown ZIP (Export → ZIP, or `super-md agent export NOTE obsidian OUT.zip`)
+Markdown ZIP (Export → ZIP, or `reze agent export NOTE obsidian OUT.zip`)
 is a copy for Obsidian and other Markdown apps: one plain `.md` plus an
-`assets/` folder, with relative links. Images and GIFs stored inside an `.smd`
+`assets/` folder, with relative links. Images and GIFs stored inside a `.reze`
 are written out as files. Maths stays as `$…$`/`$$…$$`; Mermaid, callouts
 (`:::callout` becomes `> [!kind]`), wikilinks and YAML frontmatter stay as
-Obsidian reads them, and links to other `.smd` notes point at `.md`. Step
+Obsidian reads them, and links to other `.reze` (or `.smd`) notes point at `.md`. Step
 cards become a run of collapsible callouts (`> [!example]- Step 1 of 3: …`)
 holding each step's Markdown. `reze-tree`, `reze-diagram`, `reze-chart` and SVG
 blocks become SVG images (a chart at its sliders' starting values), each

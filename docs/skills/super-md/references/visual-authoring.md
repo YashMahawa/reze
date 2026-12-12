@@ -68,7 +68,7 @@ Use a GIF only when the motion itself is the lesson: a process whose in-between 
 - No rapid flashing (more than three flashes a second) or strobing contrast.
 - Say in a sentence before it what to watch, and state the conclusion in text after it: readers may have motion turned off, and print shows one frame.
 - Alt text describes what happens, not that it is animated: `![Quicksort partitions around pivot 5, then sorts each side](assets/quicksort.gif)`.
-- Attach it with `document_attach_asset` or keep it as a relative `assets/` file. A `.smd` stores the original bytes, every frame unchanged; do not re-encode it or convert it to video.
+- Attach it with `document_attach_asset` or keep it as a relative `assets/` file. A `.reze` stores the original bytes, every frame unchanged; do not re-encode it or convert it to video.
 - Reze animates a GIF only while it is visible, pauses it while the window is unfocused, and shows a still frame under reduced motion. GIFs also play inside step cards. PDF export prints one still frame, so make the first frame meaningful; the Markdown ZIP copies the GIF file.
 
 ## Inspection
@@ -81,7 +81,7 @@ After generating a diagram, render and visually inspect every frame. Check text 
 
 Finished PDFs must not contain filenames, asset IDs, contact-sheet labels (such as conv-1), debug text or inspection-only captions. Use only meaningful, readable labels required by the explanation. QA contact sheets stay in the working directory and are never delivered as the PDF.
 
-For sharing with readers outside Reze, export Markdown plus assets as a compatible ZIP: expand slider states into consecutive static figures with their Markdown/LaTeX, render custom diagram/chart blocks to ordinary SVG image references, and retain Obsidian callouts, math and supported Mermaid. Verify that no proprietary presentation fences remain and all relative asset references resolve after extraction. Keep the source SMD unchanged. Reze's Markdown ZIP export does this: step cards become collapsible `> [!example]-` callouts holding each step's Markdown, diagram/tree/chart blocks become SVG files with their source in an HTML comment, and GIFs and embedded images are written to `assets/`.
+For sharing with readers outside Reze, export Markdown plus assets as a compatible ZIP: expand slider states into consecutive static figures with their Markdown/LaTeX, render custom diagram/chart blocks to ordinary SVG image references, and retain Obsidian callouts, math and supported Mermaid. Verify that no proprietary presentation fences remain and all relative asset references resolve after extraction. Keep the source `.reze` note unchanged. Reze's Markdown ZIP export does this: step cards become collapsible `> [!example]-` callouts holding each step's Markdown, diagram/tree/chart blocks become SVG files with their source in an HTML comment, and GIFs and embedded images are written to `assets/`.
 
 ### Authoring and checking an interactive slide
 

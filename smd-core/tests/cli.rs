@@ -33,16 +33,16 @@ fn text_and_portable_commands_never_dump_image_bytes() {
     assert!(success(w.run(&["help"])).contains("read NOTE"));
     let doctor: serde_json::Value = serde_json::from_str(&success(w.run(&["doctor"]))).unwrap(); assert_eq!(doctor["browserPrint"], false);
     assert_eq!(success(w.run(&["read", "note.md", "--offset", "10", "--limit", "2"])), "αβ");
-    success(w.run(&["pack", "note.md", "note.smd"]));
-    assert!(fs::read(w.file("note.smd")).unwrap().starts_with(&[0x1f, 0x8b]));
-    let read = success(w.run(&["read", "note.smd"])); assert!(read.contains("Unicode αβ")); assert!(!read.contains("base64"));
-    let inspection: serde_json::Value = serde_json::from_str(&success(w.run(&["inspect", "note.smd"]))).unwrap();
+    success(w.run(&["pack", "note.md", "note.reze"]));
+    assert!(fs::read(w.file("note.reze")).unwrap().starts_with(&[0x1f, 0x8b]));
+    let read = success(w.run(&["read", "note.reze"])); assert!(read.contains("Unicode αβ")); assert!(!read.contains("base64"));
+    let inspection: serde_json::Value = serde_json::from_str(&success(w.run(&["inspect", "note.reze"]))).unwrap();
     assert_eq!(inspection["format"], "supermd-smd"); assert_eq!(inspection["assets"].as_array().unwrap().len(), 1);
-    let assets: serde_json::Value = serde_json::from_str(&success(w.run(&["assets", "note.smd"]))).unwrap();
+    let assets: serde_json::Value = serde_json::from_str(&success(w.run(&["assets", "note.reze"]))).unwrap();
     let name = assets[0]["name"].as_str().unwrap(); assert_eq!(assets[0]["bytes"], image.len());
-    success(w.run(&["extract", "note.smd", name, "extracted.svg"])); assert_eq!(fs::read(w.file("extracted.svg")).unwrap(), image);
-    assert!(!w.run(&["extract", "note.smd", name, "extracted.svg"]).status.success());
-    success(w.run(&["export", "note.smd", "note.pdf"])); pdf(&w.file("note.pdf"));
+    success(w.run(&["extract", "note.reze", name, "extracted.svg"])); assert_eq!(fs::read(w.file("extracted.svg")).unwrap(), image);
+    assert!(!w.run(&["extract", "note.reze", name, "extracted.svg"]).status.success());
+    success(w.run(&["export", "note.reze", "note.pdf"])); pdf(&w.file("note.pdf"));
     fs::write(w.file("legacy.smd"), "ordinary text SMD").unwrap(); assert_eq!(success(w.run(&["read", "legacy.smd"])), "ordinary text SMD");
     assert!(!w.run(&["read", "missing.md"]).status.success()); assert!(!w.run(&["unknown", "note.md"]).status.success());
 }
@@ -98,7 +98,7 @@ fn inline_data_images_export_and_pack_but_remote_images_never_download_implicitl
     let encoded=base64::engine::general_purpose::STANDARD.encode(svg);
     fs::write(w.file("inline.md"),format!("![inline](data:image/svg+xml;base64,{encoded})")).unwrap();
     success(w.run(&["export","inline.md","inline.pdf"]));pdf(&w.file("inline.pdf"));
-    success(w.run(&["pack","inline.md","inline.smd"]));
+    success(w.run(&["pack","inline.md","inline.reze"]));
     fs::write(w.file("remote.md"),"![remote](https://example.invalid/diagram.png)").unwrap();
     let output=w.run(&["export","remote.md","remote.pdf"]);
     assert!(!output.status.success());assert!(String::from_utf8_lossy(&output.stderr).contains("explicit download"));assert!(!w.file("remote.pdf").exists());

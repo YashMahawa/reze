@@ -19,6 +19,7 @@ for file in /usr/share/applications/dev.agichaos.Reze.desktop /usr/share/mime/pa
     test -f "$file" || fail "$file missing"
 done
 if [ -f /usr/share/mime/mime.cache ]; then
+    grep -q 'vnd.reze' /usr/share/mime/globs2 || fail ".reze MIME type not registered"
     grep -q 'vnd.supermd.smd' /usr/share/mime/globs2 || fail ".smd MIME type not registered"
 fi
 reze engine --help >/dev/null 2>&1 || [ $? -eq 2 ]

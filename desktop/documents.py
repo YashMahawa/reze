@@ -303,7 +303,7 @@ def _gzip_json_input(path: Path, raw: bytes | None = None, hasher=None) -> bytea
     import io
     output = bytearray()
     with (io.BytesIO(raw) if raw is not None else path.open("rb")) as source:
-        for chunk in iter_single_member_gzip_chunks(source, max_bytes=MAX_FILE, hasher=hasher, label="SMD"):
+        for chunk in iter_single_member_gzip_chunks(source, max_bytes=MAX_FILE, hasher=hasher):
             output.extend(chunk)
     return output
 
@@ -334,7 +334,7 @@ def _write_gzip_json(target, value: dict, *, _trusted_ascii_assets: bool = False
         nonlocal length
         length += len(data)
         if length > MAX_FILE:
-            raise ValueError("SMD JSON exceeds 120 MB")
+            raise ValueError("Portable note JSON exceeds 120 MB")
         emit(compressor.compress(data))
 
     assets = value.get("assets")
@@ -390,7 +390,7 @@ def compressed_bundle(markdown: str, assets: dict[str, str], *, validated_assets
     _write_gzip_json(output, value, _trusted_ascii_assets=True)
     data = output.getvalue()
     if len(data) > MAX_FILE:
-        raise ValueError("Compressed SMD exceeds 120 MB")
+        raise ValueError("Compressed portable note exceeds 120 MB")
     return data
 
 def write_portable(path: Path, markdown: str, assets: dict[str, str], *, validated_assets: dict[str, str] | None = None) -> None:
@@ -404,7 +404,7 @@ def write_portable(path: Path, markdown: str, assets: dict[str, str], *, validat
             def flush(self) -> None: raw.flush()
         _write_gzip_json(_HashingWriter(), value, _trusted_ascii_assets=True)
         if raw.tell() > MAX_FILE:
-            raise ValueError("Compressed SMD exceeds 120 MB")
+            raise ValueError("Compressed portable note exceeds 120 MB")
     try:
         st = path.stat()
         _cache_portable_file((st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns), hasher.hexdigest(), markdown, assets, assets_decoded=True)

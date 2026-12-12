@@ -17,7 +17,7 @@ try:
 except ImportError:  # pragma: no cover - Windows
     _fcntl = None  # type: ignore[assignment]
 
-NOTE_EXTENSIONS = (".md", ".smd", ".fmd", ".markdown", ".txt")
+NOTE_EXTENSIONS = (".md", ".reze", ".smd", ".fmd", ".markdown", ".txt")
 _EXTENSION_PRIORITY = {ext: idx for idx, ext in enumerate(NOTE_EXTENSIONS)}
 _ENCODED_SEP = re.compile(r"%2f|%5c", re.IGNORECASE)
 _ENCODED_NUL = re.compile(r"%00", re.IGNORECASE)
@@ -837,7 +837,7 @@ def resolve_workspace_link(
 
     suffix = Path(cleaned).suffix.lower()
     if not wikilink and suffix and suffix not in NOTE_EXTENSIONS:
-        raise WorkspaceLinkError("Only Markdown and Super MD notes can be opened from relative links.")
+        raise WorkspaceLinkError("Only Markdown and Reze notes can be opened from relative links.")
 
     ws_boundary: Path | None = None
     if has_workspace_folder:

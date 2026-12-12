@@ -32,7 +32,8 @@
   "exportFormats": {
     "live": ["pdf", "smd", "md", "mdzip"],
     "disk": ["pdf", "smd", "md"],
-    "createAndSave": ["md", "smd"]
+    "createAndSave": ["md", "smd"],
+    "agentAliases": {"reze": "smd"}
   },
   "pagination": {
     "readPageMaxChars": 12000,

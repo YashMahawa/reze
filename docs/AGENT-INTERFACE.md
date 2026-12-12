@@ -15,9 +15,9 @@ or use a compatible server you control. The public origin alone grants no access
 Keep the pairing file and connector URL private. Access is off until enabled.
 
 The agent interface reads and edits notes through one Qt-free Python operation
-layer. It supports plain Markdown, legacy text `.smd`, and portable `.smd`
-notes. The portable note reader/writer is shared with the desktop app, so
-Markdown source and embedded assets are preserved on edits. It does not render
+layer. It supports plain Markdown and portable `.reze` notes, and still opens
+older text or portable `.smd` and `.fmd` notes. The portable note reader/writer
+is shared with the desktop app, so Markdown source and embedded assets are preserved on edits. It does not render
 HTML, execute Python, evaluate charts, or return image/SVG payloads in normal
 responses.
 
@@ -28,19 +28,19 @@ Qt, WebEngine, the browser, or scientific packages. Run it with Python 3.11 or
 newer and an explicit allowed root:
 
 ```sh
-reze agent --root /path/to/notes inspect chapter.smd
-reze agent --root /path/to/notes read chapter.smd --limit 4000
-reze agent --root /path/to/notes read chapter.smd --heading 2
-reze agent --root /path/to/notes read chapter.smd --heading "7.4"
-reze agent --root /path/to/notes read chapter.smd --view source
-reze agent --root /path/to/notes search chapter.smd "assumption" --limit 25
-reze agent --root /path/to/notes search chapter.smd "assumption" --offset 1400 --whole-word
-reze agent --root /path/to/notes search chapter.smd 'assumpt[a-z]+' --regex --case-sensitive
-reze agent --root /path/to/notes assets chapter.smd
-reze agent --root /path/to/notes replace-asset chapter.smd ASSET_ID 'replacement image.svg' --revision SHA256
-reze agent --root /path/to/notes export chapter.md smd portable.smd
+reze agent --root /path/to/notes inspect chapter.reze
+reze agent --root /path/to/notes read chapter.reze --limit 4000
+reze agent --root /path/to/notes read chapter.reze --heading 2
+reze agent --root /path/to/notes read chapter.reze --heading "7.4"
+reze agent --root /path/to/notes read chapter.reze --view source
+reze agent --root /path/to/notes search chapter.reze "assumption" --limit 25
+reze agent --root /path/to/notes search chapter.reze "assumption" --offset 1400 --whole-word
+reze agent --root /path/to/notes search chapter.reze 'assumpt[a-z]+' --regex --case-sensitive
+reze agent --root /path/to/notes assets chapter.reze
+reze agent --root /path/to/notes replace-asset chapter.reze ASSET_ID 'replacement image.svg' --revision SHA256
+reze agent --root /path/to/notes export chapter.md reze portable.reze
 reze agent --root /path/to/notes export chapter.md pdf print.pdf --options-json '{"pageSize":"letter","margin":18}'
-reze agent --root /path/to/notes export chapter.smd obsidian chapter-obsidian.zip
+reze agent --root /path/to/notes export chapter.reze obsidian chapter-obsidian.zip
 ```
 
 `inspect` includes the first bounded outline page. `read --heading` accepts its
@@ -77,7 +77,7 @@ extract operation.
 Create-only operations never replace a file:
 
 ```sh
-printf '# Meeting\n\nNotes\n' | reze agent --root /path/to/notes create meeting.smd --stdin
+printf '# Meeting\n\nNotes\n' | reze agent --root /path/to/notes create meeting.reze --stdin
 reze agent --root /path/to/notes create draft.md --content-file seed.md
 ```
 
@@ -99,14 +99,14 @@ For quick edits, keep only the revision and small outline/search results in the
 agent context, then send a narrow patch:
 
 ```sh
-revision=$(reze agent --root /path/to/notes inspect chapter.smd | jq -r '.result.revision')
-reze agent --root /path/to/notes patch chapter.smd --revision "$revision" \
+revision=$(reze agent --root /path/to/notes inspect chapter.reze | jq -r '.result.revision')
+reze agent --root /path/to/notes patch chapter.reze --revision "$revision" \
   --operations-json '[{"type":"replace","old":"draft phrase","new":"final phrase"}]'
 ```
 
 Use `--operations-file` for a longer JSON patch. Both note and patch file must
 be inside an allowed root. Asset attachment accepts one image path inside an
-allowed root and embeds it only in a portable `.smd`; extraction requires the
+allowed root and embeds it only in a portable `.reze`; extraction requires the
 current note revision and refuses to overwrite an existing output file. Images
 are limited to 25 MB each. `assets` is paginated in pages of at most 50 records
 and returns a stable ID, name, MIME type, byte count, and SHA-256 only.
@@ -114,14 +114,14 @@ and returns a stable ID, name, MIME type, byte count, and SHA-256 only.
 and all other assets unchanged. A replacement keeps the existing reference's
 MIME type and extension; `attach` adds a new MIME-matching asset reference.
 Source image paths may include Unicode and spaces; generated internal names
-remain compatible with the portable SMD format.
+remain compatible with the portable `.reze` format.
 
 The `export` command writes a new file inside an allowed root and never replaces
 an existing output. `obsidian` writes a ZIP of one plain `.md` and an `assets/`
 folder: step cards become collapsible `[!example]-` callouts, Reze diagram,
 tree and chart blocks become SVG images (their source kept in an HTML comment),
 and maths, Mermaid, callouts, wikilinks and frontmatter stay as Obsidian reads
-them. Links to other `.smd` notes point at `.md`. PDF export uses the native `smd-engine` and accepts the
+them. Links to other `.reze` (or old `.smd`) notes point at `.md`. PDF export uses the native `smd-engine` and accepts the
 desktop page controls: `pageSize`, `margin`, `fontSize`, `lineHeight`,
 `paragraphSpacing`, `fontFamily`, `pageNumbers`, `themed`, and `themeAccent`.
 The engine is found automatically beside the installed launchers (the install
@@ -182,7 +182,7 @@ or an unambiguous numbered heading such as `7.4`; duplicate titles return a
 bounded candidate list instead of guessing. Keep the returned `next_offset`
 when paging within a selected section. A live `document_action` export accepts
 the same selector as `options.section`; it exports that section through the
-regular PDF/Markdown/SMD pipeline while guarding against the full document
+regular PDF/Markdown/Reze pipeline while guarding against the full document
 revision. Omitting `section` exports the whole document as before.
 
 The server exposes at most ten focused tools: `list_sessions`,
@@ -197,7 +197,9 @@ selection across Reader/Source/Split/Live `<textarea>`, active `StepCards` and
 revision-matched JPEG (`quality="standard"`) or PNG (`quality="high"`) viewport
 image unless `includeImage=false`. `document_action` handles filesystem create/export, live tab
 create/open/save/activate/close/export, reading context, LaTeX review/apply,
-device listing, diagram-source listing/chunks, and asynchronous job status. Disk exports require a new `output_path`
+device listing, diagram-source listing/chunks, and asynchronous job status. Formats are `md`, `reze`
+(the portable note with its images), `pdf` and, for live tabs, `mdzip`; `smd` is
+still accepted as the old name for `reze`. Disk exports require a new `output_path`
 inside an allowed root. Live-tab exports let the app choose a safe unique
 destination and accept the desktop PDF options; poll the returned `jobId` with
 `action="job_status"`. Live `create_document` opens a new unsaved tab; its
@@ -316,9 +318,9 @@ page the active tab's outline with
 the maximum outline page is 80 headings and results include `nextOffset`,
 `sectionStart`, `sectionEnd`, and `documentLength`.
 
-Export the whole note or one heading section as Markdown, portable SMD, or PDF
+Export the whole note or one heading section as Markdown, a portable Reze note, or PDF
 with `document_action(documentAction:"export", tabId,
-expectedRevision:REV, options:{format:"smd", section:"7.4"})`. Omit `section`
+expectedRevision:REV, options:{format:"smd", section:"7.4"})` (the cloud relay still names the portable format `smd`; local tools take `reze`). Omit `section`
 for a whole-document export. Use the latest revision from the current view or
 read result; exports reject a stale revision. Poll
 `document_action(documentAction:"job_status", options:{jobId:JOB})` until the
@@ -327,12 +329,12 @@ job completes. The completed result includes an MCP `resource_link` and
 results can include resource links, and MCP clients can read supported
 resources with `resources/read`; see the [MCP tools result specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#resource-links)
 and [MCP Resources](https://modelcontextprotocol.io/specification/2025-11-25/server/resources#reading-resources). Client support for binary
-PDF/SMD resource blobs varies, so do not assume every voice client can consume
+PDF/Reze resource blobs varies, so do not assume every voice client can consume
 them. For a text-only client, use a Markdown export or read the needed section
 with `read_tab`.
 
 For an export no larger than 3 MiB, `resources/read` returns Markdown as text
-and PDF/SMD as a binary resource blob. Larger exports must use the returned
+and PDF/Reze notes as binary resource blobs. Larger exports must use the returned
 HTTPS `download.url`; it streams in 512 KiB chunks, supports at most two active
 downloads per workspace (eight across the relay), and is capped at 128 MiB. The
 private URL expires after ten minutes and works only while the paired Reze
@@ -340,7 +342,7 @@ device remains connected and registered; revoking the device ends it. The relay 
 the device as needed. Do not place base64 export bytes in model text. The
 native CLI can instead create and SHA-256-verify a new local file with
 `reze agent live --sessions-dir "$SESSIONS" download JOB_ID OUTPUT`; it
-refuses to overwrite an existing destination. Choose SMD when embedded images
+refuses to overwrite an existing destination. Choose the portable Reze format when embedded images
 must travel with the export. Markdown keeps ordinary asset references. PDF
 preparation resolves defined reference-style images through the same asset
 pipeline as inline images.
@@ -350,7 +352,7 @@ original SVG text or raster image content, and direct image attachment without
 a device-local source file. Attach passes `assetName`, matching `mimeType` and
 base64 `body`, with a current `expectedRevision`. Inline payloads and original
 asset retrieval are limited to 1 MiB. SVG source is paginated; binary originals
-are MCP image blocks, never a large base64 text response. A saved portable SMD
+are MCP image blocks, never a large base64 text response. A saved portable Reze note
 is required for attachment; the returned asset reference can then be inserted
 at the intended source position with `patch_tab`. Ordinary Markdown can receive
 fenced SVG/Mermaid blocks directly through a patch.
@@ -373,7 +375,7 @@ Pass `--discard-changes` to close a dirty tab while retaining its closed-note
 recovery snapshot. `save TAB --revision REV` preserves the existing path;
 `--save-as` or `--filename NAME` requests a new unique target. Poll the returned
 job ID with `job JOB_ID`, including for a newly opened file.
-Use `download JOB_ID OUTPUT` to retrieve a completed PDF, Markdown, or SMD
+Use `download JOB_ID OUTPUT` to retrieve a completed PDF, Markdown, or Reze
 export in verified byte chunks without overwriting an existing destination.
 
 Turning access off disconnects the device. **Revoke access** also asks the relay
@@ -419,7 +421,7 @@ live devices, the paired relay above avoids configuring an inbound tunnel.
 - Existing documents are never replaced by create or extraction operations.
 - Source pages: up to 12,000 characters; search: up to 25 matches and 500
   characters of context; assets: up to 50 metadata records per page.
-- SMD file size is capped at 120 MB by the shared reader; Markdown and patch
+- Portable note (`.reze`) file size is capped at 120 MB by the shared reader; Markdown and patch
   content at 20 MB; each image asset at 25 MB.
 - Patch operations: at most 100 per request. Disk tools do not execute shell
   commands, note code, or network fetches. Live image requests render through

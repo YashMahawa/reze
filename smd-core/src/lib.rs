@@ -725,7 +725,7 @@ fn escape_md_link_label(label: &str) -> String {
 
 fn has_supported_note_extension(path: &str) -> bool {
     let clean = path.split(['?', '#']).next().unwrap_or("").trim().to_ascii_lowercase();
-    [".md", ".smd", ".fmd", ".markdown", ".txt"].iter().any(|ext| clean.ends_with(ext))
+    [".md", ".reze", ".smd", ".fmd", ".markdown", ".txt"].iter().any(|ext| clean.ends_with(ext))
 }
 
 fn format_wikilink_markdown(inner: &str) -> Option<String> {
@@ -769,7 +769,7 @@ fn is_likely_link_destination(dest: &str) -> bool {
         return true;
     }
     let clean = lower.split(['?', '#']).next().unwrap_or("").trim();
-    [".md", ".smd", ".fmd", ".markdown", ".txt", ".pdf"].iter().any(|ext| clean.ends_with(ext))
+    [".md", ".reze", ".smd", ".fmd", ".markdown", ".txt", ".pdf"].iter().any(|ext| clean.ends_with(ext))
 }
 
 fn rewrite_prose_segment(segment: &str) -> String {

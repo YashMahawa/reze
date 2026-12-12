@@ -37,7 +37,7 @@ class _SkillArgumentParser(argparse.ArgumentParser):
 
 
 def main(argv):
-    p = _SkillArgumentParser(description="Install the complete Super MD skill")
+    p = _SkillArgumentParser(description="Install the complete Reze skill")
     p.add_argument("--agent", help="Target AI client preset (codex, claude, claude-code, cursor, gemini, agents)")
     p.add_argument("--destination", type=Path, help="Explicit destination directory for the super-md skill")
     p.add_argument("--replace", action="store_true", help="Back up and replace an existing skill directory")

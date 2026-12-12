@@ -70,7 +70,7 @@ pub struct State {
     mode: Cell<u8>,
     applying: Cell<bool>,
     dirty: Cell<bool>,
-    /// How the open note is stored, so Save keeps Markdown or `.smd`.
+    /// How the open note is stored, so Save keeps Markdown or `.reze`.
     container: RefCell<Option<crate::note::Container>>,
     /// The note's file as last read or written, and whether another app
     /// changed it under unsaved edits.
@@ -2529,7 +2529,7 @@ impl Delegate {
         self.chrome_menu(at, &[
             ("PDF…", Some(sel!(exportPDF:))),
             ("Obsidian (ZIP)…", Some(sel!(exportObsidian:))),
-            ("Reze note (.smd)…", Some(sel!(exportPortable:))),
+            ("Reze note (.reze)…", Some(sel!(exportPortable:))),
         ]);
     }
 

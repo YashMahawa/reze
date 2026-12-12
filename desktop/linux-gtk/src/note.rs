@@ -4,7 +4,7 @@ use smd_portable::{Note, PortableDocument, MAX_FILE};
 use std::{collections::BTreeMap, sync::{Arc, RwLock}};
 
 /// A bundle's assets, shared by every view of the note; images pasted or
-/// dropped into an `.smd` are added here and saved with it.
+/// dropped into a `.reze` are added here and saved with it.
 pub(super) type Assets = Arc<RwLock<BTreeMap<String, Arc<str>>>>;
 
 #[derive(Clone)]

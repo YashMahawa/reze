@@ -12,7 +12,7 @@ Python redisplay cache at 16 MB. Executed Python outputs are preserved in privat
 native disk storage, so an offscreen cell or PDF can reload figures after RAM
 eviction without rerunning code. If storage fails, its output block stays mounted
 instead of silently losing its figures. Camera/slider metadata is separately
-bounded by volume rather than a 60-graph count. Images remain outside portable SMD's source editor.
+bounded by volume rather than a 60-graph count. Images remain outside the portable `.reze` source editor.
 Full-note PDF preparation uses the entire source independently of windowing;
 server-rendered content is never truncated to the viewport.
 Preparation limits native/image concurrency to four jobs and yields between

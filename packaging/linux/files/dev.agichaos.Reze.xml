@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/vnd.supermd.smd">
+  <mime-type type="application/vnd.reze">
     <comment>Reze note</comment>
-    <acronym>SMD</acronym>
-    <expanded-acronym>Super Markdown</expanded-acronym>
     <generic-icon name="text-x-generic"/>
     <icon name="dev.agichaos.Reze"/>
     <glob pattern="*.reze" weight="80"/>
+  </mime-type>
+  <mime-type type="application/vnd.supermd.smd">
+    <comment>Older Reze note</comment>
+    <acronym>SMD</acronym>
+    <generic-icon name="text-x-generic"/>
+    <icon name="dev.agichaos.Reze"/>
     <glob pattern="*.smd" weight="80"/>
   </mime-type>
   <mime-type type="application/vnd.supermd.fmd">

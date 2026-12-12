@@ -1,7 +1,7 @@
 """Find cloudflared, or install Cloudflare's official static binary without sudo.
 
 Shared by the desktop app (Settings › AI agents › Cloud MCP runs
-``super-md agent cloudflared --install --progress``) and the HTTP MCP server's
+``reze agent cloudflared --install --progress``) and the HTTP MCP server's
 ``--quick-tunnel`` mode, so both look in the same places and install to the
 same private folder:
 
@@ -246,10 +246,10 @@ def ensure(progress: Callable[[int, int], None] | None = None) -> tuple[Path, bo
 
 
 def main(argv: list[str] | None = None) -> int:
-    """``super-md agent cloudflared [--install] [--progress]``: one JSON line on stdout."""
+    """``reze agent cloudflared [--install] [--progress]``: one JSON line on stdout."""
     import argparse
-    parser = argparse.ArgumentParser(prog="super-md agent cloudflared",
-                                     description="Find cloudflared, or install it into Super MD's data folder")
+    parser = argparse.ArgumentParser(prog="reze agent cloudflared",
+                                     description="Find cloudflared, or install it into Reze's data folder")
     parser.add_argument("--install", action="store_true", help="Download it from Cloudflare's GitHub releases if missing")
     parser.add_argument("--progress", action="store_true", help="Write 'progress DONE TOTAL' lines to stderr")
     args = parser.parse_args(argv)

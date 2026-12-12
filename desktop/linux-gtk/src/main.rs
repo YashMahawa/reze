@@ -1740,7 +1740,7 @@ glib::ControlFlow::Break
 
     /// Insert an image (or any file) at the caret, like the Qt toolbar's
     /// "Insert image or link". Images outside the note's folder are copied
-    /// into its assets (the bundle, for `.smd`).
+    /// into its assets (the bundle, for `.reze`).
     fn insert_media(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.choose_file(tr("Insert image or link"), move |file| {
@@ -2610,7 +2610,7 @@ fn note_counts(text: &str) -> (usize, usize, usize) {
     (words, characters, minutes)
 }
 
-/// Save As to another file: a Reze bundle (`.smd`, `.fmd`, `.reze`) keeps
+/// Save As to another file: a Reze bundle (`.reze`, or old `.smd`/`.fmd`) keeps
 /// the note's own pictures and takes in the ones it links; Markdown from a
 /// bundle puts its pictures in an `assets` folder beside it.
 fn save_copy(target: &gio::File, source: Option<std::path::PathBuf>, text: String, format: note::Format) -> Result<(), String> {

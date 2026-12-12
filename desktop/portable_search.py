@@ -1,4 +1,4 @@
-"""Bounded portable (.smd/.fmd) Markdown search scanner and single-member gzip streaming."""
+"""Bounded portable (.reze, old .smd/.fmd) Markdown search scanner and single-member gzip streaming."""
 from __future__ import annotations
 
 import codecs
@@ -209,7 +209,7 @@ def read_searchable_markdown(
     max_file_bytes: int,
     cache_lookup: Callable[[tuple[int, int, int, int]], str | None] | None = None,
 ) -> str | None:
-    """Read searchable Markdown from plain or portable (.smd/.fmd) notes by content without decoding images."""
+    """Read searchable Markdown from plain or portable (.reze, old .smd/.fmd) notes by content without decoding images."""
     raw_path = os.fspath(path)
     try:
         info = os.lstat(raw_path)

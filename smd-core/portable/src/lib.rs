@@ -103,6 +103,7 @@ fn portable_json(text: &str, extension: &str) -> bool {
         format: Option<String>,
     }
     // Older .smd files can be plain Markdown and portable notes can be renamed.
+    // `.reze` is always portable, so a JSON text body with a format marker counts.
     text.trim_start().starts_with('{')
         && (serde_json::from_str::<FormatMarker>(text)
             .ok()
@@ -112,7 +113,7 @@ fn portable_json(text: &str, extension: &str) -> bool {
                     Some("supermd-smd" | "supermd-fmd")
                 )
             })
-            || (extension.eq_ignore_ascii_case("smd") || extension.eq_ignore_ascii_case("fmd"))
+            || ["reze", "smd", "fmd"].iter().any(|portable| extension.eq_ignore_ascii_case(portable))
                 && text.contains("\"format\""))
 }
 
@@ -339,7 +340,7 @@ impl PortableDocument {
 }
 
 /// The image type the bytes themselves declare (magic numbers), for the
-/// raster formats `.smd` stores; SVG is text and is not sniffed.
+/// raster formats `.reze` stores; SVG is text and is not sniffed.
 pub fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
@@ -356,7 +357,7 @@ pub fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Embed image bytes as the `data:` URL of `.smd` asset `name`
+/// Embed image bytes as the `data:` URL of `.reze` asset `name`
 /// (`assets/…`), byte for byte: an animated GIF keeps every frame and its
 /// timing, nothing is re-encoded. The name must be a new-asset name, the
 /// extension a supported image type matching the bytes, and the size within

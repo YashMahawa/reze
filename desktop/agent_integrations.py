@@ -1,6 +1,6 @@
-"""Connect Super MD to the AI agents installed for this user.
+"""Connect Reze to the AI agents installed for this user.
 
-``super-md agent integrations detect|install|uninstall|sync-skills``
+``reze agent integrations detect|install|uninstall|sync-skills``
 
 For each supported client this installs the portable ``super-md`` skill
 (where the client reads skills from a folder) and a ``super-md`` stdio MCP
@@ -9,10 +9,10 @@ recorded in ``~/.config/super-md/agent-integrations.json`` so that
 
 * ``sync-skills`` can refresh the installed skill copies after an app
   update (the app runs it at startup, so skills follow the app), and
-* ``uninstall`` removes exactly what Super MD added, nothing else.
+* ``uninstall`` removes exactly what Reze added, nothing else.
 
 Existing configuration is never clobbered: a file that does not parse is
-left alone and reported, an MCP entry named ``super-md`` that Super MD did
+left alone and reported, an MCP entry named ``super-md`` that Reze did
 not write is kept, and every edited file gets a one-time backup.
 """
 from __future__ import annotations
@@ -82,7 +82,7 @@ def skill_source() -> Path:
     for candidate in (root / "dist" / "super-md-skill", root / "docs" / "skills" / "super-md"):
         if (candidate / "SKILL.md").is_file():
             return candidate
-    raise IntegrationError("The Super MD skill is missing from this installation")
+    raise IntegrationError("The Reze skill is missing from this installation")
 
 
 @dataclass(frozen=True)
@@ -218,7 +218,7 @@ def load_record() -> dict[str, Any]:
     except (OSError, ValueError) as error:
         raise IntegrationError(f"{path} is unreadable: {error}") from None
     if not isinstance(value, dict) or not isinstance(value.get("clients"), dict):
-        raise IntegrationError(f"{path} is not a Super MD integration record")
+        raise IntegrationError(f"{path} is not a Reze integration record")
     return value
 
 
@@ -276,7 +276,7 @@ def install_skill_copy(destination: Path, source: Path | None = None) -> str:
     local-preferences.md. Returns the installed content hash."""
     source = source or skill_source()
     if destination.is_symlink():
-        raise IntegrationError(f"{destination} is a symbolic link; Super MD leaves it alone")
+        raise IntegrationError(f"{destination} is a symbolic link; Reze leaves it alone")
     stage = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.new")
     stage.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -310,7 +310,7 @@ def _read_json(path: Path) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8") or "{}")
     except ValueError as error:
-        raise IntegrationError(f"{path} is not plain JSON ({error.__class__.__name__}); add Super MD by hand") from None
+        raise IntegrationError(f"{path} is not plain JSON ({error.__class__.__name__}); add Reze by hand") from None
     if not isinstance(value, dict):
         raise IntegrationError(f"{path} does not contain a JSON object")
     return value
@@ -340,7 +340,7 @@ def _codex_has_foreign_entry(text: str) -> bool:
 
 
 def add_mcp(item: Client, launcher: str) -> tuple[Path, str]:
-    """Add the Super MD server to the client's config. Returns (file, outcome)."""
+    """Add the Reze server to the client's config. Returns (file, outcome)."""
     path = item.config_file()
     entry = server_entry(launcher)
     if item.config_kind == "codex-toml":
@@ -353,7 +353,7 @@ def add_mcp(item: Client, launcher: str) -> tuple[Path, str]:
         except ImportError:
             pass
         except ValueError as error:
-            raise IntegrationError(f"{path} is not valid TOML ({error}); add Super MD by hand") from None
+            raise IntegrationError(f"{path} is not valid TOML ({error}); add Reze by hand") from None
         block = codex_block(entry)
         if _TOML_MANAGED.search(text):
             updated = _TOML_MANAGED.sub(lambda _: block, text, count=1)
@@ -483,7 +483,7 @@ def uninstall(keys: list[str] | None) -> list[dict[str, Any]]:
     for key in list(keys or record["clients"].keys()):
         entry = record["clients"].get(key)
         if entry is None:
-            results.append({"client": key, "skipped": "not installed by Super MD"})
+            results.append({"client": key, "skipped": "not installed by Reze"})
             continue
         item = client(key)
         result: dict[str, Any] = {"client": key}
@@ -540,16 +540,16 @@ def sync_skills(source: Path | None = None) -> list[dict[str, Any]]:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="super-md agent integrations", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(prog="reze agent integrations", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("detect", help="List supported agents and whether they are installed")
     add = sub.add_parser("install", help="Install the skill and MCP config into agents")
     add.add_argument("--client", action="append", default=[], help="Agent key (repeatable)")
     add.add_argument("--all-detected", action="store_true", help="Every agent found on this computer")
-    add.add_argument("--launcher", help="Absolute path of the super-md command for MCP configs")
+    add.add_argument("--launcher", help="Absolute path of the reze command for MCP configs")
     add.add_argument("--no-skill", action="store_true")
     add.add_argument("--no-mcp", action="store_true")
-    remove = sub.add_parser("uninstall", help="Remove exactly what Super MD added")
+    remove = sub.add_parser("uninstall", help="Remove exactly what Reze added")
     remove.add_argument("--client", action="append", default=[])
     sub.add_parser("sync-skills", help="Refresh installed skills after an app update")
     args = parser.parse_args(argv)

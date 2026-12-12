@@ -1,4 +1,4 @@
-"""Headless exports through Super MD's native engine; never loads Qt or executes code."""
+"""Headless exports through Reze's native engine; never loads Qt or executes code."""
 from __future__ import annotations
 
 import base64
@@ -215,7 +215,7 @@ def find_engine(explicit: str | os.PathLike[str] | None = None) -> Path:
             return trusted_engine(candidate)
         except (AgentDocumentError, OSError):
             continue
-    raise AgentDocumentError("Native PDF/SMD export engine is unavailable; provide --engine or build smd-core's smd-engine")
+    raise AgentDocumentError("Native PDF/Reze export engine is unavailable; provide --engine or build smd-core's smd-engine")
 
 
 def default_font_dir(engine: Path) -> Path | None:
@@ -432,7 +432,7 @@ def export_smd(store: DocumentStore, source_value: str, output_value: str, *, en
     source = store.resolve(source_value)
     target = store.resolve(output_value, must_exist=False)
     if source == target:
-        raise AgentDocumentError("SMD export output must be a separate file")
+        raise AgentDocumentError("Portable export output must be a separate file")
     if target.suffix.lower() not in (".reze", ".smd"):
         raise AgentDocumentError("Portable export output must use the .reze or .smd extension")
     if target.exists():
@@ -462,11 +462,11 @@ def export_smd(store: DocumentStore, source_value: str, output_value: str, *, en
                                    timeout=120, check=False, shell=False, env=child_environment())
         if completed.returncode:
             message = completed.stderr.decode("utf-8", errors="replace")[:1000].strip()
-            raise AgentDocumentError(message or "Native SMD packing failed")
+            raise AgentDocumentError(message or "Native portable packing failed")
         result = _publish_create_only(stage, target, max_size=documents.MAX_FILE)
         return {**result, "source": store.display_path(source), "format": "supermd-smd"}
     except subprocess.TimeoutExpired as exc:
-        raise AgentDocumentError("SMD export timed out after 120 seconds") from exc
+        raise AgentDocumentError("Portable export timed out after 120 seconds") from exc
     finally:
         stage.unlink(missing_ok=True)
 

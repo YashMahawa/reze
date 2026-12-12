@@ -2,7 +2,7 @@
 
 Every format installs the same tree, staged by `stage.py`:
 `/usr/bin/reze` → `/usr/lib/reze/` (app, engine, launchers, agent
-tools, skill, MCP lock) plus the desktop entry, `.smd`/`.fmd` MIME types,
+tools, skill, MCP lock) plus the desktop entry, `.reze` (and old `.smd`/`.fmd`) MIME types,
 AppStream metadata and hicolor icons. `install-kind` tells the in-app
 updater who installs updates.
 
@@ -45,14 +45,16 @@ command `super-md`). Reze keeps it working for one release:
   `super-md.repo`, `[super-md]` and the old keyring), the old AppImage under
   `~/.local/lib/super-md` and its desktop files; `--uninstall` removes both
   names;
-- the `.smd`/`.fmd` MIME types (`application/vnd.supermd.*`) are unchanged.
+- `.reze` notes get their own type, `application/vnd.reze`; the old
+  `.smd`/`.fmd` types (`application/vnd.supermd.*`) stay so older notes still
+  open in Reze.
 
 ## Install
 
 Every route is a full desktop install: Reze shows up in the app
-launcher (GNOME, KDE, XFCE, Cinnamon…) with its hicolor icons, `.smd` and
-`.fmd` get their MIME type with Reze under "Open with", Reze becomes
-the default for `.smd` only when no other app claims it, and the desktop and
+launcher (GNOME, KDE, XFCE, Cinnamon…) with its hicolor icons, `.reze` (and
+old `.smd` and `.fmd`) get their MIME type with Reze under "Open with", Reze becomes
+the default for `.reze` and `.smd` only when no other app claims them, and the desktop and
 MIME caches are refreshed.
 
 The easiest is the one-line installer; it picks the right repository below,
@@ -180,7 +182,7 @@ fingerprint before trusting it. Anywhere else, or with `--appimage` /
 integration. It then sets up the MCP runtime and offers to add the skill and
 MCP server to detected agents. `--uninstall [--purge]` removes the package,
 the repository configuration and key, the user desktop entries and the
-`.smd` default it set.
+`.reze`/`.smd` defaults it set.
 
 A per-user AppImage install would shadow a system package (`~/.local/bin`
 comes first on PATH and `~/.local/share/applications` overrides the system

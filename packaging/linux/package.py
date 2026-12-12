@@ -52,7 +52,7 @@ PAGES = "https://yashmahawa.github.io/reze"
 MAINTAINER = "Yash Mahawar <yashmahawar4338@gmail.com>"
 SUMMARY = "Reze — beautiful, fast native Markdown notes (formerly Super MD)"
 DESCRIPTION = (
-    "Reze writes, reads and typesets Markdown and portable .smd study notes "
+    "Reze writes, reads and typesets Markdown and portable .reze study notes "
     "with maths, diagrams and slides. It includes an MCP server and skill so AI "
     "agents (Claude, Codex, Gemini, Cursor…) can work with the notes you have open."
 )

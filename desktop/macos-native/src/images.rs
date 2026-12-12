@@ -1,7 +1,7 @@
 //! Pictures pasted or dropped into a note, as GTK and Windows take them: a
 //! screenshot or copied image, or image files copied or dragged from Finder,
 //! are kept with the note (beside a Markdown note in `assets/`, inside a
-//! portable `.smd`) and go in at the caret as `![Image](assets/…)`. An
+//! portable `.reze`) and go in at the caret as `![Image](assets/…)`. An
 //! Untitled note keeps them in the new-note folder's `assets/` until its
 //! first save moves them beside it. The storing is platform-free and tested
 //! everywhere; reading the pasteboard is AppKit's.

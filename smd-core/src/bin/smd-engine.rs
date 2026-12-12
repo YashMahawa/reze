@@ -366,7 +366,7 @@ fn run() -> Result<()> {
         }
         return Ok(());
     }
-    if command == "help" || command == "--help" { println!("Reze native engine\n\nread NOTE [--offset N] [--limit N]   Markdown only; default 16000 chars\ninspect NOTE                       Format, counts, asset names; no bytes\nassets NOTE                        Image names, MIME and decoded size\nextract NOTE ASSET OUTPUT           Write one asset to a file (no stdout bytes)\nunpack NOTE OUTPUT_DIR              Extract Markdown and assets into a folder\npack INPUT OUTPUT.smd              Offline portable note with local images\nexport INPUT OUTPUT.pdf [--theme-accent #rrggbb]  Native Typst PDF\nexport-json OUTPUT.pdf              Prepared content/assets/options from stdin\nobsidian OUTPUT.zip NOTE...         Obsidian-ready Markdown + assets ZIP\nobsidian-json OUTPUT.zip            Same, notes {{name, content, assets}} from stdin\nvalidate-theme                     Validate theme JSON from stdin\ndoctor                             Report engine capabilities\n\nNo command auto-runs Python or downloads URLs. Existing text .smd and .fmd are readable."); return Ok(()); }
+    if command == "help" || command == "--help" { println!("Reze native engine\n\nread NOTE [--offset N] [--limit N]   Markdown only; default 16000 chars\ninspect NOTE                       Format, counts, asset names; no bytes\nassets NOTE                        Image names, MIME and decoded size\nextract NOTE ASSET OUTPUT           Write one asset to a file (no stdout bytes)\nunpack NOTE OUTPUT_DIR              Extract Markdown and assets into a folder\npack INPUT OUTPUT.reze             Offline portable note with local images\nexport INPUT OUTPUT.pdf [--theme-accent #rrggbb]  Native Typst PDF\nexport-json OUTPUT.pdf              Prepared content/assets/options from stdin\nobsidian OUTPUT.zip NOTE...         Obsidian-ready Markdown + assets ZIP\nobsidian-json OUTPUT.zip            Same, notes {{name, content, assets}} from stdin\nvalidate-theme                     Validate theme JSON from stdin\ndoctor                             Report engine capabilities\n\nNo command auto-runs Python or downloads URLs. Older .smd and .fmd notes remain readable."); return Ok(()); }
     if command == "doctor" { println!("{{\"engine\":\"typst-mitex\",\"browserPrint\":false,\"portable\":\"supermd-smd\",\"legacyFmd\":true,\"automaticPythonExecution\":false}}"); return Ok(()); }
     if command == "obsidian" || command == "obsidian-json" {
         let output = PathBuf::from(args.get(1).context("Expected ZIP output path")?);
@@ -445,7 +445,7 @@ fn run() -> Result<()> {
             println!("{}", serde_json::json!({"output": output_dir, "markdown": markdown_path, "assets": portable_note.assets.len()}));
         }
         "pack" => {
-            let output = args.get(2).context("Expected output .smd path")?;
+            let output = args.get(2).context("Expected output .reze path")?;
             let root = path.canonicalize()?.parent().context("No containing folder")?.to_path_buf();
             let packed = portable::pack(&markdown, |source| {
                 if let Some(data) = note.as_ref().and_then(|n| n.assets.get(source)) { return Ok(data.clone()); }

@@ -314,7 +314,7 @@ impl DocumentWindow {
                     return;
                 };
                 let (hint, action) = match index {
-                    1 => (tr("Editable Markdown and its images in one .smd file."), if sharing { tr("Prepare share copy") } else { tr("Export Reze…") }),
+                    1 => (tr("Editable Markdown and its images in one .reze file."), if sharing { tr("Prepare share copy") } else { tr("Export Reze…") }),
                     2 => (tr("Editable Markdown with an accompanying assets folder."), tr("Export Markdown…")),
                     3 => (tr("Markdown, images and SVG diagrams in one archive."), tr("Export ZIP…")),
                     _ => (tr("A print-ready PDF with vector maths and diagrams."), tr("Export PDF…")),

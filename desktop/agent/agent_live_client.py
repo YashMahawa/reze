@@ -8,14 +8,14 @@ from pathlib import Path
 from typing import Any
 
 if __package__ and "." in __package__:
-    from ..agent_live import LiveTabClient, read_discovery
+    from ..agent_live import LiveTabClient, read_discovery, with_agent_format
 else:
-    from agent_live import LiveTabClient, read_discovery
+    from agent_live import LiveTabClient, read_discovery, with_agent_format
 
 
 UNAVAILABLE_REASON = (
-    "Live Agent Access is disabled or Super MD is not running. "
-    "Ask the user to open Super MD and enable Live Agent Access in Settings → AI agents."
+    "Live Agent Access is disabled or Reze is not running. "
+    "Ask the user to open Reze and enable Live Agent Access in Settings → AI agents."
 )
 
 
@@ -63,8 +63,9 @@ class MultiSessionLiveClient:
                     window_id = str(tab.get("windowId", "window"))[:128]
                     qualified = f"{session_id}:{window_id}:{local_id}"
                     local_ids[qualified] = (local_id, window_id)
-                    row = {key: value for key, value in tab.items()
-                           if key in ("title", "path", "format", "isDirty", "sourceLength", "revision", "active")}
+                    row = with_agent_format({key: value for key, value in tab.items()
+                                             if key in ("title", "path", "format", "isDirty", "sourceLength",
+                                                        "revision", "active")})
                     row.update({"id": qualified, "windowId": window_id, "sessionId": session_id})
                     rows.append(row)
                 sessions[session_id] = (client, local_ids)

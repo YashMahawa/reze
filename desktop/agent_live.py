@@ -23,6 +23,28 @@ MAX_SEARCH_CONTEXT = 500
 MAX_RELAY_ASSET_BYTES = 1024 * 1024
 MAX_EXPORT_CHUNK_BYTES = 524_288
 
+# Agents call the portable format "reze"; "smd" stays accepted as a deprecated
+# alias. The desktop bridge and the cloud relay still say "smd" on the wire.
+PORTABLE_FORMATS = ("reze", "smd")
+LIVE_EXPORT_FORMATS = ("pdf", "reze", "smd", "md", "mdzip")
+CREATE_SAVE_FORMATS = ("md", "reze", "smd")
+
+
+def wire_format(value: Any) -> Any:
+    """The format name the desktop bridge expects ("reze" travels as "smd")."""
+    return "smd" if value == "reze" else value
+
+
+def agent_format(value: Any) -> Any:
+    """The format name agents see ("smd" from the bridge reads as "reze")."""
+    return "reze" if value == "smd" else value
+
+
+def with_agent_format(result: Any) -> Any:
+    if isinstance(result, dict) and result.get("format") == "smd":
+        return {**result, "format": "reze"}
+    return result
+
 
 class LiveBridgeError(RuntimeError):
     """The desktop is unavailable or rejected a live-tab request."""
@@ -304,8 +326,8 @@ class LiveTabClient:
     def export_document(self, tab_id: str, format: str = "pdf", options: dict[str, Any] | None = None,
                         filename: str | None = None, expected_revision: str | None = None,
                         window_id: str | None = None) -> dict[str, Any]:
-        if format not in ("pdf", "smd", "md", "mdzip"):
-            raise LiveBridgeError("export format must be pdf, smd, md, or mdzip")
+        if format not in LIVE_EXPORT_FORMATS:
+            raise LiveBridgeError("export format must be pdf, reze, md, or mdzip")
         if not isinstance(expected_revision, str) or len(expected_revision) != 64:
             raise LiveBridgeError("expected_revision must be the current SHA-256 revision")
         if options is not None:
@@ -313,9 +335,9 @@ class LiveTabClient:
                 raise LiveBridgeError("Export options must be an object smaller than 8 KB")
         if filename is not None and (not isinstance(filename, str) or len(filename) > 160):
             raise LiveBridgeError("filename must be a short basename")
-        return self._call("export_document", tabId=tab_id, format=format, options=options or {},
-                          filename=filename or "", expectedRevision=expected_revision,
-                          **self._window_params(window_id))
+        return with_agent_format(self._call("export_document", tabId=tab_id, format=wire_format(format),
+                                            options=options or {}, filename=filename or "",
+                                            expectedRevision=expected_revision, **self._window_params(window_id)))
 
     def job_status(self, tab_id: str, job_id: str, window_id: str | None = None) -> dict[str, Any]:
         if not isinstance(job_id, str) or not job_id or len(job_id) > 128:
@@ -323,7 +345,7 @@ class LiveTabClient:
         params = {"jobId": job_id, **self._window_params(window_id)}
         if tab_id:
             params["tabId"] = tab_id
-        return self._call("job_status", **params)
+        return with_agent_format(self._call("job_status", **params))
 
     def document_action(self, tab_id: str, action: str, window_id: str | None = None, **params: Any) -> dict[str, Any]:
         """Dispatch one constrained live-tab action used by MCP document_action."""
@@ -348,8 +370,8 @@ class LiveTabClient:
                 raise LiveBridgeError("offset must be a nonnegative byte offset")
             if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_EXPORT_CHUNK_BYTES:
                 raise LiveBridgeError("limit must be between 1 and 524,288 bytes")
-            return self._call("export_chunk", jobId=job_id, offset=offset, limit=limit,
-                              **self._window_params(window_id))
+            return with_agent_format(self._call("export_chunk", jobId=job_id, offset=offset, limit=limit,
+                                                **self._window_params(window_id)))
         if action == "list_diagrams":
             return self.list_diagrams(tab_id, window_id=window_id,
                                       expected_revision=params.get("expected_revision"),
@@ -377,17 +399,17 @@ class LiveTabClient:
             if action == "create_document":
                 payload.update(content=params.get("content", ""), title=params.get("title", ""),
                                filename=params.get("filename", ""))
-                if params.get("format") is not None: payload["format"] = params["format"]
+                if params.get("format") is not None: payload["format"] = wire_format(params["format"])
             if action in ("save_document", "close_document"):
                 payload["expectedRevision"] = params.get("expected_revision", "")
             if action in ("save_document", "open_document"):
                 payload["filename"] = params.get("filename", "")
             if action == "save_document" and params.get("format") is not None:
-                payload["format"] = params["format"]
+                payload["format"] = wire_format(params["format"])
             for external, internal in (("background", "background"), ("save_as", "saveAs"), ("discard_changes", "discardChanges")):
                 if external in params: payload[internal] = params[external]
             payload.update(self._window_params(window_id))
-            return self._call_payload(payload)
+            return with_agent_format(self._call_payload(payload))
         raise LiveBridgeError("Unsupported live document action")
 
     def _call_payload(self, payload: dict[str, Any]) -> dict[str, Any]:

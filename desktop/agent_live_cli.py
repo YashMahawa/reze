@@ -45,9 +45,9 @@ def _emit(value: dict[str, Any]) -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = _JSONArgumentParser(description="Inspect and edit tabs in an enabled Super MD desktop session")
+    parser = _JSONArgumentParser(description="Inspect and edit tabs in an enabled Reze desktop session")
     parser.add_argument("--sessions-dir", required=True,
-                        help="Private live-session discovery directory copied from Super MD setup")
+                        help="Private live-session discovery directory copied from Reze setup")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="List currently open tabs")
@@ -85,14 +85,14 @@ def _parser() -> argparse.ArgumentParser:
     create.add_argument("--content-file", required=True)
     create.add_argument("--title")
     create.add_argument("--filename", help="Naming hint; creation never writes a file")
-    create.add_argument("--format", choices=("md", "smd"))
+    create.add_argument("--format", choices=("md", "reze", "smd"), help="md or reze (smd is an old name for reze)")
     create.add_argument("--background", action="store_true", help="Create without changing the active tab")
 
     save = sub.add_parser("save", help="Save an open tab against its current revision")
     save.add_argument("tab")
     save.add_argument("--revision", required=True)
     save.add_argument("--filename")
-    save.add_argument("--format", choices=("md", "smd"))
+    save.add_argument("--format", choices=("md", "reze", "smd"), help="md or reze (smd is an old name for reze)")
     save.add_argument("--save-as", action="store_true", help="Save to a new unique filename")
 
     activate = sub.add_parser("activate", help="Activate another listed tab without losing its draft")
@@ -109,7 +109,8 @@ def _parser() -> argparse.ArgumentParser:
 
     export = sub.add_parser("export", help="Export an active tab; run activate first if needed")
     export.add_argument("tab")
-    export.add_argument("format", choices=("pdf", "smd", "md", "mdzip"))
+    export.add_argument("format", choices=("pdf", "reze", "smd", "md", "mdzip"),
+                        help="pdf, reze, md or mdzip (smd is an old name for reze)")
     export.add_argument("--revision", required=True)
     export.add_argument("--filename")
     exp_options = export.add_mutually_exclusive_group()
@@ -240,7 +241,7 @@ def _download_export(live_client, raw_job_id: str, output: str) -> dict[str, Any
             filename, fmt, mime = chunk.get("filename"), chunk.get("format"), chunk.get("mimeType")
             total, expected_hash = chunk.get("bytes"), chunk.get("sha256")
             if (not isinstance(filename, str) or not filename or Path(filename).name != filename
-                    or fmt not in ("pdf", "smd", "md", "mdzip") or not isinstance(mime, str)
+                    or fmt not in ("pdf", "reze", "smd", "md", "mdzip") or not isinstance(mime, str)
                     or not isinstance(total, int) or isinstance(total, bool) or total < 0
                     or not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
                     or chunk.get("offset") != offset):
@@ -396,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "create":
             content = _read_limited(args.content_file, MAX_CONTENT, "content file")
             requested_name = args.title or args.filename or ""
-            document_format = args.format or ("smd" if Path(requested_name).suffix.lower() in (".reze", ".smd") else "md")
+            document_format = args.format or ("reze" if Path(requested_name).suffix.lower() in (".reze", ".smd") else "md")
             result = client.document_action(None, "create_document", content=content,
                                             title=args.title or "", filename=args.filename or "", format=document_format,
                                             background=args.background)

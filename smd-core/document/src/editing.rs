@@ -1017,7 +1017,7 @@ fn decode_entities(text: &str) -> String {
 pub fn note_key(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let lower = name.to_lowercase();
-    let stem = [".md", ".smd", ".markdown", ".fmd"]
+    let stem = [".md", ".reze", ".smd", ".markdown", ".fmd"]
         .iter()
         .find_map(|suffix| lower.strip_suffix(suffix))
         .unwrap_or(&lower);
@@ -1084,7 +1084,7 @@ pub fn interpolate(anchors: &[(f64, f64)], x: f64) -> f64 {
 }
 
 /// A file name for a pasted or dropped image: `stem-YYYYMMDD-HHMMSS.ext`,
-/// safe for `.smd` assets (ASCII letters, digits, `-`, `_`, `.`).
+/// safe for `.reze` assets (ASCII letters, digits, `-`, `_`, `.`).
 pub fn asset_file_name(stem: &str, stamp: &str, extension: &str) -> String {
     let mut clean: String = stem
         .chars()

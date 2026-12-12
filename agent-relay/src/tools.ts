@@ -32,7 +32,7 @@ export function chooseDevice(group: Group, requestedId: string | undefined, muta
   }
   if (mutation && online.length > 1) return { error: "Choose deviceId explicitly before making this change." };
   if (online.length === 1) return { device: online[0] };
-  if (online.length === 0) return { error: "No Super MD devices are connected. Open the app and enable Live Agent Access." };
+  if (online.length === 0) return { error: "No Reze devices are connected. Open the app and enable Live Agent Access." };
   return { error: "More than one device is connected; choose deviceId." };
 }
 
@@ -113,11 +113,11 @@ export function exportJobResult(deps: RelayTransportDeps, group: Group, selected
   if (!lease) return toolResponse(response);
   const uri = deps.downloadOrigin + "/download/" + lease.token;
   const metadata = { ...(response.result as Record<string, unknown>), download: { url: uri, expiresAt: new Date(lease.expiresAt).toISOString(), mimeType: lease.mimeType, bytes: lease.bytes, sha256: lease.sha256 } };
-  return { content: [{ type: "resource_link" as const, uri, name: lease.filename, mimeType: lease.mimeType, size: lease.bytes, description: "Private exported file; expires in ten minutes. The Super MD device must remain connected." }, ...textResult(metadata).content] };
+  return { content: [{ type: "resource_link" as const, uri, name: lease.filename, mimeType: lease.mimeType, size: lease.bytes, description: "Private exported file; expires in ten minutes. The Reze device must remain connected." }, ...textResult(metadata).content] };
 }
 
 const DEFAULT_ORIGIN = "http://127.0.0.1:8787";
-const NO_DEVICES_ERR = { error: "No Super MD devices are connected. Open the app and enable Live Agent Access." };
+const NO_DEVICES_ERR = { error: "No Reze devices are connected. Open the app and enable Live Agent Access." };
 const DEFAULT_DEPS: RelayTransportDeps = {
   groups: new Map(), exportsAvailable: new ExportDownloads(), downloadOrigin: DEFAULT_ORIGIN,
   completedExportTemplate: new ResourceTemplate(DEFAULT_ORIGIN + "/download/{token}", { list: undefined }),
@@ -127,7 +127,7 @@ const DEFAULT_DEPS: RelayTransportDeps = {
 export function registerTools(server: McpServer, group: Group, deps: RelayTransportDeps = DEFAULT_DEPS): void {
   const { rpc, jpegCaptureRpc, exportsAvailable, completedExportTemplate, groups } = deps;
   server.registerResource("completed-export", completedExportTemplate, {
-    title: "Completed Super MD export", description: "Private MD, SMD or PDF export. Small files support MCP resource reads; large files stream over the same HTTPS URL.",
+    title: "Completed Reze export", description: "Private Markdown, portable Reze (.reze) or PDF export. Small files support MCP resource reads; large files stream over the same HTTPS URL.",
   }, async (uri, variables) => {
     const token = variables.token;
     if (typeof token !== "string") throw Error("Invalid export resource");
@@ -140,7 +140,7 @@ export function registerTools(server: McpServer, group: Group, deps: RelayTransp
     if (lease.format === "md" && !Buffer.from(bytes.toString("utf8"), "utf8").equals(bytes)) throw Error("This Markdown export is not valid UTF-8; download the original bytes over HTTPS.");
     return { contents: [lease.format === "md" ? { uri: uri.href, mimeType: lease.mimeType, text: bytes.toString("utf8") } : { uri: uri.href, mimeType: lease.mimeType, blob: bytes.toString("base64") }] };
   });
-  server.registerTool("list_devices", { description: "List devices paired with this Super MD workspace and their live/last-seen state. Includes current open tabs for connected devices.", inputSchema: TOOL_INPUT_SCHEMAS.list_devices }, async () => {
+  server.registerTool("list_devices", { description: "List devices paired with this Reze workspace and their live/last-seen state. Includes current open tabs for connected devices.", inputSchema: TOOL_INPUT_SCHEMAS.list_devices }, async () => {
     const devices = await Promise.all([...group.devices.values()].map(async (device) => {
       const online = device.socket?.readyState === WebSocket.OPEN;
       let tabs: unknown[] = [];
@@ -170,12 +170,12 @@ export function registerTools(server: McpServer, group: Group, deps: RelayTransp
     return selectedQuality === "high" ? imageResult(await rpc(group, request)) : jpegImageResult(await jpegCaptureRpc(group, request), edge, group.groupId);
   });
   server.registerTool("view_current", {
-    description: "Use FIRST for the current Super MD page or selected/highlighted text. Returns the exact selection, surrounding Markdown, reading position and visible diagram references in one call, with an optional matching image. Set includeImage:false for selection/text-only questions.",
+    description: "Use FIRST for the current Reze page or selected/highlighted text. Returns the exact selection, surrounding Markdown, reading position and visible diagram references in one call, with an optional matching image. Set includeImage:false for selection/text-only questions.",
     inputSchema: TOOL_INPUT_SCHEMAS.view_current,
   }, async ({ deviceId: selected, tabId: requestedTab, width, quality, includeImage }) => {
     const chosen = chooseDevice(group, selected);
     if (!chosen.device) return textResult({ error: chosen.error }, true);
-    if (!chosen.device.socket || chosen.device.socket.readyState !== WebSocket.OPEN) return textResult({ error: "The selected Super MD device is offline." }, true);
+    if (!chosen.device.socket || chosen.device.socket.readyState !== WebSocket.OPEN) return textResult({ error: "The selected Reze device is offline." }, true);
     const chosenDeviceId = chosen.device.deviceId;
     const selectedQuality = quality ?? "standard";
     let tab = requestedTab;
@@ -255,12 +255,12 @@ export function registerTools(server: McpServer, group: Group, deps: RelayTransp
     if (quality !== undefined) return textResult({ error: "quality is only supported for diagramAction image." }, true);
     return toolResponse(await rpc(group, { action, deviceId: selected, tabId: tab, diagramId, expectedRevision, offset, limit, width }));
   });
-  server.registerTool("replace_tab_asset", { description: "Replace a linked asset using a path available to the selected Super MD device. The device restricts reads to its configured asset roots; the relay never reads or stores the file.", inputSchema: TOOL_INPUT_SCHEMAS.replace_tab_asset }, async ({ deviceId: selected, tabId: tab, assetName, assetPath, expectedRevision }) => toolResponse(await rpc(group, { action: "replace_tab_asset", deviceId: selected, tabId: tab, assetName, assetPath, expectedRevision })));
-  server.registerTool("asset_action", { description: "List embedded assets, retrieve an original image/SVG (SVG source is returned in bounded chunks), or attach model-supplied bytes to a saved portable .smd note. Attachments are limited to 1 MiB and require the note's current source revision; the relay does not read files or fetch URLs.", inputSchema: TOOL_INPUT_SCHEMAS.asset_action }, async ({ deviceId: selected, tabId: tab, assetAction, assetName, mimeType, body, offset, limit, expectedRevision }) => {
+  server.registerTool("replace_tab_asset", { description: "Replace a linked asset using a path available to the selected Reze device. The device restricts reads to its configured asset roots; the relay never reads or stores the file.", inputSchema: TOOL_INPUT_SCHEMAS.replace_tab_asset }, async ({ deviceId: selected, tabId: tab, assetName, assetPath, expectedRevision }) => toolResponse(await rpc(group, { action: "replace_tab_asset", deviceId: selected, tabId: tab, assetName, assetPath, expectedRevision })));
+  server.registerTool("asset_action", { description: "List embedded assets, retrieve an original image/SVG (SVG source is returned in bounded chunks), or attach model-supplied bytes to a saved portable .reze note. Attachments are limited to 1 MiB and require the note's current source revision; the relay does not read files or fetch URLs.", inputSchema: TOOL_INPUT_SCHEMAS.asset_action }, async ({ deviceId: selected, tabId: tab, assetAction, assetName, mimeType, body, offset, limit, expectedRevision }) => {
     const response = await rpc(group, { action: "asset_action", deviceId: selected, tabId: tab, assetAction, assetName, mimeType, body, offset, limit, expectedRevision });
     return !response.error && assetAction === "source" ? assetSourceResult(response, offset, limit) : toolResponse(response);
   });
-  server.registerTool("document_action", { description: "Read exact reading context, create, export, repair LaTeX, open, save, check an export job, or snapshot through Super MD's native UI. Snapshot defaults to JPEG at 1000 pixels; set options.quality to high for lossless PNG at 1600 pixels. options.width overrides the edge from 64 to 1600 pixels. Create/open support options.background. Save preserves the existing path and format; options.saveAs is explicit. Close requires expectedRevision and refuses dirty drafts unless options.discardChanges is true. latex_review proposes indexed repairs; latex_apply applies chosen repairIndices against that revision. Poll job_status after asynchronous open/export. No shell or code execution. For a whole document export use format md, mdzip, smd or pdf; options.section exports only a chosen heading and its descendants. Completed export job_status returns a private expiring download resource link, so file bytes do not consume model tokens. Use outline with options.offset/limit for bounded heading discovery. Android agent exports use the configured folder or Downloads. PDF options match app controls; choose deviceId when ambiguous.", inputSchema: TOOL_INPUT_SCHEMAS.document_action }, async ({ deviceId: selected, documentAction, tabId: tab, expectedRevision, content, options }) => {
+  server.registerTool("document_action", { description: "Read exact reading context, create, export, repair LaTeX, open, save, check an export job, or snapshot through Reze's native UI. Snapshot defaults to JPEG at 1000 pixels; set options.quality to high for lossless PNG at 1600 pixels. options.width overrides the edge from 64 to 1600 pixels. Create/open support options.background. Save preserves the existing path and format; options.saveAs is explicit. Close requires expectedRevision and refuses dirty drafts unless options.discardChanges is true. latex_review proposes indexed repairs; latex_apply applies chosen repairIndices against that revision. Poll job_status after asynchronous open/export. No shell or code execution. For a whole document export use format md, mdzip, smd (the portable .reze note) or pdf; options.section exports only a chosen heading and its descendants. Completed export job_status returns a private expiring download resource link, so file bytes do not consume model tokens. Use outline with options.offset/limit for bounded heading discovery. Android agent exports use the configured folder or Downloads. PDF options match app controls; choose deviceId when ambiguous.", inputSchema: TOOL_INPUT_SCHEMAS.document_action }, async ({ deviceId: selected, documentAction, tabId: tab, expectedRevision, content, options }) => {
     const jobId = options?.jobId;
     if (documentAction === "snapshot") {
       if (!tab) return textResult({ error: "tabId is required for snapshot." }, true);

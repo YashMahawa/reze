@@ -492,7 +492,7 @@ class DocumentsTest(unittest.TestCase):
             # Verify CLI / offline DocumentStore readers read identical Markdown and image bytes.
             workspace = agent_documents.DocumentStore([root])
             inspected = workspace.inspect(str(fast_path))
-            self.assertEqual(inspected["format"], "smd")
+            self.assertEqual(inspected["format"], "reze")
             self.assertEqual(inspected["asset_count"], 10)
             read_back = workspace.read(str(fast_path), view="source", limit=12_000)
             self.assertEqual(read_back["text"], expected_md)

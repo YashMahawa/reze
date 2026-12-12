@@ -11,7 +11,7 @@
 # (Ubuntu 24.04, Debian 13, Fedora 40 or newer); on older systems (Ubuntu
 # 22.04, Debian 12, openSUSE Leap 15.6, RHEL 9…) the AppImage, which
 # carries its own GTK, is installed instead. Either way Reze appears in the app launcher with its
-# icon and opens .smd files. Also installs the `reze` command and the
+# icon and opens .reze files. Also installs the `reze` command and the
 # MCP runtime, and can set up the Reze skill and MCP server in the AI
 # agents it finds (Claude Code, Claude Desktop, Codex, Antigravity, Gemini
 # CLI, Cursor). The app keeps those skills up to date.
@@ -66,7 +66,7 @@ STATE="$DATA/reze/installer"
 APPIMAGE="$LIB/Reze.AppImage"
 OLD_LIB="$HOME/.local/lib/super-md"
 OLD_APPIMAGE="$OLD_LIB/Super-MD.AppImage"
-# .smd types this installer (or the AppImage) made Reze the default for.
+# .reze/.smd types this installer (or the AppImage) made Reze the default for.
 CLAIMED="$DATA/reze/desktop-claimed"
 # The line under the shebang of the launcher this installer writes (Super MD
 # installers wrote OLD_MARKER).
@@ -444,7 +444,7 @@ EOF
     echo appimage > "$STATE/method"
 }
 
-# The desktop entry, icons and the .smd MIME type from inside the AppImage.
+# The desktop entry, icons and the .reze MIME type from inside the AppImage.
 integrate_desktop() {
     say "Adding Reze to your app launcher and file manager"
     (cd "$tmp" && APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --appimage-extract 'usr/share/*' >/dev/null 2>&1) ||
@@ -554,7 +554,7 @@ refresh_caches() {
 
 # ── File associations ────────────────────────────────────────────────────
 
-# .smd/.fmd open in Reze unless another app already claims them; for
+# .reze (and old .smd/.fmd) open in Reze unless another app already claims them; for
 # Markdown Reze is only offered under "Open with", so the current
 # default app (if any) is pinned before Reze's entry appears.
 pin_markdown_default() {
@@ -568,7 +568,7 @@ pin_markdown_default() {
 
 claim_smd_if_free() {
     have xdg-mime || return 0
-    for type in application/vnd.supermd.smd application/vnd.supermd.fmd; do
+    for type in application/vnd.reze application/vnd.supermd.smd application/vnd.supermd.fmd; do
         current=$(xdg-mime query default "$type" 2>/dev/null || true)
         if [ -z "$current" ]; then
             xdg-mime default "$APP_ID.desktop" "$type" 2>/dev/null && echo "$type" >> "$CLAIMED" || true
@@ -734,7 +734,7 @@ do_uninstall() {
     rm -f "$DATA"/icons/hicolor/*/apps/$APP_ID.* "$DATA"/icons/hicolor/*/apps/$APP_ID-symbolic.svg \
         "$DATA"/icons/hicolor/*/apps/$OLD_APP_ID.*
     rmdir "$LIB" "$OLD_LIB" 2>/dev/null || true
-    # Forget Reze as the .smd default only where it was set by us.
+    # Forget Reze as the .reze/.smd default only where it was set by us.
     if [ -f "$CLAIMED" ] && [ -f "$CONFIG/mimeapps.list" ]; then
         while read -r type; do
             sed -i -e "/^$(printf '%s' "$type" | sed 's|[/.]|\\&|g')=$APP_ID\.desktop;\{0,1\}\$/d" \

@@ -1,4 +1,4 @@
-//! Opening and saving notes: Markdown, and Reze's portable `.smd`/`.fmd`
+//! Opening and saving notes: Markdown, and Reze's portable `.reze` (and old `.smd`/`.fmd`)
 //! (plain or gzip JSON with embedded assets), through the shared crate.
 
 use std::path::Path;
@@ -12,7 +12,7 @@ pub enum Container {
 }
 
 impl Container {
-    /// A new portable note (gzip JSON, as Reze saves `.smd`), no pictures yet.
+    /// A new portable note (gzip JSON, as Reze saves `.reze`), no pictures yet.
     pub fn portable() -> Self {
         let document = smd_portable::PortableDocument::new(String::new(), Default::default());
         Self::Portable { note: Note::Portable { document, compressed: true } }

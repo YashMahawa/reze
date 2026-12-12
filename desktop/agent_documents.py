@@ -1,4 +1,4 @@
-"""Safe, bounded document operations shared by the Super MD agent CLI and MCP.
+"""Safe, bounded document operations shared by the Reze agent CLI and MCP.
 
 This module deliberately depends only on the Python standard library and the
 Qt-free :mod:`documents` format helpers.
@@ -535,7 +535,7 @@ class DocumentStore:
         outline = outline_source(entry.text, _fm_end=fm_end)
         headings = outline["headings"]
         result = {
-            "path": self.display_path(path), "format": "smd" if entry.portable or path.suffix.lower() in (".reze", ".smd") else "markdown",
+            "path": self.display_path(path), "format": "reze" if entry.portable or path.suffix.lower() in (".reze", ".smd") else "markdown",
             "portable": entry.portable, "revision": entry.revision, "sha256": entry.revision,
             "bytes": entry.raw_size, "characters": len(entry.text), "lines": len(entry.text.splitlines()),
             "heading_count": outline["total"], "headings": headings,
@@ -764,7 +764,7 @@ class DocumentStore:
                 raise RevisionConflict("Document changed since it was read; inspect again before replacing an asset")
             asset_name = _resolve_asset_id(entry.assets, asset_id)
             if not entry.portable:
-                raise AgentDocumentError("Asset replacement requires a portable .smd note")
+                raise AgentDocumentError("Asset replacement requires a portable .reze note")
             extension_mime = documents.MIMES.get(asset_name.rsplit(".", 1)[-1].lower())
             if extension_mime != mime:
                 raise AgentDocumentError("Replacement image must keep the current asset MIME type and extension")

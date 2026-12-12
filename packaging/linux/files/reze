@@ -6,7 +6,7 @@
 #   reze engine …               offline document engine (read, export, pack…)
 #   reze desktop-integration [--exec CMD] [--if-needed | --remove]
 #                               add this copy (AppImage or tarball) to the app
-#                               launcher, icons and the .smd file type for the
+#                               launcher, icons and the .reze file type for the
 #                               current user, or take it out again
 #   reze remove-user-install
 #                               move a per-user install (AppImage, launcher,
@@ -167,9 +167,9 @@ desktop_integration() {
         put "$icon" "$data/icons/hicolor/$size/apps/${icon##*/}"
     done
     refresh_desktop_caches "$data"
-    # .smd and .fmd open in Reze unless another app already claims them.
+    # .reze (and old .smd and .fmd) open in Reze unless another app already claims them.
     if command -v xdg-mime >/dev/null 2>&1; then
-        for type in application/vnd.supermd.smd application/vnd.supermd.fmd; do
+        for type in application/vnd.reze application/vnd.supermd.smd application/vnd.supermd.fmd; do
             current=$(xdg-mime query default "$type" 2>/dev/null || true)
             if [ -z "$current" ] && xdg-mime default "$APP_ID.desktop" "$type" 2>/dev/null; then
                 grep -qxF "$type" "$state/desktop-claimed" 2>/dev/null || echo "$type" >> "$state/desktop-claimed"

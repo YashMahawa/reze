@@ -237,7 +237,7 @@ Reset to built-in removes the app's theme selection and private cached copy/pref
 
 ## PDF and portable notes
 
-Themes are viewing preferences, not part of SMD/legacy FMD documents. An exported SMD does not change another person's app theme. PDF remains controlled by the Export/Share options: normal PDFs keep their standard typeset appearance; themed PDF uses its existing accent option, not custom patterns, UI corners or reading metrics. No browser DOM screenshot/print path is introduced.
+Themes are viewing preferences, not part of `.reze` (or old `.smd`/`.fmd`) documents. An exported `.reze` note does not change another person's app theme. PDF remains controlled by the Export/Share options: normal PDFs keep their standard typeset appearance; themed PDF uses its existing accent option, not custom patterns, UI corners or reading metrics. No browser DOM screenshot/print path is introduced.
 
 ## AI authoring request
 

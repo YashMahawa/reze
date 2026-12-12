@@ -102,7 +102,8 @@ class DesktopIntegration(unittest.TestCase):
         ns = {"m": "http://www.freedesktop.org/standards/shared-mime-info"}
         types = {node.get("type"): [g.get("pattern") for g in node.findall("m:glob", ns)]
                  for node in root.findall("m:mime-type", ns)}
-        self.assertEqual(types["application/vnd.supermd.smd"], ["*.reze", "*.smd"])
+        self.assertEqual(types["application/vnd.reze"], ["*.reze"])
+        self.assertEqual(types["application/vnd.supermd.smd"], ["*.smd"])
         self.assertEqual(types["application/vnd.supermd.fmd"], ["*.fmd"])
         entry = (HERE / "files/dev.agichaos.Reze.desktop").read_text()
         mime_line = next(line for line in entry.splitlines() if line.startswith("MimeType="))
@@ -333,7 +334,9 @@ class Launcher(unittest.TestCase):
         self.assertIn(f"X-SuperMD-Source={self.launcher}\n", entry)
         self.assertTrue((self.data / "mime/packages/dev.agichaos.Reze.xml").is_file())
         self.assertTrue((self.data / "icons/hicolor/48x48/apps/dev.agichaos.Reze.png").is_file())
-        self.assertIn("application/vnd.supermd.smd=dev.agichaos.Reze.desktop;", (self.config / "mimeapps.list").read_text())
+        defaults = (self.config / "mimeapps.list").read_text()
+        self.assertIn("application/vnd.reze=dev.agichaos.Reze.desktop;", defaults)
+        self.assertIn("application/vnd.supermd.smd=dev.agichaos.Reze.desktop;", defaults)
         self.assertEqual((self.data / "reze/desktop-integration").read_text(), f"{self.launcher} 9.9.9\n")
         if shutil.which("desktop-file-validate"):
             result = subprocess.run(["desktop-file-validate", str(self.data / "applications/dev.agichaos.Reze.desktop")],
@@ -344,12 +347,14 @@ class Launcher(unittest.TestCase):
         self.assertFalse((self.data / "mime/packages/dev.agichaos.Reze.xml").exists())
         self.assertFalse(list(self.data.glob("icons/hicolor/*/apps/dev.agichaos.Reze.*")))
         self.assertNotIn("supermd", (self.config / "mimeapps.list").read_text())
+        self.assertNotIn("vnd.reze", (self.config / "mimeapps.list").read_text())
 
     def test_an_existing_default_is_left_alone(self):
         self.config.mkdir()
         (self.config / "mimeapps.list").write_text("application/vnd.supermd.smd=other.desktop;\n")
         self.run_launcher("desktop-integration")
         self.assertEqual((self.config / "mimeapps.list").read_text(), "application/vnd.supermd.smd=other.desktop;\n"
+                         "application/vnd.reze=dev.agichaos.Reze.desktop;\n"
                          "application/vnd.supermd.fmd=dev.agichaos.Reze.desktop;\n")
 
     def test_appimage_keeps_the_installer_wrapper_and_quotes_paths(self):

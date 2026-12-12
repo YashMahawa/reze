@@ -4,7 +4,7 @@
 
 Infer the course, learner level, source folder, exam and output format from the request and available materials. Ask at most 1–3 useful questions together: exact exam coverage, whether separate tutorial solutions are needed, desired depth or an unresolved convention. Do not ask for information already supplied or ask the user to repeat a long prompt. Continue source inventory while waiting. Do not turn an example old prompt into a new assignment without checking.
 
-Default to clear, self-contained notes of moderate length: enough explanation to reconstruct the taught methods, with no filler or unexplained summary shorthand. Respect explicit Obsidian Markdown versus portable SMD. A user asking for concise notes still needs reasoning, defined symbols and exam-usable methods.
+Default to clear, self-contained notes of moderate length: enough explanation to reconstruct the taught methods, with no filler or unexplained summary shorthand. Respect explicit Obsidian Markdown versus portable Reze (`.reze`). A user asking for concise notes still needs reasoning, defined symbols and exam-usable methods.
 
 ## Coverage and teaching
 

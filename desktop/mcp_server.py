@@ -1,4 +1,4 @@
-"""Authenticated local/cloud MCP server for Super MD documents.
+"""Authenticated local/cloud MCP server for Reze documents.
 
 The MCP SDK is imported only when this module is invoked, so ordinary desktop
 startup and the standalone CLI do not load the MCP, ASGI, or Qt runtimes.
@@ -24,6 +24,7 @@ try:
         RevisionConflict,
         validate_patch_operations,
     )
+    from .agent_live import CREATE_SAVE_FORMATS, LIVE_EXPORT_FORMATS, agent_format
 except ImportError:  # python desktop/mcp_server.py
     import documents
     from agent_documents import (
@@ -32,6 +33,7 @@ except ImportError:  # python desktop/mcp_server.py
         RevisionConflict,
         validate_patch_operations,
     )
+    from agent_live import CREATE_SAVE_FORMATS, LIVE_EXPORT_FORMATS, agent_format
 
 
 def _valid_diagram_id(value: Any) -> bool:
@@ -133,7 +135,7 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
 
     store = DocumentStore(roots, allow_empty=live_client is not None)
     server = MCPServer(
-        "Super MD", instructions=("Use bounded reads and search before editing. "
+        "Reze", instructions=("Use bounded reads and search before editing. "
                                   "Every edit requires the current SHA-256 revision; "
                                   "inspect again after a revision conflict."),
     )
@@ -259,7 +261,7 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
         if not isinstance(data, bytes) or not data or len(data) > 8 * 1024 * 1024:
             raise AgentDocumentError("Image data must be non-empty and no larger than 8 MB")
         if mime_type not in documents.MIMES.values():
-            raise AgentDocumentError("Asset MIME type is not supported by Super MD")
+            raise AgentDocumentError("Asset MIME type is not supported by Reze")
         if mime_type == "image/png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
             raise AgentDocumentError("Asset bytes are not a PNG image")
         if mime_type == "image/jpeg" and not data.startswith(b"\xff\xd8\xff"):
@@ -293,8 +295,8 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                 "truncated": end < len(source)}, ensure_ascii=False))]
 
     live_unavailable_reason = (
-        "Live Agent Access is disabled or Super MD is not running. "
-        "Ask the user to open Super MD and enable Live Agent Access in Settings → AI agents."
+        "Live Agent Access is disabled or Reze is not running. "
+        "Ask the user to open Reze and enable Live Agent Access in Settings → AI agents."
     )
 
     def resolve_live_asset_path(raw_path: str) -> str:
@@ -464,6 +466,10 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                         offset: int = 0, limit: int | None = None) -> dict[str, Any]:
         """Create/open/save/export notes, read context/diagrams, review fixes, list links, or poll.
 
+        format: md or reze for create_document/save_document; pdf, reze, md or
+        mdzip for export ("reze" is the portable note with its images; "smd"
+        is still accepted as its old name).
+
         action="links" (path, offset, limit): the note's [[wikilinks]] (#heading,
         #^block, |alias) and relative note links, each with the workspace note it
         resolves to, or null (the editor creates a missing [[Note]] beside the
@@ -481,8 +487,9 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                 raise AgentDocumentError("create_document requires a live desktop session")
             if not isinstance(content, str) or len(content.encode("utf-8")) > 20_000_000:
                 raise AgentDocumentError("create_document requires UTF-8 content up to 20 MB")
-            if format is not None and format not in ("md", "smd"):
-                raise AgentDocumentError("format must be md or smd")
+            if format is not None and format not in CREATE_SAVE_FORMATS:
+                raise AgentDocumentError("format must be md or reze")
+            format = agent_format(format)
             if title is not None and (not isinstance(title, str) or len(title) > 160 or "\0" in title):
                 raise AgentDocumentError("title must be at most 160 characters")
             if filename is not None and (not isinstance(filename, str) or not filename or len(filename) > 160 or
@@ -490,7 +497,7 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                 raise AgentDocumentError("filename must be a safe naming hint")
             naming_hint = title or filename or ""
             if format is None:
-                format = "smd" if Path(naming_hint).suffix.lower() in (".reze", ".smd") else "md"
+                format = "reze" if Path(naming_hint).suffix.lower() in (".reze", ".smd") else "md"
             if not isinstance(background, bool):
                 raise AgentDocumentError("background must be a boolean")
             result = live_call("document_action", None, "create_document", content=content,
@@ -504,8 +511,9 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                 raise AgentDocumentError("save_document requires a current tab target")
             if not isinstance(expected_revision, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_revision):
                 raise AgentDocumentError("save_document requires expected_revision from document_inspect")
-            if format is not None and format not in ("md", "smd"):
-                raise AgentDocumentError("format must be md or smd")
+            if format is not None and format not in CREATE_SAVE_FORMATS:
+                raise AgentDocumentError("format must be md or reze")
+            format = agent_format(format)
             if title:
                 raise AgentDocumentError("Use filename for save_document; title applies to create_document")
             if filename is not None and (not isinstance(filename, str) or not filename or len(filename) > 160
@@ -565,8 +573,9 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                 raise AgentDocumentError("Desktop returned invalid close status")
             return bounded_result({**result, "target": path})
         if action in ("export", "export_document"):
-            if path is None or format not in ("pdf", "smd", "md", "mdzip"):
-                raise AgentDocumentError("export requires a source path and format pdf, smd, md, or mdzip")
+            if path is None or format not in LIVE_EXPORT_FORMATS:
+                raise AgentDocumentError("export requires a source path and format pdf, reze, md, or mdzip")
+            format = agent_format(format)
             tab_id = live_id(path)
             if tab_id is not None:
                 if not isinstance(expected_revision, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_revision):
@@ -586,7 +595,7 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                 return bounded_result({key: value for key, value in result.items()
                                    if key in ("jobId", "status", "filename", "format", "bytes", "sha256", "path")})
             if format == "mdzip":
-                raise AgentDocumentError("Filesystem export supports pdf, smd, or md; mdzip requires a live tab")
+                raise AgentDocumentError("Filesystem export supports pdf, reze, or md; mdzip requires a live tab")
             if output_path is None:
                 raise AgentDocumentError("Filesystem export requires output_path inside an allowed root")
             if format != "pdf" and options:
@@ -599,7 +608,7 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                 return export_pdf(store, path, output_path, options=options)
             if options:
                 raise AgentDocumentError("PDF options apply only to PDF export")
-            if format == "smd":
+            if format == "reze":
                 return export_smd(store, path, output_path)
             # Markdown export preserves the exact Markdown content and refuses overwrite.
             markdown = store.read_markdown(path)
@@ -782,7 +791,7 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                               name: str | None = None) -> dict[str, Any]:
         """Attach an image file (PNG, JPEG, SVG, GIF incl. animated, WebP, AVIF) to a note.
 
-        .smd: embedded in the bundle as assets/<name>. .md: copied into the
+        .reze: embedded in the bundle as assets/<name>. .md: copied into the
         assets/ folder beside the note. Either way the result's `markdown`
         (e.g. ![Name](assets/name.gif)) is the reference to insert with
         document_patch; the note text itself is not changed here."""
@@ -1099,7 +1108,7 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                      deviceId: str | None = None, width: int | None = None,
                      quality: str = "standard", includeImage: bool = True,
                      include_image: bool | None = None) -> list[Any]:
-        """Use FIRST for the current Super MD page or highlighted text. Returns readingContext JSON and an optional viewport image."""
+        """Use FIRST for the current Reze page or highlighted text. Returns readingContext JSON and an optional viewport image."""
         if quality not in ("standard", "high"):
             raise AgentDocumentError("quality must be 'standard' or 'high'")
         want_image = includeImage if include_image is None else include_image
@@ -1332,10 +1341,10 @@ def start_quick_tunnel(port: int, token: str, *, host="127.0.0.1", out=None, pro
     out = out or sys.stdout
     path = cloudflared_setup.find()
     if path is None:
-        print("Super MD MCP server: cloudflared is missing; downloading it from Cloudflare's GitHub releases…",
+        print("Reze MCP server: cloudflared is missing; downloading it from Cloudflare's GitHub releases…",
               file=sys.stderr, flush=True)
         path = cloudflared_setup.install(progress)
-        print(f"Super MD MCP server: installed {cloudflared_setup.version(path)} at {path}", file=sys.stderr, flush=True)
+        print(f"Reze MCP server: installed {cloudflared_setup.version(path)} at {path}", file=sys.stderr, flush=True)
     process_options = {}
     if os.name == "posix":
         process_options = {"start_new_session": True, "preexec_fn": _die_with_parent}
@@ -1357,7 +1366,7 @@ def start_quick_tunnel(port: int, token: str, *, host="127.0.0.1", out=None, pro
                 # connection; asking earlier gets a cached "no such host".
                 time.sleep(QUICK_TUNNEL_DNS_DELAY)
                 shown = True
-                print(f"Super MD MCP is online through a Cloudflare quick tunnel.\n"
+                print(f"Reze MCP is online through a Cloudflare quick tunnel.\n"
                       f"  MCP URL:       {url}/mcp   (send: Authorization: Bearer <token>)\n"
                       f"  Connector URL: {url}/s/{token}/mcp   (claude.ai, ChatGPT; it contains the token)\n"
                       f"  Claude Code:   claude mcp add --transport http super-md {url}/mcp "
@@ -1367,7 +1376,7 @@ def start_quick_tunnel(port: int, token: str, *, host="127.0.0.1", out=None, pro
         if not getattr(child, "supermd_stopping", False):
             # The public address is gone: stop serving rather than linger.
             import signal
-            print(f"Super MD MCP server: cloudflared stopped. {last_error}".rstrip(), file=sys.stderr, flush=True)
+            print(f"Reze MCP server: cloudflared stopped. {last_error}".rstrip(), file=sys.stderr, flush=True)
             os.kill(os.getpid(), signal.SIGTERM)
     threading.Thread(target=read, daemon=True).start()
     return child
@@ -1408,7 +1417,7 @@ def _token(args) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Super MD MCP server")
+    parser = argparse.ArgumentParser(description="Reze MCP server")
     parser.add_argument("--root", action="append", default=[], help="Explicit allowed workspace root (repeatable); optional for live-only")
     parser.add_argument("--transport", choices=("stdio", "streamable-http"), default="stdio")
     parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address; defaults to loopback")
@@ -1528,7 +1537,7 @@ def main(argv: list[str] | None = None) -> int:
                 listener.close()
         return 0
     except (ValueError, OSError, ImportError, RuntimeError) as exc:
-        print(f"Super MD MCP server: {exc}", file=sys.stderr)
+        print(f"Reze MCP server: {exc}", file=sys.stderr)
         return 2
 
 

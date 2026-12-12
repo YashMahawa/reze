@@ -34,6 +34,7 @@
     <id>dev.supermd.SuperMD</id>
     <binary>reze</binary>
     <binary>super-md</binary>
+    <mediatype>application/vnd.reze</mediatype>
     <mediatype>application/vnd.supermd.smd</mediatype>
   </provides>
   <keywords>

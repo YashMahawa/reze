@@ -8,7 +8,7 @@ Coming from Super MD? Reze is the same app under a new name: notes and settings 
 The native Windows app (a ZIP: unpack it anywhere and run Reze from the folder) now matches Linux:
 - **Reading:** lists hang their bullets and numbers in their own column; wide equations scroll sideways (breaking them onto lines is optional); code blocks with a header, syntax colours and Copy; pictures, formulas, tables and code copy from the right-click menu.
 - **Links** in Read draw in the accent, open on click (a note link in Reze, a web link in the browser) and preview on hover.
-- **Search across notes** (Ctrl+Shift+F), **New window** (Ctrl+Shift+N), **Export Reze (.smd)** and **PDF options** (paper, margins, text size, spacing, page numbers).
+- **Search across notes** (Ctrl+Shift+F), **New window** (Ctrl+Shift+N), **Export Reze (.reze)** and **PDF options** (paper, margins, text size, spacing, page numbers).
 - **Crisper text:** ClearType interface text at your display's scaling everywhere, including pickers and prompts that used to look small and blurry; smoother mode switches and sidebar.
 - **Live and Source:** Source highlights Markdown as on Linux (headings, bold, italic, maths and links in the accent, marks shown faint); both get Read's overlay scrollbar.
 - **Settings, as on Linux:**

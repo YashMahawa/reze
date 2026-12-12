@@ -29,22 +29,22 @@ progress information, and can be cancelled before publishing the result.
 ## Files and portable images
 
 Write ordinary notes as UTF-8 **`.md`**. Use normal Markdown, not vault metadata.
-**`.smd`** is the portable format: Markdown and image assets in one editable file.
+**`.reze`** is the portable format: Markdown and image assets in one editable file.
 Reze's source editor exposes its Markdown only, never a wall of image bytes.
-The old `.fmd` envelope and older *plain-text* `.smd` notes remain readable.
-Do not rename a plain Markdown file to `.smd` and claim its images are embedded.
+Older `.smd` notes (portable or *plain-text*) and the old `.fmd` envelope remain readable.
+Do not rename a plain Markdown file to `.reze` and claim its images are embedded.
 
-Agents can edit Markdown or SMD directly with revision-checked, targeted patches,
+Agents can edit Markdown or `.reze` notes directly with revision-checked, targeted patches,
 replace individual assets, and work with open unsaved tabs. See the
 [CLI and MCP guide](AGENT-INTERFACE.md). The lower-level engine also packs notes:
 
 ```sh
-smd-engine pack ./lesson.md ./lesson.smd
-smd-engine inspect ./lesson.smd
-smd-engine read ./lesson.smd --offset 0 --limit 16000
-smd-engine assets ./lesson.smd
-smd-engine extract ./lesson.smd assets/image-1.svg ./figure.svg
-smd-engine unpack ./lesson.smd ./unpacked
+smd-engine pack ./lesson.md ./lesson.reze
+smd-engine inspect ./lesson.reze
+smd-engine read ./lesson.reze --offset 0 --limit 16000
+smd-engine assets ./lesson.reze
+smd-engine extract ./lesson.reze assets/image-1.svg ./figure.svg
+smd-engine unpack ./lesson.reze ./unpacked
 ```
 
 `read` emits bounded Markdown, with continuation information on stderr. `inspect`
@@ -55,7 +55,7 @@ rejecting symlinks across destination ancestors, guarding Windows/FAT-reserved
 filenames, pre-checking all destination paths before writing, and publishing
 each file with exclusive `create_new` file creation (so removable FAT/exFAT folders
 work without hard links while existing files are never overwritten, rolling back
-newly created files on failure). Avoid `cat lesson.smd` or
+newly created files on failure). Avoid `cat lesson.reze` or
 putting its JSON/base64 envelope in an AI's context. Use file/image tools on the
 extracted asset separately. For edits, use `reze agent patch` and `replace-asset` to keep unchanged
 assets intact without unpacking or rewriting a document through a script. The GUI handles
@@ -68,7 +68,7 @@ JSON. Limits: 20 MB Markdown, 25 MB per image, 75 MB total images, 512 assets,
 120 MB envelope. New saves wrap the unchanged JSON v1 envelope in deterministic
 gzip compression. The reader detects it from its bytes, independently of the
 filename, and continues to accept legacy uncompressed JSON SMD/FMD. Compressed
-SMD needs Reze 0.6.14 or newer. Compression is lossless; image bytes, vector
+portable notes need Reze 0.6.14 or newer (the `.reze` name, 0.7.0). Compression is lossless; image bytes, vector
 paths and editable source are retained. The CLI does not download URLs or
 auto-run Python.
 
@@ -168,7 +168,7 @@ Python cells use a single source container with Copy and Run in its toolbar.
 Long Python source scrolls within that container; there is no nested source box.
 
 Interactive charts are two-dimensional. For **3D figures**, use a Python cell
-with Matplotlib; its generated SVG remains supported in notes, portable SMD
+with Matplotlib; its generated SVG remains supported in notes, portable `.reze`
 files and PDF exports. Run is explicit: opening a note never executes code.
 
 ````md
@@ -264,4 +264,4 @@ keep those bytes out of the conversational context.
 
 For an AI: produce `.md`, preserve exact math delimiters, use the schemas above,
 never hide required assets outside the note folder, and use CLI text/asset
-operations separately when working with `.smd`.
+operations separately when working with `.reze`.

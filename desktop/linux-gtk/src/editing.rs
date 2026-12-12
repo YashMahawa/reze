@@ -975,7 +975,7 @@ pub(super) fn insert_image_bytes(document: &Rc<DocumentWindow>, bytes: &[u8], ex
     }
 }
 
-/// Keep image bytes with the note: in an `.smd` bundle's assets, or in an
+/// Keep image bytes with the note: in a `.reze` bundle's assets, or in an
 /// `assets` folder beside a Markdown note. Returns the link target.
 pub(super) fn store(document: &DocumentWindow, bytes: &[u8], extension: &str, stem: &str) -> Option<String> {
     smd_portable::asset_mime(extension)?;

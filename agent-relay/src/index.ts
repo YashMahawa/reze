@@ -163,7 +163,7 @@ function rpc(group: Group, partial: Omit<RpcRequest, "requestId">): Promise<{ re
   const chosen = chooseDevice(group, partial.deviceId, partial.action === "patch_tab" || partial.action === "document_action" || partial.action === "replace_tab_asset" || (partial.action === "asset_action" && partial.assetAction === "attach"));
   const device = chosen.device;
   if (!device) return Promise.resolve({ error: chosen.error });
-  if (!device.socket || device.socket.readyState !== WebSocket.OPEN) return Promise.resolve({ error: "The selected Super MD device is offline." });
+  if (!device.socket || device.socket.readyState !== WebSocket.OPEN) return Promise.resolve({ error: "The selected Reze device is offline." });
   if (device.pending.size >= MAX_PENDING) return Promise.resolve({ error: "The selected device already has the maximum number of requests in progress." });
   const requestId = randomUUID();
   const request = validateRpcRequest({ requestId, ...partial, deviceId: device.deviceId });
@@ -340,7 +340,7 @@ server.on("upgrade", (req, socket, head) => {
   }
   const client = upgradeClient(req);
   if (trustProxyHops !== null && (clientSockets.get(client) ?? 0) >= SOCKETS_PER_CLIENT) { deny("429 Too Many Requests"); return; }
-  const displayName = safeHeader(req.headers["x-supermd-display-name"], 80) || "Super MD device";
+  const displayName = safeHeader(req.headers["x-supermd-display-name"], 80) || "Reze device";
   const platformHeader = req.headers["x-supermd-platform"];
   const platform = platformHeader === "android" ? "android" : "desktop";
   device.displayName = displayName;
@@ -398,6 +398,6 @@ function isMainModule(): boolean {
 if (isMainModule()) {
   setInterval(() => sweep(), SWEEP_INTERVAL_MS).unref();
   server.listen(port, process.env.HOST ?? (publicHost ? "0.0.0.0" : "127.0.0.1"), () => {
-    console.info(`Super MD relay listening on ${process.env.HOST ?? (publicHost ? "0.0.0.0" : "127.0.0.1")}:${port}`);
+    console.info(`Reze relay listening on ${process.env.HOST ?? (publicHost ? "0.0.0.0" : "127.0.0.1")}:${port}`);
   });
 }

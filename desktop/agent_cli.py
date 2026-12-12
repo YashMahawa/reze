@@ -1,4 +1,4 @@
-"""Headless, token-conscious Super MD document CLI (stdlib + documents.py only)."""
+"""Headless, token-conscious Reze document CLI (stdlib + documents.py only)."""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +32,7 @@ def _heading_selector(value: str) -> int | str:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = _JSONArgumentParser(description="Bounded, revision-guarded Super MD note operations")
+    parser = _JSONArgumentParser(description="Bounded, revision-guarded Reze note operations")
     parser.add_argument("--root", action="append", required=True, help="Explicit workspace root (repeatable)")
     parser.add_argument("--live-sessions-dir",help="Optional private live-session directory for MCP-equivalent calls")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -85,8 +85,9 @@ def _parser() -> argparse.ArgumentParser:
             p.add_argument("output_path")
             p.add_argument("--revision", required=True)
         elif command == "export":
-            p.add_argument("format", choices=("smd", "pdf", "obsidian"),
-                           help="smd, pdf, or obsidian (a .zip of plain Markdown and assets for Obsidian)")
+            p.add_argument("format", choices=("reze", "smd", "pdf", "obsidian"),
+                           help="reze (portable note), pdf, or obsidian (a .zip of plain Markdown and assets "
+                                "for Obsidian); smd is an old name for reze")
             p.add_argument("output_path", help="New output file path inside an allowed root")
             p.add_argument("--engine", help="Path to the native smd-engine executable")
             p.add_argument("--font-dir", help="Optional directory of TTF/OTF assets for PDF export")
@@ -208,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "extract":
             result = store.extract_asset(args.path, args.asset_name, args.output_path, expected_revision=args.revision)
         elif args.command == "export":
-            if args.format == "smd" and (args.options_json or args.options_file or args.font_dir):
+            if args.format in ("reze", "smd") and (args.options_json or args.options_file or args.font_dir):
                 raise AgentDocumentError("PDF options and font-dir apply only to PDF export")
             if bool(args.options_json) and bool(args.options_file):
                 raise AgentDocumentError("Provide only one of --options-json or --options-file")
