@@ -488,18 +488,11 @@ impl Writer<'_> {
         holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
         holder.setValue_type_forDimension(100.0, NSTextBlockValueType::PercentageValueType, NSTextBlockDimension::Width);
         let indent = crate::hang::indent(block.list_depth, block.quote_depth);
-        let cell = NSTextTableBlock::initWithTable_startingRow_rowSpan_startingColumn_columnSpan(
-            NSTextTableBlock::alloc(),
-            &holder,
-            0,
-            1,
-            0,
-            1,
-        );
-        cell.setBackgroundColor(Some(&ink.code));
+        // Rounded, as GTK's and Android's code cards (`RoundedCell`).
+        let cell = RoundedCell::new(&holder, &ink.code, CODE_RADIUS);
         pad(&cell, CODE_PAD.0, CODE_PAD.1);
         margin(&cell, indent, 4.0, 16.0);
-        let frame: Retained<NSTextBlock> = Retained::into_super(cell);
+        let frame: Retained<NSTextBlock> = Retained::into_super(Retained::into_super(cell));
         let outer = self.callout.as_ref().map(|(panel, _)| panel.clone());
         let in_block = |style: &NSMutableParagraphStyle, frame: Retained<NSTextBlock>| match &outer {
             Some(panel) => style.setTextBlocks(&NSArray::from_retained_slice(&[panel.clone(), frame])),
@@ -1663,5 +1656,49 @@ fn live_yaml_boundaries_disable_hyphen_ligatures() {
             assert_eq!(value.downcast_ref::<NSNumber>().unwrap().intValue(), 0);
             assert!(span.location + span.length >= at + 3);
         }
+    }
+}
+
+
+/// The corner radius of a code card, as GTK's.
+const CODE_RADIUS: f64 = 14.0;
+
+pub struct RoundedIvars {
+    fill: Retained<NSColor>,
+    radius: f64,
+}
+
+objc2::define_class!(
+    /// A text-table cell whose background is a rounded card: AppKit fills
+    /// `NSTextBlock` backgrounds as square rectangles.
+    #[unsafe(super(NSTextTableBlock, NSTextBlock, objc2_foundation::NSObject))]
+    #[ivars = RoundedIvars]
+    pub struct RoundedCell;
+
+    impl RoundedCell {
+        #[unsafe(method(drawBackgroundWithFrame:inView:characterRange:layoutManager:))]
+        fn draw_background(&self, frame: NSRect, _view: &objc2_app_kit::NSView, _range: objc2_foundation::NSRange, _layout: &AnyObject) {
+            use objc2::DefinedClass;
+            use objc2_app_kit::NSTextBlockLayer;
+            use objc2_foundation::NSRectEdge;
+            let margin = |edge| self.widthForLayer_edge(NSTextBlockLayer::Margin, edge);
+            let (left, right) = (margin(NSRectEdge::MinX), margin(NSRectEdge::MaxX));
+            let (top, bottom) = (margin(NSRectEdge::MinY), margin(NSRectEdge::MaxY));
+            let r = NSRect::new(
+                objc2_foundation::NSPoint::new(frame.origin.x + left, frame.origin.y + top),
+                objc2_foundation::NSSize::new((frame.size.width - left - right).max(0.0), (frame.size.height - top - bottom).max(0.0)),
+            );
+            let radius = self.ivars().radius;
+            self.ivars().fill.setFill();
+            objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, radius, radius).fill();
+        }
+    }
+);
+
+impl RoundedCell {
+    fn new(table: &NSTextTable, fill: &NSColor, radius: f64) -> Retained<Self> {
+        use objc2::Message;
+        let made = Self::alloc().set_ivars(RoundedIvars { fill: fill.retain(), radius });
+        unsafe { objc2::msg_send![super(made), initWithTable: table, startingRow: 0isize, rowSpan: 1isize, startingColumn: 0isize, columnSpan: 1isize] }
     }
 }
