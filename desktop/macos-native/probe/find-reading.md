@@ -13,3 +13,7 @@ Each list item below is long enough to wrap on a laptop screen, so its second an
 > - A list inside a quote, item one, written long enough that it wraps onto a second line under the item's text.
 
 Find this: colour, color, Colour. Item 1, item 2, item 30. The hanging indent of a wrapped line.
+
+A formula to find by its TeX: one dequeue can cost $\Theta(n)$, and
+
+$$(tail+1) \bmod N = head$$
