@@ -1,5 +1,14 @@
 use smd_document::editing::{self, Edit, Enter};
 
+/// RichEdit text is read back with LF line endings.
+pub fn differs_from_saved(text: &str, saved: &str) -> bool {
+    if saved.contains('\r') {
+        text != saved.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        text != saved
+    }
+}
+
 pub fn utf16_to_char(text: &str, offset: usize) -> usize {
     let mut units = 0;
     let mut chars = 0;
@@ -205,6 +214,14 @@ pub fn valid_note_title(title: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_to_saved_text_ignores_only_line_endings() {
+        assert!(!differs_from_saved("a\nb\n", "a\r\nb\r"));
+        assert!(!differs_from_saved("", ""));
+        assert!(differs_from_saved("a\nb", "a\r\nb\r\n"));
+        assert!(differs_from_saved(" ", ""));
+    }
 
     #[test]
     fn slash_replaces_one_character_and_selects_the_marker() {

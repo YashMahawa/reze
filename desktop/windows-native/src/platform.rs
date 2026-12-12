@@ -350,6 +350,10 @@ impl Document {
         self.file.as_ref().map(|file| file.path.as_path())
     }
 
+    fn differs_from_saved(&self, text: &str) -> bool {
+        editor::differs_from_saved(text, self.file.as_ref().map_or("", OpenNote::markdown))
+    }
+
     fn text(&self) -> &str {
         self.draft
             .as_deref()
@@ -1950,7 +1954,7 @@ impl Window {
         let apply = |doc: &mut Document| {
             let Some(path) = doc.path() else { return };
             if let Some(text) = drafts.get(&path.display().to_string()) {
-                if doc.file.as_ref().is_none_or(|file| file.markdown() != text) {
+                if doc.differs_from_saved(text) {
                     doc.draft = Some(text.clone());
                     doc.dirty = true;
                 }
@@ -1968,6 +1972,25 @@ impl Window {
             });
         }
         self.activate(parent);
+    }
+
+    unsafe fn text_changed(&self, parent: HWND) {
+        let text = self.source_text();
+        let mut doc = self.document.borrow_mut();
+        let dirty = doc.differs_from_saved(&text);
+        let changed = doc.dirty != dirty;
+        doc.dirty = dirty;
+        if !dirty {
+            doc.draft = None;
+        }
+        doc.autosave_at = (dirty && doc.file.is_some() && self.session.borrow().preferences.autosave)
+            .then(|| std::time::Instant::now() + std::time::Duration::from_millis(900));
+        drop(doc);
+        if changed {
+            self.refresh_tabs(parent);
+        }
+        self.arm_autosave(parent);
+        SetTimer(parent, DRAFT_TIMER, 3000, None);
     }
 
     unsafe fn stash(&self) {
@@ -2787,11 +2810,11 @@ impl Window {
                 need_active()?;
                 check_revision()?;
                 let next = payload["source"].as_str().ok_or("source must be text")?;
-                self.populating.set(true);
+                if !self.load_editor() {
+                    return Err("Could not load the editor".to_owned());
+                }
                 self.set_editor_text(wide(next).as_ptr());
-                self.populating.set(false);
-                self.document.borrow_mut().dirty = true;
-                self.refresh_tabs(hwnd);
+                self.text_changed(hwnd);
                 match self.mode.get() {
                     Mode::Live | Mode::Source => self.refresh_live(true),
                     Mode::Read => self.render(),
@@ -2804,7 +2827,7 @@ impl Window {
                     "tabId": id,
                     "revision": crate::bridge::revision(next),
                     "sourceLength": next.chars().count(),
-                    "isDirty": true,
+                    "isDirty": self.document.borrow().dirty,
                 }))
             }
             "get_context" => {
@@ -6418,18 +6441,7 @@ unsafe extern "system" fn window_proc(
                 window.hang_paragraphs(Some(caret as usize));
                 // Typed text would take a match's wash; it returns on the next search.
                 window.wash_source(&[], None);
-                if !window.document.borrow().dirty {
-                    window.document.borrow_mut().dirty = true;
-                    window.refresh_tabs(hwnd);
-                }
-                if window.session.borrow().preferences.autosave
-                    && window.document.borrow().file.is_some()
-                {
-                    window.document.borrow_mut().autosave_at =
-                        Some(std::time::Instant::now() + std::time::Duration::from_millis(900));
-                    window.arm_autosave(hwnd);
-                }
-                SetTimer(hwnd, DRAFT_TIMER, 3000, None);
+                window.text_changed(hwnd);
                 if window.mode.get() == Mode::Split {
                     KillTimer(hwnd, 1);
                     SetTimer(hwnd, 1, 140, None);
