@@ -113,9 +113,19 @@ class MarkdownExportTest {
             "<!DOCTYPE svg [<!ENTITY xxe \"boom\">]><svg xmlns=\"http://www.w3.org/2000/svg\"><text>&xxe;</text></svg>".toByteArray(),
             byteArrayOf('<'.code.toByte(), 's'.code.toByte(), 'v'.code.toByte(), 'g'.code.toByte(), '>'.code.toByte(), 0xff.toByte()),
         )
+        // Hostile but well-formed SVGs are exported cleaned (inert, like the desktop apps);
+        // ones that can't be cleaned (XML entities, invalid UTF-8) are refused.
         for (unsafe in unsafePayloads) {
-            assertThrows(IllegalArgumentException::class.java) {
-                MarkdownExport(context, "Welcome.md", "# Welcome\n\n![Bad](bad.svg)\n", JSONObject().put("bad.svg", svgDataUrl(unsafe)))
+            val text = String(unsafe, Charsets.UTF_8)
+            if ("<!ENTITY" in text || unsafe.last() == 0xff.toByte()) {
+                assertThrows(IllegalArgumentException::class.java) {
+                    MarkdownExport(context, "Welcome.md", "# Welcome\n\n![Bad](bad.svg)\n", JSONObject().put("bad.svg", svgDataUrl(unsafe)))
+                }
+            } else {
+                val export = MarkdownExport(context, "Welcome.md", "# Welcome\n\n![Bad](bad.svg)\n", JSONObject().put("bad.svg", svgDataUrl(unsafe)))
+                val svg = readZip(ByteArrayOutputStream().also(export::writeZip).toByteArray()).entries.single { it.key.endsWith(".svg") }.value
+                requireSafeSvg(svg)
+                export.close()
             }
         }
         val stagingRoot = File(context.cacheDir, "markdown-export")

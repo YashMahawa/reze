@@ -75,9 +75,11 @@ export const assetPathField = z.string().min(1).max(4096);
 export const assetMimeTypeSchema = z.enum(ASSET_MIME_TYPES);
 export const assetMimeTypeField = assetMimeTypeSchema.optional();
 export const assetBodyField = z.string().max(MAX_ASSET_BASE64_CHARS).describe("Base64-encoded original bytes, including UTF-8 SVG; not raw SVG text or a data URL").optional();
-export const exportFormatSchema = z.enum(EXPORT_FORMATS);
+/** Agents call the portable note format "reze"; apps still take "smd" on the wire, so map it here. */
+export const wirePortableFormat = (value: unknown): unknown => (typeof value === "string" && value.toLowerCase() === "reze" ? "smd" : value);
+export const exportFormatSchema = z.preprocess(wirePortableFormat, z.enum(EXPORT_FORMATS));
 export const exportFormatField = exportFormatSchema.optional();
-export const createSaveFormatSchema = z.enum(CREATE_SAVE_FORMATS);
+export const createSaveFormatSchema = z.preprocess(wirePortableFormat, z.enum(CREATE_SAVE_FORMATS));
 export const repairIndicesSchema = z.array(z.number().int().min(0)).min(1).max(40);
 export const documentContentField = z.string().max(60_000).optional();
 export const pageSizeSchema = z.enum(["a3", "a4", "a5", "a6", "iso-b4", "iso-b5", "iso-b6", "letter", "legal", "tabloid", "executive"]);

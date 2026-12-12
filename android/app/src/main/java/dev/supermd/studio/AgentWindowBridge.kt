@@ -258,7 +258,7 @@ private fun encodeImage(bitmap: Bitmap, jpeg: Boolean): JSONObject {
             val safeArgs = JSONObject(args.toString())
             pendingAgentExport = safeArgs
             val jobId = args.optString("requestId")
-            val format = args.optString("format", "pdf")
+            val format = agentWireFormat(args.optString("format", "pdf"))
             check(format in setOf("pdf", "smd", "md", "mdzip")) { "Unsupported export format" }
             val requestedName = args.optString("filename").takeIf { it.isNotBlank() }
                 ?: args.optString("id").takeIf { it.isNotBlank() } ?: noteStem(activeNoteName).ifBlank { "Untitled" }

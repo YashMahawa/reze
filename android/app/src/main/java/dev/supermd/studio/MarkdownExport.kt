@@ -29,7 +29,7 @@ private val externalSvgUrl = Regex("url\\(\\s*['\"]?(?:https?:|//|file:|javascri
 private val externalSvgStyle = Regex("url\\(\\s*['\"]?(?:https?:|//|file:|javascript:)|@import", RegexOption.IGNORE_CASE)
 private val svgEntityDecl = Regex("<!ENTITY\\b", RegexOption.IGNORE_CASE)
 
-internal fun requireSafeSvg(bytes: ByteArray) {
+private fun parseSvgRoot(bytes: ByteArray): Element {
     val source = try {
         Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
@@ -65,6 +65,11 @@ internal fun requireSafeSvg(bytes: ByteArray) {
     val root = document.documentElement ?: throw IllegalArgumentException("This SVG is not valid XML")
     val rootName = (root.localName ?: root.tagName.substringAfter(':')).lowercase()
     require(rootName == "svg") { "This SVG is not valid XML" }
+    return root
+}
+
+internal fun requireSafeSvg(bytes: ByteArray) {
+    val root = parseSvgRoot(bytes)
     val stack = ArrayDeque<Element>().apply { add(root) }
     while (stack.isNotEmpty()) {
         val element = stack.removeLast()
@@ -93,6 +98,50 @@ internal fun requireSafeSvg(bytes: ByteArray) {
             if (child is Element) stack.add(child)
         }
     }
+}
+
+/**
+ * The SVG with anything that could run or fetch removed: script, foreignObject, iframe, object and
+ * embed elements, on* handlers, links that are not in-document or embedded images, external url()
+ * values and <style> blocks that import or fetch. A safe SVG comes back byte-for-byte unchanged.
+ * Throws if the bytes are not an SVG at all (or declare XML entities).
+ */
+internal fun cleanSvg(bytes: ByteArray): ByteArray {
+    if (runCatching { requireSafeSvg(bytes) }.isSuccess) return bytes
+    val root = parseSvgRoot(bytes)
+    val stack = ArrayDeque<Element>().apply { add(root) }
+    while (stack.isNotEmpty()) {
+        val element = stack.removeLast()
+        val attributes = element.attributes
+        for (i in attributes.length - 1 downTo 0) {
+            val attr = attributes.item(i)
+            val fullName = attr.nodeName
+            val local = (attr.localName ?: fullName.substringAfter(':')).lowercase()
+            val value = attr.nodeValue.orEmpty().trim()
+            val isLink = fullName.equals("href", ignoreCase = true) || fullName.equals("xlink:href", ignoreCase = true) ||
+                (local == "href" && !fullName.startsWith("xmlns", ignoreCase = true))
+            if (fullName.startsWith("on", ignoreCase = true) || local.startsWith("on") ||
+                (isLink && !allowedSvgHref.containsMatchIn(value)) || externalSvgUrl.containsMatchIn(value)) {
+                (attr as org.w3c.dom.Attr).ownerElement.removeAttributeNode(attr)
+            }
+        }
+        val children = element.childNodes
+        for (i in children.length - 1 downTo 0) {
+            val child = children.item(i) as? Element ?: continue
+            val tag = (child.localName ?: child.tagName.substringAfter(':')).lowercase()
+            if (tag in forbiddenSvgElements || (tag == "style" && externalSvgStyle.containsMatchIn(child.textContent.orEmpty()))) {
+                element.removeChild(child)
+            } else stack.add(child)
+        }
+    }
+    val out = java.io.StringWriter()
+    javax.xml.transform.TransformerFactory.newInstance().newTransformer().apply {
+        setOutputProperty(javax.xml.transform.OutputKeys.OMIT_XML_DECLARATION, "yes")
+        setOutputProperty(javax.xml.transform.OutputKeys.ENCODING, "UTF-8")
+    }.transform(javax.xml.transform.dom.DOMSource(root), javax.xml.transform.stream.StreamResult(out))
+    val cleaned = out.toString().toByteArray(Charsets.UTF_8)
+    requireSafeSvg(cleaned)
+    return cleaned
 }
 
 internal fun markdownAssetPath(raw: String): String {

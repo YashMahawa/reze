@@ -68,8 +68,8 @@ test("TOOL_INPUT_SCHEMAS and validateRpcRequest conform to docs/agent-contract.j
   assert.deepEqual([...EXPORT_FORMATS], contract.exportFormats.live);
   assert.deepEqual([...CREATE_SAVE_FORMATS], contract.exportFormats.createAndSave);
   for (const fmt of contract.exportFormats.createAndSave as string[]) assert.equal(validateRpcRequest({ requestId: "r1", action: "document_action", documentAction: "create", format: fmt }).format, fmt);
-  assert.throws(() => validateRpcRequest({ requestId: "r1", action: "document_action", documentAction: "create", format: "pdf" }), /md or smd/);
-  assert.throws(() => validateRpcRequest({ requestId: "r1", action: "document_action", documentAction: "save", tabId: "t1", expectedRevision: rev, options: { format: "mdzip" } }), /md or smd/);
+  assert.throws(() => validateRpcRequest({ requestId: "r1", action: "document_action", documentAction: "create", format: "pdf" }), /md or reze/);
+  assert.throws(() => validateRpcRequest({ requestId: "r1", action: "document_action", documentAction: "save", tabId: "t1", expectedRevision: rev, options: { format: "mdzip" } }), /md or reze/);
 
   assert.equal(TOOL_INPUT_SCHEMAS.read_tab.shape.limit.safeParse(contract.pagination.readPageMaxChars).success, true);
   assert.equal(TOOL_INPUT_SCHEMAS.read_tab.shape.limit.safeParse(contract.pagination.readPageMaxChars + 1).success, false);

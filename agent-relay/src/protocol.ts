@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  assetIdSchema, assetListLimitSchema, assetListOffsetSchema, assetMimeTypeSchema, assetOffsetSchema, createSaveFormatSchema,
+  wirePortableFormat, assetIdSchema, assetListLimitSchema, assetListOffsetSchema, assetMimeTypeSchema, assetOffsetSchema, createSaveFormatSchema,
   deviceIdSchema, diagramIdSchema, diagramListLimitSchema, documentContentField, documentViewSchema, exportFormatSchema,
   headingIndexField, imageFormatSchema, isValidCompatPortableAssetName, isValidPortableAssetName, jobIdSchema,
   MAX_ASSET_BASE64_CHARS, MAX_ASSET_BYTES, MAX_HEADING_BYTES, MAX_RELAY_OPTIONS_BYTES, MAX_RPC_QUERY_BYTES, MAX_TEXT_BYTES,
@@ -45,6 +45,10 @@ function check<T>(schema: z.ZodType<T>, value: unknown, message: string): void {
 export function validateRpcRequest(value: unknown): RpcRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid RPC request");
   const r = value as Record<string, unknown>;
+  if ("format" in r) r.format = wirePortableFormat(r.format);
+  if (r.options && typeof r.options === "object" && !Array.isArray(r.options) && "format" in r.options) {
+    const options = r.options as Record<string, unknown>; options.format = wirePortableFormat(options.format);
+  }
   for (const key of SEARCH_BOOLEAN_FLAGS) check(z.boolean(), r[key], `Invalid ${key}`);
   if (Object.keys(r).some((key) => !RPC_ALLOWED_KEYS.has(key))) throw new Error("Unknown RPC field");
   if (!requestIdSchema.safeParse(r.requestId).success) throw new Error("Invalid requestId");
@@ -89,7 +93,7 @@ export function validateRpcRequest(value: unknown): RpcRequest {
   if (r.action === "document_action") {
     if (typeof r.documentAction !== "string" || !DOCUMENT_ACTIONS.has(r.documentAction)) throw new Error("Unsupported document action");
     const opts = r.options as Record<string, unknown> | undefined;
-    if (r.documentAction === "create" || r.documentAction === "save") check(createSaveFormatSchema, r.format ?? opts?.format, "Create/save format must be md or smd");
+    if (r.documentAction === "create" || r.documentAction === "save") check(createSaveFormatSchema, r.format ?? opts?.format, "Create/save format must be md or reze");
     if (r.documentAction === "outline") check(diagramListLimitSchema, r.limit ?? opts?.limit, "Outline limit must be between 1 and 80");
   }
   if (["read_tab", "search_tab", "patch_tab", "render_tab", "list_diagrams", "get_diagram", "get_diagram_image", "replace_tab_asset", "asset_action"].includes(r.action) && typeof r.tabId !== "string") throw new Error("tabId is required");

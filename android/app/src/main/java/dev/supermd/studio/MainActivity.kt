@@ -870,8 +870,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                 }
                 "export_document" -> withTab { note, base ->
                     requireRevision()
-                    val format = request.optString("format")
-                    require(format in setOf("pdf", "smd", "md", "mdzip")) { "Export format must be pdf, smd, md or mdzip" }
+                    val format = agentWireFormat(request.optString("format"))
+                    require(format in setOf("pdf", "smd", "md", "mdzip")) { "Export format must be pdf, reze, md or mdzip" }
                     val options = JSONObject((request.optJSONObject("options") ?: JSONObject()).toString())
                     val rawArchive = options.opt("archive") ?: request.opt("archive")
                     require(rawArchive == null || rawArchive is Boolean) { "Export archive option must be a boolean" }

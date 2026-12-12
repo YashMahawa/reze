@@ -270,7 +270,8 @@ class MediaStorage(private val context: Context) {
         }
         return encoded
     }
-    private fun store(name: String, type: String, bytes: ByteArray): JSONObject {
+    private fun store(name: String, type: String, raw: ByteArray): JSONObject {
+        val bytes = if (type.substringBefore(';') == "image/svg+xml") cleanSvg(raw) else raw
         val extension = when(type.substringBefore(';')) { "image/png" -> "png"; "image/jpeg" -> "jpg"; "image/gif" -> "gif"; "image/webp" -> "webp"; "image/avif" -> "avif"; "image/svg+xml" -> "svg"; else -> error("Unsupported image type") }
         require(bytes.size <= 25_000_000)
         val file = File(attachments, "import-${UUID.randomUUID()}.$extension")
@@ -279,11 +280,12 @@ class MediaStorage(private val context: Context) {
     }
 
     /** Canonical image data URL for a relay-supplied portable asset. */
-    fun portableImageData(type: String, bytes: ByteArray): String {
+    fun portableImageData(type: String, raw: ByteArray): String {
         val mime = type.substringBefore(';').lowercase()
         require(mime in setOf("image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/svg+xml")) { "Unsupported image type" }
-        require(bytes.size in 1..1_048_576) { "Relay supplied assets are limited to 1 MiB" }
-        requireMediaSignature(mime, bytes)
+        require(raw.size in 1..1_048_576) { "Relay supplied assets are limited to 1 MiB" }
+        requireMediaSignature(mime, raw)
+        val bytes = if (mime == "image/svg+xml") cleanSvg(raw) else raw
         val encoded = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
         cacheValidatedDataUrl(encoded, mime, bytes.size)
         return encoded
@@ -321,7 +323,9 @@ class MediaStorage(private val context: Context) {
 
     fun assetMime(name: String): String = mime(name)
 
-    fun decodePortableImage(data: String): Pair<String, ByteArray> = decode(data)
+    /** A portable note's image; SVGs come back cleaned of scripts, handlers and external references. */
+    fun decodePortableImage(data: String): Pair<String, ByteArray> =
+        decode(data).let { (type, bytes) -> if (type == "image/svg+xml") type to cleanSvg(bytes) else type to bytes }
 
     fun requirePortableImage(type: String, bytes: ByteArray) = requireMediaSignature(type.substringBefore(';').lowercase(), bytes)
 
@@ -371,7 +375,7 @@ class MediaStorage(private val context: Context) {
             }
             require(result.length() < 32) { "Insert at most 32 images at a time" }
             val bytes = context.contentResolver.openGuardedInputStream(uri)?.use { readLimited(it, 25_000_000) } ?: error("Image permission is unavailable")
-            val validSignature = runCatching { requireMediaSignature(resolvedMime, bytes) }.isSuccess
+            val validSignature = runCatching { requireMediaSignature(resolvedMime, bytes); if (resolvedMime == "image/svg+xml") cleanSvg(bytes) }.isSuccess
             if (!validSignature) {
                 skipped++
                 continue

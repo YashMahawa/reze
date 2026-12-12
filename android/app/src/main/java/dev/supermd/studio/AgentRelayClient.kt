@@ -187,6 +187,8 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
     }
 
     private fun normalizeDocumentOptions(request: JSONObject) {
+        normalizePortableFormat(request)
+        request.optJSONObject("options")?.let(::normalizePortableFormat)
         if (request.optString("action") != "document_action") return
         val action = request.optString("documentAction")
         if (action == "export_chunk") {
@@ -255,8 +257,8 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
                 require(REVISION.matches(request.optString("expectedRevision"))) { "A current document revision is required" }
             if (docAction == "save" && request.optJSONObject("options")?.optBoolean("saveAs", false) == true)
                 require(request.optString("filename").isNotBlank()) { "Save As requires an explicit filename" }
-            if (docAction == "create" && request.has("format")) require(request.getString("format") in setOf("md", "smd")) { "Create format must be md or smd" }
-            if (docAction == "save" && request.has("format")) require(request.getString("format") in setOf("md", "smd")) { "Save format must be md or smd" }
+            if (docAction == "create" && request.has("format")) require(request.getString("format") in setOf("md", "smd")) { "Create format must be md or reze" }
+            if (docAction == "save" && request.has("format")) require(request.getString("format") in setOf("md", "smd")) { "Save format must be md or reze" }
             if (docAction == "export_chunk") {
                 require(!request.has("offset") || request.getLong("offset") >= 0L) { "Export chunk offset must be a non-negative byte position" }
                 require(!request.has("limit") || request.getInt("limit") in 1..MAX_EXPORT_CHUNK_BYTES) { "Export chunk limit must be 1–524288 bytes" }
@@ -399,4 +401,12 @@ internal fun asciiHeaderValue(text: String, fallback: String = "Reze Android"): 
         .filter { it in ' '..'~' }
         .replace(Regex("""\s{2,}"""), " ").trim().trim('-').trim()
     return folded.takeIf { value -> value.any { it.isLetterOrDigit() } } ?: fallback
+}
+
+/** Agents call the portable format "reze"; inside the app it is still "smd" (the old name stays accepted). */
+internal fun agentWireFormat(format: String): String = if (format.equals("reze", ignoreCase = true)) "smd" else format
+
+internal fun normalizePortableFormat(request: JSONObject) {
+    val format = request.opt("format")
+    if (format is String) request.put("format", agentWireFormat(format))
 }

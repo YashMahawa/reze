@@ -14,12 +14,12 @@ internal class StrictGzipInputStream(input: InputStream, private val outputLimit
         var count = 0L
         override fun read(): Int {
             val value = super.read()
-            if (value >= 0 && ++count > 120_000_000L) throw IOException("Compressed SMD exceeds 120 MB")
+            if (value >= 0 && ++count > 120_000_000L) throw IOException("Compressed Reze note exceeds 120 MB")
             return value
         }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             val size = super.read(buffer, offset, length)
-            if (size > 0 && (count + size).also { count = it } > 120_000_000L) throw IOException("Compressed SMD exceeds 120 MB")
+            if (size > 0 && (count + size).also { count = it } > 120_000_000L) throw IOException("Compressed Reze note exceeds 120 MB")
             return size
         }
     }
@@ -38,11 +38,11 @@ internal class StrictGzipInputStream(input: InputStream, private val outputLimit
         catch (error: Exception) { inflater.end(); source.close(); throw error }
     }
 
-    private fun required(): Int = source.read().also { if (it < 0) throw IOException("Compressed SMD is truncated") }
+    private fun required(): Int = source.read().also { if (it < 0) throw IOException("Compressed Reze note is truncated") }
     private fun readHeader() {
         val headerCrc = CRC32()
         fun headerByte(): Int = required().also(headerCrc::update)
-        if (headerByte() != 0x1f || headerByte() != 0x8b || headerByte() != 8) throw IOException("Invalid gzip SMD header")
+        if (headerByte() != 0x1f || headerByte() != 0x8b || headerByte() != 8) throw IOException("Invalid gzip header in Reze note")
         val flags = headerByte()
         if (flags and 0xe0 != 0) throw IOException("Invalid gzip flags")
         repeat(6) { headerByte() } // MTIME, XFL, OS
@@ -73,14 +73,14 @@ internal class StrictGzipInputStream(input: InputStream, private val outputLimit
         while (true) {
             if (inflater.needsInput()) {
                 inputLength = source.read(compressed)
-                if (inputLength < 0) throw IOException("Compressed SMD is truncated")
+                if (inputLength < 0) throw IOException("Compressed Reze note is truncated")
                 inflater.setInput(compressed, 0, inputLength)
             }
             val count = try { inflater.inflate(buffer, offset, length) }
-            catch (error: DataFormatException) { throw IOException("Invalid compressed SMD", error) }
+            catch (error: DataFormatException) { throw IOException("Invalid compressed Reze note", error) }
             if (count > 0) {
                 outputSize += count
-                if (outputSize > outputLimit) throw IOException("Inflated SMD exceeds 120 MB")
+                if (outputSize > outputLimit) throw IOException("Unpacked Reze note exceeds 120 MB")
                 checksum.update(buffer, offset, count)
                 return count
             }
@@ -89,14 +89,14 @@ internal class StrictGzipInputStream(input: InputStream, private val outputLimit
                 if (remaining > 0) source.unread(compressed, inputLength - remaining, remaining)
                 val expectedCrc = readLittleEndian32()
                 val expectedSize = readLittleEndian32()
-                if (expectedCrc != checksum.value || expectedSize != (outputSize and 0xffffffffL)) throw IOException("Compressed SMD checksum mismatch")
-                if (source.read() != -1) throw IOException("SMD gzip stream contains trailing or concatenated data")
+                if (expectedCrc != checksum.value || expectedSize != (outputSize and 0xffffffffL)) throw IOException("Compressed Reze note checksum mismatch")
+                if (source.read() != -1) throw IOException("Reze note gzip stream contains trailing or concatenated data")
                 verified = true
                 return -1
             }
-            if (inflater.needsDictionary()) throw IOException("Compressed SMD requires a dictionary")
+            if (inflater.needsDictionary()) throw IOException("Compressed Reze note requires a dictionary")
             if (inflater.needsInput()) continue
-            throw IOException("Invalid compressed SMD stream")
+            throw IOException("Invalid compressed Reze note stream")
         }
     }
 

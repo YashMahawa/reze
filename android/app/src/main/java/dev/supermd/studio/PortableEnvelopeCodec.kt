@@ -288,7 +288,7 @@ internal class PortableEnvelopeCodec(
                             targetFile.writeBytes(bytes)
                             media.portableAssetExtractions.incrementAndGet()
                             val expectedLen = "data:$type;base64,".length + ((bytes.size + 2) / 3) * 4
-                            val canonicalUrl = if (rawValue.length == expectedLen && media.lookupValidatedMeta(rawValue) != null) rawValue
+                            val canonicalUrl = if (type != "image/svg+xml" && rawValue.length == expectedLen && media.lookupValidatedMeta(rawValue) != null) rawValue
                             else "data:$type;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
                             media.cacheWrittenLocalAsset(targetFile, type, bytes.size, canonicalUrl)
                         }
@@ -299,7 +299,7 @@ internal class PortableEnvelopeCodec(
                 reader.endObject()
                 require(reader.peek() == JsonToken.END_DOCUMENT) { "Unexpected data after the FMD envelope" }
             }
-            require(format in PORTABLE_FORMATS && version == 1 && markdown != null) { "Unsupported portable SMD file" }
+            require(format in PORTABLE_FORMATS && version == 1 && markdown != null) { "Unsupported Reze note file" }
             return MediaStorage.Opened(markdown!!, directory)
         } catch (error: Exception) {
             media.invalidateLocalAsset(root)
@@ -370,7 +370,7 @@ internal class PortableEnvelopeCodec(
             reader.endObject()
             require(reader.peek() == JsonToken.END_DOCUMENT) { "Unexpected data after the FMD envelope" }
         }
-        require(format in PORTABLE_FORMATS && version == 1 && markdown != null) { "Unsupported portable SMD file" }
+        require(format in PORTABLE_FORMATS && version == 1 && markdown != null) { "Unsupported Reze note file" }
         return markdown == expectedMarkdown && allAssetsMatched && seenSources.size == expectedAssets.length()
     }
 
@@ -414,13 +414,15 @@ internal class PortableEnvelopeCodec(
                     reusableFile.copyTo(destFile, overwrite = true)
                     media.cacheWrittenLocalAsset(destFile, type, byteSize, reusableData)
                 } else if (predecoded != null) {
-                    val (type, bytes) = predecoded
+                    val (type, decoded) = predecoded
+                    val bytes = if (type == "image/svg+xml") cleanSvg(decoded) else decoded
                     require(bytes.size <= MAX_PORTABLE_ASSET_BYTES) { "Image exceeds 25 MB" }
                     require(media.assetMime(source) == type) { "Image extension does not match its type" }
                     total += bytes.size; require(total <= MAX_PORTABLE_TOTAL_ASSET_BYTES) { "FMD assets exceed 75 MB" }
                     destFile.writeBytes(bytes)
                     media.portableAssetExtractions.incrementAndGet()
-                    media.cacheWrittenLocalAsset(destFile, type, bytes.size, rawValue)
+                    media.cacheWrittenLocalAsset(destFile, type, bytes.size,
+                        if (bytes === decoded) rawValue else "data:$type;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
                 } else {
                     val (type, bytes) = media.decodePortableImage(rawValue)
                     require(media.assetMime(source) == type) { "Image extension does not match its type" }

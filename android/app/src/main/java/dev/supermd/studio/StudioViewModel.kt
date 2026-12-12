@@ -1032,6 +1032,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
 
     fun prepareShare(format: String): Boolean {
+        @Suppress("NAME_SHADOWING") val format = agentWireFormat(format)
         if (mutable.value.busy || format !in listOf("pdf", "smd", "md", "mdzip")) return false
         val folder = File(getApplication<Application>().cacheDir, "share/${UUID.randomUUID()}").apply { mkdirs() }
         val filename = if (format == "mdzip") ExportFilename.suggestedName(mutable.value.active.name, NativeExportFormat.MARKDOWN).removeSuffix(".md") + ".zip"
@@ -1254,6 +1255,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         }
     }
     fun newNote(titleHint: String? = null, content: String? = null, background: Boolean = false, format: String = "md", onCreated: ((Note?) -> Unit)? = null) {
+        @Suppress("NAME_SHADOWING") val format = agentWireFormat(format)
         if (format !in setOf("md", "smd")) { onCreated?.invoke(null); return }
         openRequests.invalidate()
         viewModelScope.launch {
