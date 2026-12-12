@@ -95,6 +95,10 @@ pub struct GraphicsPreview {
     max_height: Cell<f64>,
     /// Diagrams may grow this much past their own size (the presenter).
     picture_scale: Cell<f64>,
+    /// The last column width given to `resize_pictures` (0 until then).
+    /// A step card's hidden step is never allocated, so its view's own
+    /// width says nothing; this is the width its card gave it.
+    column: Cell<i32>,
     /// Formulas typeset for this page (in its ink), handed to the next
     /// render of the same page so an edit in Split never flashes TeX.
     typeset: RefCell<HashMap<MathSnippet, (crate::formula_texture::FormulaTexture, i32)>>,
@@ -159,6 +163,7 @@ impl GraphicsPreview {
             whole: Cell::new(false),
             max_height: Cell::new(MAX_PICTURE_HEIGHT),
             picture_scale: Cell::new(1.0),
+            column: Cell::new(0),
             typeset: RefCell::new(HashMap::new()),
             ink: view.color(),
         });
@@ -508,7 +513,23 @@ impl GraphicsPreview {
             .collect()
     }
 
+    /// The width pictures fit: the column last given to `resize_pictures`,
+    /// else the reader's column, else what the view measures.
+    fn picture_width(&self, view: &gtk::TextView) -> i32 {
+        Some(self.column.get())
+            .filter(|width| *width > 0)
+            .or_else(|| {
+                view.downcast_ref::<crate::decorations::ReaderView>()
+                    .map(|reader| reader.column_width())
+                    .filter(|width| *width > 0)
+            })
+            .unwrap_or_else(|| view.width() - view.left_margin() - view.right_margin())
+    }
+
     pub(super) fn resize_pictures(&self, width: i32) {
+        if width > 0 {
+            self.column.set(width);
+        }
         let width = width.clamp(100, MAX_PICTURE_WIDTH);
         for picture in self.diagrams.borrow().values() {
             let width = f64::from(width).min(picture.cap);
@@ -522,6 +543,17 @@ impl GraphicsPreview {
         }
     }
 
+    /// The laid-out width of each picture loaded so far.
+    #[cfg(test)]
+    pub(super) fn picture_widths(&self) -> Vec<i32> {
+        self.diagrams.borrow().values().map(|picture| picture.visual.intrinsic_width()).collect()
+    }
+
+    #[cfg(test)]
+    pub(super) fn loading(&self) -> bool {
+        self.loading_pictures.get()
+    }
+
     fn load_pictures(
         self: &Rc<Self>,
         items: Vec<PendingGraphic>,
@@ -529,11 +561,7 @@ impl GraphicsPreview {
         view: &gtk::TextView,
         trace: bool,
     ) {
-        let width = view
-            .downcast_ref::<crate::decorations::ReaderView>()
-            .map(|reader| reader.column_width())
-            .filter(|width| *width > 0)
-            .unwrap_or_else(|| view.width() - view.left_margin() - view.right_margin());
+        let width = self.picture_width(view);
         let queued = Instant::now();
         let mut placements = Vec::with_capacity(items.len() + reload.len());
         let mut pictures = Vec::with_capacity(placements.capacity());
@@ -617,6 +645,10 @@ impl GraphicsPreview {
                 return;
             };
             preview.loading_pictures.set(false);
+            // The column may have changed while the pictures loaded (a card
+            // built before its page was laid out was first sized at 1 px):
+            // fit them to the column as it is now.
+            let width = preview.view.upgrade().map_or(width, |view| preview.picture_width(&view));
             if let Ok(output) = output {
                 let mut progress = false;
                 let mut processed_fresh = false;

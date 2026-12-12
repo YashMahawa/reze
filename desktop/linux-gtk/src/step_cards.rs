@@ -177,6 +177,8 @@ impl Body {
         }
         if let Some(graphics) = &self.graphics {
             graphics.resize_pictures(width);
+            // A bitmap loaded for a narrower column is redrawn sharp.
+            graphics.schedule();
         }
         for deck in &self.nested {
             deck.resize(width);
@@ -1503,6 +1505,64 @@ mod tests {
         window.close();
         parent.close();
         assert!(overlay && followed.get(), "overlay={overlay}, followed={}", followed.get());
+    }
+
+    fn context() -> Context {
+        Context {
+            file: gio::File::for_path("/nonexistent/note.md"),
+            format: crate::note::Format::Markdown { utf8_bom: false },
+            size: 18.0,
+        }
+    }
+
+    fn wait_until(condition: impl Fn() -> bool) -> bool {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < deadline {
+            if condition() {
+                return true;
+            }
+            gtk::glib::MainContext::default().iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        condition()
+    }
+
+    /// Two steps, each a tree diagram beside some text (as the reader's
+    /// BST deletion deck).
+    const TREES: &str = r#"{"title":"BST deletion","steps":[
+        {"label":"Before deletion","diagram":{"values":[40,20,60,10,30,50,70],"highlight":[0,5]},"description":"Root 40 has two children. Follow right once, then left to reach successor 50."},
+        {"label":"Copy key 50","diagram":{"values":[50,20,60,10,30,50,70],"highlight":[0,5]},"description":"Copy 50 into the root. The old 50 under 60 still needs removal."}]}"#;
+
+    fn picture_widths(deck: &Deck, index: usize) -> Vec<i32> {
+        match deck.inline.get(index) {
+            Some(Some((_, media, _, _))) => media.graphics.as_ref().map(|graphics| graphics.picture_widths()).unwrap_or_default(),
+            _ => deck.bodies[index].borrow().graphics.as_ref().map(|graphics| graphics.picture_widths()).unwrap_or_default(),
+        }
+    }
+
+    /// A deck is first sized before its page is laid out (1 px wide), and
+    /// the next step's pictures start loading then. The column it gets
+    /// while they load is the one they fit: step 2's diagram is as wide as
+    /// step 1's after Next, never a 100 px thumbnail.
+    #[gtk::test]
+    fn the_next_steps_picture_fits_the_column_it_has_when_it_lands() {
+        let deck = Deck::new(TREES, &context()).expect("a deck");
+        deck.resize(1);
+        let media = |index: usize| match deck.inline.get(index) {
+            Some(Some((_, media, _, _))) => media.graphics.clone(),
+            _ => None,
+        };
+        let second = media(1).expect("step 2 has its picture beside its text");
+        assert!(wait_until(|| second.loading()), "step 2's picture never started loading");
+        deck.resize(1200);
+        let window = gtk::Window::builder().child(&deck.root).default_width(1300).default_height(900).build();
+        window.present();
+        assert!(wait_until(|| !picture_widths(&deck, 0).is_empty() && !picture_widths(&deck, 1).is_empty()), "pictures never loaded");
+        deck.next.emit_clicked();
+        assert!(wait_until(|| !deck.stage.is_transition_running()));
+        let (first, second) = (picture_widths(&deck, 0)[0], picture_widths(&deck, 1)[0]);
+        window.close();
+        assert!(second > 200 && second * 10 >= first * 8, "step 1's picture is {first} px wide, step 2's {second} px");
     }
 
     /// A step that opens with display maths keeps the formula visible:
