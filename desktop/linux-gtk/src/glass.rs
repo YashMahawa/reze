@@ -563,6 +563,21 @@ impl Backdrop {
                 }
             });
         }
+        // The panel also grows and shrinks with its contents (Share's PDF
+        // tab adds its settings): the frosted surface under it must follow,
+        // or it stays at the old size as a bright band across the dialog.
+        {
+            let weak = backdrop.downgrade();
+            let last = Cell::new((0, 0));
+            panel.as_ref().add_tick_callback(move |panel, _| {
+                let Some(backdrop) = weak.upgrade() else { return glib::ControlFlow::Break };
+                let size = (panel.width(), panel.height());
+                if last.replace(size) != size {
+                    backdrop.queue_draw();
+                }
+                glib::ControlFlow::Continue
+            });
+        }
         BACKDROPS.with(|all| {
             let mut all = all.borrow_mut();
             all.retain(|weak| weak.upgrade().is_some());
