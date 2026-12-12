@@ -222,7 +222,8 @@ pub fn set_breaks_equations(on: bool) {
 pub fn display_formula(tex: &str, size: f64, scale: f64, ink: [u8; 3], column: f64) -> Option<Retained<NSAttributedString>> {
     if breaks_equations() && column > 40.0 {
         // Its width decides, so typeset it now (once; it is cached).
-        if matches!(cache::lookup_engine(tex, true), Got::Missing) && !deferred() {
+        // Typesetting alone (no drawing), so Read's deferred pass may too.
+        if matches!(cache::lookup_engine(tex, true), Got::Missing) {
             cache::run_now(vec![Job::Formula(FormulaKey::new(tex, true, 18.0, 1.0, [0, 0, 0]))]);
         }
         if let Got::Ready(image) = cache::lookup_engine(tex, true) {

@@ -264,7 +264,7 @@ impl Settings {
         breaks.setState(if crate::pictures::breaks_equations() { NSControlStateValueOn } else { NSControlStateValueOff });
         content.addSubview(&breaks as &NSView);
         let breaks_note = NSTextField::wrappingLabelWithString(
-            &NSString::from_str(&crate::i18n::tr("Off: an equation wider than the page keeps one line. On: it is broken onto lines that fit.")),
+            &NSString::from_str(&crate::i18n::tr("Off: an equation wider than the page scrolls sideways. On: it is broken onto lines that fit.")),
             mtm,
         );
         breaks_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
