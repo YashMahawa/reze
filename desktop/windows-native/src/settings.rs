@@ -399,7 +399,7 @@ pub unsafe fn open(owner: HWND, values: Values, style: Style, apply: &dyn Fn(Val
         entry: Cell::new(CreateSolidBrush(field_color(&style))),
         fonts: (
             derive_font(style.font, 150, FW_BOLD as i32),
-            derive_font(style.font, 92, FW_NORMAL as i32),
+            derive_font(style.font, 100, FW_NORMAL as i32),
             derive_font(style.font, 100, FW_BOLD as i32),
             derive_font(style.font, 100, FW_MEDIUM as i32),
         ),

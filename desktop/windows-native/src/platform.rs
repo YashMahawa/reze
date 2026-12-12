@@ -6442,7 +6442,7 @@ fn extra_window() -> bool {
 unsafe fn chrome_font(hwnd: HWND) -> HFONT {
     let percent = INTERFACE_SIZE.load(std::sync::atomic::Ordering::Relaxed).clamp(100, 150);
     CreateFontW(
-        -((14 * percent * GetDpiForWindow(hwnd).max(96) / 9600) as i32),
+        -((15 * percent * GetDpiForWindow(hwnd).max(96) / 9600) as i32),
         0,
         0,
         0,
