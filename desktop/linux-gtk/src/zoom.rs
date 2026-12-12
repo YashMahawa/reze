@@ -245,7 +245,8 @@ impl Zoom {
                 f64::from(canvas.height()) / 2.0,
             ));
             let factor = zoom_surface::wheel_factor(input.unit(), dy);
-            let value = (document.zoom.adjustment.value() * factor).clamp(MIN, MAX);
+            let current = document.zoom.adjustment.value();
+            let value = snap(current, (current * factor).clamp(MIN, MAX));
             let direct = input.unit() != gtk::gdk::ScrollUnit::Wheel;
             document
                 .zoom
@@ -290,7 +291,7 @@ impl Zoom {
                 return;
             };
             if amount.is_finite() && amount > 0.0 {
-                let value = (initial * amount).clamp(MIN, MAX);
+                let value = snap(initial, (initial * amount).clamp(MIN, MAX));
                 document.zoom.origin.replace(Some((
                     canvas.downgrade(),
                     center(gesture, &canvas),
@@ -324,6 +325,13 @@ fn center(gesture: &gtk::GestureZoom, surface: &zoom_surface::Surface) -> (f64, 
             f64::from(surface.height()) / 2.0,
         )
     })
+}
+
+/// Wheel and pinch zoom settle on 100 % when they pass close to it, so
+/// "101 %" never sticks after zooming back.
+/// Leaving 100 % (small steps from it) is never held back.
+fn snap(from: f64, value: f64) -> f64 {
+    if from != 100.0 && (value - 100.0).abs() < 3.0 { 100.0 } else { value }
 }
 
 fn percentage(zoom: &gtk::Adjustment) -> String {
