@@ -136,6 +136,9 @@ const MODE_TIMER: usize = 6;
 const MODE_SECONDS: f32 = 0.32;
 /// The workspace sidebar sliding in.
 const SIDEBAR_TIMER: usize = 7;
+/// The sidebar toggle's icon change (open ↔ closed), a short pop.
+const SIDEBAR_POP_TIMER: usize = 0x5b01;
+const SIDEBAR_POP_SECONDS: f32 = 0.24;
 const SIDEBAR_SECONDS: f32 = 0.26;
 const STUDY_CLASS: *const u16 = windows_sys::w!("SuperMD.Study");
 /// The study bar's buttons, right to left.
@@ -424,6 +427,7 @@ struct Window {
     study_slide: Cell<Option<(std::time::Instant, bool)>>,
     mode_pop: Cell<Option<std::time::Instant>>,
     sidebar_slide: Cell<Option<std::time::Instant>>,
+    sidebar_pop: Cell<Option<std::time::Instant>>,
     study_hover: Cell<usize>,
     tooltip: Cell<HWND>,
     buttons: RefCell<Vec<HWND>>,
@@ -1221,7 +1225,12 @@ impl Window {
         };
         SetTextColor(item.hDC, ink);
         let icon = match id {
-            SIDEBAR => Some(Icon::Sidebar),
+            // Open or closed shows in the icon (a filled panel or an outline).
+            SIDEBAR => Some(if self.sidebar_open.get() && self.session.borrow().workspace.is_some() {
+                Icon::Sidebar
+            } else {
+                Icon::SidebarClosed
+            }),
             MINIMIZE => Some(Icon::Minimize),
             MAXIMIZE => Some(if IsZoomed(GetParent(item.hwndItem)) != 0 {
                 Icon::Restore
@@ -1270,6 +1279,15 @@ impl Window {
                     _ => 22,
                 },
             );
+            // The toggle's icon pops in as it changes.
+            let size = match self.sidebar_pop.get().filter(|_| id == SIDEBAR) {
+                Some(start) => {
+                    let t = (start.elapsed().as_secs_f32() / SIDEBAR_POP_SECONDS).min(1.0);
+                    let eased = 1.0 - (1.0 - t).powi(3);
+                    ((size as f32) * (0.55 + 0.45 * eased)).round() as i32
+                }
+                None => size,
+            };
             let gap = self.scale(item.hwndItem, 6);
             let left = if label_with_icon {
                 let mut text_size = SIZE::default();
@@ -5877,6 +5895,13 @@ unsafe extern "system" fn window_proc(
         WM_TIMER if wparam == STUDY_SLIDE_TIMER => window.slide_study(hwnd),
         WM_TIMER if wparam == MODE_TIMER => window.pop_mode(hwnd),
         WM_TIMER if wparam == SIDEBAR_TIMER => window.sidebar_frame(hwnd),
+        WM_TIMER if wparam == SIDEBAR_POP_TIMER => {
+            if window.sidebar_pop.get().is_none_or(|start| start.elapsed().as_secs_f32() >= SIDEBAR_POP_SECONDS) {
+                window.sidebar_pop.set(None);
+                KillTimer(hwnd, SIDEBAR_POP_TIMER);
+            }
+            InvalidateRect(GetDlgItem(hwnd, SIDEBAR as i32), null(), 0);
+        }
         WM_ACTIVATE => {
             InvalidateRect(window.reader.get(), null(), 0);
             if wparam & 0xffff != 0 {
@@ -6165,6 +6190,10 @@ unsafe extern "system" fn window_proc(
                 }
             }
             (SIDEBAR, 0) => {
+                if !window.session.borrow().preferences.reduce_motion {
+                    window.sidebar_pop.set(Some(std::time::Instant::now()));
+                    SetTimer(hwnd, SIDEBAR_POP_TIMER, 16, None);
+                }
                 if window.session.borrow().workspace.is_some() {
                     window.sidebar_open.set(!window.sidebar_open.get());
                     window.slide_sidebar(hwnd);
@@ -6566,6 +6595,7 @@ pub fn run() {
         study_slide: Cell::new(None),
         mode_pop: Cell::new(None),
         sidebar_slide: Cell::new(None),
+        sidebar_pop: Cell::new(None),
         study_hover: Cell::new(0),
         tooltip: Cell::new(null_mut()),
         buttons: RefCell::new(Vec::new()),
