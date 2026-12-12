@@ -51,7 +51,7 @@
   "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "downloadUrl": "https://github.com/YashMahawa/reze/releases",
-  "softwareVersion": "0.8.0-beta.1",
+  "softwareVersion": "0.8.0-beta.2",
   "image": "https://reze.vexlor.dev/assets/og.png?v=39460f2f",
   "screenshot": "https://reze.vexlor.dev/assets/media/read-light-1440.webp?v=a29d7b43",
   "author": { "@type": "Person", "name": "Yash Mahawa", "url": "https://github.com/YashMahawa" },
@@ -100,7 +100,7 @@
    "name": "What about macOS?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Windows now has its native app (0.8.0 beta.1). macOS still runs 0.6.34, released as Super MD, with a Qt interface and a web-based note view; its native AppKit app is being written on the same Rust core and comes next."
+    "text": "macOS has its native app from 0.8.0 beta.2: AppKit on the same Rust core as Linux, Windows and Android, with no web engine. The DMG runs on Apple silicon and Intel."
    }
   },
   {
@@ -435,13 +435,13 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux">
       <div class="row"><b>Interface</b><span>GTK4 in Rust, Material 3 Expressive. No web engine.</span></div>
-      <div class="row"><b>Version</b><span>0.8.0 beta.1, x86-64. Needs GTK 4.14 and Pango 1.56: Debian 13, Ubuntu 25.04, Fedora 41, Arch or newer.</span></div>
+      <div class="row"><b>Version</b><span>0.8.0 beta.2, x86-64. Needs GTK 4.14 and Pango 1.56: Debian 13, Ubuntu 25.04, Fedora 41, Arch or newer.</span></div>
       <div class="row"><b>Install</b><span>One line, or the signed apt, dnf and pacman repositories. AppImage and tarball too.</span></div>
       <div class="row"><b>Status</b><span>Public beta. Back up notes you care about and report problems on GitHub.</span></div>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-android" aria-labelledby="tab-android" hidden>
       <div class="row"><b>Interface</b><span>Kotlin and Jetpack Compose, Material 3 Expressive.</span></div>
-      <div class="row"><b>Version</b><span>0.8.0 beta.1, or 0.6.34 stable. Android 8 or newer, ARM64.</span></div>
+      <div class="row"><b>Version</b><span>0.8.0 beta.2, or 0.6.34 stable. Android 8 or newer, 64-bit and 32-bit ARM.</span></div>
       <div class="row"><b>Install</b><span>Signed APK from the GitHub releases.</span></div>
       <div class="row"><b>Status</b><span>Stable.</span></div>
       <div class="android-shots">
@@ -452,13 +452,13 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
       </div>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-mac" aria-labelledby="tab-mac" hidden>
-      <div class="row"><b>Today</b><span>0.6.34 (released as Super MD): Qt Quick interface with a web-based note view. DMG for Apple silicon and Intel.</span></div>
-      <div class="row"><b>Next</b><span>A native macOS interface is being written. It will use the same Rust core as Linux.</span></div>
+      <div class="row"><b>Interface</b><span>Native AppKit in Rust, Material 3 Expressive with Mac touches. No web engine.</span></div>
+      <div class="row"><b>Version</b><span>0.8.0 beta.2, one DMG for Apple silicon and Intel, macOS 11 or newer.</span></div>
       <div class="row"><b>Signing</b><span>Ad-hoc signed, not notarized: allow it once in System Settings.</span></div>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-win" aria-labelledby="tab-win" hidden>
       <div class="row"><b>Interface</b><span>Native Win32 and Direct2D in Rust, Material 3 Expressive with Windows touches. No web engine.</span></div>
-      <div class="row"><b>Version</b><span>0.8.0 beta.1, 64-bit Windows 10 and 11. Installer or portable ZIP.</span></div>
+      <div class="row"><b>Version</b><span>0.8.0 beta.2, 64-bit Windows 10 and 11. Installer or portable ZIP.</span></div>
       <div class="row"><b>Signing</b><span>Not code-signed yet; SmartScreen may ask once. Free signing through the SignPath Foundation is on the way.</span></div>
       <div class="row"><b>Status</b><span>Public beta. Back up notes you care about and report problems on GitHub.</span></div>
     </div>
@@ -503,16 +503,16 @@ sudo dnf install reze</code></pre><button class="copy" type="button" data-copy-f
       <p>Fedora 41 and newer. dnf asks once to import the signing key.</p>
     </div>
     <div class="install-panel" data-os="android" hidden>
-      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.1/Reze-0.8.0-beta.1-arm64-release.apk">Download the APK</a></p>
-      <p>Reze 0.8.0 beta.1 for Android 8 and newer on ARM64. Android asks you to allow the install once. It installs beside the older Super MD app rather than replacing it. The last stable release is the <a href="https://github.com/YashMahawa/reze/releases/download/v0.6.34/Super-MD-0.6.34-arm64-release.apk">0.6.34 APK</a>.</p>
+      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-arm64-release.apk">Download the APK</a> <a class="link" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-armeabi-v7a-release.apk">Older 32-bit phones <span aria-hidden="true">→</span></a></p>
+      <p>Reze 0.8.0 beta.2 for Android 8 and newer. The main APK is for 64-bit ARM phones; older 32-bit ARM phones take the second one. Android asks you to allow the install once. It installs beside the older Super MD app rather than replacing it. The last stable release is the <a href="https://github.com/YashMahawa/reze/releases/download/v0.6.34/Super-MD-0.6.34-arm64-release.apk">0.6.34 APK</a>.</p>
     </div>
     <div class="install-panel" data-os="mac" hidden>
-      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.6.34/Super-MD_0.6.34_aarch64.dmg">Apple silicon DMG</a> <a class="link" href="https://github.com/YashMahawa/reze/releases/download/v0.6.34/Super-MD_0.6.34_x64.dmg">Intel DMG <span aria-hidden="true">→</span></a></p>
-      <p>Version 0.6.34 (Qt). The native macOS app is in progress.</p>
+      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-macos-universal.dmg">Download the DMG</a></p>
+      <p>Reze 0.8.0 beta.2, the native app for Apple silicon and Intel Macs. Not notarized yet: the first time, right-click the app and choose Open.</p>
     </div>
     <div class="install-panel" data-os="windows" hidden>
-      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.1/Reze-0.8.0-beta.1-windows-x64-setup.exe">Download the installer</a> <a class="link" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.1/Reze-0.8.0-beta.1-windows-x64.zip">Portable ZIP <span aria-hidden="true">→</span></a></p>
-      <p>Reze 0.8.0 beta.1, the native app for 64-bit Windows 10 and 11. Not code-signed yet, so SmartScreen may ask once: choose More info, then Run anyway.</p>
+      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-windows-x64-setup.exe">Download the installer</a> <a class="link" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-windows-x64.zip">Portable ZIP <span aria-hidden="true">→</span></a></p>
+      <p>Reze 0.8.0 beta.2, the native app for 64-bit Windows 10 and 11. Not code-signed yet, so SmartScreen may ask once: choose More info, then Run anyway.</p>
     </div>
   </div>
 </section>
@@ -537,8 +537,8 @@ sudo dnf install reze</code></pre><button class="copy" type="button" data-copy-f
       <p>A script in the repository starts each app with an isolated profile on a headless Wayland desktop, opens the same generated note and reads memory and CPU from /proc for every process of the app. It reports the median of five runs, and every run is published. You can run it yourself.</p>
     </details>
     <details name="faq">
-      <summary>What about macOS?</summary>
-      <p>Windows now has its native app (0.8.0 beta.1). macOS still runs 0.6.34, released as Super MD, with a Qt interface and a web-based note view; its native AppKit app is being written on the same Rust core and comes next.</p>
+      <summary>Is there a Mac app?</summary>
+      <p>macOS has its native app from 0.8.0 beta.2: AppKit on the same Rust core as Linux, Windows and Android, with no web engine. The DMG runs on Apple silicon and Intel.</p>
     </details>
     <details name="faq">
       <summary>Do my notes leave my computer?</summary>

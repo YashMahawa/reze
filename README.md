@@ -129,7 +129,7 @@ The installer adds the signed package repository for your distribution, or
 installs an AppImage in `~/.local` elsewhere. Uninstall with
 `curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh -s -- --uninstall`.
 
-The native Linux app ([0.7.0 beta](https://github.com/YashMahawa/reze/releases/tag/v0.7.0-beta.3), x86-64) needs GTK 4.14 and Pango 1.56:
+The native Linux app ([0.8.0-beta.2](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.2), x86-64) needs GTK 4.14 and Pango 1.56:
 Debian 13, Ubuntu 25.04, Fedora 41, Arch, or newer. On older systems use the
 0.6.34 AppImage from [Releases](https://github.com/YashMahawa/reze/releases).
 
@@ -207,16 +207,18 @@ Reze installs as a new app; see the release notes.
 
 ### Android
 
-Download
-[`Reze-0.8.0-beta.1-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.1).
-Android 8 or newer, ARM64.
+Download from the [0.8.0-beta.2 release](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.2):
+[`Reze-0.8.0-beta.2-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-arm64-release.apk)
+for most phones (64-bit ARM), or
+[`Reze-0.8.0-beta.2-armeabi-v7a-release.apk`](https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-armeabi-v7a-release.apk)
+for older 32-bit ARM phones. Android 8 or newer.
 
 <img src="docs/assets/readme/android-reading.webp" width="240" alt="Reze on Android: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-reading-dark.webp" width="240" alt="Reze on Android: Read mode in dark Marigold, with a callout, a display equation and a table">
 
 ### Windows
 
 Download
-[`Reze-0.8.0-beta.1-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.1),
+[`Reze-0.8.0-beta.2-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.2),
 unzip it anywhere and run `Reze.exe`, or use the installer
 `Reze-<version>-windows-x64-setup.exe` from the same release. Windows 10 or 11, x64. The app is
 native (Win32 with Direct2D and DirectWrite on the same Rust engine as Linux)
@@ -224,17 +226,14 @@ and is not code-signed yet, so SmartScreen may ask you to confirm.
 
 ### macOS
 
-A native macOS app (AppKit, on the same Rust engine) arrives as an early
-preview with the next pre-release: `Reze-<version>-macos-universal.dmg` on the
-[latest release](https://github.com/YashMahawa/reze/releases), one app for
-Apple silicon and Intel, macOS 11 or newer. It opens notes in Live, Source and
-Read with typeset maths; more of the Linux app follows. It is not notarized
-yet, so open it the first time with right-click → Open.
+Download
+[`Reze-0.8.0-beta.2-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-macos-universal.dmg),
+the native macOS app (AppKit on the same Rust engine, no web view): one app
+for Apple silicon and Intel, macOS 11 or newer. It is ad-hoc signed and not
+notarized yet, so open it the first time with right-click → Open.
 
-Until that preview ships, the last macOS build is **0.6.34** (Qt interface with a web-based note view)
-from the [0.6.34 release](https://github.com/YashMahawa/reze/releases/tag/v0.6.34):
-`Super-MD_0.6.34_aarch64.dmg` (Apple silicon) or `Super-MD_0.6.34_x64.dmg`
-(Intel), ad-hoc signed and not notarized.
+The last Qt build for macOS is **0.6.34** from the
+[0.6.34 release](https://github.com/YashMahawa/reze/releases/tag/v0.6.34).
 
 Release checksums are in `SHA256SUMS` on each release. For update behaviour,
 see [updates](docs/UPDATES.md).
