@@ -26,6 +26,8 @@ pub struct Settings {
     reading: Retained<Reading>,
     /// Reading › Load web previews (YouTube thumbnails).
     pub web_previews: Retained<NSButton>,
+    /// Appearance › Custom colour: a #RRGGBB seed for the whole palette.
+    pub seed: Retained<NSTextField>,
 }
 
 pub struct ReadingState {
@@ -98,7 +100,7 @@ fn popup(
 
 /// The General page's height before Writing is added above it, and the
 /// top of its Reading part: `crate::settings_panel` splits it there.
-pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0;
+pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0;
 pub const READING_TOP: f64 = 230.0;
 
 impl Settings {
@@ -159,6 +161,21 @@ impl Settings {
         let swatches = crate::swatches::Swatches::new(mtm, NSPoint::new(23.0, height - 186.0), &accent, target, &caption);
         content.addSubview(&swatches as &NSView);
         content.addSubview(&caption as &NSView);
+        // Windows' and GTK's custom colour: any #RRGGBB builds the palette.
+        let custom = NSTextField::labelWithString(&NSString::from_str("Custom colour"), mtm);
+        custom.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+        custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 252.0), NSSize::new(140.0, 20.0)));
+        content.addSubview(&custom as &NSView);
+        let seed = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
+        seed.setFont(Some(&objc2_app_kit::NSFont::monospacedSystemFontOfSize_weight(15.0, 0.0)));
+        seed.setPlaceholderString(Some(&NSString::from_str("#RRGGBB")));
+        seed.setFrame(NSRect::new(NSPoint::new(176.0, height - 256.0), NSSize::new(120.0, 26.0)));
+        seed.setAccessibilityLabel(Some(&NSString::from_str("Custom colour, #RRGGBB")));
+        unsafe {
+            seed.setTarget(Some(target));
+            seed.setAction(Some(sel!(seedEntered:)));
+        }
+        content.addSubview(&seed as &NSView);
 
         // Reading, as GTK's: the font and the width (its note under it).
         let reading: Retained<Reading> = {
@@ -220,7 +237,7 @@ impl Settings {
         crate::settings_writing::append(&window, mtm, target);
         // Tab and Shift+Tab walk every control, the swatches included.
         window.setAutorecalculatesKeyViewLoop(true);
-        Self { window, scheme, segments, accent, swatches, font, width: slider, width_label, reading, web_previews }
+        Self { window, scheme, segments, accent, swatches, font, width: slider, width_label, reading, web_previews, seed }
     }
 
     /// Show the saved choices.
@@ -229,6 +246,8 @@ impl Settings {
         let scheme = crate::theme::SCHEMES.iter().position(|(id, _)| *id == chosen).unwrap_or(0);
         self.scheme.selectItemAtIndex(scheme as isize);
         self.segments.set_chosen(scheme);
+        let accent = value.get("accent").and_then(Value::as_str).unwrap_or("");
+        self.seed.setStringValue(&NSString::from_str(if accent.starts_with('#') { accent } else { "" }));
         self.refresh(value, scheme_shown);
         let family = crate::reading::family(value);
         let index = family.and_then(|name| self.font.indexOfItemWithTitle(&NSString::from_str(&name)).try_into().ok().filter(|i: &isize| *i > 0)).unwrap_or(0);

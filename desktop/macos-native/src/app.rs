@@ -602,6 +602,18 @@ define_class!(
             }
         }
 
+        /// Appearance › Custom colour: a #RRGGBB (or RRGGBB) seed.
+        #[unsafe(method(seedEntered:))]
+        fn seed_entered(&self, sender: &objc2_app_kit::NSTextField) {
+            let typed = sender.stringValue().to_string();
+            let hex = typed.trim().trim_start_matches('#');
+            if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                self.choose("accent", json!(format!("#{}", hex.to_lowercase())));
+            } else if !hex.is_empty() {
+                objc2_app_kit::NSBeep();
+            }
+        }
+
         /// Edit › Paste: pictures (a screenshot, a copied image, image files
         /// copied in Finder) go in as images kept with the note, as GTK and
         /// Windows do; anything else is the focused field's own paste.
