@@ -63,6 +63,8 @@ mod session;
 mod settings;
 #[cfg(target_os = "macos")]
 mod settings_panel;
+#[cfg(target_os = "macos")]
+mod segments;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod stepnav;
 #[cfg(target_os = "macos")]

@@ -14,6 +14,8 @@ use serde_json::Value;
 pub struct Settings {
     pub window: Retained<NSWindow>,
     pub scheme: Retained<NSPopUpButton>,
+    /// GTK's Theme pills, choosing through `scheme` (hidden).
+    pub segments: Retained<crate::segments::Segments>,
     /// The chosen theme colour; hidden, the swatches choose through it.
     pub accent: Retained<NSPopUpButton>,
     pub swatches: Retained<crate::swatches::Swatches>,
@@ -143,7 +145,10 @@ impl Settings {
             accent_action,
         );
         accent.setHidden(true);
+        scheme.setHidden(true);
         scheme.setAccessibilityLabel(Some(&NSString::from_str("Theme")));
+        let segments = crate::segments::Segments::new(mtm, NSPoint::new(176.0, height - 92.0), &scheme, target);
+        content.addSubview(&segments as &NSView);
         content.addSubview(&scheme as &NSView);
         content.addSubview(&accent as &NSView);
         // GTK's row of swatches, with its caption under it.
@@ -215,7 +220,7 @@ impl Settings {
         crate::settings_writing::append(&window, mtm, target);
         // Tab and Shift+Tab walk every control, the swatches included.
         window.setAutorecalculatesKeyViewLoop(true);
-        Self { window, scheme, accent, swatches, font, width: slider, width_label, reading, web_previews }
+        Self { window, scheme, segments, accent, swatches, font, width: slider, width_label, reading, web_previews }
     }
 
     /// Show the saved choices.
@@ -223,6 +228,7 @@ impl Settings {
         let chosen = crate::theme::chosen_scheme(value);
         let scheme = crate::theme::SCHEMES.iter().position(|(id, _)| *id == chosen).unwrap_or(0);
         self.scheme.selectItemAtIndex(scheme as isize);
+        self.segments.set_chosen(scheme);
         self.refresh(value, scheme_shown);
         let family = crate::reading::family(value);
         let index = family.and_then(|name| self.font.indexOfItemWithTitle(&NSString::from_str(&name)).try_into().ok().filter(|i: &isize| *i > 0)).unwrap_or(0);

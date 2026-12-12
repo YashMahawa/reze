@@ -1125,7 +1125,8 @@ impl Delegate {
         let (scheme, ink) = self.ink();
         settings.show(&self.ivars().appearance.borrow(), scheme);
         if let Some(window) = self.ivars().window.get() {
-            crate::settings_panel::open(window, &settings.window, &ink);
+            settings.segments.set_colors(&ink.accent, &ink.on_accent, &ink.tonal, &ink.text);
+                crate::settings_panel::open(window, &settings.window, &ink);
         }
     }
 
