@@ -2469,10 +2469,16 @@ impl Delegate {
         scroll.setHasHorizontalScroller(zoom > 1.0);
         let clip = scroll.contentView();
         let mut origin = clip.bounds().origin;
+        let reading = self.mode() == Mode::Read;
+        let first_zoom = scroll.magnification() <= 1.0 && zoom > 1.0;
         scroll.setMagnification(zoom);
-        if !self.ivars().unlocked.get() {
-            // Locked to the centre: the page's middle stays in the middle.
-            origin.x = ((width - clip.bounds().size.width) / 2.0).max(0.0);
+        if !self.ivars().unlocked.get() || (reading && first_zoom) {
+            let visible = clip.bounds().size.width;
+            origin.x = if reading {
+                crate::chrome_layout::read_zoom_origin(width, visible, text.textContainerInset().width)
+            } else {
+                ((width - visible) / 2.0).max(0.0)
+            };
             clip.scrollToPoint(origin);
             scroll.reflectScrolledClipView(&clip);
         }

@@ -360,9 +360,24 @@ pub fn reading_margin(width: f64, percent: f64) -> f64 {
     ((width - page) / 2.0).floor().max(8.0)
 }
 
+/// Centre a magnified page while the reading column fits. Once it is
+/// wider than the viewport, keep the first characters and a small gutter.
+pub fn read_zoom_origin(page: f64, visible: f64, inset: f64) -> f64 {
+    ((page - visible) * 0.5).max(0.0).min((inset - 12.0).max(0.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_preserves_the_beginning_of_read_lines() {
+        let inset = reading_margin(1200.0, 90.0) - 5.0;
+        assert_eq!(read_zoom_origin(1200.0, 800.0, inset), inset - 12.0);
+        assert_eq!(read_zoom_origin(1200.0, 1160.0, inset), 20.0);
+        assert_eq!(read_zoom_origin(1200.0, 1200.0, inset), 0.0);
+        assert_eq!(read_zoom_origin(400.0, 200.0, 3.0), 0.0);
+    }
 
     fn measure(text: &str) -> f64 {
         7.5 * text.chars().count() as f64
