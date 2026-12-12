@@ -207,7 +207,7 @@ macro_rules! icons {
 }
 
 const ICONS: &[(&str, &str)] = icons![
-    "SidebarSimple", "FolderOpen", "File", "FloppyDisk", "Undo", "Redo", "MagnifyingGlass", "ShareNetwork", "More",
+    "SidebarSimple", "SidebarClosed", "FolderOpen", "File", "FloppyDisk", "Undo", "Redo", "MagnifyingGlass", "ShareNetwork", "More",
     "Export", "GearSix", "Fullscreen", "Lock", "LockOpen", "X", "Plus", "FolderSearch", "CaretDown", "MatchCase",
     "Code", "FindNext", "FindPrevious", "FindReplace", "WholeWord", "Regex",
 ];
@@ -271,6 +271,8 @@ pub(crate) fn mix(a: &NSColor, b: &NSColor, amount: f64) -> Retained<NSColor> {
 struct Painter<'a> {
     ink: &'a Ink,
     scale: f64,
+    /// How far the sidebar toggle's icon change has run, 0 to 1.
+    turn: f64,
 }
 
 impl Painter<'_> {
@@ -307,6 +309,18 @@ impl Painter<'_> {
         let r = rect(item.rect);
         let hovered = mix(&ink.raised, &ink.text, 0.09);
         match &item.part {
+            Part::Icon { icon, on: _ } if icon.starts_with("Sidebar") => {
+                // Open or closed shows in the icon (a filled panel or an
+                // outline) that pops in as it changes, not in a fill.
+                if hover {
+                    round(r, 18.0, &ink.raised);
+                }
+                let t = self.turn.clamp(0.0, 1.0);
+                let eased = 1.0 - (1.0 - t).powi(3);
+                let size = 22.0 * (0.55 + 0.45 * eased);
+                let color = ink.text.colorWithAlphaComponent(0.3 + 0.7 * eased);
+                self.icon(icon, &color, size, Self::centre(r));
+            }
             Part::Icon { icon, on } => {
                 let color = if *on {
                     round(r, 18.0, &ink.accent);
@@ -409,12 +423,17 @@ impl Painter<'_> {
 
 type Handler = Box<dyn Fn(Command, NSRect)>;
 
+/// The sidebar toggle's icon change, in milliseconds.
+const TURN_MS: u128 = 240;
+
 #[derive(Default)]
 pub struct State {
     strip: RefCell<Strip>,
     items: RefCell<Vec<Item>>,
     hover: Cell<Option<usize>>,
     inset: Cell<f64>,
+    /// When the sidebar toggle last changed, for its icon's pop.
+    turned: Cell<Option<std::time::Instant>>,
     ink: RefCell<Option<Ink>>,
     handler: OnceCell<Handler>,
     /// The slider follows the pointer while it is held.
@@ -622,8 +641,23 @@ impl ChromeView {
         if *self.ivars().strip.borrow() == strip {
             return;
         }
+        let turned = self.ivars().strip.borrow().sidebar != strip.sidebar;
         self.ivars().strip.replace(strip);
         self.relayout();
+        if turned {
+            self.ivars().turned.set(Some(std::time::Instant::now()));
+            let view = self.retain();
+            let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+                view.setNeedsDisplay(true);
+                if view.ivars().turned.get().is_none_or(|at| at.elapsed().as_millis() > TURN_MS) {
+                    unsafe { timer.as_ref() }.invalidate();
+                }
+            });
+            unsafe {
+                let timer = objc2_foundation::NSTimer::timerWithTimeInterval_repeats_block(1.0 / 60.0, true, &block);
+                objc2_foundation::NSRunLoop::mainRunLoop().addTimer_forMode(&timer, objc2_foundation::NSRunLoopCommonModes);
+            }
+        }
     }
 
     pub fn set_ink(&self, ink: Ink) {
@@ -663,7 +697,8 @@ impl ChromeView {
         band(layout::HEADER + layout::TABS, layout::MODES, &ink.frame);
         band(layout::HEIGHT - 1.0, 1.0, &ink.line.colorWithAlphaComponent(0.4));
         let scale = self.window().map_or(2.0, |window| window.backingScaleFactor());
-        let painter = Painter { ink, scale };
+        let turn = self.ivars().turned.get().map_or(1.0, |at| at.elapsed().as_millis() as f64 / TURN_MS as f64);
+        let painter = Painter { ink, scale, turn };
         let hover = self.ivars().hover.get();
         for (index, item) in self.ivars().items.borrow().iter().enumerate() {
             painter.item(item, hover == Some(index));
