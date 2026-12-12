@@ -51,6 +51,7 @@ mod spell;
 mod source_chrome;
 mod step_cards;
 mod step_layout;
+mod step_track;
 mod settings;
 mod svg_theme;
 mod choice;
@@ -834,7 +835,8 @@ impl DocumentWindow {
         });
         document.preview.add_controller(diagram_click);
         links::connect_reader(&document.preview);
-        step_cards::hover_keys(&document.preview);
+        step_cards::attach_reader(&document.preview);
+        step_cards::attach_reader(&document.editor);
         let follow_link = gio::SimpleAction::new("follow-link", Some(glib::VariantTy::STRING));
         let target = Rc::downgrade(&document);
         follow_link.connect_activate(move |_, parameter| {

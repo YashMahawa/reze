@@ -1,8 +1,8 @@
 //! Step decks (`smd-steps`) as slide-like cards: one step at a time, each a
 //! full Markdown body (maths, images, GIFs, code, tables, diagrams) drawn
 //! by a small reader of its own. Previous/Next buttons, dots, arrow keys
-//! (focused or hovered), Home/End, sideways swipes, and a full-screen
-//! presenter. The card's height glides between steps.
+//! (focused or hovered), Home/End, swipes that follow the fingers, and a
+//! full-screen presenter. The card keeps its tallest step's height.
 use crate::decorations::ReaderView;
 use crate::graphics::GraphicsPreview;
 use crate::i18n::tr;
@@ -313,7 +313,7 @@ struct Slide {
 
 pub(super) struct Deck {
     root: gtk::Box,
-    stage: gtk::Stack,
+    stage: crate::step_track::Track,
     progress: gtk::Label,
     previous: gtk::Button,
     next: gtk::Button,
@@ -341,8 +341,10 @@ pub(super) struct Deck {
     scroll_watch: RefCell<Option<(glib::WeakRef<gtk::Adjustment>, [glib::SignalHandlerId; 2])>>,
     /// A visibility check is queued for after the next layout.
     recheck: Cell<bool>,
-    swiped: Cell<bool>,
-    swipe: Cell<f64>,
+    /// A touchpad swipe in progress.
+    drag: RefCell<Option<Drag>>,
+    /// Ends a swipe whose lift-off never arrived.
+    drag_timeout: RefCell<Option<glib::SourceId>>,
     /// In the presenter: the heading, the step's own scroller and the
     /// controls, so the card fits the screen with the controls in view.
     fitting: Option<(gtk::Box, gtk::ScrolledWindow, gtk::Box)>,
@@ -355,6 +357,30 @@ pub(super) struct Deck {
 thread_local! {
     /// The deck under the pointer, for arrow keys while it is hovered.
     static HOVERED: RefCell<Weak<Deck>> = RefCell::new(Weak::new());
+    /// The deck a sideways swipe is dragging (it keeps the swipe even when
+    /// the pointer leaves it).
+    static DRAGGING: RefCell<Weak<Deck>> = RefCell::new(Weak::new());
+    /// Every deck in a reader, to find the one under the pointer: the
+    /// reader's pick stops at its text, so decks never see the pointer.
+    static DECKS: RefCell<Vec<Weak<Deck>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Movement before a swipe picks its axis (sideways turns the steps,
+/// up and down scrolls the page).
+const LOCK_DISTANCE: f64 = 6.0;
+
+/// A touchpad swipe over a deck.
+#[derive(Default)]
+struct Drag {
+    /// Unknown for the first few pixels, then whether it is sideways.
+    sideways: Option<bool>,
+    /// Movement before the axis was picked.
+    start: (f64, f64),
+    /// Pixels dragged toward the next step.
+    offset: f64,
+    /// Recent (event time in ms, pixels toward the next step), for the
+    /// speed at lift-off.
+    samples: Vec<(i64, f64)>,
 }
 
 impl Deck {
@@ -423,17 +449,10 @@ impl Deck {
             root.append(&intro.view);
         }
 
-        let stage = gtk::Stack::builder()
-            .transition_type(gtk::StackTransitionType::Crossfade)
-            .transition_duration(250)
-            // A text view that was never laid out reports a stale height,
-            // so the stage follows the shown step and glides between
-            // heights instead of reserving the tallest.
-            .vhomogeneous(false)
-            .hhomogeneous(true)
-            .interpolate_size(true)
-            .css_classes(["step-cards-stage"])
-            .build();
+        // Every step laid out side by side: the card keeps the height of
+        // its tallest step, and a swipe drags the row under the fingers.
+        let stage = crate::step_track::Track::default();
+        stage.add_css_class("step-cards-stage");
         let mut bodies = Vec::with_capacity(count);
         let mut slides = Vec::new();
         let mut inline = Vec::new();
@@ -478,7 +497,7 @@ impl Deck {
                     row.append(&media.view);
                     row.append(&body.view);
                     page.append(&row);
-                    stage.add_named(&page, Some(&index.to_string()));
+                    stage.append(&page);
                     bodies.push(RefCell::new(body));
                     inline.push(Some((row, media, shape.unwrap_or(1.0), picture)));
                     continue;
@@ -486,7 +505,7 @@ impl Deck {
                 let body = Body::new(&step.body, context, size, picture);
                 body.view.set_visible(!step.body.trim().is_empty());
                 page.append(&body.view);
-                stage.add_named(&page, Some(&index.to_string()));
+                stage.append(&page);
                 bodies.push(RefCell::new(body));
                 inline.push(None);
                 continue;
@@ -564,7 +583,7 @@ impl Deck {
                     page.append(&column);
                 }
             }
-            stage.add_named(&page, Some(&index.to_string()));
+            stage.append(&page);
             bodies.push(RefCell::new(body));
             slides.push(Slide { shape, text, header, text_scroller, media, size: Cell::new(size), media_size: Cell::new((0.0, 0)), ceiling: Cell::new(f64::INFINITY) });
         }
@@ -591,13 +610,14 @@ impl Deck {
         // The arrows point the way the row reads (mirrored in RTL).
         let rtl = gtk::Widget::default_direction() == gtk::TextDirection::Rtl;
         let (back, forward) = if rtl { ("›", "‹") } else { ("‹", "›") };
-        let previous = gtk::Button::builder().css_classes(["step-cards-arrow"]).build();
+        // A click leaves no focus ring on the buttons (keyboard focus does).
+        let previous = gtk::Button::builder().css_classes(["step-cards-arrow"]).focus_on_click(false).build();
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.append(&gtk::Label::builder().label(back).css_classes(["step-cards-glyph"]).build());
         row.append(&gtk::Label::new(Some(tr("Previous"))));
         previous.set_child(Some(&row));
         crate::glass::tip(&previous, tr("Previous step (←)"));
-        let next = gtk::Button::builder().css_classes(["step-cards-arrow", "step-cards-next"]).build();
+        let next = gtk::Button::builder().css_classes(["step-cards-arrow", "step-cards-next"]).focus_on_click(false).build();
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.append(&gtk::Label::new(Some(tr("Next"))));
         row.append(&gtk::Label::builder().label(forward).css_classes(["step-cards-glyph"]).build());
@@ -674,14 +694,21 @@ impl Deck {
             origin: RefCell::new(Weak::new()),
             scroll_watch: RefCell::new(None),
             recheck: Cell::new(false),
-            swiped: Cell::new(false),
-            swipe: Cell::new(0.0),
+            drag: RefCell::new(None),
+            drag_timeout: RefCell::new(None),
             fitting: step_scroller.map(|scroller| (heading, scroller, controls)),
             room: Cell::new(0),
             tallest: Cell::new(0.0),
         });
         deck.show(start.min(count - 1), false);
         deck.connect(&present);
+        if !presenting {
+            DECKS.with(|decks| {
+                let mut decks = decks.borrow_mut();
+                decks.retain(|deck| deck.strong_count() > 0);
+                decks.push(Rc::downgrade(&deck));
+            });
+        }
         Some(deck)
     }
 
@@ -755,6 +782,10 @@ impl Deck {
         focus.connect_pressed(|gesture, _, _, _| {
             if let Some(widget) = gesture.widget() {
                 widget.grab_focus();
+                // Focus from a click shows no ring; only the keyboard's does.
+                if let Some(window) = widget.root().and_downcast::<gtk::Window>() {
+                    window.set_focus_visible(false);
+                }
             }
         });
         self.root.add_controller(focus);
@@ -792,47 +823,32 @@ impl Deck {
         });
         self.root.add_controller(motion);
 
-        // Sideways touchpad swipes (and tilt wheels) turn the steps; one
-        // step per swipe. Vertical scrolling still moves the page.
-        let swipe = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
-        let weak = Rc::downgrade(self);
-        swipe.connect_scroll_begin(move |_| {
-            if let Some(deck) = weak.upgrade() {
-                deck.swipe.set(0.0);
-                deck.swiped.set(false);
-            }
-        });
-        let weak = Rc::downgrade(self);
-        swipe.connect_scroll_end(move |_| {
-            if let Some(deck) = weak.upgrade() {
-                deck.swipe.set(0.0);
-                deck.swiped.set(false);
-            }
-        });
-        let weak = Rc::downgrade(self);
-        swipe.connect_scroll(move |controller, dx, dy| {
-            let Some(deck) = weak.upgrade() else { return glib::Propagation::Proceed };
-            if dx.abs() <= dy.abs() || controller.current_event_state().contains(gdk::ModifierType::CONTROL_MASK) {
-                return glib::Propagation::Proceed;
-            }
-            let rtl = deck.root.direction() == gtk::TextDirection::Rtl;
-            let forward = (dx > 0.0) != rtl;
-            if controller.unit() == gdk::ScrollUnit::Wheel {
-                deck.step(if forward { 1 } else { -1 });
-                return glib::Propagation::Stop;
-            }
-            if deck.swiped.get() {
-                return glib::Propagation::Stop;
-            }
-            let total = deck.swipe.get() + dx;
-            deck.swipe.set(total);
-            if total.abs() > 46.0 {
-                deck.swiped.set(true);
-                deck.step(if (total > 0.0) != rtl { 1 } else { -1 });
-            }
-            glib::Propagation::Stop
-        });
-        self.root.add_controller(swipe);
+        // In the presenter the card gets the swipes itself (in the reader
+        // the page's view passes them on: see `attach_reader`). Capture,
+        // so the step's own scroller does not take a sideways swipe first.
+        if self.presenting {
+            let swipe = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+            swipe.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let weak = Rc::downgrade(self);
+            swipe.connect_scroll(move |controller, dx, dy| {
+                let Some(deck) = weak.upgrade() else { return glib::Propagation::Proceed };
+                if controller.current_event_state().contains(gdk::ModifierType::CONTROL_MASK) {
+                    return glib::Propagation::Proceed;
+                }
+                if deck.swipe(dx, dy, controller.unit(), i64::from(controller.current_event_time())) {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            });
+            let weak = Rc::downgrade(self);
+            swipe.connect_scroll_end(move |_| {
+                if let Some(deck) = weak.upgrade() {
+                    deck.end_swipe();
+                }
+            });
+            self.root.add_controller(swipe);
+        }
 
         // Pictures load (and GIFs play) only near the screen: the steps
         // leave the page's drawing while the card is far off screen.
@@ -917,6 +933,16 @@ impl Deck {
             if let Some(body) = self.bodies.get(self.current.get()).map(RefCell::borrow) {
                 body.schedule();
             }
+            // Every step of a short deck is typeset and loaded once it is
+            // near: the card keeps its tallest step's height from the start.
+            if self.bodies.len() <= MAX_DOTS && !self.presenting {
+                for (index, body) in self.bodies.iter().enumerate() {
+                    body.borrow().preload();
+                    if let Some(Some((_, media, _, _))) = self.inline.get(index) {
+                        media.preload();
+                    }
+                }
+            }
             if let Some(intro) = &self.intro {
                 intro.schedule();
             }
@@ -941,6 +967,131 @@ impl Deck {
         true
     }
 
+    /// Mark dot `index` as the current step (and those before as done).
+    fn mark_dots(&self, index: usize) {
+        for (position, dot) in self.dots.iter().enumerate() {
+            if position == index {
+                dot.add_css_class("current");
+            } else {
+                dot.remove_css_class("current");
+            }
+            if position < index {
+                dot.add_css_class("done");
+            } else {
+                dot.remove_css_class("done");
+            }
+        }
+    }
+
+    /// A scroll of (`dx`, `dy`) over the deck. A tilt wheel's notch turns
+    /// one step. A touchpad swipe picks its axis in its first pixels: up
+    /// and down go to the page (returns false), sideways drags the steps
+    /// under the fingers until lift-off (`end_swipe`). Returns whether the
+    /// deck took it.
+    fn swipe(self: &Rc<Self>, dx: f64, dy: f64, unit: gdk::ScrollUnit, time: i64) -> bool {
+        let rtl = self.root.direction() == gtk::TextDirection::Rtl;
+        let toward = |dx: f64| if rtl { -dx } else { dx };
+        if unit == gdk::ScrollUnit::Wheel {
+            if dx.abs() > dy.abs() {
+                self.step(if toward(dx) > 0.0 { 1 } else { -1 });
+                return true;
+            }
+            return false;
+        }
+        self.arm_drag_timeout();
+        let offset = {
+            let mut slot = self.drag.borrow_mut();
+            let drag = slot.get_or_insert_with(Drag::default);
+            match drag.sideways {
+                None => {
+                    drag.start.0 += dx;
+                    drag.start.1 += dy;
+                    let (x, y) = drag.start;
+                    if x.hypot(y) < LOCK_DISTANCE {
+                        return true;
+                    }
+                    let sideways = x.abs() > y.abs();
+                    drag.sideways = Some(sideways);
+                    if !sideways {
+                        return false;
+                    }
+                    drag.offset = toward(x);
+                    DRAGGING.with(|dragging| dragging.replace(Rc::downgrade(self)));
+                }
+                Some(false) => return false,
+                Some(true) => drag.offset += toward(dx),
+            }
+            drag.samples.push((time, toward(dx)));
+            if drag.samples.len() > 16 {
+                drag.samples.remove(0);
+            }
+            drag.offset
+        };
+        self.follow(offset);
+        true
+    }
+
+    /// Stand the steps `offset` pixels toward the next step: the
+    /// neighbour peeks in, and past the first or last step the row gives
+    /// like a rubber band.
+    fn follow(&self, offset: f64) {
+        let width = f64::from(self.stage.width().max(1));
+        let current = self.current.get() as f64;
+        let last = self.bodies.len().saturating_sub(1) as f64;
+        let mut position = (current + offset / width).clamp(current - 1.0, current + 1.0);
+        if position < 0.0 {
+            position = -crate::step_track::rubber(-position * width, width) / width;
+        } else if position > last {
+            position = last + crate::step_track::rubber((position - last) * width, width) / width;
+        }
+        self.stage.set_position(position);
+        self.mark_dots(position.round().clamp(0.0, last) as usize);
+    }
+
+    /// Lift-off: on to the next or previous step past 30% of the way or
+    /// at a flick's speed, else back.
+    fn end_swipe(&self) {
+        if let Some(timer) = self.drag_timeout.take() {
+            timer.remove();
+        }
+        DRAGGING.with(|dragging| {
+            if dragging.borrow().upgrade().is_some_and(|deck| std::ptr::eq(Rc::as_ptr(&deck), self)) {
+                dragging.replace(Weak::new());
+            }
+        });
+        let Some(drag) = self.drag.take().filter(|drag| drag.sideways == Some(true)) else { return };
+        let width = f64::from(self.stage.width().max(1));
+        // The speed over the last 100 ms (the fingers may rest before lifting).
+        let end = drag.samples.last().map_or(0, |sample| sample.0);
+        let recent: Vec<_> = drag.samples.iter().filter(|sample| sample.0 >= end - 100).collect();
+        let span = recent.first().map_or(0, |sample| end - sample.0).max(16) as f64 / 1000.0;
+        let velocity = recent.iter().map(|sample| sample.1).sum::<f64>() / span / width;
+        let current = self.current.get();
+        let target = crate::step_track::release_target(current, self.bodies.len(), drag.offset / width, velocity);
+        if target == current {
+            self.stage.glide_to(current as f64);
+            self.mark_dots(current);
+        } else {
+            self.show(target, true);
+        }
+    }
+
+    /// A swipe whose lift-off never comes (some touchpads send none) ends
+    /// once the scrolling stops.
+    fn arm_drag_timeout(self: &Rc<Self>) {
+        if let Some(timer) = self.drag_timeout.take() {
+            timer.remove();
+        }
+        let weak = Rc::downgrade(self);
+        let timer = glib::timeout_add_local_once(std::time::Duration::from_millis(220), move || {
+            if let Some(deck) = weak.upgrade() {
+                deck.drag_timeout.take();
+                deck.end_swipe();
+            }
+        });
+        self.drag_timeout.replace(Some(timer));
+    }
+
     fn step(&self, delta: isize) {
         let target = self.current.get() as isize + delta;
         if target >= 0 && (target as usize) < self.bodies.len() {
@@ -955,30 +1106,15 @@ impl Deck {
         if before == index {
             return;
         }
-        let rtl = self.root.direction() == gtk::TextDirection::Rtl;
-        self.stage.set_transition_type(if before == usize::MAX {
-            gtk::StackTransitionType::None
-        } else if (index > before) != rtl {
-            gtk::StackTransitionType::SlideLeft
+        if before == usize::MAX {
+            self.stage.set_position(index as f64);
         } else {
-            gtk::StackTransitionType::SlideRight
-        });
-        self.stage.set_visible_child_name(&index.to_string());
+            self.stage.glide_to(index as f64);
+        }
         self.progress.set_text(&format!("{} / {}", index + 1, count));
         self.previous.set_sensitive(index > 0);
         self.next.set_sensitive(index + 1 < count);
-        for (position, dot) in self.dots.iter().enumerate() {
-            if position == index {
-                dot.add_css_class("current");
-            } else {
-                dot.remove_css_class("current");
-            }
-            if position < index {
-                dot.add_css_class("done");
-            } else {
-                dot.remove_css_class("done");
-            }
-        }
+        self.mark_dots(index);
         if let Some(slider) = &self.slider {
             if (slider.value() - (index + 1) as f64).abs() > 0.5 {
                 slider.set_value((index + 1) as f64);
@@ -1293,7 +1429,7 @@ impl Deck {
             // A rebuilt step's formulas start once it is on screen.
             self.bodies[index].borrow().schedule();
         }
-        if !child.is_visible() || child.height() == 0 || !child.is_mapped() || self.stage.is_transition_running() || typesetting {
+        if !child.is_visible() || child.height() == 0 || !child.is_mapped() || self.stage.is_animating() || typesetting {
             return;
         }
         // First the media give up what the step overflows by (to 35% of
@@ -1439,9 +1575,93 @@ fn runs_wide(widget: &gtk::Widget) -> bool {
     false
 }
 
-/// Arrow keys over a hovered (unfocused) card in the reader turn its
-/// steps; everything else stays with the page. Attach to the Read view.
-pub(super) fn hover_keys(view: &gtk::TextView) {
+/// The reader's decks under `view`, mapped, with their bounds in `view`.
+fn decks_in(view: &gtk::TextView) -> Vec<(Rc<Deck>, gtk::graphene::Rect)> {
+    DECKS.with(|decks| {
+        decks
+            .borrow()
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|deck| deck.root.is_drawable() && deck.root.is_ancestor(view))
+            .filter_map(|deck| {
+                let bounds = deck.root.compute_bounds(view)?;
+                Some((deck, bounds))
+            })
+            .collect()
+    })
+}
+
+/// The innermost deck under (`x`, `y`) in `view`.
+fn deck_at(view: &gtk::TextView, x: f64, y: f64) -> Option<Rc<Deck>> {
+    let point = gtk::graphene::Point::new(x as f32, y as f32);
+    decks_in(view)
+        .into_iter()
+        .filter(|(_, bounds)| bounds.contains_point(&point))
+        .min_by(|a, b| (a.1.width() * a.1.height()).total_cmp(&(b.1.width() * b.1.height())))
+        .map(|(deck, _)| deck)
+}
+
+/// The deck on screen nearest the middle of `view`.
+fn deck_in_view(view: &gtk::TextView) -> Option<Rc<Deck>> {
+    let height = view.height() as f32;
+    let middle = height / 2.0;
+    decks_in(view)
+        .into_iter()
+        .filter(|(_, bounds)| bounds.y() + bounds.height() > 0.0 && bounds.y() < height)
+        .min_by(|a, b| {
+            let distance = |bounds: &gtk::graphene::Rect| (bounds.y() + bounds.height() / 2.0 - middle).abs();
+            distance(&a.1).total_cmp(&distance(&b.1))
+        })
+        .map(|(deck, _)| deck)
+}
+
+fn hovered_in(view: &gtk::TextView) -> Option<Rc<Deck>> {
+    HOVERED
+        .with(|hovered| hovered.borrow().upgrade())
+        .filter(|deck| deck.root.is_mapped() && deck.root.is_ancestor(view))
+}
+
+fn dragging() -> Option<Rc<Deck>> {
+    DRAGGING.with(|dragging| dragging.borrow().upgrade()).filter(|deck| deck.root.is_mapped())
+}
+
+/// Whether a scroll of (`dx`, `dy`) belongs to a deck (a swipe dragging
+/// one, or one starting over a hovered deck) rather than to the page: the
+/// page's zoom surface lets such a scroll through to the reader.
+pub(super) fn claims_scroll(dx: f64, dy: f64, unit: gdk::ScrollUnit) -> bool {
+    if dragging().is_some() {
+        return true;
+    }
+    let Some(deck) = HOVERED.with(|hovered| hovered.borrow().upgrade()).filter(|deck| deck.root.is_mapped()) else {
+        return false;
+    };
+    let state = deck.drag.borrow().as_ref().map(|drag| drag.sideways);
+    match state {
+        Some(Some(sideways)) => sideways,
+        Some(None) => true,
+        None if unit == gdk::ScrollUnit::Wheel => dx.abs() > dy.abs(),
+        None => true,
+    }
+}
+
+/// Decks in a reader (Read, or Live's projection): the reader's pick stops
+/// at its text, so it passes the pointer on. The deck under the pointer
+/// takes sideways swipes (dragged under the fingers) and, in Read, Left and
+/// Right; with no deck under the pointer, Read's arrows turn the deck on
+/// screen nearest the middle.
+pub(super) fn attach_reader(view: &gtk::TextView) {
+    let motion = gtk::EventControllerMotion::new();
+    let target = view.downgrade();
+    motion.connect_motion(move |_, x, y| {
+        let Some(view) = target.upgrade() else { return };
+        let found = deck_at(&view, x, y);
+        HOVERED.with(|hovered| hovered.replace(found.as_ref().map_or_else(Weak::new, Rc::downgrade)));
+    });
+    motion.connect_leave(|_| {
+        HOVERED.with(|hovered| hovered.replace(Weak::new()));
+    });
+    view.add_controller(motion);
+
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let target = view.downgrade();
@@ -1457,13 +1677,12 @@ pub(super) fn hover_keys(view: &gtk::TextView) {
         if !matches!(key, gdk::Key::Left | gdk::Key::Right | gdk::Key::KP_Left | gdk::Key::KP_Right) {
             return glib::Propagation::Proceed;
         }
-        let Some(view) = target.upgrade() else { return glib::Propagation::Proceed };
-        let Some(deck) = HOVERED.with(|hovered| hovered.borrow().upgrade()) else {
+        let Some(view) = target.upgrade().filter(|view| !view.is_editable()) else {
             return glib::Propagation::Proceed;
         };
-        if !deck.root.is_mapped() || !deck.root.is_ancestor(&view) {
+        let Some(deck) = hovered_in(&view).or_else(|| deck_in_view(&view)) else {
             return glib::Propagation::Proceed;
-        }
+        };
         if deck.key(key, false) {
             glib::Propagation::Stop
         } else {
@@ -1471,6 +1690,38 @@ pub(super) fn hover_keys(view: &gtk::TextView) {
         }
     });
     view.add_controller(keys);
+
+    let swipe = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+    swipe.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let target = view.downgrade();
+    swipe.connect_scroll_begin(move |_| {
+        // A new gesture: any earlier one over the hovered deck is over.
+        if let Some(deck) = target.upgrade().and_then(|view| hovered_in(&view)).filter(|_| dragging().is_none()) {
+            deck.drag.replace(None);
+        }
+    });
+    let target = view.downgrade();
+    swipe.connect_scroll(move |controller, dx, dy| {
+        if controller.current_event_state().contains(gdk::ModifierType::CONTROL_MASK) {
+            return glib::Propagation::Proceed;
+        }
+        let Some(view) = target.upgrade() else { return glib::Propagation::Proceed };
+        let Some(deck) = dragging().or_else(|| hovered_in(&view)) else {
+            return glib::Propagation::Proceed;
+        };
+        if deck.swipe(dx, dy, controller.unit(), i64::from(controller.current_event_time())) {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    let target = view.downgrade();
+    swipe.connect_scroll_end(move |_| {
+        if let Some(deck) = dragging().or_else(|| target.upgrade().and_then(|view| hovered_in(&view))) {
+            deck.end_swipe();
+        }
+    });
+    view.add_controller(swipe);
 }
 
 #[cfg(test)]
@@ -1559,10 +1810,99 @@ mod tests {
         window.present();
         assert!(wait_until(|| !picture_widths(&deck, 0).is_empty() && !picture_widths(&deck, 1).is_empty()), "pictures never loaded");
         deck.next.emit_clicked();
-        assert!(wait_until(|| !deck.stage.is_transition_running()));
+        assert!(wait_until(|| !deck.stage.is_animating()));
         let (first, second) = (picture_widths(&deck, 0)[0], picture_widths(&deck, 1)[0]);
         window.close();
         assert!(second > 200 && second * 10 >= first * 8, "step 1's picture is {first} px wide, step 2's {second} px");
+    }
+
+    /// The card keeps its tallest step's height: Next and Previous stay
+    /// put and the page below does not move between steps.
+    #[gtk::test]
+    fn the_card_keeps_one_height_across_steps() {
+        let source = r#"{"title":"Heights","steps":[
+            {"label":"Picture","diagram":{"values":[40,20,60,10,30,50,70]},"description":"Root 40 has two children. Follow right once, then left to reach successor 50."},
+            {"label":"Short","description":"One line."},
+            {"label":"Long","description":"Remove the old 50. Final inorder is 10, 20, 30, 50, 60, 70. A predecessor-based method is also valid; specify the choice in traces. After root removal or rotation, reconnect the actual root pointer."}]}"#;
+        let deck = Deck::new(source, &context()).expect("a deck");
+        deck.resize(1000);
+        let window = gtk::Window::builder().child(&deck.root).default_width(1100).default_height(900).build();
+        window.present();
+        assert!(wait_until(|| !picture_widths(&deck, 0).is_empty()), "the picture never loaded");
+        let settle = |deck: &Deck| {
+            wait_until(|| !deck.stage.is_animating());
+            for _ in 0..30 {
+                gtk::glib::MainContext::default().iteration(false);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            deck.root.height()
+        };
+        let first = settle(&deck);
+        deck.next.emit_clicked();
+        let second = settle(&deck);
+        deck.next.emit_clicked();
+        let third = settle(&deck);
+        window.close();
+        assert!(first > 300 && first == second && second == third, "card heights {first}, {second}, {third}");
+    }
+
+    /// A sideways touchpad swipe drags the steps under the fingers, then
+    /// snaps on past 30% of the width or springs back; past the last step
+    /// it gives like a rubber band; an up-and-down swipe stays the page's.
+    #[gtk::test]
+    fn a_swipe_follows_the_fingers_and_snaps_or_springs_back() {
+        let deck = Deck::new(TREES, &context()).expect("a deck");
+        deck.resize(1000);
+        let window = gtk::Window::builder().child(&deck.root).default_width(1100).default_height(900).build();
+        window.present();
+        assert!(wait_until(|| deck.stage.width() > 0));
+        let width = f64::from(deck.stage.width());
+        let surface = gtk::gdk::ScrollUnit::Surface;
+        // Slowly, a fifth of the way: it follows, then springs back.
+        let mut time = 1000;
+        for _ in 0..10 {
+            time += 40;
+            assert!(deck.swipe(width * 0.02, 0.0, surface, time));
+        }
+        let shown = deck.stage.position();
+        assert!((shown - 0.2).abs() < 0.03, "the row stands at {shown}");
+        deck.end_swipe();
+        assert!(wait_until(|| !deck.stage.is_animating()));
+        assert_eq!((deck.current.get(), deck.stage.position()), (0, 0.0));
+        // Slowly, 40% of the way: on to step 2.
+        for _ in 0..10 {
+            time += 40;
+            deck.swipe(width * 0.04, 0.0, surface, time);
+        }
+        deck.end_swipe();
+        assert!(wait_until(|| !deck.stage.is_animating()));
+        assert_eq!(deck.current.get(), 1);
+        // Past the last step: the row gives less than the fingers moved,
+        // and comes back.
+        for _ in 0..10 {
+            time += 40;
+            deck.swipe(width * 0.05, 0.0, surface, time);
+        }
+        let over = deck.stage.position() - 1.0;
+        assert!(over > 0.0 && over < 0.3, "pulled {over} past the end");
+        deck.end_swipe();
+        assert!(wait_until(|| !deck.stage.is_animating()));
+        assert_eq!((deck.current.get(), deck.stage.position()), (1, 1.0));
+        // A quick flick back, though short: to step 1.
+        for _ in 0..3 {
+            time += 10;
+            deck.swipe(-width * 0.03, 0.0, surface, time);
+        }
+        deck.end_swipe();
+        assert!(wait_until(|| !deck.stage.is_animating()));
+        assert_eq!(deck.current.get(), 0);
+        // Up and down is the page's, for the whole gesture.
+        assert!(deck.swipe(0.0, 4.0, surface, time + 10), "the first pixels wait for an axis");
+        assert!(!deck.swipe(1.0, 8.0, surface, time + 20));
+        assert!(!deck.swipe(30.0, 2.0, surface, time + 30));
+        deck.end_swipe();
+        window.close();
+        assert_eq!((deck.current.get(), deck.stage.position()), (0, 0.0));
     }
 
     /// A step that opens with display maths keeps the formula visible:

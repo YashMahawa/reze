@@ -718,6 +718,10 @@ impl Surface {
                 // Zoom::bind handles modifier zoom.
                 return glib::Propagation::Proceed;
             }
+            // A swipe over a step card is the card's (the reader passes it on).
+            if crate::step_cards::claims_scroll(dx, dy, input.unit()) {
+                return glib::Propagation::Proceed;
+            }
             // A sideways swipe over a table or wide formula scrolls it, as
             // in the Qt reader; the page pans only once it hits its edge.
             if dx.abs() > dy.abs() && surface.sideways_child(dx) {
