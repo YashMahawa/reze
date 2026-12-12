@@ -38,14 +38,37 @@ impl Search {
         Ok(Self { exact, fuzzy })
     }
 
-    /// What one match becomes: `with` as written, or with `$1`-style groups
-    /// filled in when the search is a regular expression.
-    pub fn replacement(&self, matched: &str, with: &str, regex: bool) -> String {
-        if regex {
-            self.exact.replace(matched, with).into_owned()
-        } else {
-            with.to_owned()
+    /// First exact match at or after the RichEdit selection, in UTF-16 units.
+    /// Keep the full haystack for boundaries and expand only the matched groups.
+    pub fn replacement(
+        &self,
+        text: &str,
+        from: u32,
+        with: &str,
+        regex: bool,
+    ) -> Option<(Range<u32>, String)> {
+        let mut previous = 0;
+        let mut start = 0;
+        for captures in self.exact.captures_iter(text) {
+            let found = captures.get(0)?;
+            if found.is_empty() {
+                continue;
+            }
+            start += text[previous..found.start()].encode_utf16().count() as u32;
+            previous = found.start();
+            if start < from {
+                continue;
+            }
+            let end = start + found.as_str().encode_utf16().count() as u32;
+            let mut out = String::new();
+            if regex {
+                captures.expand(with, &mut out);
+            } else {
+                out.push_str(with);
+            }
+            return Some((start..end, out));
         }
+        None
     }
 
     /// The whole text with every exact match replaced, and how many there were.
@@ -259,6 +282,25 @@ mod replace_tests {
         assert_eq!(word.replace_all("cat concat Cat", "dog", false), ("dog concat dog".into(), 2));
         let groups = Search::new(r"(\w+)@(\w+)", Options { regex: true, case: true, ..Default::default() }).unwrap();
         assert_eq!(groups.replace_all("me@home", "$2 at $1", true).0, "home at me");
-        assert_eq!(groups.replacement("you@work", "$2/$1", true), "work/you");
+        assert_eq!(groups.replacement("you@work", 0, "$2/$1", true), Some((0..8, "work/you".into())));
+    }
+
+    #[test]
+    fn single_replace_uses_full_context_and_only_expands_the_match() {
+        let search = Search::new(r"\B(f)(oo)", Options { regex: true, ..Default::default() }).unwrap();
+        let text = "😀 afoo!";
+        let (range, replacement) = search.replacement(text, 0, "$2$1", true).unwrap();
+        let mut units: Vec<_> = text.encode_utf16().collect();
+        units.splice(range.start as usize..range.end as usize, replacement.encode_utf16());
+        assert_eq!(String::from_utf16(&units).unwrap(), "😀 aoof!");
+    }
+
+    #[test]
+    fn single_replace_advances_past_inserted_matches_without_wrapping() {
+        let search = Search::new("cat", Options::default()).unwrap();
+        assert_eq!(search.replacement("cat! cat", 4, "cat!", false), Some((5..8, "cat!".into())));
+        assert_eq!(search.replacement("cat! cat!", 9, "cat!", false), None);
+        assert_eq!(search.replacement("catcat", 3, "$1", false), Some((3..6, "$1".into())));
+        assert_eq!(search.replacement("cat", 0, "", false), Some((0..3, String::new())));
     }
 }

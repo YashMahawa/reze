@@ -2245,6 +2245,10 @@ impl Window {
     }
 
     unsafe fn update_find(&self, parent: HWND, movement: i32) {
+        self.show_find(parent, movement, None);
+    }
+
+    unsafe fn show_find(&self, parent: HWND, movement: i32, after_replace: Option<u32>) {
         if !self.find_active.get() {
             return;
         }
@@ -2268,7 +2272,7 @@ impl Window {
             } else {
                 let source = self.source_text();
                 source_matches = search.matches(&source, false);
-                if source_matches.is_empty() && !self.find_options.get().regex {
+                if after_replace.is_none() && source_matches.is_empty() && !self.find_options.get().regex {
                     source_matches = search.matches(&source, true);
                     loose = !source_matches.is_empty();
                 }
@@ -2277,6 +2281,9 @@ impl Window {
         let count = reader_matches.len() + source_matches.len();
         let index = if count == 0 {
             0
+        } else if let Some(end) = after_replace {
+            // Don't wrap back into text we just inserted. Find Next can still wrap.
+            source_matches.iter().position(|range| range.start >= end).unwrap_or(count)
         } else if movement == 0 {
             // Typing keeps the search where the reader is: in the editor,
             // the first match at or after the selection (the match being
@@ -2291,7 +2298,7 @@ impl Window {
         } else {
             (self.find_index.get() as i32 + movement).rem_euclid(count as i32) as usize
         };
-        self.find_index.set(index);
+        self.find_index.set(index.min(count.saturating_sub(1)));
         if in_reader {
             read_surface::show_match(self.reader.get(), reader_matches.get(index).cloned(), reader_matches.clone());
         } else if let Some(range) = source_matches.get(index) {
@@ -2303,7 +2310,9 @@ impl Window {
         } else {
             self.wash_source(&[], None);
         }
-        self.find_status.replace(if loose {
+        self.find_status.replace(if index == count && count != 0 {
+            format!("– / {count}")
+        } else if loose {
             format!("{} / {count} close", index + 1)
         } else if count != 0 {
             format!("{} / {count}", index + 1)
@@ -2349,19 +2358,16 @@ impl Window {
             InvalidateRect(GetDlgItem(parent, FIND_STATUS as i32), null(), 0);
             return;
         }
-        let matches = search.matches(&source, false);
-        let Some(range) = matches.get(self.find_index.get().min(matches.len().saturating_sub(1))).cloned() else {
+        let mut from = 0u32;
+        SendMessageW(editor, EM_GETSEL, &mut from as *mut u32 as usize, 0);
+        let Some((range, replacement)) = search.replacement(&source, from, &with, options.regex) else {
             return;
         };
-        let units: Vec<u16> = source.encode_utf16().collect();
-        let matched = String::from_utf16_lossy(&units[range.start as usize..range.end as usize]);
-        let replacement = search.replacement(&matched, &with, options.regex);
         SendMessageW(editor, EM_SETSEL, range.start as usize, range.end as isize);
         SendMessageW(editor, EM_REPLACESEL, 1, wide(&replacement).as_ptr() as isize);
-        // The next match now sits at the same index (update_find steps by one).
-        let at = self.find_index.get().min(matches.len() - 1);
-        self.find_index.set(at.wrapping_sub(1));
-        self.update_find(parent, 1);
+        let end = range.start + replacement.encode_utf16().count() as u32;
+        SendMessageW(editor, EM_SETSEL, end as usize, end as isize);
+        self.show_find(parent, 0, Some(end));
     }
 
     unsafe fn new_tab(&self, parent: HWND) {
