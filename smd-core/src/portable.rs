@@ -83,6 +83,12 @@ pub fn write_assets(folder: &Path, assets: &BTreeMap<String, String>) -> Result<
         for (name, data) in assets {
             if !asset_name(name) { bail!("Unsafe portable asset name: {name}"); }
             let (_, bytes) = image_bytes(data)?;
+            // An SVG becomes a file a browser can open: keep it inert.
+            let bytes = if asset_mime(name) == Some("image/svg+xml") {
+                inert_svg_bytes(&bytes).with_context(|| format!("This SVG is not a self-contained image: {name}"))?
+            } else {
+                bytes
+            };
             let path = folder.join(name);
             let parent = path.parent().context("No assets folder")?;
             match std::fs::symlink_metadata(parent) {
@@ -157,6 +163,11 @@ pub fn write_assets(folder: &Path, assets: &BTreeMap<String, String>) -> Result<
         assert!(write_assets(&out, &assets).unwrap().is_empty());
         std::fs::write(out.join("assets/p.svg"), b"<svg xmlns='http://www.w3.org/2000/svg'><g/></svg>").unwrap();
         assert!(write_assets(&out, &assets).is_err());
+        // A picture written out as its own file is inert.
+        let script = BTreeMap::from([("assets/s.svg".to_owned(), format!("data:image/svg+xml;base64,{}", STANDARD.encode(b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script><rect width='2' height='2'/></svg>")))]);
+        write_assets(&dir.join("inert"), &script).unwrap();
+        let written = std::fs::read_to_string(dir.join("inert/assets/s.svg")).unwrap();
+        assert!(!written.contains("script") && written.contains("rect"), "{written}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
     #[test] fn round_trips_markdown_without_putting_bytes_in_the_editor() {

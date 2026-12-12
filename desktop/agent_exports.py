@@ -489,7 +489,12 @@ def export_markdown(store: DocumentStore, source_value: str, output_value: str) 
         for name, data in sorted(assets.items()):
             if not documents.is_valid_asset_key(name):
                 raise AgentDocumentError(f"Unsafe portable asset name: {name[:160]!r}")
-            _mime, payload = documents.image_data(data)
+            mime, payload = documents.image_data(data)
+            if mime == "image/svg+xml":
+                # An SVG becomes a file a browser can open: keep it inert.
+                payload = documents.inert_svg(payload)
+                if payload is None:
+                    raise AgentDocumentError(f"This SVG is not a self-contained image: {name[:160]!r}")
             path = target.parent / name
             if _symlink_component(path) or (path.parent.exists() and not path.parent.is_dir()):
                 raise AgentDocumentError("The assets path must be a folder, not a link")

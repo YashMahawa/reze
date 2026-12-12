@@ -393,6 +393,12 @@ fn write_assets(folder: &Path, assets: &std::collections::BTreeMap<String, Strin
                 bail!("Unsafe portable asset name: {name}");
             }
             let (_, bytes) = smd_portable::image_bytes(data)?;
+            // An SVG becomes a file a browser can open: keep it inert.
+            let bytes = if smd_portable::asset_mime(name) == Some("image/svg+xml") {
+                smd_portable::inert_svg_bytes(&bytes).with_context(|| format!("This SVG is not a self-contained image: {name}"))?
+            } else {
+                bytes
+            };
             let path = folder.join(name);
             let parent = path.parent().context("Missing assets folder")?;
             match fs::symlink_metadata(parent) {
