@@ -1498,9 +1498,17 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     let y = ((frame.top + frame.bottom - height) / 2).clamp(work.top, work.bottom - height);
     SetWindowPos(hwnd, std::ptr::null_mut(), x, y, width, height, SWP_NOZORDER);
     {
+        // GTK's sheet corners (28 px), not DWM's small 8 px rounding: the
+        // window is clipped to a rounded region (DWM then adds no corner).
         use windows_sys::Win32::Graphics::Dwm::*;
-        let corners = DWMWCP_ROUND;
+        let corners = DWMWCP_DONOTROUND;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&corners as *const i32).cast(), 4);
+        let radius = scale(hwnd, 28) * 2;
+        let region = windows_sys::Win32::Graphics::Gdi::CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
+        if !region.is_null() {
+            // The window owns the region from here.
+            windows_sys::Win32::Graphics::Gdi::SetWindowRgn(hwnd, region, 1);
+        }
     }
     restyle(hwnd, state);
 
