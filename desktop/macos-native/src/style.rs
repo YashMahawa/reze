@@ -505,17 +505,19 @@ impl Writer<'_> {
             if crate::cells::is_cell(language) {
                 crate::cells::tabs(&label, self.code_width(indent));
             }
+            // GTK's language chip: the name in bold mono, accent on a
+            // tonal accent fill.
             let look = Look {
-                font: NSFont::systemFontOfSize_weight(body() * 0.72, unsafe { NSFontWeightSemibold }),
-                color: ink.muted.clone(),
+                font: font(body() * 0.8, true, false, true),
+                color: ink.accent.clone(),
                 paragraph: label,
                 strike: false,
-                shade: None,
+                shade: Some(ink.accent.colorWithAlphaComponent(0.12)),
             };
             // Reze's own fences by their Reze names (`smd-chart` → `reze-chart`), as GTK.
             let name = language.to_lowercase();
             let name = name.strip_prefix("smd-").map_or(name.clone(), |rest| format!("reze-{rest}"));
-            append(&self.out, &name.to_uppercase(), &look);
+            append(&self.out, &format!("\u{2009}{name}\u{2009}"), &look);
             // A Python cell's play button at the line's end (`crate::cells`).
             if crate::cells::is_cell(language) {
                 crate::cells::button(&self.out, &look.paragraph, code, self.page.folder, ink, self.page.scale, self.code_width(indent));
@@ -584,11 +586,9 @@ impl Writer<'_> {
         holder.setNumberOfColumns(1);
         holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
         holder.setValue_type_forDimension(100.0, NSTextBlockValueType::PercentageValueType, NSTextBlockDimension::Width);
-        let cell = NSTextTableBlock::initWithTable_startingRow_rowSpan_startingColumn_columnSpan(NSTextTableBlock::alloc(), &holder, 0, 1, 0, 1);
         let fill = ink.paper.blendedColorWithFraction_ofColor(0.62, &ink.raised).unwrap_or_else(|| ink.raised.clone());
-        cell.setBackgroundColor(Some(&fill));
-        cell.setWidth_type_forLayer(1.0, NSTextBlockValueType::AbsoluteValueType, NSTextBlockLayer::Border);
-        cell.setBorderColor(Some(&ink.line));
+        // The presenter's card, rounded with a hairline edge like GTK's.
+        let cell = RoundedCell::styled(&holder, &fill, 20.0, Some(objc2::Message::retain(&*ink.line)), None);
         // The presenter's card: GTK's 18/44 padding at 1.45x, here in
         // the magnified page's points.
         let card_pad = if self.presenting { (30.0, 12.0) } else { CARD_PAD };
@@ -598,7 +598,7 @@ impl Writer<'_> {
         } else {
             margin(&cell, indent, 10.0, 22.0);
         }
-        let card: Retained<NSTextBlock> = Retained::into_super(cell);
+        let card: Retained<NSTextBlock> = Retained::into_super(Retained::into_super(cell));
 
         let inner = Page {
             scale: self.page.scale,
@@ -1055,19 +1055,12 @@ fn callout_panel(accent: &NSColor, indent: f64) -> Retained<NSTextBlock> {
     holder.setNumberOfColumns(1);
     holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
     holder.setValue_type_forDimension(100.0, NSTextBlockValueType::PercentageValueType, NSTextBlockDimension::Width);
-    let cell = NSTextTableBlock::initWithTable_startingRow_rowSpan_startingColumn_columnSpan(NSTextTableBlock::alloc(), &holder, 0, 1, 0, 1);
-    cell.setBackgroundColor(Some(&accent.colorWithAlphaComponent(0.08)));
+    // GTK's callout: a 14 pt rounded card, accent fill and hairline edge,
+    // and a 4 pt accent bar inset 12 pt from top and bottom.
+    let cell = RoundedCell::styled(&holder, &accent.colorWithAlphaComponent(0.08), 14.0, Some(accent.colorWithAlphaComponent(0.36)), Some(objc2::Message::retain(accent)));
     pad(&cell, CALLOUT_PAD.0, CALLOUT_PAD.1);
     margin(&cell, indent, 6.0, 18.0);
-    let absolute = NSTextBlockValueType::AbsoluteValueType;
-    let edge = accent.colorWithAlphaComponent(0.36);
-    for side in [NSRectEdge::MaxX, NSRectEdge::MinY, NSRectEdge::MaxY] {
-        cell.setWidth_type_forLayer_edge(1.0, absolute, NSTextBlockLayer::Border, side);
-        cell.setBorderColor_forEdge(Some(&edge), side);
-    }
-    cell.setWidth_type_forLayer_edge(4.0, absolute, NSTextBlockLayer::Border, NSRectEdge::MinX);
-    cell.setBorderColor_forEdge(Some(accent), NSRectEdge::MinX);
-    Retained::into_super(cell)
+    Retained::into_super(Retained::into_super(cell))
 }
 
 impl Writer<'_> {
@@ -1666,6 +1659,8 @@ const CODE_RADIUS: f64 = 14.0;
 pub struct RoundedIvars {
     fill: Retained<NSColor>,
     radius: f64,
+    edge: Option<Retained<NSColor>>,
+    bar: Option<Retained<NSColor>>,
 }
 
 objc2::define_class!(
@@ -1689,16 +1684,39 @@ objc2::define_class!(
                 objc2_foundation::NSSize::new((frame.size.width - left - right).max(0.0), (frame.size.height - top - bottom).max(0.0)),
             );
             let radius = self.ivars().radius;
+            let path = objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, radius, radius);
             self.ivars().fill.setFill();
-            objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, radius, radius).fill();
+            path.fill();
+            if let Some(edge) = &self.ivars().edge {
+                let inner = NSRect::new(
+                    objc2_foundation::NSPoint::new(r.origin.x + 0.5, r.origin.y + 0.5),
+                    objc2_foundation::NSSize::new((r.size.width - 1.0).max(0.0), (r.size.height - 1.0).max(0.0)),
+                );
+                let line = objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(inner, radius - 0.5, radius - 0.5);
+                line.setLineWidth(1.0);
+                edge.setStroke();
+                line.stroke();
+            }
+            if let Some(bar) = &self.ivars().bar {
+                let mark = NSRect::new(
+                    objc2_foundation::NSPoint::new(r.origin.x, r.origin.y + 12.0),
+                    objc2_foundation::NSSize::new(4.0, (r.size.height - 24.0).max(1.0)),
+                );
+                bar.setFill();
+                objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(mark, 2.0, 2.0).fill();
+            }
         }
     }
 );
 
 impl RoundedCell {
     fn new(table: &NSTextTable, fill: &NSColor, radius: f64) -> Retained<Self> {
+        Self::styled(table, fill, radius, None, None)
+    }
+
+    fn styled(table: &NSTextTable, fill: &NSColor, radius: f64, edge: Option<Retained<NSColor>>, bar: Option<Retained<NSColor>>) -> Retained<Self> {
         use objc2::Message;
-        let made = Self::alloc().set_ivars(RoundedIvars { fill: fill.retain(), radius });
+        let made = Self::alloc().set_ivars(RoundedIvars { fill: fill.retain(), radius, edge, bar });
         unsafe { objc2::msg_send![super(made), initWithTable: table, startingRow: 0isize, rowSpan: 1isize, startingColumn: 0isize, columnSpan: 1isize] }
     }
 }
