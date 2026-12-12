@@ -302,6 +302,7 @@ jobs:
           wide="$PWD/desktop/macos-native/probe/wide-equation.md"
           shot equation-wide read '{"scheme":"light"}' "$wide"
           shot equation-broken read '{"scheme":"light","break_equations":true}' "$wide"
+          shot table-wide read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/wide-table.md"
           fm="$PWD/desktop/macos-native/probe/formulas.md"
           shot formulas-read read '{"scheme":"light"}' "$fm"
           for at in 25 40 55 70 85 100; do
