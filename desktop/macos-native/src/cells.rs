@@ -377,16 +377,12 @@ pub fn output(out: &NSMutableAttributedString, code_para: &NSParagraphStyle, cod
     holder.setNumberOfColumns(1);
     holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
     holder.setValue_type_forDimension(100.0, NSTextBlockValueType::PercentageValueType, NSTextBlockDimension::Width);
-    let cell_box = NSTextTableBlock::initWithTable_startingRow_rowSpan_startingColumn_columnSpan(NSTextTableBlock::alloc(), &holder, 0, 1, 0, 1);
-    let boxed: Retained<NSTextBlock> = Retained::into_super(cell_box);
     let fill = if failed { red.colorWithAlphaComponent(0.06) } else { ink.text.colorWithAlphaComponent(0.045) };
-    boxed.setBackgroundColor(Some(&fill));
-    let absolute = NSTextBlockValueType::AbsoluteValueType;
     let edge = if failed { red.colorWithAlphaComponent(0.55) } else { ink.line.colorWithAlphaComponent(0.45) };
-    for side in [NSRectEdge::MinX, NSRectEdge::MaxX, NSRectEdge::MinY, NSRectEdge::MaxY] {
-        boxed.setWidth_type_forLayer_edge(1.0, absolute, NSTextBlockLayer::Border, side);
-        boxed.setBorderColor_forEdge(Some(&edge), side);
-    }
+    // Rounded, as GTK's (`crate::style::RoundedCell`).
+    let boxed: Retained<NSTextBlock> =
+        Retained::into_super(Retained::into_super(crate::style::RoundedCell::styled(&holder, &fill, 10.0, Some(edge), None)));
+    let absolute = NSTextBlockValueType::AbsoluteValueType;
     for (side, pad) in [(NSRectEdge::MinX, 14.0), (NSRectEdge::MaxX, 14.0), (NSRectEdge::MinY, 10.0), (NSRectEdge::MaxY, 10.0)] {
         boxed.setWidth_type_forLayer_edge(pad, absolute, NSTextBlockLayer::Padding, side);
     }

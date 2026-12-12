@@ -1714,7 +1714,7 @@ impl RoundedCell {
         Self::styled(table, fill, radius, None, None)
     }
 
-    fn styled(table: &NSTextTable, fill: &NSColor, radius: f64, edge: Option<Retained<NSColor>>, bar: Option<Retained<NSColor>>) -> Retained<Self> {
+    pub fn styled(table: &NSTextTable, fill: &NSColor, radius: f64, edge: Option<Retained<NSColor>>, bar: Option<Retained<NSColor>>) -> Retained<Self> {
         use objc2::Message;
         let made = Self::alloc().set_ivars(RoundedIvars { fill: fill.retain(), radius, edge, bar });
         unsafe { objc2::msg_send![super(made), initWithTable: table, startingRow: 0isize, rowSpan: 1isize, startingColumn: 0isize, columnSpan: 1isize] }
