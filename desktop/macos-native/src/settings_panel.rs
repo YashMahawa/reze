@@ -14,7 +14,7 @@ use objc2::runtime::{AnyObject, Bool};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::NSAccessibility as _;
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBezierPath, NSButton, NSColor, NSEvent, NSFont, NSImage, NSImageResizingMode, NSScrollView, NSTabView,
+    NSAutoresizingMaskOptions, NSBezierPath, NSButton, NSColor, NSEvent, NSFont, NSImage, NSImageResizingMode, NSScrollView, NSTabView, NSTextField,
     NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
 };
 use objc2_foundation::{NSEdgeInsets, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
@@ -303,7 +303,9 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     // pages move into the panel (setting a tab's view to nil raises).
     tabs.removeFromSuperview();
     python.removeFromSuperview();
-    let pages = general_pages(mtm, &general);
+    let mut pages = general_pages(mtm, &general);
+    pages.push(shortcuts_page(mtm));
+    pages.push(about_page(mtm));
 
     let root: Retained<Root> = unsafe { msg_send![Root::alloc(mtm), initWithFrame: NSRect::ZERO] };
     root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
@@ -330,7 +332,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
 
     let nav = {
         let made = Nav::alloc(mtm).set_ivars(NavIvars {
-            titles: vec!["Appearance", "Reading", "Writing", "Python"],
+            titles: vec!["Appearance", "Reading", "Writing", "Python", "Keyboard shortcuts", "About"],
             selected: Cell::new(0),
             text: RefCell::new(NSColor::textColor()),
             tonal: RefCell::new(NSColor::controlAccentColor()),
@@ -382,11 +384,16 @@ fn layout(state: &Panel, bounds: NSSize) {
     state.close.setFrame(NSRect::new(NSPoint::new(size.width - 56.0, size.height - 54.0), NSSize::new(36.0, 36.0)));
 }
 
+/// The nav row that shows Python's own scrolling page; rows after it map
+/// one back into `pages`.
+const PYTHON: usize = 3;
+
 fn show_page(state: &Panel, index: usize) {
-    let python = index >= state.pages.len();
+    let python = index == PYTHON;
     state.python.setHidden(!python);
     state.scroll.setHidden(python);
-    if let Some(page) = state.pages.get(index) {
+    let page = if python { None } else { state.pages.get(if index > PYTHON { index - 1 } else { index }) };
+    if let Some(page) = page {
         let mtm = MainThreadMarker::from(&*state.root);
         let width = state.scroll.contentSize().width;
         let frame = page.frame();
@@ -470,4 +477,65 @@ pub fn close() {
             state.root.removeFromSuperview();
         }
     });
+}
+
+/// A label for the built-in pages, `size` pt, at (`x`, `y`) in a flipped view.
+fn text(mtm: MainThreadMarker, view: &NSView, value: &str, x: f64, y: f64, width: f64, size: f64, bold: bool, muted: bool) -> f64 {
+    let label = NSTextField::wrappingLabelWithString(&NSString::from_str(value), mtm);
+    let font = if bold { NSFont::boldSystemFontOfSize(size) } else { NSFont::systemFontOfSize(size) };
+    label.setFont(Some(&font));
+    if muted {
+        label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    }
+    label.setPreferredMaxLayoutWidth(width);
+    let height = label.fittingSize().height.max(size + 4.0);
+    label.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)));
+    view.addSubview(&label);
+    height
+}
+
+fn flipped_page(mtm: MainThreadMarker, height: f64) -> Retained<NSView> {
+    let page: Retained<Flipped> = unsafe { msg_send![Flipped::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, height))] };
+    Retained::into_super(page)
+}
+
+/// The app's keys, as its menus answer them (GTK's and Windows' list).
+const SHORTCUTS: [(&str, &str); 16] = [
+    ("Open note", "⌘O"),
+    ("Save note", "⌘S"),
+    ("New tab", "⌘T"),
+    ("New window", "⌘N"),
+    ("Close tab", "⌘W"),
+    ("Export PDF", "⌘E"),
+    ("Find in note", "⌘F"),
+    ("Find and replace", "⌥⌘F"),
+    ("Find next", "⌘G"),
+    ("Match whole word", "⌥⌘W"),
+    ("Regular expression", "⌥⌘R"),
+    ("Live", "⌘1"),
+    ("Source", "⌘2"),
+    ("Read", "⌘3"),
+    ("Hide sidebar", "⌃⌘S"),
+    ("Settings", "⌘,"),
+];
+
+fn shortcuts_page(mtm: MainThreadMarker) -> Retained<NSView> {
+    let page = flipped_page(mtm, 60.0 + SHORTCUTS.len() as f64 * 34.0);
+    text(mtm, &page, "Keyboard shortcuts", 24.0, 16.0, 400.0, 15.0, true, false);
+    for (row, (title, keys)) in SHORTCUTS.iter().enumerate() {
+        let y = 52.0 + row as f64 * 34.0;
+        text(mtm, &page, title, 24.0, y, 300.0, 15.0, false, false);
+        text(mtm, &page, keys, 340.0, y, 160.0, 15.0, true, true);
+    }
+    page
+}
+
+fn about_page(mtm: MainThreadMarker) -> Retained<NSView> {
+    let page = flipped_page(mtm, 240.0);
+    let mut y = 16.0;
+    y += text(mtm, &page, "Reze", 24.0, y, 520.0, 26.0, true, false) + 4.0;
+    y += text(mtm, &page, &format!("Version {}", env!("CARGO_PKG_VERSION")), 24.0, y, 520.0, 15.0, false, true) + 14.0;
+    y += text(mtm, &page, "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.", 24.0, y, 520.0, 15.0, false, false) + 14.0;
+    text(mtm, &page, "reze.agichaos.dev  ·  github.com/YashMahawa/reze", 24.0, y, 520.0, 15.0, false, true);
+    page
 }
