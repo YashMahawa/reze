@@ -436,6 +436,8 @@ struct Window {
     document: RefCell<Document>,
     palette: Cell<Palette>,
     exporting: Cell<bool>,
+    /// Where the Share menu's file goes, to open the Share sheet on it.
+    sharing: RefCell<Option<Option<PathBuf>>>,
     cloud: RefCell<Option<agent::Cloud>>,
     bridge: RefCell<Option<crate::bridge::Bridge>>,
     /// Python cell output for the open note, and the runs in progress.
@@ -2945,6 +2947,9 @@ impl Window {
             return;
         };
         self.exporting.set(true);
+        if let Some(shared) = self.sharing.borrow_mut().as_mut() {
+            *shared = Some(output.clone());
+        }
         let result = self.export_result.clone();
         let hwnd = hwnd as usize;
         std::thread::spawn(move || {
@@ -2956,11 +2961,21 @@ impl Window {
 
     unsafe fn finish_export(&self, hwnd: HWND) {
         let result = self.export_result.lock().unwrap().take();
+        if !matches!(result, Some(Ok(()))) {
+            self.sharing.replace(None);
+        }
         self.exporting.set(false);
         match result {
-            Some(Ok(())) => {
-                message(hwnd, "Export saved.", MB_OK | MB_ICONINFORMATION);
-            }
+            Some(Ok(())) => match self.sharing.take().flatten() {
+                // Shared: Windows' Share sheet takes the saved copy.
+                Some(path) if crate::share::file(hwnd, &path).is_ok() => {}
+                Some(_) => {
+                    message(hwnd, "Share copy saved. Windows' Share sheet could not open.", MB_OK | MB_ICONINFORMATION);
+                }
+                None => {
+                    message(hwnd, "Export saved.", MB_OK | MB_ICONINFORMATION);
+                }
+            },
             Some(Err(error)) => {
                 message(hwnd, &format!("{error:#}"), MB_OK | MB_ICONERROR);
             }
@@ -6226,7 +6241,11 @@ unsafe extern "system" fn window_proc(
                     },
                 );
                 if command != 0 {
+                    window.sharing.replace(Some(None));
                     window.begin_export(hwnd, command);
+                    if !window.exporting.get() {
+                        window.sharing.replace(None);
+                    }
                 }
             }
             (CENTER_LOCK, 0) => {
@@ -6611,6 +6630,7 @@ pub fn run() {
             false,
         ))),
         exporting: Cell::new(false),
+        sharing: RefCell::new(None),
         cloud: RefCell::new(None),
         bridge: RefCell::new(None),
         cells: RefCell::new(HashMap::new()),

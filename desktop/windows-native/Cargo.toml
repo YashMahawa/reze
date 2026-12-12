@@ -40,7 +40,14 @@ windows = { version = "0.62.2", default-features = false, features = [
     "Win32_System_Variant",
     "Win32_UI_Accessibility",
     "Win32_UI_Controls_RichEdit",
+    "Win32_UI_Shell",
+    "ApplicationModel_DataTransfer",
+    "Foundation_Collections",
+    "Storage",
+    "Storage_Streams",
 ] }
+windows-collections = "0.3.2"
+windows-future = "0.3.2"
 windows-core = { version = "0.62.2", default-features = false }
 windows-numerics = { version = "0.3.1", default-features = false }
 windows-sys = { version = "0.61", features = [

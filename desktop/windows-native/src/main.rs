@@ -77,6 +77,8 @@ mod system;
 mod task_box;
 #[cfg(windows)]
 mod session;
+#[cfg(windows)]
+mod share;
 #[cfg(any(windows, test))]
 mod window_drafts;
 #[cfg(any(windows, test))]
