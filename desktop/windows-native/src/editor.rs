@@ -27,7 +27,7 @@ pub const SLASH: &[(&str, &str)] = &[
     ("Quote", "> ‸"),
     ("Callout", "> [!note] ‸\n> "),
     ("Code block", "```\n‸\n```"),
-    ("Maths block", "$\n‸\n$"),
+    ("Maths block", "$$\n‸\n$$"),
     ("Table", "| Column | Column |\n| --- | --- |\n| ‸ | |"),
     ("Divider", "---\n‸"),
     ("Link to note", "[[‸]]"),
