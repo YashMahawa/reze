@@ -16,7 +16,59 @@ pub(super) struct State {
     reader_leads: Cell<bool>,
 }
 
+// Like the last reading mode, the most recently chosen split is shared
+// by new tabs. Keep drag notifications in memory until the session closes.
+thread_local! {
+    static DIVIDER: Cell<Option<f64>> = const { Cell::new(None) };
+}
+
+fn position(width: i32, ratio: Option<f64>) -> i32 {
+    let ratio = ratio.filter(|r| r.is_finite() && *r > 0.0 && *r < 1.0).unwrap_or(0.5);
+    (f64::from(width) * ratio).round() as i32
+}
+
+pub(super) fn restore(body: &gtk::Paned, preview: &gtk::TextView) {
+    let ratio = DIVIDER.with(Cell::get).or_else(|| crate::fonts::settings().double("Session", "SplitRatio").ok());
+    let preview = preview.downgrade();
+    body.add_tick_callback(move |body, _| {
+        if body.start_child().is_none() || body.end_child().is_none() {
+            return glib::ControlFlow::Break;
+        }
+        if body.width() <= 0 {
+            return glib::ControlFlow::Continue;
+        }
+        let divider = position(body.width(), ratio);
+        if let Some(preview) = preview.upgrade() {
+            let percent = crate::fonts::ReadingFont::get().map_or(90.0, |font| font.width());
+            crate::chrome::set_reading_margins(&preview, (body.width() - divider - 8).max(1), percent);
+        }
+        body.set_position(divider);
+        glib::ControlFlow::Break
+    });
+}
+
+pub(super) fn save_divider() {
+    if let Some(ratio) = DIVIDER.with(Cell::get) {
+        crate::fonts::update_settings(|file| file.set_double("Session", "SplitRatio", ratio));
+    }
+}
+
+#[test]
+fn divider_scales_and_invalid_preferences_fall_back_to_half() {
+    assert_eq!(position(1200, Some(0.625)), 750);
+    assert_eq!(position(1600, Some(0.625)), 1000);
+    for ratio in [None, Some(0.0), Some(1.0), Some(f64::NAN)] {
+        assert_eq!(position(1200, ratio), 600);
+    }
+}
+
 pub(super) fn attach(document: &Rc<DocumentWindow>) {
+    document.body.connect_position_notify(|body| {
+        if body.is_mapped() && body.start_child().is_some() && body.end_child().is_some()
+            && body.position() > 0 && body.position() < body.width() {
+            DIVIDER.with(|value| value.set(Some(f64::from(body.position()) / f64::from(body.width()))));
+        }
+    });
     if let Some(adjustment) = document.editor.vadjustment() {
         let weak = Rc::downgrade(document);
         adjustment.connect_value_changed(move |_| {

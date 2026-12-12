@@ -1351,25 +1351,7 @@ impl DocumentWindow {
         self.body
             .set_end_child(displays_read.then_some(&self.read_viewport));
         if mode == Mode::Split {
-            // Margins sized for the whole window would make the reader's
-            // minimum wider than its half, pushing its text off screen.
-            // Tables and cards are sized to the reading column too, so
-            // lay the reader out for its half before it is allocated.
-            // Source and reader share the width evenly, both wholly on
-            // screen; the divider then moves where it is dragged.
-            let (body, preview) = (self.body.downgrade(), self.preview.downgrade());
-            self.body.add_tick_callback(move |_, _| {
-                let Some(body) = body.upgrade() else { return glib::ControlFlow::Break };
-                if body.width() <= 0 {
-                    return glib::ControlFlow::Continue;
-                }
-                if let Some(preview) = preview.upgrade() {
-                    let percent = fonts::ReadingFont::get().map_or(90.0, |font| font.width());
-                    chrome::set_reading_margins(&preview, (body.width() / 2 - 8).max(1), percent);
-                }
-                body.set_position(body.width() / 2);
-glib::ControlFlow::Break
-            });
+            split_sync::restore(&self.body, &self.preview);
         }
         let live = mode == Mode::Live;
         self.editor.set_monospace(!live);

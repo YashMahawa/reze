@@ -218,6 +218,7 @@ pub(super) fn flush(last_window: bool) {
     write_positions();
     write();
     drain_writes();
+    crate::split_sync::save_divider();
     if last_window {
         FROZEN.with(|frozen| frozen.set(true));
     }
