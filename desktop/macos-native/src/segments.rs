@@ -143,3 +143,85 @@ impl Segments {
         self.setNeedsDisplay(true);
     }
 }
+
+pub struct ToggleIvars {
+    control: OnceCell<Retained<objc2_app_kit::NSControl>>,
+    colors: RefCell<Option<(Retained<NSColor>, Retained<NSColor>, Retained<NSColor>)>>,
+}
+
+define_class!(
+    /// GTK's switch in the palette, over a hidden `NSSwitch`: a click
+    /// flips the switch and sends its action, so the app is unchanged.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = ToggleIvars]
+    pub struct Toggle;
+
+    impl Toggle {
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let Some(control) = self.ivars().control.get() else { return };
+            let state: isize = unsafe { msg_send![&**control, state] };
+            let on = state == 1;
+            let colors = self.ivars().colors.borrow();
+            let Some((accent, on_accent, off)) = colors.as_ref() else { return };
+            let b = self.bounds();
+            let track = NSRect::new(NSPoint::new(1.0, (b.size.height - 26.0) / 2.0), NSSize::new(46.0, 26.0));
+            let shape = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(track, 13.0, 13.0);
+            if on {
+                accent.setFill();
+                shape.fill();
+            } else {
+                off.colorWithAlphaComponent(0.12).setFill();
+                shape.fill();
+                off.colorWithAlphaComponent(0.55).setStroke();
+                shape.setLineWidth(1.5);
+                shape.stroke();
+            }
+            let knob = if on { 18.0 } else { 14.0 };
+            let x = if on { track.origin.x + track.size.width - 4.0 - knob } else { track.origin.x + 6.0 };
+            let y = track.origin.y + (track.size.height - knob) / 2.0;
+            (if on { on_accent } else { off }).setFill();
+            NSBezierPath::bezierPathWithOvalInRect(NSRect::new(NSPoint::new(x, y), NSSize::new(knob, knob))).fill();
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {
+            let Some(control) = self.ivars().control.get() else { return };
+            let state: isize = unsafe { msg_send![&**control, state] };
+            let on = state == 1;
+            let _: () = unsafe { msg_send![&**control, setState: if on { 0isize } else { 1isize }] };
+            if let (Some(action), target) = (control.action(), unsafe { control.target() }) {
+                unsafe { control.sendAction_to(Some(action), target.as_deref()) };
+            }
+            self.setNeedsDisplay(true);
+        }
+    }
+);
+
+impl Toggle {
+    /// Over `control` (an `NSSwitch`), which it hides.
+    pub fn over(control: &objc2_app_kit::NSControl) -> Option<Retained<Self>> {
+        let mtm = MainThreadMarker::from(control);
+        let parent = unsafe { control.superview() }?;
+        let frame = control.frame();
+        let this = Self::alloc(mtm).set_ivars(ToggleIvars { control: OnceCell::new(), colors: RefCell::new(None) });
+        let place = NSRect::new(NSPoint::new(frame.origin.x + frame.size.width - 48.0, frame.origin.y + (frame.size.height - 30.0) / 2.0), NSSize::new(48.0, 30.0));
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: place] };
+        let _ = this.ivars().control.set(control.retain());
+        control.setHidden(true);
+        this.setAccessibilityElement(false);
+        parent.addSubview(&this);
+        Some(this)
+    }
+
+    pub fn set_colors(&self, accent: &NSColor, on_accent: &NSColor, off: &NSColor) {
+        *self.ivars().colors.borrow_mut() = Some((accent.retain(), on_accent.retain(), off.retain()));
+        self.setNeedsDisplay(true);
+    }
+}

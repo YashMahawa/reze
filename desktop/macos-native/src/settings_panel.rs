@@ -239,6 +239,8 @@ thread_local! {
     static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
     /// Storage's size line, refreshed after Clear cache.
     static STORAGE_LABEL: RefCell<Option<Retained<NSTextField>>> = const { RefCell::new(None) };
+    /// The palette's switches over the stock ones.
+    static TOGGLES: RefCell<Vec<Retained<crate::segments::Toggle>>> = const { RefCell::new(Vec::new()) };
     /// A section card's fill, from the open palette.
     static SECTION_FILL: RefCell<Retained<NSColor>> = RefCell::new(NSColor::controlBackgroundColor());
 }
@@ -534,6 +536,15 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
         // The sections sit in their own rounded cards on the panel.
         state.card.set_color(&NSColor::clearColor());
         SECTION_FILL.with(|fill| *fill.borrow_mut() = ink.paper.colorWithAlphaComponent(0.92));
+        for page in &state.pages {
+            theme_controls(page, ink);
+        }
+        theme_controls(&state.python, ink);
+        TOGGLES.with(|toggles| {
+            for toggle in toggles.borrow().iter() {
+                toggle.set_colors(&ink.accent, &ink.on_accent, &ink.muted);
+            }
+        });
         *state.nav.ivars().text.borrow_mut() = ink.text.clone();
         *state.nav.ivars().tonal.borrow_mut() = ink.tonal.clone();
         *state.nav.ivars().on_tonal.borrow_mut() = ink.on_tonal.clone();
@@ -694,4 +705,24 @@ fn storage_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
     y += text(mtm, &page, "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.", 24.0, y, 540.0, 15.0, false, true) + 14.0;
     button(mtm, &page, "Clear cache", target, objc2::sel!(clearCache:), y);
     page
+}
+
+/// The stock controls in `view` in the palette: switches drawn as GTK's,
+/// buttons and sliders tinted with the accent.
+fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
+    for child in view.subviews().iter() {
+        if let Some(switch) = child.downcast_ref::<objc2_app_kit::NSSwitch>() {
+            if !switch.isHidden() {
+                if let Some(toggle) = crate::segments::Toggle::over(switch) {
+                    TOGGLES.with(|toggles| toggles.borrow_mut().push(toggle));
+                }
+            }
+        } else if let Some(slider) = child.downcast_ref::<objc2_app_kit::NSSlider>() {
+            slider.setTrackFillColor(Some(&ink.accent));
+        } else if let Some(button) = child.downcast_ref::<NSButton>() {
+            button.setBezelColor(Some(&ink.tonal));
+            button.setContentTintColor(Some(&ink.accent));
+        }
+        theme_controls(&child, ink);
+    }
 }
