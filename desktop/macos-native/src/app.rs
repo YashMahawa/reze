@@ -465,7 +465,15 @@ define_class!(
         /// GTK's auto-pairing of brackets, quotes, backticks and `$`.
         #[unsafe(method(textView:shouldChangeTextInRange:replacementString:))]
         fn should_change_text(&self, view: &NSTextView, range: objc2_foundation::NSRange, replacement: Option<&NSString>) -> bool {
-            !crate::pairs::typed(view, range, replacement)
+            let handled = crate::pairs::typed(view, range, replacement);
+            // `[[` (the second `[` just paired): the notes to link to.
+            if handled && replacement.is_some_and(|text| text.to_string() == "[") && range.location > 0 {
+                let string = view.string();
+                if string.substringWithRange(objc2_foundation::NSRange::new(range.location - 1, 1)).to_string() == "[" {
+                    crate::slash::wiki(view, crate::steps::Host::folder(self));
+                }
+            }
+            !handled
         }
 
         /// Backspace between an empty pair deletes both.

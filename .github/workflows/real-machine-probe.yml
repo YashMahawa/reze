@@ -380,14 +380,15 @@ jobs:
           # Editing as typed: auto-pairing and paste. Expected, paired:
           # "Pair: (x and [y])", "Step: (z)" (the closer steps over),
           # "Empty: done" (Backspace takes the pair), "Link: <https://…>",
-          # and "- [ ] slash menu" (the / menu's Task).
+          # "- [ ] slash menu" (the / menu's Task) and "See [[a note]] next"
+          # (the [[ menu's first note).
           swiftc -O -o "$RUNNER_TEMP/keys" desktop/macos-native/probe/keys.swift > probe/keys-build.txt 2>&1 || true
           # Each Settings section, as the panel shows it.
           for section in reading writing accessibility updates storage keyboard about; do
             REZE_PROBE_SETTINGS=$section shot "settings-$section" read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           done
           printf 'https://reze.agichaos.dev' | pbcopy
-          TYPE_KEYS='{end}{ret}{ret}Pair: (x and [y{end}{ret}{ret}Step: (z){end}{ret}{ret}Empty: ({bs}done{ret}{ret}Link: {paste}{end}{ret}{ret}/{wait}Task{ret}{wait}slash menu' shot editing-typed source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md"
+          TYPE_KEYS='{end}{ret}{ret}Pair: (x and [y{end}{ret}{ret}Step: (z){end}{ret}{ret}Empty: ({bs}done{ret}{ret}Link: {paste}{end}{ret}{ret}/{wait}Task{ret}{wait}slash menu{ret}{ret}See [[{wait}{ret}{wait} next' shot editing-typed source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md"
 
           ax="$PWD/desktop/macos-native/probe/accessibility.md"
           export AX_EXTERNAL=1 REZE_PROBE_AX_DELAY=2
