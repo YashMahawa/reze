@@ -457,16 +457,10 @@ fn run() -> Result<()> {
         "pack" => {
             let output = args.get(2).context("Expected output .reze path")?;
             let root = path.canonicalize()?.parent().context("No containing folder")?.to_path_buf();
-            let packed = portable::pack(&markdown, |source| {
-                if let Some(data) = note.as_ref().and_then(|n| n.assets.get(source)) { return Ok(data.clone()); }
-                if source.starts_with("data:") { portable::image_bytes(source)?; return Ok(source.to_owned()); }
-                if source.contains("://") { bail!("Remote image requires explicit download in the app: {source}"); }
-                let local = root.join(percent_encoding::percent_decode_str(source).decode_utf8()?.as_ref()).canonicalize()?;
-                if !local.starts_with(&root) { bail!("Image is outside the note folder"); }
-                if std::fs::metadata(&local)?.len() > portable::MAX_IMAGE as u64 { bail!("Image exceeds 25 MB"); }
-                let mime = portable::asset_mime(local.to_str().context("Invalid image path")?).context("Unsupported image type")?;
-                Ok(format!("data:{mime};base64,{}",STANDARD.encode(std::fs::read(local)?)))
-            })?;
+            // A portable note keeps every picture it holds; pictures it
+            // links (beside it, inline) are taken in.
+            let held = note.as_ref().map(|n| n.assets.clone()).unwrap_or_default();
+            let packed = portable::pack_into(&markdown, held, |source| portable::local_image(&root, source).map(Some))?;
             atomic_write(Path::new(output),&packed.encode_compressed()?)?;
             println!("{}",serde_json::json!({"output":output,"assets":packed.assets.len()}));
         }

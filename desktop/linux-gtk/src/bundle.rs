@@ -1,7 +1,6 @@
 use crate::{assets, note::Format};
 use crate::i18n::tr;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use pulldown_cmark::{Event, Tag, TagEnd};
 use smd_portable::{asset_mime, image_bytes, PortableDocument};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -148,84 +147,23 @@ fn prepare(
     let mut bytes: usize = assets.values().map(|data| data.len()).sum();
     let mut ids = 0;
     let mut mapped = HashMap::<String, String>::new();
-    let mut replacements = Vec::new();
-    // Parse as the reader does, so images it shows are the ones packed.
-    let prepared = smd_document::Prepared::new(&markdown);
-    let mut events = prepared.events();
-    while let Some((event, range)) = events.next() {
-        match event {
-            Event::Start(Tag::Image {
-                dest_url, title, ..
-            }) => {
-                let target = dest_url.as_ref();
-                if assets.contains_key(target) {
-                    continue;
-                }
-                let name = if let Some(name) = mapped.get(target) {
-                    name.clone()
-                } else {
-                    let Some((mime, data)) = linked(file, &original, target, remote)? else {
-                        continue;
-                    };
-                    let name = insert(&mut assets, &mut ids, &mut bytes, mime, data)?;
-                    mapped.insert(target.into(), name.clone());
-                    name
-                };
-                let mut alt = String::new();
-                for (event, _) in events.by_ref() {
-                    match event {
-                        Event::End(TagEnd::Image) => break,
-                        Event::Text(text) | Event::Code(text) => alt.push_str(
-                            &text
-                                .replace('\\', "\\\\")
-                                .replace('[', "\\[")
-                                .replace(']', "\\]"),
-                        ),
-                        Event::SoftBreak | Event::HardBreak => alt.push(' '),
-                        _ => {}
-                    }
-                }
-                let title = if title.is_empty() {
-                    String::new()
-                } else {
-                    format!(" \"{}\"", title.replace('\\', "\\\\").replace('"', "\\\""))
-                };
-                replacements.push((range, format!("![{alt}]({name}{title})")));
-            }
-            _ => {}
-        }
-    }
-    drop(events);
-    drop(prepared);
-    // Images written inside Markdown step decks travel with the note too.
-    for image in smd_document::step_images(&markdown) {
+    // Every picture the reader shows: Markdown and reference images,
+    // `![[embeds]]`, HTML `<img>`, and step decks of every kind.
+    let markdown = smd_document::images::rewrite_images(&markdown, |image| -> Result<Option<String>, String> {
         let target = image.target.as_str();
         if assets.contains_key(target) {
-            continue;
+            return Ok(None);
         }
-        let name = if let Some(name) = mapped.get(target) {
-            name.clone()
-        } else {
-            let Some((mime, data)) = linked(file, &original, target, remote)? else {
-                continue;
-            };
-            let name = insert(&mut assets, &mut ids, &mut bytes, mime, data)?;
-            mapped.insert(target.into(), name.clone());
-            name
+        if let Some(name) = mapped.get(target) {
+            return Ok(Some(name.clone()));
+        }
+        let Some((mime, data)) = linked(file, &original, target, remote)? else {
+            return Ok(None);
         };
-        let alt = image.alt.replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]");
-        let title = if image.title.is_empty() {
-            String::new()
-        } else {
-            format!(" \"{}\"", image.title.replace('\\', "\\\\").replace('"', "\\\""))
-        };
-        replacements.push((image.range, format!("![{alt}]({name}{title})")));
-    }
-    replacements.sort_by_key(|(range, _)| range.start);
-    let mut markdown = markdown;
-    for (range, text) in replacements.into_iter().rev() {
-        markdown.replace_range(range, &text);
-    }
+        let name = insert(&mut assets, &mut ids, &mut bytes, mime, data)?;
+        mapped.insert(target.into(), name.clone());
+        Ok(Some(name))
+    })?;
     Ok(Bundle { markdown, assets })
 }
 
@@ -408,6 +346,40 @@ mod tests {
         let result = child.wait_with_output().unwrap();
         assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
         assert!(fs::read(&output).unwrap().starts_with(b"%PDF"));
+    }
+
+    /// Bundle, Save As and PDF exports carry pictures however the note shows
+    /// them: `![[embeds]]`, HTML `<img>`, JSON and quoted step decks.
+    #[test]
+    fn exports_carry_wikilink_html_and_step_deck_pictures() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["wiki", "html", "json", "jsonmd", "quoted", "grid"] {
+            fs::write(folder.path().join(format!("{name}.svg")), SVG).unwrap();
+        }
+        let text = concat!(
+            "![[wiki.svg|40]] <img src=\"html.svg\" width=\"20\">\n\n",
+            "```reze-steps\n{\"title\":\"J\",\"steps\":[{\"label\":\"A\",\"image\":\"json.svg\"},{\"label\":\"B\",\"markdown\":\"![m](jsonmd.svg)\"}]}\n```\n\n",
+            "> ```smd-steps\n> ## Q\n> ![q](quoted.svg)\n> ```\n\n",
+            "```reze-step-grid\n## One\n![g](grid.svg)\n```\n",
+        )
+        .to_string();
+        let source = folder.path().join("note.md");
+        fs::write(&source, &text).unwrap();
+        let file = gtk::gio::File::for_path(&source);
+        let bundle = pdf_input(text.clone(), &file, Format::Markdown { utf8_bom: false }).unwrap();
+        // One asset per picture file, and every target now names one.
+        assert_eq!(bundle.assets.len(), 6, "{}", bundle.markdown);
+        let shown = smd_document::images::note_images(&bundle.markdown);
+        assert_eq!(shown.len(), 6, "{}", bundle.markdown);
+        assert!(shown.iter().all(|image| bundle.assets.contains_key(&image.target)), "{}", bundle.markdown);
+        assert!(bundle.markdown.starts_with("![[assets/linked-1.svg|40]] <img src=\"assets/linked-2.svg\" width=\"20\">"), "{}", bundle.markdown);
+        // Saved as a bundle elsewhere, it holds the picture.
+        let out = tempfile::tempdir().unwrap();
+        let portable = out.path().join("copy.reze");
+        write(&portable, &source, text, Format::Markdown { utf8_bom: false }, Export::Portable).unwrap();
+        let packed = PortableDocument::decode_bytes(&fs::read(portable).unwrap()).unwrap();
+        assert_eq!(packed.markdown, bundle.markdown);
+        assert_eq!(packed.assets.len(), 6);
     }
 
     #[test]

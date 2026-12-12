@@ -1,47 +1,116 @@
 //! Portable SMD packing and format re-exports for the core CLI.
-use anyhow::{bail, Result};
-use std::collections::BTreeMap;
+use anyhow::{bail, Context, Result};
+use std::{collections::BTreeMap, path::Path};
 
 pub use smd_portable::*;
 
-/// Offline CLI packing uses parser offsets so code and other Markdown are not
-/// reformatted. Reference-style images are replaced at their rendered use site.
+/// Offline CLI packing: every picture the note shows (Markdown and reference
+/// images, `![[embeds]]`, HTML `<img>`, step decks of every kind) is embedded
+/// and its target pointed at the asset; the rest of the note is kept byte for
+/// byte. `load` returns a picture's `data:` URL.
 pub fn pack(markdown: &str, mut load: impl FnMut(&str) -> Result<String>) -> Result<PortableDocument> {
-    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-    let fm_end = crate::frontmatter::parse_frontmatter(markdown).map(|fm| fm.end).unwrap_or(0);
-    let body = &markdown[fm_end..];
-    let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_MATH;
-    let mut events = Parser::new_ext(body, options).into_offset_iter();
-    let mut assets = BTreeMap::new(); let mut shared = BTreeMap::<String, String>::new(); let mut edits = Vec::new();
-    let mut place = |source: String, alt: &str, title: &str, range: std::ops::Range<usize>| -> Result<()> {
-        let name = if let Some(name) = shared.get(&source) { name.clone() } else {
-            let data = if source.starts_with("data:") { source.clone() } else { load(&source)? };
-            let (mime, _) = image_bytes(&data)?; let extension = match mime { "image/svg+xml" => "svg", "image/jpeg" => "jpg", _ => mime.trim_start_matches("image/") };
-            let name = format!("assets/image-{}.{}", assets.len() + 1, extension);
-            if !new_asset_name(&name) { bail!("Unsafe FMD asset name: {name}"); }
-            assets.insert(name.clone(), data); shared.insert(source, name.clone()); name
+    pack_into(markdown, BTreeMap::new(), |source| load(source).map(Some))
+}
+
+/// `pack` for a note that already holds `assets` (a portable note): those
+/// stay, under their names, and a picture naming one is left as written.
+/// Other pictures are loaded; `load` returning `None` leaves that picture's
+/// link as written (a missing file, a web picture not fetched).
+pub fn pack_into(
+    markdown: &str,
+    mut assets: BTreeMap<String, String>,
+    mut load: impl FnMut(&str) -> Result<Option<String>>,
+) -> Result<PortableDocument> {
+    let mut shared = BTreeMap::<String, String>::new();
+    let mut next = 0usize;
+    let content = smd_document::images::rewrite_images(markdown, |image| -> Result<Option<String>> {
+        let source = image.target.as_str();
+        if assets.contains_key(source) { return Ok(None); }
+        if let Some(name) = shared.get(source) { return Ok(Some(name.clone())); }
+        let data = if source.starts_with("data:") { source.to_owned() } else {
+            match load(source)? { Some(data) => data, None => return Ok(None) }
         };
-        let label = alt.replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]");
-        let title = if title.is_empty() { String::new() } else { format!(" \"{}\"", title.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', " ")) };
-        edits.push(((range.start + fm_end)..(range.end + fm_end), format!("![{label}](<{name}>{title})")));
-        Ok(())
-    };
-    while let Some((event, range)) = events.next() {
-        if let Event::Start(Tag::Image { dest_url, title, .. }) = event {
-            let source = dest_url.to_string(); let mut alt = String::new();
-            for (event, _) in events.by_ref() { match event { Event::End(TagEnd::Image) => break, Event::Text(text) | Event::Code(text) => alt.push_str(&text), Event::SoftBreak | Event::HardBreak => alt.push(' '), _ => {} } }
-            place(source, &alt, &title, range)?;
-        }
-    }
-    // Images written inside Markdown step decks travel with the note too.
-    for image in smd_document::step_images(body) {
-        place(image.target, &image.alt, &image.title, image.range)?;
-    }
-    drop(place);
-    edits.sort_by_key(|(range, _): &(std::ops::Range<usize>, String)| range.start);
-    let mut content = markdown.to_string();
-    for (range, image) in edits.into_iter().rev() { content.replace_range(range, &image); }
+        let (mime, _) = image_bytes(&data)?;
+        let extension = match mime { "image/svg+xml" => "svg", "image/jpeg" => "jpg", _ => mime.trim_start_matches("image/") };
+        // A picture already linked as `assets/<file>` keeps its name, so the
+        // note reads the same; anything else is numbered.
+        let kept = source.strip_prefix("./").unwrap_or(source);
+        let kept = percent_encoding::percent_decode_str(kept).decode_utf8().map(|name| name.into_owned()).unwrap_or_default();
+        let name = if new_asset_name(&kept) && asset_mime(&kept) == Some(mime) && !assets.contains_key(&kept) { kept } else {
+            loop {
+                next += 1;
+                let name = format!("assets/image-{next}.{extension}");
+                if !assets.contains_key(&name) { break name; }
+            }
+        };
+        if !new_asset_name(&name) { bail!("Unsafe FMD asset name: {name}"); }
+        assets.insert(name.clone(), data); shared.insert(source.to_owned(), name.clone());
+        Ok(Some(name))
+    })?;
     let bundle = PortableDocument::new(content, assets); bundle.validate()?; Ok(bundle)
+}
+
+/// A picture beside a note (`root` is the note's folder) as a `data:` URL,
+/// for packing: relative to the note, inside its folder, `?query` and
+/// `#fragment` ignored, percent escapes decoded. Web pictures, protocol-
+/// relative `//host/…` ones included, are refused: the apps download them.
+pub fn local_image(root: &Path, source: &str) -> Result<String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if source.contains("://") || source.starts_with("//") || source.starts_with("\\\\") {
+        bail!("Remote image requires explicit download in the app: {source}");
+    }
+    let local = source.split(['?', '#']).next().unwrap_or(source);
+    let decoded = percent_encoding::percent_decode_str(local).decode_utf8()?;
+    let file = root.join(decoded.as_ref()).canonicalize().with_context(|| format!("Image is unavailable: {source}"))?;
+    let root = root.canonicalize()?;
+    if !file.starts_with(&root) { bail!("Image is outside the note folder: {source}"); }
+    let meta = std::fs::metadata(&file)?;
+    if !meta.is_file() { bail!("Image is not a file: {source}"); }
+    if meta.len() > MAX_IMAGE as u64 { bail!("Image exceeds 25 MB: {source}"); }
+    let mime = asset_mime(file.to_str().context("Invalid image path")?).with_context(|| format!("Unsupported image type: {source}"))?;
+    let data = format!("data:{mime};base64,{}", STANDARD.encode(std::fs::read(&file)?));
+    image_bytes(&data)?;
+    Ok(data)
+}
+
+/// Write a portable note's pictures into `folder` (each `assets/…` name a
+/// file under it), for saving the note as Markdown there. A file already
+/// holding the same bytes is kept; one with other bytes, or a link, stops
+/// the write and the pictures written so far are removed.
+pub fn write_assets(folder: &Path, assets: &BTreeMap<String, String>) -> Result<Vec<std::path::PathBuf>> {
+    let mut written = Vec::new();
+    let result = (|| -> Result<()> {
+        for (name, data) in assets {
+            if !asset_name(name) { bail!("Unsafe portable asset name: {name}"); }
+            let (_, bytes) = image_bytes(data)?;
+            let path = folder.join(name);
+            let parent = path.parent().context("No assets folder")?;
+            match std::fs::symlink_metadata(parent) {
+                Ok(meta) if meta.is_dir() => {}
+                Ok(_) => bail!("The assets path must be a folder: {}", parent.display()),
+                Err(_) => std::fs::create_dir_all(parent)?,
+            }
+            match std::fs::symlink_metadata(&path) {
+                Ok(meta) => {
+                    if !meta.is_file() || std::fs::read(&path)? != bytes {
+                        bail!("An image with different contents already exists at {}", path.display());
+                    }
+                }
+                Err(_) => {
+                    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+                    written.push(path.clone());
+                    std::io::Write::write_all(&mut file, &bytes)?;
+                    file.sync_all()?;
+                }
+            }
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        for path in written { let _ = std::fs::remove_file(path); }
+        return Err(error);
+    }
+    Ok(written)
 }
 #[cfg(test)] mod tests {
     use super::*;
@@ -49,8 +118,46 @@ pub fn pack(markdown: &str, mut load: impl FnMut(&str) -> Result<String>) -> Res
     #[test] fn packs_images_written_inside_markdown_step_decks() {
         let svg = format!("data:image/svg+xml;base64,{}", STANDARD.encode(b"<svg xmlns='http://www.w3.org/2000/svg'/>"));
         let doc = pack("![a](a.svg)\n\n````smd-steps\n## One\n\n![b](b.svg)\n````\n", |_| Ok(svg.clone())).unwrap();
-        assert_eq!(doc.markdown, "![a](<assets/image-1.svg>)\n\n````smd-steps\n## One\n\n![b](<assets/image-2.svg>)\n````\n");
+        assert_eq!(doc.markdown, "![a](assets/image-1.svg)\n\n````smd-steps\n## One\n\n![b](assets/image-2.svg)\n````\n");
         assert_eq!(doc.assets.len(), 2);
+    }
+    #[test] fn packs_wikilink_html_and_every_step_deck_picture() {
+        let svg = format!("data:image/svg+xml;base64,{}", STANDARD.encode(b"<svg xmlns='http://www.w3.org/2000/svg'/>"));
+        let note = "![[w.svg|30]] <img src=\"h.svg\">\n\n```reze-step-grid\n## A\n![g](g.svg)\n```\n\n```smd-steps\n{\"title\":\"J\",\"steps\":[{\"label\":\"A\",\"image\":\"j.svg\"},{\"label\":\"B\",\"markdown\":\"![m](m.svg)\"}]}\n```\n\n> ```smd-steps\n> ## Q\n> ![q](q.svg)\n> ```\n";
+        let mut loaded = Vec::new();
+        let doc = pack(note, |source| { loaded.push(source.to_owned()); Ok(svg.clone()) }).unwrap();
+        assert_eq!(loaded, ["w.svg", "h.svg", "g.svg", "j.svg", "m.svg", "q.svg"]);
+        assert_eq!(doc.assets.len(), 6);
+        assert_eq!(doc.markdown, "![[assets/image-1.svg|30]] <img src=\"assets/image-2.svg\">\n\n```reze-step-grid\n## A\n![g](assets/image-3.svg)\n```\n\n```smd-steps\n{\"title\":\"J\",\"steps\":[{\"label\":\"A\",\"image\":\"assets/image-4.svg\"},{\"label\":\"B\",\"markdown\":\"![m](assets/image-5.svg)\"}]}\n```\n\n> ```smd-steps\n> ## Q\n> ![q](assets/image-6.svg)\n> ```\n");
+        // Every packed picture is one the PDF typesetter finds.
+        let mut sources = crate::image_sources(&doc.markdown); sources.sort();
+        assert_eq!(sources, doc.assets.keys().cloned().collect::<Vec<_>>());
+    }
+    #[test] fn packing_a_bundle_keeps_its_own_pictures_and_names() {
+        let svg = format!("data:image/svg+xml;base64,{}", STANDARD.encode(b"<svg xmlns='http://www.w3.org/2000/svg'/>"));
+        let held = BTreeMap::from([("assets/old.svg".to_owned(), svg.clone()), ("assets/image-1.svg".to_owned(), svg.clone())]);
+        let note = "```smd-steps\n{\"title\":\"J\",\"steps\":[{\"label\":\"A\",\"image\":\"assets/old.svg\"},{\"label\":\"B\"}]}\n```\n\n![[assets/image-1.svg]] ![n](new.svg) ![k](assets/kept.svg) ![x](missing.svg)";
+        let doc = pack_into(note, held, |source| Ok((source != "missing.svg").then(|| svg.clone()))).unwrap();
+        assert_eq!(doc.assets.keys().collect::<Vec<_>>(), ["assets/image-1.svg", "assets/image-2.svg", "assets/kept.svg", "assets/old.svg"]);
+        assert!(doc.markdown.ends_with("![[assets/image-1.svg]] ![n](assets/image-2.svg) ![k](assets/kept.svg) ![x](missing.svg)"), "{}", doc.markdown);
+    }
+    #[test] fn local_pictures_ignore_queries_and_never_read_web_or_outside_paths() {
+        let dir = std::env::temp_dir().join(format!("smd-local-image-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("note/assets")).unwrap();
+        std::fs::write(dir.join("note/assets/a b.svg"), b"<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+        std::fs::write(dir.join("out.svg"), b"<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+        let root = dir.join("note");
+        assert!(local_image(&root, "assets/a%20b.svg?v=1#top").unwrap().starts_with("data:image/svg+xml;base64,"));
+        for bad in ["//cdn.test/a.svg", "https://x.test/a.svg", "../out.svg", "assets/missing.svg"] { assert!(local_image(&root, bad).is_err(), "{bad}"); }
+        // Saving a bundle as Markdown writes its pictures beside it, once.
+        let assets = BTreeMap::from([("assets/p.svg".to_owned(), format!("data:image/svg+xml;base64,{}", STANDARD.encode(b"<svg xmlns='http://www.w3.org/2000/svg'/>")))]);
+        let out = dir.join("md");
+        assert_eq!(write_assets(&out, &assets).unwrap().len(), 1);
+        assert!(write_assets(&out, &assets).unwrap().is_empty());
+        std::fs::write(out.join("assets/p.svg"), b"<svg xmlns='http://www.w3.org/2000/svg'><g/></svg>").unwrap();
+        assert!(write_assets(&out, &assets).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
     #[test] fn round_trips_markdown_without_putting_bytes_in_the_editor() {
         let doc = PortableDocument::new("![Proof](assets/proof.svg)\n\n```mermaid\nA --> B\n```".into(), BTreeMap::from([("assets/proof.svg".into(), format!("data:image/svg+xml;base64,{}", STANDARD.encode(b"<svg xmlns='http://www.w3.org/2000/svg'/>")))]));

@@ -634,3 +634,50 @@ fn cli_distinguishes_outside_root_from_missing_and_preserves_output_on_oversized
     }
 }
 
+#[test]
+fn pack_carries_wikilink_html_and_step_deck_pictures_and_keeps_a_bundles_own() {
+    let w = Workspace::new();
+    let svg = |fill: &str| format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\" fill=\"{fill}\"/></svg>");
+    fs::create_dir(w.file("assets")).unwrap();
+    for name in ["top", "wiki", "html", "json", "jsonmd", "quoted", "grid", "query"] { fs::write(w.file(&format!("assets/{name}.svg")), svg("red")).unwrap(); }
+    let note = concat!(
+        "# Lesson\n\n![top](assets/top.svg)\n\n![[assets/wiki.svg|40]]\n\n<img src=\"assets/html.svg\" width=\"20\">\n\n",
+        "```reze-steps\n{\"title\":\"J\",\"steps\":[{\"label\":\"A\",\"image\":\"assets/json.svg\"},{\"label\":\"B\",\"markdown\":\"![m](assets/jsonmd.svg)\"}]}\n```\n\n",
+        "> ```smd-steps\n> ## Q\n> ![q](assets/quoted.svg)\n> ```\n\n",
+        "```reze-step-grid\n## One\n![g](assets/grid.svg)\n## Two\nText\n```\n\n",
+        "![q](assets/query.svg?v=2)\n",
+    );
+    fs::write(w.file("lesson.md"), note).unwrap();
+    success(w.run(&["pack", "lesson.md", "lesson.reze"]));
+    let assets: serde_json::Value = serde_json::from_str(&success(w.run(&["assets", "lesson.reze"]))).unwrap();
+    let names: Vec<_> = assets.as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap().to_owned()).collect();
+    for name in ["top", "wiki", "html", "json", "jsonmd", "quoted", "grid"] { assert!(names.contains(&format!("assets/{name}.svg")), "{name} missing from {names:?}"); }
+    assert_eq!(names.len(), 8, "{names:?}");
+    let packed = success(w.run(&["read", "lesson.reze"]));
+    // Pictures already named assets/… read the same; only the query one is renamed.
+    assert!(packed.contains("![[assets/wiki.svg|40]]") && packed.contains("<img src=\"assets/html.svg\"") && packed.contains("\"image\":\"assets/json.svg\""), "{packed}");
+    assert!(!packed.contains("query.svg?v=2"), "{packed}");
+    // The packed bundle exports to PDF with no file beside it.
+    let moved = Workspace::new();
+    fs::copy(w.file("lesson.reze"), moved.file("lesson.reze")).unwrap();
+    success(moved.run(&["export", "lesson.reze", "lesson.pdf"]));
+    pdf(&moved.file("lesson.pdf"));
+    // Packing the bundle again (with one more linked picture) keeps every picture it holds.
+    let mut again = packed.clone(); again.push_str("\n![late](late.svg)\n");
+    let bundle: serde_json::Value = {
+        let raw = fs::read(moved.file("lesson.reze")).unwrap();
+        let mut text = String::new(); std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&raw[..]), &mut text).unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+    let mut bundle = bundle; bundle["markdown"] = serde_json::Value::String(again);
+    fs::write(moved.file("held.fmd"), bundle.to_string()).unwrap();
+    fs::write(moved.file("late.svg"), svg("blue")).unwrap();
+    success(moved.run(&["pack", "held.fmd", "held.reze"]));
+    let held: serde_json::Value = serde_json::from_str(&success(moved.run(&["assets", "held.reze"]))).unwrap();
+    assert_eq!(held.as_array().unwrap().len(), 9, "{held}");
+    success(moved.run(&["export", "held.reze", "held.pdf"]));
+    // A protocol-relative picture is a web picture, never a local path.
+    fs::write(w.file("web.md"), "![w](//cdn.example.test/a.png)\n").unwrap();
+    let web = w.run(&["pack", "web.md", "web.reze"]);
+    assert!(!web.status.success() && String::from_utf8_lossy(&web.stderr).contains("Remote image"), "{}", String::from_utf8_lossy(&web.stderr));
+}
