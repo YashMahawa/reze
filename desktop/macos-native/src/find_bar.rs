@@ -473,7 +473,27 @@ impl Bar {
         let Some(text) = self.ivars().text.get() else { return };
         self.clear(text);
         let shown = text.string().to_string();
-        let outcome = crate::find::search(&shown, &self.term(), self.ivars().options.get());
+        // Read draws formulas as pictures; search their TeX too, so what
+        // Copy gives is found (a match covers the whole formula).
+        let mut formulas: Vec<(usize, String)> = Vec::new();
+        if !text.isEditable() {
+            if let Some(storage) = unsafe { text.textStorage() } {
+                crate::page_access::spans(&storage, &objc2_foundation::NSString::from_str(crate::page_focus::TEX), &mut |range, value| {
+                    if let Some(tex) = value.downcast_ref::<objc2_foundation::NSString>().map(|tex| tex.to_string()) {
+                        formulas.extend((range.location..range.location + range.length).map(|at| (at, tex.clone())));
+                    }
+                });
+            }
+        }
+        let outcome = if formulas.is_empty() {
+            crate::find::search(&shown, &self.term(), self.ivars().options.get())
+        } else {
+            let expanded = crate::find::Expanded::new(&shown, &formulas);
+            match crate::find::search(&expanded.text, &self.term(), self.ivars().options.get()) {
+                Outcome::Found { ranges, loose } => Outcome::Found { ranges: expanded.to_shown(&ranges), loose },
+                other => other,
+            }
+        };
         self.ivars().loose.set(false);
         let status = match outcome {
             Outcome::Empty => {

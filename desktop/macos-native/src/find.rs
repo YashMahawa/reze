@@ -88,6 +88,61 @@ fn to_utf16(text: &str, ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
     flat.chunks(2).map(|pair| (pair[0], pair[1])).collect()
 }
 
+/// Read's text with each drawn formula's TeX in place of its picture, so
+/// Find finds what Copy gives. `map[i]` is the shown UTF-16 unit that
+/// searched unit `i` came from.
+pub struct Expanded {
+    pub text: String,
+    map: Vec<usize>,
+}
+
+impl Expanded {
+    /// `shown` with the attachment at each UTF-16 offset in `formulas`
+    /// replaced by its TeX.
+    pub fn new(shown: &str, formulas: &[(usize, String)]) -> Self {
+        let mut text = String::with_capacity(shown.len());
+        let mut map = Vec::with_capacity(shown.len());
+        let mut next = formulas.iter().peekable();
+        let mut unit = 0usize;
+        for c in shown.chars() {
+            while next.peek().is_some_and(|(at, _)| *at < unit) {
+                next.next();
+            }
+            let width = c.len_utf16();
+            match next.peek() {
+                Some((at, tex)) if *at == unit && !tex.is_empty() => {
+                    text.push_str(tex);
+                    map.extend(std::iter::repeat(unit).take(tex.encode_utf16().count()));
+                    next.next();
+                }
+                _ => {
+                    text.push(c);
+                    map.extend(unit..unit + width);
+                }
+            }
+            unit += width;
+        }
+        map.push(unit);
+        Expanded { text, map }
+    }
+
+    /// Ranges found in `self.text`, as shown ranges: a match touching a
+    /// formula covers the whole formula. Overlaps are merged.
+    pub fn to_shown(&self, ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+        let last = self.map.len() - 1;
+        let mut out: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+        for &(start, end) in ranges {
+            let a = self.map[start.min(last)];
+            let b = if end == 0 { a } else { self.map[(end - 1).min(last)] + 1 }.max(a + 1);
+            match out.last_mut() {
+                Some(prev) if a < prev.1 => prev.1 = prev.1.max(b),
+                _ => out.push((a, b)),
+            }
+        }
+        out
+    }
+}
+
 /// Every match of `term` in `text`: exact ones, else (not for a regular
 /// expression) close ones.
 pub fn search(text: &str, term: &str, options: Options) -> Outcome {
@@ -294,6 +349,23 @@ fn typo_ranges(text: &str, terms: &[Vec<char>]) -> Vec<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn formulas_are_found_by_their_tex() {
+        let shown = "Each moves once, so \u{fffc} amortised; one can cost \u{fffc}.";
+        let units: Vec<u16> = shown.encode_utf16().collect();
+        let first = units.iter().position(|&u| u == 0xfffc).unwrap();
+        let second = units.iter().rposition(|&u| u == 0xfffc).unwrap();
+        let expanded = Expanded::new(shown, &[(first, "O(1)".into()), (second, "\\Theta(n)".into())]);
+        assert_eq!(expanded.text, "Each moves once, so O(1) amortised; one can cost \\Theta(n).");
+        let Outcome::Found { ranges, .. } = search(&expanded.text, "\\Theta(n)", Options::default()) else { panic!() };
+        assert_eq!(expanded.to_shown(&ranges), vec![(second, second + 1)]);
+        let Outcome::Found { ranges, .. } = search(&expanded.text, "so O(1) am", Options::default()) else { panic!() };
+        assert_eq!(expanded.to_shown(&ranges), vec![(first - 3, first + 4)]);
+        let Outcome::Found { ranges, .. } = search(&expanded.text, "cost", Options::default()) else { panic!() };
+        let cost = shown[..shown.find("cost").unwrap()].encode_utf16().count();
+        assert_eq!(expanded.to_shown(&ranges), vec![(cost, cost + 4)]);
+    }
+
     use super::*;
 
     const PLAIN: Options = Options { case: false, word: false, regex: false };
