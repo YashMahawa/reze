@@ -269,7 +269,7 @@ const SWITCHES: [&str; 13] = [
     "Continue from the last reading position",
     "Grammar check (repeated words, a/an)",
     "Re-fit the page when zoomed out",
-    "Load web previews (YouTube thumbnails)",
+    "Show YouTube thumbnails",
 ];
 const SHORTCUTS: [(&str, &str); 13] = [
     ("Open note", "Ctrl+O"),

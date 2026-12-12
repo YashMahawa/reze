@@ -132,7 +132,7 @@ pub struct Preferences {
     /// Accessibility › Language: 0 follows Windows, else i18n::LANGUAGES[n-1].
     #[serde(default)]
     pub language: u8,
-    /// Reading › Load web previews: YouTube cards fetch their thumbnails
+    /// Reading › Show YouTube thumbnails: YouTube cards fetch their thumbnails
     /// (the only request a note makes); off, they show a placeholder.
     #[serde(default = "on")]
     pub web_previews: bool,
