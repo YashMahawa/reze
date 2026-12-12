@@ -803,6 +803,22 @@ class OfficialMCPClientTest(unittest.IsolatedAsyncioTestCase):
                                                                      "options": {"section": "Unsaved"}})
             job_id = exported.structured_content["jobId"]
             self.assertEqual(live.actions[-1][2]["options"], {"section": "Unsaved"})
+            # Live Markdown exports take a section and the ZIP-with-pictures
+            # choice, as Android's; page layout stays PDF-only.
+            md_export = await client.call_tool("document_action", {"action": "export", "path": target,
+                                                                     "format": "md", "expected_revision": "a" * 64,
+                                                                     "options": {"section": "Unsaved", "archive": True}})
+            self.assertFalse(md_export.is_error, md_export.content)
+            self.assertEqual(live.actions[-1][2]["options"], {"section": "Unsaved", "archive": True})
+            for bad in ({"pageSize": "a4"}, {"archive": "yes"}):
+                rejected = await client.call_tool("document_action", {"action": "export", "path": target,
+                                                                        "format": "md", "expected_revision": "a" * 64,
+                                                                        "options": bad})
+                self.assertTrue(rejected.is_error, bad)
+            smd_archive = await client.call_tool("document_action", {"action": "export", "path": target,
+                                                                       "format": "smd", "expected_revision": "a" * 64,
+                                                                       "options": {"archive": True}})
+            self.assertTrue(smd_archive.is_error)
             status = await client.call_tool("document_action", {"action": "job_status", "job_id": job_id})
             self.assertEqual(status.structured_content["status"], "completed")
             created = await client.call_tool("document_action", {"action": "create_document", "content": "# New",
@@ -1050,6 +1066,7 @@ class OfficialMCPClientTest(unittest.IsolatedAsyncioTestCase):
                     second = await client.call_tool("document_read", {
                         "path": "report.smd", "offset": first.structured_content["next_offset"], "limit": 1000
                     })
+                    decoded_by_reads = len(doc_decode_calls)
                     exported = await client.call_tool("document_action", {
                         "action": "export", "path": "report.smd", "output_path": "exported.md", "format": "md"
                     })
@@ -1058,7 +1075,11 @@ class OfficialMCPClientTest(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(exported.is_error, exported.content)
                     self.assertEqual((root / "exported.md").read_text(encoding="utf-8"), markdown)
                     self.assertEqual(gzip_spy.call_count, 1)
-                    self.assertEqual(len(doc_decode_calls), 0)
+                    # Reads decode nothing; only the Markdown export decodes,
+                    # to write each embedded picture beside the note.
+                    self.assertEqual(decoded_by_reads, 0)
+                    self.assertEqual((root / "assets" / "diagram.svg").read_bytes(), valid_svg)
+                    self.assertEqual((root / "assets" / "target.png").read_bytes(), valid_png)
 
                 # Malformed base64, invalid PNG magic bytes, and non-SVG XML are rejected on extract.
                 import gzip

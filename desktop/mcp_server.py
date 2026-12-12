@@ -748,8 +748,13 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
                 if options is not None and (not isinstance(options, dict) or
                                             len(json.dumps(options, ensure_ascii=False).encode("utf-8")) > 8000):
                     raise AgentDocumentError("Export options must be an object no larger than 8 KB")
-                if format != "pdf" and options:
+                # Any export may take one heading's section; Markdown may be a
+                # ZIP with its pictures. Page layout options are PDF-only.
+                allowed = {"section"} | ({"archive"} if format in ("md", "mdzip") else set())
+                if format != "pdf" and options and not set(options) <= allowed:
                     raise AgentDocumentError("PDF options apply only to PDF export")
+                if options and "archive" in options and not isinstance(options["archive"], bool):
+                    raise AgentDocumentError("archive must be a boolean")
                 if filename is not None and (not isinstance(filename, str) or not filename or len(filename) > 160
                                               or Path(filename).name != filename or filename in (".", "..")):
                     raise AgentDocumentError("filename must be a safe basename")
@@ -766,18 +771,18 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
             if format != "pdf" and options:
                 raise AgentDocumentError("PDF options apply only to PDF export")
             try:
-                from .agent_exports import export_pdf, export_smd
+                from .agent_exports import export_markdown, export_pdf, export_smd
             except ImportError:
-                from agent_exports import export_pdf, export_smd
+                from agent_exports import export_markdown, export_pdf, export_smd
             if format == "pdf":
                 return export_pdf(store, path, output_path, options=options)
             if options:
                 raise AgentDocumentError("PDF options apply only to PDF export")
             if format == "reze":
                 return export_smd(store, path, output_path)
-            # Markdown export preserves the exact Markdown content and refuses overwrite.
-            markdown = store.read_markdown(path)
-            return store.create(output_path, markdown)
+            # Markdown export keeps the exact Markdown, writes a portable
+            # note's pictures beside it, and refuses to overwrite.
+            return export_markdown(store, path, output_path)
         if action == "job_status":
             if not isinstance(job_id, str) or not job_id or len(job_id) > 300:
                 raise AgentDocumentError("job_status requires a live jobId")

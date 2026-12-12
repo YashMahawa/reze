@@ -1762,12 +1762,22 @@ impl Delegate {
     /// Save the note as `path`, in the format its name asks for.
     fn save_to(&self, path: PathBuf) -> bool {
         // Markdown unless the name asks for Reze's portable note.
-        let portable = matches!(path.extension().and_then(|e| e.to_str()), Some("reze" | "smd" | "fmd"));
-        let keep = matches!(*self.ivars().container.borrow(), Some(crate::note::Container::Portable { .. }));
-        if portable && !keep {
-            *self.ivars().container.borrow_mut() = Some(crate::note::Container::portable());
-        } else if !portable {
-            *self.ivars().container.borrow_mut() = Some(crate::note::Container::Markdown { bom: false });
+        // Pictures go with the note: embedded when it becomes portable,
+        // written beside it when a portable note becomes Markdown.
+        let from = self.ivars().path.borrow().as_ref().and_then(|current| current.parent().map(Path::to_path_buf));
+        let text = self.ivars().source.borrow().clone();
+        let converted = crate::note::save_as(&path, from.as_deref(), self.ivars().container.borrow().as_ref(), &text);
+        let (container, packed) = match converted {
+            Ok(converted) => converted,
+            Err(error) => {
+                alert(self.mtm(), &format!("Could not save {}", path.display()), &error.to_string());
+                return false;
+            }
+        };
+        *self.ivars().container.borrow_mut() = Some(container);
+        if packed != text {
+            *self.ivars().source.borrow_mut() = packed;
+            self.show();
         }
         *self.ivars().path.borrow_mut() = Some(path.clone());
         let saved = self.save();

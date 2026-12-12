@@ -14,7 +14,7 @@ import agent_exports
 import documents
 from agent_documents import AgentDocumentError, DocumentStore, RevisionConflict
 from agent_cli import main as agent_cli_main
-from agent_exports import DEFAULT_PDF_OPTIONS, export_obsidian, export_pdf, export_smd, find_engine, validate_pdf_options
+from agent_exports import DEFAULT_PDF_OPTIONS, export_markdown, export_obsidian, export_pdf, export_smd, find_engine, validate_pdf_options
 from documents import open_note
 
 
@@ -64,6 +64,50 @@ class AgentExportsTest(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    SVG = b"<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8'/></svg>"
+
+    def _portable_with_every_picture_form(self, name: str, extra: str = "") -> dict:
+        data = "data:image/svg+xml;base64," + base64.b64encode(self.SVG).decode("ascii")
+        assets = {f"assets/{key}.svg": data for key in ("wiki", "html", "json", "jsonmd", "quoted")}
+        markdown = (
+            "# Bundle\n\n![[assets/wiki.svg|40]] <img src=\"assets/html.svg\">\n\n"
+            "```reze-steps\n" + json.dumps({"title": "J", "steps": [
+                {"label": "A", "image": "assets/json.svg"},
+                {"label": "B", "markdown": "![m](assets/jsonmd.svg)"}]}) + "\n```\n\n"
+            "> ```smd-steps\n> ## Q\n> ![q](assets/quoted.svg)\n> ```\n" + extra
+        )
+        documents.write_portable(self.root / name, markdown, assets)
+        return assets
+
+    def test_portable_export_of_a_bundle_linking_a_new_picture_keeps_every_embedded_picture(self):
+        # A linked picture beside the note sends packing through the engine,
+        # which once kept only the pictures its own scanner found.
+        held = self._portable_with_every_picture_form("held.smd", "\n![late](late.svg)\n")
+        (self.root / "late.svg").write_bytes(self.SVG)
+        export_smd(self.store, "held.smd", "out.reze", engine=self.engine)
+        _markdown, assets, portable = open_note(self.root / "out.reze")
+        self.assertTrue(portable)
+        self.assertTrue(set(held) <= set(assets), sorted(assets))
+        self.assertEqual(len(assets), len(held) + 1)
+
+    def test_markdown_export_of_a_bundle_writes_its_pictures_beside_it(self):
+        held = self._portable_with_every_picture_form("bundle.smd")
+        (self.root / "out").mkdir()
+        result = export_markdown(self.store, "bundle.smd", "out/bundle.md")
+        self.assertEqual(result["assets"], len(held))
+        for name in held:
+            self.assertEqual((self.root / "out" / name).read_bytes(), self.SVG)
+        self.assertIn("![[assets/wiki.svg|40]]", (self.root / "out" / "bundle.md").read_text(encoding="utf-8"))
+        # A different picture already at a name stops the export; nothing new is left behind.
+        (self.root / "other").mkdir(); (self.root / "other" / "assets").mkdir()
+        (self.root / "other" / "assets" / "wiki.svg").write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+        with self.assertRaises(RevisionConflict):
+            export_markdown(self.store, "bundle.smd", "other/bundle.md")
+        self.assertFalse((self.root / "other" / "bundle.md").exists())
+        self.assertEqual(sorted(p.name for p in (self.root / "other" / "assets").iterdir()), ["wiki.svg"])
+        with self.assertRaises(AgentDocumentError):
+            export_markdown(self.store, "bundle.smd", "out/copy.reze")
 
     def test_sequence_assets_are_included_but_code_examples_are_not(self):
         from agent_exports import _image_destinations
@@ -115,7 +159,7 @@ class AgentExportsTest(unittest.TestCase):
         result = export_smd(self.store, "source.md", "portable.smd", engine=self.engine)
         markdown, assets, portable = open_note(self.root / "portable.smd")
         self.assertTrue(portable)
-        self.assertEqual(markdown, "# Export\n\n![diagram](<assets/image-1.svg>)\n")
+        self.assertEqual(markdown, "# Export\n\n![diagram](assets/image-1.svg)\n")
         self.assertEqual(base64.b64decode(assets["assets/image-1.svg"].split(",", 1)[1]), svg)
         self.assertGreater(result["bytes"], 0)
         self.assertEqual(result["format"], "supermd-smd")

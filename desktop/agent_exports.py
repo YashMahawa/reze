@@ -471,6 +471,44 @@ def export_smd(store: DocumentStore, source_value: str, output_value: str, *, en
         stage.unlink(missing_ok=True)
 
 
+def export_markdown(store: DocumentStore, source_value: str, output_value: str) -> dict:
+    """The note as Markdown at a new path. A portable note's pictures are
+    written beside it in assets/ (as its links name them), never overwriting
+    a different file; on any failure the pictures written are removed."""
+    source = store.resolve(source_value)
+    target = store.resolve(output_value, must_exist=False)
+    if source == target:
+        raise AgentDocumentError("Markdown export output must be a separate file")
+    if target.suffix.lower() in (".reze", ".smd", ".fmd"):
+        raise AgentDocumentError("Markdown export output must not use a portable extension; use format smd")
+    if target.exists():
+        raise RevisionConflict("Export never overwrites an existing file")
+    markdown, assets, _portable, _raw = store._load(source)
+    written: list[Path] = []
+    try:
+        for name, data in sorted(assets.items()):
+            if not documents.is_valid_asset_key(name):
+                raise AgentDocumentError(f"Unsafe portable asset name: {name[:160]!r}")
+            _mime, payload = documents.image_data(data)
+            path = target.parent / name
+            if _symlink_component(path) or (path.parent.exists() and not path.parent.is_dir()):
+                raise AgentDocumentError("The assets path must be a folder, not a link")
+            path.parent.mkdir(exist_ok=True)
+            try:
+                with open(path, "xb") as stream:
+                    written.append(path)
+                    stream.write(payload); stream.flush(); os.fsync(stream.fileno())
+            except FileExistsError:
+                if not path.is_file() or path.read_bytes() != payload:
+                    raise RevisionConflict(f"An image with different contents already exists at {name}") from None
+        result = store.create(output_value, markdown)
+    except BaseException:
+        for path in written:
+            path.unlink(missing_ok=True)
+        raise
+    return {**result, "source": store.display_path(source), "format": "markdown", "assets": len(assets)}
+
+
 def export_obsidian(store: DocumentStore, source_value: str, output_value: str, *, engine=None) -> dict:
     """An Obsidian-ready ZIP: one plain .md plus assets/, made by the native engine."""
     source = store.resolve(source_value)
