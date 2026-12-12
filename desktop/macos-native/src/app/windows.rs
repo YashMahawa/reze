@@ -45,6 +45,12 @@ pub(super) fn recent_menu(mtm: objc2::MainThreadMarker) -> Option<Retained<objc2
 
 /// Keep every window's tabs and unsaved words (a moment after a change).
 pub(super) fn write_session() {
+    for delegate in all().iter() {
+        let ivars = delegate.ivars();
+        if let (Some(path), Some(scroll)) = (ivars.path.borrow().as_deref(), ivars.scroll.get()) {
+            crate::positions::record(path, scroll.contentView().bounds().origin.y);
+        }
+    }
     let windows: Vec<session::Window> = all().iter().map(|delegate| delegate.session_window()).collect();
     session::write(&windows);
 }
@@ -146,6 +152,15 @@ impl Delegate {
             windows = session::from_drafts(crate::drafts::read());
         }
         crate::drafts::write(&[]);
+        // GTK's "On startup: Open a new blank note": only unsaved words
+        // come back.
+        if crate::theme::load()["startup"].as_str() == Some("new") {
+            for window in &mut windows {
+                window.tabs.retain(|tab| tab.draft.is_some());
+                window.active = 0;
+            }
+            windows.retain(|window| !window.tabs.is_empty());
+        }
         let mut target = self.retain();
         for (number, saved) in windows.into_iter().enumerate() {
             if number > 0 {

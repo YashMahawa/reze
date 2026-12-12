@@ -435,6 +435,7 @@ define_class!(
             }
             self.update_title();
             self.schedule_drafts();
+            self.autosave_later();
             if matches!(self.mode(), Mode::Live | Mode::Source | Mode::Split) {
                 self.restyle_live(&previous);
             }
@@ -734,6 +735,34 @@ define_class!(
         #[unsafe(method(searchNotes:))]
         fn search_notes(&self, _sender: Option<&AnyObject>) {
             self.open_search();
+        }
+
+        #[unsafe(method(autosaveToggled:))]
+        fn autosave_toggled(&self, sender: &objc2_app_kit::NSSwitch) {
+            let on = sender.state() == 1;
+            let _ = crate::theme::save("autosave", serde_json::Value::Bool(on));
+            AUTOSAVE_ON.set(Some(on));
+        }
+
+        #[unsafe(method(positionToggled:))]
+        fn position_toggled(&self, sender: &objc2_app_kit::NSSwitch) {
+            crate::positions::set(sender.state() == 1);
+        }
+
+        #[unsafe(method(typewriterSwitched:))]
+        fn typewriter_switched(&self, sender: &objc2_app_kit::NSSwitch) {
+            let on = sender.state() == 1;
+            let _ = crate::theme::save("typewriter", serde_json::Value::Bool(on));
+            TYPEWRITER.set(Some(on));
+            if on {
+                self.centre_caret();
+            }
+        }
+
+        #[unsafe(method(startupChosen:))]
+        fn startup_chosen(&self, sender: &NSPopUpButton) {
+            let value = if sender.indexOfSelectedItem() == 1 { "new" } else { "restore" };
+            let _ = crate::theme::save("startup", serde_json::json!(value));
         }
 
         #[unsafe(method(toggleTypewriter:))]
@@ -1103,16 +1132,32 @@ impl Delegate {
         if blank {
             *self.ivars().container.borrow_mut() = Some(container);
             *self.ivars().source.borrow_mut() = text;
-            *self.ivars().path.borrow_mut() = Some(path);
+            *self.ivars().path.borrow_mut() = Some(path.clone());
             self.ivars().disk.set(disk);
             self.ivars().conflict.set(false);
             self.update_title();
             self.show();
             self.sync_sidebar();
         } else {
-            self.new_tab(Some(path), text, Some(container));
+            self.new_tab(Some(path.clone()), text, Some(container));
             self.ivars().disk.set(disk);
         }
+        if let Some(y) = crate::positions::get(&path) {
+            self.scroll_down_to(y);
+        }
+    }
+
+    /// The page scrolled `y` points down (laid out that far first).
+    fn scroll_down_to(&self, y: f64) {
+        let ivars = self.ivars();
+        let (Some(scroll), Some(text)) = (ivars.scroll.get(), ivars.text.get()) else { return };
+        if let (Some(layout), Some(container)) = (unsafe { text.layoutManager() }, unsafe { text.textContainer() }) {
+            let visible = scroll.contentView().bounds().size.height;
+            unsafe { layout.ensureLayoutForBoundingRect_inTextContainer(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0e6, y + visible)), &container) };
+        }
+        let clip = scroll.contentView();
+        clip.scrollToPoint(NSPoint::new(0.0, y));
+        scroll.reflectScrolledClipView(&clip);
     }
 
     fn show_welcome(&self) {
@@ -1646,6 +1691,9 @@ impl Delegate {
     fn park(&self) -> crate::tabs::Parked {
         let ivars = self.ivars();
         let scroll = ivars.scroll.get().map_or(0.0, |scroll| scroll.contentView().bounds().origin.y);
+        if let Some(path) = ivars.path.borrow().as_deref() {
+            crate::positions::record(path, scroll);
+        }
         crate::tabs::Parked {
             path: ivars.path.borrow_mut().take(),
             source: std::mem::take(&mut *ivars.source.borrow_mut()),
@@ -2033,6 +2081,35 @@ impl Delegate {
         }
     }
 
+    /// GTK's "Autosave existing notes": write the note 0.9 s after typing
+    /// stops. Untitled notes, and ones changed on disk meanwhile, wait for
+    /// Save (their words are kept as a draft either way).
+    fn autosave_later(&self) {
+        if !autosave_on() || self.ivars().path.borrow().is_none() {
+            return;
+        }
+        let key = self as *const Self as usize;
+        let turn = AUTOSAVE.with(|turns| {
+            let mut turns = turns.borrow_mut();
+            let turn = turns.entry(key).or_insert(0);
+            *turn += 1;
+            *turn
+        });
+        let this = self.retain();
+        let block = block2::RcBlock::new(move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+            if AUTOSAVE.with(|turns| turns.borrow().get(&key).copied()) != Some(turn) {
+                return;
+            }
+            let ivars = this.ivars();
+            let Some(path) = ivars.path.borrow().clone() else { return };
+            let outside = ivars.disk.get().and_then(|known| known.changed(&path)).is_some();
+            if ivars.dirty.get() && !ivars.conflict.get() && !outside {
+                this.save();
+            }
+        });
+        unsafe { objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.9, false, &block) };
+    }
+
     /// Every window's tabs and unsaved words, kept for the next launch.
     fn write_drafts(&self) {
         windows::write_session();
@@ -2049,6 +2126,21 @@ thread_local! {
 }
 
 /// Whether typewriter scrolling is on (saved as `typewriter`).
+thread_local! {
+    static AUTOSAVE: RefCell<std::collections::HashMap<usize, u64>> = RefCell::new(std::collections::HashMap::new());
+    static AUTOSAVE_ON: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+fn autosave_on() -> bool {
+    AUTOSAVE_ON.with(|cell| {
+        cell.get().unwrap_or_else(|| {
+            let on = crate::theme::load()["autosave"].as_bool().unwrap_or(true);
+            cell.set(Some(on));
+            on
+        })
+    })
+}
+
 fn typewriter_on() -> bool {
     TYPEWRITER.with(|cell| {
         cell.get().unwrap_or_else(|| {
