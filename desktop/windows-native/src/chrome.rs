@@ -8,6 +8,9 @@ use windows_sys::Win32::{
 #[derive(Default)]
 pub struct Canvas {
     image: RefCell<Option<Pixmap>>,
+    /// GTK's frost: what lies under the window, blurred, with the
+    /// background over it at this opacity (0–255).
+    backdrop: RefCell<Option<(Pixmap, u8)>>,
     transfer: RefCell<Vec<u8>>,
     origin: Cell<(i32, i32)>,
 }
@@ -15,6 +18,12 @@ pub struct Canvas {
 impl Canvas {
     pub fn new() -> windows::core::Result<Self> {
         Ok(Self::default())
+    }
+
+    /// Paint over `under` (see `frosted`) from now on, the background at
+    /// `veil` opacity over it.
+    pub fn set_backdrop(&self, under: Option<Pixmap>, veil: u8) {
+        *self.backdrop.borrow_mut() = under.map(|under| (under, veil));
     }
 
     pub unsafe fn paint(
@@ -37,7 +46,18 @@ impl Canvas {
             let image = image
                 .as_mut()
                 .ok_or_else(windows::core::Error::from_thread)?;
-            image.fill(color(background));
+            match self.backdrop.borrow().as_ref().filter(|(under, _)| under.width() == width && under.height() == height) {
+                Some((under, veil)) => {
+                    image.data_mut().copy_from_slice(under.data());
+                    let mut paint = Paint::default();
+                    let tint = color(background);
+                    paint.set_color(Color::from_rgba(tint.red(), tint.green(), tint.blue(), f32::from(*veil) / 255.0).unwrap_or(tint));
+                    if let Some(all) = tiny_skia::Rect::from_xywh(0.0, 0.0, width as f32, height as f32) {
+                        image.fill_rect(all, &paint, Transform::identity(), None);
+                    }
+                }
+                None => image.fill(color(background)),
+            }
         }
         self.origin.set((rect.left, rect.top));
         draw(self);
@@ -196,4 +216,65 @@ fn corner_path(left: f32, top: f32, right: f32, bottom: f32, radii: [f32; 4]) ->
 
 fn color(rgb: u32) -> Color {
     Color::from_rgba8(rgb as u8, (rgb >> 8) as u8, (rgb >> 16) as u8, 255)
+}
+
+
+/// The screen at (`x`, `y`, `width`, `height`), softened by halftone
+/// down- and up-scaling (about GTK's blur), as a pixmap for
+/// `Canvas::set_backdrop`. Taken before the window covering it shows.
+pub unsafe fn frosted(x: i32, y: i32, width: i32, height: i32) -> Option<Pixmap> {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    if width < 4 || height < 4 {
+        return None;
+    }
+    let screen = GetDC(std::ptr::null_mut());
+    let full = CreateCompatibleBitmap(screen, width, height);
+    let canvas = CreateCompatibleDC(screen);
+    let old = SelectObject(canvas, full as HGDIOBJ);
+    BitBlt(canvas, 0, 0, width, height, screen, x, y, SRCCOPY);
+    let (w1, h1) = ((width / 4).max(1), (height / 4).max(1));
+    let (w2, h2) = ((width / 12).max(1), (height / 12).max(1));
+    let steps: Vec<(HDC, HBITMAP, HGDIOBJ)> = [(w1, h1), (w2, h2)]
+        .iter()
+        .map(|&(w, h)| {
+            let dc = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, w, h);
+            let old = SelectObject(dc, bitmap as HGDIOBJ);
+            SetStretchBltMode(dc, HALFTONE);
+            SetBrushOrgEx(dc, 0, 0, std::ptr::null_mut());
+            (dc, bitmap, old)
+        })
+        .collect();
+    SetStretchBltMode(canvas, HALFTONE);
+    SetBrushOrgEx(canvas, 0, 0, std::ptr::null_mut());
+    StretchBlt(steps[0].0, 0, 0, w1, h1, canvas, 0, 0, width, height, SRCCOPY);
+    StretchBlt(steps[1].0, 0, 0, w2, h2, steps[0].0, 0, 0, w1, h1, SRCCOPY);
+    StretchBlt(steps[0].0, 0, 0, w1, h1, steps[1].0, 0, 0, w2, h2, SRCCOPY);
+    StretchBlt(canvas, 0, 0, width, height, steps[0].0, 0, 0, w1, h1, SRCCOPY);
+    for (dc, bitmap, old) in steps {
+        SelectObject(dc, old);
+        DeleteObject(bitmap as HGDIOBJ);
+        DeleteDC(dc);
+    }
+    SelectObject(canvas, old);
+    let mut info = BITMAPINFO::default();
+    info.bmiHeader.biSize = std::mem::size_of_val(&info.bmiHeader) as u32;
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    let mut bgra = vec![0u8; (width * height * 4) as usize];
+    let rows = GetDIBits(canvas, full, 0, height as u32, bgra.as_mut_ptr().cast(), &mut info, DIB_RGB_COLORS);
+    DeleteObject(full as HGDIOBJ);
+    DeleteDC(canvas);
+    ReleaseDC(std::ptr::null_mut(), screen);
+    if rows == 0 {
+        return None;
+    }
+    let mut pixmap = Pixmap::new(width as u32, height as u32)?;
+    for (out, bgra) in pixmap.data_mut().chunks_exact_mut(4).zip(bgra.chunks_exact(4)) {
+        out.copy_from_slice(&[bgra[2], bgra[1], bgra[0], 255]);
+    }
+    Some(pixmap)
 }

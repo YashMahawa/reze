@@ -223,6 +223,10 @@ pub unsafe fn show(owner: HWND, anchor: RECT, items: &[Item], style: Style) -> u
         anchor.top - gap - height
     };
     let y = preferred_y.clamp(work.top, work.bottom - height);
+    // GTK's frosted menu: the page under it, blurred, through the tint.
+    if let Some(canvas) = model.canvas.as_ref() {
+        canvas.set_backdrop(crate::chrome::frosted(x, y, width, height), 208);
+    }
     let hwnd = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         CLASS,
