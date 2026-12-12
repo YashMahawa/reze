@@ -646,16 +646,15 @@ impl Skin {
         names.extend(presets.iter().filter_map(|theme| theme["name"].as_str()));
         let picker = crate::choice::ChoiceField::from_strings(&names);
         let current = gtk::Label::builder().xalign(0.0).wrap(true).build();
-        current.set_text(
-            skin.value.borrow()["theme"]["name"]
-                .as_str()
-                .unwrap_or(tr("Built-in appearance")),
-        );
-        if let Some(index) = names
-            .iter()
-            .position(|name| *name == current.text().as_str())
         {
-            picker.set_selected(index as u32);
+            let value = skin.value.borrow();
+            let theme = &value["theme"];
+            current.set_text(theme["name"].as_str().unwrap_or(tr("Built-in appearance")));
+            if let Some(index) = presets.iter().position(|preset| preset == theme) {
+                picker.set_selected(index as u32 + 1);
+            } else if theme.is_object() {
+                show_imported_theme(&picker, &current, &swatches.flow, theme);
+            }
         }
         row(&custom, tr("Theme preset"), picker.widget());
         let reference = skin.clone();
@@ -752,6 +751,7 @@ impl Skin {
             });
         }
         let title = current.downgrade();
+        let colors = swatches.flow.downgrade();
         file.connect_clicked(move |_| {
             let Some(parent) = parent.as_ref().and_then(glib::WeakRef::upgrade) else {
                 return;
@@ -762,10 +762,16 @@ impl Skin {
                 .build();
             let reference = skin.clone();
             let show_title = title.clone();
+            let colors = colors.clone();
+            let picker = picker.clone();
             let report = notify.clone();
             dialog.open(Some(&parent), gio::Cancellable::NONE, move |result| {
                 if let Ok(file) = result {
-                    reference.import(&file, show_title, report);
+                    reference.import(&file, move |theme| {
+                        if let (Some(label), Some(colors)) = (show_title.upgrade(), colors.upgrade()) {
+                            show_imported_theme(&picker, &label, &colors, theme);
+                        }
+                    }, report);
                 }
             });
         });
@@ -775,7 +781,7 @@ impl Skin {
     fn import(
         self: &Rc<Self>,
         file: &gio::File,
-        title: glib::WeakRef<gtk::Label>,
+        on_success: impl FnOnce(&Value) + 'static,
         notify: Rc<dyn Fn(&str)>,
     ) {
         let Some(engine) = crate::engine_path() else {
@@ -813,9 +819,7 @@ impl Skin {
             if let Some(response) = response {
                 if response["theme"].is_object() {
                     let theme = response["theme"].clone();
-                    if let Some(label) = title.upgrade() {
-                        label.set_text(theme["name"].as_str().unwrap_or(tr("Imported theme")));
-                    }
+                    on_success(&theme);
                     skin.update("theme", theme, notify.as_ref());
                     return;
                 }
@@ -1543,5 +1547,33 @@ mod task_box_contrast {
             }
         }
         assert!(weak.is_empty(), "{weak:#?}");
+    }
+}
+
+fn show_imported_theme(
+    picker: &crate::choice::ChoiceField,
+    current: &gtk::Label,
+    colors: &gtk::FlowBox,
+    theme: &Value,
+) {
+    let name = theme["name"].as_str().unwrap_or(tr("Imported theme"));
+    picker.show_custom(name);
+    current.set_text(name);
+    colors.set_sensitive(theme["variants"].is_null());
+}
+
+#[gtk::test]
+fn imported_theme_can_return_to_builtin() {
+    let picker = crate::choice::ChoiceField::from_strings(&["Built-in", "Example"]);
+    let current = gtk::Label::new(None);
+    let colors = gtk::FlowBox::new();
+    let flow = colors.clone();
+    picker.connect_selected_notify(move |field| flow.set_sensitive(field.selected() == 0));
+    for name in ["Imported", "Example", "Built-in"] {
+        show_imported_theme(&picker, &current, &colors, &json!({"name": name, "variants": {}}));
+        assert_eq!(current.text(), name);
+        assert!(!colors.is_sensitive());
+        picker.set_selected(0);
+        assert!(colors.is_sensitive());
     }
 }

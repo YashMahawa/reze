@@ -147,8 +147,19 @@ impl ChoiceField {
         self.0.handlers.borrow_mut().push(Rc::new(handler));
     }
 
+    /// Display an imported value without selecting a preset or firing its
+    /// handler. The first choice remains actionable, even after a reset.
+    pub(super) fn show_custom(&self, text: &str) {
+        self.0.selected.set(gtk::INVALID_LIST_POSITION);
+        self.set_label(text);
+    }
+
     fn refresh(&self) {
         let text = self.0.choices.get(self.selected() as usize).map_or("", String::as_str);
+        self.set_label(text);
+    }
+
+    fn set_label(&self, text: &str) {
         self.0.label.set_text(text);
         // The value is the button's name; what it sets is its description.
         self.1.update_property(&[gtk::accessible::Property::Label(text)]);
