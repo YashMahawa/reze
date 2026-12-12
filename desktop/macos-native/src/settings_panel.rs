@@ -382,7 +382,10 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
             *slot.borrow_mut() = build(mtm, settings);
         }
         let slot = slot.borrow();
-        let Some(state) = slot.as_ref() else { return };
+        let Some(state) = slot.as_ref() else {
+            eprintln!("settings panel: could not host the Settings controls");
+            return;
+        };
         let dim = if ink.dark { 0.5 } else { 0.34 };
         state.scrim_tint.set_color(&NSColor::colorWithSRGBRed_green_blue_alpha(0.03, 0.02, 0.02, dim));
         state.tint.set_color(&ink.frame.colorWithAlphaComponent(0.88));
@@ -397,7 +400,20 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
         content.addSubview(&state.root);
         show_page(state, state.nav.ivars().selected.get());
         window.makeFirstResponder(Some(&state.root));
+        eprintln!("settings panel: open over {:?}", content.bounds().size);
     });
+    // At launch the window still adds its views after this: stay on top.
+    let root = PANEL.with(|slot| slot.borrow().as_ref().map(|state| state.root.clone()));
+    if let Some(root) = root {
+        let raise = block2::RcBlock::new(move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+            if let Some(parent) = unsafe { root.superview() } {
+                root.setFrame(parent.bounds());
+                root.removeFromSuperview();
+                parent.addSubview(&root);
+            }
+        });
+        unsafe { objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.4, false, &raise) };
+    }
 }
 
 pub fn is_open() -> bool {
