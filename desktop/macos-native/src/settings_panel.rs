@@ -144,7 +144,12 @@ define_class!(
                     NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, ROW / 2.0, ROW / 2.0).fill();
                 }
                 let color = if chosen { ivars.on_tonal.borrow().clone() } else { ivars.text.borrow().clone() };
-                crate::chrome::draw_text(name, &font, &color, r.origin.x + 18.0, r.origin.y + ROW / 2.0, r.size.width - 30.0);
+                // The section's icon, as GTK's and Windows' lists.
+                let scale = self.window().map_or(2.0, |window| window.backingScaleFactor());
+                if let Some(icon) = ICONS.get(index).and_then(|name| crate::chrome::icon(name, &color, 20.0, scale)) {
+                    icon.drawInRect(NSRect::new(NSPoint::new(r.origin.x + 14.0, r.origin.y + (ROW - 20.0) / 2.0), NSSize::new(20.0, 20.0)));
+                }
+                crate::chrome::draw_text(name, &font, &color, r.origin.x + 46.0, r.origin.y + ROW / 2.0, r.size.width - 58.0);
             }
         }
 
@@ -201,6 +206,8 @@ struct Panel {
 
 thread_local! {
     static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
+    /// A section card's fill, from the open palette.
+    static SECTION_FILL: RefCell<Retained<NSColor>> = RefCell::new(NSColor::controlBackgroundColor());
 }
 
 /// The panel's rounded shape, for the blur under it.
@@ -384,6 +391,19 @@ fn layout(state: &Panel, bounds: NSSize) {
     state.close.setFrame(NSRect::new(NSPoint::new(size.width - 56.0, size.height - 54.0), NSSize::new(36.0, 36.0)));
 }
 
+/// The nav rows' icons, in `titles`' order.
+const ICONS: [&str; 6] = ["Palette", "MenuBook", "EditNote", "Code", "Keyboard", "Info"];
+
+/// Each section's line under its title, as Windows' and GTK's.
+const ABOUT: [&str; 6] = [
+    "System follows your desktop colours. The theme colour tints the whole app, paper included.",
+    "How notes look in Read and Live: the font and the width of the page.",
+    "Spelling, grammar and the dictionary the editor checks against.",
+    "",
+    "The keys the app answers, as its menus show them.",
+    "",
+];
+
 /// The nav row that shows Python's own scrolling page; rows after it map
 /// one back into `pages`.
 const PYTHON: usize = 3;
@@ -397,12 +417,35 @@ fn show_page(state: &Panel, index: usize) {
         let mtm = MainThreadMarker::from(&*state.root);
         let width = state.scroll.contentSize().width;
         let frame = page.frame();
+        let title = state.nav.ivars().titles.get(index).copied().unwrap_or("");
+        // The page's own heading repeats the section's title: the header
+        // above the card says it.
+        for view in page.subviews().iter() {
+            if let Some(label) = view.downcast_ref::<NSTextField>() {
+                if label.stringValue().to_string() == title {
+                    label.setHidden(true);
+                }
+            }
+        }
+        let header = flipped_page(mtm, 10.0);
+        let mut top = 4.0;
+        top += text(mtm, &header, title, 8.0, top, width - 16.0, 22.0, true, false) + 4.0;
+        let about = ABOUT.get(index).copied().unwrap_or("");
+        if !about.is_empty() {
+            top += text(mtm, &header, about, 8.0, top, width - 16.0, 15.0, false, true);
+        }
+        top += 14.0;
+        let section = Card::new(mtm, &SECTION_FILL.with(|fill| fill.borrow().clone()), 20.0, false);
+        section.setFrame(NSRect::new(NSPoint::new(0.0, top), NSSize::new(width, frame.size.height + 24.0)));
         let document: Retained<Flipped> = unsafe {
-            msg_send![Flipped::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, frame.size.height + 16.0))]
+            msg_send![Flipped::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, top + frame.size.height + 40.0))]
         };
+        header.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, top)));
+        document.addSubview(&header);
+        document.addSubview(&section);
         page.removeFromSuperview();
-        page.setFrame(NSRect::new(NSPoint::new(8.0, 8.0), frame.size));
-        document.addSubview(page);
+        page.setFrame(NSRect::new(NSPoint::new(4.0, 12.0), frame.size));
+        section.addSubview(page);
         state.scroll.setDocumentView(Some(&document));
     }
 }
@@ -435,7 +478,9 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
         let dim = if ink.dark { 0.5 } else { 0.34 };
         state.scrim_tint.set_color(&NSColor::colorWithSRGBRed_green_blue_alpha(0.03, 0.02, 0.02, dim));
         state.tint.set_color(&ink.frame.colorWithAlphaComponent(0.88));
-        state.card.set_color(&ink.paper.colorWithAlphaComponent(0.92));
+        // The sections sit in their own rounded cards on the panel.
+        state.card.set_color(&NSColor::clearColor());
+        SECTION_FILL.with(|fill| *fill.borrow_mut() = ink.paper.colorWithAlphaComponent(0.92));
         *state.nav.ivars().text.borrow_mut() = ink.text.clone();
         *state.nav.ivars().tonal.borrow_mut() = ink.tonal.clone();
         *state.nav.ivars().on_tonal.borrow_mut() = ink.on_tonal.clone();
