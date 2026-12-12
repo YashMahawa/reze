@@ -1135,6 +1135,24 @@ fn parse_presentation(source: &str, callouts: bool, html: bool) -> Vec<Block> {
     reader.output
 }
 
+/// The URL when `text` (one paragraph's source) is only a YouTube link:
+/// bare, `<…>`, or `[url](url)`.
+pub(crate) fn youtube_line(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.contains(char::is_whitespace) {
+        return None;
+    }
+    let url = if let Some(inner) = text.strip_prefix('<').and_then(|rest| rest.strip_suffix('>')) {
+        inner
+    } else if let Some((label, target)) = text.strip_prefix('[').and_then(|rest| rest.strip_suffix(')')).and_then(|rest| rest.split_once("](")) {
+        if label != target { return None; }
+        target
+    } else {
+        text
+    };
+    editing::youtube(url).map(|_| url.to_owned())
+}
+
 /// A paragraph that is only a YouTube link (bare, `<…>` or `[…](…)`)
 /// reads as the video's card, as a pasted link does: the same picture and
 /// link every app draws for `[![title](thumbnail)](url)`.

@@ -152,6 +152,21 @@ fn live_elements_with(source: &str, mut html: impl FnMut(Range<usize>)) -> Vec<(
                     LiveElement::Diagram { source: source.into(), mermaid: language == "mermaid" }
                 }
             }
+            // A YouTube link alone in its paragraph is the video's card, as
+            // in Read (`youtube_cards`).
+            Event::Start(Tag::Paragraph)
+                if source[..range.start].rsplit('\n').next().is_some_and(|line| line.trim().is_empty())
+                    && crate::youtube_line(&source[range.clone()]).is_some() =>
+            {
+                let url = crate::youtube_line(&source[range.clone()]).unwrap_or_default();
+                let Some(video) = crate::editing::youtube(&url) else { continue };
+                element_text(&mut events, TagEnd::Paragraph);
+                LiveElement::Image {
+                    target: crate::editing::youtube_thumbnail(&video.id).into(),
+                    title: "YouTube video".into(),
+                    display: true,
+                }
+            }
             Event::Start(Tag::Image {
                 dest_url, title, ..
             }) => {
@@ -756,6 +771,17 @@ mod tests {
         let blanks: Vec<_> = segments.iter().filter(|(style, _)| *style == LiveStyle::Blank).collect();
         assert_eq!(blanks.len(), 3);
         assert!(!live_layout(note, false).0.iter().any(|span| span.style == LiveStyle::Blank));
+    }
+
+    #[test]
+    fn a_youtube_link_alone_in_its_paragraph_is_a_card() {
+        for line in ["https://youtu.be/iUmHyeNfcXo?si=abc", "<https://www.youtube.com/watch?v=iUmHyeNfcXo>"] {
+            let note = format!("Intro\n\n{line}\n\nAfter\n");
+            let cards: Vec<_> = live_elements(&note).into_iter().filter(|(_, element)| matches!(element, LiveElement::Image { display: true, .. })).collect();
+            assert_eq!(cards.len(), 1, "{line}");
+            assert_eq!(cards[0].0, 7..7 + line.chars().count() as i32, "{line}");
+        }
+        assert!(live_elements("Watch https://youtu.be/iUmHyeNfcXo now\n").is_empty());
     }
 
     #[test]
