@@ -295,6 +295,13 @@ fn attachment_size(storage: &NSAttributedString, index: usize) -> Option<NSSize>
 }
 
 /// Do what a control or key asks of `deck`.
+/// A deck's Previous or Next pressed from the keyboard or VoiceOver
+/// (`page_access`), as a click on it does.
+pub fn press<H: Host>(host: &H, deck: u64, next: bool) {
+    host.steps().focused.set(Some(deck));
+    act(host, deck, if next { Action::Next } else { Action::Previous });
+}
+
 fn act<H: Host>(host: &H, deck: u64, action: Action) {
     let steps = host.steps();
     match action {

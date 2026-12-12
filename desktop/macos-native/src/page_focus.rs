@@ -25,6 +25,8 @@ pub enum Kind {
     Button(String),
     /// A `<details>` summary, by section number.
     Details(usize),
+    /// A step deck's Previous (`false`) or Next (`true`) button.
+    Step(u64, bool),
     /// A task item's box: whether it is ticked.
     Task(bool),
     /// A picture, formula or diagram.
@@ -43,7 +45,7 @@ impl Kind {
 
     /// Tab stops: what a click acts on. Tasks and pictures are read, not pressed.
     pub fn focusable(&self) -> bool {
-        matches!(self, Kind::Link(_) | Kind::Button(_) | Kind::Details(_))
+        matches!(self, Kind::Link(_) | Kind::Button(_) | Kind::Details(_) | Kind::Step(..))
     }
 }
 
@@ -85,6 +87,7 @@ pub fn name(kind: &Kind, text: &str, tip: Option<&str>) -> String {
         Kind::Button(_) => "Fold".into(),
         Kind::Link(target) => target.clone(),
         Kind::Details(_) => "Details".into(),
+        Kind::Step(_, next) => if *next { "Next step".into() } else { "Previous step".into() },
         Kind::Task(_) => "Task".into(),
         Kind::Image => "Picture".into(),
     }
@@ -138,6 +141,53 @@ pub fn widget_name(markdown: &str, inline: Option<&str>) -> String {
         return "Picture".into();
     }
     "Figure".into()
+}
+
+/// Live's Markdown links (`[text](target)`, not pictures, code or fences),
+/// as Live keeps the source: each one's UTF-16 range, words and target.
+pub fn source_links(text: &str) -> Vec<(usize, usize, String, String)> {
+    let mut out = Vec::new();
+    let mut fenced = false;
+    let mut line_start16 = 0;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+        } else if !fenced {
+            links_in_line(line, line_start16, &mut out);
+        }
+        line_start16 += line.encode_utf16().count();
+    }
+    out
+}
+
+fn links_in_line(line: &str, base16: usize, out: &mut Vec<(usize, usize, String, String)>) {
+    let bytes = line.as_bytes();
+    let mut at = 0;
+    let mut code = false;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'`' => code = !code,
+            b'\\' => at += 1,
+            b'[' if !code && (at == 0 || bytes[at - 1] != b'!') => {
+                if let Some(close) = line[at + 1..].find("](").map(|c| at + 1 + c) {
+                    if let Some(end) = line[close + 2..].find(')').map(|e| close + 2 + e) {
+                        let words = clean(&line[at + 1..close]);
+                        let target = line[close + 2..end].split_whitespace().next().unwrap_or("").trim_matches(['<', '>']).to_owned();
+                        if !words.is_empty() && !target.is_empty() && !line[at + 1..close].contains('[') {
+                            let start = base16 + line[..at].encode_utf16().count();
+                            let length = line[at..=end].encode_utf16().count();
+                            out.push((start, length, words, target));
+                            at = end + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
 }
 
 /// The next tab stop from `at` among `count` (`forward` or back); `None`
@@ -203,6 +253,8 @@ mod tests {
         assert_eq!(Kind::of_link("reze-python:run:12"), Kind::Button("reze-python:run:12".into()));
         assert_eq!(Kind::of_link("https://example.com"), Kind::Link("https://example.com".into()));
         assert!(Kind::Details(0).focusable() && !Kind::Task(true).focusable() && !Kind::Image.focusable());
+        assert!(Kind::Step(7, true).focusable());
+        assert_eq!(name(&Kind::Step(7, false), "", None), "Previous step");
     }
 
     #[test]
@@ -226,6 +278,18 @@ mod tests {
         assert_eq!(widget_name("![A pendulum](p.png)", None), "A pendulum");
         assert_eq!(widget_name("```mermaid\ngraph TD\n```", None), "Mermaid diagram");
         assert_eq!(widget_name("| a | b |\n|---|---|", None), "Table");
+    }
+
+    #[test]
+    fn live_finds_source_links() {
+        let text = "A [link to the diagrams](diagrams.md) and ![pic](p.png) and `[no](x)`.\n```\n[fenced](f)\n```\n\u{e9} [out](https://example.com \"t\")";
+        let links = source_links(text);
+        assert_eq!(links.len(), 2);
+        assert_eq!((links[0].0, links[0].2.as_str(), links[0].3.as_str()), (2, "link to the diagrams", "diagrams.md"));
+        assert_eq!(links[0].1, "[link to the diagrams](diagrams.md)".len());
+        assert_eq!((links[1].2.as_str(), links[1].3.as_str()), ("out", "https://example.com"));
+        let at = text.rfind("[out").unwrap();
+        assert_eq!(links[1].0, text[..at].encode_utf16().count());
     }
 
     #[test]

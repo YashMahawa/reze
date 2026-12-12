@@ -48,3 +48,15 @@ Source keeps arrows as typed: a --> b, x != y, a <= b, a => b.
 </svg>
 
 Thiss line has a real mistake to show spelling still works.
+
+````reze-steps
+# Two steps
+
+## First
+
+The first step.
+
+## Second
+
+The second step.
+````

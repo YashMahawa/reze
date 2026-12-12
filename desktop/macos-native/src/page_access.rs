@@ -274,14 +274,6 @@ fn is_children(name: &NSString) -> bool {
     name == "AXChildren" || name == "AXVisibleChildren" || name == "AXChildrenInNavigationOrder"
 }
 
-fn role_of(object: &AnyObject) -> Option<Retained<NSString>> {
-    let responds: bool = unsafe { msg_send![object, respondsToSelector: sel!(accessibilityRole)] };
-    if !responds {
-        return None;
-    }
-    unsafe { msg_send![object, accessibilityRole] }
-}
-
 impl Page {
     fn observe(&self) {
         if self.ivars().observing.replace(true) {
@@ -333,11 +325,28 @@ impl Page {
             let name = page_focus::name(&kind, &text, tip_at(range.location).as_deref());
             out.push(Found { range, expanded: page_focus::expanded(&text).filter(|_| matches!(kind, Kind::Button(_))), kind, name });
         });
+        if self.isEditable() {
+            // Live keeps the Markdown: its links are found in the source.
+            let source = storage.string().to_string();
+            for (start, size, words, target) in page_focus::source_links(&source) {
+                let kind = Kind::of_link(&target);
+                out.push(Found { range: NSRange::new(start, size), name: words, expanded: None, kind });
+            }
+        }
         spans(crate::steps::details_key(), &mut |range, value| {
             let Some(section) = value.downcast_ref::<NSString>().and_then(|text| text.to_string().parse().ok()) else { return };
             let text = text_of(range);
             let kind = Kind::Details(section);
             out.push(Found { range, name: page_focus::name(&kind, &text, None), expanded: page_focus::expanded(&text), kind });
+        });
+        spans(crate::steps::part_key(), &mut |range, value| {
+            // A deck's controls: its Previous and Next buttons.
+            let Some(tag) = value.downcast_ref::<NSString>().map(|text| text.to_string()) else { return };
+            let Some((deck, "controls")) = crate::stepnav::untag(&tag) else { return };
+            for next in [false, true] {
+                let kind = Kind::Step(deck, next);
+                out.push(Found { range, name: page_focus::name(&kind, "", None), expanded: None, kind });
+            }
         });
         spans(&NSString::from_str(page_focus::TASK), &mut |range, value| {
             let ticked = value.downcast_ref::<NSString>().is_some_and(|text| text.to_string() == "1");
@@ -381,7 +390,7 @@ impl Page {
             let role = unsafe {
                 match item.kind {
                     Kind::Link(_) => objc2_app_kit::NSAccessibilityLinkRole,
-                    Kind::Button(_) | Kind::Details(_) => NSAccessibilityButtonRole,
+                    Kind::Button(_) | Kind::Details(_) | Kind::Step(..) => NSAccessibilityButtonRole,
                     Kind::Task(_) => NSAccessibilityCheckBoxRole,
                     Kind::Image => NSAccessibilityImageRole,
                 }
@@ -475,6 +484,14 @@ impl Page {
                 if responds {
                     let section = NSString::from_str(&section.to_string());
                     let _: () = unsafe { msg_send![&*delegate, toggleDetails: &*section] };
+                }
+                responds
+            }
+            Kind::Step(deck, next) => {
+                let responds: bool = unsafe { msg_send![&*delegate, respondsToSelector: sel!(pressStep:)] };
+                if responds {
+                    let tag = NSString::from_str(&format!("{deck:016x}:{}", if *next { "next" } else { "previous" }));
+                    let _: () = unsafe { msg_send![&*delegate, pressStep: &*tag] };
                 }
                 responds
             }

@@ -544,6 +544,15 @@ define_class!(
             crate::steps::Host::repaint(self);
         }
 
+        /// A step deck's Previous or Next pressed from the keyboard or
+        /// VoiceOver (`page_access`).
+        #[unsafe(method(pressStep:))]
+        fn press_step(&self, tag: &NSString) {
+            let tag = tag.to_string();
+            let Some((deck, part)) = crate::stepnav::untag(&tag) else { return };
+            crate::steps::press(self, deck, part == "next");
+        }
+
         #[unsafe(method(showSettings:))]
         fn show_settings(&self, _sender: Option<&AnyObject>) {
             self.open_settings();
