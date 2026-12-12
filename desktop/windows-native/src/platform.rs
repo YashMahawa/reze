@@ -129,6 +129,7 @@ const READER_COPY_CODE: usize = 164;
 const MINIMIZE: usize = 170;
 const MAXIMIZE: usize = 171;
 const CLOSE_WINDOW: usize = 172;
+const PREVIOUS_TAB: usize = 173;
 const STUDY_TIMER: usize = 4;
 const STUDY_SLIDE_TIMER: usize = 5;
 /// The mode pill springing into place after a switch.
@@ -3608,10 +3609,10 @@ impl Window {
         if event.hwnd != self.source.get() {
             return false;
         }
-        if event.message == WM_KEYDOWN && event.wParam == 86
-            && GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0
-        {
-            if GetKeyState(VK_SHIFT as i32) < 0 {
+        let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0;
+        let shift = GetKeyState(VK_SHIFT as i32) < 0;
+        if event.message == WM_KEYDOWN && event.wParam == 86 && ctrl {
+            if shift {
                 SendMessageW(event.hwnd, EM_PASTESPECIAL, CF_UNICODETEXT as usize, 0);
             } else {
                 SendMessageW(event.hwnd, WM_PASTE, 0, 0);
@@ -3626,9 +3627,9 @@ impl Window {
             }
         }
         let action = match (event.message, event.wParam) {
-            (WM_KEYDOWN, 13 | 32 | 66 | 73 | 75) if GetKeyState(VK_CONTROL as i32) < 0 => {
-                event.wParam
-            }
+            // Ctrl+Shift+Enter previews a wiki link.
+            (WM_KEYDOWN, 13) if ctrl => 13,
+            (WM_KEYDOWN, 32 | 66 | 73 | 75) if ctrl && !shift => event.wParam,
             (WM_KEYDOWN, 8)
                 if GetKeyState(VK_CONTROL as i32) >= 0
                     && GetKeyState(VK_MENU as i32) >= 0
@@ -6411,9 +6412,10 @@ unsafe extern "system" fn window_proc(
             (SAVE, 0) => window.save(hwnd, false),
             (CLOSE_TAB, 0) => window.close_tab(hwnd),
             (NEW_TAB, 0) => window.new_tab(hwnd),
-            (NEXT_TAB, 0) => {
+            (command @ (NEXT_TAB | PREVIOUS_TAB), 0) => {
                 let count = window.inactive.borrow().len() + 1;
-                window.select(hwnd, (window.active.get() + 1) % count);
+                let step = if command == NEXT_TAB { 1 } else { count - 1 };
+                window.select(hwnd, (window.active.get() + step) % count);
             }
             (EDIT, notification)
                 if notification == EN_CHANGE as usize && !window.populating.get() =>
@@ -6868,13 +6870,15 @@ pub fn run() {
                 }
                 continue;
             }
+            let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0;
+            let shift = GetKeyState(VK_SHIFT as i32) < 0;
             if event.message == WM_KEYDOWN && window.find_active.get() {
                 if event.wParam == 27 {
                     window.close_find(hwnd);
                     continue;
                 }
                 let field = GetDlgItem(hwnd, FIND_ENTRY as i32);
-                if event.hwnd == field && event.wParam == 65 && GetKeyState(VK_CONTROL as i32) < 0 {
+                if event.hwnd == field && event.wParam == 65 && ctrl && !shift {
                     SendMessageW(field, EM_SETSEL, 0, -1);
                     continue;
                 }
@@ -6893,25 +6897,27 @@ pub fn run() {
                 SendMessageW(hwnd, WM_COMMAND, if event.wParam == 0x57 { FIND_WORD } else { FIND_REGEX }, 0);
                 continue;
             }
-            if event.message == WM_KEYDOWN && GetKeyState(VK_CONTROL as i32) < 0 {
-                let command = match event.wParam {
-                    9 => NEXT_TAB,
-                    79 => OPEN,
-                    70 if GetKeyState(VK_SHIFT as i32) < 0 => SEARCH_FOLDER,
-                    70 => FIND,
-                    72 => REPLACE_OPEN,
-                    78 if GetKeyState(VK_SHIFT as i32) < 0 => NEW_WINDOW,
-                    78 => NEW_TAB,
-                    80 => COMMANDS,
-                    83 => SAVE,
-                    87 => CLOSE_TAB,
-                    89 => REDO,
-                    90 if GetKeyState(VK_SHIFT as i32) < 0 => REDO,
-                    90 => UNDO,
-                    0xbc => SETTINGS,
-                    0xbb | 0x6b => ZOOM_IN,
-                    0xbd | 0x6d => ZOOM_OUT,
-                    0x30 | 0x60 => ZOOM_RESET,
+            if event.message == WM_KEYDOWN && ctrl {
+                let command = match (event.wParam, shift) {
+                    (9, false) => NEXT_TAB,
+                    (9, true) => PREVIOUS_TAB,
+                    (79, false) => OPEN,
+                    (70, true) => SEARCH_FOLDER,
+                    (70, false) => FIND,
+                    (72, false) => REPLACE_OPEN,
+                    (78, true) => NEW_WINDOW,
+                    (78, false) => NEW_TAB,
+                    (80, false) => COMMANDS,
+                    (83, true) => SAVE_AS,
+                    (83, false) => SAVE,
+                    (87, true) => CLOSE_WINDOW,
+                    (87, false) => CLOSE_TAB,
+                    (89, false) | (90, true) => REDO,
+                    (90, false) => UNDO,
+                    (0xbc, false) => SETTINGS,
+                    (0xbb, _) | (0x6b, false) => ZOOM_IN,
+                    (0xbd | 0x6d, false) => ZOOM_OUT,
+                    (0x30 | 0x60, false) => ZOOM_RESET,
                     _ => 0,
                 };
                 if command != 0 {
