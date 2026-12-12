@@ -342,12 +342,53 @@ fn work() {
     }
 }
 
+/// Marks a display formula to be broken onto lines `wrap` engine points
+/// wide (GTK's "Break long equations onto lines"); kept in its TeX so the
+/// caches key it apart from the unbroken one.
+const WRAP_MARK: char = '\u{1}';
+
+pub fn wrapped_tex(tex: &str, wrap: f64) -> String {
+    format!("{WRAP_MARK}{}{WRAP_MARK}{tex}", wrap.round() as i64)
+}
+
+fn wrap_of(tex: &str) -> Option<(f64, &str)> {
+    let rest = tex.strip_prefix(WRAP_MARK)?;
+    let (width, tex) = rest.split_once(WRAP_MARK)?;
+    Some((width.parse().ok()?, tex))
+}
+
+/// Break the marked formulas; one that will not fit stays whole.
+fn draw_wrapped(wanted: &[(String, f64, String)]) {
+    for chunk in wanted.chunks(32) {
+        let items: Vec<(String, f64)> = chunk.iter().map(|(_, width, tex)| (tex.clone(), *width)).collect();
+        let images = smd_core::reader_plan::wrapped_formula_images(&items).unwrap_or_else(|_| chunk.iter().map(|_| None).collect());
+        let mut store = store();
+        for ((keyed, width, tex), image) in chunk.iter().zip(images) {
+            let image = image
+                .filter(|image| image.width <= width + 2.0)
+                .map(Arc::new)
+                .or_else(|| store.engine.get(&(tex.clone(), true)).cloned().flatten());
+            store.engine.insert((keyed.clone(), true), image);
+        }
+    }
+}
+
 /// Typeset the formulas the engine has not seen, then rasterise each.
 fn draw_formulas(keys: &[FormulaKey]) {
-    let mut unseen: Vec<MathSnippet> = {
+    let wrapped: Vec<(String, f64, String)> = {
         let store = store();
         keys.iter()
             .filter(|key| !store.engine.contains_key(&(key.tex.clone(), key.display)))
+            .filter_map(|key| wrap_of(&key.tex).map(|(width, tex)| (key.tex.clone(), width, tex.to_owned())))
+            .collect()
+    };
+    if !wrapped.is_empty() {
+        draw_wrapped(&wrapped);
+    }
+    let mut unseen: Vec<MathSnippet> = {
+        let store = store();
+        keys.iter()
+            .filter(|key| !store.engine.contains_key(&(key.tex.clone(), key.display)) && wrap_of(&key.tex).is_none())
             .map(|key| MathSnippet { tex: key.tex.clone(), display: key.display })
             .collect()
     };

@@ -307,7 +307,11 @@ impl Writer<'_> {
                 shade: code.then(|| ink.code.clone()),
             };
             if math {
-                let picture = crate::pictures::formula(&run.text, run.kind == RunKind::DisplayMath, size, self.page.scale, ink.text_rgb);
+                let picture = if run.kind == RunKind::DisplayMath {
+                    crate::pictures::display_formula(&run.text, size, self.page.scale, ink.text_rgb, self.page.width - 8.0)
+                } else {
+                    crate::pictures::formula(&run.text, false, size, self.page.scale, ink.text_rgb)
+                };
                 if let Some(picture) = picture.map(|picture| formula_labelled(&picture, run.text.trim())) {
                     if let (RunKind::DisplayMath, Some(tag)) = (run.kind, run.tag.as_deref()) {
                         // GTK's numbered equation: the formula centred on the

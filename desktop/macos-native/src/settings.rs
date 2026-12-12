@@ -103,8 +103,10 @@ fn popup(
 
 /// The General page's height before Writing is added above it, and the
 /// top of its Reading part: `crate::settings_panel` splits it there.
-pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0;
-pub const READING_TOP: f64 = 230.0;
+pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + BREAK_ROW;
+/// GTK's "Break long equations onto lines", under Reading's other rows.
+const BREAK_ROW: f64 = 62.0;
+pub const READING_TOP: f64 = 230.0 + BREAK_ROW;
 
 impl Settings {
     pub fn new(mtm: MainThreadMarker, target: &AnyObject, scheme_action: Sel, accent_action: Sel, reading_changed: impl Fn() + 'static) -> Self {
@@ -246,6 +248,29 @@ impl Settings {
         previews_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         previews_note.setFrame(NSRect::new(NSPoint::new(42.0, 18.0), NSSize::new(width - 66.0, 34.0)));
         content.addSubview(&previews_note as &NSView);
+        // Reading's rows move up for one more: breaking wide equations.
+        for view in content.subviews().iter() {
+            let mut place = view.frame();
+            if place.origin.y < 230.0 {
+                place.origin.y += BREAK_ROW;
+                view.setFrame(place);
+            }
+        }
+        let breaks = unsafe {
+            NSButton::checkboxWithTitle_target_action(&NSString::from_str("Break long equations onto lines"), Some(target), Some(sel!(breakEquationsChosen:)), mtm)
+        };
+        breaks.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+        breaks.setFrame(NSRect::new(NSPoint::new(22.0, 56.0), NSSize::new(width - 44.0, 22.0)));
+        breaks.setState(if crate::pictures::breaks_equations() { NSControlStateValueOn } else { NSControlStateValueOff });
+        content.addSubview(&breaks as &NSView);
+        let breaks_note = NSTextField::wrappingLabelWithString(
+            &NSString::from_str("Off: an equation wider than the page keeps one line. On: it is broken onto lines that fit."),
+            mtm,
+        );
+        breaks_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
+        breaks_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+        breaks_note.setFrame(NSRect::new(NSPoint::new(42.0, 18.0), NSSize::new(width - 66.0, 34.0)));
+        content.addSubview(&breaks_note as &NSView);
         let _ = reading.ivars().font.set(font.clone());
         let _ = reading.ivars().width.set(slider.clone());
         let _ = reading.ivars().label.set(width_label.clone());

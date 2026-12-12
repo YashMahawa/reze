@@ -197,6 +197,42 @@ pub fn typeset_ahead(snippets: &[(String, bool)]) {
     }
 }
 
+/// GTK's "Break long equations onto lines" (off: wide ones scroll).
+static BREAKS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+
+pub fn breaks_equations() -> bool {
+    use std::sync::atomic::Ordering;
+    match BREAKS.load(Ordering::Relaxed) {
+        2 => {
+            let on = crate::theme::load()["break_equations"].as_bool().unwrap_or(false);
+            BREAKS.store(u8::from(on), Ordering::Relaxed);
+            on
+        }
+        on => on == 1,
+    }
+}
+
+pub fn set_breaks_equations(on: bool) {
+    let _ = crate::theme::save("break_equations", serde_json::Value::Bool(on));
+    BREAKS.store(u8::from(on), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A display formula in a `column` points wide: broken onto lines when
+/// it is wider and breaking is on.
+pub fn display_formula(tex: &str, size: f64, scale: f64, ink: [u8; 3], column: f64) -> Option<Retained<NSAttributedString>> {
+    if breaks_equations() && column > 40.0 {
+        if let Got::Ready(image) = cache::lookup_engine(tex, true) {
+            if cache::metrics(&image, size).width > column {
+                let wrap = column / (cache::FORMULA_FIT * size / 18.0);
+                if let Some(picture) = formula(&cache::wrapped_tex(tex, wrap), true, size, scale, ink) {
+                    return Some(picture);
+                }
+            }
+        }
+    }
+    formula(tex, true, size, scale, ink)
+}
+
 /// A formula for text at `size` on a `scale` screen in `ink`: its
 /// attachment, a placeholder, or `None` when it does not typeset.
 pub fn formula(tex: &str, display: bool, size: f64, scale: f64, ink: [u8; 3]) -> Option<Retained<NSAttributedString>> {

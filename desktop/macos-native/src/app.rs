@@ -652,6 +652,15 @@ define_class!(
             }
         }
 
+        /// Settings › Break long equations onto lines.
+        #[unsafe(method(breakEquationsChosen:))]
+        fn break_equations_chosen(&self, sender: &objc2_app_kit::NSButton) {
+            crate::pictures::set_breaks_equations(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            for window in windows::all().iter() {
+                window.render(true);
+            }
+        }
+
         /// macOS switched between light and dark.
         #[unsafe(method(systemAppearanceChanged:))]
         fn system_appearance_changed(&self, _notification: &NSNotification) {

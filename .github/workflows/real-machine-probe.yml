@@ -299,6 +299,9 @@ jobs:
           fi
           # Formulas in every place GTK draws them: headings, lists, quotes,
           # callout titles and bodies, after folded parts, tables, footnotes.
+          wide="$PWD/desktop/macos-native/probe/wide-equation.md"
+          shot equation-wide read '{"scheme":"light"}' "$wide"
+          shot equation-broken read '{"scheme":"light","break_equations":true}' "$wide"
           fm="$PWD/desktop/macos-native/probe/formulas.md"
           shot formulas-read read '{"scheme":"light"}' "$fm"
           for at in 25 40 55 70 85 100; do
