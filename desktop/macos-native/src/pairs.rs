@@ -116,3 +116,56 @@ pub fn backspace(view: &NSTextView) -> bool {
     replace(view, NSRange::new(from, back16 + forward16), "", NSRange::new(from, 0));
     true
 }
+
+/// Settings › Writing › LaTeX autofix on paste (on by default).
+pub fn latex_autofix() -> bool {
+    crate::theme::load()["latex_autofix"].as_bool().unwrap_or(true)
+}
+
+/// GTK's text paste: a link over a selection becomes a Markdown link, a
+/// YouTube link a card, a bare URL an autolink; rich text comes in as
+/// Markdown; plain text has its LaTeX repaired. `false` when the clipboard
+/// has no text (the view's own paste runs).
+pub fn paste(view: &NSTextView) -> bool {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeHTML, NSPasteboardTypeString};
+    if !view.isEditable() {
+        return false;
+    }
+    let board = NSPasteboard::generalPasteboard();
+    let text = board.stringForType(unsafe { NSPasteboardTypeString }).map(|text| text.to_string());
+    let html = board.stringForType(unsafe { NSPasteboardTypeHTML }).map(|text| text.to_string());
+    let selection = view.selectedRange();
+    let string: Retained<NSString> = view.string();
+    let selected = string.substringWithRange(selection).to_string();
+    // GTK's 16 384 characters before the caret, as UTF-16 here (a split
+    // surrogate at the cut only costs that one character).
+    let start = selection.location.saturating_sub(16_384);
+    let before = string.substringWithRange(NSRange::new(start, selection.location - start)).to_string();
+    let insert = if let Some(link) = text.as_deref().and_then(|text| edit::paste_text(text, &selected, &before, true)) {
+        link
+    } else if let Some(markdown) = html
+        .filter(|_| !edit::in_code(&before))
+        .map(|html| edit::html_to_markdown(&html))
+        .filter(|markdown| !markdown.is_empty() && !text.as_deref().is_some_and(|text| text.trim() == markdown))
+    {
+        markdown
+    } else if let Some(text) = text {
+        if latex_autofix() {
+            smd_document::repair::repair_pasted(&text, &before)
+        } else {
+            text
+        }
+    } else {
+        return false;
+    };
+    // A YouTube card is a block of its own, like a picture.
+    let insert = if insert.starts_with("[![YouTube video](") {
+        let at_line_start = before.is_empty() || before.ends_with('\n');
+        format!("{}{insert}\n", if at_line_start { "" } else { "\n\n" })
+    } else {
+        insert
+    };
+    let caret = selection.location + utf16(&insert);
+    replace(view, selection, &insert, NSRange::new(caret, 0));
+    true
+}

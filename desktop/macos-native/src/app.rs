@@ -599,7 +599,7 @@ define_class!(
         /// Windows do; anything else is the focused field's own paste.
         #[unsafe(method(pasteSmart:))]
         fn paste_smart(&self, sender: Option<&AnyObject>) {
-            if !self.paste_pictures() {
+            if !self.paste_pictures() && !self.ivars().text.get().is_some_and(|text| crate::pairs::paste(text)) {
                 let app = NSApplication::sharedApplication(self.mtm());
                 #[allow(unused_unsafe)]
                 unsafe { app.sendAction_to_from(sel!(paste:), None, sender) };
