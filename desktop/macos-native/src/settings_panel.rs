@@ -263,8 +263,10 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     let tabs = content.subviews().iter().find_map(|view| view.downcast::<NSTabView>().ok())?;
     let general = tabs.tabViewItemAtIndex(0).view(mtm)?;
     let python = tabs.tabViewItemAtIndex(1).view(mtm)?;
-    tabs.tabViewItemAtIndex(0).setView(None);
-    tabs.tabViewItemAtIndex(1).setView(None);
+    // The tab view stays in the hidden Settings window, never shown; its
+    // pages move into the panel (setting a tab's view to nil raises).
+    tabs.removeFromSuperview();
+    python.removeFromSuperview();
     let pages = general_pages(mtm, &general);
 
     let root: Retained<Root> = unsafe { msg_send![Root::alloc(mtm), initWithFrame: NSRect::ZERO] };
