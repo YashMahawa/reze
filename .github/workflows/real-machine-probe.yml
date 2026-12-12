@@ -377,11 +377,12 @@ jobs:
           # keyboard's focus ring after Tab (`--tab N`).
           defaults write -g AppleKeyboardUIMode -int 2 || true
           swiftc -O -o "$RUNNER_TEMP/ax-tree" desktop/macos-native/probe/ax-tree.swift > probe/ax-tree-build.txt 2>&1 || true
-          # Editing as typed: auto-pairing (an opener adds its partner, the
-          # closer steps over it, Backspace takes an empty pair) and paste.
+          # Editing as typed: auto-pairing and paste. Expected, paired:
+          # "Pair: (x and [y])", "Step: (z)" (the closer steps over),
+          # "Empty: done" (Backspace takes the pair), "Link: <https://…>".
           swiftc -O -o "$RUNNER_TEMP/keys" desktop/macos-native/probe/keys.swift > probe/keys-build.txt 2>&1 || true
           printf 'https://reze.agichaos.dev' | pbcopy
-          TYPE_KEYS='{end}{ret}{ret}Pair: (a) [b] "c" `d` and ({bs}.{ret}{ret}Link: {paste}' shot editing-typed source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md"
+          TYPE_KEYS='{end}{ret}{ret}Pair: (x and [y{end}{ret}{ret}Step: (z){end}{ret}{ret}Empty: ({bs}done{ret}{ret}Link: {paste}' shot editing-typed source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md"
 
           ax="$PWD/desktop/macos-native/probe/accessibility.md"
           export AX_EXTERNAL=1 REZE_PROBE_AX_DELAY=2
