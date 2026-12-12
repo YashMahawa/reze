@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use crate::settings::Settings;
 use crate::style;
 
-mod pictures;
+pub(crate) mod pictures;
 mod fill;
 mod perf;
 mod windows;
