@@ -143,6 +143,7 @@ impl Delegate {
             if let (Some(scroll), Some(text)) = (self.ivars().scroll.get(), self.ivars().text.get()) {
                 let (waiting, again) = fill_view(scroll, text, &self.ivars().read_slots.borrow());
                 left += waiting;
+                self.place_wide();
                 self.ivars().read_again.set(self.ivars().read_again.get() || again);
             }
         }

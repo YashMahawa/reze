@@ -1482,8 +1482,20 @@ impl Delegate {
             }
             _ => text.scrollRangeToVisible(objc2_foundation::NSRange::new(0, 0)),
         }
+        self.place_wide();
         if mode == Mode::Read {
             self.draw_later(scroll.map_or(0.0, |scroll| fraction_down(scroll)));
+        }
+    }
+
+    /// Read's too-wide equations scroll sideways in their own strips
+    /// (none in the other modes).
+    pub(super) fn place_wide(&self) {
+        let Some(text) = self.ivars().text.get() else { return };
+        if self.mode() == Mode::Read {
+            crate::wide::place(text, &self.ink().1.paper);
+        } else {
+            crate::wide::clear(text);
         }
     }
 
