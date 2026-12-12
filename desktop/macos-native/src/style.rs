@@ -1409,7 +1409,14 @@ pub fn live_from(text: &str, fenced: bool, ink: &Ink) -> Retained<NSMutableAttri
         if let Some(marker) = crate::hang::hang_text(line) {
             para.setHeadIndent(crate::chrome::width(marker, &font(body(), false, false, false)));
         }
+        let start = out.length();
         inline(&out, line, body(), false, &para, &ink_text, &faint);
+        // Manrope substitutes a single glyph for "--". Keep each hyphen
+        // distinct on YAML delimiters, including after a partial restyle.
+        if trimmed.trim_end() == "---" {
+            let range = objc2_foundation::NSRange::new(start, out.length() - start);
+            unsafe { out.addAttribute_value_range(objc2_app_kit::NSLigatureAttributeName, &NSNumber::new_i32(0), range) };
+        }
     }
     out
 }
@@ -1482,5 +1489,22 @@ trait AndText {
 impl AndText for Look {
     fn and_text(self, text: &str) -> (Look, String) {
         (self, text.to_owned())
+    }
+}
+
+#[test]
+fn live_yaml_boundaries_disable_hyphen_ligatures() {
+    let ink = Ink::new(&Value::Null, "light");
+    for text in ["---\ntitle: 🌱\n---\n", "---\r\n"] {
+        let styled = live_from(text, false, &ink);
+        for (byte, _) in text.match_indices("---") {
+            let at = text[..byte].encode_utf16().count();
+            let mut span = objc2_foundation::NSRange::new(0, 0);
+            let value = unsafe {
+                styled.attribute_atIndex_effectiveRange(objc2_app_kit::NSLigatureAttributeName, at, &mut span)
+            }.expect("Live YAML ligature setting");
+            assert_eq!(value.downcast_ref::<NSNumber>().unwrap().intValue(), 0);
+            assert!(span.location + span.length >= at + 3);
+        }
     }
 }
