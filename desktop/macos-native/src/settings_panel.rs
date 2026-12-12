@@ -185,6 +185,7 @@ define_class!(
 
 struct Panel {
     root: Retained<Root>,
+    page: Retained<objc2_app_kit::NSImageView>,
     scrim_tint: Retained<Card>,
     panel: Retained<NSVisualEffectView>,
     tint: Retained<Card>,
@@ -214,6 +215,41 @@ fn mask(radius: f64) -> Retained<NSImage> {
     image.setCapInsets(NSEdgeInsets { top: radius, left: radius, bottom: radius, right: radius });
     image.setResizingMode(NSImageResizingMode::Stretch);
     image
+}
+
+/// `view` as it is drawn now, Gaussian-blurred (Core Image), the size of
+/// its bounds: the page under the scrim, as the GTK app blurs it.
+fn blurred_snapshot(view: &NSView, radius: f64) -> Option<Retained<NSImage>> {
+    use objc2::runtime::AnyClass;
+    let bounds = view.bounds();
+    if bounds.size.width < 1.0 || bounds.size.height < 1.0 {
+        return None;
+    }
+    let rep = view.bitmapImageRepForCachingDisplayInRect(bounds)?;
+    view.cacheDisplayInRect_toBitmapImageRep(bounds, &rep);
+    unsafe {
+        let ci_class = AnyClass::get(c"CIImage")?;
+        let filter_class = AnyClass::get(c"CIFilter")?;
+        let allocated: objc2::rc::Allocated<AnyObject> = msg_send![ci_class, alloc];
+        let source: Option<Retained<AnyObject>> = msg_send![allocated, initWithBitmapImageRep: &*rep];
+        let source = source?;
+        let extent: NSRect = msg_send![&*source, extent];
+        let clamped: Retained<AnyObject> = msg_send![&*source, imageByClampingToExtent];
+        let name = NSString::from_str("CIGaussianBlur");
+        let filter: Option<Retained<AnyObject>> = msg_send![filter_class, filterWithName: &*name];
+        let filter = filter?;
+        let _: () = msg_send![&*filter, setValue: &*clamped, forKey: &*NSString::from_str("inputImage")];
+        let amount = objc2_foundation::NSNumber::new_f64(radius);
+        let _: () = msg_send![&*filter, setValue: &*amount, forKey: &*NSString::from_str("inputRadius")];
+        let output: Option<Retained<AnyObject>> = msg_send![&*filter, outputImage];
+        let cropped: Retained<AnyObject> = msg_send![&*output?, imageByCroppingToRect: extent];
+        let rep_class = AnyClass::get(c"NSCIImageRep")?;
+        let ci_rep: Option<Retained<objc2_app_kit::NSImageRep>> = msg_send![rep_class, imageRepWithCIImage: &*cropped];
+        let image = NSImage::initWithSize(<NSImage as objc2::AnyThread>::alloc(), bounds.size);
+        let ci_rep = ci_rep?;
+        image.addRepresentation(&ci_rep);
+        Some(image)
+    }
 }
 
 fn blur(mtm: MainThreadMarker, material: NSVisualEffectMaterial) -> Retained<NSVisualEffectView> {
@@ -271,7 +307,8 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
 
     let root: Retained<Root> = unsafe { msg_send![Root::alloc(mtm), initWithFrame: NSRect::ZERO] };
     root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
-    let scrim = blur(mtm, NSVisualEffectMaterial::UnderPageBackground);
+    let scrim = objc2_app_kit::NSImageView::new(mtm);
+    scrim.setImageScaling(objc2_app_kit::NSImageScaling::ScaleAxesIndependently);
     scrim.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     root.addSubview(&scrim);
     let scrim_tint = Card::new(mtm, &NSColor::clearColor(), 0.0, true);
@@ -325,7 +362,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     close.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMinYMargin);
     panel.addSubview(&close);
 
-    Some(Panel { root, scrim_tint, panel, tint, nav, card, scroll, close, _closer: closer, pages, python })
+    Some(Panel { root, page: scrim, scrim_tint, panel, tint, nav, card, scroll, close, _closer: closer, pages, python })
 }
 
 fn layout(state: &Panel, bounds: NSSize) {
@@ -398,8 +435,13 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
         state.nav.setNeedsDisplay(true);
         state.close.setContentTintColor(Some(&ink.text));
         state.root.removeFromSuperview();
+        state.page.setImage(blurred_snapshot(&content, 24.0).as_deref());
         layout(state, content.bounds().size);
         content.addSubview(&state.root);
+        // For the probe: Settings opens on the Python page.
+        if std::env::var_os("REZE_PROBE_SETTINGS").is_some_and(|page| page == "python") {
+            state.nav.ivars().selected.set(3);
+        }
         show_page(state, state.nav.ivars().selected.get());
         window.makeFirstResponder(Some(&state.root));
         eprintln!("settings panel: open over {:?}", content.bounds().size);
