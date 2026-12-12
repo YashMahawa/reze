@@ -3362,10 +3362,8 @@ impl Window {
         let plain = contents
             .text
             .map(|text| text.replace("\r\n", "\n").replace('\r', "\n"));
-        let source = self.mode.get() == Mode::Source;
         let replacement = plain
             .as_deref()
-            .filter(|_| !source)
             .and_then(|plain| {
                 editing::paste_text(
                     plain,
@@ -3375,7 +3373,7 @@ impl Window {
                 )
             })
             .or_else(|| {
-                (!source && !editing::in_code(&before))
+                (!editing::in_code(&before))
                     .then_some(contents.html)
                     .flatten()
                     .map(|html| editing::html_to_markdown(&html))
@@ -3632,13 +3630,6 @@ impl Window {
         // Handle Shift+Enter before RichEdit can turn it into a soft break.
         let shift_enter = event.message == WM_KEYDOWN && event.wParam == 13 && shift
             && GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_MENU as i32) >= 0;
-        if self.mode.get() == Mode::Source && !shift_enter {
-            // Source otherwise keeps its native typing behavior.
-            let typed = char::from_u32(event.wParam as u32);
-            if event.message != WM_CHAR || !matches!(typed, Some('/' | '[' | ']')) {
-                return false;
-            }
-        }
         let action = match (event.message, event.wParam) {
             // Ctrl+Shift+Enter previews a wiki link.
             (WM_KEYDOWN, 13) if ctrl || shift_enter => 13,
