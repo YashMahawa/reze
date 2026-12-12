@@ -211,7 +211,7 @@ const ICONS: &[(&str, &str)] = icons![
     "Export", "GearSix", "Fullscreen", "Lock", "LockOpen", "X", "Plus", "FolderSearch", "CaretDown", "MatchCase",
     "Code", "FindNext", "FindPrevious", "FindReplace", "WholeWord", "Regex",
     // Settings' sections, as GTK's and Windows'.
-    "Palette", "MenuBook", "EditNote", "Keyboard", "Info", "DownloadSimple",
+    "Palette", "MenuBook", "EditNote", "Keyboard", "Info", "DownloadSimple", "Accessibility", "HardDrive",
 ];
 
 /// A colour as sRGB bytes, as it resolves now (dynamic system colours
@@ -699,7 +699,9 @@ impl ChromeView {
         band(layout::HEADER + layout::TABS, layout::MODES, &ink.frame);
         band(layout::HEIGHT - 1.0, 1.0, &ink.line.colorWithAlphaComponent(0.4));
         let scale = self.window().map_or(2.0, |window| window.backingScaleFactor());
-        let turn = self.ivars().turned.get().map_or(1.0, |at| at.elapsed().as_millis() as f64 / TURN_MS as f64);
+        // macOS's Reduce motion: the icon changes at once.
+        let reduced = objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+        let turn = if reduced { 1.0 } else { self.ivars().turned.get().map_or(1.0, |at| at.elapsed().as_millis() as f64 / TURN_MS as f64) };
         let painter = Painter { ink, scale, turn };
         let hover = self.ivars().hover.get();
         for (index, item) in self.ivars().items.borrow().iter().enumerate() {

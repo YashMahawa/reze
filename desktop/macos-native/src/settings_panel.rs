@@ -21,7 +21,7 @@ use objc2_foundation::{NSEdgeInsets, NSObject, NSObjectProtocol, NSPoint, NSRect
 
 const RADIUS: f64 = 28.0;
 const NAV: f64 = 232.0;
-const ROW: f64 = 44.0;
+const ROW: f64 = 40.0;
 
 pub struct CardIvars {
     color: RefCell<Retained<NSColor>>,
@@ -186,6 +186,28 @@ define_class!(
             close();
         }
 
+        /// Accessibility › Open System Settings.
+        #[unsafe(method(openAccessibility:))]
+        fn open_accessibility(&self, _sender: Option<&AnyObject>) {
+            let link = NSString::from_str("x-apple.systempreferences:com.apple.preference.universalaccess");
+            if let Some(url) = objc2_foundation::NSURL::URLWithString(&link) {
+                objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url);
+            }
+        }
+
+        /// Storage › Clear cache.
+        #[unsafe(method(clearCache:))]
+        fn clear_cache(&self, _sender: Option<&AnyObject>) {
+            if let Some(dir) = cache_dir() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+            STORAGE_LABEL.with(|label| {
+                if let Some(label) = label.borrow().as_ref() {
+                    label.setStringValue(&NSString::from_str(&cache_line()));
+                }
+            });
+        }
+
         /// Updates › Check for updates: the releases page.
         #[unsafe(method(openReleases:))]
         fn open_releases(&self, _sender: Option<&AnyObject>) {
@@ -215,6 +237,8 @@ struct Panel {
 
 thread_local! {
     static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
+    /// Storage's size line, refreshed after Clear cache.
+    static STORAGE_LABEL: RefCell<Option<Retained<NSTextField>>> = const { RefCell::new(None) };
     /// A section card's fill, from the open palette.
     static SECTION_FILL: RefCell<Retained<NSColor>> = RefCell::new(NSColor::controlBackgroundColor());
 }
@@ -346,7 +370,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
 
     let nav = {
         let made = Nav::alloc(mtm).set_ivars(NavIvars {
-            titles: vec!["Appearance", "Reading", "Writing", "Python", "Updates", "Keyboard shortcuts", "About"],
+            titles: vec!["Appearance", "Reading", "Writing", "Accessibility", "Python", "Updates", "Storage", "Keyboard shortcuts", "About"],
             selected: Cell::new(0),
             text: RefCell::new(NSColor::textColor()),
             tonal: RefCell::new(NSColor::controlAccentColor()),
@@ -371,7 +395,9 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     card.addSubview(&python);
 
     let closer: Retained<Closer> = unsafe { msg_send![Closer::alloc(mtm), init] };
+    pages.insert(3, accessibility_page(mtm, &closer));
     pages.push(updates_page(mtm, &closer));
+    pages.push(storage_page(mtm, &closer));
     pages.push(shortcuts_page(mtm));
     pages.push(about_page(mtm));
     let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str("✕"), Some(&closer), Some(sel!(close:)), mtm) };
@@ -402,22 +428,24 @@ fn layout(state: &Panel, bounds: NSSize) {
 }
 
 /// The nav rows' icons, in `titles`' order.
-const ICONS: [&str; 7] = ["Palette", "MenuBook", "EditNote", "Code", "DownloadSimple", "Keyboard", "Info"];
+const ICONS: [&str; 9] = ["Palette", "MenuBook", "EditNote", "Accessibility", "Code", "DownloadSimple", "HardDrive", "Keyboard", "Info"];
 
 /// Each section's line under its title, as Windows' and GTK's.
-const ABOUT: [&str; 7] = [
+const ABOUT: [&str; 9] = [
     "System follows your desktop colours. The theme colour tints the whole app, paper included.",
     "How notes look in Read and Live: the font and the width of the page.",
     "Spelling, grammar and the dictionary the editor checks against.",
+    "Reze follows macOS's accessibility settings.",
     "",
     "New versions of Reze are published on GitHub.",
+    "What Reze keeps on this Mac besides your notes.",
     "The keys the app answers, as its menus show them.",
     "",
 ];
 
 /// The nav row that shows Python's own scrolling page; rows after it map
 /// one back into `pages`.
-const PYTHON: usize = 3;
+pub const PYTHON: usize = 4;
 
 fn show_page(state: &Panel, index: usize) {
     let python = index == PYTHON;
@@ -503,7 +531,7 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
         content.addSubview(&state.root);
         // For the probe: Settings opens on the Python page.
         if std::env::var_os("REZE_PROBE_SETTINGS").is_some_and(|page| page == "python") {
-            state.nav.ivars().selected.set(3);
+            state.nav.ivars().selected.set(PYTHON);
         }
         show_page(state, state.nav.ivars().selected.get());
         window.makeFirstResponder(Some(&state.root));
@@ -601,11 +629,53 @@ fn updates_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
     let mut y = 16.0;
     y += text(mtm, &page, &format!("You have Reze {}.", env!("CARGO_PKG_VERSION")), 24.0, y, 520.0, 15.0, true, false) + 6.0;
     y += text(mtm, &page, "Download a newer build from the releases page; your notes and settings stay as they are.", 24.0, y, 520.0, 15.0, false, true) + 14.0;
-    let button = unsafe {
-        NSButton::buttonWithTitle_target_action(&NSString::from_str("Check for updates"), Some(target), Some(objc2::sel!(openReleases:)), mtm)
-    };
+    button(mtm, &page, "Check for updates", target, objc2::sel!(openReleases:), y);
+    page
+}
+
+fn button(mtm: MainThreadMarker, page: &NSView, title: &str, target: &Closer, action: objc2::runtime::Sel, y: f64) {
+    let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(title), Some(target), Some(action), mtm) };
     button.setFont(Some(&NSFont::systemFontOfSize(15.0)));
-    button.setFrame(NSRect::new(NSPoint::new(20.0, y), NSSize::new(200.0, 32.0)));
+    let width = button.fittingSize().width + 24.0;
+    button.setFrame(NSRect::new(NSPoint::new(20.0, y), NSSize::new(width, 32.0)));
     page.addSubview(&button);
+}
+
+fn accessibility_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
+    let page = flipped_page(mtm, 190.0);
+    let mut y = 16.0;
+    y += text(mtm, &page, "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.", 24.0, y, 540.0, 15.0, false, false) + 14.0;
+    button(mtm, &page, "Open Accessibility settings", target, objc2::sel!(openAccessibility:), y);
+    page
+}
+
+fn cache_dir() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/Reze"))
+}
+
+fn size_of(path: &std::path::Path) -> u64 {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::read_dir(path).map_or(0, |entries| entries.flatten().map(|entry| size_of(&entry.path())).sum()),
+        Ok(meta) => meta.len(),
+        Err(_) => 0,
+    }
+}
+
+fn cache_line() -> String {
+    let bytes = cache_dir().map_or(0, |dir| size_of(&dir));
+    format!("Cached previews and thumbnails: {:.1} MB", bytes as f64 / 1_048_576.0)
+}
+
+fn storage_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
+    let page = flipped_page(mtm, 170.0);
+    let mut y = 16.0;
+    let label = NSTextField::labelWithString(&NSString::from_str(&cache_line()), mtm);
+    label.setFont(Some(&NSFont::boldSystemFontOfSize(15.0)));
+    label.setFrame(NSRect::new(NSPoint::new(24.0, y), NSSize::new(520.0, 22.0)));
+    page.addSubview(&label);
+    STORAGE_LABEL.with(|slot| *slot.borrow_mut() = Some(label));
+    y += 28.0;
+    y += text(mtm, &page, "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.", 24.0, y, 540.0, 15.0, false, true) + 14.0;
+    button(mtm, &page, "Clear cache", target, objc2::sel!(clearCache:), y);
     page
 }
