@@ -140,7 +140,15 @@ mod imp {
             if let Some(texture) = backdrop.as_ref() {
                 snapshot.append_texture(texture, &bounds);
             }
-            snapshot.append_color(&tint(self.role.get(), backdrop.is_some()), &bounds);
+            let mut color = tint(self.role.get(), backdrop.is_some());
+            // Menus have no scrim around them, so the frost shows only
+            // through a lighter tint; the strong blur keeps text behind
+            // from reading through. Tooltips stay nearly solid.
+            if backdrop.is_some() && self.role.get() != "tip" {
+                let light = luminance(&crate::appearance::Skin::role("surface")) > 0.5;
+                color.set_alpha(if light { 0.74 } else { 0.8 });
+            }
+            snapshot.append_color(&color, &bounds);
             snapshot.pop();
             self.parent_snapshot(snapshot);
         }
