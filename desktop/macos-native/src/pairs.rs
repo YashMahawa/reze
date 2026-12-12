@@ -54,7 +54,7 @@ fn context(string: &NSString, at: usize) -> (String, String) {
     (before, rest[..cut].to_owned())
 }
 
-fn replace(view: &NSTextView, range: NSRange, text: &str, selection: NSRange) {
+pub(crate) fn replace(view: &NSTextView, range: NSRange, text: &str, selection: NSRange) {
     BUSY.with(|busy| busy.set(true));
     let text = NSString::from_str(text);
     let _: () = unsafe { msg_send![view, insertText: &*text, replacementRange: range] };
@@ -76,6 +76,11 @@ pub fn typed(view: &NSTextView, range: NSRange, replacement: Option<&NSString>) 
     let Some(replacement) = replacement.map(|text| text.to_string()) else { return false };
     let mut chars = replacement.chars();
     let (Some(typed), None) = (chars.next(), chars.next()) else { return false };
+    if typed == '/' && range.length == 0 && from_keyboard(view) {
+        // The `/` goes in; the insert menu opens after it.
+        crate::slash::typed(view, range.location);
+        return false;
+    }
     if !(edit::pair(typed).is_some() || ")]}".contains(typed)) || !on() || !from_keyboard(view) {
         return false;
     }

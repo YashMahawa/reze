@@ -1,6 +1,6 @@
 // Types into a running app as a person would: keys <pid> "<script>".
-// The script is text, with {ret}, {bs}, {end} (⌘↓), {right} and {paste}
-// (⌘V) for those keys. Used by the real-machine probe to test editing.
+// The script is text, with {ret}, {bs}, {end} (⌘↓), {right}, {down},
+// {paste} (⌘V) for those keys and {wait} for a pause. Used by the real-machine probe to test editing.
 import AppKit
 import CoreGraphics
 
@@ -46,6 +46,8 @@ while !rest.isEmpty {
         case "end": key(125, .maskCommand)
         case "right": key(124)
         case "paste": key(9, .maskCommand)
+        case "down": key(125)
+        case "wait": usleep(900_000)
         default: type("{\(name)}")
         }
         rest = rest[rest.index(after: close)...]

@@ -67,6 +67,8 @@ mod settings_panel;
 mod segments;
 #[cfg(target_os = "macos")]
 mod pairs;
+#[cfg(target_os = "macos")]
+mod slash;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod stepnav;
 #[cfg(target_os = "macos")]
