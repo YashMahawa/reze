@@ -221,6 +221,7 @@ jobs:
           shot live-mid live '{"scheme":"light"}' --scroll 0.5
           shot live-caret live '{"scheme":"light"}' --caret '| In phase'
           shot live-diagrams live '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/diagrams.md" --scroll 0.22
+          shot live-state live '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/diagrams.md" --caret "A state diagram:"
           shot source source '{"scheme":"light"}'
           shot read-dark read '{"scheme":"dark"}'
           # Down the note, light and dark: a long note shows every part.
