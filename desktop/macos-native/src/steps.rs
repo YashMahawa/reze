@@ -448,7 +448,7 @@ pub fn controls(width: f64, count: usize, current: usize, ink: &Ink) -> Retained
 /// against the right edge its place ("2 / 5") on an accent chip and the
 /// button that presents it full screen (or leaves the presenter).
 pub fn heading(title: &str, place: &str, ink: &Ink, presenting: bool, width: f64) -> Retained<NSAttributedString> {
-    let label = text(place, &NSFont::systemFontOfSize_weight(12.5, unsafe { NSFontWeightBold }), &ink.accent);
+    let label = text(place, &NSFont::systemFontOfSize_weight(15.0, unsafe { NSFontWeightBold }), &ink.accent);
     let size = label.size();
     let chip = NSSize::new(size.width.ceil() + 20.0, size.height.ceil() + 6.0);
     let side = chip.width + 8.0 + ICON;

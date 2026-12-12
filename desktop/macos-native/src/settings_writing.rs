@@ -43,8 +43,8 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
         ("Grammar check", "Repeated words and a/an checks in English.", grammar, sel!(grammarToggled:), HEIGHT - 152.0),
     ];
     for (title, detail, on, action, y) in rows {
-        label(title, 24.0, y + 18.0, width - 120.0, NSFont::systemFontOfSize(13.0), false);
-        label(detail, 24.0, y - 18.0, width - 120.0, NSFont::systemFontOfSize(11.0), true);
+        label(title, 24.0, y + 18.0, width - 120.0, NSFont::systemFontOfSize(15.0), false);
+        label(detail, 24.0, y - 18.0, width - 120.0, NSFont::systemFontOfSize(15.0), true);
         let switch = NSSwitch::initWithFrame(NSSwitch::alloc(mtm), NSRect::new(NSPoint::new(width - 70.0, y + 12.0), NSSize::new(42.0, 24.0)));
         switch.setState(if on { 1 } else { 0 });
         // VoiceOver names the switch by its row, with the detail as help.
@@ -56,7 +56,7 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
         }
         content.addSubview(&switch as &NSView);
     }
-    label("Spell-check dictionary", 24.0, HEIGHT - 205.0, 170.0, NSFont::systemFontOfSize(13.0), false);
+    label("Spell-check dictionary", 24.0, HEIGHT - 205.0, 170.0, NSFont::systemFontOfSize(15.0), false);
     let popup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::new(NSPoint::new(196.0, HEIGHT - 209.0), NSSize::new(width - 220.0, 26.0)), false);
     popup.setAccessibilityLabel(Some(&NSString::from_str("Spell-check dictionary")));
     popup.addItemWithTitle(&NSString::from_str("Automatic (by language)"));
