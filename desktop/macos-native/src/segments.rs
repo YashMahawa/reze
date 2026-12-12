@@ -227,3 +227,113 @@ impl Toggle {
         self.setNeedsDisplay(true);
     }
 }
+
+thread_local! {
+    /// The palette's accent, its ink and the outline, for `Radio`.
+    static RADIO_COLORS: RefCell<Option<(Retained<NSColor>, Retained<NSColor>, Retained<NSColor>)>> = const { RefCell::new(None) };
+}
+
+/// Settings sets these when it takes the palette.
+pub fn set_radio_colors(accent: &NSColor, on_accent: &NSColor, off: &NSColor) {
+    RADIO_COLORS.with(|colors| *colors.borrow_mut() = Some((accent.retain(), on_accent.retain(), off.retain())));
+}
+
+pub struct RadioIvars {
+    control: OnceCell<Retained<objc2_app_kit::NSButton>>,
+}
+
+define_class!(
+    /// GTK's radio button in the palette, over a hidden `NSButton` radio:
+    /// a click chooses it and sends its action, so the page is unchanged.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = RadioIvars]
+    pub struct Radio;
+
+    impl Radio {
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let Some(control) = self.ivars().control.get() else { return };
+            let on = control.state() == 1;
+            let (accent, on_accent, off) = RADIO_COLORS.with(|colors| colors.borrow().clone()).unwrap_or_else(|| {
+                (NSColor::controlAccentColor(), NSColor::whiteColor(), NSColor::secondaryLabelColor())
+            });
+            let b = self.bounds();
+            let side = 18.0;
+            let ring = NSRect::new(NSPoint::new(1.0, ((b.size.height - side) / 2.0).round()), NSSize::new(side, side));
+            let circle = NSBezierPath::bezierPathWithOvalInRect(ring);
+            if on {
+                accent.setFill();
+                circle.fill();
+                on_accent.setFill();
+                let dot = 7.0;
+                NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
+                    NSPoint::new(ring.origin.x + (side - dot) / 2.0, ring.origin.y + (side - dot) / 2.0),
+                    NSSize::new(dot, dot),
+                ))
+                .fill();
+            } else {
+                let inner = NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
+                    NSPoint::new(ring.origin.x + 0.75, ring.origin.y + 0.75),
+                    NSSize::new(side - 1.5, side - 1.5),
+                ));
+                off.setStroke();
+                inner.setLineWidth(1.5);
+                inner.stroke();
+            }
+            let font = control.font().unwrap_or_else(|| NSFont::systemFontOfSize(15.0));
+            let color = NSColor::labelColor();
+            let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
+                NSDictionary::from_slices(&[NSFontAttributeName, NSForegroundColorAttributeName], &[&*font as &AnyObject, &*color as &AnyObject])
+            };
+            let title = control.title();
+            let size = unsafe { title.sizeWithAttributes(Some(&attributes)) };
+            let at = NSPoint::new(side + 9.0, ((b.size.height - size.height) / 2.0).round());
+            unsafe { title.drawAtPoint_withAttributes(at, Some(&attributes)) };
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {
+            self.choose();
+        }
+
+        #[unsafe(method(accessibilityPerformPress))]
+        fn accessibility_press(&self) -> bool {
+            self.choose();
+            true
+        }
+    }
+);
+
+impl Radio {
+    /// Over `control` (an `NSButton` radio, already in its view), which it hides.
+    pub fn over(control: &objc2_app_kit::NSButton) -> Option<Retained<Self>> {
+        let mtm = MainThreadMarker::from(control);
+        let parent = unsafe { control.superview() }?;
+        let frame = control.frame();
+        let this = Self::alloc(mtm).set_ivars(RadioIvars { control: OnceCell::new() });
+        let place = NSRect::new(frame.origin, NSSize::new(frame.size.width + 10.0, frame.size.height.max(22.0)));
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: place] };
+        let _ = this.ivars().control.set(control.retain());
+        control.setHidden(true);
+        this.setAccessibilityElement(true);
+        this.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityRadioButtonRole }));
+        this.setAccessibilityLabel(Some(&control.title()));
+        parent.addSubview(&this);
+        Some(this)
+    }
+
+    fn choose(&self) {
+        let Some(control) = self.ivars().control.get() else { return };
+        control.setState(1);
+        if let (Some(action), target) = (control.action(), unsafe { control.target() }) {
+            unsafe { control.sendAction_to(Some(action), target.as_deref()) };
+        }
+        self.setNeedsDisplay(true);
+    }
+}

@@ -549,6 +549,8 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
             theme_controls(page, ink);
         }
         theme_controls(&state.python, ink);
+        crate::segments::set_radio_colors(&ink.accent, &ink.on_accent, &ink.muted);
+        redraw_radios(&state.python);
         TOGGLES.with(|toggles| {
             for toggle in toggles.borrow().iter() {
                 toggle.set_colors(&ink.accent, &ink.on_accent, &ink.muted);
@@ -748,6 +750,16 @@ fn storage_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
 
 /// The stock controls in `view` in the palette: switches drawn as GTK's,
 /// buttons and sliders tinted with the accent.
+/// Radios read the palette as they draw.
+fn redraw_radios(view: &NSView) {
+    for child in view.subviews().iter() {
+        if child.downcast_ref::<crate::segments::Radio>().is_some() {
+            child.setNeedsDisplay(true);
+        }
+        redraw_radios(&child);
+    }
+}
+
 fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
     for child in view.subviews().iter() {
         if let Some(switch) = child.downcast_ref::<objc2_app_kit::NSSwitch>() {

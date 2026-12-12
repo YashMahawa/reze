@@ -517,6 +517,8 @@ impl Page {
                         radio.setState(NSControlStateValueOn);
                     }
                     document.addSubview(&radio);
+                    // Drawn in the palette, as GTK's.
+                    let _ = crate::segments::Radio::over(&radio);
                     y += radio.frame().size.height + 1.0;
                     y += label(document, &detail, &small, &muted, x + 20.0, y, width - 20.0) + 10.0;
                 }
