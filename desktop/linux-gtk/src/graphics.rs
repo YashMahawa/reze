@@ -167,12 +167,25 @@ impl GraphicsPreview {
             typeset: RefCell::new(HashMap::new()),
             ink: view.color(),
         });
+        // Bitmaps are redrawn for a new zoom once it rests (~150 ms): while
+        // it changes, the pictures on screen are scaled, never reloaded.
         let weak = Rc::downgrade(&preview);
+        let settle: Rc<Cell<Option<glib::SourceId>>> = Rc::default();
         crate::formula_texture::on_density_change(move || {
-            let Some(preview) = weak.upgrade() else {
+            if weak.strong_count() == 0 {
                 return false;
-            };
-            preview.schedule();
+            }
+            if let Some(timer) = settle.take() {
+                timer.remove();
+            }
+            let weak = weak.clone();
+            let slot = settle.clone();
+            settle.set(Some(glib::timeout_add_local_once(Duration::from_millis(150), move || {
+                slot.take();
+                if let Some(preview) = weak.upgrade() {
+                    preview.schedule();
+                }
+            })));
             true
         });
         Some(preview)

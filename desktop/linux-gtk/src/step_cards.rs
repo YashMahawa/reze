@@ -340,7 +340,7 @@ pub(super) struct Deck {
     origin: RefCell<Weak<Deck>>,
     scroll_watch: RefCell<Option<(glib::WeakRef<gtk::Adjustment>, [glib::SignalHandlerId; 2])>>,
     /// A visibility check is queued for after the next layout.
-    recheck: Cell<bool>,
+    recheck: RefCell<Option<glib::SourceId>>,
     /// A touchpad swipe in progress.
     drag: RefCell<Option<Drag>>,
     /// Ends a swipe whose lift-off never arrived.
@@ -352,6 +352,8 @@ pub(super) struct Deck {
     /// and each step's picture height (shrunk only while it overflows).
     room: Cell<i32>,
     tallest: Cell<f64>,
+    /// The column the card was last fitted to.
+    width: Cell<i32>,
 }
 
 thread_local! {
@@ -693,12 +695,13 @@ impl Deck {
             presenting,
             origin: RefCell::new(Weak::new()),
             scroll_watch: RefCell::new(None),
-            recheck: Cell::new(false),
+            recheck: RefCell::new(None),
             drag: RefCell::new(None),
             drag_timeout: RefCell::new(None),
             fitting: step_scroller.map(|scroller| (heading, scroller, controls)),
             room: Cell::new(0),
             tallest: Cell::new(0.0),
+            width: Cell::new(0),
         });
         deck.show(start.min(count - 1), false);
         deck.connect(&present);
@@ -897,26 +900,31 @@ impl Deck {
         self.scroll_watch.replace(Some((adjustment.downgrade(), [moved, changed])));
     }
 
-    /// Check now, and again once the page is laid out: mid-jump or
-    /// mid-zoom the card's bounds are the old layout's, and a card judged
-    /// far away then stayed blank until the next scroll.
+    /// Show the steps now if the card is near; hide them only once the
+    /// page has stopped moving. Mid-jump or mid-zoom the card's bounds are
+    /// the old layout's: a card judged far away then blanked for a frame
+    /// on every zoom step (or stayed blank until the next scroll).
     fn check_visibility(self: &Rc<Self>) {
-        self.update_visibility();
-        if self.recheck.replace(true) {
-            return;
+        self.update_visibility_now(false);
+        if let Some(timer) = self.recheck.take() {
+            timer.remove();
         }
         let weak = Rc::downgrade(self);
-        glib::idle_add_local_full(glib::Priority::DEFAULT_IDLE, move || {
+        let timer = glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
             if let Some(deck) = weak.upgrade() {
-                deck.recheck.set(false);
+                deck.recheck.take();
                 deck.update_visibility();
             }
-            glib::ControlFlow::Break
         });
+        self.recheck.replace(Some(timer));
     }
 
     /// Hide the stage while the card is more than a screen away.
     fn update_visibility(&self) {
+        self.update_visibility_now(true);
+    }
+
+    fn update_visibility_now(&self, may_hide: bool) {
         let near = self
             .root
             .ancestor(gtk::ScrolledWindow::static_type())
@@ -926,7 +934,7 @@ impl Deck {
                 Some(bounds.y() + bounds.height() > -height && bounds.y() < 2.0 * height)
             })
             .unwrap_or(true);
-        if self.stage.is_child_visible() != near {
+        if self.stage.is_child_visible() != near && (near || may_hide) {
             self.stage.set_child_visible(near);
         }
         if near {
@@ -1158,6 +1166,11 @@ impl Deck {
     /// Fit the card to the reading column.
     pub(super) fn resize(&self, width: i32) {
         let width = width.max(1);
+        // The same column again (a zoom step re-lays out the page, not the
+        // card): nothing to redo, so nothing flickers.
+        if !self.presenting && self.width.replace(width) == width {
+            return;
+        }
         if !self.presenting {
             self.root.set_size_request(width, -1);
         }
@@ -1903,6 +1916,32 @@ mod tests {
         deck.end_swipe();
         window.close();
         assert_eq!((deck.current.get(), deck.stage.position()), (0, 0.0));
+    }
+
+    /// While the page moves (a zoom step, a jump) the card's bounds are the
+    /// old layout's: a card judged far away is hidden only once the page
+    /// has rested, never for a frame mid-zoom.
+    #[gtk::test]
+    fn a_card_is_hidden_only_after_the_page_rests() {
+        let deck = Deck::new(TREES, &context()).expect("a deck");
+        deck.resize(600);
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        spacer.set_size_request(10, 20000);
+        column.append(&spacer);
+        column.append(&deck.root);
+        let scroller = gtk::ScrolledWindow::builder().child(&column).build();
+        let window = gtk::Window::builder().child(&scroller).default_width(700).default_height(500).build();
+        window.present();
+        assert!(wait_until(|| deck.root.is_mapped() && scroller.vadjustment().upper() > 20000.0));
+        let adjustment = scroller.vadjustment();
+        adjustment.set_value(adjustment.upper());
+        assert!(wait_until(|| deck.stage.is_child_visible()), "not shown when scrolled to");
+        // Away again: the steps stay drawn until the page rests.
+        adjustment.set_value(0.0);
+        assert!(deck.stage.is_child_visible(), "hidden while the page may still be moving");
+        assert!(wait_until(|| !deck.stage.is_child_visible()), "a far card's steps never left the page's drawing");
+        window.close();
     }
 
     /// A step that opens with display maths keeps the formula visible:
