@@ -409,14 +409,14 @@ define_class!(
         #[unsafe(method(windowDidEnterFullScreen:))]
         fn window_did_enter_full_screen(&self, _notification: &NSNotification) {
             if let Some(chrome) = self.ivars().chrome.get() {
-                chrome.set_inset(12.0);
+                chrome.set_inset(self.chrome_inset());
             }
         }
 
         #[unsafe(method(windowDidExitFullScreen:))]
         fn window_did_exit_full_screen(&self, _notification: &NSNotification) {
             if let Some(chrome) = self.ivars().chrome.get() {
-                chrome.set_inset(CHROME_INSET);
+                chrome.set_inset(self.chrome_inset());
             }
         }
     }
@@ -1786,6 +1786,13 @@ impl Delegate {
         }
     }
 
+    /// Room before the header's first button: the traffic lights' when the
+    /// header starts at the window's edge (not in full screen).
+    fn chrome_inset(&self) -> f64 {
+        let full = self.ivars().window.get().is_some_and(|window| window.styleMask().contains(NSWindowStyleMask::FullScreen));
+        if !self.ivars().sidebar_hidden.get() || full { 12.0 } else { CHROME_INSET }
+    }
+
     fn layout_sidebar(&self) {
         let (Some(sidebar), Some(scroll), Some(window)) = (self.ivars().sidebar.get(), self.ivars().scroll.get(), self.ivars().window.get()) else { return };
         let Some(content) = window.contentView() else { return };
@@ -1793,6 +1800,14 @@ impl Delegate {
         let height = scroll.frame().size.height;
         let side = if self.ivars().sidebar_hidden.get() { 0.0 } else { crate::sidebar::WIDTH };
         sidebar.pane.setHidden(side == 0.0);
+        // As on other Mac apps, an open sidebar runs the window's full
+        // height under the traffic lights and the header starts beside it.
+        sidebar.pane.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(crate::sidebar::WIDTH, bounds.size.height)));
+        if let Some(chrome) = self.ivars().chrome.get() {
+            let bar = crate::chrome_layout::HEIGHT;
+            chrome.setFrame(NSRect::new(NSPoint::new(side, bounds.size.height - bar), NSSize::new(bounds.size.width - side, bar)));
+            chrome.set_inset(self.chrome_inset());
+        }
         // Split shares the width evenly between the source and the reader.
         let room = bounds.size.width - side;
         let split = self.mode() == Mode::Split;

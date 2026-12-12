@@ -27,6 +27,8 @@ use crate::workspace::Entry;
 
 /// The drawer's width, its right border included (GTK's).
 pub const WIDTH: f64 = 264.0;
+/// The title bar's row at the top of the full-height sidebar.
+pub const TOP: f64 = crate::chrome_layout::HEADER;
 
 /// Rows: GTK's 40-point pills, a point apart.
 const ROW: f64 = 42.0;
@@ -49,6 +51,7 @@ fn scale_of(view: &NSView) -> f64 {
 /// Where the drawer's own controls sit, from the top of a pane `width`
 /// wide and `height` tall.
 struct Spots {
+    toggle: NSRect,
     folder_pill: NSRect,
     contents_pill: NSRect,
     up: NSRect,
@@ -70,14 +73,18 @@ fn spots(width: f64, height: f64, contents: bool) -> Spots {
     let inner = width - 1.0;
     let folder = crate::chrome::width("Folder", &pill_font()).ceil() + 38.0;
     let contents_width = crate::chrome::width("Contents", &pill_font()).ceil() + 38.0;
-    let top = if contents { 104.0 } else { 264.0 };
+    // The sidebar runs the window's full height, as on other Mac apps: its
+    // top row holds the traffic lights and the sidebar toggle.
+    let t = TOP;
+    let top = t + if contents { 104.0 } else { 264.0 };
     let foot = height - 58.0;
     Spots {
-        folder_pill: rect(14.0, 60.0, folder, 32.0),
-        contents_pill: rect(14.0 + folder + 4.0, 60.0, contents_width, 32.0),
-        up: rect(10.0, 115.0, 32.0, 32.0),
-        filter: rect(10.0, 159.0, inner - 20.0, 46.0),
-        search: rect(10.0, 216.0, inner - 20.0, 40.0),
+        toggle: rect(inner - 50.0, (TOP - 36.0) / 2.0, 36.0, 36.0),
+        folder_pill: rect(14.0, t + 60.0, folder, 32.0),
+        contents_pill: rect(14.0 + folder + 4.0, t + 60.0, contents_width, 32.0),
+        up: rect(10.0, t + 115.0, 32.0, 32.0),
+        filter: rect(10.0, t + 159.0, inner - 20.0, 46.0),
+        search: rect(10.0, t + 216.0, inner - 20.0, 40.0),
         list: rect(10.0, top, inner - 20.0, (foot - top).max(0.0)),
         new_window: rect(13.0, height - 50.0, inner - 26.0, 40.0),
     }
@@ -89,6 +96,7 @@ fn inside(r: NSRect, point: NSPoint) -> bool {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Spot {
+    Toggle,
     Folder,
     Contents,
     Up,
@@ -519,6 +527,7 @@ define_class!(
             let contents = self.ivars().contents.get();
             let at = spots(size.width, size.height, contents);
             let mut controls = vec![
+                (at.toggle, Role::Toggle(true), "Sidebar".to_owned(), Spot::Toggle),
                 (at.folder_pill, Role::Choice(!contents), "Folder".to_owned(), Spot::Folder),
                 (at.contents_pill, Role::Choice(contents), "Contents".to_owned(), Spot::Contents),
             ];
@@ -595,7 +604,7 @@ impl Pane {
         let size = self.bounds().size;
         let contents = self.ivars().contents.get();
         let at = spots(size.width, size.height, contents);
-        let mut spots = vec![(at.folder_pill, Spot::Folder), (at.contents_pill, Spot::Contents), (at.new_window, Spot::NewWindow)];
+        let mut spots = vec![(at.toggle, Spot::Toggle), (at.folder_pill, Spot::Folder), (at.contents_pill, Spot::Contents), (at.new_window, Spot::NewWindow)];
         if !contents {
             spots.push((at.up, Spot::Up));
             spots.push((at.search, Spot::Search));
@@ -631,7 +640,14 @@ impl Pane {
             NSBezierPath::fillRect(bounds);
             ink.line.setFill();
             NSBezierPath::fillRect(rect(size.width - 1.0, 0.0, 1.0, size.height));
-            draw_text("Your files", &manrope(19.0, 660.0), &ink.text, 15.0, 30.0, size.width - 30.0);
+            // The toggle: a plain toolbar icon, shaded only under the pointer.
+            if hover == Some(Spot::Toggle) {
+                round(at.toggle, 10.0, &mix(&ink.frame, &ink.text, 0.08));
+            }
+            if let Some(image) = icon("SidebarSimple", &ink.text, 22.0, scale) {
+                image.drawInRect(rect(at.toggle.origin.x + 7.0, at.toggle.origin.y + 7.0, 22.0, 22.0));
+            }
+            draw_text("Your files", &manrope(19.0, 660.0), &ink.text, 15.0, TOP + 30.0, size.width - 30.0);
             for (r, label, on, spot) in [(at.folder_pill, "Folder", !contents, Spot::Folder), (at.contents_pill, "Contents", contents, Spot::Contents)] {
                 let color = if on {
                     round(r, 22.0, &ink.accent);
@@ -773,6 +789,11 @@ impl Sidebar {
                 Spot::Search => {
                     if let Some(delegate) = pane.window().and_then(|window| window.delegate()) {
                         let _: () = unsafe { msg_send![&*delegate, searchNotes: None::<&AnyObject>] };
+                    }
+                }
+                Spot::Toggle => {
+                    if let Some(delegate) = pane.window().and_then(|window| window.delegate()) {
+                        let _: () = unsafe { msg_send![&*delegate, toggleSidebar: None::<&AnyObject>] };
                     }
                 }
                 Spot::NewWindow => {

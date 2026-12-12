@@ -144,7 +144,11 @@ pub fn layout(width: f64, inset: f64, strip: &Strip, measure: &dyn Fn(&str) -> f
         items.push(Item { rect: Rect { x: *x, y: button_y, width, height: BUTTON.1 }, part, command: Some(command) });
         *x += width + GAP;
     };
-    push(&mut items, &mut x, BUTTON.0, Part::Icon { icon: "SidebarSimple", on: strip.sidebar }, Command::Sidebar);
+    // With the sidebar open its toggle sits on the sidebar, beside the
+    // traffic lights (as in Notes, Mail and Finder).
+    if !strip.sidebar {
+        push(&mut items, &mut x, BUTTON.0, Part::Icon { icon: "SidebarSimple", on: false }, Command::Sidebar);
+    }
     push(&mut items, &mut x, BUTTON.0, Part::Icon { icon: "FolderOpen", on: false }, Command::OpenFolder);
     if narrow {
         push(&mut items, &mut x, BUTTON.0, Part::Icon { icon: "File", on: false }, Command::OpenNote);
