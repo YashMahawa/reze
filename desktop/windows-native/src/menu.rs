@@ -462,7 +462,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             match msg {
                 WM_LBUTTONUP | WM_RBUTTONUP if hit.is_some() => menu.result.set(Some(command(hit))),
                 WM_LBUTTONDOWN if !inside => menu.result.set(Some(0)),
-                _ => select(hit),
+                // The pointer outside keeps the keyboard's choice.
+                _ if hit.is_some() => select(hit),
+                _ => {}
             }
         }
         WM_RBUTTONDOWN => {

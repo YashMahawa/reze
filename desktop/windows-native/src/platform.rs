@@ -3574,7 +3574,9 @@ impl Window {
         } else {
             let mut at = 0u32;
             SendMessageW(source, EM_GETSEL, &mut at as *mut u32 as usize, 0);
-            let point = live::position(source, at as i32);
+            // RichEdit has no position for the end of the text: anchor to
+            // the character just typed (the / or [) instead.
+            let point = live::position(source, at.saturating_sub(1) as i32);
             RECT {
                 left: point.x,
                 right: point.x,
@@ -3646,7 +3648,9 @@ impl Window {
         let shift_enter = mods == Modifiers::Shift;
         let action = match (event.message, event.wParam) {
             // Ctrl+Shift+Enter previews a wiki link.
-            (WM_KEYDOWN, 13) if ctrl || shift_enter => 13,
+            // Plain Enter too: RichEdit acts on the key itself, before the
+            // character would reach us.
+            (WM_KEYDOWN, 13) if ctrl || shift_enter || mods == Modifiers::Plain => 13,
             (WM_KEYDOWN, 32) if ctrl && !shift => event.wParam,
             (WM_KEYDOWN, 8 | 9) if matches!(mods, Modifiers::Plain | Modifiers::Shift) => event.wParam,
             (WM_CHAR, 13 | 47) => event.wParam,
