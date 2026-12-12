@@ -3634,10 +3634,8 @@ impl Window {
             // Ctrl+Shift+Enter previews a wiki link.
             (WM_KEYDOWN, 13) if ctrl || shift_enter => 13,
             (WM_KEYDOWN, 32 | 66 | 73 | 75) if ctrl && !shift => event.wParam,
-            (WM_KEYDOWN, 8)
-                if GetKeyState(VK_CONTROL as i32) >= 0
-                    && GetKeyState(VK_MENU as i32) >= 0
-                    && self.session.borrow().preferences.auto_pair =>
+            (WM_KEYDOWN, 8 | 9)
+                if GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_MENU as i32) >= 0 =>
             {
                 event.wParam
             }
@@ -3673,13 +3671,20 @@ impl Window {
             (WM_KEYDOWN, 73) => Some(editing::toggle_inline(&text, start, end, "*")),
             (WM_KEYDOWN, 75) => Some(editing::make_link(&text, start, end)),
             (WM_KEYDOWN | WM_CHAR, 13) => editor::enter_edit(&text, start, end, shift),
-            (WM_KEYDOWN, 8) => editor::backspace_edit(&text, start, end),
+            (WM_KEYDOWN, 8) => editor::backspace_edit(
+                &text, start, end, self.session.borrow().preferences.auto_pair,
+            ),
+            (WM_KEYDOWN, 9) => editor::indent_edit(&text, start, end, shift),
             (WM_CHAR, key) if self.session.borrow().preferences.auto_pair => {
                 char::from_u32(key as u32).and_then(|ch| editor::pair_edit(&text, start, end, ch))
             }
             _ => None,
         };
         if let Some(edit) = edit {
+            // A refused indent (e.g. the first item) still consumes Tab.
+            if action == 9 && text.chars().skip(edit.start).take(edit.end - edit.start).eq(edit.text.chars()) {
+                return true;
+            }
             let caret = edit.select.0;
             self.apply_edit(&text, edit);
             if event.message == WM_CHAR

@@ -118,13 +118,65 @@ fn split_line_context(text: &str, caret: usize) -> (String, String) {
     (before, after)
 }
 
-/// Backspace inside an empty auto-paired pair deletes both halves.
-pub fn backspace_edit(text: &str, start: usize, end: usize) -> Option<Edit> {
+/// Split at whole-line boundaries while keeping editor offsets in characters.
+fn line_span(text: &str, from: usize, to: usize) -> (&str, &str, &str, usize) {
+    let byte = |at| text.char_indices().nth(at).map_or(text.len(), |(i, _)| i);
+    let first = text[..byte(from)].rfind('\n').map_or(0, |i| i + 1);
+    let last = byte(to);
+    let end = text[last..].find('\n').map_or(text.len(), |i| last + i);
+    (
+        &text[..first],
+        &text[first..end],
+        &text[end..],
+        text[..first].chars().count(),
+    )
+}
+
+fn offset_edit(mut edit: Edit, base: usize) -> Edit {
+    edit.start += base;
+    edit.end += base;
+    edit.select.0 += base;
+    edit.select.1 += base;
+    edit
+}
+
+pub fn indent_edit(text: &str, from: usize, to: usize, out: bool) -> Option<Edit> {
+    // A selection ending at column zero excludes the next line.
+    let last = if from < to && text.chars().nth(to - 1) == Some('\n') {
+        to - 1
+    } else {
+        to
+    };
+    let (before, lines, after, base) = line_span(text, from, last);
+    let change = editing::indent_lines(before, lines, after, (from - base, last - base), out)?;
+    Some(offset_edit(change, base))
+}
+
+pub fn backspace_edit(text: &str, start: usize, end: usize, pairing: bool) -> Option<Edit> {
     if start != end || start == 0 {
         return None;
     }
-    let (before, after) = split_line_context(text, start);
-    let (back, forward) = editing::backspace_pair(&before, &after)?;
+    let (_, line, _, base) = line_span(text, start, end);
+    let caret = start - base;
+    let marker = editing::backspace_marker(line, caret).or_else(|| {
+        let prefix = editing::line_prefix(line);
+        if caret == prefix.len
+            && prefix.marker.is_empty()
+            && line.trim_end().ends_with('>')
+            && line.chars().skip(caret).all(char::is_whitespace)
+        {
+            return prefix.quote.rfind('>').map(|i| prefix.quote.len() - i);
+        }
+        None
+    });
+    let (back, forward) = if let Some(count) = marker {
+        (count, 0)
+    } else if pairing {
+        let (before, after) = split_line_context(text, start);
+        editing::backspace_pair(&before, &after)?
+    } else {
+        return None;
+    };
     Some(Edit {
         start: start - back,
         end: start + forward,
@@ -306,7 +358,11 @@ mod tests {
                     select: (caret + 1, caret + 1),
                 });
                 let chars: Vec<char> = text.chars().collect();
-                text = chars[..edit.start].iter().chain(edit.text.chars().collect::<Vec<_>>().iter()).chain(chars[edit.end..].iter()).collect();
+                text = chars[..edit.start]
+                    .iter()
+                    .chain(edit.text.chars().collect::<Vec<_>>().iter())
+                    .chain(chars[edit.end..].iter())
+                    .collect();
                 caret = edit.select.0;
             }
             (text, caret)
@@ -314,9 +370,9 @@ mod tests {
         assert_eq!(typed("🧪 ", 2, "**"), ("🧪 ****".into(), 4));
         assert_eq!(typed("", 0, "$$"), ("$$$$".into(), 2));
         assert_eq!(typed("", 0, "```"), ("```\n```".into(), 3));
-        let edit = backspace_edit("🧪 ****", 4, 4).unwrap();
+        let edit = backspace_edit("🧪 ****", 4, 4, true).unwrap();
         assert_eq!((edit.start, edit.end), (3, 5));
-        assert!(backspace_edit("ab", 1, 1).is_none());
+        assert!(backspace_edit("ab", 1, 1, true).is_none());
     }
 
     #[test]
@@ -334,5 +390,32 @@ mod tests {
         let edit = enter_edit("1. 🧪", 4, 4, false).unwrap();
         assert_eq!(edit.text, "\n2. ");
         assert_eq!(edit.select, (8, 8));
+    }
+
+    #[test]
+    fn tab_uses_surrounding_lines_and_excludes_column_zero() {
+        let edit = indent_edit("🧪\na\nb\nc", 2, 6, false).unwrap();
+        assert_eq!((edit.start, edit.end, edit.select), (2, 5, (2, 13)));
+        assert_eq!(edit.text, "    a\n    b");
+        assert_eq!(
+            indent_edit("- a\n- b", 7, 7, false).unwrap().text,
+            "    - b"
+        );
+        assert_eq!(
+            indent_edit("- a\n    - b", 11, 11, true).unwrap().text,
+            "- b"
+        );
+        assert!(indent_edit("plain", 2, 2, false).is_none());
+    }
+
+    #[test]
+    fn backspace_removes_one_marker_even_without_pairing() {
+        for (line, left) in [("- ", 0), ("> - [x] ", 2), ("> > ", 2), ("  1. ", 2)] {
+            let at = line.len() + 2;
+            let edit = backspace_edit(&format!("🧪\n{line}"), at, at, false).unwrap();
+            assert_eq!((edit.start, edit.end), (left + 2, at));
+        }
+        assert!(backspace_edit("> text", 2, 2, true).is_none());
+        assert!(backspace_edit("()", 1, 1, false).is_none());
     }
 }
