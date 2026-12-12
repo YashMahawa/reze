@@ -3335,20 +3335,6 @@ impl Window {
         self.insert_image_files(&paths);
     }
 
-    unsafe fn paste_image(&self) -> bool {
-        let Some(contents) = clipboard::read(self.source.get()) else {
-            return false;
-        };
-        if !contents.files.is_empty() && contents.files.iter().all(|path| smd_portable::asset_mime(&path.to_string_lossy()).is_some()) {
-            return self.insert_image_files(&contents.files);
-        }
-        let Some(bytes) = contents.image.filter(|_| contents.text.is_none()) else {
-            return false;
-        };
-        self.insert_image(&bytes, "image.png");
-        true
-    }
-
     unsafe fn paste(&self) -> bool {
         let Some(contents) = clipboard::read(self.source.get()) else {
             return false;
@@ -3357,7 +3343,7 @@ impl Window {
         if !contents.files.is_empty() && contents.files.iter().all(|path| smd_portable::asset_mime(&path.to_string_lossy()).is_some()) {
             return self.insert_image_files(&contents.files);
         }
-        if let Some(bytes) = contents.image.as_deref() {
+        if let Some(bytes) = contents.image.as_deref().filter(|_| contents.text.is_none()) {
             self.insert_image(bytes, "image.png");
             return true;
         }
@@ -3369,8 +3355,10 @@ impl Window {
         let plain = contents
             .text
             .map(|text| text.replace("\r\n", "\n").replace('\r', "\n"));
+        let source = self.mode.get() == Mode::Source;
         let replacement = plain
             .as_deref()
+            .filter(|_| !source)
             .and_then(|plain| {
                 editing::paste_text(
                     plain,
@@ -3380,20 +3368,15 @@ impl Window {
                 )
             })
             .or_else(|| {
-                (!editing::in_code(&before))
+                (!source && !editing::in_code(&before))
                     .then_some(contents.html)
                     .flatten()
                     .map(|html| editing::html_to_markdown(&html))
-                    .filter(|text| !text.is_empty())
+                    .filter(|text| !text.is_empty() && !plain.as_ref().is_some_and(|p| p.trim() == text.as_str()))
             })
-            .map(|text| {
-                if self.session.borrow().preferences.latex_autofix && !editing::in_code(&before) {
-                    smd_document::repair::repair_pasted(&text, &before)
-                } else {
-                    text
-                }
-            })
-            .or(plain);
+            .or_else(|| plain.map(|text| {
+                editor::paste_plain(text, &before, self.session.borrow().preferences.latex_autofix)
+            }));
         if let Some(replacement) = replacement {
             let caret = start + replacement.chars().count();
             self.apply_edit(
@@ -3630,8 +3613,7 @@ impl Window {
                 && event.wParam == 86
                 && GetKeyState(VK_CONTROL as i32) < 0
             {
-                // Text goes in as it is; an image still becomes a picture.
-                if !self.paste_image() {
+                if !self.paste() {
                     SendMessageW(event.hwnd, EM_PASTESPECIAL, CF_UNICODETEXT as usize, 0);
                 }
                 return true;
@@ -5827,9 +5809,7 @@ unsafe extern "system" fn edit_proc(
         return 0;
     } else if msg == WM_PASTE {
         let window = &*(state as *const Window);
-        // Source pastes text as it is, but an image still becomes a picture.
-        let handled = if window.mode.get() == Mode::Source { window.paste_image() } else { window.paste() };
-        if !handled {
+        if !window.paste() {
             SendMessageW(hwnd, EM_PASTESPECIAL, CF_UNICODETEXT as usize, 0);
         }
         return 0;

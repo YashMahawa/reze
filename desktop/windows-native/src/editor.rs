@@ -9,6 +9,14 @@ pub fn differs_from_saved(text: &str, saved: &str) -> bool {
     }
 }
 
+pub fn paste_plain(text: String, before: &str, autofix: bool) -> String {
+    if autofix {
+        smd_document::repair::repair_pasted(&text, before)
+    } else {
+        text
+    }
+}
+
 pub fn utf16_to_char(text: &str, offset: usize) -> usize {
     let mut units = 0;
     let mut chars = 0;
@@ -214,6 +222,14 @@ pub fn valid_note_title(title: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_paste_respects_latex_preference_and_context() {
+        let raw = r"\\(x_1\\)";
+        assert_eq!(paste_plain(raw.into(), "Value ", true), "$x_1$");
+        assert_eq!(paste_plain(raw.into(), "Value ", false), raw);
+        assert_eq!(paste_plain(raw.into(), "Value $a + ", true), raw);
+    }
 
     #[test]
     fn undo_to_saved_text_ignores_only_line_endings() {
