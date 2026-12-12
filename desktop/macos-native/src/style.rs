@@ -1129,7 +1129,131 @@ fn callout_hex(color: &NSColor) -> String {
     format!("#{:02x}{:02x}{:02x}", byte(color.redComponent()), byte(color.greenComponent()), byte(color.blueComponent()))
 }
 
+use crate::read_patch::{Cache, Group, Layout};
+use objc2_foundation::NSRange;
+
+#[derive(Default)]
+pub struct Changes {
+    incremental: bool,
+    replacements: Vec<(NSRange, NSRange)>,
+    anchors: Vec<(usize, Option<usize>)>,
+}
+
+impl Changes {
+    pub fn apply(&self, storage: &objc2_app_kit::NSTextStorage, content: &NSAttributedString) {
+        if !self.incremental {
+            storage.setAttributedString(content);
+        } else if !self.replacements.is_empty() || !self.anchors.is_empty() {
+            storage.beginEditing();
+            let key = NSString::from_str(crate::split::SOURCE);
+            for &(at, offset) in &self.anchors {
+                let range = NSRange::new(at, 1);
+                unsafe {
+                    if let Some(unit) = offset {
+                        storage.addAttribute_value_range(&key, &NSNumber::new_usize(unit), range);
+                    } else {
+                        storage.removeAttribute_range(&key, range);
+                    }
+                }
+            }
+            // Use the old coordinates, starting at the end so earlier ones stay valid.
+            for &(old, new) in self.replacements.iter().rev() {
+                storage.replaceCharactersInRange_withAttributedString(old, &content.attributedSubstringFromRange(new));
+            }
+            storage.endEditing();
+        }
+    }
+}
+
+struct Pass<'a> {
+    previous: Option<&'a Cache>,
+    offsets: Vec<Option<usize>>,
+    groups: Vec<Group>,
+    changes: &'a mut Changes,
+    dirty: std::collections::HashSet<usize>,
+    next: usize,
+    writing: Option<(usize, usize)>,
+    length: usize,
+}
+
+impl Pass<'_> {
+    fn finish(&mut self, end: usize) {
+        let Some((i, start)) = self.writing.take() else { return };
+        let group = &mut self.groups[i];
+        group.text = self.length..self.length + end - start;
+        group.slots.end = crate::pictures::slot_count();
+        self.length = group.text.end;
+        if let Some(old) = self.previous {
+            let range = &old.groups[i].text;
+            self.changes.replacements.push((NSRange::new(range.start, range.len()), NSRange::new(start, end - start)));
+        }
+    }
+
+    fn enter(&mut self, index: usize, out: usize, blocks: &[Block]) -> Option<usize> {
+        if self.groups.get(self.next)?.blocks.start != index { return None; }
+        self.finish(out);
+        let i = self.next;
+        self.next += 1;
+        let group = &mut self.groups[i];
+        if let Some(old) = self.previous {
+            if old.reuse(i, blocks, &self.dirty) {
+                group.text = self.length..self.length + old.groups[i].text.len();
+                self.length = group.text.end;
+                group.slots = old.groups[i].slots.clone();
+                group.marks.clone_from(&old.groups[i].marks);
+                for &(block, relative) in &group.marks {
+                    if old.offsets[block] != self.offsets[block] {
+                        self.changes.anchors.push((old.groups[i].text.start + relative, self.offsets[block]));
+                    }
+                }
+                return Some(group.blocks.end);
+            }
+        }
+        group.slots.start = crate::pictures::slot_count();
+        self.writing = Some((i, out));
+        None
+    }
+}
+
+/// TextKit keeps the unchanged parts, including attachments filled since
+/// the previous pass. Retain the model and ranges, never a second text view.
+pub fn update(source: &str, page: &Page, appearance: &Value, length: usize, cache: &mut Cache,
+              slots: &mut crate::pictures::Slots, changes: &mut Changes) -> Retained<NSMutableAttributedString> {
+    let mut blocks = smd_document::rich_presentation_html(source);
+    let layout = Layout { width: page.width, scale: page.scale, size: body(), folder: page.folder.map(Path::to_owned),
+        appearance: appearance.clone(), properties: crate::properties::parse(source) };
+    let Some(groups) = crate::read_patch::groups(&blocks) else {
+        *cache = Cache::default();
+        crate::pictures::begin();
+        return write_blocks(source, page, PAGE_FIGURE, &blocks, None);
+    };
+    // Compact obsolete placeholder numbers periodically during extended edits.
+    let reuse = slots.slots.len() < 8192 && cache.compatible(&layout, length, &blocks, &groups);
+    changes.incremental = reuse;
+    let dirty = slots.dirty.take();
+    if reuse {
+        crate::pictures::resume(std::mem::take(slots));
+    } else {
+        crate::pictures::begin();
+    }
+    let offsets = crate::read_patch::offsets(source, &mut blocks);
+    let previous = reuse.then_some(&*cache);
+    let mut pass = Pass { previous, offsets, groups, changes, dirty, next: 0, writing: None, length: 0 };
+    let content = write_blocks(source, page, PAGE_FIGURE, &blocks, Some(&mut pass));
+    pass.finish(content.length());
+    if crate::perf::on() {
+        eprintln!("reze-perf read-update groups={} changed={} utf16={}", pass.groups.len(),
+            if reuse { pass.changes.replacements.len() } else { pass.groups.len() }, pass.length);
+    }
+    *cache = Cache { layout: Some(layout), blocks, offsets: pass.offsets, groups: pass.groups, length: pass.length };
+    content
+}
+
 fn read_with(source: &str, page: &Page, max_height: f64) -> Retained<NSMutableAttributedString> {
+    write_blocks(source, page, max_height, &smd_document::rich_presentation_html(source), None)
+}
+
+fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mut pass: Option<&mut Pass<'_>>) -> Retained<NSMutableAttributedString> {
     // The probe's totals per kind of block (`REZE_PERF`).
     let timing = crate::perf::on() && max_height == PAGE_FIGURE;
     let mut times: std::collections::BTreeMap<&'static str, (usize, f64)> = std::collections::BTreeMap::new();
@@ -1143,8 +1267,7 @@ fn read_with(source: &str, page: &Page, max_height: f64) -> Retained<NSMutableAt
         }
     };
     // Raw HTML's common tags render, as GTK's Read (`rich_presentation_html`).
-    let blocks = smd_document::rich_presentation_html(source);
-    tick("parse", &mut clock);
+
     // Every formula of the note in one engine pass (when drawn here).
     let snippets: Vec<smd_document::MathSnippet> = blocks
         .iter()
@@ -1164,15 +1287,33 @@ fn read_with(source: &str, page: &Page, max_height: f64) -> Retained<NSMutableAt
     let mut headings = 0;
     let mut callouts = 0;
     // The front matter as GTK's properties card, above the note.
-    if let Some(properties) = crate::properties::parse(source) {
+    if let Some(p) = pass.as_deref_mut().filter(|p| p.previous.is_some()) {
+        let previous = p.previous.unwrap();
+        p.length = previous.groups.first().map_or(previous.length, |g| g.text.start);
+    } else if let Some(properties) = crate::properties::parse(source) {
         let card = crate::props_card::card(&properties, page.ink, page.width - 12.0);
         let para = paragraph(8.0, 0.95 * body(), 0.0, 1.0);
         append_attachment(&writer.out, &card, &para);
         append(&writer.out, "\n", &Look { font: font(body(), false, false, false), color: page.ink.text.clone(), paragraph: para, strike: false, shade: None });
     }
+    if let Some(p) = pass.as_deref_mut() {
+        if p.previous.is_none() { p.length = writer.out.length(); }
+    }
     // Each block's start carries its source offset, for Split's scroll sync.
     let (mut byte, mut unit) = (0usize, 0usize);
-    let mut mark = |out: &NSMutableAttributedString, begin: usize, origin: Option<usize>| {
+    let mut mark = |out: &NSMutableAttributedString, begin: usize, index: usize, pass: Option<&mut Pass<'_>>| {
+        if let Some(p) = pass {
+            if out.length() > begin {
+                if let Some((group, start)) = p.writing {
+                    p.groups[group].marks.push((index, begin - start));
+                }
+                if let Some(unit) = p.offsets[index] {
+                    unsafe { out.addAttribute_value_range(&NSString::from_str(crate::split::SOURCE), &NSNumber::new_usize(unit), NSRange::new(begin, 1)) };
+                }
+            }
+            return;
+        }
+        let origin = blocks[index].source_start;
         let (Some(origin), true) = (origin, out.length() > begin) else { return };
         if origin < byte || origin > source.len() || !source.is_char_boundary(origin) {
             return;
@@ -1184,6 +1325,12 @@ fn read_with(source: &str, page: &Page, max_height: f64) -> Retained<NSMutableAt
     };
     tick("properties", &mut clock);
     while index < blocks.len() {
+        if let Some(end) = pass.as_deref_mut().and_then(|p| p.enter(index, writer.out.length(), blocks)) {
+            headings += blocks[index..end].iter().filter(|b| b.kind == BlockKind::Heading).count();
+            index = end;
+            continue;
+        }
+        let block_index = index;
         let block = &blocks[index];
         let begin = writer.out.length();
         if let Some(kind) = block.callout_start.as_deref() {
@@ -1203,7 +1350,7 @@ fn read_with(source: &str, page: &Page, max_height: f64) -> Retained<NSMutableAt
                 index += rows.len();
                 writer.table(&rows);
                 tick("table", &mut clock);
-                mark(&writer.out, begin, block.source_start);
+                mark(&writer.out, begin, block_index, pass.as_deref_mut());
                 tick("mark", &mut clock);
                 if rows.iter().any(|row| row.callout_end) {
                     writer.callout = None;
@@ -1241,7 +1388,7 @@ fn read_with(source: &str, page: &Page, max_height: f64) -> Retained<NSMutableAt
                     writer.out.addAttribute_value_range(crate::steps::details_key(), &NSString::from_str(&section.to_string()), range);
                     writer.out.addAttribute_value_range(objc2_app_kit::NSCursorAttributeName, &objc2_app_kit::NSCursor::pointingHandCursor(), range);
                 }
-                mark(&writer.out, begin, block.source_start);
+                mark(&writer.out, begin, block_index, pass.as_deref_mut());
                 index += 1 + if open { 0 } else { details.body };
                 continue;
             }
@@ -1251,7 +1398,7 @@ fn read_with(source: &str, page: &Page, max_height: f64) -> Retained<NSMutableAt
                 tick(if block.callout_start.is_some() || writer.callout.is_some() { "callout" } else if maths { "paragraph-maths" } else { "paragraph" }, &mut clock);
             }
         }
-        mark(&writer.out, begin, block.source_start);
+        mark(&writer.out, begin, block_index, pass.as_deref_mut());
         anchor(&writer.out, begin, block);
         tick("mark", &mut clock);
         // A folded callout shows its title alone.

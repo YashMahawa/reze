@@ -31,6 +31,8 @@ mod note;
 // Read's formulas, figures and pictures, drawn off the main thread.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod render_cache;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod read_patch;
 // Handler timings for the performance probe.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod perf;

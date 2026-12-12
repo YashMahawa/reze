@@ -44,11 +44,11 @@ impl Pane {
     }
 
     /// Show `content`, keeping the scroll position.
-    pub fn fill(&self, content: &NSAttributedString) {
+    pub fn fill(&self, content: &NSAttributedString, changes: &crate::style::Changes) {
         let clip = self.scroll.contentView();
         let origin = clip.bounds().origin;
         if let Some(storage) = unsafe { self.text.textStorage() } {
-            storage.setAttributedString(content);
+            changes.apply(&storage, content);
         }
         clip.scrollToPoint(origin);
         self.scroll.reflectScrolledClipView(&clip);

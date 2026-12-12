@@ -98,6 +98,8 @@ pub struct State {
     untitled_assets: RefCell<Vec<PathBuf>>,
     /// Read's and Split's placeholders waiting for pictures (`fill.rs`),
     /// and whether one needs the view rendered again when all have landed.
+    read_cache: RefCell<crate::read_patch::Cache>,
+    split_cache: RefCell<crate::read_patch::Cache>,
     read_slots: RefCell<crate::pictures::Slots>,
     split_slots: RefCell<crate::pictures::Slots>,
     read_again: Cell<bool>,
@@ -381,6 +383,7 @@ define_class!(
 
         #[unsafe(method(youtubeArrived:))]
         fn youtube_arrived(&self, _sender: Option<&AnyObject>) {
+            self.invalidate_read(|b| b.runs.iter().any(|r| r.kind == smd_document::RunKind::Image) || crate::visual::kind(&b.language) == Some(crate::visual::Kind::Steps));
             match self.mode() {
                 Mode::Read => self.render(true),
                 Mode::Split => self.render_split(),
@@ -589,6 +592,7 @@ define_class!(
         /// Settings › Load web previews: Read draws its YouTube cards again.
         #[unsafe(method(webPreviewsChosen:))]
         fn web_previews_chosen(&self, sender: &objc2_app_kit::NSButton) {
+            self.invalidate_read(|b| b.runs.iter().any(|r| r.kind == smd_document::RunKind::Image) || crate::visual::kind(&b.language) == Some(crate::visual::Kind::Steps));
             match crate::youtube::set_web_previews(sender.state() == objc2_app_kit::NSControlStateValueOn) {
                 Ok(saved) => *self.ivars().appearance.borrow_mut() = saved,
                 Err(error) => eprintln!("Could not save web previews: {error}"),
@@ -1238,6 +1242,11 @@ impl Delegate {
         crate::pictures::set_assets(assets);
     }
 
+    fn invalidate_read(&self, predicate: impl Fn(&smd_document::Block) -> bool) {
+        self.ivars().read_cache.borrow_mut().invalidate(&predicate);
+        self.ivars().split_cache.borrow_mut().invalidate(predicate);
+    }
+
     fn render(&self, keep: bool) {
         let _span = crate::perf::span("render");
         self.sync_assets();
@@ -1253,6 +1262,13 @@ impl Delegate {
         let source = self.ivars().source.borrow().clone();
         let mode = self.mode();
         let (_, ink) = self.ink();
+        let mut changes = style::Changes::default();
+        if !keep || mode != Mode::Read {
+            self.ivars().read_cache.take();
+        }
+        if !keep || mode != Mode::Split {
+            self.ivars().split_cache.take();
+        }
         let content = match mode {
             Mode::Read => {
                 let window = self.ivars().window.get();
@@ -1265,7 +1281,11 @@ impl Delegate {
                 // fill in as the drawing thread finishes them.
                 let content = {
                     let _span = crate::perf::span("render-style");
-                    crate::pictures::deferring(true, || style::read(&source, &page))
+                    crate::pictures::deferring(true, || style::update(
+                        &source, &page, &self.ivars().appearance.borrow(),
+                        unsafe { text.textStorage() }.map_or(0, |storage| storage.length()),
+                        &mut self.ivars().read_cache.borrow_mut(), &mut self.ivars().read_slots.borrow_mut(), &mut changes,
+                    ))
                 };
                 *self.ivars().read_slots.borrow_mut() = crate::pictures::take_slots();
                 self.ivars().read_again.set(false);
@@ -1294,7 +1314,7 @@ impl Delegate {
         self.ivars().applying.set(true);
         if let Some(storage) = unsafe { text.textStorage() } {
             let _span = crate::perf::span("render-set");
-            storage.setAttributedString(&content);
+            changes.apply(&storage, &content);
         }
         self.ivars().applying.set(false);
         if mode == Mode::Split {
@@ -1319,7 +1339,7 @@ impl Delegate {
         let _scroll_span = crate::perf::span("render-scroll");
         match (keep, scroll, origin) {
             (true, Some(scroll), Some(origin)) => {
-                if selection.end() <= content.length() {
+                if selection.end() <= unsafe { text.textStorage() }.map_or(0, |storage| storage.length()) {
                     text.setSelectedRange(selection);
                 }
                 let clip = scroll.contentView();
@@ -2115,6 +2135,7 @@ impl crate::steps::Host for Delegate {
     }
 
     fn repaint(&self) {
+        self.invalidate_read(|b| crate::visual::kind(&b.language) == Some(crate::visual::Kind::Steps));
         if self.mode() == Mode::Read {
             self.render(true);
         }
@@ -2190,16 +2211,21 @@ impl Delegate {
             None => 400.0,
         };
         let page = style::Page { scale, ink: &ink, folder: folder.as_deref(), width, steps: None };
+        let mut changes = style::Changes::default();
         let content = {
             let _span = crate::perf::span("split-style");
-            crate::pictures::deferring(true, || style::read(&source, &page))
+            crate::pictures::deferring(true, || style::update(
+                &source, &page, &self.ivars().appearance.borrow(),
+                unsafe { pane.text.textStorage() }.map_or(0, |storage| storage.length()),
+                &mut self.ivars().split_cache.borrow_mut(), &mut self.ivars().split_slots.borrow_mut(), &mut changes,
+            ))
         };
         *self.ivars().split_slots.borrow_mut() = crate::pictures::take_slots();
         self.ivars().split_again.set(false);
         self.ivars().split_busy.set(true);
         {
             let _span = crate::perf::span("split-fill");
-            pane.fill(&content);
+            pane.fill(&content, &changes);
         }
         self.ivars().split_busy.set(false);
         {
@@ -2737,6 +2763,7 @@ fn first_frame(visible: NSRect) -> NSRect {
 /// ends; "Set up Python" opens Settings › Python.
 impl Delegate {
     fn cell_event(&self, event: crate::cells::Event) {
+        self.invalidate_read(|b| crate::cells::is_cell(&b.language) || crate::visual::kind(&b.language) == Some(crate::visual::Kind::Steps));
         match event {
             crate::cells::Event::Repaint => match self.mode() {
                 Mode::Read => self.render(true),
