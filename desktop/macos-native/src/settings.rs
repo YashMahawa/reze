@@ -134,7 +134,9 @@ fn popup(
 
 /// The General page's height before Writing is added above it, and the
 /// top of its Reading part: `crate::settings_panel` splits it there.
-pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + BREAK_ROW;
+pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + BREAK_ROW + THEME_ROW;
+/// GTK's Custom theme: import, the template and the guide, on two lines.
+const THEME_ROW: f64 = 80.0;
 /// GTK's "Break long equations onto lines", under Reading's other rows.
 const BREAK_ROW: f64 = 62.0;
 pub const READING_TOP: f64 = 230.0 + BREAK_ROW;
@@ -218,6 +220,24 @@ impl Settings {
         seed.setFont(Some(&objc2_app_kit::NSFont::monospacedSystemFontOfSize_weight(15.0, 0.0)));
         seed.setPlaceholderString(Some(&NSString::from_str("#RRGGBB")));
         seed.setFrame(NSRect::new(NSPoint::new(176.0, height - 298.0), NSSize::new(120.0, 26.0)));
+        // GTK's Custom theme row: Import theme…, Export template… and the
+        // authoring guide, flowing onto a second line as the language needs.
+        let custom = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Custom theme")), mtm);
+        custom.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+        custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 335.0), NSSize::new(150.0, 20.0)));
+        content.addSubview(&custom as &NSView);
+        let (mut x, mut y) = (172.0, height - 341.0);
+        for (title, action) in [("Import theme…", sel!(importTheme:)), ("Export template…", sel!(exportThemeTemplate:)), ("Authoring guide", sel!(exportThemeGuide:))] {
+            let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&crate::i18n::tr(title)), Some(target), Some(action), mtm) };
+            button.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+            button.sizeToFit();
+            if x > 172.0 && x + button.frame().size.width > width - 16.0 {
+                (x, y) = (172.0, y - 34.0);
+            }
+            button.setFrameOrigin(NSPoint::new(x, y));
+            x += button.frame().size.width + 6.0;
+            content.addSubview(&button as &NSView);
+        }
         seed.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Custom colour, #RRGGBB"))));
         unsafe {
             seed.setTarget(Some(target));

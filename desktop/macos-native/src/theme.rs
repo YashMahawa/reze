@@ -149,6 +149,20 @@ pub fn accent(value: &Value) -> &str {
     }
 }
 
+/// A starter theme document, as Windows' and GTK's Export template….
+pub const TEMPLATE: &str = r##"{"format":"supermd-theme","version":1,"name":"My theme","accent":"violet","variants":{"light":{"colors":{},"background":{"pattern":"dots","color":"#7255a5","opacity":0.05,"spacing":24,"angle":0}},"dark":{"colors":{},"background":{"pattern":"dots","color":"#d4bbfc","opacity":0.04,"spacing":24,"angle":0}}},"metrics":{"controlRadius":22,"contentRadius":16,"paragraphSpacing":1.2,"codePadding":18,"headingWeight":700,"headingTracking":-0.02,"textTracking":0,"tableBorderWidth":1}}"##;
+pub const GUIDE: &str = include_str!("../../../docs/THEMING.md");
+
+/// The theme in use when it is a theme document, else the template.
+pub fn document(value: &Value) -> Value {
+    let current = theme(value);
+    if current["variants"].is_object() {
+        current.clone()
+    } else {
+        serde_json::from_str(TEMPLATE).unwrap_or_default()
+    }
+}
+
 /// The custom theme when one is chosen, else the chosen palette's.
 fn theme(value: &Value) -> &Value {
     if value["theme"]["variants"].is_object() {

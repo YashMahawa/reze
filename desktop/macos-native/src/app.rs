@@ -609,8 +609,48 @@ define_class!(
         fn accent_chosen(&self, sender: &NSPopUpButton) {
             let index = sender.indexOfSelectedItem();
             if let Some((id, _)) = usize::try_from(index).ok().and_then(|index| crate::theme::ACCENTS.get(index)) {
+                // A swatch replaces an imported theme, as on Windows.
+                let _ = crate::theme::save("theme", Value::Null);
                 self.choose("accent", json!(id));
             }
+        }
+
+        /// Appearance › Custom theme › Import theme…: at most 2 MB, checked
+        /// by the engine's own validator (in process), then used.
+        #[unsafe(method(importTheme:))]
+        fn import_theme(&self, _sender: Option<&AnyObject>) {
+            let panel = NSOpenPanel::openPanel(self.mtm());
+            panel.setTitle(Some(&NSString::from_str(&crate::i18n::tr("Import Reze theme"))));
+            if panel.runModal() != NSModalResponseOK {
+                return;
+            }
+            let Some(path) = panel.URL().and_then(|url| url.path()).map(|path| PathBuf::from(path.to_string())) else { return };
+            let input = std::fs::metadata(&path).ok().filter(|meta| meta.len() <= 2 * 1024 * 1024).and_then(|_| std::fs::read_to_string(&path).ok());
+            let Some(input) = input else {
+                self.tell(&crate::i18n::tr("Choose a theme JSON file under 2 MB."));
+                return;
+            };
+            let response: Value = serde_json::from_str(&smd_core::theme::response(&input)).unwrap_or_default();
+            if response["theme"].is_object() {
+                self.choose("theme", response["theme"].clone());
+            } else {
+                let error = response["error"].as_str().map(str::to_owned).unwrap_or_else(|| crate::i18n::tr("Could not validate the theme."));
+                self.tell(&error);
+            }
+        }
+
+        /// Export template…: the theme in use, or a starter document.
+        #[unsafe(method(exportThemeTemplate:))]
+        fn export_theme_template(&self, _sender: Option<&AnyObject>) {
+            let theme = crate::theme::document(&self.ivars().appearance.borrow());
+            let text = serde_json::to_string_pretty(&theme).unwrap_or_default() + "\n";
+            self.save_text("My theme.supermd-theme.json", &text);
+        }
+
+        /// Authoring guide: the theming reference, as Markdown.
+        #[unsafe(method(exportThemeGuide:))]
+        fn export_theme_guide(&self, _sender: Option<&AnyObject>) {
+            self.save_text("Reze theme guide.md", crate::theme::GUIDE);
         }
 
         /// Appearance › Custom colour: a #RRGGBB (or RRGGBB) seed.
@@ -619,6 +659,7 @@ define_class!(
             let typed = sender.stringValue().to_string();
             let hex = typed.trim().trim_start_matches('#');
             if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                let _ = crate::theme::save("theme", Value::Null);
                 self.choose("accent", json!(format!("#{}", hex.to_lowercase())));
             } else if !hex.is_empty() {
                 objc2_app_kit::NSBeep();
@@ -1233,6 +1274,26 @@ impl Delegate {
     }
 
     /// Save one appearance choice and repaint with it.
+    /// A short message in a sheet-less alert.
+    fn tell(&self, text: &str) {
+        let alert = objc2_app_kit::NSAlert::new(self.mtm());
+        alert.setMessageText(&NSString::from_str(text));
+        alert.runModal();
+    }
+
+    /// Ask where to save `text`, starting from `name`, and write it.
+    fn save_text(&self, name: &str, text: &str) {
+        let panel = objc2_app_kit::NSSavePanel::savePanel(self.mtm());
+        panel.setNameFieldStringValue(&NSString::from_str(name));
+        if panel.runModal() != NSModalResponseOK {
+            return;
+        }
+        let Some(path) = panel.URL().and_then(|url| url.path()) else { return };
+        if let Err(error) = std::fs::write(path.to_string(), text) {
+            self.tell(&error.to_string());
+        }
+    }
+
     fn choose(&self, key: &str, value: Value) {
         match crate::theme::save(key, value.clone()) {
             Ok(saved) => *self.ivars().appearance.borrow_mut() = saved,
