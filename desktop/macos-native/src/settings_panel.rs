@@ -543,9 +543,11 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
         state.page.setImage(blurred_snapshot(&content, 24.0).as_deref());
         layout(state, content.bounds().size);
         content.addSubview(&state.root);
-        // For the probe: Settings opens on the Python page.
-        if std::env::var_os("REZE_PROBE_SETTINGS").is_some_and(|page| page == "python") {
-            state.nav.ivars().selected.set(PYTHON);
+        // For the probe: Settings opens on the section named (by its start).
+        if let Some(page) = std::env::var("REZE_PROBE_SETTINGS").ok().map(|page| page.to_lowercase()) {
+            if let Some(index) = state.nav.ivars().titles.iter().position(|title| title.to_lowercase().starts_with(&page)) {
+                state.nav.ivars().selected.set(index);
+            }
         }
         show_page(state, state.nav.ivars().selected.get());
         window.makeFirstResponder(Some(&state.root));

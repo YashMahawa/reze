@@ -381,6 +381,10 @@ jobs:
           # "Pair: (x and [y])", "Step: (z)" (the closer steps over),
           # "Empty: done" (Backspace takes the pair), "Link: <https://…>".
           swiftc -O -o "$RUNNER_TEMP/keys" desktop/macos-native/probe/keys.swift > probe/keys-build.txt 2>&1 || true
+          # Each Settings section, as the panel shows it.
+          for section in reading writing accessibility updates storage keyboard about; do
+            REZE_PROBE_SETTINGS=$section shot "settings-$section" read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
+          done
           printf 'https://reze.agichaos.dev' | pbcopy
           TYPE_KEYS='{end}{ret}{ret}Pair: (x and [y{end}{ret}{ret}Step: (z){end}{ret}{ret}Empty: ({bs}done{ret}{ret}Link: {paste}' shot editing-typed source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md"
 
