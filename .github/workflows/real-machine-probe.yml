@@ -377,6 +377,9 @@ jobs:
           export REZE_PROBE_AX="$PWD/probe/a11y-read-ax.txt"; shot a11y-read read '{"scheme":"light"}' "$ax" --tab 1
           export REZE_PROBE_AX="$PWD/probe/a11y-read-tab-ax.txt"; shot a11y-read-tab read '{"scheme":"dark","accent":"fuchsia"}' "$ax" --tab 4
           export REZE_PROBE_AX="$PWD/probe/a11y-live-ax.txt"; shot a11y-live live '{"scheme":"light"}' "$ax" --tab 2
+          export REZE_PROBE_AX="$PWD/probe/a11y-sidebar-ax.txt"; shot a11y-sidebar read '{"scheme":"light"}' "$ax" --click sidebar
+          export REZE_PROBE_AX="$PWD/probe/a11y-find-ax.txt"; shot a11y-find read '{"scheme":"light"}' "$ax" --find pendulum
+          export REZE_PROBE_AX="$PWD/probe/a11y-search-ax.txt"; shot a11y-search read '{"scheme":"light"}' "$ax" --search pendulum
           export REZE_PROBE_AX="$PWD/probe/a11y-settings-ax.txt" REZE_PROBE_FOCUS=swatches; shot a11y-settings read '{"scheme":"light","accent":"marigold"}' "$ax" --settings
           unset REZE_PROBE_FOCUS AX_EXTERNAL REZE_PROBE_AX REZE_PROBE_AX_DELAY
           shot a11y-source source '{"scheme":"light","spellcheck":true,"grammarcheck":true}' "$ax" --scroll 1
