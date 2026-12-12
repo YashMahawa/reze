@@ -22,6 +22,7 @@ fn main() {
         "Minimize",
         "PinLight",
         "Restore",
+        "SidebarClosed",
     ] {
         let status = Command::new("rsvg-convert")
             .args([

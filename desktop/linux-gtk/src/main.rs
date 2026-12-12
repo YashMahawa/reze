@@ -232,7 +232,18 @@ impl DocumentWindow {
             .build();
         folders.update_property(&[gtk::accessible::Property::Label(tr("Workspace folders"))]);
         folders.add_css_class("header-action");
+        folders.add_css_class("sidebar-toggle");
         crate::glass::install(&folders);
+        // Open or closed shows in the icon (a filled panel or an outline,
+        // with a short turn between them), not in an accent fill.
+        let show_state = |button: &gtk::ToggleButton| {
+            let open = button.is_active();
+            button.set_icon_name(if open { "smd-sidebar-symbolic" } else { "smd-sidebar-closed-symbolic" });
+            button.remove_css_class(if open { "closed" } else { "open" });
+            button.add_css_class(if open { "open" } else { "closed" });
+        };
+        show_state(&folders);
+        folders.connect_toggled(show_state);
         let open_folder = chrome::action_button("smd-folder-symbolic", tr("Open folder"));
         header.start.append(&folders);
         let undo = chrome::action_button("smd-undo-symbolic", tr("Undo"));
