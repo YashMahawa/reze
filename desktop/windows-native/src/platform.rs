@@ -1767,6 +1767,10 @@ impl Window {
     }
 
     fn persist(&self) -> anyhow::Result<()> {
+        self.write_session(true)
+    }
+
+    fn write_session(&self, keep_drafts: bool) -> anyhow::Result<()> {
         let Some(path) = self.session_path.as_deref() else {
             return Ok(());
         };
@@ -1793,10 +1797,10 @@ impl Window {
                 let key = path.map_or_else(|| { untitled += 1; format!("untitled:{untitled}") }, |path| path.display().to_string());
                 drafts.insert(key, text);
             };
-            if active.dirty {
+            if keep_drafts && active.dirty {
                 keep(active.path(), unsafe { self.source_text() });
             }
-            for note in self.inactive.borrow().iter().filter(|note| note.dirty) {
+            for note in self.inactive.borrow().iter().filter(|note| keep_drafts && note.dirty) {
                 if let Some(text) = &note.draft {
                     keep(note.path(), text.clone());
                 }
@@ -1804,6 +1808,8 @@ impl Window {
             if extra_window() {
                 // Its own file: the session's drafts are the first window's.
                 crate::window_drafts::write(path, std::process::id(), &drafts)?;
+                // The main window may have discarded drafts since we opened.
+                session.drafts = Session::read(Some(path)).drafts;
             } else {
                 session.drafts = drafts;
             }
@@ -6475,19 +6481,14 @@ unsafe extern "system" fn window_proc(
                             Some(([r.left, r.top, r.right, r.bottom], IsZoomed(hwnd) != 0));
                     }
                 }
-                if let Err(error) = window.persist() {
+                // A confirmed close discards drafts, including the last recovery snapshot.
+                if let Err(error) = window.write_session(false) {
                     message(
                         hwnd,
                         &format!("Could not save the session. {error}"),
                         MB_OK | MB_ICONERROR,
                     );
-                }
-                // Closed on purpose (allow_close asked about unsaved notes):
-                // its drafts are not a crash's to bring back.
-                if extra_window() {
-                    if let Some(session) = window.session_path.as_deref() {
-                        let _ = std::fs::remove_file(crate::window_drafts::path(session, std::process::id()));
-                    }
+                    return 0;
                 }
                 DestroyWindow(hwnd);
             }
