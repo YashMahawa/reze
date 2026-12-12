@@ -2,7 +2,7 @@ use crate::session::Reading;
 use crate::{
     animation::Playback,
     formulas::Picture,
-    read_layout::{self, Spacing, Tile, Typography},
+    read_layout::{self, Property, Spacing, Tile, Typography, CARD_INSET},
     reader::{self, Preview, Worker},
 };
 use smd_document::{Block, BlockKind};
@@ -219,6 +219,8 @@ pub struct Colors {
     /// Ink on the accent: a done task's check.
     pub on_accent: u32,
     pub callout_surface: u32,
+    pub card_surface: u32,
+    pub tag_colors: (u32, u32),
     /// The palette's pattern or the Lazy Sunday cats behind the text.
     pub backdrop: crate::accents::Backdrop,
 }
@@ -1345,7 +1347,19 @@ impl Surface {
                     target.DrawRoundedRectangle(&shape, &border, 1.0, None::<&ID2D1StrokeStyle>);
                 }
             }
-            if let Some(group) = self.decorations[index].map(|slot| &self.callouts[slot]) {
+            let properties = block.callout_start.as_deref() == Some("properties");
+            if properties {
+                let inset = self.spacing[index].callout_inset;
+                let card = D2D1_ROUNDED_RECT {
+                    rect: bounds(left + 0.5, y + inset + 0.5, width - 1.0, tile.height - inset - 1.0),
+                    radiusX: 16.0,
+                    radiusY: 16.0,
+                };
+                accent.SetColor(&ink(self.colors.card_surface));
+                target.FillRoundedRectangle(&card, &accent);
+                accent.SetColor(&ink(self.colors.outline));
+                target.DrawRoundedRectangle(&card, &accent, 1.0, None);
+            } else if let Some(group) = self.decorations[index].map(|slot| &self.callouts[slot]) {
                 if index == group.start.max(visible.start) {
                     let start = self.offsets[group.start] - self.scroll
                         + self.spacing[group.start].callout_inset;
@@ -1371,9 +1385,8 @@ impl Surface {
                             ..ink(self.colors.callout_surface)
                         });
                         target.FillRoundedRectangle(&shape, &accent);
-                        let neutral = kind == "properties";
                         accent.SetColor(&D2D1_COLOR_F {
-                            a: if neutral { 0.0 } else { 0.08 },
+                            a: 0.08,
                             ..callout_ink
                         });
                         target.FillRoundedRectangle(&shape, &accent);
@@ -1387,8 +1400,7 @@ impl Surface {
                             1.0,
                             None::<&ID2D1StrokeStyle>,
                         );
-                        // The properties card is neutral, as GTK's: no side bar.
-                        accent.SetColor(&D2D1_COLOR_F { a: if neutral { 0.0 } else { 1.0 }, ..callout_ink });
+                        accent.SetColor(&callout_ink);
                         let bar = bounds(left, start + 12.0, 4.0, (end - start - 24.0).max(1.0));
                         target.FillRoundedRectangle(
                             &D2D1_ROUNDED_RECT {
@@ -1419,7 +1431,13 @@ impl Surface {
                     a: alpha,
                     ..ink(rgb)
                 });
-                target.FillRectangle(&bounds(left, y + offset, width, thickness), &accent);
+                let inset = if properties {
+                    accent.SetColor(&D2D1_COLOR_F { a: 0.65, ..ink(rgb) });
+                    CARD_INSET
+                } else {
+                    0.0
+                };
+                target.FillRectangle(&bounds(left + inset, y + offset, width - 2.0 * inset, thickness), &accent);
                 accent.SetColor(&ink(self.colors.accent));
             }
             let clip = bounds(left, y, width, tile.height);
@@ -1730,6 +1748,21 @@ impl Surface {
                     left + line.x - horizontal
                 };
                 let y = y + line.y;
+                if matches!(line.property, Some(Property::Tag | Property::Alias)) {
+                    let radius = (line.height + 4.0) * 0.5;
+                    let pill = D2D1_ROUNDED_RECT {
+                        rect: bounds(x - 10.0, y - 2.0, line.width + 20.0, line.height + 4.0),
+                        radiusX: radius,
+                        radiusY: radius,
+                    };
+                    let fill = if line.property == Some(Property::Tag) {
+                        self.colors.tag_colors.0
+                    } else {
+                        self.colors.surface
+                    };
+                    accent.SetColor(&ink(fill));
+                    target.FillRoundedRectangle(&pill, &accent);
+                }
                 if let Some((from, to)) =
                     selected.filter(|(from, to)| (from.0..=to.0).contains(&index))
                 {
@@ -1765,12 +1798,8 @@ impl Surface {
                         }
                     }
                 }
-                let title = block.callout_start.as_deref().filter(|_| line_index == 0);
-                if title == Some("properties") {
-                    // The card's title reads in the text colour, as GTK's.
-                    accent.SetColor(&ink(self.colors.text));
-                }
-                if let Some(kind) = title.filter(|kind| *kind != "properties") {
+                let title = block.callout_start.as_deref().filter(|_| line_index == 0 && !properties);
+                if let Some(kind) = title {
                     accent.SetColor(&crate::callout::accent(
                         kind,
                         canvas.r + canvas.g + canvas.b > 1.5,
@@ -1865,7 +1894,15 @@ impl Surface {
                     let _ = line.layout.SetDrawingEffect(&accent, *range);
                 }
                 // A done task's text reads muted.
-                let body = if tile.task.as_ref().is_some_and(|task| task.checked) { &muted } else { &text };
+                let body = match line.property {
+                    Some(Property::Subtitle | Property::Label | Property::Alias) => &muted,
+                    Some(Property::Tag) => {
+                        accent.SetColor(&ink(self.colors.tag_colors.1));
+                        &accent
+                    }
+                    _ if tile.task.as_ref().is_some_and(|task| task.checked) => &muted,
+                    _ => &text,
+                };
                 target.DrawTextLayout(
                     Vector2 { X: x, Y: y },
                     &line.layout,

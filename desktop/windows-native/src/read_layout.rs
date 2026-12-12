@@ -375,6 +375,7 @@ impl Typography {
             width: metrics.width,
             height: metrics.height,
             layout,
+            property: None,
             graphics,
             rejected,
             pills,
@@ -432,6 +433,136 @@ impl Typography {
             .CreateTextLayout(&text, &format, 10_000.0, size * 2.0)
     }
 
+    // Keep offsets in the projected text so search, copying and hit testing
+    // still work across the independently wrapped cells.
+    unsafe fn properties(&self, text: &str, width: f32, zoom: f32, spacing: Spacing) -> windows::core::Result<Tile> {
+        use Property::*;
+        let left = CARD_INSET * zoom;
+        let width = (width - 2.0 * left).max(1.0);
+        let cell = |part: &str, start, role, width| -> windows::core::Result<Line> {
+            let (size, weight) = match role {
+                Title => (15.5 * 1.18, 750),
+                Subtitle => (15.0, 400),
+                Label => (15.0, 650),
+                Value => (15.5, 400),
+                Tag => (15.0, 600),
+                Alias => (15.0, 500),
+            };
+            let style = Style { size, weight, mono: false, leading: 1.0 };
+            let mut line = self.line(&[Fragment::code(part, start, None)], style, width, zoom, false)?;
+            line.property = Some(role);
+            line.x = left;
+            if !part.is_empty() && matches!(role, Label | Tag | Alias) {
+                let range = DWRITE_TEXT_RANGE {
+                    startPosition: 0,
+                    length: part.encode_utf16().count() as u32,
+                };
+                if role == Label {
+                    if let Ok(layout) = line.layout.cast::<IDWriteTextLayout1>() {
+                        layout.SetCharacterSpacing(0.0, size * zoom * 0.03, 0.0, range)?;
+                    }
+                } else if self.fonts.is_some() && fonts::custom().is_none() {
+                    // The bundled Manrope weights are separate DirectWrite families.
+                    let family = if role == Tag { w!("Super MD Manrope 650") } else { w!("Super MD Manrope 500") };
+                    line.layout.SetFontFamilyName(family, range)?;
+                }
+                let mut metrics = DWRITE_TEXT_METRICS::default();
+                line.layout.GetMetrics(&mut metrics)?;
+                line.width = metrics.width;
+                line.height = metrics.height;
+            }
+            Ok(line)
+        };
+
+        let mut tile = Tile::hidden();
+        let mut y = spacing.above * zoom;
+        let mut parts = text.split('\n');
+        let title = parts.next().unwrap_or_default();
+        let mut heading = cell(title, 0, Title, width)?;
+        heading.y = y;
+        y += heading.height;
+        tile.lines.push(heading);
+
+        let mut start = title.encode_utf16().count() as u32 + 1;
+        let mut rows = Vec::new();
+        let mut column = 76.0 * zoom;
+        for row in parts {
+            let (key, value) = row.split_once("   ").unwrap_or((row, ""));
+            let offset = start + key.encode_utf16().count() as u32 + 3;
+            if key == "SUBTITLE" {
+                let mut subtitle = cell(value, offset, Subtitle, width)?;
+                subtitle.y = y + 3.0 * zoom;
+                y = subtitle.y + subtitle.height;
+                tile.lines.push(subtitle);
+            } else {
+                let label = cell(key, start, Label, width * 0.45)?;
+                column = column.max(label.width);
+                rows.push((label, key, value, offset));
+            }
+            start += row.encode_utf16().count() as u32 + 1;
+        }
+        if !rows.is_empty() {
+            y += 10.0 * zoom;
+            tile.rule = Some((y, zoom, false));
+            y += 11.0 * zoom;
+        }
+        let indent = column.min(width * 0.45) + 10.0 * zoom;
+        let available = (width - indent).max(1.0);
+        for (index, (mut label, key, value, offset)) in rows.into_iter().enumerate() {
+            if index > 0 {
+                y += 8.0 * zoom;
+            }
+            let top = y;
+            let role = match key {
+                "TAGS" | "TAG" | "KEYWORDS" => Tag,
+                "ALIASES" | "ALIAS" => Alias,
+                _ => Value,
+            };
+            label.y = top;
+            let label_index = tile.lines.len();
+            tile.lines.push(label);
+            if role == Value {
+                let mut line = cell(value, offset, Value, available)?;
+                line.x += indent;
+                let label = &mut tile.lines[label_index];
+                let delta = first_baseline(&line.layout) - first_baseline(&label.layout);
+                label.y += delta.max(0.0);
+                line.y = top + (-delta).max(0.0);
+                y = line.y + line.height;
+                tile.lines.push(line);
+            } else {
+                let mut x = 0.0;
+                let mut row_top = top;
+                let mut pos = offset;
+                for item in value.split(',') {
+                    let part = item.trim_matches([' ', '[', ']', '"', '\'']);
+                    let part = if role == Tag { part.trim_start_matches('#') } else { part };
+                    let start = pos + item.find(part).unwrap_or(0) as u32;
+                    pos += item.encode_utf16().count() as u32 + 1;
+                    if part.is_empty() {
+                        continue;
+                    }
+                    let mut badge = cell(part, start, role, (available - 20.0 * zoom).max(1.0))?;
+                    let full = badge.width + 20.0 * zoom;
+                    if x > 0.0 && x + full > available {
+                        x = 0.0;
+                        row_top = y + 6.0 * zoom;
+                    }
+                    badge.x += indent + x + 10.0 * zoom;
+                    badge.y = row_top + 2.0 * zoom;
+                    x += full + 6.0 * zoom;
+                    y = y.max(badge.y + badge.height + 2.0 * zoom);
+                    tile.lines.push(badge);
+                }
+            }
+            let label = &tile.lines[label_index];
+            y = y.max(label.y + label.height);
+        }
+        tile.body_bottom = y;
+        tile.height = y + spacing.below * zoom;
+        Ok(tile)
+    }
+
     pub unsafe fn block(
         &self,
         block: &Block,
@@ -444,6 +575,9 @@ impl Typography {
         collapsed: bool,
         summary: Option<bool>,
     ) -> windows::core::Result<Tile> {
+        if block.callout_start.as_deref() == Some("properties") && block.runs.len() == 1 {
+            return self.properties(&block.runs[0].text, width, zoom, spacing);
+        }
         let mut style = Style::for_block(block, self.reading);
         if summary.is_some() {
             // A `<details>` summary reads semi-bold, as GTK's.
@@ -1035,12 +1169,15 @@ pub fn spacing(blocks: &[Block], callouts: &[Option<usize>], reading: Reading) -
             } else {
                 0.0
             };
-            let above = if opens {
+            let properties = block.callout_start.as_deref() == Some("properties");
+            let above = if properties {
+                callout_inset + 14.0
+            } else if opens {
                 callout_inset + 13.0 + 0.25 * 0.89 * em
             } else {
                 previous_margin.max(top)
             };
-            let below = if closes { 14.0 + 0.3 * em } else { 0.0 };
+            let below = if properties { 14.0 } else if closes { 14.0 + 0.3 * em } else { 0.0 };
             previous_margin = if closes { callout_margin } else { bottom };
             previous_kind = Some(block.kind);
             previous_list = list;
@@ -1100,12 +1237,25 @@ fn html_width(width: Option<u32>, height: Option<u32>, aspect: f32) -> Option<f3
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Property {
+    Title,
+    Subtitle,
+    Label,
+    Value,
+    Tag,
+    Alias,
+}
+
+pub const CARD_INSET: f32 = 18.0;
+
 pub struct Line {
     pub x: f32,
     pub y: f32,
     pub width: f32,
     pub height: f32,
     pub layout: IDWriteTextLayout,
+    pub property: Option<Property>,
     pub graphics: Vec<Graphic>,
     pub rejected: Vec<DWRITE_TEXT_RANGE>,
     /// Inline code runs, drawn on a tonal pill.

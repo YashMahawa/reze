@@ -318,6 +318,8 @@ unsafe extern "system" fn window_proc(
                 muted: state.colors[1],
                 on_accent: read_surface::readable_on(state.colors[2]),
                 callout_surface: state.colors[0],
+                card_surface: state.colors[0],
+                tag_colors: (state.colors[2], read_surface::readable_on(state.colors[2])),
                 backdrop: crate::accents::Backdrop::Plain,
             },
         );

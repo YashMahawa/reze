@@ -272,6 +272,7 @@ struct Palette {
     secondary: u32,
     on_secondary: u32,
     tertiary: u32,
+    tag_colors: Option<(u32, u32)>,
     backdrop: accents::Backdrop,
 }
 
@@ -291,6 +292,7 @@ fn palette_from(roles: accents::Roles) -> Palette {
         secondary: from_rgb(s.secondary_container),
         on_secondary: from_rgb(s.on_secondary_container),
         tertiary: from_rgb(s.tertiary),
+        tag_colors: Some((from_rgb(s.tertiary_container), from_rgb(s.on_tertiary_container))),
         backdrop: roles.backdrop,
     }
 }
@@ -1516,6 +1518,7 @@ impl Window {
                 secondary: from_rgb(0x2b2b2b),
                 on_secondary: from_rgb(0xe5e5e5),
                 tertiary: from_rgb(0xbdbdbd),
+                tag_colors: None,
                 backdrop: accents::Backdrop::Plain,
             },
             _ => palette_from(accents::roles(
@@ -1539,6 +1542,7 @@ impl Window {
                 secondary: GetSysColor(COLOR_HIGHLIGHT),
                 on_secondary: GetSysColor(COLOR_HIGHLIGHTTEXT),
                 tertiary: GetSysColor(COLOR_HOTLIGHT),
+                tag_colors: None,
                 backdrop: accents::Backdrop::Plain,
             }
         } else {
@@ -4067,6 +4071,8 @@ impl Window {
             muted: colors.muted,
             on_accent: colors.on_accent,
             callout_surface: colors.canvas,
+            card_surface: colors.surface_low,
+            tag_colors: colors.tag_colors.unwrap_or((colors.secondary, colors.on_secondary)),
             backdrop: colors.backdrop,
         }
     }
