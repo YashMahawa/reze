@@ -228,14 +228,14 @@ fn blur(mtm: MainThreadMarker, material: NSVisualEffectMaterial) -> Retained<NSV
 /// pages by where `crate::settings` and `crate::settings_writing` put them.
 fn general_pages(mtm: MainThreadMarker, holder: &NSView) -> Vec<Retained<NSView>> {
     let lift = holder.frame().size.height - crate::settings::GENERAL_HEIGHT - crate::settings_writing::HEIGHT;
-    // Bottom edges, in the holder: Reading below its top, Appearance above
-    // it, Writing above the General page.
-    let reading_top = crate::settings::READING_TOP + lift;
-    let general_top = crate::settings::GENERAL_HEIGHT + lift;
+    // `settings_writing` grows the window downward: Writing fills the
+    // bottom, the General page sits above it (Reading, then Appearance).
+    let writing_top = crate::settings_writing::HEIGHT + lift;
+    let reading_top = writing_top + crate::settings::READING_TOP;
     let mut groups: [Vec<Retained<NSView>>; 3] = Default::default();
     for view in holder.subviews().iter() {
         let y = view.frame().origin.y;
-        let group = if y >= general_top { 2 } else if y >= reading_top { 0 } else { 1 };
+        let group = if y >= reading_top { 0 } else if y >= writing_top { 1 } else { 2 };
         groups[group].push(view.clone());
     }
     groups
@@ -271,7 +271,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
 
     let root: Retained<Root> = unsafe { msg_send![Root::alloc(mtm), initWithFrame: NSRect::ZERO] };
     root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
-    let scrim = blur(mtm, NSVisualEffectMaterial::FullScreenUI);
+    let scrim = blur(mtm, NSVisualEffectMaterial::UnderPageBackground);
     scrim.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     root.addSubview(&scrim);
     let scrim_tint = Card::new(mtm, &NSColor::clearColor(), 0.0, true);
