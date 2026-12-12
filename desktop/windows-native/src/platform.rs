@@ -3274,63 +3274,60 @@ impl Window {
         }
     }
 
-    /// Images go in at the caret, one per paragraph, replacing a selection.
-    unsafe fn insert_images(&self, targets: &[String]) {
-        if targets.is_empty() {
-            return;
-        }
+    unsafe fn insert_block(&self, markdown: &str) {
         let text = self.source_text();
         let (start, end) = self.selection(&text);
-        let replacement = targets.iter().map(|target| format!("![Image]({target})")).collect::<Vec<_>>().join("\n\n");
-        let caret = start + replacement.chars().count();
-        self.apply_edit(
-            &text,
-            Edit {
-                start,
-                end,
-                text: replacement,
-                select: (caret, caret),
-            },
-        );
+        self.apply_edit(&text, editor::block_edit(&text, start, end, markdown));
+        SendMessageW(self.source.get(), EM_SCROLLCARET, 0, 0);
     }
 
     unsafe fn insert_image(&self, bytes: &[u8], name_hint: &str) {
         if let Some(target) = self.store_image(bytes, name_hint) {
-            self.insert_images(&[target]);
+            self.insert_block(&format!("![Image]({target})"));
         }
     }
 
-    /// Image files (dropped or copied in File Explorer), as GTK takes them:
-    /// up to 24 at once, each up to 25 MB; other files are skipped.
-    unsafe fn insert_image_files(&self, paths: &[PathBuf]) -> bool {
-        let mut targets = Vec::new();
+    unsafe fn insert_files(&self, paths: &[PathBuf]) -> bool {
+        let (folder, markdown_note) = {
+            let doc = self.document.borrow();
+            let folder = doc.path().and_then(Path::parent).map(Path::to_owned);
+            let markdown = doc.file.as_ref().is_some_and(|file| {
+                matches!(file.note.as_ref(), smd_portable::Note::Markdown { .. })
+            });
+            (folder, markdown)
+        };
+        let mut links = Vec::new();
         let mut skipped = Vec::new();
-        for path in paths.iter().take(MAX_DROPPED_IMAGES) {
+        for path in paths.iter().take(MAX_DROPPED_FILES) {
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            if let Some(link) = editor::file_link(path, folder.as_deref(), markdown_note) {
+                links.push(link);
+                continue;
+            }
             match read_image_file(path) {
                 Ok(bytes) => {
                     if let Some(target) = self.store_image(&bytes, &name) {
-                        targets.push(target);
+                        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+                        links.push(format!("![{stem}]({target})"));
                     }
                 }
                 Err(_) => skipped.push(name),
             }
         }
-        if paths.len() > MAX_DROPPED_IMAGES {
-            skipped.push(format!("{} more", paths.len() - MAX_DROPPED_IMAGES));
+        if !links.is_empty() {
+            self.insert_block(&links.join("\n\n"));
         }
-        self.insert_images(&targets);
-        if !skipped.is_empty() && targets.is_empty() {
+        if !skipped.is_empty() {
             message(
                 GetParent(self.source.get()),
                 &format!("Could not read image. {}", skipped.join(", ")),
                 MB_OK | MB_ICONERROR,
             );
         }
-        !targets.is_empty()
+        !links.is_empty()
     }
 
-    unsafe fn drop_image(&self, drop: HDROP) {
+    unsafe fn drop_files(&self, drop: HDROP) {
         let mut point = POINT::default();
         let client = DragQueryPoint(drop, &mut point) != 0;
         let paths = clipboard::drop_paths(drop);
@@ -3345,7 +3342,7 @@ impl Window {
                 SendMessageW(editor, EM_SETSEL, offset as usize, offset);
             }
         }
-        self.insert_image_files(&paths);
+        self.insert_files(&paths);
     }
 
     unsafe fn paste(&self) -> bool {
@@ -3354,7 +3351,7 @@ impl Window {
         };
         // Files copied in File Explorer: images go in as pictures.
         if !contents.files.is_empty() && contents.files.iter().all(|path| smd_portable::asset_mime(&path.to_string_lossy()).is_some()) {
-            return self.insert_image_files(&contents.files);
+            return self.insert_files(&contents.files);
         }
         if let Some(bytes) = contents.image.as_deref().filter(|_| contents.text.is_none()) {
             self.insert_image(bytes, "image.png");
@@ -4984,7 +4981,7 @@ pub(crate) unsafe fn choose_workspace(parent: HWND) -> Option<PathBuf> {
 }
 
 /// GTK's limit for one drop or paste of image files.
-const MAX_DROPPED_IMAGES: usize = 24;
+const MAX_DROPPED_FILES: usize = 24;
 
 fn read_image_file(path: &Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
@@ -5828,7 +5825,7 @@ unsafe extern "system" fn edit_proc(
         RemoveWindowSubclass(hwnd, Some(edit_proc), id);
     } else if msg == WM_DROPFILES {
         let window = &*(state as *const Window);
-        window.drop_image(wparam as HDROP);
+        window.drop_files(wparam as HDROP);
         return 0;
     } else if msg == WM_PASTE {
         let window = &*(state as *const Window);

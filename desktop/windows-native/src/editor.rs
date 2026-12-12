@@ -1,4 +1,5 @@
 use smd_document::editing::{self, Edit, Enter};
+use std::path::{Path, PathBuf};
 
 /// RichEdit text is read back with LF line endings.
 pub fn differs_from_saved(text: &str, saved: &str) -> bool {
@@ -15,6 +16,68 @@ pub fn paste_plain(text: String, before: &str, autofix: bool) -> String {
     } else {
         text
     }
+}
+
+/// RichEdit replaces the selection in one undoable operation. Count only
+/// newlines outside that selection and keep a single final newline at EOF.
+pub fn block_edit(text: &str, start: usize, end: usize, markdown: &str) -> Edit {
+    let before = text
+        .chars()
+        .take(start)
+        .skip(start.saturating_sub(2))
+        .collect::<String>();
+    let after = text.chars().skip(end).take(2).collect::<String>();
+    let mut replacement = String::new();
+    if !before.is_empty() && !before.ends_with("\n\n") {
+        replacement.push_str(if before.ends_with('\n') { "\n" } else { "\n\n" });
+    }
+    replacement.push_str(markdown);
+    if !after.starts_with("\n\n") {
+        replacement.push_str(if after.is_empty() || after.starts_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        });
+    }
+    let caret = start + replacement.chars().count();
+    Edit {
+        start,
+        end,
+        text: replacement,
+        select: (caret, caret),
+    }
+}
+
+// Canonical note paths on Windows use a verbatim prefix, Explorer drops usually don't.
+fn ordinary_path(path: &Path) -> PathBuf {
+    let value = path.to_string_lossy();
+    if let Some(unc) = value.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    PathBuf::from(value.strip_prefix(r"\\?\").unwrap_or(&value))
+}
+
+/// None means the image needs to be stored as an asset first.
+pub fn file_link(path: &Path, folder: Option<&Path>, markdown_note: bool) -> Option<String> {
+    let path = ordinary_path(path);
+    let folder = folder.map(ordinary_path);
+    let relative = folder.as_ref().and_then(|dir| path.strip_prefix(dir).ok());
+    let image = smd_portable::asset_mime(&path.to_string_lossy()).is_some();
+    if image && (!markdown_note || relative.is_none()) {
+        return None;
+    }
+    let target = relative
+        .unwrap_or(&path)
+        .to_string_lossy()
+        .replace('\\', "/");
+    let target = if target.contains([' ', '(', ')', '<', '>']) {
+        format!("<{target}>")
+    } else {
+        target
+    };
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let prefix = if image { "!" } else { "" };
+    Some(format!("{prefix}[{name}]({target})"))
 }
 
 pub fn utf16_to_char(text: &str, offset: usize) -> usize {
@@ -529,5 +592,30 @@ mod tests {
             assert_eq!(Modifiers::classify(true, shift, true, false), Other);
             assert_eq!(Modifiers::classify(true, shift, false, true), Other);
         }
+    }
+
+    #[test]
+    fn blocks_replace_selections_and_supply_only_missing_newlines() {
+        let edit = block_edit("🧪oldb", 1, 4, "pic");
+        assert_eq!(edit.text, "\n\npic\n\n");
+        assert_eq!(edit.select, (8, 8));
+        assert_eq!(block_edit("a\n\nb", 2, 2, "pic").text, "\npic\n");
+        assert_eq!(block_edit("a\n\n\n\nb", 3, 3, "pic").text, "pic");
+        assert_eq!(block_edit("", 0, 0, "pic").text, "pic\n");
+        assert_eq!(block_edit("abc", 0, 0, "pic").text, "pic\n\n");
+    }
+
+    #[test]
+    fn file_links_use_relative_paths_and_reserve_external_images_for_storage() {
+        let folder = Some(Path::new(r"\\?\C:/notes"));
+        let link = |name: &str| file_link(Path::new(name), folder, true);
+        assert_eq!(
+            link("C:/notes/sub/a (1).pdf").unwrap(),
+            "[a (1)](<sub/a (1).pdf>)"
+        );
+        assert_eq!(link("C:/notes2/b.md").unwrap(), "[b](C:/notes2/b.md)");
+        assert_eq!(link("C:/notes/c.PNG").unwrap(), "![c](c.PNG)");
+        assert!(link("D:/other/c.png").is_none());
+        assert!(file_link(Path::new("C:/notes/c.png"), folder, false).is_none());
     }
 }
