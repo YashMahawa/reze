@@ -1130,8 +1130,38 @@ fn parse_presentation(source: &str, callouts: bool, html: bool) -> Vec<Block> {
     reader.finish_html();
     if callouts {
         number_equations(&mut reader.output);
+        youtube_cards(&mut reader.output);
     }
     reader.output
+}
+
+/// A paragraph that is only a YouTube link (bare, `<…>` or `[…](…)`)
+/// reads as the video's card, as a pasted link does: the same picture and
+/// link every app draws for `[![title](thumbnail)](url)`.
+fn youtube_cards(blocks: &mut [Block]) {
+    for block in blocks.iter_mut().filter(|block| block.kind == BlockKind::Paragraph && block.quote_depth == 0) {
+        if block.runs.is_empty() || block.runs.iter().any(|run| run.kind != RunKind::Text) {
+            continue;
+        }
+        let text: String = block.runs.iter().map(|run| run.text.as_str()).collect();
+        let url = text.trim();
+        let target = block.runs.iter().find_map(|run| run.target.as_deref()).unwrap_or(url);
+        // Linked text other than the URL itself ("[watch](…)") stays a link.
+        if url.contains(char::is_whitespace) || (target != url && !url.starts_with("http")) {
+            continue;
+        }
+        let Some(video) = editing::youtube(target) else { continue };
+        block.runs = vec![Run {
+            text: "YouTube video".to_owned(),
+            kind: RunKind::Image,
+            marks: 0,
+            link: Some(target.to_owned()),
+            target: Some(editing::youtube_thumbnail(&video.id)),
+            source_syntax: None,
+            tag: None,
+            anchors: Vec::new(),
+        }];
+    }
 }
 
 /// Whether LaTeX would number this display formula by itself: an
@@ -1305,6 +1335,22 @@ mod table_math_tests {
         assert!(text.ends_with("one\ntwo\nthree"), "{text:?}");
         assert!(is_line_break("<br>") && is_line_break("<BR/>") && is_line_break("<br />"));
         assert!(!is_line_break("<brand>") && !is_line_break("<b>"));
+    }
+
+    #[test]
+    fn a_youtube_link_alone_on_its_line_is_a_card() {
+        for line in ["https://youtu.be/iUmHyeNfcXo?si=abc", "<https://www.youtube.com/watch?v=iUmHyeNfcXo>", "[https://youtu.be/iUmHyeNfcXo](https://youtu.be/iUmHyeNfcXo)", "https://www.youtube.com/shorts/iUmHyeNfcXo"] {
+            let blocks = rich_presentation(&format!("Intro\n\n{line}\n"));
+            let run = &blocks[1].runs[0];
+            assert!(run.kind == RunKind::Image && blocks[1].runs.len() == 1, "{line}");
+            assert_eq!(run.target.as_deref(), Some("https://img.youtube.com/vi/iUmHyeNfcXo/hqdefault.jpg"), "{line}");
+            assert!(run.link.as_deref().is_some_and(|link| link.contains("iUmHyeNfcXo")), "{line}");
+        }
+        // In a sentence, or as named link text, it stays a link.
+        for line in ["Watch https://youtu.be/iUmHyeNfcXo today", "[the talk](https://youtu.be/iUmHyeNfcXo)"] {
+            let blocks = rich_presentation(&format!("{line}\n"));
+            assert!(blocks[0].runs.iter().all(|run| run.kind != RunKind::Image), "{line}");
+        }
     }
 
     #[test]
