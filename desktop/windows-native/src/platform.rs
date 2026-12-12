@@ -3501,7 +3501,7 @@ impl Window {
                 return true;
             };
             let path = root.join(format!("{title}.md"));
-            match storage::create(&path, String::new(), None) {
+            match storage::create(&path, String::new(), None, false) {
                 Ok(_) => self.refresh_workspace(parent),
                 Err(error) => {
                     message(
@@ -4728,12 +4728,15 @@ impl Window {
     unsafe fn save(&self, parent: HWND, save_as: bool) {
         let text = self.source_text();
         let use_new_path = save_as || self.document.borrow().file.is_none();
+        // What the editor held, to notice a Save As that re-pointed pictures.
+        let typed = use_new_path.then(|| text.clone());
         let result = if use_new_path {
             let Some(path) = choose_file(parent, true) else {
                 return;
             };
             let first = self.document.borrow().file.is_none();
-            let created = storage::create(&path, text.clone(), self.document.borrow().file.as_ref());
+            // The save dialog asked before replacing a file.
+            let created = storage::create(&path, text.clone(), self.document.borrow().file.as_ref(), true);
             // A note's first save takes the pictures it was given while
             // unsaved. They are read from its text, so a note restored from
             // drafts after a restart takes them too.
@@ -4779,7 +4782,13 @@ impl Window {
                 if let Some(path) = doc.path() {
                     self.session.borrow_mut().remember(path);
                 }
+                // Saving as a portable note can point pictures at the
+                // assets it now holds: show the note as written.
+                let repointed = typed.as_deref().is_some_and(|typed| doc.file.as_ref().is_some_and(|file| file.markdown() != typed));
                 drop(doc);
+                if repointed {
+                    self.activate(parent);
+                }
                 self.refresh_tabs(parent);
                 if use_new_path {
                     self.refresh_workspace(parent);
@@ -5009,7 +5018,7 @@ unsafe fn file_dialog_in(
         Flags: OFN_EXPLORER
             | OFN_NOCHANGEDIR
             | OFN_PATHMUSTEXIST
-            | if save { 0 } else { OFN_FILEMUSTEXIST },
+            | if save { OFN_OVERWRITEPROMPT } else { OFN_FILEMUSTEXIST },
         ..std::mem::zeroed()
     };
     let accepted = if save {

@@ -265,43 +265,164 @@ fn local_folder(folder: &Path) -> bool {
     !smd_document::links::is_network_path(plain)
 }
 
-pub fn create(path: &Path, markdown: String, original: Option<&OpenNote>) -> Result<OpenNote> {
+/// Write a new note at `path` (Save As, or a new linked note). The note
+/// keeps every picture: saved as a portable note it holds the pictures
+/// `original` holds and takes in the ones it links beside it (wikilinks,
+/// HTML and step decks included; a picture that cannot be read stays
+/// linked); a portable note saved as Markdown writes its pictures to
+/// `assets/` beside `path`. `replace` writes over an existing file (the
+/// person confirmed it in the save dialog).
+pub fn create(path: &Path, markdown: String, original: Option<&OpenNote>, replace: bool) -> Result<OpenNote> {
     let path = path
         .parent()
         .context("Missing parent folder")?
         .canonicalize()?
         .join(path.file_name().context("Missing note name")?);
+    let held = match original.map(|original| original.note.as_ref()) {
+        Some(Note::Portable { document, .. }) => Some(&document.assets),
+        _ => None,
+    };
+    let mut written = Vec::new();
     let note = if matches!(
         extension(&path).to_ascii_lowercase().as_str(),
         "reze" | "smd" | "fmd"
     ) {
-        let assets = match original.map(|original| original.note.as_ref()) {
-            Some(Note::Portable { document, .. }) => document.assets.clone(),
-            _ => Default::default(),
-        };
+        let mut assets = held.cloned().unwrap_or_default();
+        let markdown = embed_linked_pictures(&markdown, &mut assets, original.map(|original| original.path.as_path()))?;
         let document = PortableDocument::new(markdown, assets);
+        document.validate()?;
         Note::Portable {
             document,
             compressed: ["smd", "reze"].iter().any(|e| extension(&path).eq_ignore_ascii_case(e)),
         }
     } else {
-        if matches!(original.map(|original| original.note.as_ref()), Some(Note::Portable { document, .. }) if !document.assets.is_empty())
-        {
-            bail!("Choose .reze or .fmd to keep the embedded assets.");
+        if let Some(assets) = held.filter(|assets| !assets.is_empty()) {
+            written = write_assets(path.parent().context("Missing parent folder")?, assets)?;
         }
         Note::Markdown {
             text: markdown,
             utf8_bom: false,
         }
     };
-    let bytes = encode(&note)?;
-    let loaded = Sha256::digest(&bytes).into();
-    write_atomic(&path, &bytes, None, false)?;
+    let saved = encode(&note).and_then(|bytes| {
+        let loaded = Sha256::digest(&bytes).into();
+        write_atomic(&path, &bytes, None, replace).map(|()| loaded)
+    });
+    let loaded = match saved {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            for file in written {
+                let _ = fs::remove_file(file);
+            }
+            return Err(error);
+        }
+    };
     Ok(OpenNote {
         path,
         note: Arc::new(note),
         loaded,
     })
+}
+
+/// Point every picture `markdown` shows at an embedded asset: ones already
+/// in `assets` stay, inline `data:` pictures and files beside `note` are
+/// added (a picture already linked as `assets/<file>` keeps its name).
+fn embed_linked_pictures(markdown: &str, assets: &mut std::collections::BTreeMap<String, String>, note: Option<&Path>) -> Result<String> {
+    let mut shared = std::collections::HashMap::<String, String>::new();
+    let mut next = 0usize;
+    smd_document::images::rewrite_images(markdown, |image| -> Result<Option<String>> {
+        let target = image.target.as_str();
+        if assets.contains_key(target) {
+            return Ok(None);
+        }
+        if let Some(name) = shared.get(target) {
+            return Ok(Some(name.clone()));
+        }
+        let bytes = if target.starts_with("data:") {
+            match smd_portable::image_bytes(target) {
+                Ok((_, bytes)) => bytes,
+                Err(_) => return Ok(None),
+            }
+        } else {
+            let Some(file) = note.and_then(|note| local_picture(note, target)) else { return Ok(None) };
+            if fs::metadata(&file).map_or(true, |meta| !meta.is_file() || meta.len() > smd_portable::MAX_IMAGE as u64) {
+                return Ok(None);
+            }
+            fs::read(&file)?
+        };
+        let Some(mime) = smd_portable::sniff_image(&bytes).or_else(|| {
+            let svg = std::str::from_utf8(&bytes[..bytes.len().min(1024)]).is_ok_and(|start| start.contains("<svg"));
+            svg.then_some("image/svg+xml")
+        }) else {
+            return Ok(None);
+        };
+        let kept = target.split(['?', '#']).next().unwrap_or(target);
+        let kept = kept.strip_prefix("./").unwrap_or(kept);
+        let kept = percent_encoding::percent_decode_str(kept).decode_utf8().map(|name| name.into_owned()).unwrap_or_default();
+        let name = if smd_portable::new_asset_name(&kept) && smd_portable::asset_mime(&kept) == Some(mime) && !assets.contains_key(&kept) {
+            kept
+        } else {
+            let extension = match mime {
+                "image/svg+xml" => "svg",
+                "image/jpeg" => "jpg",
+                other => other.trim_start_matches("image/"),
+            };
+            loop {
+                next += 1;
+                let name = format!("assets/image-{next}.{extension}");
+                if !assets.contains_key(&name) {
+                    break name;
+                }
+            }
+        };
+        let Ok(data) = smd_portable::asset_data(&name, &bytes) else { return Ok(None) };
+        assets.insert(name.clone(), data);
+        shared.insert(target.to_owned(), name.clone());
+        Ok(Some(name))
+    })
+}
+
+/// A portable note's pictures as files under `folder` (`assets/…`), for
+/// saving it as Markdown there. Same bytes already there are kept; other
+/// bytes or a link stop it, and the files written so far are removed.
+fn write_assets(folder: &Path, assets: &std::collections::BTreeMap<String, String>) -> Result<Vec<PathBuf>> {
+    let mut written = Vec::new();
+    let result = (|| -> Result<()> {
+        for (name, data) in assets {
+            if !smd_portable::asset_name(name) {
+                bail!("Unsafe portable asset name: {name}");
+            }
+            let (_, bytes) = smd_portable::image_bytes(data)?;
+            let path = folder.join(name);
+            let parent = path.parent().context("Missing assets folder")?;
+            match fs::symlink_metadata(parent) {
+                Ok(meta) if meta.is_dir() => {}
+                Ok(_) => bail!("The assets path must be a folder: {}", parent.display()),
+                Err(_) => fs::create_dir_all(parent)?,
+            }
+            match fs::symlink_metadata(&path) {
+                Ok(meta) => {
+                    if !meta.is_file() || fs::read(&path)? != bytes {
+                        bail!("An image with different contents already exists at {}", path.display());
+                    }
+                }
+                Err(_) => {
+                    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+                    written.push(path.clone());
+                    file.write_all(&bytes)?;
+                    file.sync_all()?;
+                }
+            }
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        for path in written {
+            let _ = fs::remove_file(path);
+        }
+        return Err(error);
+    }
+    Ok(written)
 }
 
 fn clone_portable(document: &PortableDocument) -> PortableDocument {
@@ -413,12 +534,12 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let active = b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'><script>alert(2)</script><rect/></svg>";
         let adjacent = temp.path().join("note.md");
-        let mut note = create(&adjacent, String::new(), None).unwrap();
+        let mut note = create(&adjacent, String::new(), None, false).unwrap();
         let target = note.insert_asset(active, "active.svg").unwrap();
         let written = fs::read_to_string(temp.path().join(&target)).unwrap();
         assert!(!written.contains("alert") && written.contains("<rect"), "{written}");
         let bundle = temp.path().join("note.smd");
-        let mut note = create(&bundle, String::new(), None).unwrap();
+        let mut note = create(&bundle, String::new(), None, false).unwrap();
         let target = note.insert_asset(active, "active.svg").unwrap();
         note.save(format!("![a]({target})")).unwrap();
         let restored = OpenNote::open(&bundle).unwrap();
@@ -433,7 +554,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let bytes = b"<svg xmlns='http://www.w3.org/2000/svg'/>";
         let bundle = temp.path().join("note.smd");
-        let mut note = create(&bundle, String::new(), None).unwrap();
+        let mut note = create(&bundle, String::new(), None, false).unwrap();
         let target = note.insert_asset(bytes, "My diagram.svg").unwrap();
         note.save(format!("![Diagram]({target})")).unwrap();
         let restored = OpenNote::open(&bundle).unwrap();
@@ -448,7 +569,7 @@ mod tests {
         );
 
         let adjacent = temp.path().join("note.md");
-        let mut note = create(&adjacent, String::new(), None).unwrap();
+        let mut note = create(&adjacent, String::new(), None, false).unwrap();
         let copied = note.insert_asset(bytes, "My diagram.svg").unwrap();
         assert_eq!(copied, target);
         assert_eq!(fs::read(temp.path().join(copied)).unwrap(), bytes);
@@ -467,7 +588,7 @@ mod tests {
         // Saved as Markdown in another folder: the image moves beside it.
         let course = temp.path().join("Course");
         fs::create_dir_all(&course).unwrap();
-        let mut note = create(&course.join("note.md"), format!("![Image]({target})"), None).unwrap();
+        let mut note = create(&course.join("note.md"), format!("![Image]({target})"), None, false).unwrap();
         adopt_untitled_assets(&mut note, &new_notes, &[held(&target, false)]).unwrap();
         assert_eq!(fs::read(course.join(&target)).unwrap(), png);
         assert!(!new_notes.join(&target).exists());
@@ -476,7 +597,7 @@ mod tests {
         let target = insert_untitled_asset(&new_notes, png, "shot.png").unwrap();
         let bundle = course.join("bundle.smd");
         let text = format!("![Image]({target})");
-        let mut note = create(&bundle, text.clone(), None).unwrap();
+        let mut note = create(&bundle, text.clone(), None, false).unwrap();
         adopt_untitled_assets(&mut note, &new_notes, &[held(&target, false)]).unwrap();
         note.save(text).unwrap();
         let reopened = OpenNote::open(&bundle).unwrap();
@@ -561,7 +682,7 @@ mod tests {
             pictures,
             [held("assets/shot-1.png", false), held("assets/shared-2.png", true), held("assets/saved-3.png", true)]
         );
-        let mut note = create(&course.join("note.md"), restored.to_owned(), None).unwrap();
+        let mut note = create(&course.join("note.md"), restored.to_owned(), None, false).unwrap();
         adopt_untitled_assets(&mut note, &new_notes, &pictures).unwrap();
         for name in ["shot-1.png", "shared-2.png", "saved-3.png"] {
             assert_eq!(fs::read(course.join("assets").join(name)).unwrap(), [PNG, name.as_bytes()].concat(), "{name} beside the note");
@@ -577,7 +698,7 @@ mod tests {
         // Saved as a portable note: a shared picture goes inside it and stays.
         let shared = "![Image](assets/shared-2.png)";
         let bundle = course.join("bundle.fmd");
-        let mut note = create(&bundle, shared.to_owned(), None).unwrap();
+        let mut note = create(&bundle, shared.to_owned(), None, false).unwrap();
         let pictures = untitled_pictures(&new_notes, shared, &others);
         assert_eq!(pictures, [held("assets/shared-2.png", true)]);
         adopt_untitled_assets(&mut note, &new_notes, &pictures).unwrap();
@@ -599,7 +720,7 @@ mod tests {
         fs::create_dir_all(new_notes.join("assets")).unwrap();
         fs::write(new_notes.join("assets/shot-1.png"), b"png").unwrap();
         let text = "![Image](assets/shot-1.png)";
-        let mut note = create(&new_notes.join("note.md"), text.to_owned(), None).unwrap();
+        let mut note = create(&new_notes.join("note.md"), text.to_owned(), None, false).unwrap();
         let pictures = untitled_pictures(&new_notes, text, &[]);
         adopt_untitled_assets(&mut note, &new_notes.canonicalize().unwrap(), &pictures).unwrap();
         assert_eq!(fs::read(new_notes.join("assets/shot-1.png")).unwrap(), b"png");
@@ -642,6 +763,69 @@ mod tests {
         };
         assert_eq!(document.markdown, "Edited");
         assert_eq!(document.assets, portable.assets);
-        assert!(create(&path, "Overwrite".into(), None).is_err());
+        assert!(create(&path, "Overwrite".into(), None, false).is_err());
+    }
+
+    const SVG: &[u8] = b"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>";
+
+    /// Save As a portable note takes in every picture the note links beside
+    /// it, however it shows it, and keeps the ones it already holds.
+    #[test]
+    fn save_as_reze_embeds_linked_wikilink_html_and_step_deck_pictures() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().canonicalize().unwrap();
+        fs::create_dir(folder.join("assets")).unwrap();
+        for name in ["a", "wiki", "html", "json"] {
+            fs::write(folder.join(format!("assets/{name}.svg")), SVG).unwrap();
+        }
+        fs::write(folder.join("loose.svg"), SVG).unwrap();
+        let text = "![a](assets/a.svg) ![[assets/wiki.svg]] <img src=\"assets/html.svg\">\n\n```reze-steps\n{\"title\":\"J\",\"steps\":[{\"label\":\"A\",\"image\":\"assets/json.svg\"},{\"label\":\"B\",\"markdown\":\"![l](loose.svg)\"}]}\n```\n\n![gone](missing.svg)\n";
+        let source = folder.join("note.md");
+        fs::write(&source, text).unwrap();
+        let original = OpenNote::open(&source).unwrap();
+        let copy = create(&folder.join("copy.reze"), text.into(), Some(&original), false).unwrap();
+        let Note::Portable { document, compressed } = copy.note.as_ref() else { panic!("portable") };
+        assert!(compressed);
+        assert_eq!(
+            document.assets.keys().collect::<Vec<_>>(),
+            ["assets/a.svg", "assets/html.svg", "assets/image-1.svg", "assets/json.svg", "assets/wiki.svg"]
+        );
+        // Only the loose picture is renamed; the rest read as written.
+        assert_eq!(document.markdown, text.replace("![l](loose.svg)", "![l](assets/image-1.svg)"));
+        let reopened = OpenNote::open(&folder.join("copy.reze")).unwrap();
+        assert_eq!(reopened.markdown(), document.markdown);
+        // Saved again elsewhere as a bundle, it keeps every picture it holds.
+        let again = create(&folder.join("again.fmd"), document.markdown.clone(), Some(&reopened), false).unwrap();
+        let Note::Portable { document: kept, compressed } = again.note.as_ref() else { panic!("portable") };
+        assert!(!compressed);
+        assert_eq!(kept.assets, document.assets);
+    }
+
+    /// Save As Markdown from a portable note writes its pictures beside the
+    /// new file; a confirmed Save As replaces an existing file.
+    #[test]
+    fn save_as_markdown_writes_a_bundles_pictures_and_replaces_when_confirmed() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().canonicalize().unwrap();
+        let assets = [("assets/p.svg".to_owned(), smd_portable::asset_data("assets/p.svg", SVG).unwrap())].into();
+        let bundle = folder.join("note.reze");
+        fs::write(&bundle, PortableDocument::new("![p](assets/p.svg)".into(), assets).encode_compressed().unwrap()).unwrap();
+        let original = OpenNote::open(&bundle).unwrap();
+        let out = folder.join("out");
+        fs::create_dir(&out).unwrap();
+        fs::write(out.join("note.md"), "old").unwrap();
+        assert!(create(&out.join("note.md"), "![p](assets/p.svg)".into(), Some(&original), false).is_err());
+        assert_eq!(fs::read_to_string(out.join("note.md")).unwrap(), "old");
+        let saved = create(&out.join("note.md"), "![p](assets/p.svg)".into(), Some(&original), true).unwrap();
+        assert!(matches!(saved.note.as_ref(), Note::Markdown { .. }));
+        assert_eq!(fs::read_to_string(out.join("note.md")).unwrap(), "![p](assets/p.svg)");
+        assert_eq!(fs::read(out.join("assets/p.svg")).unwrap(), SVG);
+        // A different picture already there stops the save and leaves it.
+        let other = folder.join("other");
+        fs::create_dir_all(other.join("assets")).unwrap();
+        fs::write(other.join("assets/p.svg"), b"<svg/>").unwrap();
+        assert!(create(&other.join("note.md"), "x".into(), Some(&original), false).is_err());
+        assert!(!other.join("note.md").exists());
+        assert_eq!(fs::read(other.join("assets/p.svg")).unwrap(), b"<svg/>");
     }
 }
