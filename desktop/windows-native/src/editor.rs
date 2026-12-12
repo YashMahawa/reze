@@ -17,6 +17,49 @@ pub fn char_to_utf16(text: &str, offset: usize) -> usize {
     text.chars().take(offset).map(char::len_utf16).sum()
 }
 
+pub const SLASH: &[(&str, &str)] = &[
+    ("Heading 1", "# ‸"),
+    ("Heading 2", "## ‸"),
+    ("Heading 3", "### ‸"),
+    ("Bulleted list", "- ‸"),
+    ("Numbered list", "1. ‸"),
+    ("Task", "- [ ] ‸"),
+    ("Quote", "> ‸"),
+    ("Callout", "> [!note] ‸\n> "),
+    ("Code block", "```\n‸\n```"),
+    ("Maths block", "$\n‸\n$"),
+    ("Table", "| Column | Column |\n| --- | --- |\n| ‸ | |"),
+    ("Divider", "---\n‸"),
+    ("Link to note", "[[‸]]"),
+];
+
+pub fn slash_edit(start: usize, template: &str) -> Edit {
+    let (head, tail) = template.split_once('‸').expect("slash template caret");
+    let caret = start + head.chars().count();
+    Edit {
+        start,
+        end: start + 1,
+        text: format!("{head}{tail}"),
+        select: (caret, caret),
+    }
+}
+
+pub fn note_edit(text: &str, start: usize, name: &str) -> Edit {
+    let closes = text
+        .chars()
+        .skip(start)
+        .take(2)
+        .take_while(|&c| c == ']')
+        .count();
+    let caret = start + name.chars().count() + 2;
+    Edit {
+        start,
+        end: start,
+        text: format!("{name}{}", &"]]"[closes..]),
+        select: (caret, caret),
+    }
+}
+
 pub fn pair_edit(text: &str, start: usize, end: usize, typed: char) -> Option<Edit> {
     if start == end {
         let (before, after) = split_line_context(text, start);
@@ -162,6 +205,29 @@ pub fn valid_note_title(title: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slash_replaces_one_character_and_selects_the_marker() {
+        assert_eq!(SLASH.len(), 13);
+        for &(_, template) in SLASH {
+            let edit = slash_edit(2, template);
+            assert_eq!((edit.start, edit.end), (2, 3));
+            assert_eq!(edit.select.0, edit.select.1);
+            let mut marked: Vec<_> = edit.text.chars().collect();
+            marked.insert(edit.select.0 - 2, '‸');
+            assert_eq!(marked.into_iter().collect::<String>(), template);
+        }
+    }
+
+    #[test]
+    fn note_choice_steps_past_existing_closers_and_adds_missing_ones() {
+        for suffix in ["", "]", "]]"] {
+            let edit = note_edit(&format!("🧪 [[{suffix}"), 4, "📚日");
+            assert_eq!((edit.start, edit.end), (4, 4));
+            assert_eq!(format!("{}{suffix}", edit.text), "📚日]]");
+            assert_eq!(edit.select, (8, 8));
+        }
+    }
 
     #[test]
     fn wiki_completion_preserves_aliases_and_uses_character_offsets() {

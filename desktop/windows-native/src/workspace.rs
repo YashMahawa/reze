@@ -14,6 +14,39 @@ pub fn note_path(path: &Path) -> bool {
     })
 }
 
+/// Keep the first 60 distinct stems in alphabetical order, independent of
+/// the order in which the filesystem returns entries.
+pub fn note_names(folder: &Path) -> Vec<String> {
+    use std::collections::BTreeSet;
+
+    fn walk(folder: &Path, depth: u8, names: &mut BTreeSet<(String, String)>) {
+        let Ok(entries) = fs::read_dir(folder) else { return };
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else { continue };
+            let path = entry.path();
+            if kind.is_dir() && depth < 3 {
+                walk(&path, depth + 1, names);
+            } else if kind.is_file() && path.extension().is_some_and(|ext| {
+                ["md", "smd", "reze"].iter().any(|suffix| ext.eq_ignore_ascii_case(suffix))
+            }) {
+                if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
+                    names.insert((stem.to_lowercase(), stem.to_owned()));
+                    if names.len() > 60 {
+                        names.pop_last();
+                    }
+                }
+            }
+        }
+    }
+
+    let mut names = BTreeSet::new();
+    walk(folder, 0, &mut names);
+    names.into_iter().map(|(_, name)| name).collect()
+}
+
 impl Entry {
     pub fn scan(root: PathBuf, cancelled: impl Fn() -> bool) -> Self {
         let mut budget = 20_000;
@@ -87,6 +120,26 @@ fn walk(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn note_menu_sorts_stems_across_three_subfolders_and_limits_results() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::create_dir_all(root.join("one/two/three/four")).unwrap();
+        for file in [
+            "Z.md", "a.SMD", "one/Z.reze", "one/two/three/b.reze",
+            "one/two/three/four/deep.md", ".hidden.md", "other.markdown",
+        ] {
+            fs::write(root.join(file), "").unwrap();
+        }
+        assert_eq!(note_names(root), ["a", "b", "Z"]);
+        for i in 0..61 {
+            fs::write(root.join(format!("{i:02}.md")), "").unwrap();
+        }
+        let names = note_names(root);
+        assert_eq!(names.len(), 60);
+        assert_eq!(names[59], "59");
+    }
 
     #[test]
     fn hides_asset_only_directories_and_keeps_ancestors_of_notes() {

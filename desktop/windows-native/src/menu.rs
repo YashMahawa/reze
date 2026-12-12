@@ -20,6 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindow, PostMessageW, GW_OW
 
 pub struct Item {
     pub command: usize,
+    pub highlighted: bool,
     pub label: String,
     pub checked: bool,
     pub icon: Option<Icon>,
@@ -33,6 +34,7 @@ impl Item {
     pub fn new(command: usize, label: impl Into<String>) -> Self {
         Self {
             command,
+            highlighted: false,
             label: label.into(),
             checked: false,
             icon: None,
@@ -78,6 +80,8 @@ struct Menu<'a> {
     selected: Cell<Option<usize>>,
     result: Cell<Option<usize>>,
     rows: Vec<RECT>,
+    scroll: Cell<i32>,
+    max_scroll: i32,
     rules: Vec<i32>,
     dpi: i32,
     /// No system frame (Windows 10, Wine): draw a hairline ourselves.
@@ -91,7 +95,15 @@ impl Menu<'_> {
         value * self.dpi / 96
     }
 
-    fn hit(&self, point: POINT) -> Option<usize> {
+    fn row(&self, index: usize) -> RECT {
+        let mut row = self.rows[index];
+        row.top -= self.scroll.get();
+        row.bottom -= self.scroll.get();
+        row
+    }
+
+    fn hit(&self, mut point: POINT) -> Option<usize> {
+        point.y += self.scroll.get();
         self.rows
             .iter()
             .position(|row| unsafe { PtInRect(row, point) } != 0)
@@ -139,9 +151,11 @@ pub unsafe fn show(owner: HWND, anchor: RECT, items: &[Item], style: Style) -> u
         style,
         canvas: Canvas::new().ok(),
         icons: RefCell::new(Icons::default()),
-        selected: Cell::new(None),
+        selected: Cell::new(items.iter().position(|item| item.highlighted && item.enabled)),
         result: Cell::new(None),
         rows: Vec::new(),
+        scroll: Cell::new(0),
+        max_scroll: 0,
         rules: Vec::new(),
         dpi,
         edge: Cell::new(None),
@@ -203,7 +217,13 @@ pub unsafe fn show(owner: HWND, anchor: RECT, items: &[Item], style: Style) -> u
     }
     let work = info.rcWork;
     let width = width.min(work.right - work.left);
-    let height = height.min(work.bottom - work.top);
+    // Keep large note lists compact and scroll the selection into view.
+    let mut viewport = height.min(work.bottom - work.top);
+    if model.selected.get().is_some() {
+        viewport = viewport.min(13 * row + 2 * pad);
+    }
+    model.max_scroll = height - viewport;
+    let height = viewport;
     // Open at the pointer (or under the button), flipping left or up when
     // the screen edge is near, like the system's own menus.
     let x = if anchor.left + width <= work.right {
@@ -291,7 +311,14 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
     let Some(menu) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Menu<'_>).as_ref() else {
         return DefWindowProcW(hwnd, msg, w, l);
     };
-    let select = |index| {
+    let select = |index: Option<usize>| {
+        if let Some(i) = index {
+            let row = menu.row(i);
+            let pad = menu.px(6);
+            let bottom = menu.rows.last().unwrap().bottom - menu.max_scroll;
+            let delta = (row.top - pad).min(0) + (row.bottom - bottom).max(0);
+            menu.scroll.set((menu.scroll.get() + delta).clamp(0, menu.max_scroll));
+        }
         if menu.selected.get() != index {
             menu.selected.set(index);
             InvalidateRect(hwnd, null(), 0);
@@ -319,13 +346,14 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                         }
                         if let Some(index) = menu.selected.get() {
                             canvas.rounded(
-                                menu.rows[index],
+                                menu.row(index),
                                 menu.px(6) as f32,
                                 style.selected,
                                 None,
                             );
                         }
                         for &y in &menu.rules {
+                            let y = y - menu.scroll.get();
                             canvas.rounded(
                                 RECT {
                                     left: menu.px(12),
@@ -350,7 +378,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             let previous = SelectObject(hdc, style.font);
             SetBkMode(hdc, TRANSPARENT as i32);
             for (index, item) in menu.items.iter().enumerate() {
-                let row = menu.rows[index];
+                let row = menu.row(index);
+                if row.bottom <= 0 || row.top >= area.bottom {
+                    continue;
+                }
                 let behind = if menu.selected.get() == Some(index) {
                     style.selected
                 } else {
@@ -412,6 +443,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             SelectObject(hdc, previous);
             EndPaint(hwnd, &paint);
         }
+        WM_MOUSEWHEEL if menu.max_scroll > 0 => {
+            let direction = ((w >> 16) as i16).signum() as i32;
+            let offset = menu.scroll.get() - direction * 3 * menu.px(36);
+            menu.scroll.set(offset.clamp(0, menu.max_scroll));
+            menu.selected.set(None);
+            InvalidateRect(hwnd, null(), 0);
+        }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP => {
             let point = POINT {
                 x: l as i16 as i32,
@@ -420,7 +458,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             let mut area = RECT::default();
             GetClientRect(hwnd, &mut area);
             let inside = PtInRect(&area, point) != 0;
-            let hit = menu.hit(point);
+            let hit = inside.then(|| menu.hit(point)).flatten();
             match msg {
                 WM_LBUTTONUP | WM_RBUTTONUP if hit.is_some() => menu.result.set(Some(command(hit))),
                 WM_LBUTTONDOWN if !inside => menu.result.set(Some(0)),

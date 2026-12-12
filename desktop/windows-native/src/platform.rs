@@ -216,17 +216,6 @@ const PALETTE_COMMANDS: &[(usize, &str)] = &[
     (NEW_WINDOW, "New window"),
     (SEARCH_FOLDER, "Search across notes"),
 ];
-const INSERTIONS: &[(&str, &str, Option<(usize, usize)>)] = &[
-    ("Heading", "## Heading", Some((3, 10))),
-    ("Task list", "- [ ] Task", Some((6, 10))),
-    ("Callout", "> [!note] Note\n> Details", Some((17, 24))),
-    ("Display equation", "$$\nx^2\n$$", Some((3, 6))),
-    ("Code block", "```\ncode\n```", Some((4, 8))),
-    ("Mermaid diagram", "```mermaid\nflowchart LR\n  A --> B\n```", None),
-    ("Table", "| A | B |\n|---|---|\n|   |   |", None),
-    ("Step cards", "```reze-steps\n# Steps\n## First step\nDescribe the first step.\n## Second step\nDescribe the second step.\n```", None),
-    ("Horizontal rule", "---", None),
-];
 const EXPORT_DONE: u32 = WM_APP + 3;
 const AGENT_REQUEST: u32 = WM_APP + 21;
 const RECENT_FIRST: usize = 200;
@@ -3539,6 +3528,66 @@ impl Window {
         true
     }
 
+    unsafe fn caret_menu<'a>(&self, labels: impl Iterator<Item = &'a str>) -> Option<usize> {
+        let mut items: Vec<_> = labels
+            .enumerate()
+            .map(|(i, label)| menu::Item::new(i + 1, label))
+            .collect();
+        items.first_mut()?.highlighted = true;
+        let source = self.source.get();
+        let owner = GetParent(source);
+        SendMessageW(source, EM_SCROLLCARET, 0, 0);
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        let mut anchor = if GetGUIThreadInfo(0, &mut info) != 0 && info.hwndCaret == source {
+            info.rcCaret
+        } else {
+            let mut at = 0u32;
+            SendMessageW(source, EM_GETSEL, &mut at as *mut u32 as usize, 0);
+            let point = live::position(source, at as i32);
+            RECT {
+                left: point.x,
+                right: point.x,
+                top: point.y,
+                bottom: point.y + 20 * GetDpiForWindow(source).max(96) as i32 / 96,
+            }
+        };
+        MapWindowPoints(source, null_mut(), (&mut anchor as *mut RECT).cast(), 2);
+        let colors = self.colors();
+        let choice = menu::show(
+            owner,
+            anchor,
+            &items,
+            menu::Style {
+                background: colors.surface,
+                selected: colors.tabs,
+                ink: colors.text,
+                font: ui_font(owner),
+            },
+        );
+        if GetForegroundWindow() == owner {
+            SetFocus(source);
+        }
+        choice.checked_sub(1)
+    }
+
+    unsafe fn insert_choice(&self, at: usize, trigger: &str, edit: impl FnOnce(&str) -> Edit) {
+        // The menu pumps messages. Recheck the trigger and selection before editing.
+        let text = self.source_text();
+        let len = trigger.chars().count();
+        let before = text.chars().skip(at.saturating_sub(len)).take(len);
+        if self.selection(&text) != (at, at) || !before.eq(trigger.chars()) {
+            return;
+        }
+        use windows::Win32::UI::Controls::RichEdit::EM_STOPGROUPTYPING;
+        SendMessageW(self.source.get(), EM_STOPGROUPTYPING, 0, 0);
+        self.apply_edit(&text, edit(&text));
+        SendMessageW(self.source.get(), EM_STOPGROUPTYPING, 0, 0);
+        SendMessageW(self.source.get(), EM_SCROLLCARET, 0, 0);
+    }
+
     unsafe fn edit_key(&self, event: &MSG) -> bool {
         if event.hwnd != self.source.get() {
             return false;
@@ -3554,7 +3603,11 @@ impl Window {
                 }
                 return true;
             }
-            return false;
+            // Source otherwise keeps its native typing behavior.
+            let typed = char::from_u32(event.wParam as u32);
+            if event.message != WM_CHAR || !matches!(typed, Some('/' | '[' | ']')) {
+                return false;
+            }
         }
         let action = match (event.message, event.wParam) {
             (WM_KEYDOWN, 13 | 32 | 66 | 73 | 75 | 86) if GetKeyState(VK_CONTROL as i32) < 0 => {
@@ -3585,41 +3638,16 @@ impl Window {
             return start == end && self.wikilink_command(action, &text, start);
         }
         if event.message == WM_CHAR && action == 47 {
-            let before: String = text.chars().take(start).collect();
-            if start != end
-                || !before
-                    .rsplit('\n')
-                    .next()
-                    .unwrap_or_default()
-                    .trim()
-                    .is_empty()
-                || editing::in_code(&before)
-            {
+            if start != end || !text.chars().take(start).last().is_none_or(char::is_whitespace) {
                 return false;
             }
-            let labels: Vec<_> = INSERTIONS.iter().map(|entry| entry.0).collect();
-            let Some(index) = picker::choose(
-                GetParent(self.source.get()),
-                "Insert into note",
-                "",
-                &labels,
-            ) else {
-                return true;
-            };
-            let (_, insert, selection) = INSERTIONS[index];
-            let (from, to) = selection.unwrap_or_else(|| {
-                let end = insert.chars().count();
-                (end, end)
-            });
-            self.apply_edit(
-                &text,
-                Edit {
-                    start,
-                    end,
-                    text: insert.to_owned(),
-                    select: (start + from, start + to),
-                },
-            );
+            // Let RichEdit type the slash first so Esc leaves it in place.
+            SendMessageW(event.hwnd, WM_CHAR, action, event.lParam);
+            if let Some(index) = self.caret_menu(editor::SLASH.iter().map(|entry| entry.0)) {
+                self.insert_choice(start + 1, "/", |_| {
+                    editor::slash_edit(start, editor::SLASH[index].1)
+                });
+            }
             return true;
         }
         let edit = match (event.message, action) {
@@ -3634,7 +3662,23 @@ impl Window {
             _ => None,
         };
         if let Some(edit) = edit {
+            let caret = edit.select.0;
             self.apply_edit(&text, edit);
+            if event.message == WM_CHAR
+                && action == b'[' as usize
+                && start == end
+                && text.chars().take(start).last() == Some('[')
+            {
+                let folder = self.document.borrow().path().and_then(Path::parent).map(PathBuf::from);
+                if let Some(folder) = folder {
+                    let names = crate::workspace::note_names(&folder);
+                    if let Some(index) = self.caret_menu(names.iter().map(String::as_str)) {
+                        self.insert_choice(caret, "[[", |text| {
+                            editor::note_edit(text, caret, &names[index])
+                        });
+                    }
+                }
+            }
             return true;
         }
         false
