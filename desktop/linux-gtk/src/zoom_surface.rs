@@ -93,17 +93,20 @@ mod imp {
                 // A page that has just grown wider than the pane (opened
                 // magnified, or the pane narrowed) starts at its line starts.
                 let was_wide = horizontal.upper() > horizontal.page_size() + 0.5;
-                let value = self
-                    .pending_left
-                    .take()
-                    .unwrap_or_else(|| {
+                let pending = self.pending_left.take();
+                let value = if super::center_locked() {
+                    // Locked: the scrollbar stays in the middle with the page.
+                    ((space - f64::from(width)) / 2.0).max(0.0)
+                } else {
+                    pending.unwrap_or_else(|| {
                         if space > f64::from(width) && !was_wide {
                             super::line_starts_pan(room)
                         } else {
                             horizontal.value()
                         }
                     })
-                    .clamp(0.0, (space - f64::from(width)).max(0.0));
+                }
+                .clamp(0.0, (space - f64::from(width)).max(0.0));
                 horizontal.configure(
                     value,
                     0.0,
@@ -381,15 +384,11 @@ impl Surface {
         if self.reflows() {
             return 0.0;
         }
-        let (left, space, room) = self.layout(width, scale);
+        let (left, space, _) = self.layout(width, scale);
         let pan = if center_locked() {
-            // Locked, a page that fits is centred; one wider than the pane
-            // keeps its line starts in view rather than clipping both sides.
-            if space > f64::from(width) {
-                line_starts_pan(room).clamp(0.0, space - f64::from(width))
-            } else {
-                ((space - f64::from(width)) / 2.0).max(0.0)
-            }
+            // Locked, the page is magnified about the middle of the reading
+            // column: it stays centred however far it is zoomed.
+            ((space - f64::from(width)) / 2.0).max(0.0)
         } else {
             self.pan().clamp(0.0, (space - f64::from(width)).max(0.0))
         };
@@ -883,6 +882,36 @@ mod reflow_tests {
         surface.imp().scale.set(Some(1.5));
         surface.relayout_for_zoom();
         assert_eq!(surface.laid_out(800), 800);
+    }
+
+    /// With the centre lock on, a zoom magnifies about the middle of the
+    /// reading column: past the pane's width the page and its scrollbar
+    /// stay centred instead of growing from the left edge.
+    #[gtk::test]
+    fn a_locked_zoom_keeps_the_column_centred() {
+        use gtk::prelude::*;
+        super::set_center_lock(true);
+        let view = crate::decorations::ReaderView::new();
+        view.set_left_margin(100);
+        view.set_right_margin(100);
+        let pane = gtk::ScrolledWindow::builder().child(&view).build();
+        let surface = Surface::new(&pane, &pane, &view);
+        let window = gtk::Window::builder().child(&surface).default_width(800).default_height(600).build();
+        window.present();
+        for scale in [1.0, 1.5, 2.4] {
+            surface.zoom_now(scale, (100.0, 100.0), None);
+            for _ in 0..20 {
+                gtk::glib::MainContext::default().iteration(false);
+            }
+            let width = surface.width();
+            let (left, column) = surface.column(width);
+            let centre = surface.translation(width, scale) + (left + column / 2.0) * scale;
+            assert!((centre - f64::from(width) / 2.0).abs() < 2.0, "at {scale}: the column's centre is at {centre} of {width}");
+            let horizontal = surface.imp().horizontal.borrow().clone().unwrap();
+            let middle = (horizontal.upper() - horizontal.page_size()) / 2.0;
+            assert!((horizontal.value() - middle).abs() < 1.0, "at {scale}: scrolled to {} of {middle}", horizontal.value());
+        }
+        window.close();
     }
 }
 
