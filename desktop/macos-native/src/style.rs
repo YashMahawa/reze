@@ -517,7 +517,15 @@ impl Writer<'_> {
             // Reze's own fences by their Reze names (`smd-chart` → `reze-chart`), as GTK.
             let name = language.to_lowercase();
             let name = name.strip_prefix("smd-").map_or(name.clone(), |rest| format!("reze-{rest}"));
-            append(&self.out, &format!("\u{2009}{name}\u{2009}"), &look);
+            match language_chip(&name, &look.font, &ink.accent) {
+                Some(chip) => {
+                    let start = self.out.length();
+                    self.out.appendAttributedString(&chip);
+                    let range = objc2_foundation::NSRange::new(start, self.out.length() - start);
+                    unsafe { self.out.addAttribute_value_range(NSParagraphStyleAttributeName, &*look.paragraph as &AnyObject, range) };
+                }
+                None => append(&self.out, &format!("\u{2009}{name}\u{2009}"), &look),
+            }
             // A Python cell's play button at the line's end (`crate::cells`).
             if crate::cells::is_cell(language) {
                 crate::cells::button(&self.out, &look.paragraph, code, self.page.folder, ink, self.page.scale, self.code_width(indent));
@@ -1719,4 +1727,32 @@ impl RoundedCell {
         let made = Self::alloc().set_ivars(RoundedIvars { fill: fill.retain(), radius, edge, bar });
         unsafe { objc2::msg_send![super(made), initWithTable: table, startingRow: 0isize, rowSpan: 1isize, startingColumn: 0isize, columnSpan: 1isize] }
     }
+}
+
+
+/// GTK's `.code-language` chip as an inline picture: the name in bold mono,
+/// accent on a 12% accent pill.
+fn language_chip(name: &str, font: &NSFont, accent: &NSColor) -> Option<Retained<NSAttributedString>> {
+    use objc2_app_kit::{NSBezierPath, NSForegroundColorAttributeName, NSImage, NSStringDrawing, NSTextAttachment};
+    use objc2_foundation::{NSDictionary, NSPoint, NSSize};
+    let text = NSString::from_str(name);
+    let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
+        NSDictionary::from_slices(&[NSFontAttributeName, NSForegroundColorAttributeName], &[font as &AnyObject, accent as &AnyObject])
+    };
+    let size = unsafe { text.sizeWithAttributes(Some(&attributes)) };
+    let em = font.pointSize();
+    let (pad_x, pad_y) = (0.7 * em, 0.18 * em);
+    let chip = NSSize::new((size.width + 2.0 * pad_x).ceil(), (size.height + 2.0 * pad_y).ceil());
+    let image = NSImage::initWithSize(<NSImage as AnyThread>::alloc(), chip);
+    #[allow(deprecated)]
+    image.lockFocus();
+    accent.colorWithAlphaComponent(0.12).setFill();
+    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(NSRect::new(NSPoint::new(0.0, 0.0), chip), chip.height / 2.0, chip.height / 2.0).fill();
+    unsafe { text.drawAtPoint_withAttributes(NSPoint::new(pad_x, pad_y), Some(&attributes)) };
+    #[allow(deprecated)]
+    image.unlockFocus();
+    let attachment = NSTextAttachment::new();
+    attachment.setImage(Some(&image));
+    attachment.setBounds(NSRect::new(NSPoint::new(0.0, font.descender() - pad_y), chip));
+    Some(NSAttributedString::attributedStringWithAttachment(&attachment))
 }
