@@ -238,6 +238,25 @@ mod tests {
         assert_eq!(fit((1600.0, 1600.0), 800.0, 360.0), (360.0, 360.0));
     }
 
+    #[test]
+    fn live_recognises_the_same_visual_fences_as_read() {
+        let note = include_str!("../probe/diagrams.md");
+        let chars: Vec<_> = note.chars().collect();
+        let mut fences = Vec::new();
+        for (span, element) in smd_document::live_elements_html(note) {
+            if !element.display() { continue; }
+            let smd_document::LiveElement::Diagram { source, .. } = element else { continue };
+            let block: String = chars[span.start as usize..span.end as usize].iter().collect();
+            let language = block.lines().next().unwrap().trim_start_matches('`');
+            if matches!(kind(&smd_document::fence_language(language)), Some(Kind::Engine)) {
+                assert!(source.contains("<svg"));
+                fences.push(language.to_owned());
+            }
+        }
+        // Includes the renamed tree fence, excludes the malformed chart.
+        assert_eq!(fences, ["smd-chart", "reze-tree", "smd-diagram"]);
+    }
+
     /// The probe's fixture: every figure renders, both decks parse, and only
     /// the broken chart falls back to code.
     #[test]

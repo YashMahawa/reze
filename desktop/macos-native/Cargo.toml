@@ -11,7 +11,7 @@ name = "Reze"
 path = "src/main.rs"
 
 [dependencies]
-smd-document = { path = "../../smd-core/document" }
+smd-document = { path = "../../smd-core/document", features = ["visuals"] }
 smd-core = { path = "../../smd-core" }
 smd-portable = { path = "../../smd-core/portable" }
 anyhow = "1"
