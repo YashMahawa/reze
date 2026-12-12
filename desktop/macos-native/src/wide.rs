@@ -6,9 +6,36 @@
 use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSAccessibility as _, NSUserInterfaceItemIdentification as _};
 use objc2_app_kit::{NSColor, NSEvent, NSImageView, NSResponder, NSScrollView, NSTextAttachment, NSTextView, NSView};
-use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize, NSString};
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_app_kit::NSAttributedStringAttachmentConveniences as _;
+use objc2::AnyThread as _;
+use objc2_app_kit::{NSImage, NSLayoutManager, NSTextContainer, NSTextStorage};
+use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSPoint, NSRange, NSRect, NSSize, NSString};
 
 const MARK: &str = "reze-wide";
+/// The attribute on a wide table's placeholder that carries the table.
+const TABLE: &str = "RezeWideTable";
+
+/// A wide table's place in the page: an empty picture the column's width
+/// and the table's height, carrying the table laid out at full `width`.
+/// `place` lays a sideways strip holding the real table over it.
+pub fn table_holder(table: &NSAttributedString, width: f64, column: f64) -> Retained<NSAttributedString> {
+    let storage = { let storage = NSTextStorage::new(); storage.setAttributedString(table); storage };
+    let layout = NSLayoutManager::new();
+    let container = NSTextContainer::initWithSize(NSTextContainer::alloc(), NSSize::new(width + 10.0, 1.0e7));
+    layout.addTextContainer(&container);
+    storage.addLayoutManager(&layout);
+    layout.ensureLayoutForTextContainer(&container);
+    let height = layout.usedRectForTextContainer(&container).size.height.ceil().max(8.0);
+    let image = NSImage::initWithSize(NSImage::alloc(), NSSize::new(column.max(8.0) - 12.0, height));
+    let attachment = NSTextAttachment::new();
+    attachment.setImage(Some(&image));
+    attachment.setBounds(NSRect::new(NSPoint::new(0.0, 0.0), image.size()));
+    let piece = NSMutableAttributedString::from_attributed_nsstring(&NSAttributedString::attributedStringWithAttachment(&attachment));
+    unsafe { piece.addAttribute_value_range(&NSString::from_str(TABLE), table as &AnyObject, NSRange::new(0, piece.length())) };
+    Retained::into_super(piece)
+}
 
 define_class!(
     /// Sideways only: a mostly vertical scroll goes on to the page.
@@ -59,6 +86,13 @@ pub fn place(text: &NSTextView, paper: &NSColor) {
         let value = unsafe { storage.attribute_atIndex_longestEffectiveRange_inRange(key, at, &mut span, NSRange::new(at, length - at)) };
         at = (span.location + span.length).max(at + 1);
         let Some(attachment) = value.and_then(|value| value.downcast::<NSTextAttachment>().ok()) else { continue };
+        let table = unsafe { storage.attribute_atIndex_effectiveRange(&NSString::from_str(TABLE), span.location, std::ptr::null_mut()) };
+        if let Some(table) = table.and_then(|value| value.downcast::<NSAttributedString>().ok()) {
+            let glyphs = unsafe { layout.glyphRangeForCharacterRange_actualCharacterRange(NSRange::new(span.location, 1), std::ptr::null_mut()) };
+            let glyph = layout.boundingRectForGlyphRange_inTextContainer(glyphs, &container);
+            table_strip(text, &table, NSRect::new(NSPoint::new(origin.x + padding, origin.y + glyph.origin.y), NSSize::new(column, glyph.size.height)), paper);
+            continue;
+        }
         let Some(image) = attachment.image() else { continue };
         let size = attachment.bounds().size;
         let size = if size.width > 0.0 { size } else { image.size() };
@@ -92,4 +126,33 @@ pub fn place(text: &NSTextView, paper: &NSColor) {
         strip.setAccessibilityElement(false);
         text.addSubview(&strip as &NSView);
     }
+}
+
+/// A strip holding the table itself, selectable and read by VoiceOver.
+fn table_strip(text: &NSTextView, table: &NSAttributedString, frame: NSRect, paper: &NSColor) {
+    let mtm = MainThreadMarker::from(text);
+    let strip: Retained<Strip> = unsafe { msg_send![Strip::alloc(mtm), initWithFrame: frame] };
+    strip.setIdentifier(Some(&NSString::from_str(MARK)));
+    strip.setHasHorizontalScroller(true);
+    strip.setHasVerticalScroller(false);
+    strip.setAutohidesScrollers(true);
+    strip.setBackgroundColor(paper);
+    strip.setDrawsBackground(true);
+    strip.setBorderType(objc2_app_kit::NSBorderType::NoBorder);
+    let storage = { let storage = NSTextStorage::new(); storage.setAttributedString(table); storage };
+    let layout = NSLayoutManager::new();
+    let container = NSTextContainer::initWithSize(NSTextContainer::alloc(), NSSize::new(1.0e6, 1.0e7));
+    layout.addTextContainer(&container);
+    storage.addLayoutManager(&layout);
+    layout.ensureLayoutForTextContainer(&container);
+    let used = layout.usedRectForTextContainer(&container).size;
+    let size = NSSize::new(used.width.ceil() + 12.0, frame.size.height);
+    container.setContainerSize(size);
+    let view = NSTextView::initWithFrame_textContainer(NSTextView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), size), Some(&container));
+    view.setEditable(false);
+    view.setSelectable(true);
+    view.setDrawsBackground(false);
+    view.setTextContainerInset(NSSize::new(0.0, 0.0));
+    strip.setDocumentView(Some(&view));
+    text.addSubview(&strip as &NSView);
 }

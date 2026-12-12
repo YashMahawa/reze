@@ -736,7 +736,11 @@ impl Writer<'_> {
             pieces.push(line);
         }
         let (mut widths, scroll) = smd_document::table_layout::table_column_widths(&measures, room as f32, body() as f32);
-        if scroll {
+        // Read's page scrolls a wide table sideways in its own strip, as
+        // GTK does; elsewhere (Live, slides, exports) it shrinks to fit.
+        let sideways = scroll && self.page.steps.is_some();
+        let saved = sideways.then(|| std::mem::replace(&mut self.out, NSMutableAttributedString::new()));
+        if scroll && !sideways {
             // One table can't scroll sideways inside the text here (GTK's
             // does): the least widths and the cells' text shrink together
             // to the column, so words stay whole instead of breaking.
@@ -755,7 +759,8 @@ impl Writer<'_> {
         table.setCollapsesBorders(true);
         table.setHidesEmptyCells(false);
         let total: f64 = widths.iter().map(|width| f64::from(*width)).sum::<f64>() + indent;
-        table.setValue_type_forDimension(total.min(self.page.width), NSTextBlockValueType::AbsoluteValueType, NSTextBlockDimension::Width);
+        let limit = if sideways { total } else { total.min(self.page.width) };
+        table.setValue_type_forDimension(limit, NSTextBlockValueType::AbsoluteValueType, NSTextBlockDimension::Width);
         for (index, (row, line)) in rows.iter().zip(pieces).enumerate() {
             let header = row.table_header;
             for (column, piece) in line.into_iter().enumerate() {
@@ -789,6 +794,14 @@ impl Writer<'_> {
                 let end = Look { font: font(body(), header, false, false), color: ink.text.clone(), paragraph: para, strike: false, shade: None };
                 append(&self.out, "\n", &end);
             }
+        }
+        if let Some(saved) = saved {
+            let wide = std::mem::replace(&mut self.out, saved);
+            let para = paragraph(0.0, 0.0, 0.0, 1.0);
+            let holder = crate::wide::table_holder(&wide, total, self.page.width);
+            append_attachment(&self.out, &holder, &para);
+            let end = Look { font: font(body(), false, false, false), color: ink.text.clone(), paragraph: para, strike: false, shade: None };
+            append(&self.out, "\n", &end);
         }
         // AppKit drops margins below a table with collapsed borders: a
         // short empty line gives the space instead.
