@@ -133,7 +133,15 @@ pub fn backspace_edit(text: &str, start: usize, end: usize) -> Option<Edit> {
     })
 }
 
-pub fn enter_edit(text: &str, start: usize, end: usize) -> Option<Edit> {
+pub fn enter_edit(text: &str, start: usize, end: usize, shift: bool) -> Option<Edit> {
+    if shift {
+        return Some(Edit {
+            start,
+            end,
+            text: "\n".into(),
+            select: (start + 1, start + 1),
+        });
+    }
     if start != end {
         return None;
     }
@@ -312,8 +320,18 @@ mod tests {
     }
 
     #[test]
+    fn shift_enter_inserts_only_a_line_break() {
+        for (text, start, end) in [("1. 🧪", 4, 4), ("- ", 2, 2), ("> quote", 2, 7)] {
+            let edit = enter_edit(text, start, end, true).unwrap();
+            assert_eq!((edit.start, edit.end), (start, end));
+            assert_eq!(edit.text, "\n");
+            assert_eq!(edit.select, (start + 1, start + 1));
+        }
+    }
+
+    #[test]
     fn list_continuation_uses_the_shared_char_offsets() {
-        let edit = enter_edit("1. 🧪", 4, 4).unwrap();
+        let edit = enter_edit("1. 🧪", 4, 4, false).unwrap();
         assert_eq!(edit.text, "\n2. ");
         assert_eq!(edit.select, (8, 8));
     }

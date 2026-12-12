@@ -3629,7 +3629,10 @@ impl Window {
             }
             return true;
         }
-        if self.mode.get() == Mode::Source {
+        // Handle Shift+Enter before RichEdit can turn it into a soft break.
+        let shift_enter = event.message == WM_KEYDOWN && event.wParam == 13 && shift
+            && GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_MENU as i32) >= 0;
+        if self.mode.get() == Mode::Source && !shift_enter {
             // Source otherwise keeps its native typing behavior.
             let typed = char::from_u32(event.wParam as u32);
             if event.message != WM_CHAR || !matches!(typed, Some('/' | '[' | ']')) {
@@ -3638,7 +3641,7 @@ impl Window {
         }
         let action = match (event.message, event.wParam) {
             // Ctrl+Shift+Enter previews a wiki link.
-            (WM_KEYDOWN, 13) if ctrl => 13,
+            (WM_KEYDOWN, 13) if ctrl || shift_enter => 13,
             (WM_KEYDOWN, 32 | 66 | 73 | 75) if ctrl && !shift => event.wParam,
             (WM_KEYDOWN, 8)
                 if GetKeyState(VK_CONTROL as i32) >= 0
@@ -3658,7 +3661,7 @@ impl Window {
         };
         let text = self.source_text();
         let (start, end) = self.selection(&text);
-        if event.message == WM_KEYDOWN && matches!(action, 13 | 32) {
+        if event.message == WM_KEYDOWN && ctrl && matches!(action, 13 | 32) {
             return start == end && self.wikilink_command(action, &text, start);
         }
         if event.message == WM_CHAR && action == 47 {
@@ -3678,7 +3681,7 @@ impl Window {
             (WM_KEYDOWN, 66) => Some(editing::toggle_inline(&text, start, end, "**")),
             (WM_KEYDOWN, 73) => Some(editing::toggle_inline(&text, start, end, "*")),
             (WM_KEYDOWN, 75) => Some(editing::make_link(&text, start, end)),
-            (WM_CHAR, 13) => editor::enter_edit(&text, start, end),
+            (WM_KEYDOWN | WM_CHAR, 13) => editor::enter_edit(&text, start, end, shift),
             (WM_KEYDOWN, 8) => editor::backspace_edit(&text, start, end),
             (WM_CHAR, key) if self.session.borrow().preferences.auto_pair => {
                 char::from_u32(key as u32).and_then(|ch| editor::pair_edit(&text, start, end, ch))
