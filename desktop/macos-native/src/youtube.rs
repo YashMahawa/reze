@@ -3,7 +3,7 @@
 //! play button in the middle. Thumbnails come from img.youtube.com once,
 //! fetched with the system's curl off the main thread, and are kept in
 //! ~/Library/Caches/Reze/youtube; offline, the card says so. With
-//! Settings › Load web previews off, nothing is fetched and the card is a
+//! Settings › Show YouTube thumbnails off, nothing is fetched and the card is a
 //! placeholder that says previews are off.
 
 use std::collections::HashMap;
@@ -21,7 +21,7 @@ use crate::chrome::{draw_text, manrope};
 /// GTK's card: 640 by 360, an 18-point radius.
 const SIZE: (f64, f64) = (640.0, 360.0);
 
-/// Settings › Load web previews (saved as `web_previews`, on by default):
+/// Settings › Show YouTube thumbnails (saved as `web_previews`, on by default):
 /// 2 until read from the settings file.
 static PREVIEWS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 
@@ -162,7 +162,7 @@ pub fn card(id: &str, title: &str, room: f64) -> Option<Retained<NSAttributedStr
                 NSColor::colorWithSRGBRed_green_blue_alpha(0x1f as f64 / 255.0, 0x22 as f64 / 255.0, 0x29 as f64 / 255.0, 1.0).setFill();
                 NSBezierPath::fillRect(bounds);
                 let grey = NSColor::colorWithSRGBRed_green_blue_alpha(0xaa as f64 / 255.0, 0xb0 as f64 / 255.0, 0xbd as f64 / 255.0, 1.0);
-                let note = if previews { "Offline" } else { "Web previews off" };
+                let note = if previews { "Offline" } else { "Thumbnails off" };
                 draw_text(&format!("{note} · youtu.be/{id}"), &manrope(17.0 * scale, 400.0), &grey, 24.0 * scale, height - 28.0 * scale, width - 48.0 * scale);
             }
         }

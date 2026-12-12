@@ -1132,8 +1132,62 @@ fn parse_presentation(source: &str, callouts: bool, html: bool) -> Vec<Block> {
     if callouts {
         number_equations(&mut reader.output);
         youtube_cards(&mut reader.output);
+        bare_links(&mut reader.output);
     }
     reader.output
+}
+
+/// GFM's autolinked URLs: `https://…`, `http://…` and `www.…` written
+/// without `<>` are links too (closing punctuation stays text).
+fn bare_links(blocks: &mut [Block]) {
+    use std::sync::LazyLock;
+    static URL: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:https?://|www\.)[^\s<>\[\]]+").unwrap());
+    for block in blocks.iter_mut().filter(|block| block.kind != BlockKind::Code) {
+        if !block.runs.iter().any(|run| run.kind == RunKind::Text && run.target.is_none() && URL.is_match(&run.text)) {
+            continue;
+        }
+        let mut runs = Vec::with_capacity(block.runs.len() + 2);
+        for run in std::mem::take(&mut block.runs) {
+            if run.kind != RunKind::Text || run.target.is_some() || run.source_syntax.is_some() || run.marks & KBD != 0 {
+                runs.push(run);
+                continue;
+            }
+            let mut last = 0;
+            for found in URL.find_iter(&run.text) {
+                let mut url = found.as_str();
+                // Trailing punctuation, and a `)` with no `(` in the URL.
+                loop {
+                    let trimmed = url.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"', '*', '_', '~']);
+                    let trimmed = if trimmed.ends_with(')') && trimmed.matches('(').count() < trimmed.matches(')').count() {
+                        &trimmed[..trimmed.len() - 1]
+                    } else {
+                        trimmed
+                    };
+                    if trimmed.len() == url.len() {
+                        break;
+                    }
+                    url = trimmed;
+                }
+                if url.len() < 8 || !url.contains('.') {
+                    continue;
+                }
+                let start = found.start();
+                if start > last {
+                    runs.push(Run { text: run.text[last..start].to_owned(), target: None, ..run.clone() });
+                }
+                let target = if url.to_ascii_lowercase().starts_with("www.") { format!("https://{url}") } else { url.to_owned() };
+                runs.push(Run { text: url.to_owned(), target: Some(target), ..run.clone() });
+                last = start + url.len();
+            }
+            if last == 0 {
+                runs.push(run);
+            } else if last < run.text.len() {
+                runs.push(Run { text: run.text[last..].to_owned(), ..run });
+            }
+        }
+        block.runs = runs;
+    }
 }
 
 /// The URL when `text` (one paragraph's source) is only a YouTube link:
@@ -1687,5 +1741,25 @@ mod table_source_tests {
         // and \nonumber get none; \tag keeps its own and takes no number.
         assert_eq!(tags, vec![Some("(1)".into()), None, Some("(A)".into()), None, None, Some("(2)".into())]);
         assert_eq!(blocks[0].runs.iter().map(|r| r.text.as_str()).collect::<String>(), "See (1) and 2.");
+    }
+
+    #[test]
+    fn bare_urls_are_links() {
+        let blocks = rich_presentation("Visit https://example.com/a_b. Or www.reze.dev, (see https://e.org/x) and `https://code.example` too.\n");
+        let links: Vec<(String, String)> = blocks[0]
+            .runs
+            .iter()
+            .filter_map(|run| run.target.clone().map(|target| (run.text.clone(), target)))
+            .collect();
+        assert_eq!(
+            links,
+            vec![
+                ("https://example.com/a_b".into(), "https://example.com/a_b".into()),
+                ("www.reze.dev".into(), "https://www.reze.dev".into()),
+                ("https://e.org/x".into(), "https://e.org/x".into()),
+            ]
+        );
+        let text: String = blocks[0].runs.iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(text, "Visit https://example.com/a_b. Or www.reze.dev, (see https://e.org/x) and https://code.example too.");
     }
 }

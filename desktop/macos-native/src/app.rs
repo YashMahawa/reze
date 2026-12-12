@@ -637,7 +637,7 @@ define_class!(
             }
         }
 
-        /// Settings › Load web previews: Read draws its YouTube cards again.
+        /// Settings › Show YouTube thumbnails: Read draws its YouTube cards again.
         #[unsafe(method(webPreviewsChosen:))]
         fn web_previews_chosen(&self, sender: &objc2_app_kit::NSButton) {
             self.invalidate_read(|b| b.runs.iter().any(|r| r.kind == smd_document::RunKind::Image) || crate::visual::kind(&b.language) == Some(crate::visual::Kind::Steps));

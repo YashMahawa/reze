@@ -27,7 +27,7 @@ pub struct Settings {
     pub width: Retained<NSSlider>,
     pub width_label: Retained<NSTextField>,
     reading: Retained<Reading>,
-    /// Reading › Load web previews (YouTube thumbnails).
+    /// Reading › Show YouTube thumbnails.
     pub web_previews: Retained<NSButton>,
     /// Appearance › Custom colour: a #RRGGBB seed for the whole palette.
     pub seed: Retained<NSTextField>,
@@ -234,7 +234,7 @@ impl Settings {
         content.addSubview(&note as &NSView);
         // The one remote request a note can make; the delegate saves it.
         let web_previews = unsafe {
-            NSButton::checkboxWithTitle_target_action(&NSString::from_str("Load web previews (YouTube thumbnails)"), Some(target), Some(sel!(webPreviewsChosen:)), mtm)
+            NSButton::checkboxWithTitle_target_action(&NSString::from_str("Show YouTube thumbnails"), Some(target), Some(sel!(webPreviewsChosen:)), mtm)
         };
         web_previews.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         web_previews.setFrame(NSRect::new(NSPoint::new(22.0, 56.0), NSSize::new(width - 44.0, 22.0)));
