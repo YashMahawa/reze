@@ -94,9 +94,14 @@ fn popup(
     button
 }
 
+/// The General page's height before Writing is added above it, and the
+/// top of its Reading part: `crate::settings_panel` splits it there.
+pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0;
+pub const READING_TOP: f64 = 230.0;
+
 impl Settings {
     pub fn new(mtm: MainThreadMarker, target: &AnyObject, scheme_action: Sel, accent_action: Sel, reading_changed: impl Fn() + 'static) -> Self {
-        let (width, height) = (crate::swatches::Swatches::width() + 48.0, 236.0 + 168.0 + 70.0);
+        let (width, height) = (crate::swatches::Swatches::width() + 48.0, GENERAL_HEIGHT);
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
@@ -229,7 +234,6 @@ impl Settings {
         let _ = &self.reading;
         let previews = if crate::youtube::web_previews() { NSControlStateValueOn } else { NSControlStateValueOff };
         self.web_previews.setState(previews);
-        self.window.makeKeyAndOrderFront(None);
     }
 
     /// Mark the saved theme colour and draw the swatches for `scheme`.

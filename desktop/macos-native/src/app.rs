@@ -1122,8 +1122,11 @@ impl Delegate {
             Settings::new(self.mtm(), target, sel!(schemeChosen:), sel!(accentChosen:), move || this.reading_changed())
         });
         crate::python_settings::attach(&settings.window);
-        let (scheme, _) = self.ink();
+        let (scheme, ink) = self.ink();
         settings.show(&self.ivars().appearance.borrow(), scheme);
+        if let Some(window) = self.ivars().window.get() {
+            crate::settings_panel::open(window, &settings.window, &ink);
+        }
     }
 
     /// Save one appearance choice and repaint with it.

@@ -1,0 +1,413 @@
+//! Settings as the GTK app shows them: a panel inside the note window,
+//! over the page blurred and dimmed, with the sections listed on the left
+//! (Appearance, Reading, Writing, Python) and the chosen one's controls in
+//! a card on the right, all in the palette's colours. A click on the dimmed
+//! page, the close button or Escape closes it.
+//!
+//! The controls are the ones `crate::settings`, `crate::settings_writing`
+//! and `crate::python_settings` build; this module only hosts them.
+
+use std::cell::{Cell, RefCell};
+
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Bool};
+use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
+use objc2_app_kit::NSAccessibility as _;
+use objc2_app_kit::{
+    NSAutoresizingMaskOptions, NSBezierPath, NSButton, NSColor, NSEvent, NSFont, NSImage, NSImageResizingMode, NSScrollView, NSTabView,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
+};
+use objc2_foundation::{NSEdgeInsets, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+
+const RADIUS: f64 = 28.0;
+const NAV: f64 = 232.0;
+const ROW: f64 = 44.0;
+
+pub struct CardIvars {
+    color: RefCell<Retained<NSColor>>,
+    radius: Cell<f64>,
+    /// The dimmed page: a click on it closes Settings.
+    closes: Cell<bool>,
+}
+
+define_class!(
+    /// A rounded fill: the panel's tint, a section's card, or the scrim.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = CardIvars]
+    struct Card;
+
+    impl Card {
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let radius = self.ivars().radius.get();
+            self.ivars().color.borrow().setFill();
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(self.bounds(), radius, radius).fill();
+        }
+
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {
+            if self.ivars().closes.get() {
+                close();
+            }
+        }
+    }
+);
+
+impl Card {
+    fn new(mtm: MainThreadMarker, color: &NSColor, radius: f64, closes: bool) -> Retained<Self> {
+        let made = Self::alloc(mtm).set_ivars(CardIvars { color: RefCell::new(color.retain()), radius: Cell::new(radius), closes: Cell::new(closes) });
+        unsafe { msg_send![super(made), initWithFrame: NSRect::ZERO] }
+    }
+
+    fn set_color(&self, color: &NSColor) {
+        *self.ivars().color.borrow_mut() = color.retain();
+        self.setNeedsDisplay(true);
+    }
+}
+
+define_class!(
+    /// The overlay: Escape (cancelOperation:) closes it from any control.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    struct Root;
+
+    impl Root {
+        #[unsafe(method(cancelOperation:))]
+        fn cancel_operation(&self, _sender: Option<&AnyObject>) {
+            close();
+        }
+
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            true
+        }
+    }
+);
+
+define_class!(
+    /// A view whose subviews lay out from the top, for the scrolled page.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    struct Flipped;
+
+    impl Flipped {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+    }
+);
+
+pub struct NavIvars {
+    titles: Vec<&'static str>,
+    selected: Cell<usize>,
+    text: RefCell<Retained<NSColor>>,
+    tonal: RefCell<Retained<NSColor>>,
+    on_tonal: RefCell<Retained<NSColor>>,
+}
+
+define_class!(
+    /// "Settings" and the list of sections, the chosen one in a tonal pill.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = NavIvars]
+    struct Nav;
+
+    impl Nav {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let ivars = self.ivars();
+            let title = NSFont::boldSystemFontOfSize(26.0);
+            crate::chrome::draw_text("Settings", &title, &ivars.text.borrow(), 20.0, 42.0, NAV - 40.0);
+            let font = NSFont::systemFontOfSize(15.0);
+            for (index, name) in ivars.titles.iter().enumerate() {
+                let r = Self::row(index);
+                let chosen = index == ivars.selected.get();
+                if chosen {
+                    ivars.tonal.borrow().setFill();
+                    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, ROW / 2.0, ROW / 2.0).fill();
+                }
+                let color = if chosen { ivars.on_tonal.borrow().clone() } else { ivars.text.borrow().clone() };
+                crate::chrome::draw_text(name, &font, &color, r.origin.x + 18.0, r.origin.y + ROW / 2.0, r.size.width - 30.0);
+            }
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            let at = self.convertPoint_fromView(event.locationInWindow(), None);
+            if let Some(index) = (0..self.ivars().titles.len()).find(|index| {
+                let r = Self::row(*index);
+                at.y >= r.origin.y && at.y < r.origin.y + ROW && at.x >= r.origin.x && at.x <= r.origin.x + r.size.width
+            }) {
+                select(index);
+            }
+        }
+    }
+);
+
+impl Nav {
+    fn row(index: usize) -> NSRect {
+        NSRect::new(NSPoint::new(12.0, 80.0 + index as f64 * (ROW + 4.0)), NSSize::new(NAV - 24.0, ROW))
+    }
+}
+
+define_class!(
+    /// The close button's target.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    struct Closer;
+
+    unsafe impl NSObjectProtocol for Closer {}
+
+    impl Closer {
+        #[unsafe(method(close:))]
+        fn close_clicked(&self, _sender: Option<&AnyObject>) {
+            close();
+        }
+    }
+);
+
+struct Panel {
+    root: Retained<Root>,
+    scrim_tint: Retained<Card>,
+    panel: Retained<NSVisualEffectView>,
+    tint: Retained<Card>,
+    nav: Retained<Nav>,
+    card: Retained<Card>,
+    scroll: Retained<NSScrollView>,
+    close: Retained<NSButton>,
+    _closer: Retained<Closer>,
+    pages: Vec<Retained<NSView>>,
+    /// Python's page scrolls itself: it fills the card.
+    python: Retained<NSView>,
+}
+
+thread_local! {
+    static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
+}
+
+/// The panel's rounded shape, for the blur under it.
+fn mask(radius: f64) -> Retained<NSImage> {
+    let side = radius * 2.0 + 1.0;
+    let draw = block2::RcBlock::new(move |rect: NSRect| -> Bool {
+        NSColor::blackColor().setFill();
+        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect, radius, radius).fill();
+        Bool::YES
+    });
+    let image = NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(side, side), false, &draw);
+    image.setCapInsets(NSEdgeInsets { top: radius, left: radius, bottom: radius, right: radius });
+    image.setResizingMode(NSImageResizingMode::Stretch);
+    image
+}
+
+fn blur(mtm: MainThreadMarker, material: NSVisualEffectMaterial) -> Retained<NSVisualEffectView> {
+    let view = NSVisualEffectView::new(mtm);
+    view.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
+    view.setMaterial(material);
+    view.setState(NSVisualEffectState::Active);
+    view
+}
+
+/// Split the General tab's controls into Appearance, Reading and Writing
+/// pages by where `crate::settings` and `crate::settings_writing` put them.
+fn general_pages(mtm: MainThreadMarker, holder: &NSView) -> Vec<Retained<NSView>> {
+    let lift = holder.frame().size.height - crate::settings::GENERAL_HEIGHT - crate::settings_writing::HEIGHT;
+    // Bottom edges, in the holder: Reading below its top, Appearance above
+    // it, Writing above the General page.
+    let reading_top = crate::settings::READING_TOP + lift;
+    let general_top = crate::settings::GENERAL_HEIGHT + lift;
+    let mut groups: [Vec<Retained<NSView>>; 3] = Default::default();
+    for view in holder.subviews().iter() {
+        let y = view.frame().origin.y;
+        let group = if y >= general_top { 2 } else if y >= reading_top { 0 } else { 1 };
+        groups[group].push(view.clone());
+    }
+    groups
+        .into_iter()
+        .map(|views| {
+            let low = views.iter().map(|view| view.frame().origin.y).fold(f64::MAX, f64::min).min(f64::MAX);
+            let high = views.iter().map(|view| view.frame().origin.y + view.frame().size.height).fold(0.0, f64::max);
+            let width = holder.frame().size.width;
+            let height = (high - low).max(0.0) + 24.0;
+            let page = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height)));
+            for view in views {
+                view.removeFromSuperview();
+                let mut frame = view.frame();
+                frame.origin.y = frame.origin.y - low + 12.0;
+                view.setFrame(frame);
+                page.addSubview(&view);
+            }
+            page
+        })
+        .collect()
+}
+
+fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
+    let content = settings.contentView()?;
+    let tabs = content.subviews().iter().find_map(|view| view.downcast::<NSTabView>().ok())?;
+    let general = tabs.tabViewItemAtIndex(0).view(mtm)?;
+    let python = tabs.tabViewItemAtIndex(1).view(mtm)?;
+    tabs.tabViewItemAtIndex(0).setView(None);
+    tabs.tabViewItemAtIndex(1).setView(None);
+    let pages = general_pages(mtm, &general);
+
+    let root: Retained<Root> = unsafe { msg_send![Root::alloc(mtm), initWithFrame: NSRect::ZERO] };
+    root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    let scrim = blur(mtm, NSVisualEffectMaterial::FullScreenUI);
+    scrim.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    root.addSubview(&scrim);
+    let scrim_tint = Card::new(mtm, &NSColor::clearColor(), 0.0, true);
+    scrim_tint.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    root.addSubview(&scrim_tint);
+
+    let panel = blur(mtm, NSVisualEffectMaterial::Popover);
+    panel.setMaskImage(Some(&mask(RADIUS)));
+    panel.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewMinXMargin
+            | NSAutoresizingMaskOptions::ViewMaxXMargin
+            | NSAutoresizingMaskOptions::ViewMinYMargin
+            | NSAutoresizingMaskOptions::ViewMaxYMargin,
+    );
+    root.addSubview(&panel);
+    let tint = Card::new(mtm, &NSColor::clearColor(), RADIUS, false);
+    tint.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    panel.addSubview(&tint);
+
+    let nav = {
+        let made = Nav::alloc(mtm).set_ivars(NavIvars {
+            titles: vec!["Appearance", "Reading", "Writing", "Python"],
+            selected: Cell::new(0),
+            text: RefCell::new(NSColor::textColor()),
+            tonal: RefCell::new(NSColor::controlAccentColor()),
+            on_tonal: RefCell::new(NSColor::textColor()),
+        });
+        let nav: Retained<Nav> = unsafe { msg_send![super(made), initWithFrame: NSRect::ZERO] };
+        nav
+    };
+    nav.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
+    panel.addSubview(&nav);
+
+    let card = Card::new(mtm, &NSColor::clearColor(), 20.0, false);
+    card.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    panel.addSubview(&card);
+    let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), NSRect::ZERO);
+    scroll.setHasVerticalScroller(true);
+    scroll.setDrawsBackground(false);
+    scroll.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    card.addSubview(&scroll);
+    python.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    python.setHidden(true);
+    card.addSubview(&python);
+
+    let closer: Retained<Closer> = unsafe { msg_send![Closer::alloc(mtm), init] };
+    let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str("✕"), Some(&closer), Some(sel!(close:)), mtm) };
+    close.setBordered(false);
+    close.setFont(Some(&NSFont::systemFontOfSize(17.0)));
+    close.setAccessibilityLabel(Some(&NSString::from_str("Close Settings")));
+    close.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMinYMargin);
+    panel.addSubview(&close);
+
+    Some(Panel { root, scrim_tint, panel, tint, nav, card, scroll, close, _closer: closer, pages, python })
+}
+
+fn layout(state: &Panel, bounds: NSSize) {
+    state.root.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), bounds));
+    for view in state.root.subviews().iter().take(2) {
+        view.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), bounds));
+    }
+    let size = NSSize::new((bounds.width - 64.0).clamp(560.0, 1040.0).min(bounds.width), (bounds.height - 64.0).clamp(420.0, 720.0).min(bounds.height));
+    state.panel.setFrame(NSRect::new(NSPoint::new(((bounds.width - size.width) / 2.0).round(), ((bounds.height - size.height) / 2.0).round()), size));
+    state.tint.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
+    state.nav.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(NAV, size.height)));
+    let card = NSRect::new(NSPoint::new(NAV + 4.0, 20.0), NSSize::new(size.width - NAV - 24.0, size.height - 76.0));
+    state.card.setFrame(card);
+    let inner = NSRect::new(NSPoint::new(8.0, 8.0), NSSize::new(card.size.width - 16.0, card.size.height - 16.0));
+    state.scroll.setFrame(inner);
+    state.python.setFrame(inner);
+    state.close.setFrame(NSRect::new(NSPoint::new(size.width - 56.0, size.height - 54.0), NSSize::new(36.0, 36.0)));
+}
+
+fn show_page(state: &Panel, index: usize) {
+    let python = index >= state.pages.len();
+    state.python.setHidden(!python);
+    state.scroll.setHidden(python);
+    if let Some(page) = state.pages.get(index) {
+        let mtm = MainThreadMarker::from(&*state.root);
+        let width = state.scroll.contentSize().width;
+        let frame = page.frame();
+        let document: Retained<Flipped> = unsafe {
+            msg_send![Flipped::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, frame.size.height + 16.0))]
+        };
+        page.removeFromSuperview();
+        page.setFrame(NSRect::new(NSPoint::new(8.0, 8.0), frame.size));
+        document.addSubview(page);
+        state.scroll.setDocumentView(Some(&document));
+    }
+}
+
+/// Choose a section: 0 Appearance, 1 Reading, 2 Writing, 3 Python.
+pub fn select(index: usize) {
+    PANEL.with(|slot| {
+        if let Some(state) = slot.borrow().as_ref() {
+            state.nav.ivars().selected.set(index);
+            state.nav.setNeedsDisplay(true);
+            show_page(state, index);
+        }
+    });
+}
+
+/// Open Settings over `window`'s page, built from the controls in
+/// `settings` the first time, in the palette's colours.
+pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
+    let mtm = MainThreadMarker::from(window);
+    let Some(content) = window.contentView() else { return };
+    PANEL.with(|slot| {
+        if slot.borrow().is_none() {
+            *slot.borrow_mut() = build(mtm, settings);
+        }
+        let slot = slot.borrow();
+        let Some(state) = slot.as_ref() else { return };
+        let dim = if ink.dark { 0.5 } else { 0.34 };
+        state.scrim_tint.set_color(&NSColor::colorWithSRGBRed_green_blue_alpha(0.03, 0.02, 0.02, dim));
+        state.tint.set_color(&ink.frame.colorWithAlphaComponent(0.88));
+        state.card.set_color(&ink.paper.colorWithAlphaComponent(0.92));
+        *state.nav.ivars().text.borrow_mut() = ink.text.clone();
+        *state.nav.ivars().tonal.borrow_mut() = ink.tonal.clone();
+        *state.nav.ivars().on_tonal.borrow_mut() = ink.on_tonal.clone();
+        state.nav.setNeedsDisplay(true);
+        state.close.setContentTintColor(Some(&ink.text));
+        state.root.removeFromSuperview();
+        layout(state, content.bounds().size);
+        content.addSubview(&state.root);
+        show_page(state, state.nav.ivars().selected.get());
+        window.makeFirstResponder(Some(&state.root));
+    });
+}
+
+pub fn is_open() -> bool {
+    PANEL.with(|slot| slot.borrow().as_ref().is_some_and(|state| unsafe { state.root.superview() }.is_some()))
+}
+
+pub fn close() {
+    PANEL.with(|slot| {
+        if let Some(state) = slot.borrow().as_ref() {
+            state.root.removeFromSuperview();
+        }
+    });
+}

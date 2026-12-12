@@ -10,7 +10,7 @@ use objc2_app_kit::{NSColor, NSFont, NSPopUpButton, NSSwitch, NSTextField, NSVie
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 /// The section's height.
-const HEIGHT: f64 = 320.0;
+pub const HEIGHT: f64 = 320.0;
 
 /// Grow `window` at the bottom and lay the section there; `target`
 /// answers `spellToggled:`, `grammarToggled:` and `spellLanguageChosen:`.

@@ -296,6 +296,7 @@ pub fn show() {
     PAGE.with(|slot| {
         if let Some((page, tabs)) = slot.borrow().as_ref() {
             tabs.selectTabViewItemAtIndex(1);
+            crate::settings_panel::select(3);
             if page.ivars().found.borrow().is_some() {
                 page.discover();
             }
