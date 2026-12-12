@@ -43,6 +43,7 @@ export function expectedAssets(version, { android = false, windows = false, maco
   if (windows) roles["Windows x64 installer"] = new RegExp(`^Reze-${escape(version)}-windows-x64-setup\\.exe$`);
   if (macos) roles["macOS universal DMG"] = new RegExp(`^Reze-${escape(version)}-macos-universal\\.dmg$`);
   if (android) roles["Android arm64 release APK"] = new RegExp(`^Reze-${escape(version)}-arm64-release\\.apk$`);
+  if (android) roles["Android 32-bit ARM release APK"] = new RegExp(`^Reze-${escape(version)}-armeabi-v7a-release\\.apk$`);
   return roles;
 }
 export function validateAssets(tag, assets, options = {}) {

@@ -99,6 +99,14 @@ jobs:
           "$RUNNER_TEMP/py/bin/pip" install --disable-pip-version-check -q --require-hashes -r "$RUNNER_TEMP/packaging.txt"
           "$RUNNER_TEMP/py/bin/python" -m unittest discover -s android/app/src/test/python
           python3 -m unittest discover -s packaging/linux -p 'test_packaging.py' -k AgentBuildTools
+      - uses: actions/setup-python@v5
+        id: py311
+        with:
+          python-version: '3.11'
+      - name: Android Python also runs on 3.11 (the 32-bit ARM APK's Python)
+        run: |
+          "${{ steps.py311.outputs.python-path }}" -m compileall -q android/app/src/main/python
+          "${{ steps.py311.outputs.python-path }}" -m unittest discover -s android/app/src/test/python
 
   core:
     name: smd-core and smd-document

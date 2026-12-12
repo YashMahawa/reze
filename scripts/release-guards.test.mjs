@@ -69,7 +69,9 @@ test("a release needs every Linux package and, when asked, the Android release A
     assert.throws(() => validateAssets(tag, [{ ...linux[0], size: 0 }, ...linux.slice(1)]));
     assert.throws(() => validateAssets(tag, linux, { android: true }), /Android/);
     const apk = { name: `Reze-${version}-arm64-release.apk`, size: 30_000_000, state: "uploaded" };
-    assert.equal(validateAssets(tag, [...linux, apk], { android: true }), true);
+    const apk32 = { ...apk, name: `Reze-${version}-armeabi-v7a-release.apk` };
+    assert.equal(validateAssets(tag, [...linux, apk, apk32], { android: true }), true);
+    assert.throws(() => validateAssets(tag, [...linux, apk], { android: true }), /32-bit ARM/);
     assert.throws(() => validateAssets(tag, [...linux, { ...apk, name: "app-debug.apk" }], { android: true }));
     const dmg = { name: `Reze-${version}-macos-universal.dmg`, size: 9_000_000, state: "uploaded" };
     assert.throws(() => validateAssets(tag, linux, { macos: true }), /macOS/);
