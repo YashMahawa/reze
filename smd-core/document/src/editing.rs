@@ -978,7 +978,7 @@ fn decode_entities(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let Some(end) = rest[..rest.len().min(12)].find(';') else {
+        let Some(end) = rest.bytes().take(12).position(|byte| byte == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -1321,6 +1321,13 @@ mod tests {
         }
         assert_eq!(youtube_thumbnail_id("https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg"), Some("dQw4w9WgXcQ"));
         assert_eq!(youtube_markdown("https://youtu.be/dQw4w9WgXcQ", "A [live] set").unwrap(), "[![A \\[live\\] set](https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg)](https://youtu.be/dQw4w9WgXcQ)");
+    }
+
+    #[test]
+    fn unicode_entity_window_in_html_paste() {
+        let html = "<span>&amp;中文日本語 &amp;🐾🐾🐾</span>";
+        assert_eq!(html_to_markdown(html), "&中文日本語 &🐾🐾🐾");
+        assert_eq!(decode_entities("&abcdefghijé"), "&abcdefghijé");
     }
 
     #[test]

@@ -74,16 +74,13 @@ fn parse_block_scalar(
     let Some(block_indent) = block_indent else {
         return Some((String::new(), idx));
     };
+    // Explicit indentation must consist of spaces. Slicing by the
+    // requested width could consume content or split a UTF-8 character.
+    let prefix = " ".repeat(block_indent);
     let dedented: Vec<&str> = raw_content
         .into_iter()
-        .map(|line| {
-            if line.is_empty() {
-                ""
-            } else {
-                &line[block_indent.min(line.len())..]
-            }
-        })
-        .collect();
+        .map(|line| if line.is_empty() { Some("") } else { line.strip_prefix(&prefix) })
+        .collect::<Option<_>>()?;
     let mut out = String::new();
     if style == '|' {
         out = dedented.join("\n");
@@ -311,4 +308,16 @@ pub(super) fn parse_block_mapping(
         idx = next_idx;
     }
     Some((result, idx))
+}
+
+#[test]
+fn unicode_block_scalar_requires_the_declared_spaces() {
+    for style in ["|2-", ">2-"] {
+        for text in ["é", "中文", "🐾", "plain"] {
+            let md = format!("---\ntitle: {style}\n {text}\n---\nBody");
+            assert!(super::parse_frontmatter(&md).is_none(), "{md}");
+            let md = format!("---\ntitle: {style}\n  {text}\n---\nBody");
+            assert!(super::parse_frontmatter(&md).is_some(), "{md}");
+        }
+    }
 }
