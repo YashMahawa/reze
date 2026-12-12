@@ -3608,16 +3608,17 @@ impl Window {
         if event.hwnd != self.source.get() {
             return false;
         }
-        if self.mode.get() == Mode::Source {
-            if event.message == WM_KEYDOWN
-                && event.wParam == 86
-                && GetKeyState(VK_CONTROL as i32) < 0
-            {
-                if !self.paste() {
-                    SendMessageW(event.hwnd, EM_PASTESPECIAL, CF_UNICODETEXT as usize, 0);
-                }
-                return true;
+        if event.message == WM_KEYDOWN && event.wParam == 86
+            && GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0
+        {
+            if GetKeyState(VK_SHIFT as i32) < 0 {
+                SendMessageW(event.hwnd, EM_PASTESPECIAL, CF_UNICODETEXT as usize, 0);
+            } else {
+                SendMessageW(event.hwnd, WM_PASTE, 0, 0);
             }
+            return true;
+        }
+        if self.mode.get() == Mode::Source {
             // Source otherwise keeps its native typing behavior.
             let typed = char::from_u32(event.wParam as u32);
             if event.message != WM_CHAR || !matches!(typed, Some('/' | '[' | ']')) {
@@ -3625,7 +3626,7 @@ impl Window {
             }
         }
         let action = match (event.message, event.wParam) {
-            (WM_KEYDOWN, 13 | 32 | 66 | 73 | 75 | 86) if GetKeyState(VK_CONTROL as i32) < 0 => {
+            (WM_KEYDOWN, 13 | 32 | 66 | 73 | 75) if GetKeyState(VK_CONTROL as i32) < 0 => {
                 event.wParam
             }
             (WM_KEYDOWN, 8)
@@ -3644,9 +3645,6 @@ impl Window {
             }
             _ => return false,
         };
-        if event.message == WM_KEYDOWN && action == 86 {
-            return self.paste();
-        }
         let text = self.source_text();
         let (start, end) = self.selection(&text);
         if event.message == WM_KEYDOWN && matches!(action, 13 | 32) {
