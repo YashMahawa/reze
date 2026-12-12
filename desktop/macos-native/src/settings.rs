@@ -83,6 +83,7 @@ fn popup(
     action: Sel,
 ) -> Retained<NSPopUpButton> {
     let button = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), frame, false);
+    button.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
     for title in titles {
         button.addItemWithTitle(&NSString::from_str(title));
     }
@@ -117,6 +118,7 @@ impl Settings {
         let rows: [(&str, f64); 2] = [("Theme", height - 86.0), ("Theme colour", height - 128.0)];
         for (title, y) in rows {
             let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
+            label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
             label.setFrame(NSRect::new(NSPoint::new(24.0, y + 3.0), NSSize::new(140.0, 20.0)));
             content.addSubview(&label as &NSView);
         }
@@ -141,6 +143,7 @@ impl Settings {
         content.addSubview(&accent as &NSView);
         // GTK's row of swatches, with its caption under it.
         let caption = NSTextField::labelWithString(&NSString::from_str(""), mtm);
+        caption.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         caption.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
         caption.setFrame(NSRect::new(NSPoint::new(24.0, height - 214.0), NSSize::new(width - 48.0, 20.0)));
         let swatches = crate::swatches::Swatches::new(mtm, NSPoint::new(23.0, height - 186.0), &accent, target, &caption);
@@ -158,6 +161,7 @@ impl Settings {
         content.addSubview(&heading as &NSView);
         for (title, y) in [("Reading font", 168.0), ("Reading width", 128.0)] {
             let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
+            label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
             label.setFrame(NSRect::new(NSPoint::new(24.0, y + 3.0), NSSize::new(140.0, 20.0)));
             content.addSubview(&label as &NSView);
         }
@@ -176,9 +180,11 @@ impl Settings {
         slider.setAccessibilityHelp(Some(&NSString::from_str("The page's share of the window, 50 to 150 percent.")));
         content.addSubview(&slider as &NSView);
         let width_label = NSTextField::labelWithString(&NSString::from_str("90%"), mtm);
+        width_label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         width_label.setFrame(NSRect::new(NSPoint::new(366.0, 131.0), NSSize::new(60.0, 20.0)));
         content.addSubview(&width_label as &NSView);
         let note = NSTextField::labelWithString(&NSString::from_str("Adapts to this window and fullscreen, without a fixed pixel limit."), mtm);
+        note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
         note.setFrame(NSRect::new(NSPoint::new(24.0, 94.0), NSSize::new(width - 48.0, 20.0)));
         content.addSubview(&note as &NSView);
@@ -186,6 +192,7 @@ impl Settings {
         let web_previews = unsafe {
             NSButton::checkboxWithTitle_target_action(&NSString::from_str("Load web previews (YouTube thumbnails)"), Some(target), Some(sel!(webPreviewsChosen:)), mtm)
         };
+        web_previews.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         web_previews.setFrame(NSRect::new(NSPoint::new(22.0, 56.0), NSSize::new(width - 44.0, 22.0)));
         web_previews.setAccessibilityHelp(Some(&NSString::from_str("YouTube cards download their thumbnails from YouTube when shown.")));
         content.addSubview(&web_previews as &NSView);
