@@ -3486,8 +3486,9 @@ impl Window {
                 } else {
                     self.open(parent, path.clone());
                 }
+                return true;
             }
-            return true;
+            // Missing target: offer creation through the existing link picker.
         }
 
         let title = link.target.trim();
@@ -3503,6 +3504,9 @@ impl Window {
         } else {
             None
         };
+        if command == 13 && create.is_none() {
+            return false;
+        }
         let mut labels: Vec<_> = candidates.iter().map(|(title, _)| title.as_str()).collect();
         if let Some(label) = create.as_deref() {
             labels.push(label);
