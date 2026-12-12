@@ -1223,14 +1223,48 @@ unsafe fn sheet_paint(hwnd: HWND, state: &Dialog) {
     EndPaint(hwnd, &paint);
 }
 
-/// Dim the main window behind the sheet, as GTK's modal backdrop.
+/// The page behind the sheet, blurred and dimmed, as GTK's modal backdrop:
+/// the window's pixels are captured once, softened by repeated halftone
+/// down- and up-scaling, darkened, and shown in an opaque popup over it.
 unsafe fn backdrop(owner: HWND) -> HWND {
     use windows_sys::Win32::Graphics::Dwm::*;
+    use windows_sys::Win32::Graphics::Gdi::*;
+    unsafe extern "system" fn paint(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> windows_sys::Win32::Foundation::LRESULT {
+        match message {
+            WM_ERASEBKGND => 1,
+            WM_PAINT => {
+                let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                let picture = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as HBITMAP;
+                let mut area = RECT::default();
+                GetClientRect(hwnd, &mut area);
+                if !picture.is_null() {
+                    let source = CreateCompatibleDC(hdc);
+                    let old = SelectObject(source, picture as HGDIOBJ);
+                    BitBlt(hdc, 0, 0, area.right, area.bottom, source, 0, 0, SRCCOPY);
+                    SelectObject(source, old);
+                    DeleteDC(source);
+                } else {
+                    FillRect(hdc, &area, GetStockObject(BLACK_BRUSH) as HBRUSH);
+                }
+                EndPaint(hwnd, &ps);
+                0
+            }
+            WM_NCDESTROY => {
+                let picture = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as HBITMAP;
+                if !picture.is_null() {
+                    DeleteObject(picture as HGDIOBJ);
+                }
+                DefWindowProcW(hwnd, message, wparam, lparam)
+            }
+            _ => DefWindowProcW(hwnd, message, wparam, lparam),
+        }
+    }
     static CLASS: std::sync::Once = std::sync::Once::new();
     let instance = GetModuleHandleW(null());
     CLASS.call_once(|| {
         let class = WNDCLASSW {
-            lpfnWndProc: Some(DefWindowProcW),
+            lpfnWndProc: Some(paint),
             hInstance: instance,
             lpszClassName: windows_sys::w!("RezeSheetBackdrop"),
             hbrBackground: GetStockObject(BLACK_BRUSH) as HBRUSH,
@@ -1242,28 +1276,90 @@ unsafe fn backdrop(owner: HWND) -> HWND {
     if DwmGetWindowAttribute(owner, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&mut frame as *mut RECT).cast(), std::mem::size_of::<RECT>() as u32) != 0 {
         GetWindowRect(owner, &mut frame);
     }
+    let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
+    let picture = blurred(frame.left, frame.top, width, height);
     let dim = CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | if picture.is_null() { WS_EX_LAYERED } else { 0 },
         windows_sys::w!("RezeSheetBackdrop"),
         null(),
         WS_POPUP,
         frame.left,
         frame.top,
-        frame.right - frame.left,
-        frame.bottom - frame.top,
+        width,
+        height,
         owner,
         std::ptr::null_mut(),
         instance,
         null(),
     );
     if dim.is_null() {
+        if !picture.is_null() {
+            DeleteObject(picture as HGDIOBJ);
+        }
         return dim;
     }
-    SetLayeredWindowAttributes(dim, 0, 118, LWA_ALPHA);
+    if picture.is_null() {
+        // No capture: the plain dim, as before.
+        SetLayeredWindowAttributes(dim, 0, 118, LWA_ALPHA);
+    } else {
+        SetWindowLongPtrW(dim, GWLP_USERDATA, picture as isize);
+    }
     let corners = DWMWCP_ROUND;
     DwmSetWindowAttribute(dim, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&corners as *const i32).cast(), 4);
     ShowWindow(dim, SW_SHOWNOACTIVATE);
     dim
+}
+
+/// The screen at (`x`, `y`, `width`, `height`) blurred and darkened, or null.
+unsafe fn blurred(x: i32, y: i32, width: i32, height: i32) -> HBITMAP {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    if width < 8 || height < 8 {
+        return std::ptr::null_mut();
+    }
+    let screen = GetDC(std::ptr::null_mut());
+    let full = CreateCompatibleBitmap(screen, width, height);
+    let canvas = CreateCompatibleDC(screen);
+    let old = SelectObject(canvas, full as HGDIOBJ);
+    BitBlt(canvas, 0, 0, width, height, screen, x, y, SRCCOPY);
+    // Down by 4, then 4 again, and back up: each halftone pass averages,
+    // so the round trip is a soft blur (about GTK's 24 px).
+    let steps = [(width / 4).max(1), (width / 16).max(1)];
+    let rows = [(height / 4).max(1), (height / 16).max(1)];
+    let small: Vec<(HDC, HBITMAP, HGDIOBJ)> = (0..2)
+        .map(|i| {
+            let dc = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, steps[i], rows[i]);
+            let old = SelectObject(dc, bitmap as HGDIOBJ);
+            SetStretchBltMode(dc, HALFTONE);
+            SetBrushOrgEx(dc, 0, 0, std::ptr::null_mut());
+            (dc, bitmap, old)
+        })
+        .collect();
+    SetStretchBltMode(canvas, HALFTONE);
+    SetBrushOrgEx(canvas, 0, 0, std::ptr::null_mut());
+    StretchBlt(small[0].0, 0, 0, steps[0], rows[0], canvas, 0, 0, width, height, SRCCOPY);
+    StretchBlt(small[1].0, 0, 0, steps[1], rows[1], small[0].0, 0, 0, steps[0], rows[0], SRCCOPY);
+    StretchBlt(small[0].0, 0, 0, steps[0], rows[0], small[1].0, 0, 0, steps[1], rows[1], SRCCOPY);
+    StretchBlt(canvas, 0, 0, width, height, small[0].0, 0, 0, steps[0], rows[0], SRCCOPY);
+    for (dc, bitmap, old) in small {
+        SelectObject(dc, old);
+        DeleteObject(bitmap as HGDIOBJ);
+        DeleteDC(dc);
+    }
+    // The dim: black over it at about 38%.
+    let shade = CreateCompatibleDC(screen);
+    let black = CreateCompatibleBitmap(screen, 1, 1);
+    let shade_old = SelectObject(shade, black as HGDIOBJ);
+    SetPixel(shade, 0, 0, 0);
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 97, AlphaFormat: 0 };
+    AlphaBlend(canvas, 0, 0, width, height, shade, 0, 0, 1, 1, blend);
+    SelectObject(shade, shade_old);
+    DeleteObject(black as HGDIOBJ);
+    DeleteDC(shade);
+    SelectObject(canvas, old);
+    DeleteDC(canvas);
+    ReleaseDC(std::ptr::null_mut(), screen);
+    full
 }
 
 /// A captionless modal sheet: the dialog manager's keyboard handling with
