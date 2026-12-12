@@ -75,6 +75,7 @@ mod positions;
 mod wide;
 #[cfg(target_os = "macos")]
 mod i18n;
+mod fonts;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod stepnav;
 #[cfg(target_os = "macos")]
@@ -129,6 +130,7 @@ mod visual;
 #[cfg(target_os = "macos")]
 fn main() {
     i18n::init();
+    fonts::register_all();
     app::run();
 }
 

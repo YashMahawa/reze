@@ -59,6 +59,37 @@ define_class!(
             (self.ivars().changed)();
         }
 
+        #[unsafe(method(importFont:))]
+        fn import_font(&self, _sender: Option<&AnyObject>) {
+            let mtm = MainThreadMarker::from(self);
+            let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
+            panel.setTitle(Some(&NSString::from_str(&crate::i18n::tr("Import font…"))));
+            panel.setCanChooseDirectories(false);
+            if panel.runModal() != objc2_app_kit::NSModalResponseOK {
+                return;
+            }
+            let Some(path) = panel.URL().and_then(|url| url.path()) else { return };
+            match crate::fonts::import(std::path::Path::new(&path.to_string())) {
+                Ok(family) => {
+                    if let Some(font) = self.ivars().font.get() {
+                        let title = NSString::from_str(&family);
+                        if font.itemWithTitle(&title).is_none() {
+                            font.addItemWithTitle(&title);
+                        }
+                        font.selectItemWithTitle(&title);
+                    }
+                    let _ = crate::theme::save("readingFont", Value::String(family));
+                    (self.ivars().changed)();
+                }
+                Err(error) => {
+                    let alert = objc2_app_kit::NSAlert::new(mtm);
+                    alert.setMessageText(&NSString::from_str(&crate::i18n::tr("Import font…")));
+                    alert.setInformativeText(&NSString::from_str(&error));
+                    alert.runModal();
+                }
+            }
+        }
+
         #[unsafe(method(widthChanged:))]
         fn width_changed(&self, sender: &NSSlider) {
             let percent = sender.doubleValue().round();
@@ -213,9 +244,18 @@ impl Settings {
         titles.extend(families().into_iter().filter(|name| name != "Manrope"));
         let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
         let reading_target: &AnyObject = &reading;
-        let font = popup(mtm, NSRect::new(NSPoint::new(176.0, 166.0), NSSize::new(240.0, 26.0)), &titles, reading_target, sel!(fontChosen:));
+        let font = popup(mtm, NSRect::new(NSPoint::new(176.0, 166.0), NSSize::new(200.0, 26.0)), &titles, reading_target, sel!(fontChosen:));
         font.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Reading font"))));
         content.addSubview(&font as &NSView);
+        // GTK's Import font… beside the family (its default is the first item).
+        let import = unsafe {
+            NSButton::buttonWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Import font…")), Some(reading_target), Some(sel!(importFont:)), mtm)
+        };
+        import.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+        import.sizeToFit();
+        import.setFrameOrigin(NSPoint::new(384.0, 163.0));
+        import.setToolTip(Some(&NSString::from_str(&crate::i18n::tr("TTF and OTF fonts stay private to the app and also appear in PDF export and sharing."))));
+        content.addSubview(&import as &NSView);
         let range = crate::reading::WIDTH_RANGE;
         let slider = unsafe { NSSlider::sliderWithValue_minValue_maxValue_target_action(crate::reading::DEFAULT_WIDTH, range.0, range.1, Some(reading_target), Some(sel!(widthChanged:)), mtm) };
         slider.setFrame(NSRect::new(NSPoint::new(176.0, 128.0), NSSize::new(180.0, 24.0)));
