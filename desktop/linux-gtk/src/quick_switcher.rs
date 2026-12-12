@@ -235,10 +235,15 @@ pub(super) fn rank(items: &[Candidate], query: &str) -> Vec<(usize, Vec<usize>)>
 
 /// Every note under `root`, skipping hidden and build folders.
 pub(super) fn walk(root: &Path) -> Vec<PathBuf> {
+    walk_with(root, |_| {})
+}
+
+pub(super) fn walk_with(root: &Path, mut visit: impl FnMut(&Path)) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     let mut seen = 0;
     while let Some(folder) = pending.pop() {
+        visit(&folder);
         let Ok(entries) = std::fs::read_dir(&folder) else { continue };
         for entry in entries.flatten() {
             seen += 1;

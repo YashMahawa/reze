@@ -106,6 +106,54 @@ pub(super) fn note_index(root: &Path) -> Vec<PathBuf> {
     crate::quick_switcher::walk(root)
 }
 
+// Clicks and hover previews run on different worker threads. Share the
+// last workspace walk, including empty folders where notes can appear.
+struct NoteIndex {
+    root: PathBuf,
+    folders: Vec<(PathBuf, std::time::SystemTime)>,
+    names: std::collections::HashMap<String, Vec<PathBuf>>,
+}
+
+impl NoteIndex {
+    fn stamp(path: &Path) -> Option<std::time::SystemTime> {
+        let metadata = path.symlink_metadata().ok()?;
+        if !metadata.is_dir() { return None; }
+        metadata.modified().ok()
+    }
+
+    fn current(&self, root: &Path) -> bool {
+        self.root == root && self.folders.iter().all(|(path, stamp)| Self::stamp(path) == Some(*stamp))
+    }
+
+    fn named(root: &Path, key: &str) -> Vec<PathBuf> {
+        use std::sync::Mutex;
+        static INDEX: Mutex<Option<NoteIndex>> = Mutex::new(None);
+        let mut cache = INDEX.lock().unwrap_or_else(|e| e.into_inner());
+        // Recheck misses even on filesystems with coarse timestamps. A
+        // negative result can lead to creating a new note.
+        if let Some(hits) = cache.as_ref().filter(|i| i.current(root)).and_then(|i| i.names.get(key)) {
+            return hits.clone();
+        }
+        let mut folders = Vec::new();
+        let mut valid = true;
+        let paths = crate::quick_switcher::walk_with(root, |path| {
+            if let Some(stamp) = Self::stamp(path) {
+                folders.push((path.to_owned(), stamp));
+            } else {
+                valid = false;
+            }
+        });
+        let mut index = NoteIndex { root: root.to_owned(), folders, names: Default::default() };
+        for path in paths {
+            let name = smd_document::editing::note_key(&path.to_string_lossy());
+            index.names.entry(name).or_default().push(path);
+        }
+        let result = index.names.get(key).cloned().unwrap_or_default();
+        *cache = valid.then_some(index);
+        result
+    }
+}
+
 /// A link target as `[[wikilinks]]` name notes: a relative path first, then
 /// the same with a note extension, then any note in the workspace with that
 /// name (case, spaces, dashes and underscores folded), the nearest to the
@@ -125,13 +173,15 @@ pub(super) fn resolve_link(source: &Path, workspace: &Path, relative: &str) -> O
     let key = smd_document::editing::note_key(relative);
     let folder = source.parent()?;
     let workspace = workspace.canonicalize().ok()?;
-    note_index(&workspace)
+    NoteIndex::named(&workspace, &key)
         .into_iter()
-        .filter(|path| smd_document::editing::note_key(&path.to_string_lossy()) == key)
+        // Cached names are hints. Recheck the actual target on every use.
+        .filter(|path| path.is_file() && path.canonicalize().ok().as_ref() == Some(path))
         .filter(|path| {
             // A folder in the link (`[[week 2/notes]]`) must match too.
             relative.rsplit_once('/').is_none_or(|(dirs, _)| {
-                path.parent().is_some_and(|parent| parent.to_string_lossy().to_lowercase().ends_with(&dirs.to_lowercase()))
+                path.parent().and_then(|parent| parent.strip_prefix(&workspace).ok())
+                    .is_some_and(|parent| Path::new(&parent.to_string_lossy().to_lowercase()).ends_with(dirs.to_lowercase()))
             })
         })
         .min_by_key(|path| (!path.starts_with(folder), path.components().count()))
@@ -564,4 +614,23 @@ mod tests {
         assert!(iter_at(&view, -1.0, 5.0).is_none());
         assert!(iter_at(&view, 5.0, -1.0).is_none());
     }
+}
+
+#[test]
+fn nested_link_lookup_is_current_and_matches_whole_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let source = root.join("index.md");
+    let folder = root.join("notweek");
+    std::fs::create_dir(&folder).unwrap();
+    let path = folder.join("My_page.md");
+    std::fs::write(&path, "").unwrap();
+    assert_eq!(resolve_link(&source, &root, "my page").as_ref(), Some(&path));
+    assert_eq!(resolve_link(&source, &root, "notweek/My page").as_ref(), Some(&path));
+    assert_eq!(resolve_link(&source, &root, "week/My page"), None);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(resolve_link(&source, &root, "my page"), None);
+    let renamed = folder.join("New Name.md");
+    std::fs::write(&renamed, "").unwrap();
+    assert_eq!(resolve_link(&source, &root, "new-name"), Some(renamed));
 }
