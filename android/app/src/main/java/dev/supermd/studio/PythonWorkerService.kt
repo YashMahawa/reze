@@ -30,7 +30,7 @@ class PythonWorkerService : Service() {
                 val result = if (packages) {
                     python.getModule("reze_packages").callAttr(
                         "handle", python.getModule("json").callAttr("loads", request.readText()),
-                        home.absolutePath, Build.SUPPORTED_ABIS.first(), Build.VERSION.SDK_INT,
+                        home.absolutePath, processAbi(), Build.VERSION.SDK_INT,
                     ).toString()
                 } else {
                     python.getModule("supermd_runner").callAttr(
@@ -48,3 +48,8 @@ class PythonWorkerService : Service() {
     override fun onBind(intent: Intent) = receiver.binder
     override fun onDestroy() { executor.shutdownNow(); super.onDestroy() }
 }
+
+/** The ABI this process runs as (a 32-bit build on a 64-bit phone runs 32-bit), for picking wheels. */
+internal fun processAbi(): String =
+    (if (android.os.Process.is64Bit()) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS).firstOrNull()
+        ?: Build.SUPPORTED_ABIS.first()

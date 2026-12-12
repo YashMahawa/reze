@@ -76,8 +76,19 @@ jobs:
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # One APK per ABI: 64-bit phones get Python 3.13; 32-bit ARM phones get
+    # Python 3.11, the newest Chaquopy offers for armeabi-v7a. The in-app
+    # updater picks the APK named for the phone's ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, asset: arm64, python: '3.13', rust: aarch64-linux-android }
+          - { abi: armeabi-v7a, asset: armeabi-v7a, python: '3.11', rust: armv7-linux-androideabi }
     env:
       ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+      SUPERMD_ABIS: ${{ matrix.abi }}
+      SUPERMD_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,18 +106,18 @@ jobs:
           java-version: 17
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: ${{ matrix.python }}
       - uses: android-actions/setup-android@v4
         with:
           log-accepted-android-sdk-licenses: false
       - run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.1.12297006"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.rust }}
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: ./smd-core -> target
-          shared-key: android
+          shared-key: android-${{ matrix.asset }}
       - name: Install the APK verifier's dependency
         run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Decode the signing keystore
@@ -126,11 +137,11 @@ jobs:
           export SUPERMD_BUILD_PYTHON="$(command -v python)"
           npm ci
           npm run android:release
-          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Reze-${{ needs.prepare.outputs.version }}-arm64-release.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Reze-${{ needs.prepare.outputs.version }}-${{ matrix.asset }}-release.apk"
       - name: Verify signing, variant, alignment and tagged source identity
-        run: bash "$RUNNER_TEMP/verify-release-apk.sh" "$RUNNER_TEMP/Reze-${{ needs.prepare.outputs.version }}-arm64-release.apk" "${{ needs.prepare.outputs.version }}" "$(git rev-parse HEAD)"
+        run: bash "$RUNNER_TEMP/verify-release-apk.sh" "$RUNNER_TEMP/Reze-${{ needs.prepare.outputs.version }}-${{ matrix.asset }}-release.apk" "${{ needs.prepare.outputs.version }}" "$(git rev-parse HEAD)" "${{ matrix.abi }}"
       - name: Attach the verified APK to the draft
-        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/Reze-${{ needs.prepare.outputs.version }}-arm64-release.apk" --clobber
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/Reze-${{ needs.prepare.outputs.version }}-${{ matrix.asset }}-release.apk" --clobber
 
   windows:
     needs: prepare
@@ -338,3 +349,4 @@ jobs:
           done > "$RUNNER_TEMP/SHA256SUMS"
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/SHA256SUMS" --clobber
           gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -q -- '-arm64-release\.apk$'
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -q -- '-armeabi-v7a-release\.apk$'
