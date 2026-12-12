@@ -221,6 +221,26 @@ fn cli_export_renders_vector_diagrams_sized_images_multiline_code_and_page_break
 }
 
 #[test]
+fn unpacked_extracted_and_obsidian_svg_files_are_inert() {
+    let w = Workspace::new();
+    let active = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' onload='alert(1)'><script>alert(2)</script><a xlink:href='javascript:alert(3)'><text>x</text></a><image href='https://t.example/p.png'/><rect width='4' height='4'/></svg>";
+    let url = format!("data:image/svg+xml;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, active));
+    let envelope = serde_json::json!({"format":"supermd-smd","version":1,"markdown":"# A\n\n![a](assets/a.svg)\n","assets":{"assets/a.svg":url}});
+    fs::write(w.file("hostile.smd"), envelope.to_string()).unwrap();
+    let inert = |bytes: Vec<u8>| {
+        let text = String::from_utf8(bytes).unwrap();
+        for marker in ["alert", "onload", "script", "t.example"] { assert!(!text.contains(marker), "{marker} in {text}"); }
+        assert!(text.contains("<rect"));
+    };
+    success(w.run(&["unpack", "hostile.smd", "out"]));
+    inert(fs::read(w.file("out/assets/a.svg")).unwrap());
+    success(w.run(&["extract", "hostile.smd", "assets/a.svg", "one.svg"]));
+    inert(fs::read(w.file("one.svg")).unwrap());
+    // The ZIP's assets go through the same inert writer (see obsidian.rs tests).
+    success(w.run(&["obsidian", "vault.zip", "hostile.smd"]));
+}
+
+#[test]
 fn unpack_extracts_markdown_and_assets_portably_and_rolls_back_on_collision_failure_or_symlink() {
     let w = Workspace::new();
     let svg_a = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><rect width=\"24\" height=\"24\" fill=\"#386a57\"/></svg>";

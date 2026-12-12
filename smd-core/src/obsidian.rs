@@ -37,6 +37,13 @@ impl Vault {
 
     fn asset(&mut self, preferred: &str, mime: &str, bytes: Vec<u8>) -> String {
         use std::hash::{Hash, Hasher};
+        // Each asset becomes its own file that a browser may open: SVG goes
+        // in inert (no scripts, handlers or remote URLs).
+        let bytes = if mime == "image/svg+xml" {
+            smd_portable::inert_svg_bytes(&bytes).unwrap_or_else(|| smd_portable::PLACEHOLDER_SVG.as_bytes().to_vec())
+        } else {
+            bytes
+        };
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         bytes.hash(&mut hasher);
         let key = (hasher.finish(), bytes.len());
@@ -469,6 +476,23 @@ mod tests {
         let mut vault = Vault::default();
         let path = vault.add_note("Lesson: one", markdown, &resolver).unwrap();
         (String::from_utf8(vault.files[&path].clone()).unwrap(), vault)
+    }
+
+    #[test]
+    fn svg_files_in_the_zip_are_inert() {
+        let active = b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'><script>alert(2)</script><image href='https://t.example/p.png'/><rect width='2' height='2'/></svg>".to_vec();
+        let resolve = |target: &str| match target {
+            "a.svg" => Some(("image/svg+xml".to_owned(), active.clone())),
+            "page.svg" => Some(("image/svg+xml".to_owned(), b"<html><script>alert(3)</script></html>".to_vec())),
+            _ => None,
+        };
+        let mut vault = Vault::default();
+        vault.add_note("Note", "![a](a.svg)\n\n![p](page.svg)\n", &resolve).unwrap();
+        let svg = |name: &str| String::from_utf8(vault.files[name].clone()).unwrap();
+        let written = svg("assets/a.svg");
+        assert!(!written.contains("alert") && !written.contains("onload") && !written.contains("t.example"), "{written}");
+        assert!(written.contains("<rect"));
+        assert_eq!(svg("assets/page.svg"), smd_portable::PLACEHOLDER_SVG);
     }
 
     #[test]

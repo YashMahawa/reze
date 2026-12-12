@@ -316,7 +316,15 @@ fn write_markdown(output: &Path, bundle: Bundle) -> Result<(), String> {
                 Err(error) => return Err(error),
             }
             for (name, data) in bundle.assets {
-                let (_, bytes) = image_bytes(&data).map_err(io::Error::other)?;
+                let (mime, bytes) = image_bytes(&data).map_err(io::Error::other)?;
+                // Each picture becomes a file a browser may open: SVG goes
+                // out inert (no scripts, handlers or remote URLs).
+                let bytes = if mime == "image/svg+xml" {
+                    smd_portable::inert_svg_bytes(&bytes)
+                        .unwrap_or_else(|| smd_portable::PLACEHOLDER_SVG.as_bytes().to_vec())
+                } else {
+                    bytes
+                };
                 publish_asset(parent.join(name), &bytes, &mut copied)?;
             }
         }
@@ -400,6 +408,24 @@ mod tests {
         let result = child.wait_with_output().unwrap();
         assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
         assert!(fs::read(&output).unwrap().starts_with(b"%PDF"));
+    }
+
+    #[test]
+    fn markdown_export_writes_inert_svg_files() {
+        let source_dir = tempfile::tempdir().unwrap();
+        let export_dir = tempfile::tempdir().unwrap();
+        let active = r#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><image href="https://t.example/p.png"/><rect width="2" height="2"/></svg>"#;
+        fs::write(source_dir.path().join("active.svg"), active).unwrap();
+        let source = source_dir.path().join("note.md");
+        let text = "![a](active.svg)\n".to_string();
+        fs::write(&source, &text).unwrap();
+        let output = export_dir.path().join("out.md");
+        write(&output, &source, text, Format::Markdown { utf8_bom: false }, Export::Markdown).unwrap();
+        let written = fs::read_to_string(export_dir.path().join("assets/linked-1.svg")).unwrap();
+        assert!(!written.contains("alert") && !written.contains("onload") && !written.contains("t.example"), "{written}");
+        assert!(written.contains("<rect"));
+        // The note's own picture is untouched.
+        assert_eq!(fs::read_to_string(source_dir.path().join("active.svg")).unwrap(), active);
     }
 
     #[test]

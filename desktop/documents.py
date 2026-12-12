@@ -234,6 +234,93 @@ def _is_cached_validated_asset(data: str) -> bool:
 set_trusted_ascii_predicate(_is_cached_validated_asset)
 
 
+_SVG_NS = "http://www.w3.org/2000/svg"
+_XLINK_NS = "http://www.w3.org/1999/xlink"
+_SVG_ACTIVE = frozenset(("script", "foreignobject", "iframe", "object", "embed"))
+_SVG_ANIMATIONS = frozenset(("set", "animate", "animatemotion", "animatetransform", "animatecolor"))
+_CSS_EXTERNAL_URL = re.compile(r"url\(\s*['\"]?\s*(?:https?:|//|file:)", re.IGNORECASE)
+_SCRIPT_URL = re.compile(r"(?:java|vb)script:", re.IGNORECASE)
+
+
+def _svg_local(name: str) -> str:
+    return name.rsplit("}", 1)[-1].rsplit(":", 1)[-1].lower()
+
+
+def _svg_attribute_unsafe(name: str, value: str) -> bool:
+    local = _svg_local(name)
+    compact = re.sub(r"[\s\x00-\x1f]+", "", value)
+    if local.startswith("on") or _SCRIPT_URL.search(compact):
+        return True
+    if local == "href" and not (value.startswith("#") or value.lower().startswith("data:image/")):
+        return True
+    return _CSS_EXTERNAL_URL.search(value) is not None
+
+
+def _svg_element_unsafe(element) -> bool:
+    local = _svg_local(element.tag) if isinstance(element.tag, str) else ""
+    if local in _SVG_ACTIVE:
+        return True
+    if local in _SVG_ANIMATIONS:
+        target = _svg_local(element.get("attributeName", ""))
+        if target == "href" or target.startswith("on"):
+            return True
+    if local == "style":
+        css = "".join(element.itertext())
+        return "@import" in css.lower() or _CSS_EXTERNAL_URL.search(css) is not None
+    return False
+
+
+def inert_svg(data: bytes) -> bytes | None:
+    """An SVG file a browser can open without running code or fetching anything.
+
+    Notes may carry SVG pictures from anywhere. Before Reze writes one out as
+    its own .svg file (beside a note, unpacked or extracted), scripts, embedded
+    HTML, event handlers, script URLs, external references and stylesheet
+    instructions are removed, with the same rules as ``smd_portable::inert_svg`` and
+    fenced-diagram validation. A clean SVG is returned byte for byte; one that
+    is not an SVG image at all gives None.
+    """
+    import xml.etree.ElementTree as ET
+    if not isinstance(data, (bytes, bytearray)) or len(data) > MAX_IMAGE:
+        return None
+    try:
+        text = bytes(data).decode("utf-8-sig")
+        root = ET.fromstring(text)
+    except (UnicodeDecodeError, ET.ParseError, ValueError):
+        return None
+    namespace = root.tag[1:].split("}", 1)[0] if root.tag.startswith("{") else None
+    if _svg_local(root.tag) != "svg" or namespace not in (None, _SVG_NS):
+        return None
+    # A processing instruction (xml-stylesheet) loads a URL; the parsed tree
+    # drops it, so its presence means a rewrite. Entities a DTD defines are
+    # already expanded in the tree the checks below walk, as browsers expand them.
+    changed = re.search(r"<\?(?!xml\s)", text) is not None
+    pending = [root]
+    while pending:
+        parent = pending.pop()
+        for name, value in list(parent.attrib.items()):
+            if _svg_attribute_unsafe(name, value):
+                del parent.attrib[name]
+                changed = True
+        for child in list(parent):
+            if _svg_element_unsafe(child):
+                parent.remove(child)
+                changed = True
+            else:
+                pending.append(child)
+    if not changed:
+        return bytes(data)
+    if namespace is None:
+        root.set("xmlns", _SVG_NS)
+    ET.register_namespace("", _SVG_NS)
+    ET.register_namespace("xlink", _XLINK_NS)
+    try:
+        cleaned = ET.tostring(root, encoding="unicode").encode("utf-8")
+    except (TypeError, ValueError):
+        return None
+    return cleaned if len(cleaned) <= MAX_IMAGE else None
+
+
 def image_data(data: str) -> tuple[str, bytes]:
     mime, encoded_start, _ = _parse_image_header(data)
     result = decode_base64_chunked(data, start=encoded_start)
@@ -519,7 +606,11 @@ def materialize_assets(root: Path, assets: dict[str,str]) -> None:
         path = (root/name).resolve()
         if not path.is_relative_to(root):
             raise ValueError("Image destination is outside the note folder")
-        _,raw = image_data(data)
+        mime,raw = image_data(data)
+        if mime == "image/svg+xml":
+            raw = inert_svg(raw)
+            if raw is None:
+                raise ValueError(f"{name} is not a self-contained SVG image")
         if path.exists() and (path.stat().st_size != len(raw) or path.read_bytes() != raw):
             raise ValueError(f"An unrelated image already exists at {name}; choose another folder")
         decoded.append((path,raw))

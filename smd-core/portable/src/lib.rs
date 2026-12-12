@@ -9,6 +9,9 @@ use std::{
     io::{self, BufReader, Cursor, Read, Write},
 };
 
+mod svg;
+pub use svg::{external_css_url, inert_svg, inert_svg_bytes, svg_is_inert, PLACEHOLDER_SVG};
+
 pub const MAX_FILE: usize = 120_000_000;
 pub const MAX_IMAGE: usize = 25_000_000;
 pub const MAX_ASSET_FILENAME_LEN: usize = 150;

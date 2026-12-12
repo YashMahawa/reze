@@ -115,6 +115,12 @@ pub fn validate_svg(source: &str) -> Result<String> {
             }
         }
     }
+    // The shared rules for SVG that leaves Reze as a file also refuse script
+    // URLs (<set attributeName="href" to="javascript:…">) and stylesheet
+    // instructions.
+    if !smd_portable::svg_is_inert(trimmed) {
+        bail!("SVG must be a self-contained image, without scripts or embedded HTML.");
+    }
     const SVG_NS: &str = "http://www.w3.org/2000/svg";
     match root.tag_name().namespace() {
         // `<svg xmlns=…>` or a prefixed `<s:svg xmlns:s=…>`: already SVG.
@@ -434,6 +440,9 @@ mod tests {
     #[test]
     fn svg_root_in_another_namespace_is_refused() {
         assert!(validate_svg("<x:svg xmlns:x=\"urn:not-svg\"/>").is_err());
+        // Animations that turn a link into a script, and stylesheet instructions.
+        assert!(validate_svg("<svg xmlns=\"http://www.w3.org/2000/svg\"><a><set attributeName=\"href\" to=\"javascript:alert(1)\"/><text>x</text></a></svg>").is_err());
+        assert!(validate_svg("<?xml-stylesheet href=\"https://e.example/s.css\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>").is_err());
         assert!(validate_svg("<svg xmlns=\"urn:not-svg\"/>").is_err());
         assert!(validate_svg("<é:svg xmlns:é=\"urn:not-svg\"/>").is_err());
     }

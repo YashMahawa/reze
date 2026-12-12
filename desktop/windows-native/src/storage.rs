@@ -46,6 +46,15 @@ impl OpenNote {
     /// Keep `bytes` as the note's image `target` (`assets/…`): embedded in a
     /// portable note, else written beside it.
     pub fn adopt_asset(&mut self, target: &str, bytes: &[u8]) -> Result<()> {
+        // A note's SVG may become its own file that a browser opens (beside
+        // the note, unpacked, exported): keep it inert, as on Linux and macOS.
+        let cleaned;
+        let bytes = if smd_portable::asset_mime(target) == Some("image/svg+xml") {
+            cleaned = smd_portable::inert_svg_bytes(bytes).context("This SVG is not a self-contained image.")?;
+            &cleaned[..]
+        } else {
+            bytes
+        };
         let hash = Sha256::digest(bytes);
         let file = target.strip_prefix("assets/").context("Not an asset path")?;
         if bytes.len() > smd_portable::MAX_IMAGE {
@@ -375,9 +384,49 @@ pub fn write_atomic(
     Ok(())
 }
 
+/// Files the agent bridge may change: notes, never a script or program that
+/// is open as text (Windows runs .bat, .cmd, .ps1, .vbs... by extension).
+pub fn agent_editable(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            ["md", "markdown", "reze", "smd", "fmd", "txt"].iter().any(|note| extension.eq_ignore_ascii_case(note))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agents_edit_only_notes() {
+        for note in ["a.md", "B.MARKDOWN", "c.smd", "d.reze", "e.fmd", "f.txt"] {
+            assert!(agent_editable(Path::new(note)), "{note}");
+        }
+        for script in ["run.ps1", "go.bat", "go.cmd", "x.vbs", "x.js", "x.lnk", "x.exe", "Makefile", "x.md.bat"] {
+            assert!(!agent_editable(Path::new(script)), "{script}");
+        }
+    }
+
+    #[test]
+    fn inserted_svg_is_inert() {
+        let temp = tempfile::tempdir().unwrap();
+        let active = b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'><script>alert(2)</script><rect/></svg>";
+        let adjacent = temp.path().join("note.md");
+        let mut note = create(&adjacent, String::new(), None).unwrap();
+        let target = note.insert_asset(active, "active.svg").unwrap();
+        let written = fs::read_to_string(temp.path().join(&target)).unwrap();
+        assert!(!written.contains("alert") && written.contains("<rect"), "{written}");
+        let bundle = temp.path().join("note.smd");
+        let mut note = create(&bundle, String::new(), None).unwrap();
+        let target = note.insert_asset(active, "active.svg").unwrap();
+        note.save(format!("![a]({target})")).unwrap();
+        let restored = OpenNote::open(&bundle).unwrap();
+        let Note::Portable { document, .. } = restored.note.as_ref() else { panic!("Expected a bundle") };
+        let stored = smd_portable::image_bytes(&document.assets[&target]).unwrap().1;
+        assert!(!String::from_utf8(stored).unwrap().contains("alert"));
+        assert!(note.insert_asset(b"<html><script>x()</script></html>", "page.svg").is_err());
+    }
 
     #[test]
     fn inserted_asset_survives_portable_save_and_markdown_uses_a_relative_copy() {

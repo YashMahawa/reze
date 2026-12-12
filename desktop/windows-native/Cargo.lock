@@ -736,6 +736,7 @@ dependencies = [
  "anyhow",
  "base64",
  "flate2",
+ "roxmltree 0.21.2",
  "serde",
  "serde_json",
 ]

@@ -9,6 +9,39 @@ from pathlib import Path
 from documents import atomic_write, atomic_json, bundle, compressed_bundle, materialize_assets, open_note, validate, write_portable
 
 class DocumentsTest(unittest.TestCase):
+    def test_inert_svg_removes_active_content_and_keeps_clean_files_byte_for_byte(self):
+        from documents import inert_svg
+        clean = b"<svg xmlns='http://www.w3.org/2000/svg' width='4'><rect width='4' height='4'/><use href='#r'/></svg>"
+        self.assertEqual(inert_svg(clean), clean)
+        bare = inert_svg(b"<svg width='2'><circle r='1'/></svg>")
+        self.assertEqual(bare, b"<svg width='2'><circle r='1'/></svg>")
+        hostile = (b"<?xml version='1.0'?><?xml-stylesheet href='https://e.example/s.css'?>"
+                   b"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' onload='a()'>"
+                   b"<script>a()</script><SCRIPT>b()</SCRIPT><foreignObject><p>h</p></foreignObject>"
+                   b"<iframe/><object/><embed/><a href=' java\tscript:c()'><text>t</text></a>"
+                   b"<animate attributeName='xlink:href' values='#a;javascript:d()'/>"
+                   b"<set attributeName='onclick' to='e()'/><image xlink:href='http://e.example/p.png'/>"
+                   b"<style>@import url(//e.example/x.css);</style><g style=\"fill:url('https://e.example/f')\"/>"
+                   b"<image href='data:image/png;base64,AAAA'/><rect width='1' height='1'/></svg>")
+        out = inert_svg(hostile)
+        for marker in (b"script", b"SCRIPT", b"foreignObject", b"iframe", b"object", b"embed", b"onload",
+                       b"e.example", b"stylesheet", b"<animate", b"<set", b"@import", b"()"):
+            self.assertNotIn(marker, out)
+        self.assertIn(b"data:image/png;base64,AAAA", out)
+        self.assertIn(b"<rect", out)
+        self.assertEqual(inert_svg(out), out, "a cleaned SVG is already clean")
+        for not_svg in (b"<html/>", b"not xml", b"<x:svg xmlns:x='urn:other'/>", b"\xff\xfe"):
+            self.assertIsNone(inert_svg(not_svg))
+
+    def test_materialized_svg_assets_are_inert(self):
+        active = b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'><script>alert(2)</script><rect/></svg>"
+        url = "data:image/svg+xml;base64," + base64.b64encode(active).decode("ascii")
+        with tempfile.TemporaryDirectory() as directory:
+            materialize_assets(Path(directory), {"assets/a.svg": url})
+            written = (Path(directory) / "assets" / "a.svg").read_bytes()
+            self.assertNotIn(b"alert", written)
+            self.assertIn(b"<rect", written)
+
     def test_windows_sharing_lock_retries_atomic_replace_without_touching_old_note(self):
         import documents
         from unittest.mock import patch

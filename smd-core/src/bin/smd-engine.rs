@@ -262,7 +262,7 @@ fn unpack_note(input_path: &Path, note: &PortableDocument, output_dir: &Path) ->
                 Err(err) => return Err(err.into()),
             }
         }
-        let (_mime, bytes) = portable::image_bytes(data)?;
+        let bytes = standalone_asset(name, data)?;
         staged_assets.push((target, bytes));
     }
     let mut created_dirs: Vec<PathBuf> = Vec::new();
@@ -308,6 +308,16 @@ fn unpack_note(input_path: &Path, note: &PortableDocument, output_dir: &Path) ->
     }
     Ok(md_target)
 }
+/// An asset's bytes for its own file: SVG is made inert first, since a
+/// browser opening the file would run its scripts and fetch its URLs.
+fn standalone_asset(name: &str, data: &str) -> Result<Vec<u8>> {
+    let (mime, bytes) = portable::image_bytes(data)?;
+    if mime != "image/svg+xml" {
+        return Ok(bytes);
+    }
+    portable::inert_svg_bytes(&bytes).with_context(|| format!("{name} is not a self-contained SVG image"))
+}
+
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = args.first().map(String::as_str).unwrap_or("help");
@@ -434,7 +444,7 @@ fn run() -> Result<()> {
             let name = args.get(2).context("Expected asset name")?; let output = args.get(3).context("Expected output filename")?;
             let data = note.as_ref().context("This note is not portable")?.assets.get(name).context("No such asset")?;
             if Path::new(output).exists() { bail!("Output exists; choose another filename"); }
-            atomic_write(Path::new(output), &portable::image_bytes(data)?.1)?;
+            atomic_write(Path::new(output), &standalone_asset(name, data)?)?;
             println!("{}",serde_json::json!({"output":output,"asset":name}));
         }
         "unpack" => {
