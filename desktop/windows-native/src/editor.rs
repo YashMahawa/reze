@@ -486,4 +486,14 @@ mod tests {
             "~~abc~~"
         );
     }
+
+    #[test]
+    fn task_changes_preserve_caret_and_select_whole_lines() {
+        let change = per_line("🧪\nplan", 4, 4, editing::toggle_task);
+        assert_eq!(change.text, "- [ ] plan");
+        assert_eq!(change.select, (10, 10));
+        let change = per_line("- [ ] a\n> - [x] b", 1, 12, editing::toggle_task);
+        assert_eq!(change.text, "- [x] a\n> - [ ] b");
+        assert_eq!(change.select, (0, 17));
+    }
 }

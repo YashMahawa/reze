@@ -3660,7 +3660,12 @@ impl Window {
         let text = self.source_text();
         let (start, end) = self.selection(&text);
         if event.message == WM_KEYDOWN && ctrl && matches!(action, 13 | 32) {
-            return start == end && self.wikilink_command(action, &text, start);
+            if action == 32 || shift || (start == end && editor::wiki_at(&text, start).is_some()) {
+                return start == end && self.wikilink_command(action, &text, start);
+            }
+            self.apply_edit(&text, editor::per_line(&text, start, end, editing::toggle_task));
+            SendMessageW(event.hwnd, EM_SCROLLCARET, 0, 0);
+            return true;
         }
         if event.message == WM_CHAR && action == 47 {
             if start != end || !text.chars().take(start).last().is_none_or(char::is_whitespace) {
