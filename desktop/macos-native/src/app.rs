@@ -924,6 +924,8 @@ impl Delegate {
             window.setInitialFirstResponder(Some(text));
             window.makeFirstResponder(Some(text));
         }
+        // The full-height sidebar and the header beside it, from the start.
+        self.layout_sidebar();
         window.makeKeyAndOrderFront(None);
         crate::steps::watch(self.retain());
         let this = self.retain();
