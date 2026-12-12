@@ -329,6 +329,7 @@ struct Document {
     file: Option<OpenNote>,
     draft: Option<String>,
     dirty: bool,
+    disk_notice: bool,
     autosave_at: Option<std::time::Instant>,
     mode: Mode,
     reader_anchor: read_surface::Anchor,
@@ -377,8 +378,6 @@ struct Window {
     /// Split: the source's last synced scroll position.
     split_source_y: Cell<i32>,
     source_loaded: Cell<bool>,
-    /// The note changed on disk while it had unsaved edits, and that was said.
-    disk_notice: Cell<bool>,
     editor_fonts: OnceCell<crate::fonts::Bundled>,
     live: RefCell<Option<live::Projection>>,
     /// Set while Read is shown after Live: Live's styling stays in the hidden
@@ -1983,7 +1982,7 @@ impl Window {
         if !dirty {
             doc.draft = None;
         }
-        doc.autosave_at = (dirty && doc.file.is_some() && self.session.borrow().preferences.autosave)
+        doc.autosave_at = (dirty && !doc.disk_notice && doc.file.is_some() && self.session.borrow().preferences.autosave)
             .then(|| std::time::Instant::now() + std::time::Duration::from_millis(900));
         drop(doc);
         if changed {
@@ -2503,7 +2502,11 @@ impl Window {
             }
         };
         if dirty {
-            if !self.disk_notice.replace(true) {
+            let mut doc = self.document.borrow_mut();
+            doc.autosave_at = None;
+            let warned = std::mem::replace(&mut doc.disk_notice, true);
+            drop(doc);
+            if !warned {
                 message(
                     parent,
                     "This note changed on disk. Your unsaved edits are kept here; use Save As to keep both versions.",
@@ -2517,8 +2520,8 @@ impl Window {
             let mut document = self.document.borrow_mut();
             document.file = Some(file);
             document.draft = None;
+            document.disk_notice = false;
         }
-        self.disk_notice.set(false);
         self.activate(parent);
     }
 
@@ -4910,6 +4913,7 @@ impl Window {
                 }
                 doc.draft = None;
                 doc.dirty = false;
+                doc.disk_notice = false;
                 doc.autosave_at = None;
                 if let Some(path) = doc.path() {
                     self.session.borrow_mut().remember(path);
@@ -6691,7 +6695,6 @@ pub fn run() {
     let window = Box::new(Window {
         source: Cell::new(null_mut()),
         source_loaded: Cell::new(false),
-        disk_notice: Cell::new(false),
         editor_fonts: OnceCell::new(),
         live: RefCell::new(None),
         live_parked: Cell::new(None),
