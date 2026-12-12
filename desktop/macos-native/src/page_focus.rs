@@ -11,6 +11,9 @@
 pub const LABEL: &str = "RezeLabel";
 /// The attribute on a task item's drawn box: `1` ticked, `0` not.
 pub const TASK: &str = "RezeTask";
+/// The attribute on a drawn formula holding its TeX, so Find in Read finds
+/// what Copy gives (`find::Expanded`).
+pub const TEX: &str = "RezeTeX";
 
 /// The link a foldable callout's title carries (`style::CALLOUT_LINK`).
 const CALLOUT: &str = "reze-callout:";

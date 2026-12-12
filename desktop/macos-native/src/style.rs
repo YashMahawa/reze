@@ -308,7 +308,7 @@ impl Writer<'_> {
             };
             if math {
                 let picture = crate::pictures::formula(&run.text, run.kind == RunKind::DisplayMath, size, self.page.scale, ink.text_rgb);
-                if let Some(picture) = picture.map(|picture| labelled(&picture, run.text.trim())) {
+                if let Some(picture) = picture.map(|picture| formula_labelled(&picture, run.text.trim())) {
                     if let (RunKind::DisplayMath, Some(tag)) = (run.kind, run.tag.as_deref()) {
                         // GTK's numbered equation: the formula centred on the
                         // line, its number ("(3)") at the right margin.
@@ -915,6 +915,16 @@ fn labelled(picture: &NSAttributedString, label: &str) -> Retained<NSAttributedS
     Retained::into_super(named)
 }
 
+/// A drawn formula: named by its TeX for VoiceOver and carrying the TeX
+/// for Find (`page_focus::TEX`).
+fn formula_labelled(picture: &NSAttributedString, tex: &str) -> Retained<NSAttributedString> {
+    let named = objc2_foundation::NSMutableAttributedString::from_attributed_nsstring(&labelled(picture, tex));
+    if !tex.is_empty() {
+        unsafe { named.addAttribute_value_range(&NSString::from_str(crate::page_focus::TEX), &NSString::from_str(tex), objc2_foundation::NSRange::new(0, named.length())) };
+    }
+    Retained::into_super(named)
+}
+
 impl Writer<'_> {
     /// A task item's marker (an ordered item's number, the box, the glyph
     /// kept invisibly for copying and search, an en space), returning the
@@ -1099,7 +1109,7 @@ impl Writer<'_> {
             let formula = matches!(run.kind, RunKind::Math | RunKind::DisplayMath)
                 .then(|| crate::pictures::formula(&run.text, run.kind == RunKind::DisplayMath, body(), self.page.scale, tint))
                 .flatten()
-                .map(|picture| labelled(&picture, run.text.trim()));
+                .map(|picture| formula_labelled(&picture, run.text.trim()));
             match formula {
                 Some(picture) => append_attachment(&self.out, &picture, &look.paragraph),
                 None => append(&self.out, &run.text, &look),

@@ -255,7 +255,7 @@ pub fn probe_tab(text: &NSTextView, steps: usize) {
 }
 
 /// Each run of `key` in `storage` with its value.
-fn spans(storage: &objc2_foundation::NSAttributedString, key: &NSString, each: &mut dyn FnMut(NSRange, Retained<AnyObject>)) {
+pub(crate) fn spans(storage: &objc2_foundation::NSAttributedString, key: &NSString, each: &mut dyn FnMut(NSRange, Retained<AnyObject>)) {
     let length = storage.length();
     let full = NSRange::new(0, length);
     let mut at = 0;
