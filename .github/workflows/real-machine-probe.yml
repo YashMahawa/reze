@@ -183,6 +183,8 @@ jobs:
             else
               sleep "${SHOT_WAIT:-4}"
             fi
+            # Editing: type into the app as a person would (TYPE_KEYS).
+            if [ -n "${TYPE_KEYS:-}" ] && [ -x "$RUNNER_TEMP/keys" ]; then "$RUNNER_TEMP/keys" "$pid" "$TYPE_KEYS" > "probe/$name-keys.txt" 2>&1 || true; sleep 1; fi
             screencapture -x "probe/$name.png" || true
             # The accessibility tree from outside, as VoiceOver gets it.
             if [ -n "${AX_EXTERNAL:-}" ] && [ -x "$RUNNER_TEMP/ax-tree" ]; then "$RUNNER_TEMP/ax-tree" "$pid" > "probe/$name-axui.txt" 2>&1 || true; fi
@@ -375,6 +377,12 @@ jobs:
           # keyboard's focus ring after Tab (`--tab N`).
           defaults write -g AppleKeyboardUIMode -int 2 || true
           swiftc -O -o "$RUNNER_TEMP/ax-tree" desktop/macos-native/probe/ax-tree.swift > probe/ax-tree-build.txt 2>&1 || true
+          # Editing as typed: auto-pairing (an opener adds its partner, the
+          # closer steps over it, Backspace takes an empty pair) and paste.
+          swiftc -O -o "$RUNNER_TEMP/keys" desktop/macos-native/probe/keys.swift > probe/keys-build.txt 2>&1 || true
+          printf 'https://reze.agichaos.dev' | pbcopy
+          TYPE_KEYS='{end}{ret}{ret}Pair: (a) [b] "c" `d` and ({bs}.{ret}{ret}Link: {paste}' shot editing-typed source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md"
+
           ax="$PWD/desktop/macos-native/probe/accessibility.md"
           export AX_EXTERNAL=1 REZE_PROBE_AX_DELAY=2
           export REZE_PROBE_AX="$PWD/probe/a11y-read-ax.txt"; shot a11y-read read '{"scheme":"light"}' "$ax" --tab 1
