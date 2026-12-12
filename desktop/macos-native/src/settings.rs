@@ -194,7 +194,7 @@ impl Settings {
             mtm,
         );
         previews_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
-        previews_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(11.0)));
+        previews_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         previews_note.setFrame(NSRect::new(NSPoint::new(42.0, 18.0), NSSize::new(width - 66.0, 34.0)));
         content.addSubview(&previews_note as &NSView);
         let _ = reading.ivars().font.set(font.clone());

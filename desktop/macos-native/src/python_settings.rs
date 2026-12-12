@@ -462,9 +462,9 @@ impl Page {
         let width = document.frame().size.width - 2.0 * MARGIN - 16.0;
         let (x, mut y) = (MARGIN, 20.0);
         let title = NSFont::boldSystemFontOfSize(15.0);
-        let heading = NSFont::boldSystemFontOfSize(13.0);
-        let body = NSFont::systemFontOfSize(13.0);
-        let small = NSFont::systemFontOfSize(11.5);
+        let heading = NSFont::boldSystemFontOfSize(15.0);
+        let body = NSFont::systemFontOfSize(15.0);
+        let small = NSFont::systemFontOfSize(15.0);
         let (text, muted) = (NSColor::labelColor(), NSColor::secondaryLabelColor());
         y += label(document, "Python", &title, &text, x, y, width) + 6.0;
         y += label(document, "Run Python code blocks in your notes. Reze uses a Python you already have, or installs one only if you ask.", &body, &muted, x, y, width) + 18.0;
@@ -544,9 +544,9 @@ impl Page {
     fn draw_packages(&self, document: &NSView, current: Option<&Interpreter>, x: f64, mut y: f64, width: f64) -> f64 {
         let mtm = MainThreadMarker::from(self);
         let target: &AnyObject = self;
-        let body = NSFont::systemFontOfSize(13.0);
-        let heading = NSFont::boldSystemFontOfSize(13.0);
-        let small = NSFont::systemFontOfSize(11.5);
+        let body = NSFont::systemFontOfSize(15.0);
+        let heading = NSFont::boldSystemFontOfSize(15.0);
+        let small = NSFont::systemFontOfSize(15.0);
         let (text, muted) = (NSColor::labelColor(), NSColor::secondaryLabelColor());
         let Some(python) = current else {
             let found = self.ivars().found.borrow().is_some();
@@ -605,7 +605,7 @@ impl Page {
                 scroll.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(width, 130.0)));
                 if let Some(view) = scroll.documentView().and_then(|view| view.downcast::<NSTextView>().ok()) {
                     view.setEditable(false);
-                    view.setFont(Some(&crate::chrome::mono(11.0, 400.0)));
+                    view.setFont(Some(&crate::chrome::mono(15.0, 400.0)));
                     view.setString(&NSString::from_str(&self.ivars().log.borrow()));
                     unsafe { view.scrollToEndOfDocument(None) };
                     *self.ivars().log_view.borrow_mut() = Some(view);
