@@ -804,19 +804,15 @@ impl Projection {
         let offset = |y| self.to_source(view.line_at_y(y).0.offset());
         let nearby = offset((viewport.y() - viewport.height()).max(0))
             ..=offset(viewport.y() + 2 * viewport.height()).saturating_add(512);
+        let caret = self.source.cursor_position();
         let active = if self.buffer.has_selection() {
             None
         } else {
-            let mut line = self.source.iter_at_offset(self.source.cursor_position());
+            let mut line = self.source.iter_at_offset(caret);
             line.set_line_offset(0);
             let start = line.offset();
             line.forward_line();
             Some(start..line.offset())
-        };
-        let intersects_active = |range: &Range<i32>| {
-            active
-                .as_ref()
-                .is_some_and(|line| line.start < range.end && range.start < line.end)
         };
         let found = self.find_range();
         let defer_media = self
@@ -834,7 +830,7 @@ impl Projection {
                 !found
                     .as_ref()
                     .is_some_and(|hit| hit.start < range.end && range.start < hit.end)
-                    && (!intersects_active(range)
+                    && (!reveal_at(active.as_ref(), caret, range, element)
                         || defer_media
                             && matches!(
                                 element,
@@ -1639,6 +1635,32 @@ impl Drop for Projection {
             worker.cancel();
         }
     }
+}
+
+// An inline object occupies one cursor stop in the projected buffer.
+// Both edges must admit the caret so Left and Right can enter its source.
+fn reveal_at(line: Option<&Range<i32>>, caret: i32, range: &Range<i32>, element: &LiveElement) -> bool {
+    let Some(line) = line else { return false };
+    if element.display() {
+        line.start < range.end && range.start < line.end
+    } else {
+        (range.start..=range.end).contains(&caret)
+    }
+}
+
+#[test]
+fn only_the_active_inline_element_reveals_source() {
+    let text = "π $x$ and $y$ with ![a](x.png)
+";
+    let elements = smd_document::live_elements(text);
+    assert_eq!(elements.len(), 3);
+    let line = 0..text.chars().count() as i32;
+    let reveals = |caret| elements.iter().map(|(range, item)| reveal_at(Some(&line), caret, range, item)).collect::<Vec<_>>();
+    assert_eq!(reveals(0), [false, false, false]);
+    assert_eq!(reveals(2), [true, false, false]);
+    assert_eq!(reveals(5), [true, false, false]);
+    assert_eq!(reveals(11), [false, true, false]);
+    assert_eq!(reveals(21), [false, false, true]);
 }
 
 /// A Live display formula in its own sideways scroller; a click puts the

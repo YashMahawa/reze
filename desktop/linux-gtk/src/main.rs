@@ -887,6 +887,16 @@ impl DocumentWindow {
                         if let Some(iter) = links::iter_at(&document.editor, x, y)
                             .filter(|iter| control || iter.paintable().is_some())
                         {
+                            // Shift-click edits a rendered object in place, including
+                            // a linked picture that normally opens its destination.
+                            if iter.paintable().is_some()
+                                && gesture.current_event_state().contains(gdk::ModifierType::SHIFT_MASK)
+                            {
+                                document.editor.buffer().place_cursor(&iter);
+                                document.editor.grab_focus();
+                                gesture.set_state(gtk::EventSequenceState::Claimed);
+                                return;
+                            }
                             let offset = projection.to_source(iter.offset());
                             if let Some(href) = smd_document::link_at(&document.text(), offset) {
                                 links::activate(&document.editor, &href);
