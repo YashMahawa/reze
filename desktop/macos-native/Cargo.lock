@@ -2396,7 +2396,7 @@ dependencies = [
 
 [[package]]
 name = "reze-macos"
-version = "0.8.0-beta.1"
+version = "0.8.0-beta.2"
 dependencies = [
  "anyhow",
  "block2",
@@ -2728,7 +2728,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "smd-core"
-version = "0.8.0-beta.1"
+version = "0.8.0-beta.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2756,7 +2756,7 @@ dependencies = [
 
 [[package]]
 name = "smd-document"
-version = "0.8.0-beta.1"
+version = "0.8.0-beta.2"
 dependencies = [
  "anyhow",
  "compiler",
@@ -2770,7 +2770,7 @@ dependencies = [
 
 [[package]]
 name = "smd-portable"
-version = "0.8.0-beta.1"
+version = "0.8.0-beta.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
