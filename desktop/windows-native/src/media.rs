@@ -188,14 +188,14 @@ fn asset(source: Option<&Source>, target: &str) -> Option<(String, Vec<u8>)> {
     (bytes.len() <= MAX_IMAGE).then_some((mime, bytes))
 }
 
-/// Settings › Reading › Load web previews (YouTube thumbnails).
+/// Settings › Reading › Show YouTube thumbnails.
 pub static WEB_PREVIEWS: AtomicBool = AtomicBool::new(true);
 
 /// A YouTube card with web previews off, drawn here without any request:
 /// GTK's dark card with the play badge and a note that previews are off.
 fn youtube_placeholder(id: &str) -> String {
     let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
-    let note = crate::i18n::tr("Web previews off").replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let note = crate::i18n::tr("Thumbnails off").replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" rx="18" fill="#1f2229"/><text x="24" y="44" font-family="Manrope, sans-serif" font-size="24" font-weight="700" fill="#ffffff">YouTube</text><text x="24" y="338" font-family="Manrope, sans-serif" font-size="17" fill="#aab0bd">{note} · youtu.be/{id}</text><g transform="translate(320 180)"><rect x="-34" y="-24" width="68" height="48" rx="13" fill="#ff0033"/><path d="M-9 -12 L13 0 L-9 12 Z" fill="#ffffff"/></g></svg>"##
     )

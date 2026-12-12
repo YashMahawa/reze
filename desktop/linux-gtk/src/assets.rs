@@ -511,7 +511,7 @@ fn youtube_card(id: &str, title: &str, jpeg: Option<&[u8]>, previews: bool) -> S
         None => format!(
             r##"<rect width="{width}" height="{height}" fill="#1f2229"/><text x="24" y="{}" font-family="Manrope, sans-serif" font-size="17" fill="#aab0bd">{}</text>"##,
             height - 22.0,
-            escape_xml(&format!("{} · youtu.be/{id}", if previews { crate::i18n::tr("Offline") } else { crate::i18n::tr("Web previews off") }))
+            escape_xml(&format!("{} · youtu.be/{id}", if previews { crate::i18n::tr("Offline") } else { crate::i18n::tr("Thumbnails off") }))
         ),
     };
     format!(
@@ -548,7 +548,7 @@ mod tests {
     #[test]
     fn youtube_card_without_web_previews_is_a_local_placeholder() {
         let card = youtube_card("dQw4w9WgXcQ", "Song", None, false);
-        assert!(card.contains("Web previews off · youtu.be/dQw4w9WgXcQ"));
+        assert!(card.contains("Thumbnails off · youtu.be/dQw4w9WgXcQ"));
         assert!(!card.contains("<image"));
         assert!(youtube_card("dQw4w9WgXcQ", "Song", None, true).contains("Offline"));
         assert!(youtube_card("dQw4w9WgXcQ", "Song", Some(&[0xff, 0xd8]), true).contains("<image"));

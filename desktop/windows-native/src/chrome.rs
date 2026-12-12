@@ -219,8 +219,8 @@ fn color(rgb: u32) -> Color {
 }
 
 
-/// The screen at (`x`, `y`, `width`, `height`), softened by halftone
-/// down- and up-scaling (about GTK's blur), as a pixmap for
+/// The screen at (`x`, `y`, `width`, `height`), blurred as GTK's, as a
+/// pixmap for
 /// `Canvas::set_backdrop`. Taken before the window covering it shows.
 pub unsafe fn frosted(x: i32, y: i32, width: i32, height: i32) -> Option<Pixmap> {
     use windows_sys::Win32::Graphics::Gdi::*;
@@ -232,30 +232,6 @@ pub unsafe fn frosted(x: i32, y: i32, width: i32, height: i32) -> Option<Pixmap>
     let canvas = CreateCompatibleDC(screen);
     let old = SelectObject(canvas, full as HGDIOBJ);
     BitBlt(canvas, 0, 0, width, height, screen, x, y, SRCCOPY);
-    let (w1, h1) = ((width / 4).max(1), (height / 4).max(1));
-    let (w2, h2) = ((width / 12).max(1), (height / 12).max(1));
-    let steps: Vec<(HDC, HBITMAP, HGDIOBJ)> = [(w1, h1), (w2, h2)]
-        .iter()
-        .map(|&(w, h)| {
-            let dc = CreateCompatibleDC(screen);
-            let bitmap = CreateCompatibleBitmap(screen, w, h);
-            let old = SelectObject(dc, bitmap as HGDIOBJ);
-            SetStretchBltMode(dc, HALFTONE);
-            SetBrushOrgEx(dc, 0, 0, std::ptr::null_mut());
-            (dc, bitmap, old)
-        })
-        .collect();
-    SetStretchBltMode(canvas, HALFTONE);
-    SetBrushOrgEx(canvas, 0, 0, std::ptr::null_mut());
-    StretchBlt(steps[0].0, 0, 0, w1, h1, canvas, 0, 0, width, height, SRCCOPY);
-    StretchBlt(steps[1].0, 0, 0, w2, h2, steps[0].0, 0, 0, w1, h1, SRCCOPY);
-    StretchBlt(steps[0].0, 0, 0, w1, h1, steps[1].0, 0, 0, w2, h2, SRCCOPY);
-    StretchBlt(canvas, 0, 0, width, height, steps[0].0, 0, 0, w1, h1, SRCCOPY);
-    for (dc, bitmap, old) in steps {
-        SelectObject(dc, old);
-        DeleteObject(bitmap as HGDIOBJ);
-        DeleteDC(dc);
-    }
     SelectObject(canvas, old);
     let mut info = BITMAPINFO::default();
     info.bmiHeader.biSize = std::mem::size_of_val(&info.bmiHeader) as u32;
@@ -272,9 +248,57 @@ pub unsafe fn frosted(x: i32, y: i32, width: i32, height: i32) -> Option<Pixmap>
     if rows == 0 {
         return None;
     }
+    // A smooth blur, as GTK's: three box passes each way (about a
+    // Gaussian), on the small area a menu covers.
+    box_blur(&mut bgra, width as usize, height as usize, 10);
     let mut pixmap = Pixmap::new(width as u32, height as u32)?;
     for (out, bgra) in pixmap.data_mut().chunks_exact_mut(4).zip(bgra.chunks_exact(4)) {
         out.copy_from_slice(&[bgra[2], bgra[1], bgra[0], 255]);
     }
     Some(pixmap)
+}
+
+/// Three box blurs of `radius` across and down 32-bit pixels.
+fn box_blur(pixels: &mut [u8], width: usize, height: usize, radius: usize) {
+    if width == 0 || height == 0 {
+        return;
+    }
+    let mut line = Vec::new();
+    for _ in 0..3 {
+        for y in 0..height {
+            blur_line(pixels, y * width * 4, 4, width, radius, &mut line);
+        }
+        for x in 0..width {
+            blur_line(pixels, x * 4, width * 4, height, radius, &mut line);
+        }
+    }
+}
+
+/// One running-sum box blur along `count` pixels from `start`, `step`
+/// bytes apart (edges clamp).
+fn blur_line(pixels: &mut [u8], start: usize, step: usize, count: usize, radius: usize, line: &mut Vec<[u8; 3]>) {
+    line.clear();
+    line.extend((0..count).map(|i| {
+        let at = start + i * step;
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    }));
+    let span = (2 * radius + 1) as u32;
+    let get = |i: isize| line[i.clamp(0, count as isize - 1) as usize];
+    let mut sum = [0u32; 3];
+    for i in -(radius as isize)..=radius as isize {
+        let p = get(i);
+        for c in 0..3 {
+            sum[c] += u32::from(p[c]);
+        }
+    }
+    for i in 0..count {
+        let at = start + i * step;
+        for c in 0..3 {
+            pixels[at + c] = (sum[c] / span) as u8;
+        }
+        let (add, drop) = (get(i as isize + radius as isize + 1), get(i as isize - radius as isize));
+        for c in 0..3 {
+            sum[c] = sum[c] + u32::from(add[c]) - u32::from(drop[c]);
+        }
+    }
 }
