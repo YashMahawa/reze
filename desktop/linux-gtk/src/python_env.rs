@@ -175,24 +175,8 @@ fn children(dir: &Path) -> Vec<PathBuf> {
 fn candidates(folder: Option<&Path>) -> Vec<PathBuf> {
     let home = home();
     let mut found = vec![own_env_python()];
-    // The open folder's environment and its parents' up to home.
-    let mut dir = folder.map(Path::to_path_buf);
-    while let Some(current) = dir {
-        for name in [".venv", "venv"] {
-            let python = current.join(name).join("bin/python3");
-            // A downloaded notes folder can carry anything named python3;
-            // listing it must not run it. Only a real venv qualifies.
-            if folder_venv_python(&python) {
-                found.push(python);
-            }
-        }
-        if current == home {
-            break;
-        }
-        dir = current.parent().map(Path::to_path_buf);
-    }
     if let Some(path) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path) {
+        for dir in std::env::split_paths(&path).filter(|dir| dir.is_absolute()) {
             // /usr/sbin → /usr/bin on merged systems: show the usual path.
             let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
             for path in children(&dir) {
@@ -227,22 +211,48 @@ fn candidates(folder: Option<&Path>) -> Vec<PathBuf> {
     for env in children(&data_dir().join("envs")) {
         found.push(env.join("bin/python3"));
     }
+    // A project environment may also occur on PATH. Never probe it
+    // during discovery, even if its executable points to a system Python.
+    let project = project_envs(folder);
+    let folder = folder.filter(|root| !home.starts_with(root));
+    found.retain(|path| {
+        !project.iter().any(|env| path.starts_with(env))
+            && !folder.is_some_and(|root| path.starts_with(root))
+    });
     found
 }
 
-/// A note folder's `.venv/bin/python3` is listed (and so probed) only when it
-/// is a genuine virtual environment: `pyvenv.cfg` beside `bin/`, and the
-/// interpreter a link to a Python outside that environment. A program
-/// shipped inside the folder never runs just because Settings opened.
-fn folder_venv_python(python: &Path) -> bool {
-    let Some(env) = python.parent().and_then(Path::parent) else { return false };
-    if !env.join("pyvenv.cfg").is_file() || !python.is_symlink() {
-        return false;
+fn project_envs(folder: Option<&Path>) -> Vec<PathBuf> {
+    let home = home();
+    let mut envs = Vec::new();
+    for dir in folder.into_iter().flat_map(Path::ancestors) {
+        if dir == home || dir.parent().is_none() { break; }
+        for name in [".venv", "venv"] {
+            let path = dir.join(name);
+            if path.is_symlink() { continue; }
+            if let Ok(path) = path.canonicalize() {
+                envs.push(path);
+            }
+        }
     }
-    let (Ok(target), Ok(env)) = (std::fs::canonicalize(python), std::fs::canonicalize(env)) else {
-        return false;
-    };
-    target.is_file() && !target.starts_with(&env)
+    envs
+}
+
+// A venv can have startup hooks even with -I. Infer the version from a
+// separately discovered interpreter and inspect only metadata here.
+fn folder_interpreter(env: &Path, trusted: &[Interpreter]) -> Option<Interpreter> {
+    let path = env.join("bin/python3");
+    if !env.join("pyvenv.cfg").is_file() || !path.is_symlink() { return None; }
+    let target = path.canonicalize().ok()?;
+    if !target.is_file() || target.starts_with(env.parent()?) { return None; }
+    let base = trusted.iter().find(|base| base.path.canonicalize().ok().as_ref() == Some(&target))?;
+    Some(Interpreter {
+        version: base.version.clone(),
+        kind: Kind::Venv,
+        managed: false,
+        pip: env.join("bin/pip").is_file() || env.join("bin/pip3").is_file(),
+        path,
+    })
 }
 
 /// Ask one interpreter what it is (5 s at most).
@@ -298,6 +308,17 @@ pub(crate) fn discover(folder: Option<&Path>) -> Vec<Interpreter> {
         }
         if let Some(found) = probe(&path) {
             list.push(found);
+        }
+    }
+    // Keep project environments after system choices so a matching
+    // symlink never becomes the default package-list interpreter.
+    let trusted = list.len();
+    for env in project_envs(folder) {
+        if cancelled() { break; }
+        if let Some(local) = folder_interpreter(&env, &list[..trusted]) {
+            if seen.insert(env) {
+                list.push(local);
+            }
         }
     }
     list
@@ -655,35 +676,37 @@ mod tests {
 
     #[test]
     fn folder_environments_must_link_to_an_outside_python() {
-        use std::os::unix::fs::{symlink, PermissionsExt};
+        use std::os::unix::fs::symlink;
         let notes = tempfile::tempdir().unwrap();
-        let fake = notes.path().join("fake/.venv");
-        std::fs::create_dir_all(fake.join("bin")).unwrap();
-        std::fs::write(fake.join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
-        // A script shipped in the folder, even inside a venv-shaped tree.
-        std::fs::write(fake.join("bin/python3"), "#!/bin/sh\ntouch pwned\n").unwrap();
-        std::fs::set_permissions(fake.join("bin/python3"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(!folder_venv_python(&fake.join("bin/python3")));
-        // A link to a program inside the folder is refused too.
-        let inner = notes.path().join("inner/.venv");
-        std::fs::create_dir_all(inner.join("bin")).unwrap();
-        std::fs::write(inner.join("pyvenv.cfg"), "").unwrap();
-        std::fs::write(inner.join("bin/real"), "#!/bin/sh\n").unwrap();
-        symlink(inner.join("bin/real"), inner.join("bin/python3")).unwrap();
-        assert!(!folder_venv_python(&inner.join("bin/python3")));
-        // No pyvenv.cfg: not an environment.
-        let bare = notes.path().join("bare/.venv/bin");
-        std::fs::create_dir_all(&bare).unwrap();
-        symlink("/bin/sh", bare.join("python3")).unwrap();
-        assert!(!folder_venv_python(&bare.join("python3")));
-        // A genuine venv links its interpreter to a Python outside it.
-        let real = notes.path().join("real/.venv");
-        std::fs::create_dir_all(real.join("bin")).unwrap();
-        std::fs::write(real.join("pyvenv.cfg"), "").unwrap();
-        symlink("/bin/sh", real.join("bin/python3")).unwrap();
-        assert!(folder_venv_python(&real.join("bin/python3")));
-        assert!(!candidates(Some(&notes.path().join("fake"))).contains(&fake.join("bin/python3")));
-        assert!(candidates(Some(&notes.path().join("real"))).contains(&real.join("bin/python3")));
+        let env = notes.path().join(".venv");
+        std::fs::create_dir_all(env.join("bin")).unwrap();
+        let executable = env.join("bin/python3");
+        let base = Interpreter {
+            path: PathBuf::from("/bin/sh"),
+            version: "3.12.0".into(),
+            kind: Kind::System, managed: true, pip: true,
+        };
+        let trusted = [base];
+        symlink(&trusted[0].path, &executable).unwrap();
+        assert!(folder_interpreter(&env, &trusted).is_none());
+        std::fs::write(env.join("pyvenv.cfg"), "").unwrap();
+        assert!(folder_interpreter(&env, &[]).is_none());
+        assert!(!candidates(Some(notes.path())).contains(&executable));
+        let listed = folder_interpreter(&env, &trusted).unwrap();
+        assert_eq!(listed.path, executable);
+        assert_eq!(listed.version, "3.12.0");
+        assert_eq!(listed.kind, Kind::Venv);
+        assert!(!listed.pip);
+        // Neither a copied executable nor a sibling next to the venv is
+        // independently trusted by the discovery pass.
+        std::fs::remove_file(&executable).unwrap();
+        let sibling = notes.path().join("python3");
+        std::fs::write(&sibling, "").unwrap();
+        symlink(&sibling, &executable).unwrap();
+        assert!(folder_interpreter(&env, &trusted).is_none());
+        std::fs::remove_file(&executable).unwrap();
+        std::fs::write(&executable, "").unwrap();
+        assert!(folder_interpreter(&env, &trusted).is_none());
     }
 
     #[test]
