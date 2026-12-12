@@ -719,7 +719,8 @@ fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
             }
         } else if let Some(slider) = child.downcast_ref::<objc2_app_kit::NSSlider>() {
             slider.setTrackFillColor(Some(&ink.accent));
-        } else if let Some(button) = child.downcast_ref::<NSButton>() {
+        } else if let Some(button) = child.downcast_ref::<NSButton>().filter(|button| button.bezelStyle() == objc2_app_kit::NSBezelStyle::Push) {
+            // Push buttons only: a checkbox or radio keeps its own look.
             button.setBezelColor(Some(&ink.tonal));
             button.setContentTintColor(Some(&ink.accent));
         }

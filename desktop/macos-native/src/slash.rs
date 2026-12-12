@@ -108,7 +108,8 @@ fn show(view: &NSTextView) {
     rect.origin.x += origin.x;
     rect.origin.y += origin.y;
     let host: &NSView = view;
-    menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(rect.origin.x, rect.origin.y + rect.size.height + 4.0), Some(host));
+    // The first item under the caret, highlighted, as GTK opens it.
+    menu.popUpMenuPositioningItem_atLocation_inView(menu.itemAtIndex(0).as_deref(), NSPoint::new(rect.origin.x, rect.origin.y + rect.size.height + 4.0), Some(host));
 }
 
 thread_local! {
@@ -186,7 +187,8 @@ fn show_notes(view: &NSTextView) {
     rect.origin.x += origin.x;
     rect.origin.y += origin.y;
     let host: &NSView = view;
-    menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(rect.origin.x, rect.origin.y + rect.size.height + 4.0), Some(host));
+    // The first item under the caret, highlighted, as GTK opens it.
+    menu.popUpMenuPositioningItem_atLocation_inView(menu.itemAtIndex(0).as_deref(), NSPoint::new(rect.origin.x, rect.origin.y + rect.size.height + 4.0), Some(host));
 }
 
 /// A note was chosen from the `[[` menu.

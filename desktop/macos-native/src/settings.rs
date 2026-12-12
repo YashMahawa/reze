@@ -246,7 +246,7 @@ impl Settings {
         );
         previews_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
         previews_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-        previews_note.setFrame(NSRect::new(NSPoint::new(42.0, 18.0), NSSize::new(width - 66.0, 34.0)));
+        previews_note.setFrame(NSRect::new(NSPoint::new(42.0, 12.0), NSSize::new(width - 66.0, 40.0)));
         content.addSubview(&previews_note as &NSView);
         // Reading's rows move up for one more: breaking wide equations.
         for view in content.subviews().iter() {
@@ -269,7 +269,7 @@ impl Settings {
         );
         breaks_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
         breaks_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-        breaks_note.setFrame(NSRect::new(NSPoint::new(42.0, 18.0), NSSize::new(width - 66.0, 34.0)));
+        breaks_note.setFrame(NSRect::new(NSPoint::new(42.0, 12.0), NSSize::new(width - 66.0, 40.0)));
         content.addSubview(&breaks_note as &NSView);
         let _ = reading.ivars().font.set(font.clone());
         let _ = reading.ivars().width.set(slider.clone());
