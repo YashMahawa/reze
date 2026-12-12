@@ -185,6 +185,15 @@ define_class!(
         fn close_clicked(&self, _sender: Option<&AnyObject>) {
             close();
         }
+
+        /// Updates › Check for updates: the releases page.
+        #[unsafe(method(openReleases:))]
+        fn open_releases(&self, _sender: Option<&AnyObject>) {
+            let link = NSString::from_str("https://github.com/YashMahawa/reze/releases");
+            if let Some(url) = objc2_foundation::NSURL::URLWithString(&link) {
+                objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url);
+            }
+        }
     }
 );
 
@@ -311,8 +320,6 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     tabs.removeFromSuperview();
     python.removeFromSuperview();
     let mut pages = general_pages(mtm, &general);
-    pages.push(shortcuts_page(mtm));
-    pages.push(about_page(mtm));
 
     let root: Retained<Root> = unsafe { msg_send![Root::alloc(mtm), initWithFrame: NSRect::ZERO] };
     root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
@@ -339,7 +346,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
 
     let nav = {
         let made = Nav::alloc(mtm).set_ivars(NavIvars {
-            titles: vec!["Appearance", "Reading", "Writing", "Python", "Keyboard shortcuts", "About"],
+            titles: vec!["Appearance", "Reading", "Writing", "Python", "Updates", "Keyboard shortcuts", "About"],
             selected: Cell::new(0),
             text: RefCell::new(NSColor::textColor()),
             tonal: RefCell::new(NSColor::controlAccentColor()),
@@ -364,6 +371,9 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     card.addSubview(&python);
 
     let closer: Retained<Closer> = unsafe { msg_send![Closer::alloc(mtm), init] };
+    pages.push(updates_page(mtm, &closer));
+    pages.push(shortcuts_page(mtm));
+    pages.push(about_page(mtm));
     let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str("✕"), Some(&closer), Some(sel!(close:)), mtm) };
     close.setBordered(false);
     close.setFont(Some(&NSFont::systemFontOfSize(17.0)));
@@ -392,14 +402,15 @@ fn layout(state: &Panel, bounds: NSSize) {
 }
 
 /// The nav rows' icons, in `titles`' order.
-const ICONS: [&str; 6] = ["Palette", "MenuBook", "EditNote", "Code", "Keyboard", "Info"];
+const ICONS: [&str; 7] = ["Palette", "MenuBook", "EditNote", "Code", "DownloadSimple", "Keyboard", "Info"];
 
 /// Each section's line under its title, as Windows' and GTK's.
-const ABOUT: [&str; 6] = [
+const ABOUT: [&str; 7] = [
     "System follows your desktop colours. The theme colour tints the whole app, paper included.",
     "How notes look in Read and Live: the font and the width of the page.",
     "Spelling, grammar and the dictionary the editor checks against.",
     "",
+    "New versions of Reze are published on GitHub.",
     "The keys the app answers, as its menus show them.",
     "",
 ];
@@ -582,5 +593,19 @@ fn about_page(mtm: MainThreadMarker) -> Retained<NSView> {
     y += text(mtm, &page, &format!("Version {}", env!("CARGO_PKG_VERSION")), 24.0, y, 520.0, 15.0, false, true) + 14.0;
     y += text(mtm, &page, "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.", 24.0, y, 520.0, 15.0, false, false) + 14.0;
     text(mtm, &page, "reze.agichaos.dev  ·  github.com/YashMahawa/reze", 24.0, y, 520.0, 15.0, false, true);
+    page
+}
+
+fn updates_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
+    let page = flipped_page(mtm, 150.0);
+    let mut y = 16.0;
+    y += text(mtm, &page, &format!("You have Reze {}.", env!("CARGO_PKG_VERSION")), 24.0, y, 520.0, 15.0, true, false) + 6.0;
+    y += text(mtm, &page, "Download a newer build from the releases page; your notes and settings stay as they are.", 24.0, y, 520.0, 15.0, false, true) + 14.0;
+    let button = unsafe {
+        NSButton::buttonWithTitle_target_action(&NSString::from_str("Check for updates"), Some(target), Some(objc2::sel!(openReleases:)), mtm)
+    };
+    button.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+    button.setFrame(NSRect::new(NSPoint::new(20.0, y), NSSize::new(200.0, 32.0)));
+    page.addSubview(&button);
     page
 }
