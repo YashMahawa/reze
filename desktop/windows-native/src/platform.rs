@@ -3627,13 +3627,22 @@ impl Window {
             }
             return true;
         }
+        if event.message == WM_KEYDOWN && ctrl {
+            if let Some(format) = editor::format_key(event.wParam, shift) {
+                let text = self.source_text();
+                let (start, end) = self.selection(&text);
+                self.apply_edit(&text, format.edit(&text, start, end));
+                SendMessageW(event.hwnd, EM_SCROLLCARET, 0, 0);
+                return true;
+            }
+        }
         // Handle Shift+Enter before RichEdit can turn it into a soft break.
         let shift_enter = event.message == WM_KEYDOWN && event.wParam == 13 && shift
             && GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_MENU as i32) >= 0;
         let action = match (event.message, event.wParam) {
             // Ctrl+Shift+Enter previews a wiki link.
             (WM_KEYDOWN, 13) if ctrl || shift_enter => 13,
-            (WM_KEYDOWN, 32 | 66 | 73 | 75) if ctrl && !shift => event.wParam,
+            (WM_KEYDOWN, 32) if ctrl && !shift => event.wParam,
             (WM_KEYDOWN, 8 | 9)
                 if GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_MENU as i32) >= 0 =>
             {
@@ -3667,9 +3676,6 @@ impl Window {
             return true;
         }
         let edit = match (event.message, action) {
-            (WM_KEYDOWN, 66) => Some(editing::toggle_inline(&text, start, end, "**")),
-            (WM_KEYDOWN, 73) => Some(editing::toggle_inline(&text, start, end, "*")),
-            (WM_KEYDOWN, 75) => Some(editing::make_link(&text, start, end)),
             (WM_KEYDOWN | WM_CHAR, 13) => editor::enter_edit(&text, start, end, shift),
             (WM_KEYDOWN, 8) => editor::backspace_edit(
                 &text, start, end, self.session.borrow().preferences.auto_pair,

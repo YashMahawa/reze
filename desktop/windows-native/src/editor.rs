@@ -140,6 +140,58 @@ fn offset_edit(mut edit: Edit, base: usize) -> Edit {
     edit
 }
 
+pub fn per_line(text: &str, from: usize, to: usize, change: impl Fn(&str) -> String) -> Edit {
+    let (_, lines, _, base) = line_span(text, from, to);
+    let replacement = lines.split('\n').map(change).collect::<Vec<_>>().join("\n");
+    let len = replacement.chars().count();
+    let old = lines.chars().count();
+    let caret = base + (to - base + len).saturating_sub(old);
+    Edit {
+        start: base,
+        end: base + old,
+        text: replacement,
+        select: if from == to {
+            (caret, caret)
+        } else {
+            (base, base + len)
+        },
+    }
+}
+
+pub enum Format {
+    Inline(&'static str),
+    Link,
+    Heading(usize),
+}
+
+pub fn format_key(key: usize, shift: bool) -> Option<Format> {
+    Some(match (key, shift) {
+        (66, false) => Format::Inline("**"),
+        (73, false) => Format::Inline("*"),
+        (69, false) => Format::Inline("`"),
+        (75, false) => Format::Link,
+        (88, true) => Format::Inline("~~"),
+        (77, true) => Format::Inline("$"),
+        (49..=54, false) => Format::Heading(key - 48),
+        _ => return None,
+    })
+}
+
+impl Format {
+    pub fn edit(self, text: &str, from: usize, to: usize) -> Edit {
+        if let Self::Heading(level) = self {
+            return per_line(text, from, to, |line| editing::set_heading(line, level));
+        }
+        let (_, lines, _, base) = line_span(text, from, to);
+        let edit = if let Self::Inline(marker) = self {
+            editing::toggle_inline(lines, from - base, to - base, marker)
+        } else {
+            editing::make_link(lines, from - base, to - base)
+        };
+        offset_edit(edit, base)
+    }
+}
+
 pub fn indent_edit(text: &str, from: usize, to: usize, out: bool) -> Option<Edit> {
     // A selection ending at column zero excludes the next line.
     let last = if from < to && text.chars().nth(to - 1) == Some('\n') {
@@ -417,5 +469,21 @@ mod tests {
         }
         assert!(backspace_edit("> text", 2, 2, true).is_none());
         assert!(backspace_edit("()", 1, 1, false).is_none());
+    }
+
+    #[test]
+    fn formatting_respects_line_prefixes_and_heading_toggles() {
+        let code = format_key(69, false).unwrap().edit("🧪\n- abc", 2, 7);
+        assert_eq!((code.start, code.end), (4, 7));
+        assert_eq!(code.text, "`abc`");
+        let heading = format_key(50, false).unwrap().edit("🧪\na\n## b", 2, 8);
+        assert_eq!(heading.text, "## a\nb");
+        assert_eq!(heading.select, (2, 8));
+        assert!(format_key(48, false).is_none());
+        assert!(format_key(88, false).is_none());
+        assert_eq!(
+            format_key(88, true).unwrap().edit("abc", 0, 3).text,
+            "~~abc~~"
+        );
     }
 }
