@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "वेब प्रीव्यू लोड करें (YouTube थंबनेल)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "YouTube कार्ड दिखाए जाने पर अपने थंबनेल YouTube से डाउनलोड करते हैं। बंद होने पर वे एक प्लेसहोल्डर दिखाते हैं और कुछ भी डाउनलोड नहीं होता।",
  "Web previews off": "वेब प्रीव्यू बंद",
- "Could not move the note’s images. {error}": "नोट की छवियाँ स्थानांतरित नहीं की जा सकीं। {error}"
+ "Could not move the note’s images. {error}": "नोट की छवियाँ स्थानांतरित नहीं की जा सकीं। {error}",
+ "Expand {title}": "{title} फैलाएँ",
+ "Collapse {title}": "{title} समेटें"
 }

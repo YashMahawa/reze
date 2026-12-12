@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "Загружать веб-превью (миниатюры YouTube)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "Карточки YouTube загружают миниатюры с YouTube при показе. Если выключено, показывается заглушка и ничего не загружается.",
  "Web previews off": "Веб-превью выключены",
- "Could not move the note’s images. {error}": "Не удалось переместить изображения заметки. {error}"
+ "Could not move the note’s images. {error}": "Не удалось переместить изображения заметки. {error}",
+ "Expand {title}": "Развернуть {title}",
+ "Collapse {title}": "Свернуть {title}"
 }

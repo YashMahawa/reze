@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "Webvorschauen laden (YouTube-Vorschaubilder)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "YouTube-Karten laden ihre Vorschaubilder beim Anzeigen von YouTube. Aus zeigen sie einen Platzhalter, und nichts wird heruntergeladen.",
  "Web previews off": "Webvorschauen aus",
- "Could not move the note’s images. {error}": "Die Bilder der Notiz konnten nicht verschoben werden. {error}"
+ "Could not move the note’s images. {error}": "Die Bilder der Notiz konnten nicht verschoben werden. {error}",
+ "Expand {title}": "{title} ausklappen",
+ "Collapse {title}": "{title} einklappen"
 }

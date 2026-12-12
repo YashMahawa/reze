@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "Charger les aperçus web (miniatures YouTube)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "Les cartes YouTube téléchargent leurs miniatures depuis YouTube à l’affichage. Désactivé, elles affichent un espace réservé et rien n’est téléchargé.",
  "Web previews off": "Aperçus web désactivés",
- "Could not move the note’s images. {error}": "Impossible de déplacer les images de la note. {error}"
+ "Could not move the note’s images. {error}": "Impossible de déplacer les images de la note. {error}",
+ "Expand {title}": "Développer {title}",
+ "Collapse {title}": "Réduire {title}"
 }

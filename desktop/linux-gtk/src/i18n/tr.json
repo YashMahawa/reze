@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "Web önizlemelerini yükle (YouTube küçük resimleri)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "YouTube kartları gösterildiğinde küçük resimlerini YouTube’dan indirir. Kapalıyken yer tutucu gösterilir ve hiçbir şey indirilmez.",
  "Web previews off": "Web önizlemeleri kapalı",
- "Could not move the note’s images. {error}": "Notun görselleri taşınamadı. {error}"
+ "Could not move the note’s images. {error}": "Notun görselleri taşınamadı. {error}",
+ "Expand {title}": "{title} genişlet",
+ "Collapse {title}": "{title} daralt"
 }

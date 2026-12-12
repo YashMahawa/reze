@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "웹 미리보기 불러오기(YouTube 썸네일)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "YouTube 카드는 표시될 때 YouTube에서 썸네일을 내려받습니다. 끄면 자리 표시자를 보여 주고 아무것도 내려받지 않습니다.",
  "Web previews off": "웹 미리보기 꺼짐",
- "Could not move the note’s images. {error}": "노트의 이미지를 옮기지 못했습니다. {error}"
+ "Could not move the note’s images. {error}": "노트의 이미지를 옮기지 못했습니다. {error}",
+ "Expand {title}": "{title} 펼치기",
+ "Collapse {title}": "{title} 접기"
 }

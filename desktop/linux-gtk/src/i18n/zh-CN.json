@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "加载网页预览（YouTube 缩略图）",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "YouTube 卡片在显示时会从 YouTube 下载缩略图。关闭后显示占位图，不下载任何内容。",
  "Web previews off": "网页预览已关闭",
- "Could not move the note’s images. {error}": "无法移动笔记的图片。{error}"
+ "Could not move the note’s images. {error}": "无法移动笔记的图片。{error}",
+ "Expand {title}": "展开 {title}",
+ "Collapse {title}": "收起 {title}"
 }

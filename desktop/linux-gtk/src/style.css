@@ -299,7 +299,7 @@ textview.reader-selection > text > selection, .reader-selection text selection {
   transition: opacity 220ms ease-out;
 }
 .viewer-topbar.idle { opacity: 0; }
-.viewer-topbar .viewer-title { font-size: 13px; font-weight: 600; color: alpha(@smd_text, .86); }
+.viewer-topbar .viewer-title { font-size: 15px; font-weight: 600; color: alpha(@smd_text, .86); }
 .viewer-float {
   border: 1px solid alpha(@smd_text, .14);
   /* A crisp edge, not a soft halo: wide shadows read as blobs in the
@@ -310,10 +310,10 @@ textview.reader-selection > text > selection, .reader-selection text selection {
   transition: opacity 220ms ease-out;
 }
 .viewer-float.idle { opacity: 0; }
-.viewer-title { font-size: 14px; font-weight: 600; }
+.viewer-title { font-size: 15px; font-weight: 600; }
 .viewer-controls-pill { border-radius: 26px; padding: 4px 6px; margin-bottom: 18px; }
 .viewer-controls { min-height: 44px; }
-.viewer-zoom { font-feature-settings: "tnum"; min-width: 56px; font-size: 14px; font-weight: 600; }
+.viewer-zoom { font-feature-settings: "tnum"; min-width: 56px; font-size: 15px; font-weight: 600; }
 label.viewer-zoom { margin: 0 2px; }
 .viewer-divider { margin: 10px 4px; min-width: 1px; background: alpha(@smd_text, .16); }
 .supermd-window button.viewer-button {
@@ -324,7 +324,7 @@ label.viewer-zoom { margin: 0 2px; }
   background: transparent;
   color: @smd_text;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 15px;
   box-shadow: none;
 }
 .supermd-window button.viewer-button image { -gtk-icon-size: 20px; }
@@ -465,13 +465,13 @@ expressive-slider { min-height: 44px; }
 }
 .document-properties-title { font-size: 1.18em; font-weight: 750; color: @smd_text; }
 .document-properties-subtitle { font-size: 0.95em; color: @smd_secondary; }
-.document-property-label { color: @smd_secondary; font-size: 0.82em; font-weight: 650; letter-spacing: 0.03em; }
+.document-property-label { color: @smd_secondary; font-size: .9em; font-weight: 650; letter-spacing: 0.03em; }
 .document-property-value { color: @smd_text; }
 .document-property-badges flowboxchild { padding: 0; min-height: 0; background: none; }
 .document-property-badge {
   padding: 2px 10px;
   border-radius: 999px;
-  font-size: 0.86em;
+  font-size: .9em;
   font-weight: 600;
   background: @smd_primary_container;
   color: @smd_on_primary_container;
@@ -490,7 +490,7 @@ expressive-slider { min-height: 44px; }
   background: none;
   box-shadow: none;
   color: @smd_text;
-  font-size: 0.8em;
+  font-size: .9em;
   font-weight: 600;
 }
 .code-header button.code-summary:hover { background: alpha(@smd_accent, 0.07); }
@@ -521,7 +521,7 @@ expressive-slider { min-height: 44px; }
   background: alpha(@smd_accent, 0.12);
   color: @smd_text;
   box-shadow: none;
-  font-size: 0.8em;
+  font-size: .9em;
   transition: border-radius 180ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms ease, color 180ms ease;
 }
 .code-header button.code-copy-icon image { -gtk-icon-size: 1.3em; }
@@ -534,7 +534,7 @@ expressive-slider { min-height: 44px; }
   border-radius: 999px;
   background: alpha(@smd_accent, 0.14);
   color: @smd_text;
-  font-size: 0.8em;
+  font-size: .9em;
   font-weight: 600;
   box-shadow: none;
   transition: border-radius 180ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms ease;
@@ -573,7 +573,7 @@ expressive-slider { min-height: 44px; }
   border: 1px solid alpha(@smd_line, 0.8);
 }
 .cell-output.failed { border-color: alpha(#e5786d, 0.6); }
-.cell-output .cell-text { font-family: "JetBrains Mono", monospace; font-size: 0.8em; }
+.cell-output .cell-text { font-family: "JetBrains Mono", monospace; font-size: .9em; }
 /* M3 error ink, softened toward the page text so it reads in both themes. */
 .cell-output .cell-text.failed { color: mix(#b3261e, @smd_text, .3); }
 .cell-output .cell-figure { border-radius: 8px; }
@@ -642,7 +642,7 @@ expressive-slider { min-height: 44px; }
   color: @smd_text;
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.34);
   font-weight: 650;
-  font-size: 14px;
+  font-size: 15px;
   font-feature-settings: "tnum";
 }
 .scroll-pill .scroll-pill-percent { color: @smd_accent; }
@@ -656,7 +656,7 @@ tooltip {
 }
 tooltip label { font-size: 15px; }
 popover.smd-menu .menu-shortcut { color: @smd_secondary; font-size: 15px; }
-popover.smd-menu .menu-stats { color: @smd_secondary; font-size: 14px; padding: 10px 12px 4px; margin-top: 4px; border-top: 1px solid @smd_line; }
+popover.smd-menu .menu-stats { color: @smd_secondary; font-size: 15px; padding: 10px 12px 4px; margin-top: 4px; border-top: 1px solid @smd_line; }
 
 /* Review LaTeX repairs (Qt `.math-repair-panel`). */
 .repair-panel { padding: 4px 22px 20px; }
@@ -864,13 +864,13 @@ popover.smd-menu .menu-stats { color: @smd_secondary; font-size: 14px; padding: 
 .step-cards:focus-visible { outline: 2px solid @smd_accent; outline-offset: 3px; }
 .step-cards textview.step-cards-body, .step-cards textview.step-cards-body text { background: transparent; }
 .step-cards-heading { min-height: 34px; }
-.step-cards-title { font-size: .86em; font-weight: 760; color: @smd_secondary; letter-spacing: .02em; }
+.step-cards-title { font-size: .9em; font-weight: 760; color: @smd_secondary; letter-spacing: .02em; }
 .step-cards-progress {
   padding: 3px 11px;
   border-radius: 999px;
   background: alpha(@smd_accent, .14);
   color: @smd_accent;
-  font-size: .78em;
+  font-size: .9em;
   font-weight: 800;
   font-feature-settings: "tnum";
 }
@@ -887,7 +887,7 @@ popover.smd-menu .menu-stats { color: @smd_secondary; font-size: 14px; padding: 
 .supermd-window button.step-cards-present:hover { background: alpha(@smd_text, .08); color: @smd_text; }
 textview.step-cards-intro { margin: 2px 0 4px; color: @smd_secondary; }
 .step-cards-page { padding-top: 10px; }
-.step-cards-kicker { color: @smd_accent; font-size: .7em; font-weight: 800; letter-spacing: .14em; }
+.step-cards-kicker { color: @smd_accent; font-size: .9em; font-weight: 800; letter-spacing: .14em; }
 .step-cards-step-title { font-size: 1.42em; font-weight: 760; margin: 2px 0 12px; }
 .step-cards-stage { margin-bottom: 4px; }
 .step-cards-controls { margin-top: 12px; padding-top: 12px; border-top: 1px solid alpha(@smd_line, .7); }
@@ -978,13 +978,13 @@ popover.menu arrow { background: transparent; border: none; }
   border-radius: 22px;
 }
 .supermd-window .window-header button image { -gtk-icon-size: 22px; }
-.supermd-window .window-header button.labeled-action { padding: 0 16px; font-size: 14px; }
+.supermd-window .window-header button.labeled-action { padding: 0 16px; font-size: 15px; }
 .supermd-window .window-header .window-controls button { min-width: 40px; min-height: 36px; border-radius: 18px; }
 
 .supermd-window .tab-strip { min-height: 48px; padding: 0 16px; }
 .supermd-window .note-tab { min-height: 40px; border-radius: 18px; margin: 4px 4px 4px 0; }
 .supermd-window .note-tab button { min-height: 36px; border-radius: 18px; }
-.supermd-window .tab-select { padding: 0 30px; font-size: 14px; }
+.supermd-window .tab-select { padding: 0 30px; font-size: 15px; }
 .supermd-window .tab-close { min-width: 36px; padding: 0; }
 .supermd-window .tab-close image { -gtk-icon-size: 16px; }
 .supermd-window .tab-add { min-width: 40px; min-height: 40px; border-radius: 20px; padding: 0; }
@@ -997,10 +997,10 @@ popover.menu arrow { background: transparent; border: none; }
   min-width: 32px;
   padding: 0 16px;
   border-radius: 18px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
 }
-.supermd-window .content-zoom-percent { min-height: 36px; min-width: 76px; border-radius: 12px; font-size: 14px; padding: 0 6px; }
+.supermd-window .content-zoom-percent { min-height: 36px; min-width: 76px; border-radius: 12px; font-size: 15px; padding: 0 6px; }
 .supermd-window .document-modes button.icon-button { min-width: 44px; min-height: 36px; padding: 0; border-radius: 18px; }
 .supermd-window .document-modes button.icon-button image { -gtk-icon-size: 22px; }
 .supermd-window .document-modes button.icon-button:not(.center-lock) image { -gtk-icon-size: 24px; }
@@ -1015,9 +1015,9 @@ popover.menu arrow { background: transparent; border: none; }
 .settings-card > .appearance-row label { font-size: 16px; }
 .settings-card > .appearance-row label.settings-note, .settings-card > .switch-row label.settings-note { font-size: 15px; }
 .settings-modes { background: transparent; padding: 0; }
-.settings-modes button { min-height: 36px; font-size: 14px; font-weight: 500; }
-.supermd-window button.choice-field { padding: 0 12px 0 16px; font-size: 14px; font-weight: 400; }
-.keycap { font-size: 14px; }
+.settings-modes button { min-height: 36px; font-size: 15px; font-weight: 500; }
+.supermd-window button.choice-field { padding: 0 12px 0 16px; font-size: 15px; font-weight: 400; }
+.keycap { font-size: 15px; }
 .supermd-window .settings-modes button { min-height: 36px; padding: 0 16px; border-radius: 18px; }
 .supermd-window .settings-modes button:not(:checked) { background: transparent; box-shadow: none; }
 .supermd-window .settings-modes button:hover:not(:checked) { background: alpha(@smd_text, .07); }
@@ -1031,7 +1031,7 @@ popover.menu arrow { background: transparent; border: none; }
   min-height: 44px;
   padding: 0 16px;
   border-radius: 22px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   background: transparent;
   box-shadow: none;
@@ -1054,29 +1054,29 @@ popover.menu arrow { background: transparent; border: none; }
   min-height: 44px;
   padding: 0 12px;
   border-radius: 12px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 400;
   background: @smd_surface_high;
   box-shadow: inset 0 0 0 1px @smd_line;
 }
 .supermd-window button.shortcut-recorder:focus-visible { box-shadow: inset 0 0 0 2px @smd_accent; }
 .supermd-window button.shortcut-recorder.recording { background: alpha(@smd_accent, .28); box-shadow: inset 0 0 0 2px @smd_accent; }
-.shortcut-message { color: @smd_accent; font-size: 14px; }
+.shortcut-message { color: @smd_accent; font-size: 15px; }
 
 /* Quick switcher (Ctrl+P) */
 .switcher-row { padding: 9px 14px; border-radius: 14px; }
 .switcher-row image { color: @smd_secondary; }
 .switcher-name { font-size: 15px; font-weight: 600; }
-.switcher-folder { font-size: 14px; color: @smd_secondary; }
+.switcher-folder { font-size: 15px; color: @smd_secondary; }
 .switcher-badge {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
   padding: 2px 10px;
   border-radius: 999px;
   background: alpha(@smd_accent, .16);
   color: @smd_accent;
 }
-.switcher-hint { font-size: 14px; color: @smd_secondary; padding: 2px 4px 0; }
+.switcher-hint { font-size: 15px; color: @smd_secondary; padding: 2px 4px 0; }
 .quick-switcher .workspace-search-results row { border-radius: 14px; margin: 1px 4px; }
 
 /* Export dialog: M3 Expressive groups */
@@ -1091,7 +1091,7 @@ popover.menu arrow { background: transparent; border: none; }
   border-radius: 100px;
   background: transparent;
   box-shadow: none;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: @smd_secondary;
   transition: background-color 200ms cubic-bezier(.2, 0, 0, 1), border-radius 260ms cubic-bezier(.34, 1.36, .64, 1);
@@ -1099,7 +1099,7 @@ popover.menu arrow { background: transparent; border: none; }
 .supermd-window .export-formats button:hover:not(:checked) { background: alpha(@smd_text, .07); color: @smd_text; }
 .supermd-window .export-formats button:active { border-radius: 14px; }
 .supermd-window .export-formats button:checked { background: @smd_accent; color: @smd_on_accent; }
-.export-detail { color: @smd_secondary; font-size: 14px; }
+.export-detail { color: @smd_secondary; font-size: 16px; }
 .export-dialog > .export-detail { padding: 0 6px; }
 .export-card {
   padding: 14px 18px 10px;
@@ -1107,7 +1107,7 @@ popover.menu arrow { background: transparent; border: none; }
   background: alpha(@smd_text, .045);
 }
 .export-card-title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: .04em;
   color: @smd_accent;
@@ -1117,7 +1117,7 @@ popover.menu arrow { background: transparent; border: none; }
 .export-slider-row { padding: 6px 0 4px; }
 .export-switch-row { padding: 6px 0; }
 .export-value {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
   padding: 3px 10px;
   border-radius: 100px;
@@ -1204,11 +1204,11 @@ popover.menu arrow { background: transparent; border: none; }
 .workspace-list row:selected image { color: @smd_accent; }
 .workspace-item { min-height: 40px; padding: 0 12px; font-size: 15px; }
 .workspace-item image { color: @smd_secondary; }
-.workspace-empty { color: @smd_secondary; font-size: 14px; padding: 4px 8px; }
+.workspace-empty { color: @smd_secondary; font-size: 15px; padding: 4px 8px; }
 .outline-entry { min-height: 36px; padding-right: 10px; }
 .outline-entry.outline-h1 { font-size: 15px; font-weight: 700; }
 .outline-entry.outline-h2 { font-size: 15px; font-weight: 450; }
-.outline-entry.outline-h3 { font-size: 14px; color: @smd_secondary; }
+.outline-entry.outline-h3 { font-size: 15px; color: @smd_secondary; }
 .outline-list row:selected .outline-entry.outline-h3 { color: @smd_text; }
 popover.name-prompt > contents { padding: 16px; border-radius: 24px; background: @smd_surface_high; }
 .name-prompt-title { font-size: 16px; font-weight: 650; }
@@ -1264,7 +1264,7 @@ button.choice-row:hover { background: alpha(@smd_text, .06); }
 button.choice-row:checked { background: alpha(@smd_accent, .2); }
 button.choice-row:checked:hover { background: alpha(@smd_accent, .26); }
 button.choice-row .choice-title { font-size: 16px; font-weight: 600; }
-button.choice-row .choice-detail { font-size: 14px; color: @smd_secondary; }
+button.choice-row .choice-detail { font-size: 15px; color: @smd_secondary; }
 button.choice-row .choice-mark { opacity: 0; color: @smd_accent; -gtk-icon-size: 22px; transition: opacity 160ms ease; }
 button.choice-row:checked .choice-mark { opacity: 1; }
 .settings-column entry { min-height: 48px; border-radius: 16px; padding: 0 16px; font-size: 15px; }
@@ -1286,7 +1286,7 @@ list.caret-menu > row { min-height: 38px; padding: 0 12px; border-radius: 12px; 
 list.caret-menu > row:hover { background: @smd_surface_high; }
 list.caret-menu > row:selected { background: @smd_primary_container; color: @smd_on_primary_container; }
 .caret-menu-row { font-size: 15px; font-weight: 500; }
-.caret-menu-detail, .caret-menu-empty { color: @smd_secondary; font-size: 13px; }
+.caret-menu-detail, .caret-menu-empty { color: @smd_secondary; font-size: 15px; }
 .caret-menu-empty { padding: 10px 12px; }
 
 /* Frosted menus (glass.rs draws the blurred window and the tint). */
@@ -1300,7 +1300,7 @@ popover.caret-popover glass { padding: 6px; }
  * inside draws the blurred window and the tint. */
 tooltip.glass { padding: 0; background: transparent; border-radius: 10px; border: 1px solid alpha(@smd_line, .85); box-shadow: 0 6px 18px rgba(0, 0, 0, .28); }
 tooltip.glass glass { padding: 5px 11px; }
-tooltip.glass label { font-size: 14px; color: @smd_text; }
+tooltip.glass label { font-size: 15px; color: @smd_text; }
 /* Frosted dialogs: the scrim (glass.rs Backdrop) draws the blurred page and
  * the panel's tinted surface, so the panel itself is clear. */
 backdrop.modal-scrim { background: transparent; }
@@ -1308,7 +1308,7 @@ backdrop.modal-scrim { background: transparent; }
 /* Custom theme colour picker (seed_picker.rs), as Android's SeedColorPicker. */
 .seed-picker { margin-top: 8px; }
 .seed-picker .seed-label { font-size: 15px; font-weight: 600; }
-.seed-picker .seed-value { color: @smd_secondary; font-size: 14px; }
+.seed-picker .seed-value { color: @smd_secondary; font-size: 15px; }
 .seed-picker gradient-slider:focus-visible { outline: none; }
 .seed-picker flowbox, .seed-picker flowboxchild { background: transparent; padding: 0; }
 .supermd-window button.seed-swatch {
@@ -1333,7 +1333,7 @@ backdrop.modal-scrim { background: transparent; }
 .supermd-window button.seed-reset { min-height: 44px; }
 popover.hover-tip > contents { padding: 0; background: transparent; border-radius: 10px; border: 1px solid alpha(@smd_line, .85); box-shadow: 0 6px 18px rgba(0, 0, 0, .28); }
 popover.hover-tip glass { padding: 5px 11px; }
-popover.hover-tip label { font-size: 14px; color: @smd_text; }
+popover.hover-tip label { font-size: 15px; color: @smd_text; }
 
 /* Settings › AI agents. */
 .agent-setup .agent-tabs { background: transparent; }
@@ -1351,8 +1351,8 @@ popover.hover-tip label { font-size: 14px; color: @smd_text; }
 .agent-guide-body { padding: 14px 16px 16px; min-width: 420px; }
 .agent-guide-body label.agent-guide-title { font-size: 17px; font-weight: 700; color: @smd_text; }
 .agent-guide-body label { font-size: 15px; color: @smd_text; }
-.agent-guide-body label.agent-step-number { min-width: 26px; min-height: 26px; border-radius: 13px; background: @smd_accent; color: @smd_on_accent; font-weight: 700; font-size: 14px; }
-.agent-guide-body label.agent-command { font-family: "JetBrains Mono", monospace; font-size: 14px; padding: 6px 10px; border-radius: 9px; background: alpha(@smd_text, .07); color: @smd_text; }
+.agent-guide-body label.agent-step-number { min-width: 26px; min-height: 26px; border-radius: 13px; background: @smd_accent; color: @smd_on_accent; font-weight: 700; font-size: 15px; }
+.agent-guide-body label.agent-command { font-family: "JetBrains Mono", monospace; font-size: 15px; padding: 6px 10px; border-radius: 9px; background: alpha(@smd_text, .07); color: @smd_text; }
 .agent-setup .settings-note.agent-intro { margin: 0 20px; }
 .supermd-window button.agent-primary { padding: 8px 22px; min-height: 40px; font-size: 16px; font-weight: 600; }
 .supermd-window button.agent-primary:not(.suggested-action) { background: alpha(@smd_text, .08); color: @smd_text; }
@@ -1387,7 +1387,7 @@ popover scrolledwindow > scrollbar:hover slider { background-color: alpha(@smd_a
 .supermd-window .recent-row button.recent-remove { min-width: 32px; min-height: 32px; padding: 0; border-radius: 10px; }
 .supermd-window button.recent-clear {
   min-height: 28px; padding: 0 10px; border-radius: 10px;
-  background: transparent; color: alpha(@smd_text, .72); font-size: 14px; font-weight: 600;
+  background: transparent; color: alpha(@smd_text, .72); font-size: 15px; font-weight: 600;
 }
 .supermd-window button.recent-clear:hover { background: @smd_surface_high; color: @smd_text; }
 .supermd-window button.recent-clear:disabled { opacity: 0; }
@@ -1456,16 +1456,16 @@ popover.smd-menu button.menu-row.chosen, list.caret-menu > row:selected { backgr
 .workspace-item image { color: @smd_tertiary; }
 .content-zoom-percent { background: @smd_secondary_container; color: @smd_on_secondary_container; }
 /* Settings › Python: quick package chips, the pip log, package rows. */
-.python-popular { font-size: 13px; font-weight: 600; color: @smd_secondary; margin-top: 6px; }
+.python-popular { font-size: 15px; font-weight: 600; color: @smd_secondary; margin-top: 6px; }
 button.python-chip { border-radius: 8px; padding: 4px 12px; min-height: 32px; background: transparent; box-shadow: inset 0 0 0 1px @smd_line; color: @smd_text; }
 button.python-chip:hover { background: alpha(@smd_text, .06); }
 button.python-chip.installed { background: alpha(@smd_accent, .16); box-shadow: none; }
 button.python-chip.installed image { color: @smd_accent; -gtk-icon-size: 16px; }
-.python-log { font-size: 12px; padding: 8px; background: alpha(@smd_text, .04); border-radius: 8px; }
+.python-log { font-size: 15px; padding: 8px; background: alpha(@smd_text, .04); border-radius: 8px; }
 .python-package { padding: 4px 8px; min-height: 40px; }
 .python-package .choice-title { font-size: 15px; }
 .python-actions { margin-top: 4px; }
-.cell-output button.cell-action { margin-top: 0.4em; border-radius: 999px; padding: 0.3em 1em; min-height: 0; font-size: 0.8em; background: @smd_accent; color: @smd_on_accent; }
+.cell-output button.cell-action { margin-top: 0.4em; border-radius: 999px; padding: 0.3em 1em; min-height: 0; font-size: .9em; background: @smd_accent; color: @smd_on_accent; }
 .cell-output button.cell-action:hover { background: mix(@smd_accent, @smd_text, .12); }
 .python-tile .choice-title { font-size: 16px; font-weight: 600; }
 .python-tile progressbar trough { min-height: 6px; border-radius: 3px; background: alpha(@smd_accent, .18); }
@@ -1484,7 +1484,7 @@ button.python-chip.installed image { color: @smd_accent; -gtk-icon-size: 16px; }
 }
 .conflict-banner .conflict-icon { color: mix(#c4372d, @smd_text, .25); }
 .conflict-banner .conflict-title { font-weight: 700; font-size: 16px; }
-.conflict-banner .conflict-detail { color: @smd_secondary; font-size: 14px; }
+.conflict-banner .conflict-detail { color: @smd_secondary; font-size: 15px; }
 .supermd-window .conflict-banner button.pill { min-height: 40px; padding: 0 20px; font-weight: 600; }
 .supermd-window .conflict-banner button.pill.conflict-keep:not(.suggested-action) { background: alpha(@smd_text, .08); color: @smd_text; }
 .supermd-window .conflict-banner button.pill.conflict-keep:not(.suggested-action):hover { background: alpha(@smd_text, .13); }
@@ -1496,3 +1496,10 @@ button.python-chip.installed image { color: @smd_accent; -gtk-icon-size: 16px; }
   border-radius: 100px;
   background: mix(#d0473c, @smd_text, .15);
 }
+/* Contents outline: chevrons open and close sections (as on Android), and
+   sub-sections carry a thin guide line. */
+.supermd-window .outline-list button.outline-chevron { background: transparent; box-shadow: none; }
+.supermd-window .outline-list button.outline-chevron:hover { background: alpha(@smd_text, .09); }
+.outline-chevron { min-width: 32px; min-height: 32px; padding: 0; margin-right: 2px; border-radius: 100px; color: alpha(@smd_text, .7); }
+.outline-chevron:hover { background: alpha(@smd_text, .09); }
+.outline-guide { min-width: 2px; min-height: 18px; margin-right: 4px; border-radius: 1px; background: alpha(@smd_text, .18); }

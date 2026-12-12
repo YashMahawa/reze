@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "Carica anteprime web (miniature di YouTube)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "Le schede YouTube scaricano le miniature da YouTube quando vengono mostrate. Se disattivato, mostrano un segnaposto e non viene scaricato nulla.",
  "Web previews off": "Anteprime web disattivate",
- "Could not move the note’s images. {error}": "Impossibile spostare le immagini della nota. {error}"
+ "Could not move the note’s images. {error}": "Impossibile spostare le immagini della nota. {error}",
+ "Expand {title}": "Espandi {title}",
+ "Collapse {title}": "Comprimi {title}"
 }

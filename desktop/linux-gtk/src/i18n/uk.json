@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "Завантажувати вебпрев’ю (мініатюри YouTube)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "Картки YouTube завантажують мініатюри з YouTube під час показу. Якщо вимкнено, показується заглушка й нічого не завантажується.",
  "Web previews off": "Вебпрев’ю вимкнено",
- "Could not move the note’s images. {error}": "Не вдалося перемістити зображення нотатки. {error}"
+ "Could not move the note’s images. {error}": "Не вдалося перемістити зображення нотатки. {error}",
+ "Expand {title}": "Розгорнути {title}",
+ "Collapse {title}": "Згорнути {title}"
 }

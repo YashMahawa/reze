@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "Web プレビューを読み込む（YouTube のサムネイル）",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "YouTube カードは表示時に YouTube からサムネイルをダウンロードします。オフにするとプレースホルダーを表示し、何もダウンロードしません。",
  "Web previews off": "Web プレビューはオフ",
- "Could not move the note’s images. {error}": "ノートの画像を移動できませんでした。{error}"
+ "Could not move the note’s images. {error}": "ノートの画像を移動できませんでした。{error}",
+ "Expand {title}": "{title} を展開",
+ "Collapse {title}": "{title} を折りたたむ"
 }

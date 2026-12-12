@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "Tải bản xem trước từ web (hình thu nhỏ YouTube)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "Thẻ YouTube tải hình thu nhỏ từ YouTube khi hiển thị. Khi tắt, thẻ hiện ảnh giữ chỗ và không tải gì cả.",
  "Web previews off": "Đã tắt xem trước từ web",
- "Could not move the note’s images. {error}": "Không thể di chuyển hình ảnh của ghi chú. {error}"
+ "Could not move the note’s images. {error}": "Không thể di chuyển hình ảnh của ghi chú. {error}",
+ "Expand {title}": "Mở rộng {title}",
+ "Collapse {title}": "Thu gọn {title}"
 }

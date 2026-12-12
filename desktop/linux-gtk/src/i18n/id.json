@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "Muat pratinjau web (gambar mini YouTube)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "Kartu YouTube mengunduh gambar mininya dari YouTube saat ditampilkan. Jika mati, kartu menampilkan placeholder dan tidak ada yang diunduh.",
  "Web previews off": "Pratinjau web mati",
- "Could not move the note’s images. {error}": "Tidak dapat memindahkan gambar catatan. {error}"
+ "Could not move the note’s images. {error}": "Tidak dapat memindahkan gambar catatan. {error}",
+ "Expand {title}": "Luaskan {title}",
+ "Collapse {title}": "Ciutkan {title}"
 }

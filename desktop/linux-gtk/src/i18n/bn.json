@@ -764,5 +764,7 @@
  "Load web previews (YouTube thumbnails)": "ওয়েব প্রিভিউ লোড করুন (YouTube থাম্বনেইল)",
  "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.": "YouTube কার্ড দেখানোর সময় YouTube থেকে থাম্বনেইল ডাউনলোড করে। বন্ধ থাকলে একটি প্লেসহোল্ডার দেখায় এবং কিছুই ডাউনলোড হয় না।",
  "Web previews off": "ওয়েব প্রিভিউ বন্ধ",
- "Could not move the note’s images. {error}": "নোটের ছবিগুলো সরানো যায়নি। {error}"
+ "Could not move the note’s images. {error}": "নোটের ছবিগুলো সরানো যায়নি। {error}",
+ "Expand {title}": "{title} প্রসারিত করুন",
+ "Collapse {title}": "{title} সংকুচিত করুন"
 }
