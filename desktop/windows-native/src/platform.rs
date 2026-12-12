@@ -329,6 +329,7 @@ struct Document {
     file: Option<OpenNote>,
     draft: Option<String>,
     dirty: bool,
+    autosave_at: Option<std::time::Instant>,
     mode: Mode,
     reader_anchor: read_surface::Anchor,
     source_anchor: isize,
@@ -4775,6 +4776,57 @@ impl Window {
         SetWindowTextW(parent, wide(&title).as_ptr());
     }
 
+    // Deadlines travel with their documents when tabs move or switch.
+    unsafe fn arm_autosave(&self, parent: HWND) {
+        KillTimer(parent, AUTOSAVE_TIMER);
+        let next = self.inactive.borrow().iter()
+            .filter_map(|doc| doc.autosave_at)
+            .chain(self.document.borrow().autosave_at)
+            .min();
+        if let Some(next) = next {
+            let delay = next.saturating_duration_since(std::time::Instant::now());
+            SetTimer(parent, AUTOSAVE_TIMER, delay.as_millis() as u32 + 1, None);
+        }
+    }
+
+    unsafe fn autosave(&self, parent: HWND) {
+        let now = std::time::Instant::now();
+        let enabled = self.session.borrow().preferences.autosave;
+        let due = |doc: &mut Document| {
+            if doc.autosave_at.is_some_and(|at| at <= now) {
+                doc.autosave_at = None;
+                return enabled && doc.dirty && doc.file.is_some();
+            }
+            false
+        };
+        let mut errors = Vec::new();
+        let mut saved = false;
+        for doc in self.inactive.borrow_mut().iter_mut() {
+            if due(doc) {
+                if let (Some(file), Some(text)) = (&mut doc.file, &doc.draft) {
+                    match file.save(text.clone()) {
+                        Ok(()) => {
+                            doc.draft = None;
+                            doc.dirty = false;
+                            saved = true;
+                        }
+                        Err(error) => errors.push(format!("{}: {error}", file.path.display())),
+                    }
+                }
+            }
+        }
+        if saved {
+            self.refresh_tabs(parent);
+        }
+        if due(&mut self.document.borrow_mut()) {
+            self.save(parent, false);
+        }
+        self.arm_autosave(parent);
+        for error in errors {
+            message(parent, &format!("Could not save the note. {error}"), MB_OK | MB_ICONERROR);
+        }
+    }
+
     unsafe fn save(&self, parent: HWND, save_as: bool) {
         let text = self.source_text();
         let use_new_path = save_as || self.document.borrow().file.is_none();
@@ -4829,6 +4881,7 @@ impl Window {
                 }
                 doc.draft = None;
                 doc.dirty = false;
+                doc.autosave_at = None;
                 if let Some(path) = doc.path() {
                     self.session.borrow_mut().remember(path);
                 }
@@ -6366,7 +6419,9 @@ unsafe extern "system" fn window_proc(
                 if window.session.borrow().preferences.autosave
                     && window.document.borrow().file.is_some()
                 {
-                    SetTimer(hwnd, AUTOSAVE_TIMER, 1500, None);
+                    window.document.borrow_mut().autosave_at =
+                        Some(std::time::Instant::now() + std::time::Duration::from_millis(900));
+                    window.arm_autosave(hwnd);
                 }
                 SetTimer(hwnd, DRAFT_TIMER, 3000, None);
                 if window.mode.get() == Mode::Split {
@@ -6387,14 +6442,7 @@ unsafe extern "system" fn window_proc(
             let _ = window.persist();
         }
         WM_TIMER if wparam == AUTOSAVE_TIMER => {
-            KillTimer(hwnd, AUTOSAVE_TIMER);
-            let ready = {
-                let doc = window.document.borrow();
-                doc.dirty && doc.file.is_some()
-            };
-            if ready && window.session.borrow().preferences.autosave {
-                window.save(hwnd, false);
-            }
+            window.autosave(hwnd);
         }
         WM_TIMER if wparam == LIVE_SCROLL_TIMER => {
             KillTimer(hwnd, LIVE_SCROLL_TIMER);
