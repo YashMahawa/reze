@@ -391,6 +391,8 @@ jobs:
           # The interface in German: Settings, its Language section.
           REZE_PROBE_SETTINGS=language shot settings-language-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           REZE_PROBE_SETTINGS=writing shot settings-writing-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
+          shot settings-appearance-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
+          REZE_PROBE_SETTINGS=reading shot settings-reading-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           for section in reading writing language accessibility updates storage keyboard about; do
             REZE_PROBE_SETTINGS=$section shot "settings-$section" read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           done
