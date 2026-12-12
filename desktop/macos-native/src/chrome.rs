@@ -195,7 +195,7 @@ pub(crate) fn width(text: &str, font: &NSFont) -> f64 {
 
 /// A chrome label's width at 14 points.
 fn measure(text: &str) -> f64 {
-    label(text, &manrope(14.0, 500.0), &NSColor::textColor()).size().width
+    label(text, &manrope(15.0, 500.0), &NSColor::textColor()).size().width
 }
 
 // ---- Icons ----------------------------------------------------------------
@@ -281,7 +281,7 @@ impl Painter<'_> {
     }
 
     fn text(&self, text: &str, color: &NSColor, x: f64, r: NSRect, max: f64) {
-        let font = manrope(14.0, 500.0);
+        let font = manrope(15.0, 500.0);
         let piece = label(text, &font, color);
         let size = piece.size();
         let para = NSMutableParagraphStyle::new();
