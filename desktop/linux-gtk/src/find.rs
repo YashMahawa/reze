@@ -780,7 +780,15 @@ fn select_match(
     if let Some(reader) = view.downcast_ref::<crate::decorations::ReaderView>() {
         reader.jump(&start, 0.14);
     } else {
-        view.scroll_to_iter(&mut start, 0.12, false, 0.0, 0.0);
+        // Already on screen (as after toggling Match case): leave the scroll
+        // alone. Re-scrolling while re-tagged lines settle their heights
+        // made the text bounce up and down.
+        let shown = view.visible_rect();
+        let at = view.iter_location(&start);
+        let on_screen = at.y() >= shown.y() && at.y() + at.height() <= shown.y() + shown.height();
+        if !on_screen {
+            view.scroll_to_iter(&mut start, 0.12, false, 0.0, 0.0);
+        }
     }
     let position = format!("{} / {}", index + 1, matches.len());
     if loose {
