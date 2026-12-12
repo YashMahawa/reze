@@ -462,6 +462,18 @@ define_class!(
             }
         }
 
+        /// GTK's auto-pairing of brackets, quotes, backticks and `$`.
+        #[unsafe(method(textView:shouldChangeTextInRange:replacementString:))]
+        fn should_change_text(&self, view: &NSTextView, range: objc2_foundation::NSRange, replacement: Option<&NSString>) -> bool {
+            !crate::pairs::typed(view, range, replacement)
+        }
+
+        /// Backspace between an empty pair deletes both.
+        #[unsafe(method(textView:doCommandBySelector:))]
+        fn do_command(&self, view: &NSTextView, selector: objc2::runtime::Sel) -> bool {
+            selector == sel!(deleteBackward:) && crate::pairs::backspace(view)
+        }
+
         /// A right-click on a misspelling offers GTK's suggestions first.
         #[unsafe(method_id(textView:menu:forEvent:atIndex:))]
         fn text_view_menu(&self, _view: &NSTextView, menu: &NSMenu, _event: &objc2_app_kit::NSEvent, index: usize) -> Option<Retained<NSMenu>> {
@@ -520,6 +532,11 @@ define_class!(
         #[unsafe(method(spellToggled:))]
         fn spell_toggled(&self, sender: &objc2_app_kit::NSSwitch) {
             crate::spell::choose("spellcheck", json!(sender.state() == 1));
+        }
+
+        #[unsafe(method(autoPairToggled:))]
+        fn auto_pair_toggled(&self, sender: &objc2_app_kit::NSSwitch) {
+            crate::pairs::set(sender.state() == 1);
         }
 
         #[unsafe(method(grammarToggled:))]
