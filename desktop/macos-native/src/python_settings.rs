@@ -591,6 +591,12 @@ impl Page {
         for (index, name) in python::POPULAR.iter().enumerate() {
             let installed = has(name);
             let chip = button(document, &if installed { format!("✓ {name}") } else { (*name).to_owned() }, target, sel!(chip:), index as isize, at, y);
+            // Wrap to the next line rather than run past the panel.
+            if at > x - 6.0 && at + chip.frame().size.width > x + width {
+                at = x - 6.0;
+                y += row + 4.0;
+                chip.setFrameOrigin(NSPoint::new(at, y));
+            }
             chip.setEnabled(!installed && !self.ivars().pip_busy.get());
             let spoken = if installed { format!("{name}, installed") } else { format!("Install {name}") };
             chip.setAccessibilityLabel(Some(&NSString::from_str(&spoken)));
