@@ -133,7 +133,9 @@ impl Delegate {
         let mode = self.mode();
         // Live may have widgets left over its drawing budget.
         let live_left = mode == Mode::Live && self.ivars().widgets.get().is_some_and(|widgets| widgets.pending() > 0);
-        if landed == self.ivars().landed_seen.get() && !live_left {
+        let pending = (mode == Mode::Read && self.ivars().read_again.get())
+            || (mode == Mode::Split && self.ivars().split_again.get());
+        if landed == self.ivars().landed_seen.get() && !live_left && (busy || !pending) {
             return busy;
         }
         let _span = crate::perf::span("fill");

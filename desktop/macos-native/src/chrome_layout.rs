@@ -353,6 +353,14 @@ pub fn heading(level: u8) -> (f64, f64, f64, f64) {
     }
 }
 
+/// The column already budgets for gutters and a scrollbar. Size it from
+/// the pane, then centre it in the clip, which AppKit can narrow after
+/// opening the window. Keep at least eight points on either side.
+pub fn read_column(pane: f64, clip: f64, percent: f64) -> (f64, f64) {
+    let width = (pane - 2.0 * reading_margin(pane, percent)).min(clip - 16.0).max(1.0);
+    (width, ((clip - width) * 0.5).max(0.0))
+}
+
 /// The side margin for a pane `width` wide whose page takes `percent` of it
 /// less a 16-point gutter each side and the scroll bar, never under 240.
 pub fn reading_margin(width: f64, percent: f64) -> f64 {
@@ -377,6 +385,16 @@ mod tests {
         assert_eq!(read_zoom_origin(1200.0, 1160.0, inset), 20.0);
         assert_eq!(read_zoom_origin(1200.0, 1200.0, inset), 0.0);
         assert_eq!(read_zoom_origin(400.0, 200.0, 3.0), 0.0);
+    }
+
+    #[test]
+    fn first_read_and_refresh_reserve_the_same_scroller_space() {
+        let (initial, _) = read_column(1416.0, 1416.0, 90.0);
+        let (settled, inset) = read_column(1416.0, 1401.0, 90.0);
+        assert_eq!(initial, settled);
+        assert_eq!(settled + 2.0 * inset, 1401.0);
+        assert!(read_column(1416.0, 1401.0, 150.0).1 >= 8.0);
+        assert!(read_column(1256.0, 1241.0, 90.0).0 < settled);
     }
 
     fn measure(text: &str) -> f64 {

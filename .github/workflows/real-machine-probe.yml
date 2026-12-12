@@ -207,7 +207,7 @@ jobs:
           SHOT_UNTIL='reze-perf done' SHOT_WAIT=240 shot perf60 read '{"scheme":"light"}' "$long/long60.md" --perf
           SHOT_UNTIL='reze-perf done' SHOT_WAIT=300 shot perf read '{"scheme":"light"}' "$long/long.md" --perf
           unset REZE_PERF
-          shot perf-read read '{"scheme":"light"}' "$long/long.md" --scroll 0.5
+          SHOT_WAIT=12 shot perf-read read '{"scheme":"light"}' "$long/long.md" --scroll 0.5
           shot perf-live live '{"scheme":"light"}' "$long/long.md" --scroll 0.5
           shot perf-split read '{"scheme":"light"}' "$long/long.md" --mode split --scroll 0.5
           unset SHOWN_WAIT
@@ -224,6 +224,7 @@ jobs:
           shot live-caret live '{"scheme":"light"}' --caret '| In phase'
           shot live-diagrams live '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/diagrams.md" --scroll 0.22
           shot live-state live '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/diagrams.md" --caret "A state diagram:"
+          shot live-graph live '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/diagrams.md" --scroll 0.39
           shot source source '{"scheme":"light"}'
           shot read-dark read '{"scheme":"dark"}'
           # Down the note, light and dark: a long note shows every part.

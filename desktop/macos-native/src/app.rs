@@ -1411,11 +1411,23 @@ impl Delegate {
         self.render(true);
     }
 
+    fn read_column(&self, scroll: &NSScrollView) -> (f64, f64) {
+        crate::chrome_layout::read_column(
+            scroll.frame().size.width, scroll.contentSize().width,
+            crate::reading::width(&self.ivars().appearance.borrow()),
+        )
+    }
+
     /// The width text takes in the view.
     fn text_width(&self) -> f64 {
         let Some(text) = self.ivars().text.get() else { return 600.0 };
         match unsafe { text.textContainer() } {
-            Some(container) => container.size().width - 2.0 * container.lineFragmentPadding(),
+            Some(container) => {
+                if let Some(scroll) = self.ivars().scroll.get().filter(|s| self.mode() == Mode::Read && s.magnification() == 1.0) {
+                    return self.read_column(scroll).0;
+                }
+                container.size().width - 2.0 * container.lineFragmentPadding()
+            }
             None => text.bounds().size.width - 2.0 * text.textContainerInset().width,
         }
     }
@@ -1503,7 +1515,7 @@ impl Delegate {
                     ))
                 };
                 *self.ivars().read_slots.borrow_mut() = crate::pictures::take_slots();
-                self.ivars().read_again.set(false);
+                self.ivars().read_again.set(!self.ivars().read_slots.borrow().dirty.borrow().is_empty());
                 content
             }
             Mode::Source | Mode::Split => style::source(&source, &ink),
@@ -2509,7 +2521,7 @@ impl Delegate {
             ))
         };
         *self.ivars().split_slots.borrow_mut() = crate::pictures::take_slots();
-        self.ivars().split_again.set(false);
+        self.ivars().split_again.set(!self.ivars().split_slots.borrow().dirty.borrow().is_empty());
         self.ivars().split_busy.set(true);
         {
             let _span = crate::perf::span("split-fill");
@@ -2756,6 +2768,7 @@ impl Delegate {
         // Source runs the pane's width, as GTK's code editor.
         let margin = match self.mode() {
             Mode::Source | Mode::Split => self.ivars().gutter.get().map_or(0.0, |gutter| gutter.width()).max(24.0),
+            Mode::Read => self.read_column(scroll).1,
             _ => crate::chrome_layout::reading_margin(scroll.contentSize().width, crate::reading::width(&self.ivars().appearance.borrow())),
         };
         let padding = unsafe { text.textContainer() }.map_or(5.0, |container| container.lineFragmentPadding());

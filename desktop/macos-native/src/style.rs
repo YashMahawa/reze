@@ -1250,8 +1250,22 @@ pub fn update(source: &str, page: &Page, appearance: &Value, length: usize, cach
     };
     // Compact obsolete placeholder numbers periodically during extended edits.
     let reuse = slots.slots.len() < 8192 && cache.compatible(&layout, length, &blocks, &groups);
+    if crate::perf::on() {
+        if let Some(old) = &cache.layout {
+            eprintln!("reze-perf previous={} current={} slots={} width={}->{} scale={}->{} size={}->{} appearance={} folder={} properties={} reuse={}",
+                cache.length, length, slots.slots.len(), old.width, layout.width, old.scale, layout.scale,
+                old.size, layout.size, old.appearance == layout.appearance, old.folder == layout.folder,
+                old.properties == layout.properties, reuse);
+        }
+    }
     changes.incremental = reuse;
-    let dirty = slots.dirty.take();
+    // Every landed attachment is already visible. Let the completion
+    // callback measure its table once, after the other cells arrive.
+    let dirty = if reuse && crate::pictures::busy() {
+        Default::default()
+    } else {
+        slots.dirty.take()
+    };
     if reuse {
         crate::pictures::resume(std::mem::take(slots));
     } else {
