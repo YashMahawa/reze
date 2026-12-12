@@ -207,6 +207,17 @@ def _symlink_component(path: Path) -> Path | None:
     return None
 
 
+# Files the desktop apps open as notes; agents write only these (and images).
+NOTE_SUFFIXES = (".md", ".markdown", ".reze", ".smd", ".fmd", ".txt")
+
+
+def _require_note(path: Path) -> None:
+    """Agents edit notes, never scripts or programs that happen to sit in a
+    workspace: Windows runs .bat/.ps1/.vbs by extension, whatever the bits."""
+    if path.suffix.lower() not in NOTE_SUFFIXES:
+        raise AgentDocumentError("Agents can only write notes (.md, .markdown, .smd, .reze, .fmd, .txt)")
+
+
 class DocumentStore:
     """A collection of explicitly allowed roots and bounded note operations."""
 
@@ -572,6 +583,7 @@ class DocumentStore:
 
     def create(self, path_value: str, content: str, *, expected_absent: bool = True) -> dict:
         path = self.resolve(path_value, must_exist=False)
+        _require_note(path)
         if not isinstance(content, str) or len(content.encode("utf-8")) > 20_000_000:
             raise AgentDocumentError("content must be UTF-8 text no larger than 20 MB")
         if path.exists():
@@ -591,6 +603,7 @@ class DocumentStore:
 
     def patch(self, path_value: str, *, expected_revision: str, operations: list[dict]) -> dict:
         path = self.resolve(path_value)
+        _require_note(path)
         if not expected_revision or not re.fullmatch(r"[0-9a-f]{64}", expected_revision):
             raise AgentDocumentError("expected_revision must be the 64-character SHA-256 from inspect/read")
         validate_patch_operations(operations)
@@ -644,6 +657,7 @@ class DocumentStore:
     def attach_asset(self, path_value: str, asset_path_value: str, *, expected_revision: str,
                      name: str | None = None) -> dict:
         path = self.resolve(path_value)
+        _require_note(path)
         asset_path = self.resolve(asset_path_value)
         if asset_path.stat().st_size > MAX_ASSET_BYTES:
             raise AgentDocumentError("Asset exceeds 25 MB")
@@ -656,6 +670,11 @@ class DocumentStore:
             raise AgentDocumentError("Asset type must be PNG, JPEG, SVG, GIF, WebP, or AVIF")
         if mime != "image/svg+xml" and sniff_image(raw_asset) != mime:
             raise AgentDocumentError("Asset contents do not match its extension; convert or rename the image first")
+        if mime == "image/svg+xml":
+            # Attached SVG is inert: no scripts, handlers or external fetches.
+            raw_asset = documents.inert_svg(raw_asset)
+            if raw_asset is None:
+                raise AgentDocumentError("The SVG file is not a self-contained SVG image")
         filename = name or asset_path.name
         asset_sha = digest_bytes(raw_asset)
         if name is None and not documents.is_valid_asset_filename(filename):
@@ -746,6 +765,7 @@ class DocumentStore:
                       expected_revision: str) -> dict:
         """Replace bytes for one stable asset reference without changing note text or other assets."""
         path = self.resolve(path_value)
+        _require_note(path)
         asset_path = self.resolve(asset_path_value)
         if asset_path.stat().st_size > MAX_ASSET_BYTES:
             raise AgentDocumentError("Replacement asset exceeds 25 MB")
@@ -755,6 +775,10 @@ class DocumentStore:
         mime = documents.MIMES.get(asset_path.suffix.lower().lstrip("."))
         if mime is None:
             raise AgentDocumentError("Replacement type must be PNG, JPEG, SVG, GIF, WebP, or AVIF")
+        if mime == "image/svg+xml":
+            raw_asset = documents.inert_svg(raw_asset)
+            if raw_asset is None:
+                raise AgentDocumentError("The replacement SVG is not a self-contained SVG image")
         if not isinstance(asset_id, str) or not asset_id or len(asset_id) > 256:
             raise AgentDocumentError("asset_id must be an exact ID or asset name from document_assets")
         with _path_lock(path):
@@ -804,11 +828,19 @@ class DocumentStore:
             if asset_name not in entry.assets:
                 raise AgentDocumentError("Asset not found; call document_assets for exact names")
             try:
-                _, payload, sha256 = self._decode_entry_asset(entry, asset_name)
+                mime, payload, sha256 = self._decode_entry_asset(entry, asset_name)
             except ValueError as exc:
                 raise AgentDocumentError(str(exc)) from exc
             if len(payload) > MAX_ASSET_BYTES:
                 raise AgentDocumentError("Asset exceeds 25 MB")
+        if documents.MIMES.get(output.suffix.lower().lstrip(".")) != mime:
+            raise AgentDocumentError("Extraction output must keep the image's extension (for example .png)")
+        if mime == "image/svg+xml":
+            # A standalone .svg opens in browsers: write only inert SVG.
+            payload = documents.inert_svg(payload)
+            if payload is None:
+                raise AgentDocumentError("This SVG asset is not a self-contained SVG image")
+            sha256 = digest_bytes(payload)
         with _path_lock(output):
             if output.exists():
                 raise RevisionConflict("Extraction never overwrites an existing file")

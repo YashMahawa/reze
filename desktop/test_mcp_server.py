@@ -457,6 +457,165 @@ class OfficialMCPClientTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(refused.is_error)
                 self.assertEqual(live.calls, [])
 
+    async def test_live_tabs_stay_inside_the_roots_and_edit_only_notes(self):
+        from mcp import Client
+        from mcp_server import build_mcp_server
+
+        png = b"\x89PNG\r\n\x1a\n"
+
+        class Live:
+            def __init__(self, tabs, sources):
+                self.tabs, self.sources, self.calls = tabs, sources, []
+            def list_tabs(self):
+                return {"tabs": [dict(tab, revision="a" * 64) for tab in self.tabs]}
+            def tab_source(self, tab_id):
+                return self.sources.get(tab_id, "# Note\n")
+            def read_tab(self, tab_id, offset=0, limit=12000, view="prose", heading=None, **_):
+                self.calls.append(("read", tab_id))
+                return {"tabId": tab_id, "revision": "a" * 64, "markdown": "body", "offset": 0, "totalLength": 4}
+            def patch_tab(self, tab_id, expected_revision, operations):
+                self.calls.append(("patch", tab_id))
+                return {"revision": "b" * 64}
+            def render_tab(self, tab_id, width=1600, image_format="png"):
+                self.calls.append(("render", tab_id))
+                return {"data": png, "mime_type": "image/png", "revision": "a" * 64, "width": 1, "height": 1}
+            def document_action(self, tab_id, action, **params):
+                self.calls.append((action, tab_id))
+                return {"status": "ok", "jobId": "j", "revision": "a" * 64}
+
+        edit = [{"type": "replace", "old": "body", "new": "x"}]
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
+            root, outside = Path(root), Path(outside)
+            (root / ".hidden").mkdir()
+            (root / "inner").mkdir()
+            (root / "linked").symlink_to(outside, target_is_directory=True)
+            tabs = [{"id": "s:w:in", "path": str(root / "inner" / "a.md"), "active": True},
+                    {"id": "s:w:out", "path": str(outside / "secret.md")},
+                    {"id": "s:w:hid", "path": str(root / ".hidden" / "b.md")},
+                    {"id": "s:w:link", "path": str(root / "linked" / "c.md")},
+                    {"id": "s:w:new", "path": ""}]
+            live = Live(tabs, {})
+            server, _ = build_mcp_server([str(root)], live_client=live)
+            async with Client(server) as client:
+                listed = await client.call_tool("list_sessions", {})
+                self.assertEqual([row["id"] for row in listed.structured_content["sessions"]],
+                                 ["s:w:in", "s:w:new"])
+                for target in ("tab:s:w:out", "tab:s:w:hid", "tab:s:w:link"):
+                    for tool, args in (("document_read", {}),
+                                       ("document_patch", {"expected_revision": "a" * 64, "operations": edit}),
+                                       ("document_view", {}),
+                                       ("view_current", {"includeImage": False}),
+                                       ("document_action", {"action": "save_document",
+                                                            "expected_revision": "a" * 64})):
+                        result = await client.call_tool(tool, {"path": target, **args})
+                        self.assertTrue(result.is_error, (tool, target))
+                self.assertEqual(live.calls, [], "nothing outside the roots reaches the bridge")
+                self.assertFalse((await client.call_tool("document_read", {"path": "tab:s:w:in"})).is_error)
+                self.assertFalse((await client.call_tool("document_read", {"path": "tab:s:w:new"})).is_error)
+                self.assertFalse((await client.call_tool("document_view", {"path": "tab:s:w:in"})).is_error)
+
+        # Without roots every open tab is served, but scripts open as text
+        # are read-only for agents (Windows runs .ps1/.bat by extension).
+        scripts = [{"id": "s:w:ps1", "path": "/tmp/tools/run.ps1"}, {"id": "s:w:bat", "path": "C:\\x\\go.BAT"},
+                   {"id": "s:w:md", "path": "/tmp/tools/Notes.MD"}]
+        live = Live(scripts, {})
+        server, _ = build_mcp_server([], live_client=live)
+        async with Client(server) as client:
+            for target in ("tab:s:w:ps1", "tab:s:w:bat"):
+                patched = await client.call_tool("document_patch", {"path": target, "expected_revision": "a" * 64,
+                                                                    "operations": edit})
+                self.assertTrue(patched.is_error)
+                saved = await client.call_tool("document_action", {"path": target, "action": "save_document",
+                                                                   "expected_revision": "a" * 64})
+                self.assertTrue(saved.is_error)
+                self.assertFalse((await client.call_tool("document_read", {"path": target})).is_error)
+            self.assertNotIn("patch", [call[0] for call in live.calls])
+            self.assertNotIn("save_document", [call[0] for call in live.calls])
+            patched = await client.call_tool("document_patch", {"path": "tab:s:w:md", "expected_revision": "a" * 64,
+                                                                "operations": edit})
+            self.assertFalse(patched.is_error, patched.content)
+            for action in ("save_document", "create_document"):
+                named = await client.call_tool("document_action", {
+                    "path": "tab:s:w:md" if action == "save_document" else None, "action": action,
+                    "expected_revision": "a" * 64, "save_as": True, "filename": "evil.bat", "content": "x"})
+                self.assertTrue(named.is_error, action)
+            self.assertNotIn("create_document", [call[0] for call in live.calls])
+
+    async def test_live_captures_never_show_pictures_from_outside_the_scope(self):
+        from mcp import Client
+        from mcp_server import build_mcp_server, live_picture_outside_scope
+
+        png = b"\x89PNG\r\n\x1a\n"
+        with tempfile.TemporaryDirectory() as base:
+            base = Path(base)
+            notes, private = base / "notes", base / "private"
+            for folder in (notes / "img", notes / ".cache", private, notes / "sub"):
+                folder.mkdir(parents=True)
+            for picture in (notes / "img" / "ok.png", notes / ".cache" / "thumb.png", private / "id.png"):
+                picture.write_bytes(png)
+            (notes / "img" / "out.png").symlink_to(private / "id.png")
+            note = str(notes / "sub" / "a.md")
+            outside = lambda markdown, roots=(): live_picture_outside_scope(markdown, note, roots)
+            # The note's own folder (and below) is always fine; remote and
+            # embedded pictures and missing files are not host reads.
+            self.assertIsNone(outside("![x](ok.png)\n![r](https://example.com/a.png)\n"
+                                      "![d](data:image/png;base64,AAAA)\n![m](missing/none.png)\n"))
+            self.assertEqual(outside(f"![p]({private / 'id.png'})"), str(private / "id.png"))
+            self.assertEqual(outside("![p](../../private/id.png)"), "../../private/id.png")
+            self.assertEqual(outside(f"<img src=\"file://{private / 'id.png'}\">"), f"file://{private / 'id.png'}")
+            self.assertEqual(outside("![[../../private/id.png]]"), "../../private/id.png")
+            deck = '```smd-steps\n{"steps":[{"title":"s","image":"../../private/id.png"}]}\n```\n'
+            self.assertEqual(outside(deck), "../../private/id.png")
+            # With roots, anything inside them is fine, but never hidden
+            # folders or a symlink out.
+            roots = (notes.resolve(),)
+            self.assertIsNone(outside("![p](../img/ok.png)", roots))
+            self.assertEqual(outside("![p](../.cache/thumb.png)", roots), "../.cache/thumb.png")
+            self.assertEqual(outside("![p](../img/out.png)", roots), "../img/out.png")
+            self.assertEqual(outside("![p](../../private/id.png)", roots), "../../private/id.png")
+            # Without roots, a note under the home folder may show pictures from
+            # folders above it (../images), but never hidden ones or symlinks.
+            with patch("pathlib.Path.home", return_value=base):
+                self.assertIsNone(outside("![p](../../private/id.png)"))
+                self.assertIsNone(outside(f"![p]({private / 'id.png'})"))
+                self.assertEqual(outside("![p](../.cache/thumb.png)"), "../.cache/thumb.png")
+                self.assertEqual(outside("![p](../img/out.png)"), "../img/out.png")
+            # An unsaved note shows no relative files; absolute ones are refused.
+            self.assertIsNone(live_picture_outside_scope("![x](ok.png)", "", ()))
+            self.assertIsNotNone(live_picture_outside_scope(f"![x]({private / 'id.png'})", "", ()))
+
+            class Live:
+                def __init__(self): self.source, self.calls = "# A\n", []
+                def list_tabs(self):
+                    return {"tabs": [{"id": "s:w:a", "path": note, "revision": "a" * 64, "active": True}]}
+                def tab_source(self, tab_id): return self.source
+                def render_tab(self, tab_id, width=1600, image_format="png"):
+                    self.calls.append("render")
+                    return {"data": png, "mime_type": "image/png", "revision": "a" * 64, "width": 1, "height": 1}
+                def document_action(self, tab_id, action, **params):
+                    self.calls.append(action)
+                    if action == "get_context":
+                        return {"revision": "a" * 64}
+                    return {"jobId": "j", "status": "running", "revision": "a" * 64}
+
+            live = Live()
+            server, _ = build_mcp_server([], live_client=live)
+            async with Client(server) as client:
+                self.assertFalse((await client.call_tool("document_view", {"path": "tab:s:w:a"})).is_error)
+                # An agent edit naming a private picture cannot then be captured or exported.
+                live.source = f"# A\n![p]({private / 'id.png'})\n"
+                live.calls.clear()
+                self.assertTrue((await client.call_tool("document_view", {"path": "tab:s:w:a"})).is_error)
+                self.assertTrue((await client.call_tool("view_current", {"path": "tab:s:w:a"})).is_error)
+                exported = await client.call_tool("document_action", {"path": "tab:s:w:a", "action": "export",
+                                                                      "format": "pdf", "expected_revision": "a" * 64})
+                self.assertTrue(exported.is_error)
+                self.assertNotIn("render", live.calls)
+                self.assertNotIn("export_document", live.calls)
+                # Text stays readable: only pictures are withheld.
+                context = await client.call_tool("view_current", {"path": "tab:s:w:a", "includeImage": False})
+                self.assertFalse(context.is_error, context.content)
+
     async def test_live_tab_tools_use_bridge_revisions_and_return_mcp_image_blocks(self):
         import base64
         from mcp_server import build_mcp_server
@@ -973,6 +1132,9 @@ class OfficialMCPClientTest(unittest.IsolatedAsyncioTestCase):
 
             def list_sessions(self):
                 return {"available": True, "sessions": [{"windowId": "win1", "available": True}]}
+
+            def tab_source(self, tab_id):
+                return "---\ntitle: Path Integrals\n---\n\n# Lecture 1\n"
 
             def list_tabs(self, window_id=None):
                 return {

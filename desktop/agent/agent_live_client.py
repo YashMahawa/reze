@@ -135,6 +135,10 @@ class MultiSessionLiveClient:
         client, local_id, window_id = self._route(tab_id)
         return client.patch_tab(local_id, expected_revision=expected_revision, operations=operations, window_id=window_id)
 
+    def tab_source(self, tab_id: str) -> str:
+        client, local_id, window_id = self._route(tab_id)
+        return client.tab_source(local_id, window_id=window_id)
+
     def render_tab(self, tab_id: str, width: int = 1600, image_format: str = "png") -> dict[str, Any]:
         client, local_id, window_id = self._route(tab_id)
         return client.render_tab(local_id, width=width, image_format=image_format, window_id=window_id)

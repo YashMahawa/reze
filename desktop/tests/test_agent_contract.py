@@ -70,7 +70,11 @@ class AgentContractTest(unittest.TestCase):
             for fn in (client.get_diagram, client.get_diagram_image):
                 with self.assertRaises(agent_live.LiveBridgeError):
                     fn("t1", bad, rev)
-        fake_live = type("_FakeLive", (), {"document_action": lambda _s, _t, action, **p: (
+        fake_live = type("_FakeLive", (), {
+            # The server checks a tab's scope and pictures before captures/exports.
+            "list_tabs": lambda _s: {"tabs": [{"id": "t1", "path": "", "revision": rev}]},
+            "tab_source": lambda _s, _t: "# Unsaved\n",
+            "document_action": lambda _s, _t, action, **p: (
             {"jobId": "j1", "status": "running", "filename": "out", "format": p["format"]} if action == "export_document" else
             {"revision": rev, "diagramId": p["diagram_id"], "source": "graph TD", "start": 0, "end": 8} if action == "get_diagram" else
             {"data": PNG_1X1, "mime_type": "image/png", "revision": rev, "diagramId": p["diagram_id"], "width": 1, "height": 1, "bytes": 68}

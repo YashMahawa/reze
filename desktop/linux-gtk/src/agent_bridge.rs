@@ -420,11 +420,15 @@ fn dispatch(payload: &Value) -> Result<Value, String> {
     }
 }
 
-/// Agents edit notes, not programs: a file with an execute bit (a script
-/// opened as text) is never changed through the bridge, so an agent cannot
-/// plant code that the next double-click or autosave turns into a program.
+/// Agents edit notes, not programs: a file with an execute bit, or one that
+/// is not a note at all (a script opened as text: .sh, .py, .desktop...), is
+/// never changed through the bridge, so an agent cannot plant code that the
+/// next double-click or autosave turns into a program.
 fn refuse_executable(path: Option<&std::path::Path>) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
+    if path.is_some_and(|path| !crate::workspace::is_note_path(path)) {
+        return Err("Agents can only edit notes (.md, .markdown, .smd, .reze, .fmd, .txt)".into());
+    }
     match path.and_then(|path| std::fs::metadata(path).ok()) {
         Some(meta) if meta.is_file() && meta.permissions().mode() & 0o111 != 0 => {
             Err("This file is executable; agents can only edit notes. Remove its execute permission to allow edits".into())
@@ -472,5 +476,12 @@ mod tests {
         assert!(super::refuse_executable(Some(&script)).is_err());
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o744)).unwrap();
         assert!(super::refuse_executable(Some(&script)).is_err());
+        for name in ["run.sh", "tool.py", "app.desktop", "go.ps1", "Makefile"] {
+            let other = folder.path().join(name);
+            std::fs::write(&other, "x\n").unwrap();
+            std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(super::refuse_executable(Some(&other)).is_err(), "{name}");
+        }
+        assert!(super::refuse_executable(Some(&folder.path().join("Plan.MD"))).is_ok());
     }
 }

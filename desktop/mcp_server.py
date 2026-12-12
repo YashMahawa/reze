@@ -100,6 +100,85 @@ def _looks_like_host_path(value: str) -> bool:
             or re.match(r"[A-Za-z]:[\\/]", value) is not None)
 
 
+# Files the desktop apps open as notes. Agents edit only these, never a script
+# or program that happens to be open as text (.ps1, .bat, .sh, .py...).
+NOTE_SUFFIXES = (".md", ".markdown", ".reze", ".smd", ".fmd", ".txt")
+# Bridge operations that change a tab or write its file.
+_LIVE_EDITS = frozenset(("patch_tab", "attach_tab"))
+_LIVE_EDIT_ACTIONS = frozenset(("save_document", "latex_apply", "replace_tab_asset"))
+# Bridge operations whose result shows the tab's pictures (pixels or files).
+_LIVE_PICTURES = frozenset(("render_tab", "get_tab_image", "get_diagram_image"))
+_LIVE_PICTURE_ACTIONS = frozenset(("export_document", "get_diagram_image"))
+
+
+def _unrooted_picture_scope(note: Path) -> Path:
+    """Without roots, a note may show pictures from its folder and the folders
+    above it up to the home directory (``../images/a.png``), never hidden
+    ones (.ssh, .config) or through symlinks. Outside home: its own folder."""
+    folder = Path(os.path.abspath(note.parent))
+    try:
+        home = Path(os.path.abspath(Path.home()))
+    except (RuntimeError, KeyError):
+        return folder
+    if folder == home or home in folder.parents:
+        return home
+    return folder
+
+
+def live_picture_outside_scope(source: str, note_path: str, roots: tuple[Path, ...]) -> str | None:
+    """The first local picture `source` shows from outside the agent's scope.
+
+    A live tab is drawn by the app, which shows any picture the note names. An
+    agent that could edit a note to name ``/home/me/Pictures/id.png`` (or a
+    hidden file) and then capture or export the tab would read files it was
+    never given. Captures and exports therefore require every local picture
+    to be inside the configured roots or, without roots, inside the note's
+    folder or a folder above it up to the home directory; hidden folders and
+    symlinks are refused as for disk tools.
+    Remote and embedded pictures are not host files and are left alone.
+    """
+    try:
+        from .agent_exports import _image_destinations
+    except ImportError:
+        from agent_exports import _image_destinations
+    import urllib.parse
+    note = Path(note_path) if note_path else None
+    scope: DocumentStore | None = None
+    for destination in _image_destinations(source):
+        lowered = destination.lower()
+        if lowered.startswith(("data:", "http://", "https://", "//")):
+            continue
+        if lowered.startswith("file:"):
+            raw = urllib.parse.unquote(urllib.parse.urlsplit(destination).path)
+            if re.match(r"/[A-Za-z]:[\\/]", raw):
+                raw = raw[1:]
+        elif re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", destination):
+            continue  # Another scheme: the apps load no such picture.
+        else:
+            raw = urllib.parse.unquote(destination.split("#", 1)[0].split("?", 1)[0])
+        if not raw:
+            continue
+        candidate = Path(raw)
+        if not (candidate.is_absolute() or re.match(r"[A-Za-z]:[\\/]", raw)):
+            if note is None:
+                continue  # An unsaved note has no folder to resolve it against.
+            candidate = note.parent / candidate
+        if not os.path.lexists(candidate):
+            continue  # Nothing to show, so nothing to read.
+        try:
+            if scope is None:
+                if roots:
+                    scope = DocumentStore([str(root) for root in roots])
+                elif note is not None:
+                    scope = DocumentStore([str(_unrooted_picture_scope(note))])
+                else:
+                    return destination
+            scope.resolve(candidate)
+        except (AgentDocumentError, OSError):
+            return destination
+    return None
+
+
 def redact_host_paths(value: Any, depth: int = 0) -> Any:
     """Replace absolute host paths in tool results with their file names.
 
@@ -160,6 +239,85 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
             raise AgentDocumentError("Live tab target is missing its session-qualified id")
         return target[4:]
 
+    def tab_in_scope(row: dict) -> bool:
+        """With roots, a live tab is served only when its file is inside them
+        (as disk tools would resolve it). Unsaved tabs have no file yet."""
+        path = row.get("path")
+        if not store.roots or not path:
+            return True
+        if not isinstance(path, str):
+            return False
+        try:
+            store.resolve(path, must_exist=False)
+        except (AgentDocumentError, OSError, ValueError):
+            return False
+        return True
+
+    def scoped_tabs(response: Any) -> Any:
+        if not store.roots or not isinstance(response, dict):
+            return response
+        tabs = response.get("tabs", response.get("sessions"))
+        if not isinstance(tabs, list):
+            return response
+        kept = [tab for tab in tabs if isinstance(tab, dict) and tab_in_scope(tab)]
+        key = "tabs" if "tabs" in response else "sessions"
+        return {**response, key: kept}
+
+    def tab_row(tab_id: str) -> dict:
+        response = scoped_tabs(live_client.list_tabs())
+        tabs = response.get("tabs", response.get("sessions", [])) if isinstance(response, dict) else response
+        bare = tab_id[4:] if isinstance(tab_id, str) and tab_id.startswith("tab:") else tab_id
+        for tab in tabs if isinstance(tabs, list) else []:
+            if isinstance(tab, dict) and tab.get("id") == bare:
+                return tab
+        if store.roots:
+            raise AgentDocumentError("This tab is not open or is outside the server's workspace roots; "
+                                     "call list_sessions again")
+        raise AgentDocumentError("Live tab is no longer open; call list_sessions again")
+
+    def tab_source(tab_id: str) -> str:
+        reader = getattr(live_client, "tab_source", None)
+        if callable(reader):
+            source = reader(tab_id)
+            if isinstance(source, str):
+                return source
+        # Generic adapters: page the raw source through read_tab.
+        parts, offset = [], 0
+        for _ in range(400):
+            page = live_client.read_tab(tab_id, offset=offset, limit=12_000, view="source")
+            text = page.get("source", page.get("markdown")) if isinstance(page, dict) else None
+            if not isinstance(text, str):
+                raise AgentDocumentError("The app did not return this tab's source; capture is unavailable")
+            parts.append(text)
+            following = page.get("next_offset")
+            if not (isinstance(following, int) and following > offset):
+                return "".join(parts)
+            offset = following
+        raise AgentDocumentError("This note is too long to check its pictures; capture is unavailable")
+
+    def guard_live(method: str, args: tuple, kwargs: dict) -> None:
+        """Keep live operations inside the roots before the bridge sees them."""
+        if method in ("list_tabs", "list_devices") or not args or args[0] is None:
+            return
+        action = args[1] if method == "document_action" and len(args) > 1 else None
+        edits = method in _LIVE_EDITS or action in _LIVE_EDIT_ACTIONS
+        pictures = method in _LIVE_PICTURES or action in _LIVE_PICTURE_ACTIONS
+        if not (store.roots or edits or pictures):
+            return
+        row = tab_row(args[0])
+        path = row.get("path") if isinstance(row.get("path"), str) else ""
+        if edits and path and not path.lower().endswith(NOTE_SUFFIXES):
+            raise AgentDocumentError("Agents edit only notes (.md, .markdown, .smd, .reze, .fmd, .txt); "
+                                     "this tab is another kind of file")
+        if pictures:
+            outside = live_picture_outside_scope(tab_source(args[0]), path, store.roots)
+            if outside is not None:
+                where = "the server's workspace roots" if store.roots else "the note's folders"
+                raise AgentDocumentError(
+                    f"This note shows a picture from outside {where} ({Path(outside).name[:120]!r}), so agents "
+                    "cannot capture or export it. Move the picture into the note's folder"
+                    + ("" if store.roots else " (not a hidden folder) or serve its folder with --root") + ".")
+
     def live_call(method: str, *args, **kwargs):
         if live_client is None:
             raise AgentDocumentError("Live tabs are unavailable in this server; use the desktop app's agent bridge")
@@ -167,6 +325,9 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
         if not callable(callback):
             raise AgentDocumentError(f"This server does not support live operation {method}")
         try:
+            guard_live(method, args, kwargs)
+            if method == "list_tabs":
+                return scoped_tabs(callback(*args, **kwargs))
             return callback(*args, **kwargs)
         except AgentDocumentError:
             raise
@@ -495,6 +656,8 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
             if filename is not None and (not isinstance(filename, str) or not filename or len(filename) > 160 or
                                          Path(filename).name != filename or filename in (".", "..") or "\0" in filename):
                 raise AgentDocumentError("filename must be a safe naming hint")
+            if filename and Path(filename).suffix and not filename.lower().endswith(NOTE_SUFFIXES):
+                raise AgentDocumentError("filename must name a note (.md, .markdown, .smd, .reze, .fmd, .txt)")
             naming_hint = title or filename or ""
             if format is None:
                 format = "reze" if Path(naming_hint).suffix.lower() in (".reze", ".smd") else "md"
@@ -519,6 +682,8 @@ def build_mcp_server(roots: list[str], live_client=None, *, remote: bool = False
             if filename is not None and (not isinstance(filename, str) or not filename or len(filename) > 160
                                          or Path(filename).name != filename or filename in (".", "..")):
                 raise AgentDocumentError("filename must be a safe basename")
+            if filename and Path(filename).suffix and not filename.lower().endswith(NOTE_SUFFIXES):
+                raise AgentDocumentError("filename must name a note (.md, .markdown, .smd, .reze, .fmd, .txt)")
             if not isinstance(save_as, bool):
                 raise AgentDocumentError("save_as must be a boolean")
             result = live_call("document_action", live_id(path), "save_document", expected_revision=expected_revision,

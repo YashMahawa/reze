@@ -2723,10 +2723,19 @@ impl Window {
             .as_str()
             .filter(|id| !id.is_empty() && id.len() <= 128)
             .ok_or("tabId is required")?;
-        let (id, position, active, title, _, dirty, source) = tabs
+        let (id, position, active, title, path, dirty, source) = tabs
             .into_iter()
             .find(|tab| tab.0 == tab_id)
             .ok_or("The requested live tab is no longer open")?;
+        // Agents edit notes, never a script open as text: Windows runs
+        // .bat/.ps1/.vbs by extension, so those stay read-only to agents.
+        let editable = || -> Result<(), String> {
+            if path.is_empty() || crate::storage::agent_editable(std::path::Path::new(&path)) {
+                Ok(())
+            } else {
+                Err("Agents can only edit notes (.md, .markdown, .smd, .reze, .fmd, .txt)".to_owned())
+            }
+        };
         let current = crate::bridge::revision(&source);
         let base =
             json!({ "tabId": id, "revision": current, "sourceLength": source.chars().count() });
@@ -2754,6 +2763,7 @@ impl Window {
                 json!({ "source": source, "title": title, "isDirty": dirty }),
             )),
             "set_source" => {
+                editable()?;
                 need_active()?;
                 check_revision()?;
                 let next = payload["source"].as_str().ok_or("source must be text")?;
@@ -2845,6 +2855,7 @@ impl Window {
                 Ok(merge(json!({ "active": true })))
             }
             "save_document" => {
+                editable()?;
                 need_active()?;
                 check_revision()?;
                 self.save(hwnd, false);

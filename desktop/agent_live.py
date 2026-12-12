@@ -427,6 +427,15 @@ class LiveTabClient:
         return self._call("patch_tab", tabId=tab_id, expectedRevision=expected_revision, operations=operations,
                           **self._window_params(window_id))
 
+    def tab_source(self, tab_id: str, window_id: str | None = None) -> str:
+        """The tab's whole raw source, for checks the MCP server makes before
+        a capture or export (never returned to agents as is)."""
+        snapshot = self._native_call("get_source", None, tabId=tab_id, **self._window_params(window_id))
+        source = snapshot.get("source")
+        if not isinstance(source, str):
+            raise LiveBridgeError("Live desktop returned an invalid tab snapshot")
+        return source
+
     def render_tab(self, tab_id: str, width: int = 1600, window_id: str | None = None,
                    image_format: str = "png") -> dict[str, Any]:
         if not isinstance(width, int) or isinstance(width, bool) or not 64 <= width <= 1600:

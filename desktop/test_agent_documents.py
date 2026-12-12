@@ -337,6 +337,66 @@ class AgentDocumentsTest(unittest.TestCase):
             self.store.extract_asset("portable.smd", attached["asset"]["name"], "extracted.png",
                                      expected_revision=attached["revision"])
 
+    def test_agents_write_only_notes_never_scripts(self):
+        (self.root / "run.ps1").write_text("Write-Output hi\n", encoding="utf-8")
+        (self.root / "tool.py").write_text("print(1)\n", encoding="utf-8")
+        for name in ("evil.bat", "evil.cmd", "evil.ps1", "evil.vbs", "evil.sh", "evil.py", "evil.lnk", "noext"):
+            with self.assertRaisesRegex(AgentDocumentError, "only write notes"):
+                self.store.create(name, "del /s /q C:\\\n")
+            self.assertFalse((self.root / name).exists())
+        for name in ("run.ps1", "tool.py"):
+            revision = self.store.inspect(name)["revision"]  # reading stays allowed
+            with self.assertRaisesRegex(AgentDocumentError, "only write notes"):
+                self.store.patch(name, expected_revision=revision,
+                                 operations=[{"type": "replace", "old": "1", "new": "2"}])
+        self.assertEqual((self.root / "tool.py").read_text(encoding="utf-8"), "print(1)\n")
+        for name in ("a.md", "b.markdown", "c.TXT", "d.smd", "e.reze", "f.fmd"):
+            self.store.create(name, "# Note\n")
+        png = b"\x89PNG\r\n\x1a\nsmall test bytes"
+        (self.root / "p.png").write_bytes(png)
+        revision = self.store.inspect("d.smd")["revision"]
+        attached = self.store.attach_asset("d.smd", "p.png", expected_revision=revision)
+        for output in ("p.bat", "p.ps1", "p.svg", "p"):
+            with self.assertRaisesRegex(AgentDocumentError, "extension"):
+                self.store.extract_asset("d.smd", attached["asset"]["name"], output,
+                                         expected_revision=attached["revision"])
+            self.assertFalse((self.root / output).exists())
+        self.store.extract_asset("d.smd", attached["asset"]["name"], "copy.png", expected_revision=attached["revision"])
+
+    def test_svg_that_agents_attach_or_extract_is_inert(self):
+        active = (b"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' onload='alert(1)'>"
+                  b"<script>alert(2)</script><a xlink:href='javascript:alert(3)'><text>x</text></a>"
+                  b"<a><set attributeName='href' to='javascript:alert(4)'/><text>y</text></a>"
+                  b"<image href='https://tracker.example/p.png'/><rect width='4' height='4'/></svg>")
+
+        def assert_inert(data):
+            for marker in (b"script", b"alert", b"onload", b"tracker", b"<set"):
+                self.assertNotIn(marker, data)
+            self.assertIn(b"<rect", data)
+
+        (self.root / "active.svg").write_bytes(active)
+        (self.root / "plain.md").write_text("# Plain\n", encoding="utf-8")
+        revision = self.store.inspect("plain.md")["revision"]
+        beside = self.store.attach_asset("plain.md", "active.svg", expected_revision=revision)
+        assert_inert((self.root / beside["link"]).read_bytes())
+        self.store.create("bundle.smd", "# Bundle\n")
+        revision = self.store.inspect("bundle.smd")["revision"]
+        embedded = self.store.attach_asset("bundle.smd", "active.svg", expected_revision=revision)
+        stored = self.store.read_asset("bundle.smd", embedded["asset"]["name"], expected_revision=embedded["revision"])
+        assert_inert(stored["data"])
+        # A bundle written elsewhere may still carry active SVG: extraction cleans it.
+        url = "data:image/svg+xml;base64," + base64.b64encode(active).decode("ascii")
+        envelope = {"format": "supermd-smd", "version": 1, "markdown": "![a](assets/a.svg)\n",
+                    "assets": {"assets/a.svg": url}}
+        (self.root / "foreign.smd").write_text(json.dumps(envelope), encoding="utf-8")
+        revision = self.store.inspect("foreign.smd")["revision"]
+        self.store.extract_asset("foreign.smd", "assets/a.svg", "out.svg", expected_revision=revision)
+        assert_inert((self.root / "out.svg").read_bytes())
+        (self.root / "page.svg").write_bytes(b"<html><script>alert(1)</script></html>")
+        revision = self.store.inspect("plain.md")["revision"]
+        with self.assertRaisesRegex(AgentDocumentError, "self-contained"):
+            self.store.attach_asset("plain.md", "page.svg", expected_revision=revision, name="page2.svg")
+
     def test_existing_151_to_159_char_bundle_opens_exports_and_resaves_without_losing_asset_or_reference(self):
         from agent_exports import export_pdf, export_smd, find_engine
         import zipfile
