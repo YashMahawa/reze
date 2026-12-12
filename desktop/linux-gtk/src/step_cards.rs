@@ -302,6 +302,8 @@ struct Slide {
     header: gtk::Box,
     text_scroller: gtk::ScrolledWindow,
     media: Option<Body>,
+    /// The row of a picture beside its text (placed in the room).
+    beside: Option<gtk::Box>,
     /// The text's size (the reader's points), fitted to its region.
     size: Cell<f64>,
     /// The media's height and width (shrunk while the step overflows).
@@ -537,11 +539,15 @@ impl Deck {
                 media.view.set_hexpand(false);
             }
             use crate::step_layout::Shape;
+            let mut beside = None;
             match shape {
                 Shape::MediaLeft | Shape::MediaRight => {
                     page.add_css_class("step-shape-beside");
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, SIDE_GAP);
-                    row.set_vexpand(true);
+                    // Placed by `settle_fit` a little above the middle of
+                    // the room (centred, it left a wide band under the title).
+                    row.set_valign(gtk::Align::Start);
+                    beside = Some(row.clone());
                     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
                     column.set_valign(gtk::Align::Center);
                     column.append(&header);
@@ -587,7 +593,7 @@ impl Deck {
             }
             stage.append(&page);
             bodies.push(RefCell::new(body));
-            slides.push(Slide { shape, text, header, text_scroller, media, size: Cell::new(size), media_size: Cell::new((0.0, 0)), ceiling: Cell::new(f64::INFINITY) });
+            slides.push(Slide { shape, text, header, text_scroller, media, beside, size: Cell::new(size), media_size: Cell::new((0.0, 0)), ceiling: Cell::new(f64::INFINITY) });
         }
         // The presenter never runs off the screen: a step taller than the
         // room left under the heading and above the controls scrolls in
@@ -1469,6 +1475,16 @@ impl Deck {
                 slide.ceiling.set(slide.ceiling.get().min(slide.size.get()));
                 self.set_text_size(index, (slide.size.get() * 0.92).max(self.context.size * 1.45 * 0.7));
                 return;
+            }
+        }
+        // A picture beside its text sits at the optical middle of the
+        // room: a third of the spare height above it, two thirds below.
+        if let (Some(row), Some((_, stage, _))) = (&slide.beside, &self.fitting) {
+            let natural = row.measure(gtk::Orientation::Vertical, row.width().max(1)).1 - row.margin_top();
+            let room = stage.height().max(self.room.get());
+            let top = ((room - natural).max(0) as f64 * 0.34) as i32;
+            if (row.margin_top() - top).abs() > 2 {
+                row.set_margin_top(top);
             }
         }
         let tall = child.measure(gtk::Orientation::Vertical, width).1;
