@@ -563,6 +563,7 @@ struct CachedMatches {
     projected: bool,
     tables: Vec<(i32, Rc<str>)>,
     pictures: Vec<(i32, Rc<str>)>,
+    formulas: Vec<(i32, Rc<str>)>,
     matches: Rc<Vec<Found>>,
     loose: bool,
 }
@@ -599,6 +600,8 @@ fn select_match(
         .filter(|_| projection.is_none());
     let tables = reader.map(|reader| reader.searchable_tables()).unwrap_or_default();
     let pictures = reader.map(|reader| reader.searchable_pictures()).unwrap_or_default();
+    // Read draws formulas as pictures: search their TeX (what Copy gives).
+    let formulas = reader.map(|reader| reader.searchable_formulas()).unwrap_or_default();
 
     // Source changes invalidate even equal-length substitutions. Reader
     // pictures and tables can finish loading independently of buffer edits.
@@ -607,7 +610,7 @@ fn select_match(
         !old.stale.get() && old.term == term && old.options == options
             && old.projected == projection.is_some()
             && old.source.upgrade().as_ref() == Some(search_buffer)
-            && old.tables == tables && old.pictures == pictures
+            && old.tables == tables && old.pictures == pictures && old.formulas == formulas
     }).map(|old| (old.matches.clone(), old.loose));
     let reuse = previous.is_some();
     let (matches, loose) = if let Some(found) = previous {
@@ -635,7 +638,14 @@ fn select_match(
                     matches.push(Found { key: (*anchor, order + 1), range: (*anchor, anchor + 1), inside: Inside::Picture });
                 }
             }
+            for (anchor, tex) in &formulas {
+                // A match anywhere in a formula covers the whole formula.
+                if !ranges(tex).is_empty() {
+                    matches.push(Found { key: (*anchor, 0), range: (*anchor, anchor + 1), inside: Inside::Text });
+                }
+            }
             matches.sort_by_key(|found| found.key);
+            matches.dedup_by_key(|found| found.range);
             matches
         };
         let mut matches = collect(&|text| char_ranges(text, regex.ranges(text)));
@@ -651,7 +661,7 @@ fn select_match(
         cache.replace(Some(CachedMatches {
             source: search_buffer.downgrade(), changed: Some(changed), stale,
             term: term.to_owned(), options, projected: projection.is_some(),
-            tables, pictures, matches: matches.clone(), loose,
+            tables, pictures, formulas, matches: matches.clone(), loose,
         }));
         (matches, loose)
     };

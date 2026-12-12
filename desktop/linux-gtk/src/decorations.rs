@@ -1656,6 +1656,23 @@ impl ReaderView {
         None
     }
 
+    /// (offset, TeX) of every drawn formula, in document order, so Find in
+    /// Read finds what Copy gives.
+    pub(super) fn searchable_formulas(&self) -> Vec<(i32, Rc<str>)> {
+        use gtk::subclass::prelude::ObjectSubclassIsExt;
+        let buffer = self.buffer();
+        let mut found: Vec<(i32, Rc<str>)> = self
+            .imp()
+            .copied_math
+            .borrow()
+            .iter()
+            .filter(|(mark, _)| !mark.is_deleted() && mark.buffer().as_ref() == Some(&buffer))
+            .map(|(mark, source)| (buffer.iter_at_mark(mark).offset(), Rc::from(source.trim().trim_matches('$').trim())))
+            .collect();
+        found.sort_by_key(|(offset, _)| *offset);
+        found
+    }
+
     pub(super) fn retain_formula_source(&self, position: gtk::TextIter, source: String) {
         use gtk::subclass::prelude::ObjectSubclassIsExt;
         let mark = self.buffer().create_mark(None, &position, false);
