@@ -2462,7 +2462,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
     /** [note]'s local pictures that [content] uses, as base64 keyed by source; PDF keys must be plain names. */
     internal suspend fun nativeExportAssets(note: Note, content: String = note.content, pdf: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         val all = runCatching { collectNativePortableAssets(note.copy(content = content)) }.getOrDefault(JSONObject())
-        if (!pdf) all else JSONObject().apply { all.keys().forEach { key -> if (Regex("[a-zA-Z0-9_.-]+").matches(key)) put(key, all.get(key)) } }
+        if (!pdf) all else JSONObject().apply { all.keys().forEach { key -> if (isPdfStagingKey(key)) put(key, all.get(key)) } }
     }
     /** Writes [note] as a portable .reze to the destination or share target already chosen. */
     fun exportPortable(note: Note = mutable.value.active) = viewModelScope.launch {
@@ -3967,7 +3967,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         val staging = File(getApplication<Application>().cacheDir, "pdf-${UUID.randomUUID()}").apply { mkdirs() }
         try {
             val assetDir = File(staging, "assets").apply { mkdirs() }
-            assets.keys().forEach { key -> require(Regex("[a-zA-Z0-9_.-]+").matches(key)); File(assetDir, key).writeBytes(Base64.decode(assets.getString(key), Base64.DEFAULT)) }
+            assets.keys().forEach { key -> stagePdfAsset(assetDir, key, assets.getString(key)) }
             fonts.addPdfFonts(JSONObject(options).optString("fontFamily"),assetDir)
             val output = File(staging, "document.pdf")
             val error = PdfEngine.export(content, options, assetDir.absolutePath, output.absolutePath)

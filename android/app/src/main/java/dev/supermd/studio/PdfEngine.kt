@@ -41,3 +41,23 @@ internal fun themedPdfOptions(options: String, primary: Int): String {
     }
     return pdf.put("themeAccent", accent).toString()
 }
+
+/** One staged PDF asset name: a flat file name (fonts and older notes) or
+ * Reze's `assets/<file>`, the way notes link their pictures. The native
+ * engine reads each picture at its link's path under the staging folder. */
+private val PDF_ASSET_FILE = Regex("[A-Za-z0-9_.-]{1,160}")
+internal fun isPdfStagingKey(key: String): Boolean {
+    val file = key.removePrefix("assets/")
+    return PDF_ASSET_FILE.matches(file) && file != "." && file != ".."
+}
+
+/** Writes asset [key] under [dir] (creating `assets/`). [value] is a
+ * picture's `data:` URL, as notes and bundles hold them, or bare base64. */
+internal fun stagePdfAsset(dir: java.io.File, key: String, value: String) {
+    require(isPdfStagingKey(key)) { "Unsafe PDF asset name: $key" }
+    val encoded = if (value.startsWith("data:", ignoreCase = true)) value.substringAfter(',') else value
+    val bytes = java.util.Base64.getMimeDecoder().decode(encoded)
+    val file = java.io.File(dir, key)
+    file.parentFile?.mkdirs()
+    file.writeBytes(bytes)
+}
