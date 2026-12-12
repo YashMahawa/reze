@@ -452,7 +452,15 @@ define_class!(
 impl NoteCell {
     fn new(mtm: MainThreadMarker, label: &str, folder: bool, level: u8) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(CellState { label: label.to_owned(), folder, level });
-        unsafe { msg_send![super(this), init] }
+        let cell: Retained<Self> = unsafe { msg_send![super(this), init] };
+        use objc2_app_kit::NSAccessibility;
+        // VoiceOver reads the row by its drawn name.
+        cell.setAccessibilityElement(true);
+        cell.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityStaticTextRole }));
+        let name = if folder { format!("{label}, folder") } else { label.to_owned() };
+        cell.setAccessibilityLabel(Some(&NSString::from_str(&name)));
+        unsafe { cell.setAccessibilityValue(Some(&*NSString::from_str(label) as &AnyObject)) };
+        cell
     }
 }
 
@@ -734,6 +742,7 @@ impl Sidebar {
         filter.setFocusRingType(objc2_app_kit::NSFocusRingType::None);
         filter.setFont(Some(&manrope(15.0, 400.0)));
         filter.setPlaceholderString(Some(ns_string!("Filter this folder")));
+        objc2_app_kit::NSAccessibility::setAccessibilityLabel(&*filter, Some(ns_string!("Filter this folder")));
         unsafe { filter.setDelegate(Some(ProtocolObject::from_ref(&*tree))) };
         pane.addSubview(&filter);
         let _ = pane.ivars().filter.set(filter.clone());

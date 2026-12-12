@@ -49,11 +49,11 @@ impl Kind {
     }
 }
 
-/// The words of a control's text: no attachment characters, chevrons or
-/// runs of spaces.
+/// The words of a control's text: no attachment characters, chevrons,
+/// task boxes (kept invisibly for copying) or runs of spaces.
 pub fn clean(text: &str) -> String {
     text.chars()
-        .map(|c| if matches!(c, '\u{FFFC}' | '\u{25BE}' | '\u{25B8}') || c.is_whitespace() { ' ' } else { c })
+        .map(|c| if matches!(c, '\u{FFFC}' | '\u{25BE}' | '\u{25B8}' | '\u{2610}' | '\u{2611}' | '\u{2612}') || c.is_whitespace() { ' ' } else { c })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -267,6 +267,7 @@ mod tests {
         assert_eq!(name(&Kind::Button("reze-python:run:4".into()), "\u{FFFC}", Some("Run this cell (⌘↩)")), "Run this cell (⌘↩)");
         assert_eq!(name(&Kind::Link("diagrams.md".into()), "the diagrams", None), "the diagrams");
         assert_eq!(task_name("\u{2002}Buy milk\nnext"), "Buy milk");
+        assert_eq!(task_name("\u{2611} Buy milk"), "Buy milk");
         assert_eq!(figure_name("smd-chart"), "Chart");
         assert_eq!(figure_name("mermaid"), "Mermaid diagram");
     }

@@ -582,13 +582,16 @@ pub fn probe_dump_later(mtm: MainThreadMarker) {
                 continue;
             }
             if std::env::var("REZE_PROBE_FOCUS").as_deref() == Ok("swatches") && window.title().to_string() == "Settings" {
-                if let Some(content) = window.contentView() {
-                    for view in content.subviews().iter() {
-                        if view.downcast_ref::<crate::swatches::Swatches>().is_some() {
-                            window.makeKeyAndOrderFront(None);
-                            window.makeFirstResponder(Some(&*view as &NSResponder));
-                        }
+                // The swatches sit inside the tab view: look all the way down.
+                let mut stack: Vec<Retained<NSView>> = window.contentView().into_iter().collect();
+                while let Some(view) = stack.pop() {
+                    if view.downcast_ref::<crate::swatches::Swatches>().is_some() {
+                        window.makeKeyAndOrderFront(None);
+                        let took = window.makeFirstResponder(Some(&*view as &NSResponder));
+                        eprintln!("reze-probe focus swatches: {took}");
+                        break;
                     }
+                    stack.extend(view.subviews().iter());
                 }
             }
             out.push_str(&format!("== window \"{}\"\n", window.title()));
