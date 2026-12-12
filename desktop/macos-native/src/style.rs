@@ -308,7 +308,7 @@ impl Writer<'_> {
             };
             if math {
                 let picture = crate::pictures::formula(&run.text, run.kind == RunKind::DisplayMath, size, self.page.scale, ink.text_rgb);
-                if let Some(picture) = picture {
+                if let Some(picture) = picture.map(|picture| labelled(&picture, run.text.trim())) {
                     if let (RunKind::DisplayMath, Some(tag)) = (run.kind, run.tag.as_deref()) {
                         // GTK's numbered equation: the formula centred on the
                         // line, its number ("(3)") at the right margin.
@@ -353,7 +353,9 @@ impl Writer<'_> {
                 let html = sizes.iter().find(|found| found.run == number).and_then(|found| found.width);
                 let room = html.map_or(room, |width| room.min(f64::from(width) * body() / (80.0 / 3.0)));
                 if let Some(picture) = card.or_else(|| run.target.as_deref().and_then(|target| self.picture(target, room))) {
-                    append_attachment(&self.out, &picture, para);
+                    // VoiceOver reads the alt text.
+                    let alt = if run.text.trim().is_empty() { "Picture" } else { run.text.trim() };
+                    append_attachment(&self.out, &labelled(&picture, alt), para);
                     continue;
                 }
                 let alt = if run.text.is_empty() { "picture" } else { run.text.as_str() };
@@ -558,6 +560,7 @@ impl Writer<'_> {
         let svg = crate::render_cache::SvgKey::Block { language: block.language.clone(), source, look: self.page.ink.media };
         let fit = crate::pictures::Fit::Block { language: block.language.clone(), room, max_height: self.max_height };
         let Some((picture, _)) = crate::pictures::figure(svg, fit, self.page.scale) else { return false };
+        let picture = labelled(&picture, &crate::page_focus::figure_name(&block.language));
         let para = paragraph(8.0, 18.0, indent, 1.0);
         para.setAlignment(NSTextAlignment::Center);
         if let Some((panel, _)) = &self.callout {
@@ -894,7 +897,22 @@ fn task_attachment(checked: bool, size: f64, ink: &Ink) -> Retained<NSAttributed
     attachment.setImage(Some(&image));
     // Bounds are y-up from the baseline: the box's bottom edge.
     attachment.setBounds(NSRect::new(NSPoint::new(0.0, -(geometry.y + side)), NSSize::new(side, side)));
-    NSAttributedString::attributedStringWithAttachment(&attachment)
+    // VoiceOver reads the box as a checkbox with its state (`page_access`).
+    let boxed = objc2_foundation::NSMutableAttributedString::from_attributed_nsstring(&NSAttributedString::attributedStringWithAttachment(&attachment));
+    unsafe {
+        boxed.addAttribute_value_range(&NSString::from_str(crate::page_focus::TASK), &NSString::from_str(if checked { "1" } else { "0" }), objc2_foundation::NSRange::new(0, boxed.length()))
+    };
+    Retained::into_super(boxed)
+}
+
+/// `picture` named `label` for VoiceOver (`page_focus::LABEL`): a
+/// formula's TeX, a picture's alt text, a diagram's kind.
+fn labelled(picture: &NSAttributedString, label: &str) -> Retained<NSAttributedString> {
+    let named = objc2_foundation::NSMutableAttributedString::from_attributed_nsstring(picture);
+    if !label.is_empty() {
+        unsafe { named.addAttribute_value_range(&NSString::from_str(crate::page_focus::LABEL), &NSString::from_str(label), objc2_foundation::NSRange::new(0, named.length())) };
+    }
+    Retained::into_super(named)
 }
 
 impl Writer<'_> {
@@ -1080,7 +1098,8 @@ impl Writer<'_> {
         for run in title {
             let formula = matches!(run.kind, RunKind::Math | RunKind::DisplayMath)
                 .then(|| crate::pictures::formula(&run.text, run.kind == RunKind::DisplayMath, body(), self.page.scale, tint))
-                .flatten();
+                .flatten()
+                .map(|picture| labelled(&picture, run.text.trim()));
             match formula {
                 Some(picture) => append_attachment(&self.out, &picture, &look.paragraph),
                 None => append(&self.out, &run.text, &look),

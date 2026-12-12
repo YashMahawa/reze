@@ -283,6 +283,22 @@ define_class!(
             std::ptr::null_mut()
         }
 
+        #[unsafe(method(isAccessibilityElement))]
+        fn is_accessibility_element(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method_id(accessibilityRole))]
+        fn accessibility_role(&self) -> Option<objc2::rc::Retained<objc2_foundation::NSString>> {
+            Some(objc2::Message::retain(unsafe { objc2_app_kit::NSAccessibilityImageRole }))
+        }
+
+        /// A formula's TeX, a picture's alt text (`page_focus::widget_name`).
+        #[unsafe(method_id(accessibilityLabel))]
+        fn accessibility_label(&self) -> Option<objc2::rc::Retained<objc2_foundation::NSString>> {
+            self.ivars().borrow().as_ref().and_then(|image| image.accessibilityDescription())
+        }
+
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             if let Some(image) = self.ivars().borrow().as_ref() {
@@ -678,6 +694,10 @@ impl Widgets {
                         Some(tex) => inline_formula(tex, page, landed),
                         None => render(&block.markdown, page, landed),
                     };
+                    // VoiceOver names the widget by what it shows (`page_focus`).
+                    if let Some(drawn) = &drawn {
+                        drawn.image.setAccessibilityDescription(Some(&objc2_foundation::NSString::from_str(&crate::page_focus::widget_name(&block.markdown, block.inline.as_deref()))));
+                    }
                     cache.insert(block.markdown.clone(), drawn.clone());
                     drew += 1;
                     failed += usize::from(drawn.is_none());
