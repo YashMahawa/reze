@@ -411,6 +411,7 @@ define_class!(
             if let Some(chrome) = self.ivars().chrome.get() {
                 chrome.set_inset(12.0);
             }
+            self.fullscreen_changed();
         }
 
         #[unsafe(method(windowDidExitFullScreen:))]
@@ -418,6 +419,7 @@ define_class!(
             if let Some(chrome) = self.ivars().chrome.get() {
                 chrome.set_inset(CHROME_INSET);
             }
+            self.fullscreen_changed();
         }
     }
     unsafe impl NSTextDelegate for Delegate {
@@ -595,6 +597,14 @@ define_class!(
             }
         }
 
+        #[unsafe(method(fullscreenChosen:))]
+        fn fullscreen_chosen(&self, sender: &NSPopUpButton) {
+            let index = sender.indexOfSelectedItem();
+            if let Some((id, _)) = usize::try_from(index).ok().and_then(|index| crate::theme::SCHEMES.get(index)) {
+                self.choose("fullscreen", json!(id));
+            }
+        }
+
         #[unsafe(method(accentChosen:))]
         fn accent_chosen(&self, sender: &NSPopUpButton) {
             let index = sender.indexOfSelectedItem();
@@ -645,7 +655,7 @@ define_class!(
         /// macOS switched between light and dark.
         #[unsafe(method(systemAppearanceChanged:))]
         fn system_appearance_changed(&self, _notification: &NSNotification) {
-            if crate::theme::chosen_scheme(&self.ivars().appearance.borrow()) == "system" {
+            if crate::theme::chosen_scheme(&self.shown_appearance()) == "system" {
                 self.apply_appearance();
             }
         }
@@ -1208,6 +1218,7 @@ impl Delegate {
         settings.show(&self.ivars().appearance.borrow(), scheme);
         if let Some(window) = self.ivars().window.get() {
             settings.segments.set_colors(&ink.accent, &ink.on_accent, &ink.tonal, &ink.text);
+            settings.fullscreen_segments.set_colors(&ink.accent, &ink.on_accent, &ink.tonal, &ink.text);
                 crate::settings_panel::open(window, &settings.window, &ink);
         }
     }
@@ -1242,8 +1253,18 @@ impl Delegate {
     }
 
     /// The scheme to paint (light, dark or black) and its colours.
+    /// The appearance as shown: in fullscreen, GTK's Fullscreen theme
+    /// stands in for the workspace one.
+    fn shown_appearance(&self) -> serde_json::Value {
+        let mut value = self.ivars().appearance.borrow().clone();
+        if self.ivars().window.get().is_some_and(|window| window.styleMask().contains(NSWindowStyleMask::FullScreen)) {
+            value["scheme"] = value.get("fullscreen").cloned().unwrap_or_else(|| json!("system"));
+        }
+        value
+    }
+
     fn ink(&self) -> (&'static str, style::Ink) {
-        let value = self.ivars().appearance.borrow();
+        let value = self.shown_appearance();
         let scheme = crate::theme::scheme(&value, Self::system_dark());
         (scheme, style::Ink::new(&value, scheme))
     }
@@ -1255,7 +1276,7 @@ impl Delegate {
             sidebar.set_ink(self.ink().1);
         }
         let (scheme, ink) = self.ink();
-        let chosen = crate::theme::chosen_scheme(&self.ivars().appearance.borrow()).to_owned();
+        let chosen = crate::theme::chosen_scheme(&self.shown_appearance()).to_owned();
         let app = NSApplication::sharedApplication(self.mtm());
         let appearance = match (chosen.as_str(), scheme) {
             ("system", _) => None,
@@ -1281,6 +1302,14 @@ impl Delegate {
         }
         if let Some(chrome) = self.ivars().chrome.get() {
             chrome.set_ink(self.ink().1);
+        }
+    }
+
+    /// Entering or leaving fullscreen: the Fullscreen theme when it differs.
+    fn fullscreen_changed(&self) {
+        let value = self.ivars().appearance.borrow().clone();
+        if value["fullscreen"].as_str().unwrap_or("system") != crate::theme::chosen_scheme(&value) {
+            self.apply_appearance();
         }
     }
 

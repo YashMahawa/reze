@@ -16,6 +16,9 @@ pub struct Settings {
     pub scheme: Retained<NSPopUpButton>,
     /// GTK's Theme pills, choosing through `scheme` (hidden).
     pub segments: Retained<crate::segments::Segments>,
+    /// GTK's Fullscreen theme pills, choosing through a hidden popup.
+    pub fullscreen_segments: Retained<crate::segments::Segments>,
+    fullscreen: Retained<NSPopUpButton>,
     /// The chosen theme colour; hidden, the swatches choose through it.
     pub accent: Retained<NSPopUpButton>,
     pub swatches: Retained<crate::swatches::Swatches>,
@@ -100,7 +103,7 @@ fn popup(
 
 /// The General page's height before Writing is added above it, and the
 /// top of its Reading part: `crate::settings_panel` splits it there.
-pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0;
+pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0;
 pub const READING_TOP: f64 = 230.0;
 
 impl Settings {
@@ -124,7 +127,7 @@ impl Settings {
         heading.setFrame(NSRect::new(NSPoint::new(24.0, height - 44.0), NSSize::new(300.0, 22.0)));
         content.addSubview(&heading as &NSView);
 
-        let rows: [(&str, f64); 2] = [("Theme", height - 86.0), ("Theme colour", height - 128.0)];
+        let rows: [(&str, f64); 3] = [("Theme", height - 86.0), ("Fullscreen theme", height - 128.0), ("Theme colour", height - 170.0)];
         for (title, y) in rows {
             let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
             label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
@@ -141,7 +144,7 @@ impl Settings {
         );
         let accent = popup(
             mtm,
-            NSRect::new(NSPoint::new(176.0, height - 128.0), NSSize::new(240.0, 26.0)),
+            NSRect::new(NSPoint::new(176.0, height - 170.0), NSSize::new(240.0, 26.0)),
             &names(&crate::theme::ACCENTS),
             target,
             accent_action,
@@ -151,25 +154,37 @@ impl Settings {
         scheme.setAccessibilityLabel(Some(&NSString::from_str("Theme")));
         let segments = crate::segments::Segments::new(mtm, NSPoint::new(176.0, height - 92.0), &scheme, target);
         content.addSubview(&segments as &NSView);
+        // GTK's Fullscreen theme: the same pills, used while fullscreen.
+        let fullscreen = popup(
+            mtm,
+            NSRect::new(NSPoint::new(176.0, height - 130.0), NSSize::new(240.0, 26.0)),
+            &names(&crate::theme::SCHEMES),
+            target,
+            sel!(fullscreenChosen:),
+        );
+        fullscreen.setHidden(true);
+        let fullscreen_segments = crate::segments::Segments::new(mtm, NSPoint::new(176.0, height - 134.0), &fullscreen, target);
+        content.addSubview(&fullscreen_segments as &NSView);
+        content.addSubview(&fullscreen as &NSView);
         content.addSubview(&scheme as &NSView);
         content.addSubview(&accent as &NSView);
         // GTK's row of swatches, with its caption under it.
         let caption = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         caption.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         caption.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
-        caption.setFrame(NSRect::new(NSPoint::new(24.0, height - 214.0), NSSize::new(width - 48.0, 20.0)));
-        let swatches = crate::swatches::Swatches::new(mtm, NSPoint::new(23.0, height - 186.0), &accent, target, &caption);
+        caption.setFrame(NSRect::new(NSPoint::new(24.0, height - 256.0), NSSize::new(width - 48.0, 20.0)));
+        let swatches = crate::swatches::Swatches::new(mtm, NSPoint::new(23.0, height - 228.0), &accent, target, &caption);
         content.addSubview(&swatches as &NSView);
         content.addSubview(&caption as &NSView);
         // Windows' and GTK's custom colour: any #RRGGBB builds the palette.
         let custom = NSTextField::labelWithString(&NSString::from_str("Custom colour"), mtm);
         custom.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-        custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 252.0), NSSize::new(140.0, 20.0)));
+        custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 294.0), NSSize::new(140.0, 20.0)));
         content.addSubview(&custom as &NSView);
         let seed = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
         seed.setFont(Some(&objc2_app_kit::NSFont::monospacedSystemFontOfSize_weight(15.0, 0.0)));
         seed.setPlaceholderString(Some(&NSString::from_str("#RRGGBB")));
-        seed.setFrame(NSRect::new(NSPoint::new(176.0, height - 256.0), NSSize::new(120.0, 26.0)));
+        seed.setFrame(NSRect::new(NSPoint::new(176.0, height - 298.0), NSSize::new(120.0, 26.0)));
         seed.setAccessibilityLabel(Some(&NSString::from_str("Custom colour, #RRGGBB")));
         unsafe {
             seed.setTarget(Some(target));
@@ -237,7 +252,7 @@ impl Settings {
         crate::settings_writing::append(&window, mtm, target);
         // Tab and Shift+Tab walk every control, the swatches included.
         window.setAutorecalculatesKeyViewLoop(true);
-        Self { window, scheme, segments, accent, swatches, font, width: slider, width_label, reading, web_previews, seed }
+        Self { window, scheme, segments, fullscreen_segments, fullscreen, accent, swatches, font, width: slider, width_label, reading, web_previews, seed }
     }
 
     /// Show the saved choices.
@@ -246,6 +261,10 @@ impl Settings {
         let scheme = crate::theme::SCHEMES.iter().position(|(id, _)| *id == chosen).unwrap_or(0);
         self.scheme.selectItemAtIndex(scheme as isize);
         self.segments.set_chosen(scheme);
+        let shown = value["fullscreen"].as_str().unwrap_or("system");
+        let full = crate::theme::SCHEMES.iter().position(|(id, _)| *id == shown).unwrap_or(0);
+        self.fullscreen.selectItemAtIndex(full as isize);
+        self.fullscreen_segments.set_chosen(full);
         let accent = value.get("accent").and_then(Value::as_str).unwrap_or("");
         self.seed.setStringValue(&NSString::from_str(if accent.starts_with('#') { accent } else { "" }));
         self.refresh(value, scheme_shown);

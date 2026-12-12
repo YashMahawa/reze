@@ -127,7 +127,9 @@ impl Segments {
         self.set_chosen(index);
         if let (Some(popup), Some(target)) = (self.ivars().popup.get(), self.ivars().target.get()) {
             popup.selectItemAtIndex(index as isize);
-            let _: () = unsafe { msg_send![&**target, schemeChosen: &**popup] };
+            if let Some(action) = popup.action() {
+                let _: bool = unsafe { msg_send![&**popup, sendAction: action, to: &**target] };
+            }
         }
     }
 
