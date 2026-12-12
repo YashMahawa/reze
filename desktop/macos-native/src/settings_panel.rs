@@ -474,16 +474,30 @@ fn show_page(state: &Panel, index: usize) {
             top += text(mtm, &header, about, 8.0, top, width - 16.0, 15.0, false, true);
         }
         top += 14.0;
+        // The page's controls only: what the hidden heading left empty at
+        // the top is cut (pages from the old window are not flipped).
+        let flipped = page.isFlipped();
+        let mut extent = (f64::MAX, 0.0f64);
+        for view in page.subviews().iter().filter(|view| !view.isHidden()) {
+            let r = view.frame();
+            let (low, high) = if flipped { (r.origin.y, r.origin.y + r.size.height) } else { (frame.size.height - r.origin.y - r.size.height, frame.size.height - r.origin.y) };
+            extent = (extent.0.min(low), extent.1.max(high));
+        }
+        let (skip, used) = if extent.0 <= extent.1 { (extent.0.max(0.0), (extent.1 - extent.0.max(0.0)).max(20.0)) } else { (0.0, frame.size.height) };
+        let width = width - 10.0;
         let section = Card::new(mtm, &SECTION_FILL.with(|fill| fill.borrow().clone()), 20.0, false);
-        section.setFrame(NSRect::new(NSPoint::new(0.0, top), NSSize::new(width, frame.size.height + 24.0)));
+        section.setFrame(NSRect::new(NSPoint::new(0.0, top), NSSize::new(width, used + 40.0)));
         let document: Retained<Flipped> = unsafe {
-            msg_send![Flipped::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, top + frame.size.height + 40.0))]
+            msg_send![Flipped::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, top + used + 60.0))]
         };
         header.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, top)));
         document.addSubview(&header);
         document.addSubview(&section);
         page.removeFromSuperview();
-        page.setFrame(NSRect::new(NSPoint::new(4.0, 12.0), frame.size));
+        // Card is not flipped: the page's used band starts 20 pt from its top
+        // (`skip` is measured from the page's top either way).
+        let y = used + 40.0 - 20.0 + skip - frame.size.height;
+        page.setFrame(NSRect::new(NSPoint::new(4.0, y), frame.size));
         section.addSubview(page);
         state.scroll.setDocumentView(Some(&document));
     }
