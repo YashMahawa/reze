@@ -71,10 +71,10 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
         startup.setAction(Some(sel!(startupChosen:)));
     }
     content.addSubview(&startup as &NSView);
-    let note = NSTextField::wrappingLabelWithString(&NSString::from_str(&crate::i18n::tr("Unsaved drafts come back either way.")), mtm);
+    let note = NSTextField::wrappingLabelWithString(&NSString::from_str(&crate::i18n::tr("Unsaved drafts are recovered in either mode. Welcome is shown only on first use.")), mtm);
     note.setFont(Some(&NSFont::systemFontOfSize(15.0)));
     note.setTextColor(Some(&NSColor::secondaryLabelColor()));
-    note.setFrame(NSRect::new(NSPoint::new(24.0, HEIGHT - 244.0), NSSize::new(width - 48.0, 20.0)));
+    note.setFrame(NSRect::new(NSPoint::new(24.0, HEIGHT - 262.0), NSSize::new(width - 48.0, 40.0)));
     content.addSubview(&note as &NSView);
     label("Writing assistance", 24.0, HEIGHT - TOP - 44.0, 300.0, NSFont::boldSystemFontOfSize(15.0), false);
     let (spell, grammar) = crate::spell::settings();

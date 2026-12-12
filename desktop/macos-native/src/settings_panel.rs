@@ -284,12 +284,12 @@ fn blurred_snapshot(view: &NSView, radius: f64) -> Option<Retained<NSImage>> {
         let source = source?;
         let extent: NSRect = msg_send![&*source, extent];
         let clamped: Retained<AnyObject> = msg_send![&*source, imageByClampingToExtent];
-        let name = NSString::from_str(&crate::i18n::tr("CIGaussianBlur"));
+        let name = NSString::from_str("CIGaussianBlur");
         let filter: Option<Retained<AnyObject>> = msg_send![filter_class, filterWithName: &*name];
         let filter = filter?;
-        let _: () = msg_send![&*filter, setValue: &*clamped, forKey: &*NSString::from_str(&crate::i18n::tr("inputImage"))];
+        let _: () = msg_send![&*filter, setValue: &*clamped, forKey: &*NSString::from_str("inputImage")];
         let amount = objc2_foundation::NSNumber::new_f64(radius);
-        let _: () = msg_send![&*filter, setValue: &*amount, forKey: &*NSString::from_str(&crate::i18n::tr("inputRadius"))];
+        let _: () = msg_send![&*filter, setValue: &*amount, forKey: &*NSString::from_str("inputRadius")];
         let output: Option<Retained<AnyObject>> = msg_send![&*filter, outputImage];
         let cropped: Retained<AnyObject> = msg_send![&*output?, imageByCroppingToRect: extent];
         let rep_class = AnyClass::get(c"NSCIImageRep")?;
@@ -410,7 +410,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     pages.push(storage_page(mtm, &closer));
     pages.push(shortcuts_page(mtm));
     pages.push(about_page(mtm));
-    let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("✕")), Some(&closer), Some(sel!(close:)), mtm) };
+    let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str("✕"), Some(&closer), Some(sel!(close:)), mtm) };
     close.setBordered(false);
     close.setFont(Some(&NSFont::systemFontOfSize(17.0)));
     close.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Close Settings"))));
@@ -442,7 +442,7 @@ const ICONS: [&str; 10] = ["Palette", "MenuBook", "EditNote", "Translate", "Acce
 
 /// Each section's line under its title, as Windows' and GTK's.
 const ABOUT: [&str; 10] = [
-    "System follows your desktop colours. The theme colour tints the whole app, paper included.",
+    "System follows your desktop colors. Fullscreen can have a different theme.",
     "How notes look in Read and Live: the font and the width of the page.",
     "Spelling, grammar and the dictionary the editor checks against.",
     "The language of Reze's menus and settings.",

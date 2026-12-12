@@ -201,20 +201,21 @@ mod tests {
         strings
     }
 
-    /// The Windows app reads these same catalogs, and many of its strings
+    /// The Windows and macOS apps read these same catalogs, and many of its strings
     /// reach `tr` through tables and helpers rather than as `tr("…")`
     /// literals. A key is still in use when its Windows sources hold it as
     /// a string literal. Read only; the missing-key check stays GTK's.
     fn windows_sources() -> String {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../windows-native/src");
         let mut text = String::new();
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return text;
-        };
-        for entry in entries {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|ext| ext == "rs") {
-                text.push_str(&std::fs::read_to_string(&path).unwrap());
+        // The macOS app reads them too.
+        for folder in ["../windows-native/src", "../macos-native/src"] {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
+            let Ok(entries) = std::fs::read_dir(dir) else { continue };
+            for entry in entries {
+                let path = entry.unwrap().path();
+                if path.extension().is_some_and(|ext| ext == "rs") {
+                    text.push_str(&std::fs::read_to_string(&path).unwrap());
+                }
             }
         }
         text

@@ -129,7 +129,7 @@ impl Settings {
         heading.setFrame(NSRect::new(NSPoint::new(24.0, height - 44.0), NSSize::new(300.0, 22.0)));
         content.addSubview(&heading as &NSView);
 
-        let rows: [(&str, f64); 3] = [("Theme", height - 86.0), ("Fullscreen theme", height - 128.0), ("Theme colour", height - 170.0)];
+        let rows: [(&str, f64); 3] = [("Workspace theme", height - 86.0), ("Fullscreen theme", height - 128.0), ("Theme colour", height - 170.0)];
         for (title, y) in rows {
             let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
             label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
@@ -223,7 +223,7 @@ impl Settings {
         slider.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Reading width"))));
         slider.setAccessibilityHelp(Some(&NSString::from_str(&crate::i18n::tr("The page's share of the window, 50 to 150 percent."))));
         content.addSubview(&slider as &NSView);
-        let width_label = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("90%")), mtm);
+        let width_label = NSTextField::labelWithString(&NSString::from_str("90%"), mtm);
         width_label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         width_label.setFrame(NSRect::new(NSPoint::new(366.0, 131.0), NSSize::new(60.0, 20.0)));
         content.addSubview(&width_label as &NSView);
