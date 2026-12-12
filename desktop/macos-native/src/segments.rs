@@ -51,7 +51,7 @@ define_class!(
                 let chosen = index == self.ivars().chosen.get();
                 (if chosen { &accent } else { &tonal }).setFill();
                 NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, HEIGHT / 2.0, HEIGHT / 2.0).fill();
-                let title = NSString::from_str(crate::theme::SCHEMES[index].1);
+                let title = NSString::from_str(&crate::i18n::tr(crate::theme::SCHEMES[index].1));
                 let color = if chosen { &on_accent } else { &text };
                 let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
                     NSDictionary::from_slices(&[NSFontAttributeName, NSForegroundColorAttributeName], &[&*font as &AnyObject, &**color as &AnyObject])
@@ -83,7 +83,7 @@ impl Segments {
             .map(|(_, name)| {
                 let attributes: Retained<NSDictionary<NSString, AnyObject>> =
                     unsafe { NSDictionary::from_slices(&[NSFontAttributeName], &[&*font as &AnyObject]) };
-                (unsafe { NSString::from_str(name).sizeWithAttributes(Some(&attributes)) }.width + 2.0 * PAD).ceil()
+                (unsafe { NSString::from_str(&crate::i18n::tr(name)).sizeWithAttributes(Some(&attributes)) }.width + 2.0 * PAD).ceil()
             })
             .collect()
     }
@@ -135,7 +135,7 @@ impl Segments {
 
     pub fn set_chosen(&self, index: usize) {
         self.ivars().chosen.set(index);
-        let value = NSString::from_str(crate::theme::SCHEMES.get(index).map_or("", |(_, name)| name));
+        let value = NSString::from_str(&crate::theme::SCHEMES.get(index).map_or(String::new(), |(_, name)| crate::i18n::tr(name)));
         unsafe { self.setAccessibilityValue(Some(&*value as &AnyObject)) };
         self.setNeedsDisplay(true);
     }

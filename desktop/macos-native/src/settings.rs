@@ -164,7 +164,7 @@ impl Settings {
 
         let rows: [(&str, f64); 3] = [("Workspace theme", height - 86.0), ("Fullscreen theme", height - 128.0), ("Theme colour", height - 170.0)];
         for (title, y) in rows {
-            let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
+            let label = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr(title)), mtm);
             label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
             label.setFrame(NSRect::new(NSPoint::new(24.0, y + 3.0), NSSize::new(140.0, 20.0)));
             content.addSubview(&label as &NSView);
@@ -255,7 +255,7 @@ impl Settings {
         heading.setFrame(NSRect::new(NSPoint::new(24.0, 206.0), NSSize::new(300.0, 22.0)));
         content.addSubview(&heading as &NSView);
         for (title, y) in [("Reading font", 168.0), ("Reading width", 128.0)] {
-            let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
+            let label = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr(title)), mtm);
             label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
             label.setFrame(NSRect::new(NSPoint::new(24.0, y + 3.0), NSSize::new(140.0, 20.0)));
             content.addSubview(&label as &NSView);
