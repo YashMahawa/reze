@@ -119,7 +119,7 @@ impl Segments {
         let _ = this.ivars().target.set(target.retain());
         this.setAccessibilityElement(true);
         this.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityRadioGroupRole }));
-        this.setAccessibilityLabel(Some(&NSString::from_str("Theme")));
+        this.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Theme"))));
         this
     }
 

@@ -1023,13 +1023,13 @@ impl Delegate {
         let item = |title: &str, action: Option<Sel>, key: &str| unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(mtm),
-                &NSString::from_str(title),
+                &NSString::from_str(&crate::i18n::tr(title)),
                 action,
                 &NSString::from_str(key),
             )
         };
         let submenu = |title: &str, items: Vec<Retained<NSMenuItem>>| {
-            let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
+            let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(&crate::i18n::tr(title)));
             for entry in items {
                 menu.addItem(&entry);
             }
@@ -2775,7 +2775,7 @@ impl Delegate {
                 menu.addItem(&NSMenuItem::separatorItem(mtm));
                 continue;
             }
-            let item = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(title), *action, ns_string!("")) };
+            let item = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(&crate::i18n::tr(title)), *action, ns_string!("")) };
             let target: &AnyObject = self;
             match action {
                 Some(_) => unsafe { item.setTarget(Some(target)) },

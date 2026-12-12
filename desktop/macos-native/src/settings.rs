@@ -121,10 +121,10 @@ impl Settings {
             )
         };
         unsafe { window.setReleasedWhenClosed(false) };
-        window.setTitle(&NSString::from_str("Settings"));
+        window.setTitle(&NSString::from_str(&crate::i18n::tr("Settings")));
         let content = window.contentView().expect("content view");
 
-        let heading = NSTextField::labelWithString(&NSString::from_str("Appearance"), mtm);
+        let heading = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Appearance")), mtm);
         heading.setFont(Some(&objc2_app_kit::NSFont::boldSystemFontOfSize(15.0)));
         heading.setFrame(NSRect::new(NSPoint::new(24.0, height - 44.0), NSSize::new(300.0, 22.0)));
         content.addSubview(&heading as &NSView);
@@ -153,7 +153,7 @@ impl Settings {
         );
         accent.setHidden(true);
         scheme.setHidden(true);
-        scheme.setAccessibilityLabel(Some(&NSString::from_str("Theme")));
+        scheme.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Theme"))));
         let segments = crate::segments::Segments::new(mtm, NSPoint::new(176.0, height - 92.0), &scheme, target);
         content.addSubview(&segments as &NSView);
         // GTK's Fullscreen theme: the same pills, used while fullscreen.
@@ -179,7 +179,7 @@ impl Settings {
         content.addSubview(&swatches as &NSView);
         content.addSubview(&caption as &NSView);
         // Windows' and GTK's custom colour: any #RRGGBB builds the palette.
-        let custom = NSTextField::labelWithString(&NSString::from_str("Custom colour"), mtm);
+        let custom = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Custom colour")), mtm);
         custom.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 294.0), NSSize::new(140.0, 20.0)));
         content.addSubview(&custom as &NSView);
@@ -187,7 +187,7 @@ impl Settings {
         seed.setFont(Some(&objc2_app_kit::NSFont::monospacedSystemFontOfSize_weight(15.0, 0.0)));
         seed.setPlaceholderString(Some(&NSString::from_str("#RRGGBB")));
         seed.setFrame(NSRect::new(NSPoint::new(176.0, height - 298.0), NSSize::new(120.0, 26.0)));
-        seed.setAccessibilityLabel(Some(&NSString::from_str("Custom colour, #RRGGBB")));
+        seed.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Custom colour, #RRGGBB"))));
         unsafe {
             seed.setTarget(Some(target));
             seed.setAction(Some(sel!(seedEntered:)));
@@ -199,7 +199,7 @@ impl Settings {
             let made = Reading::alloc(mtm).set_ivars(ReadingState { changed: Box::new(reading_changed), font: Default::default(), width: Default::default(), label: Default::default() });
             unsafe { msg_send![super(made), init] }
         };
-        let heading = NSTextField::labelWithString(&NSString::from_str("Reading"), mtm);
+        let heading = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Reading")), mtm);
         heading.setFont(Some(&objc2_app_kit::NSFont::boldSystemFontOfSize(15.0)));
         heading.setFrame(NSRect::new(NSPoint::new(24.0, 206.0), NSSize::new(300.0, 22.0)));
         content.addSubview(&heading as &NSView);
@@ -214,34 +214,34 @@ impl Settings {
         let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
         let reading_target: &AnyObject = &reading;
         let font = popup(mtm, NSRect::new(NSPoint::new(176.0, 166.0), NSSize::new(240.0, 26.0)), &titles, reading_target, sel!(fontChosen:));
-        font.setAccessibilityLabel(Some(&NSString::from_str("Reading font")));
+        font.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Reading font"))));
         content.addSubview(&font as &NSView);
         let range = crate::reading::WIDTH_RANGE;
         let slider = unsafe { NSSlider::sliderWithValue_minValue_maxValue_target_action(crate::reading::DEFAULT_WIDTH, range.0, range.1, Some(reading_target), Some(sel!(widthChanged:)), mtm) };
         slider.setFrame(NSRect::new(NSPoint::new(176.0, 128.0), NSSize::new(180.0, 24.0)));
         slider.setContinuous(true);
-        slider.setAccessibilityLabel(Some(&NSString::from_str("Reading width")));
-        slider.setAccessibilityHelp(Some(&NSString::from_str("The page's share of the window, 50 to 150 percent.")));
+        slider.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Reading width"))));
+        slider.setAccessibilityHelp(Some(&NSString::from_str(&crate::i18n::tr("The page's share of the window, 50 to 150 percent."))));
         content.addSubview(&slider as &NSView);
-        let width_label = NSTextField::labelWithString(&NSString::from_str("90%"), mtm);
+        let width_label = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("90%")), mtm);
         width_label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         width_label.setFrame(NSRect::new(NSPoint::new(366.0, 131.0), NSSize::new(60.0, 20.0)));
         content.addSubview(&width_label as &NSView);
-        let note = NSTextField::labelWithString(&NSString::from_str("Adapts to this window and fullscreen, without a fixed pixel limit."), mtm);
+        let note = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Adapts to this window and fullscreen, without a fixed pixel limit.")), mtm);
         note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
         note.setFrame(NSRect::new(NSPoint::new(24.0, 94.0), NSSize::new(width - 48.0, 20.0)));
         content.addSubview(&note as &NSView);
         // The one remote request a note can make; the delegate saves it.
         let web_previews = unsafe {
-            NSButton::checkboxWithTitle_target_action(&NSString::from_str("Show YouTube thumbnails"), Some(target), Some(sel!(webPreviewsChosen:)), mtm)
+            NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Show YouTube thumbnails")), Some(target), Some(sel!(webPreviewsChosen:)), mtm)
         };
         web_previews.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         web_previews.setFrame(NSRect::new(NSPoint::new(22.0, 56.0), NSSize::new(width - 44.0, 22.0)));
-        web_previews.setAccessibilityHelp(Some(&NSString::from_str("YouTube cards download their thumbnails from YouTube when shown.")));
+        web_previews.setAccessibilityHelp(Some(&NSString::from_str(&crate::i18n::tr("YouTube cards download their thumbnails from YouTube when shown."))));
         content.addSubview(&web_previews as &NSView);
         let previews_note = NSTextField::wrappingLabelWithString(
-            &NSString::from_str("YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched."),
+            &NSString::from_str(&crate::i18n::tr("YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.")),
             mtm,
         );
         previews_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
@@ -257,14 +257,14 @@ impl Settings {
             }
         }
         let breaks = unsafe {
-            NSButton::checkboxWithTitle_target_action(&NSString::from_str("Break long equations onto lines"), Some(target), Some(sel!(breakEquationsChosen:)), mtm)
+            NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Break long equations onto lines")), Some(target), Some(sel!(breakEquationsChosen:)), mtm)
         };
         breaks.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         breaks.setFrame(NSRect::new(NSPoint::new(22.0, 56.0), NSSize::new(width - 44.0, 22.0)));
         breaks.setState(if crate::pictures::breaks_equations() { NSControlStateValueOn } else { NSControlStateValueOff });
         content.addSubview(&breaks as &NSView);
         let breaks_note = NSTextField::wrappingLabelWithString(
-            &NSString::from_str("Off: an equation wider than the page keeps one line. On: it is broken onto lines that fit."),
+            &NSString::from_str(&crate::i18n::tr("Off: an equation wider than the page keeps one line. On: it is broken onto lines that fit.")),
             mtm,
         );
         breaks_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));

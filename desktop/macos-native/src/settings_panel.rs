@@ -134,7 +134,7 @@ define_class!(
         fn draw_rect(&self, _dirty: NSRect) {
             let ivars = self.ivars();
             let title = NSFont::boldSystemFontOfSize(26.0);
-            crate::chrome::draw_text("Settings", &title, &ivars.text.borrow(), 20.0, 42.0, NAV - 40.0);
+            crate::chrome::draw_text(&crate::i18n::tr("Settings"), &title, &ivars.text.borrow(), 20.0, 42.0, NAV - 40.0);
             let font = NSFont::systemFontOfSize(15.0);
             for (index, name) in ivars.titles.iter().enumerate() {
                 let r = Self::row(index);
@@ -149,7 +149,7 @@ define_class!(
                 if let Some(icon) = ICONS.get(index).and_then(|name| crate::chrome::icon(name, &color, 20.0, scale)) {
                     icon.drawInRect(NSRect::new(NSPoint::new(r.origin.x + 14.0, r.origin.y + (ROW - 20.0) / 2.0), NSSize::new(20.0, 20.0)));
                 }
-                crate::chrome::draw_text(name, &font, &color, r.origin.x + 46.0, r.origin.y + ROW / 2.0, r.size.width - 58.0);
+                crate::chrome::draw_text(&crate::i18n::tr(name), &font, &color, r.origin.x + 46.0, r.origin.y + ROW / 2.0, r.size.width - 58.0);
             }
         }
 
@@ -187,6 +187,13 @@ define_class!(
         }
 
         /// Accessibility › Open System Settings.
+        #[unsafe(method(languageChosen:))]
+        fn language_chosen(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            let index = sender.indexOfSelectedItem();
+            let code = usize::try_from(index - 1).ok().and_then(|index| crate::i18n::LANGUAGES.get(index)).map_or("system", |(code, _, _)| *code);
+            let _ = crate::theme::save("language", serde_json::json!(code));
+        }
+
         #[unsafe(method(openAccessibility:))]
         fn open_accessibility(&self, _sender: Option<&AnyObject>) {
             let link = NSString::from_str("x-apple.systempreferences:com.apple.preference.universalaccess");
@@ -277,12 +284,12 @@ fn blurred_snapshot(view: &NSView, radius: f64) -> Option<Retained<NSImage>> {
         let source = source?;
         let extent: NSRect = msg_send![&*source, extent];
         let clamped: Retained<AnyObject> = msg_send![&*source, imageByClampingToExtent];
-        let name = NSString::from_str("CIGaussianBlur");
+        let name = NSString::from_str(&crate::i18n::tr("CIGaussianBlur"));
         let filter: Option<Retained<AnyObject>> = msg_send![filter_class, filterWithName: &*name];
         let filter = filter?;
-        let _: () = msg_send![&*filter, setValue: &*clamped, forKey: &*NSString::from_str("inputImage")];
+        let _: () = msg_send![&*filter, setValue: &*clamped, forKey: &*NSString::from_str(&crate::i18n::tr("inputImage"))];
         let amount = objc2_foundation::NSNumber::new_f64(radius);
-        let _: () = msg_send![&*filter, setValue: &*amount, forKey: &*NSString::from_str("inputRadius")];
+        let _: () = msg_send![&*filter, setValue: &*amount, forKey: &*NSString::from_str(&crate::i18n::tr("inputRadius"))];
         let output: Option<Retained<AnyObject>> = msg_send![&*filter, outputImage];
         let cropped: Retained<AnyObject> = msg_send![&*output?, imageByCroppingToRect: extent];
         let rep_class = AnyClass::get(c"NSCIImageRep")?;
@@ -372,7 +379,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
 
     let nav = {
         let made = Nav::alloc(mtm).set_ivars(NavIvars {
-            titles: vec!["Appearance", "Reading", "Writing", "Accessibility", "Python", "Updates", "Storage", "Keyboard shortcuts", "About"],
+            titles: vec!["Appearance", "Reading", "Writing", "Language", "Accessibility", "Python", "Updates", "Storage", "Keyboard shortcuts", "About"],
             selected: Cell::new(0),
             text: RefCell::new(NSColor::textColor()),
             tonal: RefCell::new(NSColor::controlAccentColor()),
@@ -397,15 +404,16 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     card.addSubview(&python);
 
     let closer: Retained<Closer> = unsafe { msg_send![Closer::alloc(mtm), init] };
-    pages.insert(3, accessibility_page(mtm, &closer));
+    pages.insert(3, language_page(mtm, &closer));
+    pages.insert(4, accessibility_page(mtm, &closer));
     pages.push(updates_page(mtm, &closer));
     pages.push(storage_page(mtm, &closer));
     pages.push(shortcuts_page(mtm));
     pages.push(about_page(mtm));
-    let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str("✕"), Some(&closer), Some(sel!(close:)), mtm) };
+    let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("✕")), Some(&closer), Some(sel!(close:)), mtm) };
     close.setBordered(false);
     close.setFont(Some(&NSFont::systemFontOfSize(17.0)));
-    close.setAccessibilityLabel(Some(&NSString::from_str("Close Settings")));
+    close.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Close Settings"))));
     close.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMinYMargin);
     panel.addSubview(&close);
 
@@ -430,13 +438,14 @@ fn layout(state: &Panel, bounds: NSSize) {
 }
 
 /// The nav rows' icons, in `titles`' order.
-const ICONS: [&str; 9] = ["Palette", "MenuBook", "EditNote", "Accessibility", "Code", "DownloadSimple", "HardDrive", "Keyboard", "Info"];
+const ICONS: [&str; 10] = ["Palette", "MenuBook", "EditNote", "Translate", "Accessibility", "Code", "DownloadSimple", "HardDrive", "Keyboard", "Info"];
 
 /// Each section's line under its title, as Windows' and GTK's.
-const ABOUT: [&str; 9] = [
+const ABOUT: [&str; 10] = [
     "System follows your desktop colours. The theme colour tints the whole app, paper included.",
     "How notes look in Read and Live: the font and the width of the page.",
     "Spelling, grammar and the dictionary the editor checks against.",
+    "The language of Reze's menus and settings.",
     "Reze follows macOS's accessibility settings.",
     "",
     "New versions of Reze are published on GitHub.",
@@ -447,7 +456,7 @@ const ABOUT: [&str; 9] = [
 
 /// The nav row that shows Python's own scrolling page; rows after it map
 /// one back into `pages`.
-pub const PYTHON: usize = 4;
+pub const PYTHON: usize = 5;
 
 fn show_page(state: &Panel, index: usize) {
     let python = index == PYTHON;
@@ -463,7 +472,7 @@ fn show_page(state: &Panel, index: usize) {
         // above the card says it.
         for view in page.subviews().iter() {
             if let Some(label) = view.downcast_ref::<NSTextField>() {
-                if label.stringValue().to_string() == title {
+                if label.stringValue().to_string() == crate::i18n::tr(title) {
                     label.setHidden(true);
                 }
             }
@@ -592,7 +601,7 @@ pub fn close() {
 
 /// A label for the built-in pages, `size` pt, at (`x`, `y`) in a flipped view.
 fn text(mtm: MainThreadMarker, view: &NSView, value: &str, x: f64, y: f64, width: f64, size: f64, bold: bool, muted: bool) -> f64 {
-    let label = NSTextField::wrappingLabelWithString(&NSString::from_str(value), mtm);
+    let label = NSTextField::wrappingLabelWithString(&NSString::from_str(&crate::i18n::tr(value)), mtm);
     let font = if bold { NSFont::boldSystemFontOfSize(size) } else { NSFont::systemFontOfSize(size) };
     label.setFont(Some(&font));
     if muted {
@@ -661,11 +670,41 @@ fn updates_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
 }
 
 fn button(mtm: MainThreadMarker, page: &NSView, title: &str, target: &Closer, action: objc2::runtime::Sel, y: f64) {
-    let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(title), Some(target), Some(action), mtm) };
+    let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&crate::i18n::tr(title)), Some(target), Some(action), mtm) };
     button.setFont(Some(&NSFont::systemFontOfSize(15.0)));
     let width = button.fittingSize().width + 24.0;
     button.setFrame(NSRect::new(NSPoint::new(20.0, y), NSSize::new(width, 32.0)));
     page.addSubview(&button);
+}
+
+/// GTK's and Windows' Language: the system's, or one of the catalogs.
+fn language_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
+    let page = flipped_page(mtm, 130.0);
+    let mut y = 16.0;
+    let popup = objc2_app_kit::NSPopUpButton::initWithFrame_pullsDown(
+        objc2_app_kit::NSPopUpButton::alloc(mtm),
+        NSRect::new(NSPoint::new(20.0, y), NSSize::new(280.0, 28.0)),
+        false,
+    );
+    let chosen = crate::i18n::chosen();
+    let system = crate::i18n::LANGUAGES.iter().find(|(code, _, _)| *code == crate::i18n::system_language()).map_or("English", |(_, name, _)| *name);
+    popup.addItemWithTitle(&NSString::from_str(&crate::i18n::tr("System ({language})").replace("{language}", system)));
+    for (index, (code, name, _)) in crate::i18n::LANGUAGES.iter().enumerate() {
+        popup.addItemWithTitle(&NSString::from_str(name));
+        if *code == chosen {
+            popup.selectItemAtIndex(index as isize + 1);
+        }
+    }
+    popup.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+    popup.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Interface language"))));
+    unsafe {
+        popup.setTarget(Some(target));
+        popup.setAction(Some(objc2::sel!(languageChosen:)));
+    }
+    page.addSubview(&popup);
+    y += 44.0;
+    text(mtm, &page, "Restart Reze to apply.", 24.0, y, 540.0, 15.0, false, true);
+    page
 }
 
 fn accessibility_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {

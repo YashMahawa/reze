@@ -387,7 +387,10 @@ jobs:
           # (the [[ menu's first note).
           swiftc -O -o "$RUNNER_TEMP/keys" desktop/macos-native/probe/keys.swift > probe/keys-build.txt 2>&1 || true
           # Each Settings section, as the panel shows it.
-          for section in reading writing accessibility updates storage keyboard about; do
+          # The interface in German: Settings, its Language section.
+          REZE_PROBE_SETTINGS=language shot settings-language-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
+          REZE_PROBE_SETTINGS=writing shot settings-writing-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
+          for section in reading writing language accessibility updates storage keyboard about; do
             REZE_PROBE_SETTINGS=$section shot "settings-$section" read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           done
           printf 'https://reze.agichaos.dev' | pbcopy

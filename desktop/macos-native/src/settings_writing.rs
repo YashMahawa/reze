@@ -31,7 +31,7 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
     window.setFrame_display(frame, false);
     let width = content.bounds().size.width;
     let label = |text: &str, x: f64, y: f64, w: f64, font: Retained<NSFont>, secondary: bool| {
-        let field = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
+        let field = NSTextField::wrappingLabelWithString(&NSString::from_str(&crate::i18n::tr(text)), mtm);
         field.setFont(Some(&font));
         if secondary {
             field.setTextColor(Some(&NSColor::secondaryLabelColor()));
@@ -60,9 +60,9 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
     }
     label("On startup", 24.0, HEIGHT - 211.0, 170.0, NSFont::systemFontOfSize(15.0), false);
     let startup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::new(NSPoint::new(196.0, HEIGHT - 215.0), NSSize::new(width - 220.0, 26.0)), false);
-    startup.setAccessibilityLabel(Some(&NSString::from_str("On startup")));
-    startup.addItemWithTitle(&NSString::from_str("Restore previous tabs"));
-    startup.addItemWithTitle(&NSString::from_str("Open a new blank note"));
+    startup.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("On startup"))));
+    startup.addItemWithTitle(&NSString::from_str(&crate::i18n::tr("Restore previous tabs")));
+    startup.addItemWithTitle(&NSString::from_str(&crate::i18n::tr("Open a new blank note")));
     if theme["startup"].as_str() == Some("new") {
         startup.selectItemAtIndex(1);
     }
@@ -71,7 +71,7 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
         startup.setAction(Some(sel!(startupChosen:)));
     }
     content.addSubview(&startup as &NSView);
-    let note = NSTextField::wrappingLabelWithString(&NSString::from_str("Unsaved drafts come back either way."), mtm);
+    let note = NSTextField::wrappingLabelWithString(&NSString::from_str(&crate::i18n::tr("Unsaved drafts come back either way.")), mtm);
     note.setFont(Some(&NSFont::systemFontOfSize(15.0)));
     note.setTextColor(Some(&NSColor::secondaryLabelColor()));
     note.setFrame(NSRect::new(NSPoint::new(24.0, HEIGHT - 244.0), NSSize::new(width - 48.0, 20.0)));
@@ -105,8 +105,8 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
     }
     label("Spell-check dictionary", 24.0, HEIGHT - TOP - 365.0, 170.0, NSFont::systemFontOfSize(15.0), false);
     let popup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::new(NSPoint::new(196.0, HEIGHT - TOP - 369.0), NSSize::new(width - 220.0, 26.0)), false);
-    popup.setAccessibilityLabel(Some(&NSString::from_str("Spell-check dictionary")));
-    popup.addItemWithTitle(&NSString::from_str("Automatic (by language)"));
+    popup.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Spell-check dictionary"))));
+    popup.addItemWithTitle(&NSString::from_str(&crate::i18n::tr("Automatic (by language)")));
     let chosen = crate::spell::chosen_language();
     for (index, (code, name)) in crate::spell::languages().into_iter().enumerate() {
         popup.addItemWithTitle(&NSString::from_str(&name));

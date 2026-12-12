@@ -90,7 +90,7 @@ define_class!(
         #[unsafe(method(browse:))]
         fn browse(&self, _sender: Option<&AnyObject>) {
             let panel = NSOpenPanel::openPanel(self.mtm());
-            panel.setTitle(Some(&NSString::from_str("Choose another Python…")));
+            panel.setTitle(Some(&NSString::from_str(&crate::i18n::tr("Choose another Python…"))));
             panel.setTreatsFilePackagesAsDirectories(true);
             if panel.runModal() != NSModalResponseOK {
                 return;
@@ -248,9 +248,9 @@ pub fn attach(window: &NSWindow) {
     let old = content.bounds().size;
     let tabs = NSTabView::initWithFrame(NSTabView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), old));
     let general = NSTabViewItem::new();
-    general.setLabel(&NSString::from_str("General"));
+    general.setLabel(&NSString::from_str(&crate::i18n::tr("General")));
     let python = NSTabViewItem::new();
-    python.setLabel(&NSString::from_str("Python"));
+    python.setLabel(&NSString::from_str(&crate::i18n::tr("Python")));
     tabs.addTabViewItem(&general);
     tabs.addTabViewItem(&python);
     // Grow the window so each tab's content gets the room the window had,
@@ -501,7 +501,7 @@ impl Page {
                     y += button(document, "Try again", target, sel!(install:), 0, x - 6.0, y).frame().size.height + 10.0;
                 } else {
                     let install = button(document, "Install Python", target, sel!(install:), 0, x - 6.0, y);
-                    install.setKeyEquivalent(&NSString::from_str("\r"));
+                    install.setKeyEquivalent(&NSString::from_str(&crate::i18n::tr("\r")));
                     y += install.frame().size.height + 10.0;
                 }
             }
@@ -574,8 +574,8 @@ impl Page {
         install.setFrameOrigin(NSPoint::new(x + width - install_width + 6.0, y));
         let field = NSTextField::textFieldWithString(&NSString::from_str(&self.ivars().spec.borrow()), mtm);
         field.setFont(Some(&NSFont::systemFontOfSize(15.0)));
-        field.setPlaceholderString(Some(&NSString::from_str("Package name, e.g. pandas")));
-        field.setAccessibilityLabel(Some(&NSString::from_str("Package to install")));
+        field.setPlaceholderString(Some(&NSString::from_str(&crate::i18n::tr("Package name, e.g. pandas"))));
+        field.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Package to install"))));
         field.setFrame(NSRect::new(NSPoint::new(x, y + 1.0), NSSize::new(width - install_width - 8.0, 24.0)));
         unsafe {
             field.setTarget(Some(target));
