@@ -766,5 +766,7 @@
  "Web previews off": "Вебпрев’ю вимкнено",
  "Could not move the note’s images. {error}": "Не вдалося перемістити зображення нотатки. {error}",
  "Expand {title}": "Розгорнути {title}",
- "Collapse {title}": "Згорнути {title}"
+ "Collapse {title}": "Згорнути {title}",
+ "Share copy ready: {name}": "Копія для надсилання готова: {name}",
+ "Open with…": "Відкрити за допомогою…"
 }

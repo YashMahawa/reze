@@ -766,5 +766,7 @@
  "Web previews off": "Anteprime web disattivate",
  "Could not move the note’s images. {error}": "Impossibile spostare le immagini della nota. {error}",
  "Expand {title}": "Espandi {title}",
- "Collapse {title}": "Comprimi {title}"
+ "Collapse {title}": "Comprimi {title}",
+ "Share copy ready: {name}": "Copia da condividere pronta: {name}",
+ "Open with…": "Apri con…"
 }

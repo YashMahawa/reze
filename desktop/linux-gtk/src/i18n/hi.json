@@ -766,5 +766,7 @@
  "Web previews off": "वेब प्रीव्यू बंद",
  "Could not move the note’s images. {error}": "नोट की छवियाँ स्थानांतरित नहीं की जा सकीं। {error}",
  "Expand {title}": "{title} फैलाएँ",
- "Collapse {title}": "{title} समेटें"
+ "Collapse {title}": "{title} समेटें",
+ "Share copy ready: {name}": "शेयर कॉपी तैयार: {name}",
+ "Open with…": "इसके साथ खोलें…"
 }

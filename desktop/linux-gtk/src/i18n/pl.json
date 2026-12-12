@@ -766,5 +766,7 @@
  "Web previews off": "Podglądy z sieci wyłączone",
  "Could not move the note’s images. {error}": "Nie można przenieść obrazów notatki. {error}",
  "Expand {title}": "Rozwiń {title}",
- "Collapse {title}": "Zwiń {title}"
+ "Collapse {title}": "Zwiń {title}",
+ "Share copy ready: {name}": "Kopia do udostępnienia gotowa: {name}",
+ "Open with…": "Otwórz za pomocą…"
 }

@@ -766,5 +766,7 @@
  "Web previews off": "Webvoorbeelden uit",
  "Could not move the note’s images. {error}": "Kan de afbeeldingen van de notitie niet verplaatsen. {error}",
  "Expand {title}": "{title} uitvouwen",
- "Collapse {title}": "{title} samenvouwen"
+ "Collapse {title}": "{title} samenvouwen",
+ "Share copy ready: {name}": "Deelkopie klaar: {name}",
+ "Open with…": "Openen met…"
 }

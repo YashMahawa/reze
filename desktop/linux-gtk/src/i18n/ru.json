@@ -766,5 +766,7 @@
  "Web previews off": "Веб-превью выключены",
  "Could not move the note’s images. {error}": "Не удалось переместить изображения заметки. {error}",
  "Expand {title}": "Развернуть {title}",
- "Collapse {title}": "Свернуть {title}"
+ "Collapse {title}": "Свернуть {title}",
+ "Share copy ready: {name}": "Копия для отправки готова: {name}",
+ "Open with…": "Открыть с помощью…"
 }

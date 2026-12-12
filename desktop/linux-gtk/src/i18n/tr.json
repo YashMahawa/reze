@@ -766,5 +766,7 @@
  "Web previews off": "Web önizlemeleri kapalı",
  "Could not move the note’s images. {error}": "Notun görselleri taşınamadı. {error}",
  "Expand {title}": "{title} genişlet",
- "Collapse {title}": "{title} daralt"
+ "Collapse {title}": "{title} daralt",
+ "Share copy ready: {name}": "Paylaşım kopyası hazır: {name}",
+ "Open with…": "Birlikte aç…"
 }

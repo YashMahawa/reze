@@ -1,8 +1,8 @@
 use crate::{bundle, chrome, engine_path, DocumentWindow};
 use crate::i18n::{n_, tr};
 use gtk::prelude::*;
-use gtk::gio;
-use std::cell::Cell;
+use gtk::{gio, glib};
+use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::path::Path;
 use std::rc::Rc;
@@ -265,6 +265,7 @@ impl DocumentWindow {
         formats.add_css_class("export-formats");
         formats.set_homogeneous(true);
         let chosen = Rc::new(Cell::new(if sharing { 1usize } else { 0 }));
+        self.sharing.set(sharing);
         let mut group: Option<gtk::ToggleButton> = None;
         let mut buttons = Vec::new();
         for (index, (label, icon)) in [
@@ -509,6 +510,7 @@ impl DocumentWindow {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
+        let shared = output.clone();
         let dismiss = chrome::toast(&host.root, tr("Exporting note…"), None::<(&str, fn())>);
         let weak = Rc::downgrade(self);
         gtk::glib::spawn_future_local(async move {
@@ -519,7 +521,7 @@ impl DocumentWindow {
             if let Some(document) = weak.upgrade() {
                 document.exporting.set(false);
                 match result {
-                    Ok(Ok(())) => document.notify(&trf!("Exported {name}", name = name)),
+                    Ok(Ok(())) => document.exported(&name, shared),
                     Ok(Err(error)) => {
                         document.notify(&trf!("Could not export the note. {error}", error = error))
                     }
@@ -527,6 +529,33 @@ impl DocumentWindow {
                 }
             }
         });
+    }
+
+    /// Done: from Share, the toast offers the system's "Open with" chooser
+    /// (mail, chat and cloud apps through the portal); else it just says so.
+    fn exported(self: &Rc<Self>, name: &str, path: std::path::PathBuf) {
+        let Some(host) = self.host() else { return };
+        if !self.sharing.replace(false) {
+            self.notify(&trf!("Exported {name}", name = name));
+            return;
+        }
+        let window = host.window.clone();
+        let close: Rc<RefCell<Option<chrome::Close>>> = Rc::default();
+        let after = close.clone();
+        let dismiss = chrome::toast(
+            &host.root,
+            &trf!("Share copy ready: {name}", name = name),
+            Some((tr("Open with…"), move || {
+                let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&path)));
+                launcher.set_always_ask(true);
+                launcher.launch(Some(&window), gio::Cancellable::NONE, |_| {});
+                if let Some(close) = after.borrow().as_ref() {
+                    close();
+                }
+            })),
+        );
+        close.replace(Some(dismiss.clone()));
+        glib::timeout_add_local_once(std::time::Duration::from_secs(12), move || dismiss());
     }
 
     fn export_pdf(self: &Rc<Self>, engine: &Path, output: &Path, options: serde_json::Value) {
@@ -554,6 +583,7 @@ impl DocumentWindow {
         // the note (plain Markdown too), inline, or on the web.
         let (text, file, format) = (self.text().to_string(), self.file.clone(), self.format.clone());
         let (engine, output) = (engine.to_path_buf(), output.to_path_buf());
+        let shared = output.clone();
         let weak = Rc::downgrade(self);
         gtk::glib::spawn_future_local(async move {
             let prepared = gio::spawn_blocking(move || crate::bundle::pdf_input(text, &file, format))
@@ -564,7 +594,7 @@ impl DocumentWindow {
                 dismiss();
                 document.exporting.set(false);
                 match outcome {
-                    Ok(()) => document.notify(&trf!("Exported {name}", name = name)),
+                    Ok(()) => document.exported(&name, shared.clone()),
                     Err(_) if cancelled.get() => document.notify(tr("PDF export canceled.")),
                     Err(reason) => document.export_failed(&reason),
                 }

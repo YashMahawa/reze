@@ -766,5 +766,7 @@
  "Web previews off": "网页预览已关闭",
  "Could not move the note’s images. {error}": "无法移动笔记的图片。{error}",
  "Expand {title}": "展开 {title}",
- "Collapse {title}": "收起 {title}"
+ "Collapse {title}": "收起 {title}",
+ "Share copy ready: {name}": "分享副本已就绪：{name}",
+ "Open with…": "打开方式…"
 }

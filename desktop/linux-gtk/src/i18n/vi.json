@@ -766,5 +766,7 @@
  "Web previews off": "Đã tắt xem trước từ web",
  "Could not move the note’s images. {error}": "Không thể di chuyển hình ảnh của ghi chú. {error}",
  "Expand {title}": "Mở rộng {title}",
- "Collapse {title}": "Thu gọn {title}"
+ "Collapse {title}": "Thu gọn {title}",
+ "Share copy ready: {name}": "Bản sao để chia sẻ đã sẵn sàng: {name}",
+ "Open with…": "Mở bằng…"
 }

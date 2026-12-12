@@ -109,6 +109,8 @@ struct DocumentWindow {
     disk_monitor: RefCell<Option<gio::FileMonitor>>,
     disk_check: RefCell<Option<glib::SourceId>>,
     exporting: Cell<bool>,
+    /// The export under way came from Share: offer other apps when done.
+    sharing: Cell<bool>,
     export_dialog_open: Cell<bool>,
     mode: Cell<Mode>,
     revision: Cell<u64>,
@@ -617,6 +619,7 @@ impl DocumentWindow {
             disk_monitor: RefCell::new(None),
             disk_check: RefCell::new(None),
             exporting: Cell::new(false),
+            sharing: Cell::new(false),
             export_dialog_open: Cell::new(false),
             mode: Cell::new(Mode::Read),
             revision: Cell::new(0),

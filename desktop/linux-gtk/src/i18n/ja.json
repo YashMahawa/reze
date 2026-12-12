@@ -766,5 +766,7 @@
  "Web previews off": "Web プレビューはオフ",
  "Could not move the note’s images. {error}": "ノートの画像を移動できませんでした。{error}",
  "Expand {title}": "{title} を展開",
- "Collapse {title}": "{title} を折りたたむ"
+ "Collapse {title}": "{title} を折りたたむ",
+ "Share copy ready: {name}": "共有用コピーの準備完了: {name}",
+ "Open with…": "このアプリで開く…"
 }

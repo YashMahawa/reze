@@ -766,5 +766,7 @@
  "Web previews off": "ওয়েব প্রিভিউ বন্ধ",
  "Could not move the note’s images. {error}": "নোটের ছবিগুলো সরানো যায়নি। {error}",
  "Expand {title}": "{title} প্রসারিত করুন",
- "Collapse {title}": "{title} সংকুচিত করুন"
+ "Collapse {title}": "{title} সংকুচিত করুন",
+ "Share copy ready: {name}": "শেয়ারের কপি প্রস্তুত: {name}",
+ "Open with…": "এর মাধ্যমে খুলুন…"
 }

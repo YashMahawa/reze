@@ -766,5 +766,7 @@
  "Web previews off": "Prévias da web desligadas",
  "Could not move the note’s images. {error}": "Não foi possível mover as imagens da nota. {error}",
  "Expand {title}": "Expandir {title}",
- "Collapse {title}": "Recolher {title}"
+ "Collapse {title}": "Recolher {title}",
+ "Share copy ready: {name}": "Cópia para compartilhar pronta: {name}",
+ "Open with…": "Abrir com…"
 }

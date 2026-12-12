@@ -766,5 +766,7 @@
  "Web previews off": "網頁預覽已關閉",
  "Could not move the note’s images. {error}": "無法移動筆記的圖片。{error}",
  "Expand {title}": "展開 {title}",
- "Collapse {title}": "收合 {title}"
+ "Collapse {title}": "收合 {title}",
+ "Share copy ready: {name}": "分享副本已就緒：{name}",
+ "Open with…": "開啟方式…"
 }

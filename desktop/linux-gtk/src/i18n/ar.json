@@ -766,5 +766,7 @@
  "Web previews off": "معاينات الويب متوقفة",
  "Could not move the note’s images. {error}": "تعذّر نقل صور الملاحظة. {error}",
  "Expand {title}": "توسيع {title}",
- "Collapse {title}": "طي {title}"
+ "Collapse {title}": "طي {title}",
+ "Share copy ready: {name}": "نسخة المشاركة جاهزة: {name}",
+ "Open with…": "فتح باستخدام…"
 }

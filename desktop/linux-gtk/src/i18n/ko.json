@@ -766,5 +766,7 @@
  "Web previews off": "웹 미리보기 꺼짐",
  "Could not move the note’s images. {error}": "노트의 이미지를 옮기지 못했습니다. {error}",
  "Expand {title}": "{title} 펼치기",
- "Collapse {title}": "{title} 접기"
+ "Collapse {title}": "{title} 접기",
+ "Share copy ready: {name}": "공유용 사본 준비됨: {name}",
+ "Open with…": "다른 앱으로 열기…"
 }

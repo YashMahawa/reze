@@ -766,5 +766,7 @@
  "Web previews off": "Webvorschauen aus",
  "Could not move the note’s images. {error}": "Die Bilder der Notiz konnten nicht verschoben werden. {error}",
  "Expand {title}": "{title} ausklappen",
- "Collapse {title}": "{title} einklappen"
+ "Collapse {title}": "{title} einklappen",
+ "Share copy ready: {name}": "Kopie zum Teilen bereit: {name}",
+ "Open with…": "Öffnen mit…"
 }

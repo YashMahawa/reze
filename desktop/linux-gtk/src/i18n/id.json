@@ -766,5 +766,7 @@
  "Web previews off": "Pratinjau web mati",
  "Could not move the note’s images. {error}": "Tidak dapat memindahkan gambar catatan. {error}",
  "Expand {title}": "Luaskan {title}",
- "Collapse {title}": "Ciutkan {title}"
+ "Collapse {title}": "Ciutkan {title}",
+ "Share copy ready: {name}": "Salinan untuk dibagikan siap: {name}",
+ "Open with…": "Buka dengan…"
 }
