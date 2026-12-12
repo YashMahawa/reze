@@ -268,7 +268,7 @@ unsafe extern "system" fn content_proc(
     if message == WM_NCDESTROY {
         RemoveWindowSubclass(hwnd, Some(content_proc), id);
     }
-    if message == WM_MOUSEWHEEL && (w & 0x0008) != 0 {
+    if message == WM_MOUSEWHEEL && (w & 0x0008) != 0 && crate::platform::modifiers() == crate::editor::Modifiers::Ctrl {
         // Ctrl+wheel zooms, as in GTK's viewer and the main reader.
         let delta = (w >> 16) as i16;
         let command = if delta > 0 { ZOOM_IN } else { ZOOM_OUT };
@@ -276,16 +276,16 @@ unsafe extern "system" fn content_proc(
         return 0;
     }
     if message == WM_KEYDOWN {
-        let control = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x11) < 0;
-        let command = match w {
-            0x43 if control => COPY,
-            0x53 if control => SAVE,
-            0x30 | 0x60 => FIT,
-            0x1b => IDCANCEL,
-            0x25 | 0x21 => PREVIOUS,
-            0x27 | 0x22 => NEXT,
-            0xbb | 0x6b => ZOOM_IN,
-            0xbd | 0x6d => ZOOM_OUT,
+        use crate::editor::Modifiers::*;
+        let command = match (w, crate::platform::modifiers()) {
+            (0x43, Ctrl) => COPY,
+            (0x53, Ctrl) => SAVE,
+            (0x30 | 0x60, Plain) => FIT,
+            (0x1b, Plain) => IDCANCEL,
+            (0x25 | 0x21, Plain) => PREVIOUS,
+            (0x27 | 0x22, Plain) => NEXT,
+            (0xbb, Plain | Shift) | (0x6b, Plain) => ZOOM_IN,
+            (0xbd | 0x6d, Plain) => ZOOM_OUT,
             _ => 0,
         };
         if command != 0 {

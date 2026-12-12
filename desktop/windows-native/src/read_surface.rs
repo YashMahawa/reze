@@ -29,8 +29,8 @@ use windows_sys::Win32::{
         Controls::WM_MOUSELEAVE,
         HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::{
-            GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE,
-            TRACKMOUSEEVENT, VK_CONTROL,
+            GetFocus, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE,
+            TRACKMOUSEEVENT,
         },
         WindowsAndMessaging::*,
     },
@@ -3475,7 +3475,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 let collapsed = surface.selection.is_none_or(|(a, b)| a == b);
                 // In Live, as in its editor, a link opens with Ctrl+click;
                 // a plain click edits the block.
-                let follow = !surface.embedded || GetKeyState(VK_CONTROL as i32) < 0;
+                let follow = !surface.embedded || crate::platform::modifiers() == crate::editor::Modifiers::Ctrl;
                 let link = if collapsed && follow { surface.link_at(x, y) } else { None };
                 // A plain click (no selection, no link) in the text: Split
                 // puts the source caret at its block.
@@ -3610,21 +3610,24 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
         }
         WM_COPY => state.borrow().copy(hwnd),
         // Enter or Space acts on the focused control; Escape drops the ring.
-        WM_KEYDOWN if matches!(w, 0x0D | 0x20) && state.borrow().focus.is_some() => {
+        WM_KEYDOWN if crate::platform::modifiers() == crate::editor::Modifiers::Plain && matches!(w, 0x0D | 0x20) && state.borrow().focus.is_some() => {
             access::activate_focus(hwnd);
             return 0;
         }
-        WM_KEYDOWN if w == 0x1B && state.borrow().focus.is_some() => {
+        WM_KEYDOWN if crate::platform::modifiers() == crate::editor::Modifiers::Plain && w == 0x1B && state.borrow().focus.is_some() => {
             state.borrow_mut().focus = None;
         }
         WM_SETFOCUS | WM_KILLFOCUS => {}
-        WM_KEYDOWN if GetKeyState(VK_CONTROL as i32) < 0 && matches!(w, 0x41 | 0x43) => {
+        WM_KEYDOWN if crate::platform::modifiers() == crate::editor::Modifiers::Ctrl && matches!(w, 0x41 | 0x43) => {
             let mut surface = state.borrow_mut();
             if w == 0x43 {
                 surface.copy(hwnd);
             } else if !surface.blocks.is_empty() {
                 surface.selection = Some(((0, 0), (surface.blocks.len() - 1, u32::MAX)));
             }
+        }
+        WM_KEYDOWN if crate::platform::modifiers() != crate::editor::Modifiers::Plain => {
+            return DefWindowProcW(hwnd, message, w, l);
         }
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_KEYDOWN | WM_LBUTTONDOWN => {
             PostMessageW(GetParent(hwnd), READER_INPUT, 0, 0);
@@ -3760,7 +3763,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                     } else if surface.embedded {
                         // Anywhere else edits the block, unless Ctrl+click
                         // is about to follow a link (on button up).
-                        if GetKeyState(VK_CONTROL as i32) >= 0 || surface.link_at(x, y).is_none() {
+                        if crate::platform::modifiers() != crate::editor::Modifiers::Ctrl || surface.link_at(x, y).is_none() {
                             PostMessageW(GetParent(hwnd), EMBED_CLICK, hwnd as usize, 0);
                         }
                         return 0;

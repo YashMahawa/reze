@@ -476,7 +476,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 menu.result.set(Some(0));
             }
         }
-        WM_KEYDOWN => match w {
+        WM_KEYDOWN if crate::platform::modifiers() == crate::editor::Modifiers::Plain => match w {
             0x1b => menu.result.set(Some(0)),
             0x0d | 0x20 => {
                 if menu.selected.get().is_some() {
@@ -488,7 +488,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             0x23 => select(menu.step(None, false)),
             _ => {}
         },
-        WM_CHAR => {
+        WM_CHAR if matches!(crate::platform::modifiers(), crate::editor::Modifiers::Plain | crate::editor::Modifiers::Shift) => {
             if let Some(key) = char::from_u32(w as u32).filter(|ch| ch.is_alphanumeric()) {
                 let key = key.to_lowercase().to_string();
                 let start = menu.selected.get().map_or(0, |index| index + 1);

@@ -239,7 +239,7 @@ unsafe extern "system" fn list_proc(
     if msg == WM_NCDESTROY {
         RemoveWindowSubclass(hwnd, Some(list_proc), id);
     }
-    let toggle = if msg == WM_KEYDOWN && w == 32 {
+    let toggle = if msg == WM_KEYDOWN && crate::platform::modifiers() == crate::editor::Modifiers::Plain && w == 32 {
         SendMessageW(hwnd, LB_GETCURSEL, 0, 0)
     } else if msg == WM_LBUTTONDBLCLK
         || (msg == WM_LBUTTONUP

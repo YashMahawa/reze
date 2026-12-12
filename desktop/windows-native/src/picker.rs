@@ -233,7 +233,7 @@ unsafe extern "system" fn query_proc(
         if msg == WM_GETDLGCODE {
             return DLGC_WANTARROWS as isize;
         }
-        if msg == WM_KEYDOWN {
+        if msg == WM_KEYDOWN && crate::platform::modifiers() == crate::editor::Modifiers::Plain {
             let list = list as HWND;
             let current = SendMessageW(list, LB_GETCURSEL, 0, 0);
             let count = SendMessageW(list, LB_GETCOUNT, 0, 0);

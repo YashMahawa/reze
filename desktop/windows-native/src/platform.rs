@@ -1,3 +1,4 @@
+use crate::editor::Modifiers;
 use crate::{
     accents, agent, chrome, clipboard, editor,
     export::{self, Format},
@@ -38,7 +39,7 @@ use windows_sys::Win32::UI::Controls::{
 };
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_MENU, VK_SHIFT,
+    GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN,
 };
 use windows_sys::Win32::UI::Shell::{
     DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryPoint,
@@ -443,6 +444,11 @@ struct Window {
     export_result: Arc<Mutex<Option<anyhow::Result<()>>>>,
     populating: Cell<bool>,
     font: Cell<HFONT>,
+}
+
+pub(crate) unsafe fn modifiers() -> Modifiers {
+    let down = |key: u16| GetKeyState(key as i32) < 0;
+    Modifiers::classify(down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU), down(VK_LWIN) || down(VK_RWIN))
 }
 
 impl Window {
@@ -3456,7 +3462,7 @@ impl Window {
                         .flatten()
                 });
             if let Some((_, path)) = found {
-                if GetKeyState(16) < 0 {
+                if modifiers() == Modifiers::CtrlShift {
                     // Shift previews the word content in the selected note.
                     match OpenNote::open(path) {
                         Ok(note) => {
@@ -3613,12 +3619,15 @@ impl Window {
         SendMessageW(self.source.get(), EM_SCROLLCARET, 0, 0);
     }
 
-    unsafe fn edit_key(&self, event: &MSG) -> bool {
+    unsafe fn edit_key(&self, event: &MSG, mods: Modifiers) -> bool {
         if event.hwnd != self.source.get() {
             return false;
         }
-        let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0;
-        let shift = GetKeyState(VK_SHIFT as i32) < 0;
+        let ctrl = matches!(mods, Modifiers::Ctrl | Modifiers::CtrlShift);
+        let shift = matches!(mods, Modifiers::Shift | Modifiers::CtrlShift);
+        if event.message == WM_CHAR && !matches!(mods, Modifiers::Plain | Modifiers::Shift) {
+            return false;
+        }
         if event.message == WM_KEYDOWN && event.wParam == 86 && ctrl {
             if shift {
                 SendMessageW(event.hwnd, EM_PASTESPECIAL, CF_UNICODETEXT as usize, 0);
@@ -3637,17 +3646,12 @@ impl Window {
             }
         }
         // Handle Shift+Enter before RichEdit can turn it into a soft break.
-        let shift_enter = event.message == WM_KEYDOWN && event.wParam == 13 && shift
-            && GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_MENU as i32) >= 0;
+        let shift_enter = mods == Modifiers::Shift;
         let action = match (event.message, event.wParam) {
             // Ctrl+Shift+Enter previews a wiki link.
             (WM_KEYDOWN, 13) if ctrl || shift_enter => 13,
             (WM_KEYDOWN, 32) if ctrl && !shift => event.wParam,
-            (WM_KEYDOWN, 8 | 9)
-                if GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_MENU as i32) >= 0 =>
-            {
-                event.wParam
-            }
+            (WM_KEYDOWN, 8 | 9) if matches!(mods, Modifiers::Plain | Modifiers::Shift) => event.wParam,
             (WM_CHAR, 13 | 47) => event.wParam,
             (WM_CHAR, key)
                 if char::from_u32(key as u32)
@@ -5206,7 +5210,7 @@ unsafe extern "system" fn tabs_proc(
             InvalidateRect(hwnd, null(), 0);
         }
         WM_GETDLGCODE => return DLGC_WANTARROWS as isize,
-        WM_KEYDOWN if matches!(wparam, 0x25 | 0x27 | 0x24 | 0x23) => {
+        WM_KEYDOWN if modifiers() == Modifiers::Plain && matches!(wparam, 0x25 | 0x27 | 0x24 | 0x23) => {
             let active = window.active.get();
             let last = window.inactive.borrow().len();
             let index = match wparam {
@@ -5563,7 +5567,7 @@ unsafe extern "system" fn zoom_proc(
             RemoveWindowSubclass(hwnd, Some(zoom_proc), subclass);
         }
         WM_GETDLGCODE => return DLGC_WANTARROWS as isize,
-        WM_KEYDOWN if matches!(w, 0x25 | 0x27 | 0x24 | 0x23) => {
+        WM_KEYDOWN if modifiers() == Modifiers::Plain && matches!(w, 0x25 | 0x27 | 0x24 | 0x23) => {
             let next = match w {
                 0x25 => window.zoom.get().saturating_sub(5),
                 0x27 => window.zoom.get() + 5,
@@ -5867,7 +5871,7 @@ unsafe extern "system" fn edit_proc(
             hwnd,
             (lparam & 0xffff) as i16 as i32,
             ((lparam >> 16) & 0xffff) as i16 as i32,
-            wparam & 0x0008 != 0,
+            wparam & 0x0008 != 0 && modifiers() == Modifiers::Ctrl,
         )
     {
         return 0;
@@ -6882,7 +6886,15 @@ pub fn run() {
             if event.message == WM_MOUSEMOVE && window.fullscreen.get().is_some() {
                 window.study_pointer(hwnd);
             }
-            if event.message == WM_KEYDOWN
+            let mods = if matches!(event.message, WM_KEYDOWN | WM_SYSKEYDOWN | WM_CHAR) {
+                modifiers()
+            } else {
+                Modifiers::Plain
+            };
+            let ctrl = matches!(mods, Modifiers::Ctrl | Modifiers::CtrlShift);
+            let shift = matches!(mods, Modifiers::Shift | Modifiers::CtrlShift);
+            let typing = matches!(mods, Modifiers::Plain | Modifiers::Shift);
+            if event.message == WM_KEYDOWN && mods == Modifiers::Plain
                 && (event.wParam == 0x7a || event.wParam == 27 && window.fullscreen.get().is_some())
             {
                 if event.lParam & (1 << 30) == 0 {
@@ -6890,10 +6902,8 @@ pub fn run() {
                 }
                 continue;
             }
-            let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0;
-            let shift = GetKeyState(VK_SHIFT as i32) < 0;
             if event.message == WM_KEYDOWN && window.find_active.get() {
-                if event.wParam == 27 {
+                if event.wParam == 27 && mods == Modifiers::Plain {
                     window.close_find(hwnd);
                     continue;
                 }
@@ -6902,8 +6912,8 @@ pub fn run() {
                     SendMessageW(field, EM_SETSEL, 0, -1);
                     continue;
                 }
-                if event.wParam == 0x72 || (event.hwnd == field && event.wParam == 13) {
-                    let movement = if GetKeyState(VK_SHIFT as i32) < 0 {
+                if typing && (event.wParam == 0x72 || (event.hwnd == field && event.wParam == 13)) {
+                    let movement = if shift {
                         -1
                     } else {
                         1
@@ -6913,7 +6923,7 @@ pub fn run() {
                 }
             }
             // Alt+W, Alt+R: whole word and regular expression, as VS Code.
-            if event.message == WM_SYSKEYDOWN && window.find_active.get() && matches!(event.wParam, 0x57 | 0x52) {
+            if event.message == WM_SYSKEYDOWN && mods == Modifiers::Alt && window.find_active.get() && matches!(event.wParam, 0x57 | 0x52) {
                 SendMessageW(hwnd, WM_COMMAND, if event.wParam == 0x57 { FIND_WORD } else { FIND_REGEX }, 0);
                 continue;
             }
@@ -6935,7 +6945,7 @@ pub fn run() {
                     (89, false) | (90, true) => REDO,
                     (90, false) => UNDO,
                     (0xbc, false) => SETTINGS,
-                    (0xbb, _) | (0x6b, false) => ZOOM_IN,
+                    (0xbb, false) | (0xbb, true) | (0x6b, false) => ZOOM_IN,
                     (0xbd | 0x6d, false) => ZOOM_OUT,
                     (0x30 | 0x60, false) => ZOOM_RESET,
                     _ => 0,
@@ -6947,10 +6957,10 @@ pub fn run() {
             }
             if event.message == WM_KEYDOWN
                 && event.wParam == 9
-                && GetKeyState(VK_CONTROL as i32) >= 0
+                && typing
                 && event.hwnd != window.source.get()
             {
-                let previous = i32::from(GetKeyState(VK_SHIFT as i32) < 0);
+                let previous = i32::from(shift);
                 // Read's page walks its own links and buttons first.
                 let reader = window.reader.get();
                 if event.hwnd == reader && read_surface::tab(reader, previous == 0) {
@@ -6965,10 +6975,27 @@ pub fn run() {
                     continue;
                 }
             }
-            if crate::uia::enter_presses(&event, hwnd) {
+            if mods == Modifiers::Plain && crate::uia::enter_presses(&event, hwnd) {
                 continue;
             }
-            if window.edit_key(&event) {
+            if window.edit_key(&event, mods) {
+                continue;
+            }
+            // Native edit controls can interpret modified letters as ordinary
+            // Ctrl commands. Keep translated AltGr characters, never a second
+            // shortcut. Explicit Ctrl+Shift bindings were consumed above.
+            if event.message == WM_KEYDOWN && matches!(event.wParam, 0x41..=0x5a) {
+                if mods == Modifiers::CtrlShift {
+                    continue;
+                }
+                if mods == Modifiers::Other && GetKeyState(VK_CONTROL as i32) < 0 {
+                    TranslateMessage(&event);
+                    continue;
+                }
+            }
+            if event.message == WM_CHAR && mods == Modifiers::Other
+                && matches!(event.wParam, 1 | 3 | 22 | 24..=26)
+            {
                 continue;
             }
             TranslateMessage(&event);

@@ -380,7 +380,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
         }
-        WM_KEYDOWN if matches!(w, 0x25 | 0x27) => {
+        WM_KEYDOWN if crate::platform::modifiers() == crate::editor::Modifiers::Plain && matches!(w, 0x25 | 0x27) => {
             // Left and Right open, close and climb folders, as tree views.
             let mut model = model.borrow_mut();
             let rows: Vec<(i32, bool, bool)> = model
@@ -395,7 +395,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 crate::access::TreeStep::Stay => {}
             }
         }
-        WM_KEYDOWN if matches!(w, 0x0d | 0x20 | 0x24 | 0x23 | 0x26 | 0x28) => {
+        WM_KEYDOWN if crate::platform::modifiers() == crate::editor::Modifiers::Plain && matches!(w, 0x0d | 0x20 | 0x24 | 0x23 | 0x26 | 0x28) => {
             let mut model = model.borrow_mut();
             let position = match w {
                 0x0d | 0x20 => {

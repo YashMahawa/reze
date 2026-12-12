@@ -2478,7 +2478,7 @@ unsafe extern "system" fn slider_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
             slider_set(hwnd, slider_at(hwnd, x), true);
             return 0;
         }
-        WM_KEYDOWN => {
+        WM_KEYDOWN if crate::platform::modifiers() == crate::editor::Modifiers::Plain => {
             let (low, high, step) = slider_range(GetDlgCtrlID(hwnd));
             let value = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as i32;
             let next = match w as u16 {

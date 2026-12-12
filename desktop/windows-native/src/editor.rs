@@ -158,6 +158,29 @@ pub fn per_line(text: &str, from: usize, to: usize, change: impl Fn(&str) -> Str
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Modifiers {
+    Plain,
+    Shift,
+    Ctrl,
+    CtrlShift,
+    Alt,
+    Other,
+}
+
+impl Modifiers {
+    pub fn classify(ctrl: bool, shift: bool, alt: bool, win: bool) -> Self {
+        match (ctrl, shift, alt, win) {
+            (false, false, false, false) => Self::Plain,
+            (false, true, false, false) => Self::Shift,
+            (true, false, false, false) => Self::Ctrl,
+            (true, true, false, false) => Self::CtrlShift,
+            (false, false, true, false) => Self::Alt,
+            _ => Self::Other, // Includes AltGr (Ctrl+Alt).
+        }
+    }
+}
+
 pub enum Format {
     Inline(&'static str),
     Link,
@@ -495,5 +518,16 @@ mod tests {
         let change = per_line("- [ ] a\n> - [x] b", 1, 12, editing::toggle_task);
         assert_eq!(change.text, "- [x] a\n> - [ ] b");
         assert_eq!(change.select, (0, 17));
+    }
+
+    #[test]
+    fn modifiers_distinguish_altgr_and_shifted_shortcuts() {
+        use Modifiers::*;
+        assert_eq!(Modifiers::classify(true, false, false, false), Ctrl);
+        assert_eq!(Modifiers::classify(true, true, false, false), CtrlShift);
+        for shift in [true, false] {
+            assert_eq!(Modifiers::classify(true, shift, true, false), Other);
+            assert_eq!(Modifiers::classify(true, shift, false, true), Other);
+        }
     }
 }
