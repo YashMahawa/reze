@@ -60,6 +60,7 @@ pub enum Slot {
 pub struct Slots {
     pub slots: Vec<Slot>,
     pub relayout: Vec<bool>,
+    pub dirty: RefCell<std::collections::HashSet<usize>>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -99,6 +100,15 @@ pub fn relayout<R>(make: impl FnOnce() -> R) -> R {
 /// Start a new top-level render: its slots start at zero.
 pub fn begin() {
     SLOTS.with(|slots| *slots.borrow_mut() = Slots::default());
+}
+
+/// Keep slot numbers of placeholders still present in unmodified runs.
+pub fn resume(slots: Slots) {
+    SLOTS.with(|old| old.replace(slots));
+}
+
+pub fn slot_count() -> usize {
+    SLOTS.with(|slots| slots.borrow().slots.len())
 }
 
 /// The slots the last render made.
@@ -477,9 +487,15 @@ pub fn fill_storage(storage: &objc2_app_kit::NSTextStorage, slots: &Slots) -> (u
                     storage.addAttribute_value_range(objc2_app_kit::NSAttachmentAttributeName, &attachment, range);
                     storage.removeAttribute_range(&key, range);
                 }
-                again |= slots.relayout.get(number).copied().unwrap_or(false);
+                if slots.relayout.get(number).copied().unwrap_or(false) {
+                    slots.dirty.borrow_mut().insert(number);
+                    again = true;
+                }
             }
-            Got::Failed => again = true,
+            Got::Failed => {
+                slots.dirty.borrow_mut().insert(number);
+                again = true;
+            }
             Got::Missing => left += 1,
         }
     }
