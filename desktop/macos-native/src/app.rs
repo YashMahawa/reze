@@ -1488,11 +1488,13 @@ impl Delegate {
             let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(320.0, 170.0)));
             let row = |index: f64, label: &str| {
                 let text = NSTextField::labelWithString(&NSString::from_str(label), mtm);
+                text.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
                 text.setFrame(NSRect::new(NSPoint::new(0.0, 142.0 - index * 34.0), NSSize::new(130.0, 22.0)));
                 view.addSubview(&text);
                 NSRect::new(NSPoint::new(140.0, 140.0 - index * 34.0), NSSize::new(170.0, 26.0))
             };
             let paper = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), row(0.0, "Paper"), false);
+            paper.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
             let current = saved["pageSize"].as_str().unwrap_or("a4");
             for (index, (code, name)) in crate::export::SIZES.iter().enumerate() {
                 paper.addItemWithTitle(&NSString::from_str(name));
@@ -1503,6 +1505,7 @@ impl Delegate {
             view.addSubview(&paper);
             let field = |index: f64, label: &str, value: f64| {
                 let field = NSTextField::textFieldWithString(&NSString::from_str(&format!("{value}")), mtm);
+                field.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
                 let mut frame = row(index, label);
                 frame.size.width = 80.0;
                 field.setFrame(frame);
@@ -1513,6 +1516,7 @@ impl Delegate {
             let size = field(2.0, "Text size (pt)", number("fontSize", 10.5));
             let spacing = field(3.0, "Line spacing", number("lineHeight", 1.5));
             let numbers = NSButton::checkboxWithTitle_target_action(&NSString::from_str("Page numbers"), None, None, mtm);
+            numbers.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
             numbers.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(200.0, 22.0)));
             numbers.setState(if saved["pageNumbers"].as_bool().unwrap_or(true) { 1 } else { 0 });
             view.addSubview(&numbers);

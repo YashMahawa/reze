@@ -321,6 +321,7 @@ fn button(document: &NSView, title: &str, target: &AnyObject, action: Sel, tag: 
     let mtm = MainThreadMarker::from(document);
     let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(title), Some(target), Some(action), mtm) };
     button.setTag(tag);
+    button.setFont(Some(&NSFont::systemFontOfSize(15.0)));
     button.sizeToFit();
     button.setFrameOrigin(NSPoint::new(x, y));
     document.addSubview(&button);
@@ -508,6 +509,7 @@ impl Page {
                     let (name, detail) = python.label();
                     let radio = unsafe { NSButton::radioButtonWithTitle_target_action(&NSString::from_str(&name), Some(target), Some(sel!(choose:)), mtm) };
                     radio.setTag(index as isize);
+                    radio.setFont(Some(&body));
                     radio.sizeToFit();
                     radio.setFrameOrigin(NSPoint::new(x, y));
                     if current.as_ref().is_some_and(|current| current.path == python.path) {
@@ -570,6 +572,7 @@ impl Page {
         let install_width = install.frame().size.width;
         install.setFrameOrigin(NSPoint::new(x + width - install_width + 6.0, y));
         let field = NSTextField::textFieldWithString(&NSString::from_str(&self.ivars().spec.borrow()), mtm);
+        field.setFont(Some(&NSFont::systemFontOfSize(15.0)));
         field.setPlaceholderString(Some(&NSString::from_str("Package name, e.g. pandas")));
         field.setAccessibilityLabel(Some(&NSString::from_str("Package to install")));
         field.setFrame(NSRect::new(NSPoint::new(x, y + 1.0), NSSize::new(width - install_width - 8.0, 24.0)));
