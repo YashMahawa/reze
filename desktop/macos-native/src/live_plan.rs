@@ -223,8 +223,22 @@ pub fn marks(source: &str) -> Vec<Mark> {
             _ => None,
         })
         .collect();
+    // A callout's lines (its `>` marks hide, as GTK's card shows them).
+    let callouts: Vec<Range<usize>> = decorations
+        .iter()
+        .filter_map(|decoration| match decoration {
+            LiveDecoration::Callout(range, _) => Some(range.clone()),
+            _ => None,
+        })
+        .collect();
     let mut found: Vec<(Range<usize>, bool)> = Vec::new();
     for span in spans.iter().filter(|span| span.style == LiveStyle::Marker) {
+        if source.get(span.bytes.clone()).is_some_and(|text| text.trim_start().starts_with('>'))
+            && callouts.iter().any(|line| line.start <= span.bytes.start && span.bytes.start < line.end.max(line.start + 1))
+        {
+            found.push((span.bytes.clone(), false));
+            continue;
+        }
         let Some(text) = source.get(span.bytes.clone()) else { continue };
         let trimmed = text.trim();
         let heading = trimmed.starts_with('#') && trimmed.chars().all(|ch| ch == '#');

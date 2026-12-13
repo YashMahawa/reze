@@ -1564,8 +1564,22 @@ pub fn live_from(text: &str, fenced: bool, ink: &Ink) -> Retained<NSMutableAttri
     let faint = ink.faint.clone();
     let ink_text = ink.text.clone();
     let mut fenced = fenced;
+    // The callout the lines sit in (GTK's Live card): Read's panel, its accent.
+    let mut callout: Option<(Retained<NSTextBlock>, Retained<NSColor>)> = None;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
+        if !trimmed.starts_with('>') {
+            callout = None;
+        } else if callout.is_none() {
+            if let Some((kind, _)) = callout_header(trimmed) {
+                let accent = callout_accent(&kind, ink);
+                callout = Some((callout_panel(&accent, 0.0), accent));
+            }
+        }
+        if let Some((panel, accent)) = &callout {
+            live_callout_line(&out, line, panel, accent, &ink_text, &faint);
+            continue;
+        }
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fenced = !fenced;
             append(&out, line, &Look { font: font(body(), false, false, true), color: faint.clone(), paragraph: paragraph(0.0, 0.0, 0.0, 1.3), strike: false, shade: None });
@@ -1601,6 +1615,58 @@ pub fn live_from(text: &str, fenced: bool, ink: &Ink) -> Retained<NSMutableAttri
         }
     }
     out
+}
+
+/// A callout's first line, `> [!kind] Title`: its kind and the bytes of
+/// `trimmed` before the title.
+pub fn callout_header(trimmed: &str) -> Option<(String, usize)> {
+    let after = trimmed.strip_prefix('>')?;
+    let body = after.trim_start_matches([' ', '\t']);
+    let (kind, _) = body.strip_prefix("[!")?.split_once(']')?;
+    if kind.is_empty() || kind.len() > 24 || !kind.bytes().all(|byte| byte.is_ascii_alphabetic() || byte == b'-') {
+        return None;
+    }
+    let mut at = trimmed.len() - body.len() + 2 + kind.len() + 1;
+    at += trimmed[at..].len() - trimmed[at..].trim_start_matches(['+', '-']).len();
+    at += trimmed[at..].len() - trimmed[at..].trim_start_matches([' ', '\t']).len();
+    Some((kind.to_ascii_lowercase(), at))
+}
+
+/// One line of a callout in Live: in the callout's panel, as Read draws it;
+/// its `>` marks faint (hidden off the caret's line), the title in the
+/// accent, bold.
+fn live_callout_line(
+    out: &NSMutableAttributedString,
+    line: &str,
+    panel: &Retained<NSTextBlock>,
+    accent: &Retained<NSColor>,
+    ink: &Retained<NSColor>,
+    faint: &Retained<NSColor>,
+) {
+    let para = paragraph(0.0, 2.0, 0.0, line_multiple(body(), LEADING));
+    in_block(&para, panel.clone());
+    let lead = line.len() - line.trim_start().len();
+    let trimmed = &line[lead..];
+    let mark = |text: &str| append(out, text, &Look { font: font(body(), false, false, false), color: faint.clone(), paragraph: para.clone(), strike: false, shade: None });
+    if let Some((_, title)) = callout_header(trimmed) {
+        mark(&line[..lead + title]);
+        append(out, &line[lead + title..], &Look { font: font(body(), true, false, false), color: accent.clone(), paragraph: para.clone(), strike: false, shade: None });
+        return;
+    }
+    let body_at = trimmed.strip_prefix('>').map_or(0, |rest| 1 + rest.len() - rest.trim_start_matches([' ', '\t']).len());
+    mark(&line[..lead + body_at]);
+    inline(out, &line[lead + body_at..], body(), false, &para, ink, faint);
+}
+
+/// A callout's icon for Live, in its accent, at Read's size: (picture, size).
+pub fn callout_icon_image(kind: &str, ink: &Ink, scale: f64) -> Option<(Retained<NSImage>, f64)> {
+    let accent = callout_accent(kind, ink);
+    let size = (1.15 * 0.89 * body()).round();
+    let hex = callout_hex(&accent);
+    let svg = regex::Regex::new(r##"fill="#[0-9a-fA-F]{3,6}""##)
+        .map(|fill| fill.replace_all(callout_icon(kind), format!("fill=\"{hex}\"").as_str()).into_owned())
+        .unwrap_or_else(|_| callout_icon(kind).to_string());
+    crate::pictures::icon(&svg, size, scale).map(|image| (image, size))
 }
 
 /// `**bold**`, `*italic*`, `` `code` `` and `$math$` inside one line.
@@ -1723,6 +1789,28 @@ objc2::define_class!(
                 objc2_foundation::NSSize::new((frame.size.width - left - right).max(0.0), (frame.size.height - top - bottom).max(0.0)),
             );
             let radius = self.ivars().radius;
+            if std::env::var_os("REZE_WIDGET_LOG").is_some() {
+                #[link(name = "CoreGraphics", kind = "framework")]
+                unsafe extern "C" {
+                    fn CGContextGetClipBoundingBox(context: *mut std::ffi::c_void) -> NSRect;
+                }
+                let clip = objc2_app_kit::NSGraphicsContext::currentContext().map(|context| {
+                    let port: *mut std::ffi::c_void = unsafe { objc2::msg_send![&*context, graphicsPort] };
+                    unsafe { CGContextGetClipBoundingBox(port) }
+                });
+                eprintln!("rounded-cell frame={frame:?} inner={r:?} range={_range:?} radius={radius} clip={clip:?}");
+                let layout: &objc2_app_kit::NSLayoutManager = unsafe { &*(_layout as *const AnyObject as *const objc2_app_kit::NSLayoutManager) };
+                let glyphs = unsafe { layout.glyphRangeForCharacterRange_actualCharacterRange(_range, std::ptr::null_mut()) };
+                let mut at = glyphs.location;
+                while at < glyphs.location + glyphs.length {
+                    let mut line = objc2_foundation::NSRange::new(0, 0);
+                    let rect = unsafe { layout.lineFragmentRectForGlyphAtIndex_effectiveRange(at, &mut line) };
+                    let used = unsafe { layout.lineFragmentUsedRectForGlyphAtIndex_effectiveRange(at, std::ptr::null_mut()) };
+                    eprintln!("  callout-line glyphs={line:?} rect={rect:?} used={used:?}");
+                    if line.length == 0 { break; }
+                    at = line.location + line.length;
+                }
+            }
             let path = objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, radius, radius);
             self.ivars().fill.setFill();
             path.fill();
