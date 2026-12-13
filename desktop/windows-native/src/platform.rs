@@ -39,7 +39,7 @@ use windows_sys::Win32::UI::Controls::{
 };
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN,
+    GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_LMENU, VK_MENU, VK_RMENU, VK_SHIFT, VK_LWIN, VK_RWIN,
 };
 use windows_sys::Win32::UI::Shell::{
     DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryPoint,
@@ -65,6 +65,19 @@ const SAVE_AS: usize = 108;
 /// Reopen the most recently closed note, as GTK (Ctrl+Shift+T).
 const REOPEN_TAB: usize = 241;
 const INSERT_MEDIA: usize = 242;
+// The editor's right-click menu, as GTK's.
+const EDIT_CUT: usize = 243;
+const EDIT_COPY: usize = 244;
+const EDIT_PASTE: usize = 245;
+const EDIT_PASTE_PLAIN: usize = 246;
+const EDIT_SELECT_ALL: usize = 247;
+const EDIT_OPEN_LINK: usize = 248;
+const EDIT_COPY_LINK: usize = 249;
+const EDIT_COPY_CODE: usize = 250;
+const EDIT_COPY_TEX: usize = 251;
+const EDIT_COPY_TABLE: usize = 252;
+const EDIT_GOOGLE: usize = 253;
+const EDIT_ASSISTANT: usize = 254;
 const TAB_STRIP: usize = 109;
 const TAB_CLASS: *const u16 = windows_sys::w!("SuperMD.Tabs");
 const LIGHT: usize = 112;
@@ -2785,7 +2798,12 @@ impl Window {
             .modes
             .get(&file.path)
             .copied()
-            .unwrap_or_default();
+            // An empty note opens ready for typing, as GTK; others read.
+            .unwrap_or(match &*file.note {
+                smd_portable::Note::Markdown { text, .. } if text.trim().is_empty() => Mode::Live,
+                smd_portable::Note::Portable { document, .. } if document.markdown.trim().is_empty() => Mode::Live,
+                _ => Mode::Read,
+            });
         let (reader_anchor, source_anchor) = {
             let session = self.session.borrow();
             session
@@ -3781,6 +3799,145 @@ impl Window {
         self.link_pending.replace(None);
         if self.link_shown.replace(None).is_some() || crate::link_tip::shown() {
             crate::link_tip::hide();
+        }
+    }
+
+    /// GTK's editor menu: what is under the pointer (table, code, formula,
+    /// link) first, then editing, the selection's web actions, and the note.
+    /// `pointer` is the right-click's screen point; `None` opens at the caret
+    /// (the Menu key or Shift+F10). Over a rendered block (`on_block`) the
+    /// caret stays, so Live keeps the block drawn, as GTK.
+    unsafe fn editor_menu(&self, hwnd: HWND, pointer: Option<POINT>, on_block: bool) {
+        use crate::i18n::tr;
+        let source = self.source.get();
+        if source.is_null() || self.mode.get() == Mode::Read {
+            return;
+        }
+        let text = self.source_text();
+        let (start, end) = self.selection(&text);
+        let (at, client) = match pointer {
+            Some(screen) => {
+                let mut client = screen;
+                ScreenToClient(source, &mut client);
+                let unit = SendMessageW(source, EM_CHARFROMPOS, 0, &client as *const POINT as isize).max(0) as usize;
+                let at = editor::utf16_to_char(&text, unit);
+                // A click outside the selection moves the caret there, as GTK.
+                if !on_block && !(start < end && (start..=end).contains(&at)) {
+                    SendMessageW(source, EM_SETSEL, unit, unit as isize);
+                }
+                (at, client)
+            }
+            None => {
+                let mut client = live::position(source, editor::char_to_utf16(&text, end) as i32);
+                client.y += 20 * GetDpiForWindow(source).max(96) as i32 / 96;
+                (end, client)
+            }
+        };
+        let (start, end) = self.selection(&text);
+        let selected: String = text.chars().skip(start).take(end.saturating_sub(start)).collect();
+        let link = self.editor_link_at(client.x, client.y);
+        let table = editor::table_at(&text, at);
+        let (code, tex) = match smd_document::copyable_at(&text, at as i32) {
+            Some(smd_document::Copyable::Code(code)) => (Some(code), None),
+            Some(smd_document::Copyable::Math { tex, .. }) => (None, Some(tex)),
+            None => (None, None),
+        };
+        let mut items: Vec<menu::Item> = Vec::new();
+        let section = |items: &mut Vec<menu::Item>, group: Vec<menu::Item>| {
+            for (index, item) in group.into_iter().enumerate() {
+                items.push(if index == 0 && !items.is_empty() { item.group() } else { item });
+            }
+        };
+        if table.is_some() {
+            section(&mut items, vec![menu::Item::new(EDIT_COPY_TABLE, tr("Copy as Markdown")).icon(Icon::Table)]);
+        }
+        if code.is_some() {
+            section(&mut items, vec![menu::Item::new(EDIT_COPY_CODE, tr("Copy code")).icon(Icon::Code)]);
+        }
+        if tex.is_some() {
+            section(&mut items, vec![menu::Item::new(EDIT_COPY_TEX, tr("Copy LaTeX")).icon(Icon::Formula)]);
+        }
+        if let Some(href) = &link {
+            let external = href.contains("://") || href.starts_with("mailto:");
+            section(&mut items, vec![
+                menu::Item::new(EDIT_OPEN_LINK, tr(if external { "Open link" } else { "Open linked note" })).icon(Icon::OpenNote),
+                menu::Item::new(EDIT_COPY_LINK, tr("Copy link address")).icon(Icon::Copy),
+            ]);
+        }
+        section(&mut items, vec![
+            menu::Item::new(UNDO, tr("Undo")).icon(Icon::Undo).shortcut("Ctrl+Z"),
+            menu::Item::new(REDO, tr("Redo")).icon(Icon::Redo).shortcut("Ctrl+Y"),
+        ]);
+        let has_selection = start != end;
+        section(&mut items, vec![
+            menu::Item::new(EDIT_CUT, tr("Cut")).shortcut("Ctrl+X").enabled(has_selection),
+            menu::Item::new(EDIT_COPY, tr("Copy")).icon(Icon::Copy).shortcut("Ctrl+C").enabled(has_selection),
+            menu::Item::new(EDIT_PASTE, tr("Paste")).shortcut("Ctrl+V"),
+            menu::Item::new(EDIT_PASTE_PLAIN, tr("Paste as plain text")).shortcut("Ctrl+Shift+V"),
+            menu::Item::new(EDIT_SELECT_ALL, tr("Select all")).icon(Icon::SelectAll).shortcut("Ctrl+A"),
+        ]);
+        if !selected.trim().is_empty() {
+            section(&mut items, vec![
+                menu::Item::new(EDIT_GOOGLE, tr("Search Google")).icon(Icon::Find),
+                menu::Item::new(EDIT_ASSISTANT, tr("Ask ChatGPT…")).icon(Icon::Robot),
+            ]);
+        }
+        section(&mut items, vec![
+            menu::Item::new(INSERT_MEDIA, tr("Insert image or file…")).icon(Icon::Image),
+            menu::Item::new(FIND, tr("Find in note")).icon(Icon::Find).shortcut("Ctrl+F"),
+        ]);
+        let mut anchor = client;
+        ClientToScreen(source, &mut anchor);
+        let colors = self.colors();
+        let action = menu::show(
+            hwnd,
+            RECT { left: anchor.x, top: anchor.y, right: anchor.x, bottom: anchor.y },
+            &items,
+            menu::Style { background: colors.surface, selected: colors.tabs, ink: colors.text, font: self.font.get() },
+        );
+        let open = |url: &str| {
+            windows_sys::Win32::UI::Shell::ShellExecuteW(hwnd, windows_sys::w!("open"), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL);
+        };
+        match action {
+            EDIT_CUT => { SendMessageW(source, WM_CUT, 0, 0); }
+            EDIT_COPY => { SendMessageW(source, WM_COPY, 0, 0); }
+            EDIT_PASTE => { SendMessageW(source, WM_PASTE, 0, 0); }
+            EDIT_PASTE_PLAIN => { SendMessageW(source, EM_PASTESPECIAL, CF_UNICODETEXT as usize, 0); }
+            EDIT_SELECT_ALL => { SendMessageW(source, EM_SETSEL, 0, -1); }
+            EDIT_OPEN_LINK => {
+                if let (Some(href), Ok(mut slot)) = (link, read_surface::CLICKED_LINK.lock()) {
+                    *slot = Some(href);
+                    PostMessageW(hwnd, read_surface::READER_LINK, 0, 0);
+                }
+            }
+            EDIT_COPY_LINK | EDIT_COPY_CODE | EDIT_COPY_TEX | EDIT_COPY_TABLE => {
+                let copied = match action {
+                    EDIT_COPY_LINK => link,
+                    EDIT_COPY_CODE => code,
+                    EDIT_COPY_TEX => tex,
+                    _ => table,
+                };
+                if let Some(copied) = copied {
+                    crate::clipboard::write_text(hwnd, &copied);
+                }
+            }
+            EDIT_GOOGLE => {
+                let url = format!("https://www.google.com/search?q={}", editor::query_escape(selected.trim()));
+                if url.len() > 8000 {
+                    crate::notice::tell(hwnd, tr("This selection is too long for a search. Select a smaller excerpt."));
+                } else {
+                    open(&url);
+                }
+            }
+            EDIT_ASSISTANT => {
+                // As GTK: no assistant takes a prefilled prompt, so the excerpt
+                // goes to the clipboard for the person to review and send.
+                crate::clipboard::write_text(hwnd, &selected);
+                open("https://chatgpt.com/");
+                crate::notice::tell(hwnd, tr("Selected text copied. Paste it into ChatGPT, review it, then send."));
+            }
+            0 => {}
+            command => { SendMessageW(hwnd, WM_COMMAND, command, 0); }
         }
     }
 
@@ -7890,8 +8047,9 @@ pub fn run() {
         tooltip: Cell::new(null_mut()),
         buttons: RefCell::new(Vec::new()),
         icons: RefCell::default(),
+        // A blank start is a new note in Live, ready for typing, as GTK.
         mode: Cell::new(Mode::Read),
-        document: RefCell::new(Document::default()),
+        document: RefCell::new(Document { mode: Mode::Live, ..Default::default() }),
         populating: Cell::new(false),
         font: Cell::new(null_mut()),
         palette: Cell::new(palette_from(accents::roles(
@@ -8082,10 +8240,44 @@ pub fn run() {
                 SendMessageW(hwnd, WM_COMMAND, if event.wParam == 0x57 { FIND_WORD } else { FIND_REGEX }, 0);
                 continue;
             }
+            // GTK's Ctrl+Alt+1–4 (Live, Source, Read, Split) and Ctrl+Alt+T
+            // (typewriter). Right Alt is AltGr, which types characters
+            // (², ³, {) on many layouts: only the left Alt counts.
+            if event.message == WM_KEYDOWN
+                && GetKeyState(VK_CONTROL as i32) < 0
+                && GetKeyState(VK_LMENU as i32) < 0
+                && GetKeyState(VK_RMENU as i32) >= 0
+                && !shift
+            {
+                let command = match event.wParam {
+                    0x31 => LIVE,
+                    0x32 => SOURCE,
+                    0x33 => READ,
+                    0x34 => SPLIT,
+                    0x54 => STATUS_TYPEWRITER,
+                    _ => 0,
+                };
+                if command != 0 {
+                    SendMessageW(hwnd, WM_COMMAND, command, 0);
+                    continue;
+                }
+            }
+            // Ctrl+1–9 picks a tab (9 the last), as GTK, outside the editor,
+            // where Ctrl+1–6 make headings.
+            if event.message == WM_KEYDOWN && mods == Modifiers::Ctrl && matches!(event.wParam, 0x31..=0x39)
+                && event.hwnd != window.source.get()
+            {
+                let count = window.inactive.borrow().len() + 1;
+                let wanted = if event.wParam == 0x39 { count - 1 } else { event.wParam - 0x31 };
+                if wanted < count {
+                    window.select(hwnd, wanted);
+                }
+                continue;
+            }
             if event.message == WM_KEYDOWN && ctrl {
                 let command = match (event.wParam, shift) {
-                    (9, false) => NEXT_TAB,
-                    (9, true) => PREVIOUS_TAB,
+                    (9, false) | (0x22, false) => NEXT_TAB,
+                    (9, true) | (0x21, false) => PREVIOUS_TAB,
                     (79, false) => OPEN,
                     (70, true) => SEARCH_FOLDER,
                     (70, false) => FIND,
@@ -8150,10 +8342,37 @@ pub fn run() {
                 }
                 _ => {}
             }
+            // The editor's own menu (RichEdit has none), also over Live's
+            // rendered blocks, which sit inside it.
+            let source = window.source.get();
+            if !source.is_null() && (event.hwnd == source || GetParent(event.hwnd) == source) {
+                match event.message {
+                    WM_RBUTTONUP => {
+                        let mut at = POINT { x: (event.lParam & 0xffff) as i16 as i32, y: ((event.lParam >> 16) & 0xffff) as i16 as i32 };
+                        ClientToScreen(event.hwnd, &mut at);
+                        window.editor_menu(hwnd, Some(at), event.hwnd != source);
+                        continue;
+                    }
+                    WM_RBUTTONDOWN if event.hwnd != source => continue,
+                    WM_KEYDOWN | WM_SYSKEYDOWN if event.hwnd == source
+                        && (event.wParam == 0x5D || event.wParam == 0x79 && mods == Modifiers::Shift) =>
+                    {
+                        window.editor_menu(hwnd, None, false);
+                        continue;
+                    }
+                    WM_CONTEXTMENU => continue,
+                    _ => {}
+                }
+            }
             let complete = event.hwnd == window.source.get()
                 && (event.message == WM_CHAR && (event.wParam >= 32 || event.wParam == 8)
                     || event.message == WM_KEYDOWN && matches!(event.wParam, 8 | 46) && mods == Modifiers::Plain);
             if window.edit_key(&event, mods) {
+                // List continuation, pairs and formatting skip the editor's
+                // own key handling: keep typewriter centring for them too.
+                if window.session.borrow().preferences.typewriter && event.hwnd == window.source.get() {
+                    typewriter(event.hwnd);
+                }
                 if complete {
                     window.complete_slash(&mut next);
                     if next.is_none() { window.complete_wiki(&mut completion, &mut next); }

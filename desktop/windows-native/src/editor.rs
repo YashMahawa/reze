@@ -58,6 +58,40 @@ pub fn ordinary_path(path: &Path) -> PathBuf {
 }
 
 /// None means the image needs to be stored as an asset first.
+/// The Markdown table around character `at`: its consecutive `|` lines,
+/// when they include a delimiter row (`|---|`), for "Copy as Markdown".
+pub fn table_at(text: &str, at: usize) -> Option<String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut seen = 0;
+    let line = lines.iter().position(|line| {
+        seen += line.chars().count() + 1;
+        at < seen
+    })?;
+    let row = |line: &str| line.trim_start().starts_with('|');
+    if !row(lines[line]) {
+        return None;
+    }
+    let first = (0..=line).rev().take_while(|&index| row(lines[index])).last()?;
+    let last = (line..lines.len()).take_while(|&index| row(lines[index])).last()?;
+    let table = &lines[first..=last];
+    let delimiter = |line: &&str| {
+        let cells = line.trim().trim_matches('|');
+        cells.contains('-') && cells.chars().all(|ch| matches!(ch, '|' | '-' | ':' | ' ' | '\t'))
+    };
+    table.iter().any(delimiter).then(|| table.join("\n"))
+}
+
+/// `text` for a URL's query, every byte outside the unreserved set escaped.
+pub fn query_escape(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (byte as char).to_string(),
+            b' ' => "+".to_owned(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
 pub fn file_link(path: &Path, folder: Option<&Path>, markdown_note: bool) -> Option<String> {
     let path = ordinary_path(path);
     let folder = folder.map(ordinary_path);
@@ -742,5 +776,15 @@ mod tests {
         assert_eq!(link("C:/notes/c.PNG").unwrap(), "![c](c.PNG)");
         assert!(link("D:/other/c.png").is_none());
         assert!(file_link(Path::new("C:/notes/c.png"), folder, false).is_none());
+    }
+
+    #[test]
+    fn tables_are_found_around_the_caret_and_queries_escape() {
+        let note = "Intro\n| a | b |\n|---|:-:|\n| 1 | 2 |\nAfter";
+        let inside = note.find("| 1").unwrap() + 2;
+        assert_eq!(table_at(note, inside).as_deref(), Some("| a | b |\n|---|:-:|\n| 1 | 2 |"));
+        assert_eq!(table_at(note, 1), None);
+        assert_eq!(table_at("| not | a table |", 3), None);
+        assert_eq!(query_escape("a b&c/é"), "a+b%26c%2F%C3%A9");
     }
 }
