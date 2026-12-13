@@ -915,7 +915,7 @@ impl Window {
         let show_tree = !fullscreen && self.sidebar_open.get();
         let margin = self.scale(parent, 12);
         let sidebar = if show_tree {
-            self.scale(parent, 213)
+            self.scale(parent, SIDEBAR_WIDTH)
         } else {
             0
         };
@@ -4813,7 +4813,7 @@ impl Window {
         GetWindowRect(self.tree.get(), &mut rect);
         let mut origin = POINT { x: rect.left, y: rect.top };
         ScreenToClient(hwnd, &mut origin);
-        let sidebar = self.scale(hwnd, 213);
+        let sidebar = self.scale(hwnd, SIDEBAR_WIDTH);
         let margin = self.scale(hwnd, 12);
         let t = (start.elapsed().as_secs_f32() / SIDEBAR_SECONDS).min(1.0);
         let eased = if self.session.borrow().preferences.expressive_motion {
@@ -6030,6 +6030,8 @@ unsafe extern "system" fn zoom_proc(
 
 const BAR_TIMER: usize = 0x5BA2;
 const AUTOSAVE_TIMER: usize = 0x5BA3;
+/// GTK's workspace browser width, in 96-dpi pixels.
+const SIDEBAR_WIDTH: i32 = 244;
 const DRAFT_TIMER: usize = 0x5BA4;
 const EM_LINEFROMCHAR: u32 = 0x00C9;
 
