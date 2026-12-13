@@ -79,13 +79,33 @@ internal fun drawTable(source: String, width: Int, textSize: Float, look: LiveLo
     val plain = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { this.textSize = textSize; color = look.ink }
     val bold = TextPaint(plain).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
     val text = { cell: String -> cellText(cell, maths) }
-    // Natural widths, shrunk in proportion (never under 3 em) to fit the column.
-    val natural = FloatArray(columns) { column ->
-        rows.withIndex().maxOf { (row, cells) -> Layout.getDesiredWidth(text(cells.getOrElse(column) { "" }), if (row == 0) bold else plain) } + 2 * pad
+    // The shared rule (tableColumnWidths, as Read and the desktops): words
+    // and formulas stay whole, prose wraps before anything squeezes. A table
+    // too wide even then keeps that layout and the picture is scaled down to
+    // the column, never cut.
+    val measures = List(columns) { column ->
+        var word = 0f; var formula = 0f; var line = 0f
+        rows.forEachIndexed { row, cells ->
+            val paint = if (row == 0) bold else plain
+            val content = text(cells.getOrElse(column) { "" })
+            line = maxOf(line, Layout.getDesiredWidth(content, paint))
+            var start = 0
+            for (end in 0..content.length) {
+                if (end == content.length || content[end].isWhitespace()) {
+                    if (end > start) {
+                        val piece = content.subSequence(start, end)
+                        val w = Layout.getDesiredWidth(piece, paint)
+                        if (piece is android.text.Spanned && piece.getSpans(0, piece.length, CellMath::class.java).isNotEmpty()) formula = maxOf(formula, w)
+                        else word = maxOf(word, w)
+                    }
+                    start = end + 1
+                }
+            }
+        }
+        ColumnMeasure(word + 2 * pad, if (formula > 0f) formula + 2 * pad else 0f, line + 2 * pad)
     }
-    val shrink = minOf(1f, width / natural.sum())
     // Rounded up: a column cut a fraction short of its words wraps the last letter.
-    val widths = natural.map { kotlin.math.ceil(maxOf(it * shrink, minOf(it, 3 * textSize))).toInt() + 1 }
+    val widths = tableColumnWidths(measures, width.toFloat(), textSize).first.map { kotlin.math.ceil(it).toInt() + 1 }
     val layouts = rows.mapIndexed { row, cells ->
         List(columns) { column ->
             val content = text(cells.getOrElse(column) { "" })
@@ -97,7 +117,7 @@ internal fun drawTable(source: String, width: Int, textSize: Float, look: LiveLo
     val header = rows.first().joinToString(" ")
     val rtl = TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(header, 0, header.length)
     val heights = layouts.map { cells -> cells.maxOf { it.height } + (2 * pad).toInt() }
-    val total = minOf(width, widths.sum() + 1)
+    val total = widths.sum() + 1
     val height = heights.sum() + 1
     if (total.toLong() * height * 4 > 16L shl 20) return null
     val bitmap = Bitmap.createBitmap(total, height, Bitmap.Config.ARGB_8888)
