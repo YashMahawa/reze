@@ -5,14 +5,10 @@
 #[cfg(target_os = "macos")]
 mod app;
 #[cfg(target_os = "macos")]
-#[allow(unused_imports)]
-pub(crate) use app::agent_bridge;
+use reze_services::{agent_bridge, cloud_mcp};
 #[cfg(any(target_os = "macos", all(test, unix)))]
 #[allow(dead_code)] // Settings page entry points.
 mod agent_clients;
-#[cfg(any(target_os = "macos", all(test, unix)))]
-#[allow(dead_code)] // Settings page entry points.
-mod cloud_mcp;
 mod context;
 mod dialog;
 mod popmenu;

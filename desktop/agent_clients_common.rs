@@ -138,9 +138,4 @@ pub(crate) fn remote_config(client: Client, url: &str, token: &str) -> String {
     }
 }
 
-/// The URL-only form for web connectors (Claude, ChatGPT): the token is a
-/// secret path segment, so the whole URL is a credential.
-pub(crate) fn connector_url(url: &str, token: &str) -> String {
-    let base = url.trim_end_matches('/').trim_end_matches("/mcp");
-    format!("{base}/s/{token}/mcp")
-}
+use reze_services::cloud_mcp::connector_url;

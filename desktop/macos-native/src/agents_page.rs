@@ -37,7 +37,7 @@ define_class!(
         #[unsafe(method(accessSwitched:))]
         fn access_switched(&self, sender: &NSSwitch) {
             let on = sender.state() == 1;
-            match crate::agent_bridge::set_enabled(on) {
+            match crate::app::services::access_switched(on) {
                 Ok(()) => self.say(""),
                 Err(error) => {
                     sender.setState(if crate::agent_bridge::is_running() { 1 } else { 0 });

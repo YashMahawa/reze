@@ -25,8 +25,8 @@ pub(crate) mod pictures;
 mod fill;
 mod perf;
 mod windows;
-#[path = "agent_bridge.rs"]
-pub(crate) mod agent_bridge;
+#[path = "services.rs"]
+pub(crate) mod services;
 
 /// Room for the traffic lights before the header's first button.
 const CHROME_INSET: f64 = 84.0;
@@ -316,7 +316,7 @@ define_class!(
             }
             crate::page_access::probe_dump_later(self.mtm());
             self.restore_drafts();
-            agent_bridge::restore();
+            services::restore();
             self.probe_windows_and_spelling(second, drag, detach, move_tab, spell_menu);
             // For the real-machine probe: how long until the note is on screen.
             if let Some(start) = START.get() {
@@ -361,7 +361,7 @@ define_class!(
                 return objc2_app_kit::NSApplicationTerminateReply::TerminateCancel;
             }
             crate::cloud_mcp::shutdown();
-            agent_bridge::stop();
+            crate::agent_bridge::stop();
             // A clean quit: everything was saved or let go; the tabs stay.
             for window in &all {
                 window.let_go();
@@ -2481,6 +2481,7 @@ fn alert(_mtm: MainThreadMarker, message: &str, detail: &str) {
 pub fn run() {
     START.get_or_init(std::time::Instant::now);
     let mtm = MainThreadMarker::new().expect("Reze must start on the main thread");
+    services::install();
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     let delegate = Delegate::new(mtm);
