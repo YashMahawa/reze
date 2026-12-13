@@ -145,6 +145,17 @@ pub fn media_deck(markdown: &str, positions: &StepPositions) -> Option<smd_docum
     })
 }
 
+/// The picture at `slot` of the media deck: its link target and which of
+/// the note's links to that target it is (0 for the first).
+#[cfg(windows)]
+pub fn media_image(markdown: &str, positions: &StepPositions, slot: usize) -> Option<(String, usize)> {
+    let deck = media_deck(markdown, positions)?;
+    let body = &deck.steps.get(slot)?.body;
+    let target = body.strip_prefix("![Image](<")?.strip_suffix(">)")?.replace("%3E", ">");
+    let occurrence = deck.steps[..slot].iter().filter(|step| step.body == *body).count();
+    Some((target, occurrence))
+}
+
 fn parse_deck(block: &Block) -> Option<smd_document::StepDeck> {
     if block.kind != BlockKind::Code
         || !matches!(block.language.as_str(), "smd-steps" | "smd-step-grid")

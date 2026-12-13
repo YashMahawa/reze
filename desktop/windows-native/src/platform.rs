@@ -64,6 +64,7 @@ const SETTINGS: usize = 107;
 const SAVE_AS: usize = 108;
 /// Reopen the most recently closed note, as GTK (Ctrl+Shift+T).
 const REOPEN_TAB: usize = 241;
+const INSERT_MEDIA: usize = 242;
 const TAB_STRIP: usize = 109;
 const TAB_CLASS: *const u16 = windows_sys::w!("SuperMD.Tabs");
 const LIGHT: usize = 112;
@@ -137,6 +138,8 @@ const READER_COPY_SVG: usize = 161;
 const READER_COPY_TEX: usize = 162;
 const READER_COPY_TABLE: usize = 163;
 const READER_COPY_CODE: usize = 164;
+const READER_REPLACE_IMAGE: usize = 165;
+const READER_REMOVE_IMAGE: usize = 166;
 const MINIMIZE: usize = 170;
 const MAXIMIZE: usize = 171;
 const CLOSE_WINDOW: usize = 172;
@@ -212,6 +215,7 @@ const PALETTE_COMMANDS: &[(usize, &str)] = &[
     (REDO, "Redo"),
     (CLOSE_TAB, "Close tab"),
     (REOPEN_TAB, "Reopen closed tab"),
+    (INSERT_MEDIA, "Insert image or file…"),
     (READ, "Read mode"),
     (LIVE, "Live mode"),
     (SOURCE, "Source mode"),
@@ -3307,6 +3311,7 @@ impl Window {
                 .shortcut("Ctrl+Shift+T")
                 .enabled(!self.closed.borrow().is_empty());
             items.extend([
+                (INSERT_MEDIA, "Insert image or file…"),
                 (RECENT, "Recent notes"),
                 (SAVE_AS, "Save as…"),
                 (WORDS, "Word count"),
@@ -3490,6 +3495,74 @@ impl Window {
         if let Some(target) = self.store_image(bytes, name_hint) {
             self.insert_block(&format!("![Image]({target})"));
         }
+    }
+
+    /// ⋮ › Insert image or file…: a picture goes in with the note (as a
+    /// drop does), any other file as a link to it.
+    unsafe fn insert_media(&self, parent: HWND) {
+        let Some(path) = file_dialog_in(parent, false, MEDIA_FILTER, "", None, None) else { return };
+        self.insert_files(&[path]);
+        if self.mode.get() == Mode::Read {
+            self.render();
+        }
+    }
+
+    /// The image viewer's Replace and Remove (GTK's `edit_image`): finds the
+    /// picture's own link in the source. Remove takes its line when it stood
+    /// alone; Replace keeps its alt text. Both undo as one step.
+    unsafe fn edit_image(&self, parent: HWND, slot: usize, remove: bool) {
+        use smd_document::editing::{image_links, image_removal, replaced_image};
+        let text = self.source_text();
+        let found = crate::projection::media_image(&text, &self.document.borrow().step_positions, slot)
+            .and_then(|(target, occurrence)| image_links(&text, &target).into_iter().nth(occurrence));
+        let Some(link) = found else {
+            crate::notice::tell(parent, &crate::i18n::tr("Couldn't locate this image in the source. Use Source mode to edit its reference."));
+            return;
+        };
+        let chars = |byte: usize| text[..byte].chars().count();
+        if remove {
+            let taken = image_removal(&text, link);
+            let at = chars(taken.start);
+            self.apply_edit(&text, Edit { start: at, end: chars(taken.end), text: String::new(), select: (at, at) });
+            self.render();
+            read_surface::toast(self.reader.get(), "Removed the image. Undo brings it back.");
+            return;
+        }
+        let expected = text[link.clone()].to_owned();
+        let Some(path) = file_dialog_in(parent, false, MEDIA_FILTER, "", None, None) else { return };
+        let Some(markdown) = self.file_markdown(&path) else { return };
+        // The note may have changed while the chooser was open.
+        let now = self.source_text();
+        if now.get(link.clone()) != Some(expected.as_str()) {
+            crate::notice::tell(parent, &crate::i18n::tr("The note changed; the image was not replaced."));
+            return;
+        }
+        let (start, end) = (chars(link.start), chars(link.end));
+        let markdown = replaced_image(&expected, markdown);
+        let caret = start + markdown.chars().count();
+        self.apply_edit(&now, Edit { start, end, text: markdown, select: (caret, caret) });
+        self.render();
+    }
+
+    /// The Markdown for one chosen file: a picture is kept with the note,
+    /// anything else linked where it is.
+    unsafe fn file_markdown(&self, path: &Path) -> Option<String> {
+        let (folder, markdown_note) = {
+            let doc = self.document.borrow();
+            let folder = doc.path().and_then(Path::parent).map(Path::to_owned);
+            let markdown = doc.file.as_ref().is_some_and(|file| {
+                matches!(file.note.as_ref(), smd_portable::Note::Markdown { .. })
+            });
+            (folder, markdown)
+        };
+        if let Some(link) = editor::file_link(path, folder.as_deref(), markdown_note) {
+            return Some(link);
+        }
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let bytes = read_image_file(path).ok()?;
+        let target = self.store_image(&bytes, &name)?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        Some(format!("![{stem}]({target})"))
     }
 
     unsafe fn insert_files(&self, paths: &[PathBuf]) -> bool {
@@ -4339,6 +4412,7 @@ impl Window {
                 [colors.canvas, colors.text, colors.accent],
                 index,
                 true,
+                false,
             );
         }
     }
@@ -4977,7 +5051,7 @@ impl Window {
         let deck = crate::projection::media_deck(&text, &self.document.borrow().step_positions);
         if let Some(deck) = deck {
             let colors = self.colors();
-            presenter::open_at(
+            let edit = presenter::open_at(
                 hwnd,
                 deck,
                 self.media_origin(),
@@ -4985,7 +5059,13 @@ impl Window {
                 [colors.canvas, colors.text, colors.accent],
                 index,
                 true,
+                true,
             );
+            match edit {
+                Some(presenter::Edit::Replace(slot)) => self.edit_image(hwnd, slot, false),
+                Some(presenter::Edit::Remove(slot)) => self.edit_image(hwnd, slot, true),
+                None => {}
+            }
         } else {
             message(hwnd, "This note has no images or diagrams.", MB_OK);
         }
@@ -5000,11 +5080,16 @@ impl Window {
         let mut items = Vec::new();
         for copyable in &copyables {
             match copyable {
-                read_surface::Copyable::Image { svg, .. } => {
+                read_surface::Copyable::Image { svg, media, .. } => {
                     items.push(menu::Item::new(READER_COPY_IMAGE, "Copy image").icon(Icon::Image));
                     if svg.is_some() {
                         items
                             .push(menu::Item::new(READER_COPY_SVG, "Copy as SVG").icon(Icon::Code));
+                    }
+                    // GTK's image viewer: Replace and Remove edit the note.
+                    if media.is_some() {
+                        items.push(menu::Item::new(READER_REPLACE_IMAGE, "Replace image…").icon(Icon::Image));
+                        items.push(menu::Item::new(READER_REMOVE_IMAGE, "Remove image").icon(Icon::Close));
                     }
                 }
                 read_surface::Copyable::Tex(_) => {
@@ -5065,6 +5150,15 @@ impl Window {
                 read_surface::toast(self.reader.get(), "Copied");
             }
             READER_SELECT_ALL => read_surface::select_all(self.reader.get()),
+            READER_REPLACE_IMAGE | READER_REMOVE_IMAGE => {
+                let slot = copyables.iter().find_map(|copyable| match copyable {
+                    read_surface::Copyable::Image { media, .. } => *media,
+                    _ => None,
+                });
+                if let Some(slot) = slot {
+                    self.edit_image(hwnd, slot, action == READER_REMOVE_IMAGE);
+                }
+            }
             READER_COPY_IMAGE | READER_COPY_SVG | READER_COPY_TEX | READER_COPY_TABLE
             | READER_COPY_CODE => {
                 for copyable in &copyables {
@@ -5113,6 +5207,7 @@ impl Window {
                 self.media_palette(),
                 [colors.canvas, colors.text, colors.accent],
                 current,
+                false,
                 false,
             );
         } else {
@@ -5464,6 +5559,8 @@ unsafe fn message(parent: HWND, text: &str, style: u32) -> i32 {
         },
     )
 }
+
+const MEDIA_FILTER: &str = "Images\0*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg;*.bmp;*.avif\0All files\0*.*\0\0";
 
 unsafe fn choose_file(parent: HWND, save: bool) -> Option<PathBuf> {
     let folder = save.then(crate::session::new_note_folder).flatten();
@@ -7302,6 +7399,7 @@ unsafe extern "system" fn window_proc(
             (SAVE, 0) => window.save(hwnd, false),
             (CLOSE_TAB, 0) => window.close_tab(hwnd),
             (REOPEN_TAB, 0) => window.reopen_closed(hwnd),
+            (INSERT_MEDIA, 0) => window.insert_media(hwnd),
             (NEW_TAB, 0) => window.new_tab(hwnd),
             (command @ (NEXT_TAB | PREVIOUS_TAB), 0) => {
                 let count = window.inactive.borrow().len() + 1;

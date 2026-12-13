@@ -1772,21 +1772,16 @@ impl DocumentWindow {
     /// for the image viewer's Replace and Remove (Qt's `supermd-image-edit`).
     fn edit_image(self: &Rc<Self>, target: &str, occurrence: usize, action: &'static str) {
         let text = self.text().to_string();
-        let Some((start, end)) = image_link_ranges(&text, target).into_iter().nth(occurrence) else {
+        let Some(link) = smd_document::editing::image_links(&text, target).into_iter().nth(occurrence) else {
             self.notify(tr("Couldn't locate this image in the source. Use Source mode to edit its reference."));
             return;
         };
+        let (start, end) = (link.start, link.end);
         let (from, to) = (text[..start].chars().count() as i32, text[..end].chars().count() as i32);
         if action == "remove" {
             // Take the whole line when the image stood alone on it.
-            let line_start = text[..start].rfind('\n').map_or(0, |at| at + 1);
-            let line_end = text[end..].find('\n').map_or(text.len(), |at| end + at);
-            let alone = text[line_start..start].trim().is_empty() && text[end..line_end].trim().is_empty();
-            let (from, to) = if alone && line_end < text.len() {
-                (text[..line_start].chars().count() as i32, text[..line_end + 1].chars().count() as i32)
-            } else {
-                (from, to)
-            };
+            let taken = smd_document::editing::image_removal(&text, link);
+            let (from, to) = (text[..taken.start].chars().count() as i32, text[..taken.end].chars().count() as i32);
             let source = &self.source;
             source.begin_user_action();
             source.delete(&mut source.iter_at_offset(from), &mut source.iter_at_offset(to));
@@ -1795,11 +1790,6 @@ impl DocumentWindow {
             self.notify(tr("Removed the image. Undo brings it back."));
             return;
         }
-        let alt = text[start..end]
-            .strip_prefix("![")
-            .and_then(|rest| rest.split_once("]("))
-            .map(|(alt, _)| alt.to_owned())
-            .unwrap_or_default();
         let weak = Rc::downgrade(self);
         let expected = text[start..end].to_owned();
         self.choose_media(tr("Replace image"), move |markdown| {
@@ -1812,10 +1802,7 @@ impl DocumentWindow {
                 document.notify(tr("The note changed; the image was not replaced."));
                 return;
             }
-            let markdown = match (alt.is_empty(), markdown.strip_prefix("![").and_then(|rest| rest.split_once("]("))) {
-                (false, Some((_, link))) => format!("![{alt}]({link}"),
-                _ => markdown,
-            };
+            let markdown = smd_document::editing::replaced_image(&expected, markdown);
             source.begin_user_action();
             source.delete(&mut first, &mut last);
             source.insert(&mut first, &markdown);
@@ -3752,23 +3739,6 @@ fn main() -> glib::ExitCode {
 
 /// Byte ranges of `![…](target)` image links whose destination is `target`,
 /// in source order.
-fn image_link_ranges(text: &str, target: &str) -> Vec<(usize, usize)> {
-    use std::sync::OnceLock;
-    static LINK: OnceLock<regex::Regex> = OnceLock::new();
-    let link = LINK.get_or_init(|| {
-        regex::Regex::new(r#"!\[(?:[^\]\\]|\\.)*\]\(\s*(<[^>]*>|[^\s)]+)(?:\s+"[^"]*")?\s*\)"#)
-            .expect("image link pattern")
-    });
-    let wanted = target.trim().trim_start_matches('<').trim_end_matches('>');
-    link.captures_iter(text)
-        .filter(|found| {
-            let destination = found[1].trim_start_matches('<').trim_end_matches('>');
-            destination == wanted
-        })
-        .filter_map(|found| found.get(0).map(|whole| (whole.start(), whole.end())))
-        .collect()
-}
-
 /// Shows the study bar while the pointer is in the top 56 px or on the bar,
 /// and hides it 2.2 s after the pointer leaves (Qt's `chromeIdle`).
 /// The Find bar sits under the fullscreen study bar while that slides in,

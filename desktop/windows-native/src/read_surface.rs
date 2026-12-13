@@ -2316,9 +2316,13 @@ impl Surface {
                 {
                     let svg = (block.kind == BlockKind::Code && block.language == "svg")
                         .then(|| block.runs.iter().map(|run| run.text.as_str()).collect());
+                    let media = (graphic.media_slot.is_some_and(|slot| slot != usize::MAX) && svg.is_none())
+                        .then(|| self.media_at(index, x, y))
+                        .flatten();
                     found.push(Copyable::Image {
                         png: graphic.picture.png.clone(),
                         svg,
+                        media,
                     });
                     if let Some(tex) = &graphic.tex {
                         found.push(Copyable::Tex(tex.clone()));
@@ -2923,7 +2927,8 @@ fn canvas_on(accent: u32) -> D2D1_COLOR_F {
 
 /// Something the reader's right-click menu can copy.
 pub enum Copyable {
-    Image { png: Vec<u8>, svg: Option<String> },
+    /// `media`: its place in the note's media deck, for Replace and Remove.
+    Image { png: Vec<u8>, svg: Option<String>, media: Option<usize> },
     Tex(String),
     Table(String),
     Code(String),

@@ -4,6 +4,7 @@
 //! offsets are in characters so hosts can apply them to their buffers.
 use regex::Regex;
 use std::sync::LazyLock;
+use std::ops::Range;
 
 /// A replacement of `start..end` (characters into the given text) with
 /// `text`, leaving the selection at `select` (characters into the result).
@@ -1098,6 +1099,43 @@ pub fn asset_file_name(stem: &str, stamp: &str, extension: &str) -> String {
     format!("{clean}-{stamp}.{}", extension.to_ascii_lowercase())
 }
 
+static IMAGE_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"!\[(?:[^\]\\]|\\.)*\]\(\s*(<[^>]*>|[^\s)]+)(?:\s+"[^"]*")?\s*\)"#).expect("image link pattern")
+});
+
+/// Each `![…](target)` in `text` (byte ranges), for the image viewer's
+/// Replace and Remove: `<target>` and a title still match.
+pub fn image_links(text: &str, target: &str) -> Vec<Range<usize>> {
+    let wanted = target.trim().trim_start_matches('<').trim_end_matches('>');
+    IMAGE_LINK
+        .captures_iter(text)
+        .filter(|found| found[1].trim_start_matches('<').trim_end_matches('>') == wanted)
+        .filter_map(|found| found.get(0).map(|whole| whole.range()))
+        .collect()
+}
+
+/// What Remove takes out for the image link at `link`: its whole line
+/// (newline included) when it stood alone there, else just the link.
+pub fn image_removal(text: &str, link: Range<usize>) -> Range<usize> {
+    let line_start = text[..link.start].rfind('\n').map_or(0, |at| at + 1);
+    let line_end = text[link.end..].find('\n').map_or(text.len(), |at| link.end + at);
+    let alone = text[line_start..link.start].trim().is_empty() && text[link.end..line_end].trim().is_empty();
+    if alone && line_end < text.len() {
+        line_start..line_end + 1
+    } else {
+        link
+    }
+}
+
+/// Replace keeps the old picture's alt text on the chosen file's link.
+pub fn replaced_image(old: &str, chosen: String) -> String {
+    let alt = old.strip_prefix("![").and_then(|rest| rest.split_once("](")).map(|(alt, _)| alt);
+    match (alt.filter(|alt| !alt.is_empty()), chosen.strip_prefix("![").and_then(|rest| rest.split_once("]("))) {
+        (Some(alt), Some((_, link))) => format!("![{alt}]({link}"),
+        _ => chosen,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1360,5 +1398,20 @@ mod tests {
         assert_eq!(interpolate(&[], 7.0), 7.0);
         assert_eq!(asset_file_name("My Photo (1)", "20261204-101500", "PNG"), "my-photo-1-20261204-101500.png");
         assert_eq!(asset_file_name("", "1", "gif"), "image-1.gif");
+    }
+
+    #[test]
+    fn image_links_find_remove_and_keep_alt() {
+        let text = "Intro\n![A cat](pics/cat.png)\n\nSee ![x](<pics/cat.png> \"t\") and ![dog](dog.png)\n";
+        let links = image_links(text, "pics/cat.png");
+        assert_eq!(links.len(), 2);
+        assert_eq!(&text[links[0].clone()], "![A cat](pics/cat.png)");
+        let alone = image_removal(text, links[0].clone());
+        assert_eq!(&text[alone], "![A cat](pics/cat.png)\n");
+        let inline = image_removal(text, links[1].clone());
+        assert_eq!(&text[inline], "![x](<pics/cat.png> \"t\")");
+        assert_eq!(replaced_image("![A cat](pics/cat.png)", "![new](new.png)".into()), "![A cat](new.png)");
+        assert_eq!(replaced_image("![](a.png)", "![new](new.png)".into()), "![new](new.png)");
+        assert_eq!(replaced_image("![A](a.png)", "[file.pdf](file.pdf)".into()), "[file.pdf](file.pdf)");
     }
 }

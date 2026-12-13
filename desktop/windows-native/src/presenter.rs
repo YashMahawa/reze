@@ -20,19 +20,37 @@ const ZOOM_IN: i32 = 2014;
 const FIT: i32 = 2016;
 const COPY: i32 = 2017;
 const SAVE: i32 = 2018;
+const REPLACE: i32 = 2019;
+const REMOVE: i32 = 2020;
 const NAVIGATION: [i32; 5] = [PREVIOUS, NEXT, ZOOM_OUT, ZOOM_IN, IDCANCEL];
 /// The media viewer's bar, as GTK's diagram viewer: zoom out, fit, zoom in,
 /// copy, save a copy, then the deck's previous/next and close.
 const VIEWER: [i32; 8] = [PREVIOUS, NEXT, ZOOM_OUT, FIT, ZOOM_IN, COPY, SAVE, IDCANCEL];
+/// A note's own media also offers GTK's Replace and Remove.
+const VIEWER_EDIT: [i32; 10] = [PREVIOUS, NEXT, ZOOM_OUT, FIT, ZOOM_IN, COPY, SAVE, REPLACE, REMOVE, IDCANCEL];
 
 fn buttons(state: &Presentation) -> &'static [i32] {
-    if state.media_only { &VIEWER } else { &NAVIGATION }
+    match (state.media_only, state.edits) {
+        (true, true) => &VIEWER_EDIT,
+        (true, false) => &VIEWER,
+        _ => &NAVIGATION,
+    }
 }
+
+/// What the viewer was closed to do to the note: Replace or Remove the
+/// picture at this place in the media deck.
+pub enum Edit {
+    Replace(usize),
+    Remove(usize),
+}
+
+const EDIT_CODE: isize = 1 << 24;
 
 /// Button width in 96-DPI pixels: symbols are square, words are wider.
 fn button_width(id: i32) -> i32 {
     match id {
         FIT | COPY | SAVE => 62,
+        REPLACE | REMOVE => 78,
         _ => 42,
     }
 }
@@ -46,6 +64,7 @@ struct Presentation {
     current: Cell<usize>,
     zoom: Cell<usize>,
     media_only: bool,
+    edits: bool,
     bar_visible: Cell<bool>,
     chrome: Option<Canvas>,
     label: std::cell::RefCell<String>,
@@ -67,7 +86,7 @@ pub unsafe fn open(
     palette: Palette,
     colors: [u32; 3],
 ) {
-    open_at(parent, deck, origin, palette, colors, 0, false);
+    open_at(parent, deck, origin, palette, colors, 0, false, false);
 }
 
 pub unsafe fn open_at(
@@ -78,9 +97,10 @@ pub unsafe fn open_at(
     colors: [u32; 3],
     index: usize,
     media_only: bool,
-) {
+    edits: bool,
+) -> Option<Edit> {
     if deck.steps.is_empty() {
-        return;
+        return None;
     }
     let current = index.min(deck.steps.len() - 1);
     let presentation = Presentation {
@@ -91,12 +111,13 @@ pub unsafe fn open_at(
         current: Cell::new(current),
         zoom: Cell::new(100),
         media_only,
+        edits,
         bar_visible: Cell::new(true),
         chrome: Canvas::new().ok(),
         label: std::cell::RefCell::new(String::new()),
         bar_background: CreateSolidBrush(colors[0]),
     };
-    picker::dialog(
+    let code = picker::dialog(
         parent,
         if presentation.deck.title.is_empty() {
             "Present steps"
@@ -108,6 +129,11 @@ pub unsafe fn open_at(
         Some(window_proc),
         (&presentation as *const Presentation) as isize,
     );
+    match (code / EDIT_CODE, (code % EDIT_CODE) as usize) {
+        (1, slot) => Some(Edit::Replace(slot)),
+        (2, slot) => Some(Edit::Remove(slot)),
+        _ => None,
+    }
 }
 
 impl Presentation {
@@ -162,6 +188,10 @@ impl Presentation {
             GetDlgItem(hwnd, NEXT),
             (current + 1 < self.deck.steps.len()) as i32,
         );
+        // Diagrams are written in the note; only a picture is swapped.
+        let picture = step.body.starts_with("![Image](<") as i32;
+        EnableWindow(GetDlgItem(hwnd, REPLACE), picture);
+        EnableWindow(GetDlgItem(hwnd, REMOVE), picture);
     }
 }
 
@@ -172,7 +202,7 @@ unsafe fn picture(hwnd: HWND) -> Option<(Vec<u8>, Option<String>)> {
     GetWindowRect(content, &mut rect);
     let centre = POINT { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
     read_surface::copyables(content, centre).into_iter().find_map(|copyable| match copyable {
-        read_surface::Copyable::Image { png, svg } => Some((png, svg)),
+        read_surface::Copyable::Image { png, svg, .. } => Some((png, svg)),
         _ => None,
     })
 }
@@ -360,6 +390,8 @@ unsafe extern "system" fn window_proc(
             (ZOOM_IN, "Zoom in (+)"),
             (COPY, "Copy picture (Ctrl+C)"),
             (SAVE, "Save a copy (Ctrl+S)"),
+            (REPLACE, "Replace this picture in the note"),
+            (REMOVE, "Remove this picture from the note"),
             (IDCANCEL, "Close (Esc)"),
         ] {
             if !buttons(state).contains(&id) {
@@ -482,6 +514,8 @@ unsafe extern "system" fn window_proc(
                 FIT => "Fit",
                 COPY => "Copy",
                 SAVE => "Save",
+                REPLACE => "Replace",
+                REMOVE => "Remove",
                 IDCANCEL => "×",
                 _ => return 0,
             };
@@ -506,7 +540,7 @@ unsafe extern "system" fn window_proc(
                 SetTextColor(item.hDC, ink);
                 DrawTextW(
                     item.hDC,
-                    wide(label).as_ptr(),
+                    wide(&crate::i18n::tr(label)).as_ptr(),
                     -1,
                     &mut rect,
                     DT_VCENTER | DT_SINGLELINE | DT_CENTER | DT_NOPREFIX,
@@ -534,6 +568,10 @@ unsafe extern "system" fn window_proc(
                 state.current.set(next);
                 state.display(hwnd);
             }
+        }
+        (WM_COMMAND, REPLACE | REMOVE) => {
+            let kind = if action == REMOVE { 2 } else { 1 };
+            EndDialog(hwnd, kind * EDIT_CODE + state.current.get() as isize);
         }
         (WM_COMMAND, FIT) => {
             state.zoom.set(100);
