@@ -75,7 +75,9 @@ mod positions;
 mod wide;
 #[cfg(target_os = "macos")]
 mod i18n;
+#[cfg(target_os = "macos")]
 mod gutter;
+#[cfg(target_os = "macos")]
 mod fonts;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod stepnav;
