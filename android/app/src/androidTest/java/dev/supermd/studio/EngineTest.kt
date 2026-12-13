@@ -192,6 +192,26 @@ Literal ${'$'}\text{ast.circle}${'$'} must remain text.
             assertEquals("%PDF-", String(header, Charsets.US_ASCII))
         } finally { directory.deleteRecursively() }
     }
+    /** A note's pictures, linked as Reze links them (assets/<file>), staged
+     * as the app stages them, export through the shipping JNI: Markdown,
+     * wikilink, HTML and JSON step-deck pictures alike. */
+    @Test fun jniPdfExportsPicturesLinkedUnderAssets() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val directory = File(app.cacheDir, "pdf-staged-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val svg = "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><path d='M0 55L120 5' stroke='blue'/></svg>"
+            val data = "data:image/svg+xml;base64," + java.util.Base64.getEncoder().encodeToString(svg.toByteArray())
+            val assets = File(directory, "assets").apply { mkdirs() }
+            for (name in listOf("a", "wiki", "html", "json")) stagePdfAsset(assets, "assets/$name.svg", data)
+            val markdown = "# Pictures\n\n![a](assets/a.svg)\n\n![[assets/wiki.svg]]\n\n<img src=\"assets/html.svg\">\n\n" +
+                "```reze-steps\n{\"title\":\"J\",\"steps\":[{\"label\":\"A\",\"image\":\"assets/json.svg\"},{\"label\":\"B\",\"description\":\"b\"}]}\n```\n"
+            val output = File(directory, "document.pdf")
+            assertEquals("", PdfEngine.export(markdown, StudioState().pdf, assets.absolutePath, output.absolutePath))
+            val header = ByteArray(5)
+            assertEquals(5, output.inputStream().use { it.read(header) })
+            assertEquals("%PDF-", String(header, Charsets.US_ASCII))
+        } finally { directory.deleteRecursively() }
+    }
     @Test fun jniPdfRejectsReferencedAssetOverLimitBeforeWritingOutput() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         val directory = File(app.cacheDir, "pdf-assets-limit-${java.util.UUID.randomUUID()}").apply { mkdirs() }
