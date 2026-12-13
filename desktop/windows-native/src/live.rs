@@ -8,13 +8,14 @@ use windows::Win32::{Foundation::COLORREF, UI::Controls::RichEdit::*};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::{
-        CreatePen, CreateSolidBrush, DeleteObject, Ellipse, FillRect, GetDC, GetStockObject, InvalidateRect, Polyline,
-        Rectangle, ReleaseDC, RoundRect, SelectObject, HDC, NULL_BRUSH, PS_SOLID,
+        BitBlt, CreateCompatibleDC, CreateDIBSection, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, Ellipse,
+        FillRect, GdiFlush, GetDC, GetStockObject, InvalidateRect, Polyline, Rectangle, ReleaseDC, RoundRect,
+        SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HDC, NULL_BRUSH, PS_NULL, PS_SOLID, SRCCOPY,
     },
     UI::{
         Controls::{EM_CHARFROMPOS, EM_GETRECT, EM_GETSEL, EM_LINEINDEX, EM_POSFROMCHAR, EM_SETSEL},
         HiDpi::GetDpiForWindow,
-        WindowsAndMessaging::{GetClientRect, SendMessageW, WM_SETREDRAW},
+        WindowsAndMessaging::{GetClientRect, HideCaret, SendMessageW, ShowCaret, WM_SETREDRAW},
     },
 };
 
@@ -72,9 +73,19 @@ pub struct Ink {
     pub accent: u32,
     pub canvas: u32,
     pub outline: u32,
+    /// Read's code card colour, behind Live's fenced code.
+    pub surface: u32,
 }
 
+/// Inner padding of Live's code card, as GTK's.
+const CARD_TWIPS: i32 = 180;
+/// Room between the card and the blocks around it.
+const CARD_MARGIN_TWIPS: i32 = 150;
+
 pub struct Projection {
+    /// Fenced code blocks drawn on a card, and quotes with GTK's bar.
+    cards: Vec<Range<i32>>,
+    quotes: Vec<Range<i32>>,
     markers: Vec<Range<i32>>,
     line: Range<i32>,
     line_starts: Vec<i32>,
@@ -135,6 +146,7 @@ impl Projection {
         let accent = ink.accent;
         let canvas = ink.canvas;
         let ink_text = ink.text;
+        let surface = ink.surface;
         let faint = source;
         let source = faint.is_some();
         let quiet = blend(ink_text, canvas, 55);
@@ -258,6 +270,41 @@ impl Projection {
             .filter(|span| span.style == LiveStyle::Code)
             .map(|span| span.bytes.clone())
             .collect();
+        // Fenced blocks (not inline code, not diagrams drawn as pictures),
+        // their trailing line break left off the card.
+        let cards: Vec<(Range<i32>, bool)> = if source {
+            Vec::new()
+        } else {
+            in_code
+                .iter()
+                .filter(|bytes| {
+                    let fence = text[(*bytes).clone()].trim_start_matches(' ');
+                    fence.starts_with("```") || fence.starts_with("~~~")
+                })
+                .map(|bytes| {
+                    let body = text[bytes.clone()].trim_end_matches(['\n', '\r']);
+                    let end = bytes.start + body.len();
+                    let closing = body.lines().count() > 1
+                        && body.lines().last().is_some_and(|line| {
+                            let fence = line.trim_start_matches(' ');
+                            fence.starts_with("```") || fence.starts_with("~~~")
+                        });
+                    (offsets[bytes.start]..offsets[end], closing)
+                })
+                .filter(|(range, _)| range.start < range.end && !rendered(range.start))
+                .collect()
+        };
+        // Every quote in the styled band gets GTK's bar, not only repainted ones.
+        let quote_bars: Vec<Range<i32>> = if source {
+            Vec::new()
+        } else {
+            spans
+                .iter()
+                .filter(|span| span.style == LiveStyle::Quote)
+                .map(|span| offsets[span.bytes.start]..offsets[span.bytes.end])
+                .filter(|range| overlaps(range, &styled) && !rendered(range.start))
+                .collect()
+        };
 
         let skip: Vec<Range<usize>> = spans
             .iter()
@@ -425,6 +472,58 @@ impl Projection {
                 format.Base.dxRightIndent = QUOTE_TWIPS;
                 paragraph(edit, &(quote.start.max(styled.start)..quote.end.min(styled.end)), format);
             }
+            // GTK's code card: the text on the card's colour, inset from its
+            // edges, the fences quiet; `paint` rounds the card around it.
+            for (card, closing) in &cards {
+                let range = card.start.max(paint.start)..card.end.min(paint.end);
+                if range.start >= range.end {
+                    continue;
+                }
+                let mut back = CHARFORMAT2W::default();
+                back.Base.dwMask = CFM_BACKCOLOR;
+                back.crBackColor = COLORREF(surface);
+                apply(edit, &range, back);
+                let mut format = PARAFORMAT2::default();
+                format.Base.dwMask = PFM_STARTINDENT | PFM_RIGHTINDENT;
+                format.Base.dxStartIndent = CARD_TWIPS;
+                format.Base.dxRightIndent = CARD_TWIPS;
+                paragraph(edit, &range, format);
+                let mut quiet_fence = CHARFORMAT2W::default();
+                quiet_fence.Base.dwMask = CFM_COLOR;
+                quiet_fence.Base.crTextColor = COLORREF(blend(ink_text, canvas, 52));
+                let first = caret_line(&line_starts, end, card.start);
+                let last = caret_line(&line_starts, end, card.end);
+                let mut pad = PARAFORMAT2::default();
+                pad.Base.dwMask = PFM_SPACEBEFORE;
+                pad.dySpaceBefore = CARD_TWIPS * 2 / 3;
+                if overlaps(&(first.start..first.end + 1), &paint) {
+                    apply(edit, &(first.start..first.end.min(card.end)), quiet_fence);
+                    paragraph(edit, &(first.start..first.start), pad);
+                    // The margin goes on the paragraph above: Rich Edit paints
+                    // a line's background over its own space before.
+                    if first.start > 0 {
+                        let mut above = PARAFORMAT2::default();
+                        above.Base.dwMask = PFM_SPACEAFTER;
+                        above.dySpaceAfter = CARD_MARGIN_TWIPS;
+                        paragraph(edit, &(first.start - 1..first.start - 1), above);
+                    }
+                }
+                let mut pad = PARAFORMAT2::default();
+                pad.Base.dwMask = PFM_SPACEAFTER;
+                pad.dySpaceAfter = CARD_TWIPS * 2 / 3;
+                if last.start > first.start && overlaps(&(last.start..last.end + 1), &paint) {
+                    if *closing {
+                        apply(edit, &last, quiet_fence);
+                    }
+                    paragraph(edit, &(last.start..last.start), pad);
+                    if last.end < end {
+                        let mut below = PARAFORMAT2::default();
+                        below.Base.dwMask = PFM_SPACEBEFORE;
+                        below.dySpaceBefore = CARD_MARGIN_TWIPS;
+                        paragraph(edit, &(last.end + 1..last.end + 1), below);
+                    }
+                }
+            }
             // Nested list items: Read's 40 px per level (the top level keeps
             // its place at the margin, its bullet or box in the `- ` room).
             for span in &spans {
@@ -502,6 +601,8 @@ impl Projection {
             .filter(|range| overlaps(&(range.start..range.end + 1), &styled) && !rendered(range.start))
             .collect();
         Some(Self {
+            cards: cards.into_iter().map(|(range, _)| range).collect(),
+            quotes: quote_bars,
             markers,
             line,
             line_starts,
@@ -628,6 +729,36 @@ impl Projection {
         };
         let dc = GetDC(edit);
         let pixel = (dpi / 96).max(1);
+        // GTK's code cards: Rich Edit drew the text on the card's colour;
+        // the rest of the card is the page's colour, recoloured here inside
+        // a rounded rectangle, so text, selection and caret stay untouched.
+        // A line's reported top includes its space before and its height
+        // the space after: the card's padding, inside it.
+        HideCaret(edit);
+        for card in self.cards.iter().filter(|card| card.start <= last && card.end >= first) {
+            let top = line_height(card.start).0;
+            let (last_top, last_height) = line_height((card.end - 1).max(card.start));
+            let bottom = last_top + last_height;
+            let rect = RECT { left: page.left, top, right: page.right, bottom };
+            round_card(dc, rect, client, 12 * dpi / 96, self.ink.canvas, self.ink.surface, blend(self.ink.text, self.ink.canvas, 12));
+        }
+        // GTK's quote bar, in the room the quote's indent leaves.
+        for quote in self.quotes.iter().filter(|quote| quote.start <= last && quote.end >= first) {
+            let top = line_height(quote.start).0;
+            let (last_top, last_height) = line_height((quote.end - 1).max(quote.start));
+            let width = (3 * dpi / 96).max(2);
+            let x = page.left + 4 * dpi / 96;
+            let brush = CreateSolidBrush(blend(self.ink.accent, self.ink.canvas, 70));
+            let pen = CreatePen(PS_NULL, 0, 0);
+            let old_brush = SelectObject(dc, brush as _);
+            let old_pen = SelectObject(dc, pen as _);
+            RoundRect(dc, x, top, x + width + 1, last_top + last_height + 1, width, width);
+            SelectObject(dc, old_brush);
+            SelectObject(dc, old_pen);
+            DeleteObject(brush as _);
+            DeleteObject(pen as _);
+        }
+        ShowCaret(edit);
         for rule in self.rules.iter().filter(|rule| visible(rule.end) && !overlaps(&(rule.start..rule.end + 1), &self.line)) {
             let (top, height) = line_height(rule.end);
             fill(dc, page.left, top + height / 2, page.right, top + height / 2 + pixel, blend(self.ink.text, self.ink.canvas, 72));
@@ -805,7 +936,7 @@ fn exact(twips: i32) -> PARAFORMAT2 {
 
 fn reset_paragraph() -> PARAFORMAT2 {
     let mut format = PARAFORMAT2::default();
-    format.Base.dwMask = PFM_LINESPACING | PFM_STARTINDENT | PFM_RIGHTINDENT | PFM_SPACEAFTER;
+    format.Base.dwMask = PFM_LINESPACING | PFM_STARTINDENT | PFM_RIGHTINDENT | PFM_SPACEAFTER | PFM_SPACEBEFORE;
     format
 }
 
@@ -873,7 +1004,8 @@ pub fn blend(a: u32, b: u32, percent: u32) -> u32 {
 fn normal(ink: u32, em: u32) -> CHARFORMAT2W {
     let mut style = CHARFORMAT2W::default();
     style.Base.dwMask = CFM_HIDDEN | CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT | CFM_UNDERLINE | CFM_UNDERLINETYPE;
-    style.Base.dwMask |= CFM_COLOR | CFM_OFFSET;
+    style.Base.dwMask |= CFM_COLOR | CFM_OFFSET | CFM_BACKCOLOR;
+    style.Base.dwEffects |= CFE_AUTOBACKCOLOR;
     style.Base.crTextColor = COLORREF(ink);
     size(&mut style, (em * 15) as i32);
     face(&mut style, crate::fonts::body());
@@ -884,7 +1016,8 @@ fn normal(ink: u32, em: u32) -> CHARFORMAT2W {
 // Source folding owns CFM_HIDDEN, including across syntax refreshes.
 fn plain(ink: u32) -> CHARFORMAT2W {
     let mut style = CHARFORMAT2W::default();
-    style.Base.dwMask = CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT | CFM_UNDERLINE | CFM_UNDERLINETYPE | CFM_COLOR | CFM_OFFSET;
+    style.Base.dwMask = CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT | CFM_UNDERLINE | CFM_UNDERLINETYPE | CFM_COLOR | CFM_OFFSET | CFM_BACKCOLOR;
+    style.Base.dwEffects = CFE_AUTOBACKCOLOR;
     style.Base.crTextColor = COLORREF(ink);
     style
 }
@@ -1231,4 +1364,73 @@ fn grammar_ranges(text: &str, skip: &[Range<usize>]) -> Vec<Range<usize>> {
     }
     found.sort_by_key(|range| range.start);
     found
+}
+
+/// Recolour the `from` pixels of `rect` (within `clip`) to `to`, inside a
+/// rounded rectangle of `radius` with a hairline `edge`, anti-aliased at the
+/// corners. Only exact `from` pixels change, so it can run on every paint.
+unsafe fn round_card(dc: HDC, rect: RECT, clip: RECT, radius: i32, from: u32, to: u32, edge: u32) {
+    let area = RECT {
+        left: rect.left.max(clip.left),
+        top: rect.top.max(clip.top),
+        right: rect.right.min(clip.right),
+        bottom: rect.bottom.min(clip.bottom),
+    };
+    let (width, height) = (area.right - area.left, area.bottom - area.top);
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let memory = CreateCompatibleDC(dc);
+    let mut info = BITMAPINFO::default();
+    info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    let mut bits: *mut c_void = null_mut();
+    let bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+    if bitmap.is_null() || bits.is_null() {
+        DeleteDC(memory);
+        return;
+    }
+    let old = SelectObject(memory, bitmap as _);
+    BitBlt(memory, 0, 0, width, height, dc, area.left, area.top, SRCCOPY);
+    GdiFlush();
+    let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), (width * height) as usize);
+    // A COLORREF is 0x00BBGGRR; a DIB pixel 0x00RRGGBB.
+    let swap = |c: u32| (c & 0xff) << 16 | (c & 0xff00) | (c >> 16) & 0xff;
+    let (from, to, edge) = (swap(from), swap(to), swap(edge));
+    let mix = |a: u32, b: u32, t: f32| {
+        let channel = |shift: u32| {
+            let (x, y) = (((a >> shift) & 255) as f32, ((b >> shift) & 255) as f32);
+            ((x + (y - x) * t).round() as u32) << shift
+        };
+        channel(0) | channel(8) | channel(16)
+    };
+    let (w, h, r) = ((rect.right - rect.left) as f32, (rect.bottom - rect.top) as f32, radius as f32);
+    for row in 0..height {
+        let y = (area.top + row - rect.top) as f32 + 0.5;
+        for column in 0..width {
+            let index = (row * width + column) as usize;
+            if pixels[index] & 0xffffff != from {
+                continue;
+            }
+            let x = (area.left + column - rect.left) as f32 + 0.5;
+            // Signed distance to the rounded rectangle's edge (negative inside).
+            let (dx, dy) = ((x - w / 2.0).abs() - (w / 2.0 - r), (y - h / 2.0).abs() - (h / 2.0 - r));
+            let outside = (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() + dx.max(dy).min(0.0) - r;
+            let cover = (0.5 - outside).clamp(0.0, 1.0);
+            if cover <= 0.0 {
+                continue;
+            }
+            // The hairline: the outermost pixel ring.
+            let ring = (1.5 + outside).clamp(0.0, 1.0);
+            let fill = mix(to, edge, ring);
+            pixels[index] = mix(from, fill, cover);
+        }
+    }
+    BitBlt(dc, area.left, area.top, width, height, memory, 0, 0, SRCCOPY);
+    SelectObject(memory, old);
+    DeleteObject(bitmap as _);
+    DeleteDC(memory);
 }

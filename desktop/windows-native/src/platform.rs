@@ -2433,6 +2433,7 @@ impl Window {
             point.x
         };
         let lines: Vec<&str> = text.split('\n').map(|line| line.trim_end_matches('\r')).collect();
+        let live = self.mode.get() == Mode::Live;
         // Typing touches the caret's paragraph and the one before it (Enter).
         let caret_line = near.map(|at| {
             let mut start = 0;
@@ -2447,10 +2448,19 @@ impl Window {
             let wanted = caret_line.is_none_or(|at| index + 1 >= at && index <= at);
             if wanted {
                 let marker = prefix.find(line).map_or(0, |found| line[..found.end()].encode_utf16().count());
-                let offset = if marker == 0 || marker == length {
+                // Live hides `>` away from the caret: hang from after it, as
+                // GTK, rather than from wherever it was when this ran.
+                let quoted = if live {
+                    let trimmed = line.trim_start_matches(|ch: char| ch == '>' || ch == ' ' || ch == '\t');
+                    let quote = &line[..line.len() - trimmed.len()];
+                    if quote.contains('>') { quote.encode_utf16().count().min(marker) } else { 0 }
+                } else {
+                    0
+                };
+                let offset = if marker == 0 || marker == length || marker == quoted {
                     0
                 } else {
-                    (x_at(start + marker) - x_at(start)).max(0) * 1440 / dpi
+                    (x_at(start + marker) - x_at(start + quoted)).max(0) * 1440 / dpi
                 };
                 let mut current = PARAFORMAT2::default();
                 current.Base.cbSize = std::mem::size_of::<PARAFORMAT2>() as u32;
@@ -4545,6 +4555,7 @@ impl Window {
                     accent: colors.accent,
                     canvas: colors.canvas,
                     outline: colors.outline,
+                    surface: colors.surface,
                 },
                 self.session
                     .borrow()
@@ -4831,6 +4842,10 @@ impl Window {
         }
         if !park && parked.is_none() && (previous == Mode::Live) != (mode == Mode::Live) {
             self.style_editor(mode);
+        }
+        // Quotes hang differently in Live (their `>` hidden) and Source.
+        if mode != Mode::Read && (previous == Mode::Live) != (mode == Mode::Live) && !resume {
+            self.hang_paragraphs(None);
         }
         // Live clears its own hidden markers before Source restores folds.
         self.show_folds(previous);
