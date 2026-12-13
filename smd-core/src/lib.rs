@@ -945,6 +945,7 @@ struct Renderer<'a> {
     assets: &'a HashMap<String, Vec<u8>>,
     footnote_defs: HashMap<String, Vec<Event<'a>>>,
     emitted_footnotes: HashMap<String, String>,
+    footnote_number: &'a std::cell::Cell<usize>,
     footnote_depth: usize,
     headings: HashMap<String, usize>,
     heading_counts: HashMap<String, usize>,
@@ -1194,7 +1195,9 @@ impl<'a> Renderer<'a> {
                         if self.footnote_depth >= MAX_FOOTNOTE_NESTING_DEPTH {
                             bail!("Footnote nesting exceeds maximum depth of {MAX_FOOTNOTE_NESTING_DEPTH}");
                         }
-                        let label_id = format!("smd.footnote.{}", self.emitted_footnotes.len() + 1);
+                        let number = self.footnote_number.get() + 1;
+                        self.footnote_number.set(number);
+                        let label_id = format!("smd.footnote.{number}");
                         self.emitted_footnotes.insert(key, label_id.clone());
                         let saved_events = std::mem::replace(&mut self.events, def_events.into_iter().peekable());
                         let saved_link_depth = std::mem::replace(&mut self.link_depth, 0);
@@ -1235,7 +1238,7 @@ impl<'a> Renderer<'a> {
                             let lang_token = braced.unwrap_or_else(|| info.split_whitespace().next().unwrap_or(""));
                             let lang = smd_document::fence_language(lang_token).to_ascii_lowercase();
                             if ["smd-steps", "smd-step-grid"].contains(&lang.as_str()) {
-                                out.push_str(&step_grid::render(&code, self.assets)?);
+                                out.push_str(&step_grid::render(&code, self.assets, self.footnote_number)?);
                                 continue;
                             }
                             if lang == "mermaid" {
@@ -1327,19 +1330,46 @@ impl<'a> Renderer<'a> {
                             // CommonMark may split literal brackets into several
                             // Text events. Match the first complete logical line,
                             // not only its first text fragment.
-                            let first_line = if matches!(self.events.peek(), Some(Event::Start(Tag::Paragraph))) {
-                                self.events.clone().skip(1).take_while(|event| !matches!(event, Event::SoftBreak | Event::HardBreak | Event::End(TagEnd::Paragraph))).filter_map(|event| match event { Event::Text(value) | Event::Code(value) => Some(value.to_string()), _ => None }).collect::<String>()
-                            } else { String::new() };
-                            let callout = first_line.strip_prefix("[!").and_then(|v| v.split_once(']')).map(|(kind, title)| (kind.to_lowercase(), title.trim_start_matches(['+', '-']).trim().to_string()));
-                            let (body, accent) = if let Some((kind, title)) = callout {
+                            let marker = self.events.clone().skip(1)
+                                .map_while(|event| match event { Event::Text(value) => Some(value.to_string()), _ => None })
+                                .collect::<String>();
+                            let callout = marker.strip_prefix("[!").and_then(|v| v.split_once(']'))
+                                .filter(|_| matches!(self.events.peek(), Some(Event::Start(Tag::Paragraph))));
+                            let (body, accent) = if let Some((kind, rest)) = callout {
+                                let kind = kind.to_lowercase();
+                                let mut skip = marker.len() - rest.trim_start_matches(['+', '-']).trim_start().len();
                                 self.events.next();
-                                while !matches!(self.events.peek(), None | Some(Event::SoftBreak | Event::HardBreak | Event::End(TagEnd::Paragraph))) { self.events.next(); }
+                                // Keep inline events intact so titles use the same math and
+                                // reference handling as the rest of the document.
+                                let mut title_events = Vec::new();
+                                while !matches!(self.events.peek(), None | Some(Event::SoftBreak | Event::HardBreak | Event::End(TagEnd::Paragraph))) {
+                                    let event = self.events.next().unwrap();
+                                    if let Event::Text(value) = &event {
+                                        if skip >= value.len() {
+                                            skip -= value.len();
+                                            continue;
+                                        }
+                                        if skip > 0 {
+                                            title_events.push(Event::Text(value[skip..].to_owned().into()));
+                                            skip = 0;
+                                            continue;
+                                        }
+                                    }
+                                    title_events.push(event);
+                                }
                                 if matches!(self.events.peek(), Some(Event::SoftBreak | Event::HardBreak)) { self.events.next(); }
-                                let title = if title.is_empty() { kind.clone() } else { title };
+                                let title = if title_events.is_empty() {
+                                    text(&kind)
+                                } else {
+                                    let saved = std::mem::replace(&mut self.events, title_events.into_iter().peekable());
+                                    let title = self.render(None);
+                                    self.events = saved;
+                                    title?
+                                };
                                 let body = self.render(Some(TagEnd::Paragraph))? + "\n\n" + &self.render(Some(close))?;
                                 let accent = match kind.as_str() { "tip" | "hint" | "success" | "check" | "done" => "#14735b", "warning" | "caution" => "#946200", "danger" | "error" | "failure" | "fail" | "missing" => "#b3261e", _ => "#315d99" };
                                 let icon = match kind.as_str() {"tip"|"hint"=>"tip","warning"|"caution"=>"warning","danger"|"error"=>"error","success"|"check"|"done"=>"success","question"|"faq"=>"question","answer"|"solution"=>"answer","example"=>"example","quote"|"cite"=>"quote",_=>"info"};
-                                (format!("#block(sticky: true, below: .7em)[#text(weight: \"bold\", fill: rgb(\"{accent}\"))[#box(image(\"__smd_icon_{icon}.svg\", width: 11pt)) #h(4pt) {}]]\n\n{body}", text(&title)), accent)
+                                (format!("#block(sticky: true, below: .7em)[#text(weight: \"bold\", fill: rgb(\"{accent}\"))[#box(image(\"__smd_icon_{icon}.svg\", width: 11pt)) #h(4pt) {}]]\n\n{body}", title), accent)
                             } else { (self.render(Some(close))?, "#315d99") };
                             out.push_str(&format!("\n#block(width: 100%, breakable: true, fill: if smd-themed {{ smd-callout-fill }} else {{ color.mix((white, 94%), (rgb(\"{accent}\"), 6%)) }}, stroke: (left: 2pt + rgb(\"{accent}\")), inset: 10pt, radius: 4pt)[{body}]\n\n"));
                         },
@@ -1475,12 +1505,12 @@ impl Drop for DepthGuard {
     }
 }
 
-pub(crate) fn render_fragment(markdown: &str, assets: &HashMap<String, Vec<u8>>) -> Result<String> {
+pub(crate) fn render_fragment(markdown: &str, assets: &HashMap<String, Vec<u8>>, footnote_number: &std::cell::Cell<usize>) -> Result<String> {
     let _depth = DepthGuard::enter(&FRAGMENT_DEPTH, MAX_STEP_NESTING_DEPTH, "Step cards")?;
     let body = frontmatter::strip_frontmatter(markdown);
     let stripped = strip_percent_comments(body);
     let normalized = normalize_table_math(&normalize_callouts_body(&smd_document::repair::mask_dollar_runs(&stripped)));
-    let mut events = study::enrich_events(&normalized, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_SUBSCRIPT | Options::ENABLE_SUPERSCRIPT | Options::ENABLE_MATH);
+    let mut events = study::enrich_events(&normalized, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_SUBSCRIPT | Options::ENABLE_SUPERSCRIPT | Options::ENABLE_TASKLISTS | Options::ENABLE_MATH | Options::ENABLE_FOOTNOTES);
     number_environments(&mut events);
     let mut equations = HashMap::new();
     for event in &events {
@@ -1488,7 +1518,8 @@ pub(crate) fn render_fragment(markdown: &str, assets: &HashMap<String, Vec<u8>>)
             equations::analyze_display_equation(v, &mut equations);
         }
     }
-    Renderer { events: events.into_iter().peekable(), assets, footnote_defs: HashMap::new(), emitted_footnotes: HashMap::new(), footnote_depth: 0, headings: HashMap::new(), heading_counts: HashMap::new(), equations, emitted_equation_anchors: HashSet::new(), cell_has_math: None, link_depth: 0 }.render(None)
+    let footnote_defs = collect_footnote_definitions(&events);
+    Renderer { events: events.into_iter().peekable(), assets, footnote_defs, footnote_number, emitted_footnotes: HashMap::new(), footnote_depth: 0, headings: HashMap::new(), heading_counts: HashMap::new(), equations, emitted_equation_anchors: HashSet::new(), cell_has_math: None, link_depth: 0 }.render(None)
 }
 
 pub fn source(markdown: &str, options: &PdfOptions, assets: &HashMap<String, Vec<u8>>) -> Result<String> {
@@ -1505,7 +1536,7 @@ pub fn source(markdown: &str, options: &PdfOptions, assets: &HashMap<String, Vec
     let mut headings = HashMap::new();
     let mut equations = HashMap::new();
     collect_emitted_targets(&events, &footnote_defs, &mut HashSet::new(), &mut headings, &mut equations)?;
-    let mut renderer = Renderer { events: events.into_iter().peekable(), assets, footnote_defs, emitted_footnotes: HashMap::new(), footnote_depth: 0, headings, heading_counts: HashMap::new(), equations, emitted_equation_anchors: HashSet::new(), cell_has_math: None, link_depth: 0 };
+    let mut renderer = Renderer { footnote_number: &std::cell::Cell::new(0), events: events.into_iter().peekable(), assets, footnote_defs, emitted_footnotes: HashMap::new(), footnote_depth: 0, headings, heading_counts: HashMap::new(), equations, emitted_equation_anchors: HashSet::new(), cell_has_math: None, link_depth: 0 };
     let body = renderer.render(None)?;
     let template: &str = if options.page_numbers { include_str!("document.typ") } else { &typesetter::UNNUMBERED_DOCUMENT_TEMPLATE };
     let paper=match options.page_size.as_str() {"letter"=>"us-letter","legal"=>"us-legal","tabloid"=>"us-tabloid","executive"=>"us-executive",other=>other};
@@ -1888,6 +1919,28 @@ P(A\cup B\cup C)=&P(A)+P(B)+P(C)\\
         assert!(rendered.contains("#text(\"TIP-AFTER-EQUATION\")"));
     }
     #[test]
+    fn pdf_preserves_callout_title_math() {
+        for title in ["$x^2$", "Find $x$ and $y$"] {
+            let md = format!("> [!TIP]+ {title}\n> Body\n");
+            let rendered = source(&md, &PdfOptions::default(), &HashMap::new()).unwrap();
+            let header = rendered.split_once("#h(4pt) ").unwrap().1.split_once("]]").unwrap().0;
+            assert_eq!(header.matches("scope: smd-math-scope").count(), title.matches('$').count() / 2);
+            assert!(rendered.contains("#text(\"Body\")"));
+            export(&md, &PdfOptions::default(), &HashMap::new()).unwrap();
+        }
+    }
+
+    #[test]
+    fn pdf_preserves_step_tasks_and_local_footnotes() {
+        let md = "Main[^x]\n\n[^x]: Outer\n\n```reze-steps\n# Steps\n## First\n- [ ] Start[^x] again[^x]\n\n[^x]: Alpha\n\n## Second\n- [x] Finish[^x]\n\n[^x]: Beta\n```\n";
+        let rendered = source(md, &PdfOptions::default(), &HashMap::new()).unwrap();
+        assert!(rendered.contains('☑') && rendered.contains('☐'));
+        assert_eq!(rendered.matches("#footnote[").count(), 3);
+        assert_eq!(rendered.matches("#footnote(<").count(), 1);
+        export(md, &PdfOptions::default(), &HashMap::new()).unwrap();
+    }
+
+    #[test]
     fn callouts_match_split_bracket_events() {
         for md in ["> [!TIP] Learn\n> Try it first.\n", "> \\[!TIP] Learn\n> Try it first.\n"] {
             let rendered = source(md, &PdfOptions::default(), &HashMap::new()).unwrap();
@@ -2144,6 +2197,7 @@ P(A\cup B\cup C)=&P(A)+P(B)+P(C)\\
             assets: &HashMap::new(),
             footnote_defs: HashMap::new(),
             emitted_footnotes: HashMap::new(),
+            footnote_number: &std::cell::Cell::new(0),
             footnote_depth: 0,
             headings: HashMap::new(),
             heading_counts: HashMap::new(),
@@ -2185,6 +2239,7 @@ P(A\cup B\cup C)=&P(A)+P(B)+P(C)\\
                     assets: &HashMap::new(),
                     footnote_defs,
                     emitted_footnotes: HashMap::new(),
+                    footnote_number: &std::cell::Cell::new(0),
                     footnote_depth: 0,
                     headings: HashMap::new(),
                     heading_counts: HashMap::new(),

@@ -8,10 +8,10 @@ struct Deck { title: String, steps: Vec<Step> }
 #[derive(Deserialize)]
 struct Step { label: String, image: Option<String>, description: Option<String>, markdown: Option<String>, diagram: Option<serde_json::Value>, chart: Option<serde_json::Value> }
 
-pub fn render(source: &str, assets: &HashMap<String, Vec<u8>>) -> Result<String> {
+pub fn render(source: &str, assets: &HashMap<String, Vec<u8>>, footnote_number: &std::cell::Cell<usize>) -> Result<String> {
     if source.len() > 480_000 { bail!("Step cards exceed the export size limit"); }
     if !source.trim_start().starts_with('{') {
-        return render_markdown(source, assets);
+        return render_markdown(source, assets, footnote_number);
     }
     let deck: Deck = serde_json::from_str(source)?;
     if deck.title.trim().is_empty() || deck.title.len() > 480 || !(2..=40).contains(&deck.steps.len()) { bail!("Invalid step cards title or number of steps"); }
@@ -52,11 +52,11 @@ pub fn render(source: &str, assets: &HashMap<String, Vec<u8>>) -> Result<String>
             if let Some(markdown) = &step.markdown {
                 if markdown.len() > 100_000 { bail!("Step Markdown exceeds the export size limit"); }
                 if step.image.is_some() { out.push_str("], ["); }
-                out.push_str(&crate::render_fragment(markdown, assets)?);
+                out.push_str(&crate::render_fragment(markdown, assets, footnote_number)?);
                 if step.image.is_some() { out.push_str("])"); }
             }
             // Descriptions are Markdown too ($maths$, **emphasis**), as on screen.
-            if let Some(description) = &step.description { out.push_str(&format!("\n{}\n", crate::render_fragment(description, assets)?)); }
+            if let Some(description) = &step.description { out.push_str(&format!("\n{}\n", crate::render_fragment(description, assets, footnote_number)?)); }
             out.push_str("],\n");
         }
         out.push_str(")]\n");
@@ -67,7 +67,7 @@ pub fn render(source: &str, assets: &HashMap<String, Vec<u8>>) -> Result<String>
 
 /// A Markdown deck: every step in turn, full width, each labelled with its
 /// number, so nothing that slides on screen is lost on paper.
-fn render_markdown(source: &str, assets: &HashMap<String, Vec<u8>>) -> Result<String> {
+fn render_markdown(source: &str, assets: &HashMap<String, Vec<u8>>, footnote_number: &std::cell::Cell<usize>) -> Result<String> {
     let Some(deck) = smd_document::parse_steps(source) else { bail!("Invalid step cards: start each step with a \"## Label\" line") };
     let count = deck.steps.len();
     let mut out = String::from("\n");
@@ -75,14 +75,14 @@ fn render_markdown(source: &str, assets: &HashMap<String, Vec<u8>>) -> Result<St
         out.push_str(&format!("#block(above: .8em, below: 5pt, sticky: true)[#strong[{}]]\n", text(&deck.title)));
     }
     if !deck.intro.is_empty() {
-        out.push_str(&format!("#block(below: 6pt)[{}]\n", crate::render_fragment(&deck.intro, assets)?));
+        out.push_str(&format!("#block(below: 6pt)[{}]\n", crate::render_fragment(&deck.intro, assets, footnote_number)?));
     }
     for (index, step) in deck.steps.iter().enumerate() {
         if step.body.len() > 100_000 { bail!("Step Markdown exceeds the export size limit"); }
         let label = text(&format!("Step {} of {count} · {}", index + 1, deck.label(index)));
         out.push_str(&format!(
             "#block(width: 100%, breakable: true, above: 6pt, below: 8pt, inset: (left: 10pt, y: 2pt), stroke: (left: 1.5pt + luma(190)))[#block(below: 5pt, sticky: true)[#text(size: .92em)[#strong[{label}]]]\n{}\n]\n",
-            crate::render_fragment(&step.body, assets)?
+            crate::render_fragment(&step.body, assets, footnote_number)?
         ));
     }
     out.push('\n');
@@ -180,9 +180,9 @@ mod tests {
     fn missing_frames_or_unprepared_diagrams_fail_visibly() {
         let (md, _) = fixture(3);
         assert!(source(&md,&PdfOptions::default(),&HashMap::new()).unwrap_err().to_string().contains("Image unavailable"));
-        assert!(render(r#"{"title":"X","steps":[{"label":"A","diagram":{}},{"label":"B","description":"Text"}]}"#,&HashMap::new()).is_err());
-        assert!(render(r#"{"title":"X","steps":[{"label":"A","chart":{}},{"label":"B","description":"Text"}]}"#,&HashMap::new()).is_err());
-        let charted = render(r#"{"title":"X","steps":[{"label":"A","chart":{"series":[{"expression":"x^2"}]}},{"label":"B","description":"Text"}]}"#,&HashMap::new()).unwrap();
+        assert!(render(r#"{"title":"X","steps":[{"label":"A","diagram":{}},{"label":"B","description":"Text"}]}"#,&HashMap::new(), &std::cell::Cell::new(0)).is_err());
+        assert!(render(r#"{"title":"X","steps":[{"label":"A","chart":{}},{"label":"B","description":"Text"}]}"#,&HashMap::new(), &std::cell::Cell::new(0)).is_err());
+        let charted = render(r#"{"title":"X","steps":[{"label":"A","chart":{"series":[{"expression":"x^2"}]}},{"label":"B","description":"Text"}]}"#,&HashMap::new(), &std::cell::Cell::new(0)).unwrap();
         assert!(charted.contains("format: \"svg\""));
     }
 
