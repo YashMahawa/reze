@@ -316,8 +316,11 @@ impl Writer<'_> {
                     if let (RunKind::DisplayMath, Some(tag)) = (run.kind, run.tag.as_deref()) {
                         // GTK's numbered equation: the formula centred on the
                         // line, its number ("(3)") at the right margin.
-                        append(&self.out, "\n", &look);
+                        if !self.at_line_start() {
+                            append(&self.out, "\n", &look);
+                        }
                         let line = objc2_foundation::NSMutableCopying::mutableCopy(&**para);
+                        self.display_spacing(&line, size);
                         let tabs = [
                             unsafe { NSTextTab::initWithTextAlignment_location_options(NSTextTab::alloc(), NSTextAlignment::Center, room / 2.0, &NSDictionary::new()) },
                             unsafe { NSTextTab::initWithTextAlignment_location_options(NSTextTab::alloc(), NSTextAlignment::Right, room - 16.0, &NSDictionary::new()) },
@@ -337,8 +340,13 @@ impl Writer<'_> {
                     }
                     if run.kind == RunKind::DisplayMath {
                         // Centred on its own line, as GTK sets a display formula.
-                        append(&self.out, "\n", &look);
+                        // Only text before it in the paragraph needs a break:
+                        // at a block's start that made an empty line above it.
+                        if !self.at_line_start() {
+                            append(&self.out, "\n", &look);
+                        }
                         let centred = objc2_foundation::NSMutableCopying::mutableCopy(&**para);
+                        self.display_spacing(&centred, size);
                         centred.setAlignment(NSTextAlignment::Center);
                         // The text's 1.65 leading would stretch the formula's
                         // tall line by two thirds; GTK sets it at its height.
@@ -500,9 +508,28 @@ impl Writer<'_> {
         if task.is_some() {
             body = &owned;
         }
+        let start = self.out.length();
         self.runs(body, size, &para, block.kind == BlockKind::Heading, quiet, room);
-        let end = Look { font: font(size, false, false, false), color: ink.text.clone(), paragraph: para, strike: false, shade: None };
-        append(&self.out, "\n", &end);
+        // A block that ends in a display formula has ended its line already;
+        // another break would leave an empty line under the formula.
+        if self.out.length() == start || !self.at_line_start() {
+            let end = Look { font: font(size, false, false, false), color: ink.text.clone(), paragraph: para, strike: false, shade: None };
+            append(&self.out, "\n", &end);
+        }
+    }
+
+    /// Whether the text so far ends a line (or there is none).
+    fn at_line_start(&self) -> bool {
+        let length = self.out.length();
+        length == 0 || self.out.string().characterAtIndex(length - 1) == u16::from(b'\n')
+    }
+
+    /// GTK's `.katex-display`: `.6em` padding plus `5 px` of struts above
+    /// and below, and a `1em` margin that collapses with the paragraph's.
+    fn display_spacing(&self, style: &NSMutableParagraphStyle, size: f64) {
+        let gap = 0.6 * size + 5.0 + size.max(0.95 * body());
+        style.setParagraphSpacingBefore((gap - self.space_left()).max(0.0));
+        style.setParagraphSpacing(gap);
     }
 
     /// A fenced or indented code block: monospaced, on a tinted, padded
