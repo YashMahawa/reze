@@ -1426,6 +1426,7 @@ impl Delegate {
             sidebar.set_ink(self.ink().1);
         }
         let (scheme, ink) = self.ink();
+        crate::popmenu::set_colors(&ink);
         let chosen = crate::theme::chosen_scheme(&self.shown_appearance()).to_owned();
         let app = NSApplication::sharedApplication(self.mtm());
         let appearance = match (chosen.as_str(), scheme) {
@@ -2982,27 +2983,25 @@ impl Delegate {
         }
     }
 
-    /// A menu under a chrome control.
+    /// A menu under a chrome control: GTK's drawn popover menu, whose
+    /// choice sends the item's action to the app as its menu item did.
     fn chrome_menu(&self, at: NSRect, items: &[(&str, Option<Sel>)]) {
         let Some(chrome) = self.ivars().chrome.get() else { return };
-        let mtm = self.mtm();
-        let menu = NSMenu::new(mtm);
-        menu.setAutoenablesItems(false);
-        for (title, action) in items {
-            if title.is_empty() {
-                menu.addItem(&NSMenuItem::separatorItem(mtm));
-                continue;
-            }
-            let item = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(&crate::i18n::tr(title)), *action, ns_string!("")) };
-            let target: &AnyObject = self;
-            match action {
-                Some(_) => unsafe { item.setTarget(Some(target)) },
-                None => item.setEnabled(false),
-            }
-            menu.addItem(&item);
-        }
+        let entries = items
+            .iter()
+            .map(|(title, action)| match (title.is_empty(), action) {
+                (true, _) => crate::popmenu::Entry::separator(),
+                (false, Some(_)) => crate::popmenu::Entry::new(crate::i18n::tr(title)),
+                (false, None) => crate::popmenu::Entry { title: crate::i18n::tr(title), enabled: false },
+            })
+            .collect();
+        let actions: Vec<Option<Sel>> = items.iter().map(|(_, action)| *action).collect();
+        let app = objc2::rc::Weak::from(self);
         let view: &NSView = chrome;
-        menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(at.origin.x, at.origin.y + at.size.height + 4.0), Some(view));
+        crate::popmenu::show(view, at, entries, false, move |index| {
+            let (Some(app), Some(Some(action))) = (app.load(), actions.get(index)) else { return };
+            let _: *mut AnyObject = unsafe { msg_send![&*app, performSelector: *action, withObject: std::ptr::null::<AnyObject>()] };
+        });
     }
 
     fn export_menu(&self, at: NSRect) {
