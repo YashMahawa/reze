@@ -545,7 +545,7 @@ impl Window {
             0,
             windows_sys::w!("Find in this note") as isize,
         );
-        SendMessageW(field, EM_LIMITTEXT, 256, 0);
+        SendMessageW(field, EM_LIMITTEXT, 0, 0);
         let replace = CreateWindowExW(
             0,
             windows_sys::w!("EDIT"),
@@ -565,7 +565,7 @@ impl Window {
         }
         SendMessageW(replace, WM_SETFONT, self.font.get() as usize, 1);
         SendMessageW(replace, 0x1501, 0, wide(&crate::i18n::tr("Replace with")).as_ptr() as isize);
-        SendMessageW(replace, EM_LIMITTEXT, 256, 0);
+        SendMessageW(replace, EM_LIMITTEXT, 0, 0);
         for &(id, name) in FIND_ACTIONS.iter().chain(REPLACE_ACTIONS) {
             let control = CreateWindowExW(
                 0,
@@ -2481,10 +2481,7 @@ impl Window {
         if !self.find_active.get() {
             return;
         }
-        let field = GetDlgItem(parent, FIND_ENTRY as i32);
-        let mut buffer = [0u16; 257];
-        let len = GetWindowTextW(field, buffer.as_mut_ptr(), buffer.len() as i32).max(0) as usize;
-        let query = String::from_utf16_lossy(&buffer[..len]);
+        let query = field_text(GetDlgItem(parent, FIND_ENTRY as i32));
         let in_reader = self.mode.get() == Mode::Read;
         let mut reader_matches = Vec::new();
         let mut source_matches = Vec::new();
@@ -2520,8 +2517,15 @@ impl Window {
             if in_reader {
                 self.find_index.get().min(count - 1)
             } else {
+                let editor = self.source.get();
                 let mut caret = 0u32;
-                SendMessageW(self.source.get(), EM_GETSEL, &mut caret as *mut u32 as usize, 0);
+                SendMessageW(editor, EM_GETSEL, &mut caret as *mut u32 as usize, 0);
+                // As GTK: a caret scrolled out of view no longer anchors the
+                // search; it starts from the page being read.
+                let (top, bottom) = visible_chars(editor);
+                if caret < top || caret > bottom {
+                    caret = top;
+                }
                 source_matches.iter().position(|range| range.start >= caret).unwrap_or(0)
             }
         } else {
@@ -2561,11 +2565,7 @@ impl Window {
         if !matches!(self.mode.get(), Mode::Source | Mode::Split) {
             return;
         }
-        let read = |id: usize| {
-            let mut buffer = [0u16; 257];
-            let len = GetWindowTextW(GetDlgItem(parent, id as i32), buffer.as_mut_ptr(), buffer.len() as i32).max(0) as usize;
-            String::from_utf16_lossy(&buffer[..len])
-        };
+        let read = |id: usize| field_text(GetDlgItem(parent, id as i32));
         let (query, with) = (read(FIND_ENTRY), read(REPLACE_ENTRY));
         let options = self.find_options.get();
         let Some(Ok(search)) = (!query.is_empty()).then(|| find::Search::new(&query, options)) else {
@@ -7688,4 +7688,23 @@ unsafe fn folded_tools(hwnd: HWND) -> &'static [usize] {
     } else {
         &[AGENTS, SHARE, FIND]
     }
+}
+
+/// A field's whole text: Find and Replace take long patterns and pasted
+/// paragraphs, as GTK's do, so there is no fixed-size buffer.
+unsafe fn field_text(field: HWND) -> String {
+    let mut buffer = vec![0u16; GetWindowTextLengthW(field).max(0) as usize + 1];
+    let len = GetWindowTextW(field, buffer.as_mut_ptr(), buffer.len() as i32).max(0) as usize;
+    String::from_utf16_lossy(&buffer[..len])
+}
+
+/// The first and last characters a RichEdit shows.
+unsafe fn visible_chars(editor: HWND) -> (u32, u32) {
+    let mut client = RECT::default();
+    GetClientRect(editor, &mut client);
+    let mut top = POINTL { x: 1, y: 1 };
+    let mut bottom = POINTL { x: client.right - 1, y: client.bottom - 1 };
+    let first = SendMessageW(editor, EM_CHARFROMPOS, 0, &mut top as *mut POINTL as isize).max(0) as u32;
+    let last = SendMessageW(editor, EM_CHARFROMPOS, 0, &mut bottom as *mut POINTL as isize).max(0) as u32;
+    (first, last.max(first))
 }

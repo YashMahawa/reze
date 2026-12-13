@@ -10,6 +10,9 @@ pub struct Options {
 
 pub struct Search {
     exact: Regex,
+    /// A literal term ignoring case, matched on case-folded text as GTK's
+    /// Find does, so `STRASSE` finds `Straße`.
+    folded: Option<Regex>,
     fuzzy: Option<Fuzzy>,
 }
 
@@ -34,8 +37,23 @@ impl Search {
             .case_insensitive(!options.case)
             .size_limit(1 << 20)
             .build()?;
+        let folded = if options.case || options.regex {
+            None
+        } else {
+            let term = regex::escape(&casefold(query));
+            let term = if options.word { format!(r"\b(?:{term})\b") } else { term };
+            Some(RegexBuilder::new(&term).size_limit(1 << 20).build()?)
+        };
         let fuzzy = (!options.regex).then(|| Fuzzy::new(query));
-        Ok(Self { exact, fuzzy })
+        Ok(Self { exact, folded, fuzzy })
+    }
+
+    /// Every exact match, in byte ranges of [text].
+    fn ranges(&self, text: &str) -> Vec<Range<usize>> {
+        match &self.folded {
+            Some(regex) => folded_ranges(regex, text),
+            None => regex_ranges(&self.exact, text),
+        }
     }
 
     /// First exact match at or after the RichEdit selection, in UTF-16 units.
@@ -47,6 +65,19 @@ impl Search {
         with: &str,
         regex: bool,
     ) -> Option<(Range<u32>, String)> {
+        if !regex {
+            let mut previous = 0;
+            let mut start = 0;
+            for found in self.ranges(text) {
+                start += text[previous..found.start].encode_utf16().count() as u32;
+                previous = found.start;
+                if start >= from {
+                    let end = start + text[found].encode_utf16().count() as u32;
+                    return Some((start..end, with.to_owned()));
+                }
+            }
+            return None;
+        }
         let mut previous = 0;
         let mut start = 0;
         for captures in self.exact.captures_iter(text) {
@@ -73,13 +104,20 @@ impl Search {
 
     /// The whole text with every exact match replaced, and how many there were.
     pub fn replace_all(&self, text: &str, with: &str, regex: bool) -> (String, usize) {
-        let count = self.exact.find_iter(text).count();
-        let out = if regex {
-            self.exact.replace_all(text, with)
-        } else {
-            self.exact.replace_all(text, regex::NoExpand(with))
-        };
-        (out.into_owned(), count)
+        if regex {
+            let count = self.exact.find_iter(text).count();
+            return (self.exact.replace_all(text, with).into_owned(), count);
+        }
+        let ranges = self.ranges(text);
+        let mut out = String::with_capacity(text.len());
+        let mut previous = 0;
+        for range in &ranges {
+            out.push_str(&text[previous..range.start]);
+            out.push_str(with);
+            previous = range.end;
+        }
+        out.push_str(&text[previous..]);
+        (out, ranges.len())
     }
 
     pub fn matches(&self, text: &str, loose: bool) -> Vec<Range<u32>> {
@@ -89,7 +127,7 @@ impl Search {
             };
             fuzzy.matches(text)
         } else {
-            regex_ranges(&self.exact, text)
+            self.ranges(text)
         };
         let mut previous = 0;
         let mut offset = 0;
@@ -103,6 +141,62 @@ impl Search {
             })
             .collect()
     }
+}
+
+/// Unicode full case folding for search: lowercase, plus the folds that
+/// change length (`ß` → `ss`, ligatures), as GLib's casefold used by GTK.
+fn fold_char(ch: char, out: &mut String) {
+    match ch {
+        'ß' | 'ẞ' => out.push_str("ss"),
+        'ﬀ' => out.push_str("ff"),
+        'ﬁ' => out.push_str("fi"),
+        'ﬂ' => out.push_str("fl"),
+        'ﬃ' => out.push_str("ffi"),
+        'ﬄ' => out.push_str("ffl"),
+        'ﬅ' | 'ﬆ' => out.push_str("st"),
+        'ς' => out.push('σ'),
+        'ſ' => out.push('s'),
+        _ => out.extend(ch.to_lowercase()),
+    }
+}
+
+fn casefold(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    text.chars().for_each(|ch| fold_char(ch, &mut out));
+    out
+}
+
+/// Matches of a folded term in [text], as byte ranges of the original. A
+/// match covering part of one folded character (one `s` of `ß`) is skipped:
+/// it cannot be selected or replaced.
+fn folded_ranges(regex: &Regex, text: &str) -> Vec<Range<usize>> {
+    if text.is_ascii() {
+        return regex_ranges(regex, &text.to_ascii_lowercase());
+    }
+    let mut folded = String::with_capacity(text.len());
+    // (folded start, folded end, original start, original end) per character.
+    let mut map: Vec<(usize, usize, usize)> = Vec::with_capacity(text.len());
+    for (byte, ch) in text.char_indices() {
+        let start = folded.len();
+        if ch.is_ascii() { folded.push(ch.to_ascii_lowercase()) } else { fold_char(ch, &mut folded) }
+        map.push((start, folded.len(), byte));
+    }
+    let original = |at: usize, end: bool| -> Option<usize> {
+        if at == folded.len() { return Some(text.len()); }
+        let i = map.partition_point(|&(start, _, _)| start <= at).checked_sub(1)?;
+        let (start, stop, byte) = map[i];
+        if at == start { Some(byte) } else if end && at == stop { Some(byte + text[byte..].chars().next()?.len_utf8()) } else { None }
+    };
+    let mut ranges = Vec::new();
+    let mut at = 0;
+    while let Some(found) = regex.find_at(&folded, at) {
+        if found.is_empty() { at = found.end() + folded[found.end()..].chars().next().map_or(1, char::len_utf8); if at > folded.len() { break } continue; }
+        match (original(found.start(), false), original(found.end(), true)) {
+            (Some(a), Some(b)) => { ranges.push(a..b); at = found.end(); }
+            _ => at = found.start() + folded[found.start()..].chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    ranges
 }
 
 fn regex_ranges(regex: &Regex, text: &str) -> Vec<Range<usize>> {
@@ -263,6 +357,21 @@ mod tests {
     }
 
     #[test]
+    fn ignoring_case_folds_unicode_as_gtk() {
+        let query = Search::new("STRASSE", Options::default()).unwrap();
+        assert_eq!(query.matches("Straße strasse", false), [0..6, 7..14]);
+        let query = Search::new("straße", Options::default()).unwrap();
+        assert_eq!(query.matches("STRASSE", false), [0..7]);
+        // One `s` of `ß` is not a match on its own.
+        let query = Search::new("as", Options::default()).unwrap();
+        assert_eq!(query.matches("aß as", false), [3..5]);
+        let query = Search::new("file", Options::default()).unwrap();
+        assert_eq!(query.replace_all("ﬁle FILE", "doc", false), ("doc doc".into(), 2));
+        let query = Search::new("ΣΟΦΟΣ", Options { word: true, ..Default::default() }).unwrap();
+        assert_eq!(query.matches("σοφος σοφοσ", false).len(), 2);
+    }
+
+    #[test]
     fn close_matches_ignore_separators_and_allow_typos() {
         let query = Search::new("timeseries", Options::default()).unwrap();
         assert_eq!(query.matches("😀 time-series", true), [3..14]);
@@ -334,8 +443,8 @@ pub fn workspace_hits(notes: &[(String, String)], query: &str) -> Vec<WorkspaceH
         let mut offset = 0;
         let mut line = 1;
         let mut column = 1;
-        for found in search.exact.find_iter(text).take(50) {
-            let before = &text[previous..found.start()];
+        for found in search.ranges(text).into_iter().take(50) {
+            let before = &text[previous..found.start];
             for ch in before.chars() {
                 if ch == '\n' {
                     line += 1;
@@ -345,10 +454,10 @@ pub fn workspace_hits(notes: &[(String, String)], query: &str) -> Vec<WorkspaceH
                 }
             }
             offset += before.encode_utf16().count();
-            let end = offset + found.as_str().encode_utf16().count();
-            let prefix = &text[..found.start()];
+            let end = offset + text[found.clone()].encode_utf16().count();
+            let prefix = &text[..found.start];
             let left = prefix.char_indices().rev().take(50)
-                .take_while(|&(_, ch)| ch != '\n').last().map_or(found.start(), |(i, _)| i);
+                .take_while(|&(_, ch)| ch != '\n').last().map_or(found.start, |(i, _)| i);
             let snippet: String = text[left..].chars().take(140).take_while(|&ch| ch != '\n').collect();
             hits.push(WorkspaceHit {
                 note,
@@ -358,9 +467,9 @@ pub fn workspace_hits(notes: &[(String, String)], query: &str) -> Vec<WorkspaceH
             if hits.len() == 500 {
                 return hits;
             }
-            previous = found.end();
+            previous = found.end;
             offset = end;
-            column += found.as_str().chars().count();
+            column += text[found.clone()].chars().count();
         }
     }
     hits
