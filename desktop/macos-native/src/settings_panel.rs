@@ -874,10 +874,18 @@ fn switch_row(button: &NSButton) {
 
 /// GTK's entry: a borderless field in a rounded, lightly filled well
 /// with room around the text.
-fn well(field: &NSTextField) {
+fn color_well(well: &NSView, ink: &crate::style::Ink) {
+    if let Some(layer) = well.layer() {
+        let fill = ink.text.colorWithAlphaComponent(0.07);
+        let colour: *const std::ffi::c_void = unsafe { msg_send![&*fill, CGColor] };
+        let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
+    }
+}
+
+fn well(field: &NSTextField) -> Option<Retained<NSView>> {
     use objc2_app_kit::NSUserInterfaceItemIdentification;
     let mtm = MainThreadMarker::from(field);
-    let Some(parent) = (unsafe { field.superview() }) else { return };
+    let parent = unsafe { field.superview() }?;
     let frame = field.frame();
     field.setBezeled(false);
     field.setBordered(false);
@@ -895,6 +903,7 @@ fn well(field: &NSTextField) {
         let _: () = unsafe { msg_send![&*layer, setCornerRadius: 12.0_f64] };
     }
     parent.addSubview_positioned_relativeTo(&well, objc2_app_kit::NSWindowOrderingMode::Below, Some(field));
+    Some(well)
 }
 
 fn is_primary(button: &NSButton) -> bool {
@@ -919,6 +928,8 @@ fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
         } else if let Some(slider) = child.downcast_ref::<objc2_app_kit::NSSlider>() {
             if !slider.isHidden() {
                 if let Some(drawn) = crate::segments::Slider::over(slider) {
+                    // Made during this pass, so it isn't visited: colour it now.
+                    drawn.set_color(&ink.accent);
                     SLIDERS.with(|sliders| sliders.borrow_mut().push(drawn));
                 }
             }
@@ -927,18 +938,35 @@ fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
         } else if let Some(button) = child.downcast_ref::<NSButton>().filter(|button| is_switch(button) && !button.isHidden()) {
             // A Settings checkbox becomes GTK's row: title left, switch right.
             switch_row(button);
+            TOGGLES.with(|toggles| {
+                if let Some(toggle) = toggles.borrow().last() {
+                    toggle.set_colors(&ink.accent, &ink.on_accent, &ink.muted);
+                }
+            });
         } else if let Some(popup) = child.downcast_ref::<objc2_app_kit::NSPopUpButton>() {
+            // GTK's dropdown: a borderless tonal pill, 15 pt.
             if popup.font().is_some_and(|font| font.pointSize() < 15.0) {
                 popup.setFont(Some(&NSFont::systemFontOfSize(15.0)));
             }
-        } else if let Some(field) = child.downcast_ref::<NSTextField>().filter(|field| field.isEditable() && field.isBezeled()) {
-            well(field);
-        } else if is_well(&child) {
-            if let Some(layer) = child.layer() {
-                let fill = ink.text.colorWithAlphaComponent(0.07);
-                let colour: *const std::ffi::c_void = unsafe { msg_send![&*fill, CGColor] };
-                let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
+            let mut frame = popup.frame();
+            if frame.size.height < 32.0 {
+                frame.origin.y -= (32.0 - frame.size.height) / 2.0;
+                frame.size.height = 32.0;
+                popup.setFrame(frame);
             }
+            popup.setBordered(false);
+            popup.setWantsLayer(true);
+            if let Some(layer) = popup.layer() {
+                let colour: *const std::ffi::c_void = unsafe { msg_send![&*ink.tonal, CGColor] };
+                let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
+                let _: () = unsafe { msg_send![&*layer, setCornerRadius: 12.0_f64] };
+            }
+        } else if let Some(field) = child.downcast_ref::<NSTextField>().filter(|field| field.isEditable() && field.isBezeled()) {
+            if let Some(made) = well(field) {
+                color_well(&made, ink);
+            }
+        } else if is_well(&child) {
+            color_well(&child, ink);
         } else if let Some(button) = child.downcast_ref::<NSButton>().filter(|button| is_push(button)) {
             // Push buttons only: a checkbox or radio keeps its own look.
             // A page's main action (GTK's suggested-action) is filled.
