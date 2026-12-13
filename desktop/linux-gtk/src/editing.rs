@@ -964,6 +964,15 @@ pub(super) fn insert_files(document: &Rc<DocumentWindow>, files: Vec<gio::File>)
     }
 }
 
+/// The bytes to keep for an image: `None` when they are kept as they are,
+/// an inert copy for SVG, or why an SVG cannot be kept.
+fn kept_bytes(bytes: &[u8], extension: &str) -> Result<Option<Vec<u8>>, &'static str> {
+    if !extension.eq_ignore_ascii_case("svg") {
+        return Ok(None);
+    }
+    smd_portable::inert_svg_bytes(bytes).map(Some).ok_or("It is not a self-contained SVG image.")
+}
+
 fn link_target(path: &str) -> String {
     let path = path.replace('\\', "/");
     if path.contains([' ', '(', ')', '<', '>']) { format!("<{path}>") } else { path }
@@ -984,6 +993,20 @@ pub(super) fn store(document: &DocumentWindow, bytes: &[u8], extension: &str, st
         document.notify(tr("Images up to 25 MB can be added to a note."));
         return None;
     }
+    // A picture kept as its own file can be opened in a browser: an SVG
+    // (dropped from elsewhere) is made inert first, as exports make theirs.
+    let cleaned;
+    let bytes = match kept_bytes(bytes, extension) {
+        Ok(Some(inert)) => {
+            cleaned = inert;
+            &cleaned[..]
+        }
+        Ok(None) => bytes,
+        Err(reason) => {
+            document.notify(&trf!("Could not save the image. {error}", error = reason));
+            return None;
+        }
+    };
     if let crate::note::Format::Portable { .. } = document.format {
         let taken = document.format.assets();
         let mut name = edit::asset_file_name(stem, &stamp, extension);
@@ -1108,6 +1131,16 @@ pub(super) fn insert_block(document: &Rc<DocumentWindow>, markdown: &str) {
 #[cfg(test)]
 mod tests {
     use smd_document::held::HeldPicture;
+
+    #[test]
+    fn a_kept_svg_is_inert() {
+        let hostile = br#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><rect width="4" height="4"/></svg>"#;
+        let kept = String::from_utf8(super::kept_bytes(hostile, "SVG").unwrap().unwrap()).unwrap();
+        assert!(!kept.contains("script") && !kept.contains("onload"), "{kept}");
+        assert!(kept.contains("<rect"));
+        assert_eq!(super::kept_bytes(b"\x89PNG", "png"), Ok(None));
+        assert!(super::kept_bytes(b"not svg", "svg").is_err());
+    }
 
     fn held(target: &str, keep: bool) -> HeldPicture {
         HeldPicture { target: target.to_owned(), keep }
