@@ -1,5 +1,5 @@
 use crate::live_inline::Art;
-use smd_document::{live_elements_html, live_layout, LiveDecoration, LiveStyle};
+use smd_document::{live_elements_html, live_layout, LiveDecoration, LiveSpan, LiveStyle};
 use std::ffi::c_void;
 use std::ops::Range;
 use std::ptr::null_mut;
@@ -103,6 +103,8 @@ pub struct Projection {
     /// stretch it changed.
     text: String,
     styles: Vec<(Range<i32>, Option<LiveStyle>)>,
+    /// Fenced code's token colours (`syntax::KINDS` index), as Read's.
+    tokens: Vec<(Range<i32>, usize)>,
     faint: Option<u32>,
     /// Pictures inline items near the viewport still wait for.
     missing: Vec<Art>,
@@ -281,6 +283,7 @@ impl Projection {
         } else {
             Vec::new()
         };
+        let tokens = code_tokens(text, &spans, &offsets, &styled);
         // Typing in Source or Split restyles only what it changed, when the
         // styling around it is the same as before (shifted by the edit).
         let paint = previous
@@ -303,6 +306,9 @@ impl Projection {
                     return None;
                 }
                 let todo = crate::split_sync::restyle(&previous.styles, &styles, first..last - delta, first..last)?;
+                // An unclosed string recolours the lines below it too.
+                let coloured = crate::split_sync::restyle(&previous.tokens, &tokens, first..last - delta, first..last)?;
+                let todo = todo.start.min(coloured.start)..todo.end.max(coloured.end);
                 Some(todo.start.max(styled.start)..todo.end.min(styled.end))
             })
             .unwrap_or_else(|| styled.clone());
@@ -398,6 +404,15 @@ impl Projection {
                         &(start.max(paint.start)..end.min(paint.end)),
                         format,
                     );
+                }
+            }
+            if !tokens.is_empty() {
+                let dark = channels(canvas) < 382;
+                for (range, kind) in &tokens {
+                    if !overlaps(range, &paint) {
+                        continue;
+                    }
+                    apply(edit, &(range.start.max(paint.start)..range.end.min(paint.end)), token_format(*kind, dark, quiet));
                 }
             }
             if source {
@@ -504,6 +519,7 @@ impl Projection {
             missing,
             text: if source { text.to_owned() } else { String::new() },
             styles,
+            tokens,
             faint,
         })
     }
@@ -1076,6 +1092,76 @@ unsafe fn show_marker(edit: HWND, marker: &Range<i32>, active: &Range<i32>) {
 
 fn overlaps(a: &Range<i32>, b: &Range<i32>) -> bool {
     a.start < b.end && b.start < a.end
+}
+
+/// GTK's fenced-code colouring: each fenced block in the styled band, its
+/// body tokenized by the fence's language (UTF-16 ranges, `KINDS` index).
+fn code_tokens(text: &str, spans: &[LiveSpan], offsets: &[i32], styled: &Range<i32>) -> Vec<(Range<i32>, usize)> {
+    let mut tokens = Vec::new();
+    for span in spans.iter().filter(|span| span.style == LiveStyle::Code) {
+        let Some(block) = text.get(span.bytes.clone()) else { continue };
+        let fence = block.trim_start_matches(' ');
+        if !(fence.starts_with("```") || fence.starts_with("~~~")) {
+            continue;
+        }
+        let Some(first) = block.find('\n') else { continue };
+        let body_start = span.bytes.start + first + 1;
+        let trimmed = block.trim_end_matches(['\r', '\n']);
+        let mut body_end = span.bytes.start + trimmed.len();
+        if let Some(at) = trimmed.rfind('\n').filter(|at| *at >= first) {
+            let last = trimmed[at + 1..].trim_start_matches(' ');
+            if at > first && (last.starts_with("```") || last.starts_with("~~~")) {
+                body_end = span.bytes.start + at;
+            }
+        }
+        if body_start >= body_end || body_end - body_start > 200_000 {
+            continue;
+        }
+        if offsets[body_end] <= styled.start || offsets[body_start] >= styled.end {
+            continue;
+        }
+        let language = block[..first]
+            .trim_start_matches([' ', '`', '~'])
+            .split(|c: char| c.is_whitespace() || c == '{')
+            .next()
+            .unwrap_or_default();
+        let body = &text[body_start..body_end];
+        let found = crate::syntax::spans(language, body);
+        if found.is_empty() {
+            continue;
+        }
+        // syntax::spans counts chars; Rich Edit counts UTF-16 units.
+        let bytes: Vec<usize> = body.char_indices().map(|(at, _)| at).chain([body.len()]).collect();
+        for (from, to, kind) in found {
+            let Some(index) = crate::syntax::KINDS.iter().position(|known| *known == kind) else { continue };
+            let (Some(from), Some(to)) = (bytes.get(from), bytes.get(to)) else { continue };
+            tokens.push((offsets[body_start + from]..offsets[body_start + to], index));
+        }
+    }
+    tokens
+}
+
+/// Read's colours for a token kind; comments quiet and italic, as GTK's.
+fn token_format(kind: usize, dark: bool, quiet: u32) -> CHARFORMAT2W {
+    let mut style = CHARFORMAT2W::default();
+    style.Base.dwMask = CFM_COLOR;
+    let kind = crate::syntax::KINDS[kind];
+    if kind == crate::syntax::Kind::Comment {
+        style.Base.dwMask |= CFM_ITALIC;
+        style.Base.dwEffects = CFE_ITALIC;
+        style.Base.crTextColor = COLORREF(if dark { quiet } else { 0x0075665d });
+        return style;
+    }
+    let hex = crate::syntax::color(kind, dark);
+    style.Base.crTextColor = COLORREF(
+        u32::from_str_radix(hex.trim_start_matches('#'), 16)
+            .map_or(quiet, |rgb| (rgb & 0xff) << 16 | (rgb & 0xff00) | rgb >> 16),
+    );
+    style
+}
+
+fn channels(colour: u32) -> u32 {
+    (colour & 255) + ((colour >> 8) & 255) + ((colour >> 16) & 255)
 }
 
 fn edited_offsets(text: &str) -> Vec<i32> {
