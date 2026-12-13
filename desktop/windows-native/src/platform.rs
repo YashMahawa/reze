@@ -365,6 +365,12 @@ impl Document {
     }
 }
 
+struct Completion {
+    notes: Vec<(String, PathBuf)>,
+    names: Vec<String>,
+    headings: Option<(String, Vec<String>)>,
+}
+
 struct Window {
     source: Cell<HWND>,
     /// The editor's overlay scrollbar (Live and Source), as Read's: when it
@@ -3402,31 +3408,28 @@ impl Window {
 
     fn wiki_candidates(&self) -> Vec<(String, PathBuf)> {
         let session = self.session.borrow();
-        let workspace = session.workspace.as_deref();
         let doc = self.document.borrow();
-        let parent = doc.path().and_then(Path::parent);
-        let nearby = parent
-            .and_then(|path| std::fs::read_dir(path).ok())
-            .into_iter()
-            .flatten()
-            .take(500)
-            .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let path = entry.path();
-                (entry.file_type().ok()?.is_file() && crate::workspace::note_path(&path))
-                    .then_some(path)
-            });
+        let parent = doc.path().and_then(Path::parent).map(editor::ordinary_path);
+        let workspace = session.workspace.as_deref().map(editor::ordinary_path);
+        let root = workspace.as_deref().or(parent.as_deref());
+        let nearby = match parent.as_deref() {
+            Some(folder) if workspace.is_none() => crate::workspace::nearby_notes(folder),
+            Some(folder) => std::fs::read_dir(folder).into_iter().flatten().take(500)
+                .filter_map(Result::ok).filter_map(|entry| {
+                    let path = entry.path();
+                    (entry.file_type().ok()?.is_file() && crate::workspace::note_path(&path)).then_some(path)
+                }).collect(),
+            None => Vec::new(),
+        };
         let tree = unsafe { sidebar::notes(self.tree.get()) };
-        let mut paths: Vec<_> = nearby
-            .chain(tree)
-            .chain(session.recent.iter().cloned())
-            .collect();
+        let mut paths: Vec<_> = nearby.into_iter().chain(tree)
+            .chain(session.recent.iter().cloned()).map(|p| editor::ordinary_path(&p)).collect();
         paths.sort_unstable();
         paths.dedup();
         paths
             .into_iter()
             .filter_map(|path| {
-                let relative = workspace
+                let relative = root
                     .and_then(|root| path.strip_prefix(root).ok())
                     .unwrap_or_else(|| Path::new(path.file_name().unwrap_or_default()));
                 let title = relative.with_extension("").to_str()?.replace('\\', "/");
@@ -3445,19 +3448,7 @@ impl Window {
         let parent = GetParent(self.source.get());
         let candidates = self.wiki_candidates();
         if command == 13 {
-            let want = editing::note_key(link.target);
-            let found = candidates
-                .iter()
-                .find(|(title, _)| title.eq_ignore_ascii_case(link.target))
-                .or_else(|| {
-                    (!link.target.contains('/'))
-                        .then(|| {
-                            candidates
-                                .iter()
-                                .find(|(title, _)| editing::note_key(title) == want)
-                        })
-                        .flatten()
-                });
+            let found = editor::wiki_index(&candidates, link.target).map(|i| &candidates[i]);
             if let Some((_, path)) = found {
                 if modifiers() == Modifiers::CtrlShift {
                     // Shift previews the word content in the selected note.
@@ -3556,7 +3547,88 @@ impl Window {
         true
     }
 
-    unsafe fn caret_menu<'a>(&self, labels: impl Iterator<Item = &'a str>) -> Option<usize> {
+    unsafe fn complete_wiki(&self, cache: &mut Option<Completion>, next: &mut Option<MSG>) {
+        use windows::Win32::UI::Controls::RichEdit::{CHARRANGE, EM_GETTEXTRANGE, TEXTRANGEW};
+        let source = self.source.get();
+        if source.is_null() || GetFocus() != source { return; }
+        // Ordinary typing should not copy the entire document.
+        let (mut from, mut to) = (0i32, 0i32);
+        SendMessageW(source, EM_GETSEL, &mut from as *mut i32 as usize, &mut to as *mut i32 as isize);
+        let mut buffer = [0u16; 513];
+        let range = TEXTRANGEW {
+            chrg: CHARRANGE { cpMin: (from - 512).max(0), cpMax: from },
+            lpstrText: windows::core::PWSTR(buffer.as_mut_ptr()),
+        };
+        if from != to || from < 2 {
+            *cache = None;
+            return;
+        }
+        SendMessageW(source, EM_GETTEXTRANGE, 0, &range as *const _ as isize);
+        let prefix = String::from_utf16_lossy(&buffer[..from.min(512) as usize]);
+        if !prefix.rsplit_once("[[").is_some_and(|(_, tail)| !tail.contains(['[', ']', '|', '\r', '\n'])) {
+            *cache = None;
+            return;
+        }
+        let text = self.source_text();
+        let caret = editor::utf16_to_char(&text, from as usize);
+        let Some(link) = editor::wiki_at(&text, caret) else { return };
+        let Some(query) = link.query(caret) else { return };
+        let own = self.document.borrow().path().map(editor::ordinary_path);
+        let state = cache.get_or_insert_with(|| {
+            let notes = self.wiki_candidates();
+            let names = editor::wiki_names(&notes, own.as_deref());
+            Completion { notes, names, headings: None }
+        });
+        let mut create = None;
+        let mut choices = if let Some((note, partial)) = query.split_once('#') {
+            if !state.headings.as_ref().is_some_and(|(name, _)| name == note) {
+                let path = editor::wiki_index(&state.notes, note).map(|i| &state.notes[i].1);
+                let markdown = if note.is_empty() || path.is_some() && path == own.as_ref() {
+                    text.clone()
+                } else if let Some(path) = path {
+                    self.inactive.borrow().iter()
+                        .find(|doc| doc.path().map(editor::ordinary_path).as_ref() == Some(path))
+                        .map(|doc| doc.text().to_owned())
+                        .or_else(|| OpenNote::open(path).ok().map(|file| file.markdown().to_owned()))
+                        .unwrap_or_default()
+                } else { String::new() };
+                let titles = smd_document::rich_presentation(&markdown).into_iter()
+                    .filter(|block| block.heading_source.is_some())
+                    .map(|block| block.runs.iter().map(|run| run.text.as_str()).collect::<String>())
+                    .filter(|title| !title.contains(['[', ']', '|'])).collect();
+                state.headings = Some((note.to_owned(), titles));
+            }
+            editor::wiki_matches(partial, &state.headings.as_ref().unwrap().1)
+        } else {
+            let mut rows = editor::wiki_matches(&query, &state.names);
+            let title = query.trim();
+            if editor::valid_note_title(title) && editor::wiki_index(&state.notes, title).is_none() {
+                if let Some(folder) = own.as_deref().and_then(Path::parent) {
+                    create = Some((rows.len(), folder.join(format!("{title}.md"))));
+                    rows.push(format!("Create note “{title}”"));
+                }
+            }
+            rows
+        };
+        let Some(index) = self.caret_menu(choices.iter().map(String::as_str), Some(next)) else { return };
+        if self.source_text() != text || self.selection(&text) != (caret, caret) { return; }
+        let mut choice = choices.swap_remove(index);
+        if let Some((_, path)) = create.filter(|(i, _)| *i == index) {
+            let parent = GetParent(source);
+            if let Err(error) = storage::create(&path, String::new(), None, false) {
+                message(parent, &format!("Could not create the note. {error:#}"), MB_OK | MB_ICONERROR);
+                return;
+            }
+            self.refresh_workspace(parent);
+            choice = query.trim().to_owned();
+        } else if let Some((note, _)) = query.split_once('#') {
+            choice = format!("{note}#{choice}");
+        }
+        self.insert_choice(caret, &query, |_| link.complete(&text, &choice));
+        *cache = None;
+    }
+
+    unsafe fn caret_menu<'a>(&self, labels: impl Iterator<Item = &'a str>, typing: Option<&mut Option<MSG>>) -> Option<usize> {
         let mut items: Vec<_> = labels
             .enumerate()
             .map(|(i, label)| menu::Item::new(i + 1, label))
@@ -3586,7 +3658,7 @@ impl Window {
         };
         MapWindowPoints(source, null_mut(), (&mut anchor as *mut RECT).cast(), 2);
         let colors = self.colors();
-        let choice = menu::show(
+        let choice = menu::show_at(
             owner,
             anchor,
             &items,
@@ -3596,6 +3668,7 @@ impl Window {
                 ink: colors.text,
                 font: ui_font(owner),
             },
+            typing,
         );
         if GetForegroundWindow() == owner {
             SetFocus(source);
@@ -3678,7 +3751,7 @@ impl Window {
             }
             // Let RichEdit type the slash first so Esc leaves it in place.
             SendMessageW(event.hwnd, WM_CHAR, action, event.lParam);
-            if let Some(index) = self.caret_menu(editor::SLASH.iter().map(|entry| entry.0)) {
+            if let Some(index) = self.caret_menu(editor::SLASH.iter().map(|entry| entry.0), None) {
                 self.insert_choice(start + 1, "/", |_| {
                     editor::slash_edit(start, editor::SLASH[index].1)
                 });
@@ -3701,23 +3774,7 @@ impl Window {
             if action == 9 && text.chars().skip(edit.start).take(edit.end - edit.start).eq(edit.text.chars()) {
                 return true;
             }
-            let caret = edit.select.0;
             self.apply_edit(&text, edit);
-            if event.message == WM_CHAR
-                && action == b'[' as usize
-                && start == end
-                && text.chars().take(start).last() == Some('[')
-            {
-                let folder = self.document.borrow().path().and_then(Path::parent).map(PathBuf::from);
-                if let Some(folder) = folder {
-                    let names = crate::workspace::note_names(&folder);
-                    if let Some(index) = self.caret_menu(names.iter().map(String::as_str)) {
-                        self.insert_choice(caret, "[[", |text| {
-                            editor::note_edit(text, caret, &names[index])
-                        });
-                    }
-                }
-            }
             return true;
         }
         false
@@ -6883,7 +6940,19 @@ pub fn run() {
         window.refresh_workspace(hwnd);
         window.live_agents(hwnd);
         let mut event = MSG::default();
-        while GetMessageW(&mut event, null_mut(), 0, 0) > 0 {
+        let mut next = None;
+        let mut completion = None;
+        loop {
+            if let Some(pending) = next.take() {
+                event = pending;
+            } else if GetMessageW(&mut event, null_mut(), 0, 0) <= 0 {
+                break;
+            }
+            if matches!(event.message, WM_LBUTTONDOWN | WM_COMMAND | TREE_READY)
+                || event.message == WM_KEYDOWN && (!matches!(modifiers(), Modifiers::Plain | Modifiers::Shift)
+                    || matches!(event.wParam, 0x21..=0x28)) {
+                completion = None;
+            }
             if event.message == WM_MOUSEMOVE && window.fullscreen.get().is_some() {
                 window.study_pointer(hwnd);
             }
@@ -6979,7 +7048,11 @@ pub fn run() {
             if mods == Modifiers::Plain && crate::uia::enter_presses(&event, hwnd) {
                 continue;
             }
+            let complete = event.hwnd == window.source.get()
+                && (event.message == WM_CHAR && (event.wParam >= 32 || event.wParam == 8)
+                    || event.message == WM_KEYDOWN && matches!(event.wParam, 8 | 46) && mods == Modifiers::Plain);
             if window.edit_key(&event, mods) {
+                if complete { window.complete_wiki(&mut completion, &mut next); }
                 continue;
             }
             // Native edit controls can interpret modified letters as ordinary
@@ -7001,6 +7074,9 @@ pub fn run() {
             }
             TranslateMessage(&event);
             DispatchMessageW(&event);
+            if complete {
+                window.complete_wiki(&mut completion, &mut next);
+            }
         }
         UnregisterClassW(class.as_ptr(), instance);
     }

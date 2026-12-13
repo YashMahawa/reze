@@ -49,7 +49,7 @@ pub fn block_edit(text: &str, start: usize, end: usize, markdown: &str) -> Edit 
 }
 
 // Canonical note paths on Windows use a verbatim prefix, Explorer drops usually don't.
-fn ordinary_path(path: &Path) -> PathBuf {
+pub fn ordinary_path(path: &Path) -> PathBuf {
     let value = path.to_string_lossy();
     if let Some(unc) = value.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{unc}"));
@@ -392,6 +392,58 @@ pub fn wiki_at(text: &str, caret: usize) -> Option<WikiLink<'_>> {
     })
 }
 
+impl WikiLink<'_> {
+    pub fn query(&self, caret: usize) -> Option<String> {
+        let prefix: String = self.target.chars().chain(self.suffix.chars())
+            .take(caret.checked_sub(self.range.start)?).collect();
+        (!prefix.contains('|')).then_some(prefix)
+    }
+
+    pub fn complete(&self, text: &str, choice: &str) -> Edit {
+        let suffix = if choice.contains('#') {
+            self.suffix.find('|').map_or("", |i| &self.suffix[i..])
+        } else {
+            self.suffix
+        };
+        let end = self.range.end + self.suffix.chars().count();
+        let mut edit = note_edit(text, end, &format!("{choice}{suffix}"));
+        edit.start = self.range.start;
+        let caret = edit.select.0 - (end - edit.start);
+        edit.select = (caret, caret);
+        edit
+    }
+}
+
+pub fn wiki_index(notes: &[(String, PathBuf)], target: &str) -> Option<usize> {
+    let key = editing::note_key(target);
+    notes.iter().position(|(name, _)| name.eq_ignore_ascii_case(target)).or_else(|| {
+        if target.contains('/') { return None; }
+        notes.iter().position(|(name, _)| editing::note_key(name) == key)
+    })
+}
+
+pub fn wiki_names(notes: &[(String, PathBuf)], own: Option<&Path>) -> Vec<String> {
+    let mut counts = std::collections::HashMap::new();
+    for (name, _) in notes {
+        *counts.entry(editing::note_key(name)).or_insert(0usize) += 1;
+    }
+    notes.iter().filter(|(_, path)| Some(path.as_path()) != own).map(|(name, _)| {
+        if counts[&editing::note_key(name)] > 1 {
+            name.clone()
+        } else {
+            name.rsplit('/').next().unwrap_or(name).to_owned()
+        }
+    }).collect()
+}
+
+pub fn wiki_matches(query: &str, names: &[String]) -> Vec<String> {
+    let mut rows: Vec<_> = names.iter().filter_map(|name| {
+        Some((std::cmp::Reverse(editing::fuzzy_score(query, name)?), name.len(), name))
+    }).collect();
+    rows.sort_unstable();
+    rows.into_iter().take(40).map(|(_, _, name)| name.clone()).collect()
+}
+
 pub fn valid_note_title(title: &str) -> bool {
     if title.is_empty()
         || title.chars().count() > 140
@@ -458,6 +510,33 @@ mod tests {
             assert_eq!(format!("{}{suffix}", edit.text), "📚日]]");
             assert_eq!(edit.select, (8, 8));
         }
+    }
+
+    #[test]
+    fn wiki_menu_disambiguates_before_excluding_self_and_filters_as_you_type() {
+        let notes = vec![
+            ("a/Plan".into(), "own.md".into()),
+            ("b/Plan".into(), "other.md".into()),
+            ("b/Science".into(), "science.md".into()),
+        ];
+        let names = wiki_names(&notes, Some(Path::new("own.md")));
+        assert_eq!(names, ["b/Plan", "Science"]);
+        assert_eq!(wiki_matches("scn", &names), ["Science"]);
+        assert_eq!(wiki_index(&notes, "b/Plan"), Some(1));
+        assert_eq!(wiki_index(&notes, "missing/Plan"), None);
+    }
+
+    #[test]
+    fn automatic_completion_replaces_partial_text_and_keeps_alias() {
+        let text = "😀[[Note#He|alias]]";
+        let link = wiki_at(text, 10).unwrap();
+        assert_eq!(link.query(10).as_deref(), Some("Note#He"));
+        assert!(link.query(11).is_none());
+        let edit = link.complete(text, "Note#Heading");
+        assert_eq!((edit.start, edit.end), (3, 16));
+        assert_eq!(edit.text, "Note#Heading|alias");
+        assert_eq!(edit.select, (23, 23));
+        assert_eq!(wiki_at("[[Sc", 4).unwrap().complete("[[Sc", "Science").text, "Science]]");
     }
 
     #[test]
