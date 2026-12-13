@@ -810,7 +810,10 @@ pub(crate) fn pill(button: &NSButton, fill: &NSColor, ink: &NSColor) {
     };
     let title = unsafe { objc2_foundation::NSAttributedString::new_with_attributes(&button.title(), &attributes) };
     button.setAttributedTitle(&title);
-    button.setAlphaValue(if button.isEnabled() { 1.0 } else { 0.45 });
+    // Faded when it can't act: disabled, or marked unavailable to VoiceOver
+    // (a pill kept enabled so its title stays legible).
+    let usable = button.isEnabled() && objc2_app_kit::NSAccessibility::isAccessibilityEnabled(button);
+    button.setAlphaValue(if usable { 1.0 } else { 0.5 });
 }
 
 const PRIMARY: &str = "reze.primary";
