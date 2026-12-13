@@ -25,6 +25,13 @@ struct State {
     options: Value,
     background: u32,
     text: u32,
+    /// The chosen paper (index into SIZES) and the page-numbers switch,
+    /// drawn controls rather than Win32's combo box and checkbox.
+    paper: usize,
+    numbers: bool,
+    /// GTK's entry fill, and its brush for the fields.
+    field: u32,
+    field_brush: HBRUSH,
     /// Export (accent) and Cancel (surface) pills, as Reze's prompts.
     pills: [(u32, u32); 2],
     brush: HBRUSH,
@@ -37,8 +44,15 @@ fn wide(text: &str) -> Vec<u16> {
 
 /// The options to export with, or None when cancelled.
 pub unsafe fn ask(owner: HWND, saved: Option<&Value>, background: u32, text: u32, accent: (u32, u32), surface: u32) -> Option<Value> {
+    let options = saved.cloned().unwrap_or_else(|| json!({}));
+    let current = options["pageSize"].as_str().unwrap_or("a4").to_owned();
+    let field = crate::platform::mix(background, text, 8);
     let mut state = State {
-        options: saved.cloned().unwrap_or_else(|| json!({})),
+        paper: SIZES.iter().position(|(code, _)| *code == current).unwrap_or(0),
+        numbers: options["pageNumbers"].as_bool().unwrap_or(true),
+        field,
+        field_brush: CreateSolidBrush(field),
+        options,
         background,
         text,
         pills: [accent, (surface, text)],
@@ -47,6 +61,7 @@ pub unsafe fn ask(owner: HWND, saved: Option<&Value>, background: u32, text: u32
     };
     let result = picker::dialog(owner, crate::i18n::tr("PDF options"), (250, 196), 0, Some(proc_), (&mut state as *mut State) as isize);
     DeleteObject(state.brush);
+    DeleteObject(state.field_brush);
     (result == IDOK as isize).then_some(state.options)
 }
 
@@ -80,32 +95,56 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
                 let y = 20 + row as i32 * 46;
                 add("STATIC", label, -1, 0, 20, y + 6, 170, 24);
                 if *id == PAPER {
-                    let combo = add("COMBOBOX", "", PAPER, (CBS_DROPDOWNLIST as u32) | WS_TABSTOP | WS_VSCROLL, 200, y, 170, 320);
-                    let current = o["pageSize"].as_str().unwrap_or("a4");
-                    for (index, (code, name)) in SIZES.iter().enumerate() {
-                        SendMessageW(combo, CB_ADDSTRING, 0, wide(name).as_ptr() as isize);
-                        if *code == current {
-                            SendMessageW(combo, CB_SETCURSEL, index, 0);
-                        }
-                    }
-                    if SendMessageW(combo, CB_GETCURSEL, 0, 0) < 0 {
-                        SendMessageW(combo, CB_SETCURSEL, 0, 0);
-                    }
+                    // GTK's dropdown: a tonal pill that opens Reze's menu.
+                    add("BUTTON", SIZES[state.paper].1, PAPER, BS_OWNERDRAW as u32 | WS_TABSTOP, 200, y - 2, 170, 36);
                 } else {
                     let value = match *id {
                         MARGIN => o["margin"].as_f64().unwrap_or(14.0),
                         SIZE => o["fontSize"].as_f64().unwrap_or(10.5),
                         _ => o["lineHeight"].as_f64().unwrap_or(1.5),
                     };
-                    add("EDIT", &format!("{value}"), *id, WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32, 200, y, 100, 28);
+                    // Borderless, inside the rounded well WM_PAINT draws.
+                    add("EDIT", &format!("{value}"), *id, WS_TABSTOP | ES_AUTOHSCROLL as u32, 212, y + 6, 96, 22);
                 }
             }
-            let numbers = add("BUTTON", "Page numbers", NUMBERS, BS_AUTOCHECKBOX as u32 | WS_TABSTOP, 20, 206, 300, 28);
-            if o["pageNumbers"].as_bool().unwrap_or(true) {
-                SendMessageW(numbers, BM_SETCHECK, 1, 0);
-            }
+            // GTK's switch row: the title, the switch at the row's end.
+            add("BUTTON", "Page numbers", NUMBERS, BS_OWNERDRAW as u32 | WS_TABSTOP, 20, 204, 350, 34);
             add("BUTTON", "Export PDF…", IDOK, BS_OWNERDRAW as u32 | WS_TABSTOP, 160, 256, 140, 36);
             add("BUTTON", "Cancel", IDCANCEL, BS_OWNERDRAW as u32 | WS_TABSTOP, 310, 256, 100, 36);
+            1
+        }
+        WM_CTLCOLOREDIT if !state.is_null() => {
+            let state = &*state;
+            SetBkColor(wparam as HDC, state.field);
+            SetTextColor(wparam as HDC, state.text);
+            state.field_brush as isize
+        }
+        // GTK's entries: each field sits in a rounded, lightly filled well.
+        WM_PAINT if !state.is_null() => {
+            let state = &*state;
+            let mut paint = PAINTSTRUCT::default();
+            let dc = BeginPaint(dialog, &mut paint);
+            let mut client = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
+            GetClientRect(dialog, &mut client);
+            let wells: Vec<_> = [MARGIN, SIZE, SPACING]
+                .iter()
+                .map(|id| {
+                    let mut rect = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
+                    GetWindowRect(GetDlgItem(dialog, *id), &mut rect);
+                    MapWindowPoints(std::ptr::null_mut(), dialog, (&mut rect as *mut windows_sys::Win32::Foundation::RECT).cast(), 2);
+                    let pad = (rect.bottom - rect.top) / 2;
+                    windows_sys::Win32::Foundation::RECT { left: rect.left - pad, top: rect.top - pad * 2 / 3, right: rect.right + pad, bottom: rect.bottom + pad * 2 / 3 }
+                })
+                .collect();
+            if let Some(canvas) = &state.canvas {
+                let radius = 12.0 * GetDpiForWindow(dialog).max(96) as f32 / 96.0;
+                let _ = canvas.paint(dc, client, state.background, |canvas| {
+                    for well in &wells {
+                        canvas.rounded(*well, radius, state.field, None);
+                    }
+                });
+            }
+            EndPaint(dialog, &paint);
             1
         }
         WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN if !state.is_null() => {
@@ -117,7 +156,16 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_DRAWITEM if lparam != 0 && !state.is_null() => {
             let state = &*state;
             let item = &*(lparam as *const DRAWITEMSTRUCT);
-            let (fill, ink) = state.pills[usize::from(item.CtlID as i32 != IDOK)];
+            if item.CtlID as i32 == NUMBERS {
+                draw_switch_row(state, item);
+                return 1;
+            }
+            let paper = item.CtlID as i32 == PAPER;
+            let (fill, ink) = if paper {
+                (crate::platform::mix(state.background, state.text, 10), state.text)
+            } else {
+                state.pills[usize::from(item.CtlID as i32 != IDOK)]
+            };
             if let Some(canvas) = &state.canvas {
                 let _ = canvas.paint(item.hDC, item.rcItem, state.background, |canvas| {
                     canvas.pill(item.rcItem, fill, (item.itemState & ODS_FOCUS != 0).then_some(ink));
@@ -129,23 +177,74 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
             let mut label = [0u16; 32];
             let count = GetWindowTextW(item.hwndItem, label.as_mut_ptr(), label.len() as i32);
             let mut rect = item.rcItem;
-            DrawTextW(item.hDC, label.as_ptr(), count, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            if paper {
+                // Left-aligned like GTK's dropdown, its chevron at the end.
+                let dpi = GetDpiForWindow(dialog).max(96) as i32;
+                rect.left += 16 * dpi / 96;
+                rect.right -= 34 * dpi / 96;
+                DrawTextW(item.hDC, label.as_ptr(), count, &mut rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                if let Some(canvas) = &state.canvas {
+                    let r = item.rcItem;
+                    let size = 20 * dpi / 96;
+                    let at = windows_sys::Win32::Foundation::RECT { left: r.right - size - 12 * dpi / 96, top: (r.top + r.bottom - size) / 2, right: r.right - 12 * dpi / 96, bottom: (r.top + r.bottom + size) / 2 };
+                    let _ = canvas.paint(item.hDC, at, fill, |canvas| {
+                        canvas.chevron((at.left + at.right) as f32 / 2.0, (at.top + at.bottom) as f32 / 2.0, dpi as f32 / 96.0, false, ink);
+                    });
+                }
+            } else {
+                DrawTextW(item.hDC, label.as_ptr(), count, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
             SelectObject(item.hDC, old);
             1
         }
         WM_COMMAND => match (wparam & 0xffff) as i32 {
+            PAPER if !state.is_null() => {
+                let state = &mut *state;
+                let button = GetDlgItem(dialog, PAPER);
+                let mut anchor = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
+                GetWindowRect(button, &mut anchor);
+                let items: Vec<crate::menu::Item> = SIZES
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (_, name))| {
+                        let mut item = crate::menu::Item::new(index + 1, *name);
+                        item.checked = index == state.paper;
+                        item.highlighted = index == state.paper;
+                        item
+                    })
+                    .collect();
+                let style = crate::menu::Style {
+                    background: state.background,
+                    selected: crate::platform::mix(state.background, state.text, 12),
+                    ink: state.text,
+                    font: SendMessageW(button, WM_GETFONT, 0, 0) as HFONT,
+                };
+                let chosen = crate::menu::show(dialog, anchor, &items, style);
+                if chosen > 0 {
+                    state.paper = chosen - 1;
+                    SetWindowTextW(button, wide(SIZES[state.paper].1).as_ptr());
+                    InvalidateRect(button, null(), 0);
+                }
+                1
+            }
+            NUMBERS if !state.is_null() => {
+                let state = &mut *state;
+                state.numbers = !state.numbers;
+                InvalidateRect(GetDlgItem(dialog, NUMBERS), null(), 0);
+                1
+            }
             IDOK if !state.is_null() => {
                 let state = &mut *state;
                 let number = |id: i32, low: f64, high: f64, fallback: f64| {
                     field(dialog, id).trim().replace(',', ".").parse::<f64>().map_or(fallback, |value| value.clamp(low, high))
                 };
-                let paper = SendMessageW(GetDlgItem(dialog, PAPER), CB_GETCURSEL, 0, 0).clamp(0, 10) as usize;
+                let paper = state.paper.min(SIZES.len() - 1);
                 state.options = json!({
                     "pageSize": SIZES[paper].0,
                     "margin": number(MARGIN, 4.0, 60.0, 14.0),
                     "fontSize": (number(SIZE, 5.0, 24.0, 10.5) * 2.0).round() / 2.0,
                     "lineHeight": number(SPACING, 0.9, 2.2, 1.5),
-                    "pageNumbers": SendMessageW(GetDlgItem(dialog, NUMBERS), BM_GETCHECK, 0, 0) == 1,
+                    "pageNumbers": state.numbers,
                 });
                 EndDialog(dialog, IDOK as isize);
                 1
@@ -162,4 +261,38 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         _ => 0,
     }
+}
+
+/// GTK's switch row: the title at the start, the switch at the end.
+unsafe fn draw_switch_row(state: &State, item: &DRAWITEMSTRUCT) {
+    let r = item.rcItem;
+    let dpi = GetDpiForWindow(item.hwndItem).max(96) as i32;
+    let height = 26 * dpi / 96;
+    let track = windows_sys::Win32::Foundation::RECT { left: r.right - height * 18 / 10, top: (r.top + r.bottom - height) / 2, right: r.right, bottom: (r.top + r.bottom + height) / 2 };
+    let focus = item.itemState & ODS_FOCUS != 0;
+    let outline = crate::platform::mix(state.background, state.text, 45);
+    let (accent, on_accent) = state.pills[0];
+    if let Some(canvas) = &state.canvas {
+        let _ = canvas.paint(item.hDC, r, state.background, |canvas| {
+            if state.numbers {
+                canvas.pill(track, accent, focus.then_some(state.text));
+                let knob = height * 7 / 10;
+                let gap = (height - knob) / 2;
+                canvas.pill(windows_sys::Win32::Foundation::RECT { left: track.right - gap - knob, top: track.top + gap, right: track.right - gap, bottom: track.top + gap + knob }, on_accent, None);
+            } else {
+                canvas.pill(track, state.field, Some(if focus { state.text } else { outline }));
+                let knob = height / 2;
+                let gap = (height - knob) / 2;
+                canvas.pill(windows_sys::Win32::Foundation::RECT { left: track.left + gap, top: track.top + gap, right: track.left + gap + knob, bottom: track.top + gap + knob }, outline, None);
+            }
+        });
+    }
+    let old = SelectObject(item.hDC, SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT);
+    SetBkMode(item.hDC, TRANSPARENT as i32);
+    SetTextColor(item.hDC, state.text);
+    let mut label = [0u16; 64];
+    let count = GetWindowTextW(item.hwndItem, label.as_mut_ptr(), label.len() as i32);
+    let mut rect = windows_sys::Win32::Foundation::RECT { right: track.left - 12 * dpi / 96, ..r };
+    DrawTextW(item.hDC, label.as_ptr(), count, &mut rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(item.hDC, old);
 }
