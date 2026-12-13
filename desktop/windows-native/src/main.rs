@@ -4,12 +4,8 @@
 mod access;
 #[cfg(any(windows, test))]
 mod accents;
-#[cfg(windows)]
-mod agent;
 #[cfg(any(windows, test))]
 mod animation;
-#[cfg(windows)]
-mod bridge;
 #[cfg(windows)]
 mod callout;
 #[cfg(windows)]
@@ -90,6 +86,8 @@ mod window_drafts;
 #[rustfmt::skip]
 #[path = "../../linux-gtk/src/seed.rs"]
 mod seed;
+#[cfg(windows)]
+mod agent_clients;
 #[cfg(windows)]
 mod settings;
 #[cfg(windows)]

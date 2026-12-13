@@ -1,6 +1,6 @@
 use crate::editor::Modifiers;
 use crate::{
-    accents, agent, chrome, clipboard, editor,
+    accents, chrome, clipboard, editor,
     export::{self, Format},
     find,
     icons::{Icon, Icons},
@@ -50,6 +50,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 #[path = "platform_access.rs"]
 mod a11y;
+#[path = "services.rs"]
+pub(crate) mod services;
 
 const OPEN: usize = 100;
 const READ: usize = 101;
@@ -231,7 +233,6 @@ const PALETTE_COMMANDS: &[(usize, &str)] = &[
     (SEARCH_FOLDER, "Search across notes"),
 ];
 const EXPORT_DONE: u32 = WM_APP + 3;
-const AGENT_REQUEST: u32 = WM_APP + 21;
 const RECENT_FIRST: usize = 200;
 const EDIT: usize = 110;
 const RENDERED: usize = 111;
@@ -470,8 +471,6 @@ struct Window {
     exporting: Cell<bool>,
     /// Where the Share menu's file goes, to open the Share sheet on it.
     sharing: RefCell<Option<Option<PathBuf>>>,
-    cloud: RefCell<Option<agent::Cloud>>,
-    bridge: RefCell<Option<crate::bridge::Bridge>>,
     /// Python cell output for the open note, and the runs in progress.
     cells: RefCell<HashMap<u64, crate::python::CellView>>,
     cell_runs: RefCell<HashMap<u64, Arc<AtomicBool>>>,
@@ -1716,13 +1715,7 @@ impl Window {
         }
     }
 
-    /// A cloud tunnel serves the folder it was started for; a new workspace
-    /// ends it, so the old connector URL stops reaching the old folder.
     fn change_workspace(&self, path: PathBuf) {
-        let changed = self.session.borrow().workspace.as_deref() != Some(path.as_path());
-        if changed {
-            self.cloud.replace(None);
-        }
         if let Ok(mut folder) = read_surface::WORKSPACE_DIR.lock() {
             *folder = Some(path.clone());
         }
@@ -2768,173 +2761,16 @@ impl Window {
         self.activate(parent);
     }
 
+    /// Settings › AI agents: GTK's and the Mac's page (Local and Cloud MCP).
     unsafe fn agents(&self, parent: HWND) {
-        let running = self
-            .cloud
-            .borrow_mut()
-            .as_mut()
-            .is_some_and(agent::Cloud::running);
-        if !running {
-            self.cloud.replace(None);
-        }
-        let live = self.bridge.borrow().is_some();
-        let mut choices = vec![
-            "Copy local MCP configuration",
-            "Export agent skill ZIP",
-            if running {
-                "Copy cloud connector URL"
-            } else {
-                "Start cloud MCP"
-            },
-        ];
-        if running {
-            choices.push("Stop cloud MCP");
-        }
-        choices.push(if live {
-            "Turn off live agent access"
-        } else {
-            "Turn on live agent access (agents read, edit and see open notes)"
-        });
-        let Some(action) = picker::choose(parent, "AI agents", "", &choices) else {
-            return;
-        };
-        if action == choices.len() - 1 {
-            self.session.borrow_mut().live_agents = !live;
-            self.live_agents(parent);
-            let _ = self.persist();
-            return;
-        }
-        if action == 3 {
-            self.cloud.replace(None);
-            return;
-        }
-        if action == 2 && running {
-            let url = self
-                .cloud
-                .borrow()
-                .as_ref()
-                .and_then(agent::Cloud::connector_url);
-            match url {
-                Some(url) if clipboard::write_text(parent, &url) => {
-                    message(
-                        parent,
-                        "Connector URL copied. It includes your access token.",
-                        MB_OK,
-                    );
-                }
-                Some(_) => {
-                    message(
-                        parent,
-                        "Could not open the clipboard.",
-                        MB_OK | MB_ICONERROR,
-                    );
-                }
-                None => {
-                    message(
-                        parent,
-                        "The tunnel is starting. Open AI agents again to copy its URL.",
-                        MB_OK,
-                    );
-                }
-            }
-            return;
-        }
-        if action == 1 {
-            let Some(path) = file_dialog(parent, true, "Reze skill ZIP\0*.zip\0\0", "zip") else {
-                return;
-            };
-            let contents = include_bytes!(concat!(env!("OUT_DIR"), "/super-md-skill.zip"));
-            match storage::write_atomic(&path, contents, None, false) {
-                Ok(()) => {
-                    message(parent, "Agent skill ZIP saved.", MB_OK);
-                }
-                Err(error) => {
-                    message(
-                        parent,
-                        &format!("Could not export the skill. {error:#}"),
-                        MB_OK | MB_ICONERROR,
-                    );
-                }
-            }
-            return;
-        }
-        let Some(root) = self.session.borrow().workspace.clone() else {
-            message(
-                parent,
-                "Choose the workspace folder the MCP client should be allowed to use.",
-                MB_OK,
-            );
-            return;
-        };
-        let Some(runtime) = agent::runtime() else {
-            message(
-                parent,
-                "The shared Reze agent CLI is missing beside this app.",
-                MB_OK | MB_ICONERROR,
-            );
-            return;
-        };
-        if action == 2 {
-            let text = format!("Start a temporary Cloudflare tunnel for {}? Anyone with the connector URL can access notes in this workspace.", root.display());
-            if message(parent, &text, MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES {
-                return;
-            }
-            match agent::Cloud::start(&runtime, &root) {
-                Ok(cloud) => {
-                    self.cloud.replace(Some(cloud));
-                    message(
-                        parent,
-                        "Cloud MCP is starting. Reopen AI agents to copy its connector URL.",
-                        MB_OK,
-                    );
-                }
-                Err(error) => {
-                    message(
-                        parent,
-                        &format!("Could not start cloud MCP. {error}"),
-                        MB_OK | MB_ICONERROR,
-                    );
-                }
-            }
-            return;
-        }
-        let config = serde_json::json!({ "mcpServers": { "super-md": {
-            "command": runtime, "args": ["mcp", "--root", root.to_string_lossy().as_ref()]
-        }}});
-        let config = serde_json::to_string_pretty(&config).expect("a JSON object is serializable");
-        if clipboard::write_text(parent, &config) {
-            message(parent, "Local MCP configuration copied.", MB_OK);
-        } else {
-            message(
-                parent,
-                "Could not open the clipboard.",
-                MB_OK | MB_ICONERROR,
-            );
-        }
+        settings::START_PAGE.store(settings::AGENTS_PAGE, std::sync::atomic::Ordering::Relaxed);
+        self.show_settings(parent);
     }
 
-    /// Start or stop the live bridge to match the setting.
+    /// Live Agent Access as it was when Reze last ran.
     unsafe fn live_agents(&self, hwnd: HWND) {
-        let on = self.session.borrow().live_agents;
-        if on == self.bridge.borrow().is_some() {
-            return;
-        }
-        if !on {
-            self.bridge.replace(None);
-            return;
-        }
-        match crate::bridge::start(hwnd, AGENT_REQUEST) {
-            Ok(bridge) => {
-                self.bridge.replace(Some(bridge));
-            }
-            Err(error) => {
-                self.session.borrow_mut().live_agents = false;
-                message(
-                    hwnd,
-                    &format!("Live agent access could not start: {error}"),
-                    MB_OK | MB_ICONERROR,
-                );
-            }
+        if let Err(error) = services::restore() {
+            message(hwnd, &error, MB_OK | MB_ICONERROR);
         }
     }
 
@@ -2983,7 +2819,7 @@ impl Window {
                 let id = if path.is_empty() {
                     format!("draft-{position}")
                 } else {
-                    format!("tab-{}", &crate::bridge::revision(&path)[..12])
+                    format!("tab-{}", &reze_services::agent_bridge::revision(&path)[..12])
                 };
                 tabs.push((id, position, is_active, label(doc), path, doc.dirty, source));
             }
@@ -3001,7 +2837,7 @@ impl Window {
                         "format": "markdown",
                         "isDirty": dirty,
                         "sourceLength": source.chars().count(),
-                        "revision": crate::bridge::revision(source),
+                        "revision": reze_services::agent_bridge::revision(source),
                         "active": active,
                     })
                 })
@@ -3025,7 +2861,7 @@ impl Window {
                 Err("Agents can only edit notes (.md, .markdown, .smd, .reze, .fmd, .txt)".to_owned())
             }
         };
-        let current = crate::bridge::revision(&source);
+        let current = reze_services::agent_bridge::revision(&source);
         let base =
             json!({ "tabId": id, "revision": current, "sourceLength": source.chars().count() });
         let merge = |extra: Value| {
@@ -3071,7 +2907,7 @@ impl Window {
                 }
                 Ok(json!({
                     "tabId": id,
-                    "revision": crate::bridge::revision(next),
+                    "revision": reze_services::agent_bridge::revision(next),
                     "sourceLength": next.chars().count(),
                     "isDirty": self.document.borrow().dirty,
                 }))
@@ -6838,12 +6674,8 @@ unsafe extern "system" fn window_proc(
             }
         }
         EXPORT_DONE => window.finish_export(hwnd),
-        AGENT_REQUEST if lparam != 0 => {
-            let request = Box::from_raw(lparam as *mut crate::bridge::Request);
-            let _ = request
-                .reply
-                .send(window.agent_request(hwnd, &request.payload));
-        }
+        services::SERVICE_TASK if lparam != 0 => services::task(hwnd, lparam),
+        WM_TIMER if wparam == services::SERVICE_TIMER => services::timer(hwnd),
         WM_GETMINMAXINFO if lparam != 0 => {
             let info = &mut *(lparam as *mut MINMAXINFO);
             info.ptMinTrackSize.x = window.scale(hwnd, 945);
@@ -7326,7 +7158,7 @@ unsafe extern "system" fn window_proc(
         }
         WM_DESTROY => {
             window.scan_revision.fetch_add(1, Ordering::AcqRel);
-            window.cloud.replace(None);
+            services::shutdown();
             PostQuitMessage(0);
         }
         _ => return DefWindowProcW(hwnd, msg, wparam, lparam),
@@ -7577,8 +7409,6 @@ pub fn run() {
         ))),
         exporting: Cell::new(false),
         sharing: RefCell::new(None),
-        cloud: RefCell::new(None),
-        bridge: RefCell::new(None),
         cells: RefCell::new(HashMap::new()),
         cell_runs: RefCell::new(HashMap::new()),
         cells_note: RefCell::new(None),
@@ -7699,6 +7529,7 @@ pub fn run() {
         }
         ShowWindow(hwnd, if maximized { SW_SHOWMAXIMIZED } else { SW_SHOW });
         window.refresh_workspace(hwnd);
+        services::install(hwnd);
         window.live_agents(hwnd);
         let mut event = MSG::default();
         let mut next = None;

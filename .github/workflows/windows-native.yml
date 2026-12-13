@@ -122,6 +122,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content mcp-help.txt; throw "Agent MCP server failed to start" }
       - uses: actions/upload-artifact@v4
         with:
+          # The frozen agent tools, beside the app as the installer puts them:
+          # Settings › AI agents (Add, Cloud MCP) runs them.
+          name: windows-agent-tools
+          path: agent-dist/super-md-cli
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
           name: windows-native-test-binaries
           path: |
             target/release/supermd-windows.exe
