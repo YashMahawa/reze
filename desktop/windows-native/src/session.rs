@@ -136,6 +136,9 @@ pub struct Preferences {
     /// (the only request a note makes); off, they show a placeholder.
     #[serde(default = "on")]
     pub web_previews: bool,
+    /// Source › Line numbers (on, as GTK's).
+    #[serde(default = "on")]
+    pub line_numbers: bool,
 }
 
 fn hundred() -> u32 {
@@ -192,6 +195,7 @@ impl Default for Preferences {
             imported_theme: false,
             language: 0,
             web_previews: true,
+            line_numbers: true,
         }
     }
 }

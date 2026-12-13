@@ -241,6 +241,9 @@ const LIVE_SCROLL_TIMER: usize = 3;
 const TM_MULTILEVELUNDO: usize = 8;
 const SCF_ALL: usize = 4;
 const EM_EXLINEFROMCHAR: u32 = WM_USER + 54;
+const EM_GETRECT: u32 = 0x00B2;
+/// RichEdit's EM_POSFROMCHAR: a POINTL out, the character in.
+const EM_POSFROMCHAR_PT: u32 = 0x00D6;
 const EM_SETZOOM: u32 = WM_USER + 225;
 const CFM_FACE: u32 = 0x2000_0000;
 const CFM_SIZE: u32 = 0x8000_0000;
@@ -379,6 +382,10 @@ struct Window {
     bar_hover: Cell<bool>,
     bar_drag: Cell<Option<i32>>,
     bar_line: Cell<isize>,
+    /// Source's line numbers: where each line starts (UTF-16), found
+    /// again only after an edit, and the digit count the layout made room for.
+    gutter_starts: RefCell<Vec<usize>>,
+    gutter_digits: Cell<usize>,
     /// Split: the reader leads scrolling (it had the last input), and a
     /// pane is being moved to follow the other.
     split_reader_leads: Cell<bool>,
@@ -922,7 +929,10 @@ impl Window {
         let width = rect.right;
         let code = mode != Mode::Live;
         let side = if code {
-            self.scale(parent, 24)
+            match self.gutter_width(source) {
+                0 => self.scale(parent, 24),
+                gutter => gutter,
+            }
         } else {
             let percent = self.session.borrow().reading.normalized().width as i32;
             let column = ((width - self.scale(parent, 48)) * percent + 50) / 100;
@@ -1459,6 +1469,9 @@ impl Window {
                 appearance.preferences.reduce_motion,
             );
             self.apply_theme(hwnd);
+            // Line numbers on or off move the Source text.
+            self.layout(hwnd);
+            InvalidateRect(self.source.get(), null(), 1);
             self.highlight_reader();
             if matches!(self.mode.get(), Mode::Read | Mode::Split) {
                 self.render();
@@ -5933,10 +5946,144 @@ unsafe fn editor_bar_drag(window: &Window, hwnd: HWND, y: i32) {
     invalidate_editor_bar(hwnd);
 }
 
+/// The numbers' font: 15 px, as GTK's gutter (no text in Reze is smaller).
+unsafe fn gutter_font(hwnd: HWND) -> HFONT {
+    CreateFontW(
+        -((15 * GetDpiForWindow(hwnd).max(96) / 96) as i32),
+        0,
+        0,
+        0,
+        400,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        CLEARTYPE_NATURAL_QUALITY as u32,
+        0,
+        wide(crate::fonts::CHROME).as_ptr(),
+    )
+}
+
+/// The line holding UTF-16 offset `at`.
+fn gutter_line(starts: &[usize], at: usize) -> usize {
+    match starts.binary_search(&at) {
+        Ok(line) => line,
+        Err(next) => next.saturating_sub(1),
+    }
+}
+
+impl Window {
+    /// Whether Source and Split number their lines now.
+    unsafe fn numbering(&self) -> bool {
+        self.session.borrow().preferences.line_numbers && self.source_loaded.get() && matches!(self.mode.get(), Mode::Source | Mode::Split)
+    }
+
+    /// Where each line of the editor starts, read again after an edit.
+    unsafe fn gutter_starts(&self) -> std::cell::Ref<'_, Vec<usize>> {
+        if self.gutter_starts.borrow().is_empty() {
+            let text = self.source_text();
+            let mut starts = vec![0];
+            let mut at = 0;
+            for character in text.chars() {
+                at += character.len_utf16();
+                if character == '\n' {
+                    starts.push(at);
+                }
+            }
+            *self.gutter_starts.borrow_mut() = starts;
+        }
+        self.gutter_starts.borrow()
+    }
+
+    /// The left inset that holds the numbers (0 when they are off): 16 px,
+    /// the widest number (at least two digits), 16 px before the text.
+    unsafe fn gutter_width(&self, edit: HWND) -> i32 {
+        if !self.numbering() {
+            self.gutter_digits.set(0);
+            return 0;
+        }
+        let digits = self.gutter_starts().len().to_string().len().max(2);
+        self.gutter_digits.set(digits);
+        let dc = GetDC(edit);
+        let font = gutter_font(edit);
+        let old = SelectObject(dc, font as _);
+        let mut size = SIZE::default();
+        GetTextExtentPoint32W(dc, wide("0").as_ptr(), 1, &mut size);
+        SelectObject(dc, old);
+        DeleteObject(font as _);
+        ReleaseDC(edit, dc);
+        let pad = 16 * GetDpiForWindow(edit).max(96) as i32 / 96;
+        2 * pad + size.cx * digits as i32
+    }
+}
+
+/// Number the visible lines in the editor's left inset, the caret's line
+/// in the text colour and the rest muted, as GTK's gutter.
+unsafe fn paint_line_numbers(window: &Window, hwnd: HWND) {
+    if !window.numbering() {
+        return;
+    }
+    let digits = window.gutter_starts().len().to_string().len().max(2);
+    if digits != window.gutter_digits.get() {
+        // A new digit: widen the column (the editor repaints).
+        window.layout(GetParent(hwnd));
+        return;
+    }
+    let starts = window.gutter_starts();
+    let mut client = RECT::default();
+    GetClientRect(hwnd, &mut client);
+    let mut format = RECT::default();
+    SendMessageW(hwnd, EM_GETRECT, 0, (&mut format as *mut RECT) as isize);
+    let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+    let pad = 16 * dpi / 96;
+    let first = SendMessageW(hwnd, EM_GETFIRSTVISIBLELINE, 0, 0).max(0);
+    let mut bottom = POINTL { x: format.left, y: client.bottom - 1 };
+    let at = SendMessageW(hwnd, EM_CHARFROMPOS, 0, &mut bottom as *mut POINTL as isize);
+    let last = SendMessageW(hwnd, EM_EXLINEFROMCHAR, 0, at).max(first);
+    let mut caret = 0u32;
+    SendMessageW(hwnd, EM_GETSEL, &mut caret as *mut u32 as usize, 0);
+    let caret = gutter_line(&starts, caret as usize);
+    let colors = window.colors();
+    let dc = GetDC(hwnd);
+    let saved = SaveDC(dc);
+    IntersectClipRect(dc, 0, format.top, format.left, client.bottom);
+    let font = gutter_font(hwnd);
+    SelectObject(dc, font as _);
+    SetBkMode(dc, TRANSPARENT as _);
+    let mut metrics = TEXTMETRICW::default();
+    GetTextMetricsW(dc, &mut metrics);
+    let top_of = |index: isize| {
+        let mut point = POINTL::default();
+        SendMessageW(hwnd, EM_POSFROMCHAR_PT, &mut point as *mut POINTL as usize, index);
+        point.y
+    };
+    for display in first..=last + 1 {
+        let index = SendMessageW(hwnd, EM_LINEINDEX, display as usize, 0);
+        if index < 0 {
+            break;
+        }
+        let Ok(line) = starts.binary_search(&(index as usize)) else { continue };
+        let y = top_of(index);
+        let next = SendMessageW(hwnd, EM_LINEINDEX, display as usize + 1, 0);
+        let height = if next > index { top_of(next) - y } else { metrics.tmHeight };
+        let height = if height <= 0 { metrics.tmHeight } else { height };
+        SetTextColor(dc, if line == caret { colors.text } else { colors.muted });
+        let label = wide(&(line + 1).to_string());
+        let mut rect = RECT { left: 0, top: y + (height - metrics.tmHeight).max(0) / 2, right: format.left - pad, bottom: y + height };
+        DrawTextW(dc, label.as_ptr(), -1, &mut rect, DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    RestoreDC(dc, saved);
+    DeleteObject(font as _);
+    ReleaseDC(hwnd, dc);
+}
+
 /// After the editor handled a message: draw the thumb over a fresh paint,
 /// and show it for a moment whenever the view moved.
 unsafe fn editor_bar_after(window: &Window, hwnd: HWND, msg: u32) {
     if msg == WM_PAINT {
+        paint_line_numbers(window, hwnd);
         paint_editor_bar(window, hwnd);
         return;
     }
@@ -6607,9 +6754,13 @@ unsafe extern "system" fn window_proc(
                 let step = if command == NEXT_TAB { 1 } else { count - 1 };
                 window.select(hwnd, (window.active.get() + step) % count);
             }
+            (EDIT, notification) if notification == EN_CHANGE as usize && window.populating.get() => {
+                window.gutter_starts.borrow_mut().clear();
+            }
             (EDIT, notification)
                 if notification == EN_CHANGE as usize && !window.populating.get() =>
             {
+                window.gutter_starts.borrow_mut().clear();
                 let mut caret = 0u32;
                 SendMessageW(window.source.get(), EM_GETSEL, &mut caret as *mut u32 as usize, 0);
                 window.hang_paragraphs(Some(caret as usize));
@@ -6877,6 +7028,8 @@ pub fn run() {
         bar_hover: Cell::new(false),
         bar_drag: Cell::new(None),
         bar_line: Cell::new(-1),
+        gutter_starts: RefCell::new(Vec::new()),
+        gutter_digits: Cell::new(0),
         split_reader_leads: Cell::new(false),
         split_busy: Cell::new(false),
         split_source_y: Cell::new(i32::MIN),
