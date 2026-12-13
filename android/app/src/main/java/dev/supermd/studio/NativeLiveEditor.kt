@@ -98,7 +98,10 @@ internal class NativeLiveEditor(
         schedule(0)
     }
 
-    override fun onTextEdited() = schedule(90)
+    override fun onTextEdited() { indexDirty = true; editPending = true; schedule(90) }
+
+    /** An edit has not been parsed yet (see [onSelectionChanged]). */
+    private var editPending = false
 
     // The rest of a long note has arrived: style what is now on screen.
     override fun onLoaded() { if (ready && parsed != null) restyle(force = true) }
@@ -123,6 +126,7 @@ internal class NativeLiveEditor(
             incoming = pending?.takeIf { it != fullText() }
             pending = null
             parsed = layout
+            editPending = false
             restyle(force = true)
             if (!sourceMode) loadPictures()
         }
@@ -138,7 +142,11 @@ internal class NativeLiveEditor(
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
-        if (ready) restyle()
+        if (ready && sourceMode) unfoldAround(selStart, selEnd)
+        // Source colours never depend on the caret. While an edit waits for its
+        // parse, the old spans' offsets are stale: the parse restyles anyway, so
+        // a caret moved by typing must not churn spans (a third of each keystroke).
+        if (ready && !sourceMode && !editPending) restyle()
     }
 
     override fun onScrollChanged(horizontal: Int, vertical: Int, oldHorizontal: Int, oldVertical: Int) {
@@ -188,7 +196,7 @@ internal class NativeLiveEditor(
         layout.styles.forEach { item ->
             if (!valid(item.start, item.end)) return@forEach
             if (sourceMode) {
-                if (item.kind in SOURCE_STYLES) want(Style(item.kind, item.a, look, source = true), item.start, item.end)
+                if (item.kind in SOURCE_STYLES) want(SourceStyle(item.kind, item.a, look), item.start, item.end)
                 return@forEach
             }
             when (item.kind) {
@@ -254,16 +262,257 @@ internal class NativeLiveEditor(
         val composeStart = if (fresh) -1 else android.view.inputmethod.BaseInputConnection.getComposingSpanStart(target)
         val composeEnd = if (composeStart < 0) -1 else android.view.inputmethod.BaseInputConnection.getComposingSpanEnd(target)
         val composing = { start: Int, end: Int -> composeStart >= 0 && end >= composeStart && start <= composeEnd }
+        val stale = ArrayList<Any>()
         target.getSpans(region.first, region.last, LiveMark::class.java).forEach { span ->
             val start = target.getSpanStart(span); val end = target.getSpanEnd(span)
             if (composing(start, end)) { wanted.remove(span.key + "@$start:$end"); return@forEach }
-            if (wanted.remove(span.key + "@$start:$end") == null) target.removeSpan(span)
+            if (wanted.remove(span.key + "@$start:$end") == null) stale += span
         }
         wanted.values.removeAll { (_, start, end) -> composing(start, end) }
+        if (stale.isEmpty() && wanted.isEmpty()) { if (fresh) { fresh = false; incoming = null; setQuietly(target) }; return }
         // In start order: SpannableStringBuilder sorts on insert, so unsorted
         // spans cost quadratic time (1.4 s for 8000 of them).
-        wanted.values.sortedBy { it.second }.forEach { (span, start, end) -> target.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        val adding = wanted.values.sortedBy { it.second }
+        val apply = {
+            stale.forEach(target::removeSpan)
+            adding.forEach { (span, start, end) -> target.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        }
+        if (fresh || target !is android.text.Spannable) apply()
+        else {
+            var low = Int.MAX_VALUE; var high = -1
+            stale.forEach { low = minOf(low, target.getSpanStart(it)); high = maxOf(high, target.getSpanEnd(it)) }
+            adding.forEach { low = minOf(low, it.second); high = maxOf(high, it.third) }
+            batchedSpans(target, low, high, apply)
+        }
         if (fresh) { fresh = false; incoming = null; setQuietly(target) }
+    }
+
+    // ---- Source's gutter: line numbers and fold arrows (as Obsidian and Typora) ----
+    // Approach after sora-editor: line starts and fold regions are indexed once
+    // per edit, and only the visible lines are drawn; folding hides whole
+    // lines with one zero-height span, so IME, selection and undo stay Android's.
+
+    /** Settings › Writing; read again on every bind (see [lineGutter]), not per frame. */
+    private var showLineNumbers = sourceMode && context.getSharedPreferences("studio", 0).getBoolean("sourceLineNumbers", true)
+    private val gutterPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE; textAlign = Paint.Align.RIGHT }
+    private val foldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    /** Offsets where each logical line starts, rebuilt lazily after an edit. */
+    private var lineStarts = IntArray(1)
+    /** Fold regions as (first line, last line), keyed by first line. */
+    private var foldRegions = HashMap<Int, Int>()
+    private var indexedText: CharSequence? = null
+    private var indexedLength = -1
+    private var indexDirty = true
+
+    /** A folded block: its lines take no height; removing the span unfolds it. */
+    private class Folded(val extra: Int) : ReplacementSpan(), LineHeightSpan {
+        override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?) = 0
+        override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) = Unit
+        override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
+            // The layout still adds the line spacing extra below each line; take it back.
+            fm.ascent = 0; fm.descent = -extra; fm.top = 0; fm.bottom = -extra
+        }
+    }
+
+    override fun lineGutter(): Int {
+        val shown = sourceMode && context.getSharedPreferences("studio", 0).getBoolean("sourceLineNumbers", true)
+        if (shown != showLineNumbers) {
+            showLineNumbers = shown
+            // Off: unfold everything, as nothing is left to unfold it with.
+            if (!shown) text?.let { t -> t.getSpans(0, t.length, Folded::class.java).forEach(t::removeSpan) }
+            invalidate()
+        }
+        if (!showLineNumbers) return 0
+        gutterPaint.textSize = textSize * 0.78f
+        val digits = maxOf(3, (lineStarts.size).toString().length)
+        // The page's own 20 dp margin sits left of the numbers, trimmed a little.
+        return (gutterPaint.measureText("0".repeat(digits)) + 12 * resources.displayMetrics.density).toInt()
+    }
+
+    private fun reindex() {
+        val editable = text ?: return
+        if (!indexDirty && indexedText === editable && indexedLength == editable.length) return
+        indexDirty = false; indexedText = editable; indexedLength = editable.length
+        // A plain String: subSequence of the Editable copies its spans per line.
+        val content = editable.toString()
+        val starts = ArrayList<Int>(content.length / 40 + 1).apply { add(0) }
+        for (i in 0 until content.length) if (content[i] == '\n') starts += i + 1
+        lineStarts = starts.toIntArray()
+        // Fences fold from opener to closer; a heading folds to the line before
+        // the next heading of its level or higher, without trailing blank lines.
+        val regions = HashMap<Int, Int>()
+        val headings = ArrayList<Pair<Int, Int>>() // (line, level)
+        var fence: Pair<Int, String>? = null
+        fun line(i: Int): CharSequence = content.subSequence(lineStarts[i], if (i + 1 < lineStarts.size) lineStarts[i + 1] - 1 else content.length)
+        fun blank(i: Int) = line(i).isBlank()
+        for (i in lineStarts.indices) {
+            val l = line(i)
+            val trimmed = l.trimStart()
+            val open = fence
+            if (open != null) {
+                if (trimmed.startsWith(open.second) && trimmed.trim().all { it == open.second[0] }) { if (i > open.first) regions[open.first] = i; fence = null }
+                continue
+            }
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                val mark = trimmed.takeWhile { it == trimmed[0] }.toString()
+                fence = i to mark
+                continue
+            }
+            if (l.isNotEmpty() && l[0] == '#') {
+                val level = l.takeWhile { it == '#' }.length
+                if (level in 1..6 && (l.length == level || l[level] == ' ')) {
+                    while (headings.isNotEmpty() && headings.last().second >= level) {
+                        val (at, _) = headings.removeAt(headings.lastIndex)
+                        var end = i - 1
+                        while (end > at && blank(end)) end--
+                        if (end > at) regions[at] = end
+                    }
+                    headings += i to level
+                }
+            }
+        }
+        for ((at, _) in headings) {
+            var end = lineStarts.lastIndex
+            while (end > at && blank(end)) end--
+            if (end > at) regions[at] = end
+        }
+        foldRegions = regions
+    }
+
+    private fun lineOf(offset: Int): Int {
+        val index = java.util.Arrays.binarySearch(lineStarts, offset)
+        return if (index >= 0) index else -index - 2
+    }
+
+    private fun lineEnd(line: Int, length: Int) = if (line + 1 < lineStarts.size) lineStarts[line + 1] - 1 else length
+
+    /** The fold hiding the lines after [firstLine]: found by position, as edits above shift line numbers. */
+    private fun foldAt(firstLine: Int): Folded? = text?.let { t ->
+        val start = lineStarts.getOrNull(firstLine + 1) ?: return null
+        t.getSpans(start, start, Folded::class.java).firstOrNull { t.getSpanStart(it) == start }
+    }
+
+    /** Folds or unfolds the region starting at [firstLine]. */
+    private fun toggleFold(firstLine: Int) {
+        val content = text ?: return
+        reindex()
+        foldAt(firstLine)?.let { content.removeSpan(it); invalidate(); return }
+        val last = foldRegions[firstLine] ?: return
+        val from = lineStarts.getOrNull(firstLine + 1) ?: return
+        val to = lineEnd(last, content.length)
+        if (to <= from) return
+        content.setSpan(Folded(kotlin.math.round(lineSpacingExtra).toInt()), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // A caret inside the folded lines moves to the fold's first line.
+        if (selectionStart in from..to) setSelection(lineEnd(firstLine, content.length))
+        invalidate()
+    }
+
+    /** A caret or selection that reaches folded text (find, arrows) unfolds it. */
+    private fun unfoldAround(start: Int, end: Int) {
+        val content = text ?: return
+        val hit = content.getSpans(start, end, Folded::class.java)
+        if (hit.isEmpty()) return
+        hit.forEach { span -> if (start > content.getSpanStart(span) && start <= content.getSpanEnd(span) || end > content.getSpanStart(span) && end <= content.getSpanEnd(span)) content.removeSpan(span) }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (!showLineNumbers) return
+        val layout = layout ?: return
+        val content = text ?: return
+        reindex()
+        val density = resources.displayMetrics.density
+        gutterPaint.textSize = textSize * 0.78f
+        gutterPaint.color = look.faint
+        foldPaint.color = look.faint
+        foldPaint.strokeWidth = 1.6f * density
+        val top = totalPaddingTop
+        val first = layout.getLineForVertical((scrollY - top).coerceAtLeast(0))
+        val last = layout.getLineForVertical(scrollY + height - top)
+        val right = scrollX + totalPaddingLeft - 18 * density
+        val arrowX = scrollX + totalPaddingLeft - 9 * density
+        for (row in first..last) {
+            val start = layout.getLineStart(row)
+            if (start > 0 && content[start - 1] != '\n') continue // a wrapped continuation
+            if (layout.getLineBottom(row) - layout.getLineTop(row) <= 0) continue // folded away
+            val line = lineOf(start)
+            val baseline = (top + layout.getLineBaseline(row)).toFloat()
+            canvas.drawText((line + 1).toString(), right, baseline, gutterPaint)
+            if (foldRegions.containsKey(line)) {
+                val folded = foldAt(line) != null
+                val size = 3.2f * density
+                val cy = baseline - gutterPaint.textSize * 0.35f
+                val path = android.graphics.Path()
+                if (folded) { path.moveTo(arrowX - size / 2, cy - size); path.lineTo(arrowX + size / 2, cy); path.lineTo(arrowX - size / 2, cy + size) }
+                else { path.moveTo(arrowX - size, cy - size / 2); path.lineTo(arrowX, cy + size / 2); path.lineTo(arrowX + size, cy - size / 2) }
+                canvas.drawPath(path, foldPaint)
+                if (folded) {
+                    // "⋯" after the folded line, as the desktop editors show.
+                    val end = layout.getLineRight(row) + totalPaddingLeft + 10 * density
+                    val pill = RectF(end, cy - 7 * density, end + 26 * density, cy + 7 * density)
+                    canvas.drawRoundRect(pill, 7 * density, 7 * density, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.surface })
+                    canvas.drawText("\u22ef", pill.centerX(), cy + gutterPaint.textSize * 0.35f, gutterPaint.apply { textAlign = Paint.Align.CENTER })
+                    gutterPaint.textAlign = Paint.Align.RIGHT
+                }
+            }
+        }
+    }
+
+    private var gutterDown = false
+
+    /** Taps in the gutter fold and unfold; they never move the caret. */
+    private fun gutterTouch(event: android.view.MotionEvent): Boolean {
+        if (!showLineNumbers) return false
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { gutterDown = event.x < totalPaddingLeft - 2 * resources.displayMetrics.density; if (!gutterDown) return false; return true }
+            android.view.MotionEvent.ACTION_MOVE -> return gutterDown
+            android.view.MotionEvent.ACTION_CANCEL -> { val was = gutterDown; gutterDown = false; return was }
+            android.view.MotionEvent.ACTION_UP -> {
+                if (!gutterDown) return false
+                gutterDown = false
+                val layout = layout ?: return true
+                val row = layout.getLineForVertical((event.y - totalPaddingTop + scrollY).toInt())
+                reindex()
+                toggleFold(lineOf(layout.getLineStart(row)))
+                return true
+            }
+        }
+        return gutterDown
+    }
+
+    /** A no-op metric span: removing it makes the layout reflow its range once. */
+    private class Reflow : MetricAffectingSpan() {
+        override fun updateMeasureState(paint: TextPaint) = Unit
+        override fun updateDrawState(paint: TextPaint) = Unit
+    }
+
+    /**
+     * Applies many span changes with one relayout. Android's layout and the
+     * view each watch every span change, and a metric span change re-lays out
+     * its whole paragraph, once per span: a paragraph with ten styles was laid
+     * out ten times. Here the watchers step aside while spans change, then one
+     * marker removal reflows [low]..[high] once (sora-editor's lesson: never
+     * redo the same line's layout per style).
+     */
+    private fun batchedSpans(target: android.text.Spannable, low: Int, high: Int, apply: () -> Unit) {
+        val watchers = target.getSpans(0, target.length, android.text.SpanWatcher::class.java).filter {
+            val name = it.javaClass.name
+            name.startsWith("android.text.DynamicLayout") || name.startsWith("android.widget.TextView")
+        }
+        if (watchers.isEmpty() || high <= low) return apply()
+        val saved = watchers.map { arrayOf(it, target.getSpanStart(it), target.getSpanEnd(it), target.getSpanFlags(it)) }
+        val heightBefore = layout?.height ?: 0
+        watchers.forEach(target::removeSpan)
+        val marker = Reflow()
+        try {
+            apply()
+            target.setSpan(marker, low.coerceIn(0, target.length), high.coerceIn(0, target.length), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        } finally {
+            for (entry in saved) target.setSpan(entry[0], entry[1] as Int, entry[2] as Int, entry[3] as Int)
+        }
+        target.removeSpan(marker)
+        invalidate()
+        if ((layout?.height ?: 0) != heightBefore) requestLayout()
     }
 
     /** A tapped picture or diagram (not on the caret's line), for the immersive viewer. */
@@ -283,6 +532,7 @@ internal class NativeLiveEditor(
     private var lastTapY = 0f
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (sourceMode && gutterTouch(event)) return true
         if (isFocused) return super.onTouchEvent(event)
         val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         when (event.actionMasked) {
@@ -295,16 +545,27 @@ internal class NativeLiveEditor(
                     val cancel = android.view.MotionEvent.obtain(event).apply { action = android.view.MotionEvent.ACTION_CANCEL }
                     super.onTouchEvent(cancel)
                     cancel.recycle()
-                    if (tappedAt(event.x, event.y)) return true
                     // Live edits on a double tap (reading stays a tap away);
                     // Source is plain Markdown, so one tap places the caret.
                     val second = sourceMode || event.eventTime - lastTap < android.view.ViewConfiguration.getDoubleTapTimeout() &&
                         kotlin.math.hypot(event.x - lastTapX, event.y - lastTapY) < slop * 4
                     if (second) {
+                        // A double tap on a card or picture edits it: its source is
+                        // selected, never the viewer opened by the first tap.
+                        removeCallbacks(pendingOpen)
                         lastTap = 0L
-                        startEditing(event.x, event.y)
-                    } else {
-                        lastTap = event.eventTime; lastTapX = event.x; lastTapY = event.y
+                        startEditing(event.x, event.y, select = !sourceMode)
+                        return true
+                    }
+                    lastTap = event.eventTime; lastTapX = event.x; lastTapY = event.y
+                    // One tap opens a picture or deck, once no second tap follows;
+                    // a tap on plain text tells the page (full screen shows its toolbar).
+                    if (!opensOnTap(event.x, event.y) && linkUnder(event.x, event.y) == null) onPlainTap?.invoke()
+                    if (opensOnTap(event.x, event.y)) {
+                        val x = event.x; val y = event.y
+                        removeCallbacks(pendingOpen)
+                        pendingOpen = Runnable { tappedAt(x, y) }
+                        postDelayed(pendingOpen, android.view.ViewConfiguration.getDoubleTapTimeout().toLong())
                     }
                     return true
                 }
@@ -313,10 +574,32 @@ internal class NativeLiveEditor(
         return super.onTouchEvent(event)
     }
 
-    private fun startEditing(x: Float, y: Float) {
-        val offset = getOffsetForPosition(x, y).coerceIn(0, text?.length ?: 0)
+    private var pendingOpen = Runnable {}
+
+    /** Whether a tap at a point lands on a picture, card or deck that opens. */
+    private fun opensOnTap(x: Float, y: Float): Boolean {
+        val content = text ?: return false
+        val offset = offsetAt(x, y).takeIf { it >= 0 } ?: return false
+        return content.getSpans(offset, offset, StepPreview::class.java).isNotEmpty() ||
+            content.getSpans(offset, offset, Picture::class.java).isNotEmpty()
+    }
+
+    /**
+     * Starts editing where a double tap landed, as a native editor does: the
+     * word under the finger is selected, or a picture's or card's whole source.
+     */
+    private fun startEditing(x: Float, y: Float, select: Boolean = false) {
+        val content = text ?: return
+        val offset = getOffsetForPosition(x, y).coerceIn(0, content.length)
         requestFocus()
-        setSelection(offset)
+        val element = if (select && opensOnTap(x, y)) parsed?.elements?.firstOrNull { offset >= it.start && offset <= it.end } else null
+        if (element != null) setSelection(element.start.coerceAtMost(content.length), element.end.coerceAtMost(content.length))
+        else if (select) {
+            var start = offset; var end = offset
+            while (start > 0 && Character.isLetterOrDigit(content[start - 1])) start--
+            while (end < content.length && Character.isLetterOrDigit(content[end])) end++
+            if (end > start) setSelection(start, end) else setSelection(offset)
+        } else setSelection(offset)
         (context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
             .showSoftInput(this, 0)
     }
@@ -465,6 +748,30 @@ internal class NativeLiveEditor(
         override fun updateDrawState(paint: TextPaint) { paint.color = color }
     }
 
+    /**
+     * Source's styles change only how text is drawn, never its measure: in a
+     * monospaced face bold and italic keep every advance, and Source keeps
+     * one size. Not being metric-affecting, adding or removing one only
+     * redraws; a metric span made Android re-lay out its paragraph for every
+     * span changed, which was most of the main thread while scrolling.
+     */
+    private class SourceStyle(val kind: String, val level: Int, val look: LiveLook) : android.text.style.CharacterStyle(), LiveMark {
+        override val key = "c$kind$level${look.hashCode()}"
+        override fun updateDrawState(paint: TextPaint) {
+            val face = paint.typeface ?: Typeface.MONOSPACE
+            when (kind) {
+                "heading" -> { paint.typeface = Faces.styled(face, Typeface.BOLD); paint.color = look.accent }
+                "bold", "calloutTitle" -> paint.typeface = Faces.styled(face, if (face.isItalic) Typeface.BOLD_ITALIC else Typeface.BOLD)
+                "italic" -> paint.typeface = Faces.styled(face, if (face.isBold) Typeface.BOLD_ITALIC else Typeface.ITALIC)
+                "strike" -> paint.isStrikeThruText = true
+                "link" -> { paint.color = look.accent; paint.isUnderlineText = true }
+                "math" -> paint.color = look.accent
+                "code" -> if (level == 0) paint.bgColor = look.surface
+            }
+            if (kind == "calloutTitle") paint.color = look.accent
+        }
+    }
+
     private class Style(val kind: String, val level: Int, val look: LiveLook, val source: Boolean = false) : MetricAffectingSpan(), LiveMark {
         override val key = "s$kind$level$source${look.hashCode()}"
         override fun updateMeasureState(paint: TextPaint) = style(paint)
@@ -479,15 +786,18 @@ internal class NativeLiveEditor(
             }
         }
         private fun style(paint: TextPaint) {
+            // Faces come from caches: measuring calls this for every styled run,
+            // and creating a face per run is what made the Mac editor crawl.
             when (kind) {
                 "heading" -> {
                     // Source keeps one size, so the text stays aligned to type in.
                     if (!source) paint.textSize *= floatArrayOf(2f, 1.5f, 1.17f, 1f, 0.83f, 0.67f)[(level - 1).coerceIn(0, 5)]
-                    paint.typeface = if (source) Typeface.create(paint.typeface ?: Typeface.MONOSPACE, Typeface.BOLD) else BOLD
+                    // Read's weights: ExtraBold for a title, Bold below it.
+                    paint.typeface = if (source) Faces.styled(paint.typeface ?: Typeface.MONOSPACE, Typeface.BOLD) else if (level == 1) EXTRA_BOLD else BOLD
                 }
-                "bold", "calloutTitle" -> paint.typeface = if (source) Typeface.create(paint.typeface ?: Typeface.MONOSPACE, if (paint.typeface?.isItalic == true) Typeface.BOLD_ITALIC else Typeface.BOLD)
+                "bold", "calloutTitle" -> paint.typeface = if (source) Faces.styled(paint.typeface ?: Typeface.MONOSPACE, if (paint.typeface?.isItalic == true) Typeface.BOLD_ITALIC else Typeface.BOLD)
                     else if (paint.typeface?.isItalic == true) BOLD_ITALIC else BOLD
-                "italic" -> paint.typeface = if (source) Typeface.create(paint.typeface ?: Typeface.MONOSPACE, if (paint.typeface?.isBold == true) Typeface.BOLD_ITALIC else Typeface.ITALIC)
+                "italic" -> paint.typeface = if (source) Faces.styled(paint.typeface ?: Typeface.MONOSPACE, if (paint.typeface?.isBold == true) Typeface.BOLD_ITALIC else Typeface.ITALIC)
                     else if (paint.typeface?.isBold == true) BOLD_ITALIC else ITALIC
                 "strike" -> paint.isStrikeThruText = true
                 "properties" -> paint.textSize *= 0.88f
@@ -627,20 +937,36 @@ internal class NativeLiveEditor(
         val SOURCE_STYLES = setOf("heading", "bold", "italic", "strike", "code", "math", "link", "calloutTitle")
         // Measuring calls style spans constantly; create each face once.
         var BOLD: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); private set
+        var EXTRA_BOLD: Typeface = BOLD; private set
         var ITALIC: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC); private set
         var BOLD_ITALIC: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC); private set
         private var base: Typeface = Typeface.DEFAULT
         private fun setBase(face: Typeface) {
             if (face === base) return
             base = face
-            BOLD = Typeface.create(face, Typeface.BOLD); ITALIC = Typeface.create(face, Typeface.ITALIC)
-            BOLD_ITALIC = Typeface.create(face, Typeface.BOLD_ITALIC)
+            val weights = weighted[face]
+            if (weights != null) {
+                // A variable face (Manrope): real 700 and 800 instances, as Read asks for.
+                BOLD = weights(700); EXTRA_BOLD = weights(800)
+                ITALIC = Typeface.create(face, Typeface.ITALIC)
+                BOLD_ITALIC = Typeface.create(BOLD, Typeface.ITALIC)
+            } else {
+                BOLD = Typeface.create(face, Typeface.BOLD); EXTRA_BOLD = BOLD
+                ITALIC = Typeface.create(face, Typeface.ITALIC)
+                BOLD_ITALIC = Typeface.create(face, Typeface.BOLD_ITALIC)
+            }
         }
+        /** Variable reading faces, by their regular instance: a face at any weight. */
+        private val weighted = java.util.IdentityHashMap<Typeface, (Int) -> Typeface>()
         private val faces = HashMap<String, Typeface>()
         /** The Android face for the reading font setting (Manrope by default), as Read uses. */
         fun readingTypeface(context: android.content.Context, font: String, imported: (String) -> java.io.File?): Typeface = faces.getOrPut(font) {
             when (font) {
-                "Manrope", "sans", "" -> androidx.core.content.res.ResourcesCompat.getFont(context, dev.agichaos.reze.R.font.manrope)
+                // Manrope is one variable file whose default instance is ExtraLight
+                // (wght 200); Read sets 400 and 700, so Live must too, or it looks thin.
+                "Manrope", "sans", "" -> Faces.variable(context, dev.agichaos.reze.R.font.manrope, "manrope.ttf")?.let { make ->
+                    make(400).also { regular -> weighted[regular] = { weight -> Faces.cached("manrope$weight") { make(weight) } } }
+                } ?: androidx.core.content.res.ResourcesCompat.getFont(context, dev.agichaos.reze.R.font.manrope)
                 "mono" -> androidx.core.content.res.ResourcesCompat.getFont(context, dev.agichaos.reze.R.font.jetbrains_mono)
                 "serif" -> Typeface.SERIF
                 "roboto", "noto" -> Typeface.SANS_SERIF
@@ -656,4 +982,35 @@ internal object LiveLayouts {
     @Volatile private var entry: Pair<String, Any>? = null
     fun get(source: String): Any? = entry?.takeIf { it.first == source }?.second
     fun put(source: String, layout: Any) { entry = source to layout }
+}
+
+/** Typefaces made once and reused: never one per measured run. */
+internal object Faces {
+    private val made = java.util.concurrent.ConcurrentHashMap<String, Typeface>()
+    private val styledFaces = java.util.IdentityHashMap<Typeface, Array<Typeface?>>()
+
+    fun cached(key: String, make: () -> Typeface): Typeface = made.getOrPut(key, make)
+
+    /** [face] in [style] (Typeface.BOLD, ITALIC or BOLD_ITALIC), from a cache. */
+    fun styled(face: Typeface, style: Int): Typeface = synchronized(styledFaces) {
+        val slots = styledFaces.getOrPut(face) { arrayOfNulls(4) }
+        slots[style and 3] ?: Typeface.create(face, style).also { slots[style and 3] = it }
+    }
+
+    /**
+     * A bundled variable font at a given weight. The font is copied out of
+     * the APK once, because Typeface.Builder needs a file to set axes on.
+     */
+    fun variable(context: android.content.Context, res: Int, name: String): ((Int) -> Typeface)? = runCatching {
+        val file = java.io.File(context.cacheDir, "fonts/$name")
+        if (!file.isFile) {
+            file.parentFile?.mkdirs()
+            val part = java.io.File(file.path + ".part")
+            context.resources.openRawResource(res).use { input -> part.outputStream().use { input.copyTo(it) } }
+            if (!part.renameTo(file)) error("could not store $name")
+        }
+        val make = { weight: Int -> Typeface.Builder(file).setFontVariationSettings("'wght' $weight").setWeight(weight).build() }
+        make(400) // fails here, not later, when the file is unusable
+        make
+    }.getOrNull()
 }

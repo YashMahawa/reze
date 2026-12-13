@@ -156,6 +156,8 @@ internal open class NativeSourceEditor(
     var onTrigger: ((kind: String, at: Int) -> Unit)? = null
     /** A long-pressed link's target (wikilink, relative note or URL), for the preview card. */
     var onPeekLink: ((String) -> Unit)? = null
+    /** A tap on plain reading text in Live (not a link, picture or card). */
+    var onPlainTap: (() -> Unit)? = null
 
     private var touchX = 0f
     private var touchY = 0f
@@ -186,7 +188,7 @@ internal open class NativeSourceEditor(
         return layout.getOffsetForHorizontal(line, localX)
     }
 
-    private fun linkUnder(x: Float, y: Float): String? {
+    internal fun linkUnder(x: Float, y: Float): String? {
         val content = text ?: return null
         val offset = offsetAt(x, y).takeIf { it >= 0 } ?: return null
         val start = content.lastIndexOf('\n', (offset - 1).coerceAtLeast(0)).let { if (offset == 0 || it < 0) 0 else it + 1 }
@@ -280,7 +282,43 @@ internal open class NativeSourceEditor(
      * typing, makes keystroke and smart edit one undo step.
      */
     private var smartChanging = false
-    init { doAfterTextChanged { if (!updating && !smartChanging && it != null) { onEdit(it.toString()); onTextEdited() } } }
+    init { doAfterTextChanged { if (!updating && !smartChanging && it != null) { schedulePublish(); onTextEdited() } } }
+
+    // An edit reaches the note (and recomposes the whole screen) a moment after
+    // the keystroke's own frame, so typing shows at once; a fast burst publishes
+    // once. Until then [bind] must not put the older note text back.
+    private var unpublished = false
+    private val publish = Runnable { flushEdit() }
+    private fun schedulePublish() {
+        unpublished = true
+        removeCallbacks(publish)
+        postDelayed(publish, PUBLISH_DELAY_MS)
+    }
+
+    /** Reports a pending edit now: before saving, shortcuts, switching away. */
+    fun flushEdit() {
+        removeCallbacks(publish)
+        if (!unpublished) return
+        unpublished = false
+        text?.let { onEditNow(it.toString()) }
+    }
+    private val onEditNow = onEdit
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Shortcuts (save, export, switch mode) act on the note: publish first.
+        if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) flushEdit()
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
+        if (!focused) flushEdit()
+        super.onFocusChanged(focused, direction, previouslyFocusedRect)
+    }
+
+    override fun onDetachedFromWindow() {
+        flushEdit()
+        super.onDetachedFromWindow()
+    }
 
     /** Source wraps list items, quotes and indented lines under their text, not their marker (as Obsidian). */
     protected open val hangingIndents: Boolean get() = true
@@ -446,16 +484,20 @@ internal open class NativeSourceEditor(
         // stays a little tighter so Markdown reads as a block, not a list.
         val extra = (size * minOf(lineSpacing, maxLeading) - paint.fontSpacing).coerceAtLeast(0f)
         if (lineSpacingExtra != extra || lineSpacingMultiplier != 1f) setLineSpacing(extra, 1f)
-        if (paddingTop != top || paddingStart != gutter) {
+        val start = gutter + lineGutter()
+        if (paddingTop != top || paddingStart != start) {
             // TextView clips its text at the top padding once scrolled, so the
             // inset follows the toolbar: when the toolbar hides, the page uses
             // that space. Scrolling by the change keeps the text where it was.
             val moved = top - paddingTop
-            setPaddingRelative(gutter, top, gutter, gutter)
+            setPaddingRelative(start, top, gutter, gutter)
             if (scrollY > 0 && moved != 0) scrollTo(scrollX, (scrollY + moved).coerceAtLeast(0))
         }
-        if (!TextUtils.equals(loading ?: text, content)) bindText(content)
+        if (!unpublished && !TextUtils.equals(loading ?: text, content)) bindText(content)
     }
+
+    /** Extra start padding for a line-number gutter (Source only). */
+    protected open fun lineGutter(): Int = 0
 
     /** Replaces the selection with [markdown] as the person's own edit. */
     fun insertAtCaret(markdown: String) {
@@ -747,7 +789,33 @@ internal open class NativeSourceEditor(
         findAt = -1
     }
 
-    fun replaceMatch(query: String, replacement: String): Boolean {
+    /** A replacement typed as one character must not trigger smart typing (pairing a bracket). */
+    private inline fun <T> quietly(block: () -> T): T {
+        val was = smartBusy
+        smartBusy = true
+        try { return block() } finally { smartBusy = was }
+    }
+
+    /**
+     * The find bar's Replace: replaces the marked match (marking the first one
+     * if none is marked yet) and marks the next. Focus stays in the bar.
+     */
+    fun replaceInBar(query: String, replacement: String): Pair<Int, Int> {
+        val source = text ?: return 0 to 0
+        val pattern = findPattern(query) ?: return 0 to 0
+        val marked = findAt >= 0 && findMatches(source, pattern, limit = Int.MAX_VALUE).any { it.first == findAt && it.last + 1 == findAt + findLength }
+        if (!marked) return findInBar(query, 0)
+        val start = findAt
+        val with = replacementFor(source.substring(start, start + findLength), pattern, replacement)
+        source.removeSpan(findMark)
+        quietly { source.replace(start, start + findLength, with) }
+        findAt = start + with.length
+        return findInBar(query, 0)
+    }
+
+    fun replaceMatch(query: String, replacement: String): Boolean = quietly { replaceMatchNow(query, replacement) }
+
+    private fun replaceMatchNow(query: String, replacement: String): Boolean {
         val source = text ?: return false
         val pattern = findPattern(query) ?: return false
         val left = minOf(selectionStart, selectionEnd)
@@ -763,7 +831,11 @@ internal open class NativeSourceEditor(
     }
 
     /** Replaces every match as one edit (one undo step); returns how many. */
-    fun replaceAll(query: String, replacement: String): Int {
+    fun replaceAll(query: String, replacement: String): Int = quietly { replaceAllNow(query, replacement) }.also {
+        if (it > 0) { text?.removeSpan(findMark); findAt = -1; findLength = 0 }
+    }
+
+    private fun replaceAllNow(query: String, replacement: String): Int {
         val source = text ?: return 0
         val pattern = findPattern(query) ?: return 0
         val all = findMatches(source, pattern, limit = Int.MAX_VALUE)
@@ -834,6 +906,8 @@ internal fun NativeSourceFindDialog(
     )
 }
 
+/** How long an edit waits before it reaches the note (see NativeSourceEditor.schedulePublish). */
+private const val PUBLISH_DELAY_MS = 48L
 /** Characters laid out at once when a long note is set, then per frame. */
 private const val LOAD_FIRST = 24_000
 private const val LOAD_SLICE = 12_000
