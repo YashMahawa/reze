@@ -349,8 +349,6 @@ pub fn show(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, chos
     blur.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
     blur.setState(NSVisualEffectState::Active);
     blur.setWantsLayer(true);
-    // The blur itself is clipped by a mask image, not the layer's corners.
-    blur.setMaskImage(Some(&crate::settings_panel::mask(20.0)));
     let tint = NSView::initWithFrame(NSView::alloc(mtm), bounds);
     tint.setWantsLayer(true);
     for (view, fill) in [(&*blur as &NSView, None), (&*tint, Some(colors.surface.colorWithAlphaComponent(0.9)))] {
@@ -367,7 +365,16 @@ pub fn show(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, chos
         }
     }
     blur.addSubview(&tint);
-    popup.setContentView(Some(&blur));
+    // A rounded, clipping holder: the blur's own layer corners don't clip
+    // the effect, which left a faint square edge.
+    let holder = NSView::initWithFrame(NSView::alloc(mtm), bounds);
+    holder.setWantsLayer(true);
+    if let Some(layer) = holder.layer() {
+        let _: () = unsafe { msg_send![&*layer, setCornerRadius: 20.0_f64] };
+        let _: () = unsafe { msg_send![&*layer, setMasksToBounds: true] };
+    }
+    holder.addSubview(&blur);
+    popup.setContentView(Some(&holder));
 
     let mut y = PADDING;
     let mut rows = Vec::new();
@@ -408,7 +415,5 @@ pub fn show(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, chos
     }
     unsafe { window.addChildWindow_ordered(&popup, objc2_app_kit::NSWindowOrderingMode::Above) };
     popup.makeKeyAndOrderFront(None);
-    // The shadow follows the rounded shape now that it is drawn.
-    popup.invalidateShadow();
     OPEN.with(|open| *open.borrow_mut() = Some(popup));
 }
