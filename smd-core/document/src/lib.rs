@@ -24,6 +24,7 @@ pub mod relink;
 pub mod held;
 pub mod images;
 pub mod folding;
+pub mod anchors;
 pub use steps::{parse_steps, step_images, Step, StepDeck, StepImage};
 
 /// How deep `smd-steps` decks may nest inside one another. Every consumer

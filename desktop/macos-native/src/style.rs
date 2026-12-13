@@ -1321,6 +1321,13 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
     crate::pictures::typeset_ahead(&ahead);
     tick("typeset-ahead", &mut clock);
     let mut writer = Writer { out: NSMutableAttributedString::new(), page, max_height, presenting: false, callout: None, fold: None, sizes: Vec::new(), prefix: None };
+    // Every heading's #anchor, numbered in reading order as on the other
+    // platforms (folded sections are skipped below but still count).
+    let mut ids = smd_document::anchors::HeadingIds::default();
+    let anchors: Vec<Option<String>> = blocks
+        .iter()
+        .map(|block| (block.kind == BlockKind::Heading).then(|| ids.next(&block.runs.iter().map(|run| run.text.as_str()).collect::<String>())))
+        .collect();
     let mut index = 0;
     let mut headings = 0;
     let mut callouts = 0;
@@ -1437,7 +1444,7 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
             }
         }
         mark(&writer.out, begin, block_index, pass.as_deref_mut());
-        anchor(&writer.out, begin, block);
+        anchor(&writer.out, begin, block, anchors[block_index].as_deref());
         tick("mark", &mut clock);
         // A folded callout shows its title alone.
         if block.callout_start.is_some() && !closes && writer.fold.is_some_and(|(_, open)| !open) {
@@ -1487,14 +1494,6 @@ pub fn reset_callouts() {
 /// equation's `eq-<label>`s, one per line.
 pub const ANCHOR: &str = "RezeAnchor";
 
-/// A heading's slug, as the other apps match `#heading` links.
-pub fn slug(text: &str) -> String {
-    text.trim()
-        .to_lowercase()
-        .chars()
-        .filter_map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { Some(c) } else if c.is_whitespace() { Some('-') } else { None })
-        .collect()
-}
 
 fn link(out: &NSMutableAttributedString, start: usize, target: &str) {
     let end = out.length();
@@ -1505,11 +1504,9 @@ fn link(out: &NSMutableAttributedString, start: usize, target: &str) {
     }
 }
 
-fn anchor(out: &NSMutableAttributedString, begin: usize, block: &Block) {
+fn anchor(out: &NSMutableAttributedString, begin: usize, block: &Block, heading: Option<&str>) {
     let mut names: Vec<String> = block.runs.iter().flat_map(|run| run.anchors.iter().cloned()).collect();
-    if block.kind == BlockKind::Heading {
-        names.push(slug(&block.runs.iter().map(|run| run.text.as_str()).collect::<String>()));
-    }
+    names.extend(heading.map(str::to_owned));
     if names.is_empty() || out.length() <= begin {
         return;
     }

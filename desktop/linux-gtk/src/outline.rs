@@ -344,7 +344,7 @@ impl Outline {
             return false;
         }
         let entries = self.entries.borrow();
-        let slug = heading_slug(fragment);
+        let slug = smd_document::anchors::fragment_slug(fragment).unwrap_or_default();
         let entry = entries
             .iter()
             .find(|entry| entry.id == fragment)
@@ -399,21 +399,7 @@ pub(super) fn heading_id(title: &str, counts: &mut std::collections::HashMap<Str
     id
 }
 
+/// The shared slug every app and export uses for `#heading` links.
 pub(super) fn heading_slug(title: &str) -> String {
-    let normalized = glib::normalize(title, glib::NormalizeMode::AllCompose);
-    let clean: String = normalized
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || matches!(c, '_' | '-'))
-        .collect();
-    let slug: String = clean
-        .trim()
-        .chars()
-        .map(|c| if c.is_whitespace() { '-' } else { c })
-        .collect();
-    if slug.is_empty() {
-        "section".into()
-    } else {
-        slug
-    }
+    smd_document::anchors::heading_slug(title)
 }

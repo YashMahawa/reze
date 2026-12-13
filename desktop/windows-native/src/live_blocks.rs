@@ -214,26 +214,7 @@ pub fn heading_for(text: &str, fragment: &str) -> Option<usize> {
 /// Resolve against rendered titles so formatting and fenced examples don't
 /// affect the destination. Repeated headings get GTK's -1, -2, … suffixes.
 pub fn heading_block(blocks: &[smd_document::Block], fragment: &str) -> Option<usize> {
-    fn slug(title: &str) -> String {
-        let clean: String = title.to_lowercase().chars()
-            .filter(|c| c.is_alphanumeric() || c.is_whitespace() || matches!(c, '-' | '_'))
-            .collect();
-        if clean.trim().is_empty() { return "section".into(); }
-        clean.trim().chars().map(|c| if c.is_whitespace() { '-' } else { c }).collect()
-    }
-    let decoded = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
-    if decoded.trim().is_empty() { return None; }
-    let wanted = slug(&decoded);
-    let mut counts = std::collections::HashMap::new();
-    blocks.iter().position(|block| {
-        if block.kind != smd_document::BlockKind::Heading { return false; }
-        let title: String = block.runs.iter().map(|run| run.text.as_str()).collect();
-        let base = slug(&title);
-        let count = counts.entry(base.clone()).or_insert(0usize);
-        let id = if *count == 0 { base } else { format!("{base}-{count}") };
-        *count += 1;
-        id == wanted
-    })
+    smd_document::anchors::heading_block(blocks, fragment)
 }
 
 /// A UTF-16 offset in `text` as a count of characters, for

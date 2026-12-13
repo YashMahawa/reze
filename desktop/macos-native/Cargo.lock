@@ -2851,12 +2851,14 @@ version = "0.8.0-beta.1"
 dependencies = [
  "anyhow",
  "compiler",
+ "percent-encoding",
  "pulldown-cmark",
  "regex",
  "roxmltree",
  "serde",
  "serde_json",
  "smd-portable",
+ "unicode-normalization",
 ]
 
 [[package]]

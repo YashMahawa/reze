@@ -3524,7 +3524,7 @@ fn reference_target(blocks: &[smd_document::Block], text: &str, fragment: &str) 
         return Some((index, byte));
     }
     let mut counts = std::collections::HashMap::new();
-    let slug = outline::heading_slug(fragment);
+    let slug = smd_document::anchors::fragment_slug(fragment).unwrap_or_default();
     let mut matched = None;
     for (index, block) in blocks.iter().enumerate() {
         if block.runs.iter().any(|r| r.anchors.iter().any(|id| id == fragment)) {

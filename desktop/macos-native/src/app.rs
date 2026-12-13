@@ -2755,7 +2755,12 @@ impl Delegate {
     fn show_anchor(&self, fragment: &str) {
         let Some(text) = self.ivars().text.get() else { return };
         let Some(storage) = (unsafe { text.textStorage() }) else { return };
-        let wanted = if fragment.starts_with("eq-") { fragment.to_owned() } else { style::slug(fragment) };
+        let wanted = if fragment.starts_with("eq-") {
+            fragment.to_owned()
+        } else {
+            let Some(slug) = smd_document::anchors::fragment_slug(fragment) else { return };
+            slug
+        };
         let key = NSString::from_str(style::ANCHOR);
         let length = storage.length();
         let mut at = 0;
