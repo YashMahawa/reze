@@ -394,6 +394,21 @@ impl Writer<'_> {
         crate::pictures::picture(&path, self.page.ink.media, room, self.page.scale)
     }
 
+    /// The space the last paragraph written leaves below itself, when it
+    /// sits on the page (not inside a table, callout or code panel, whose
+    /// own box keeps its margins).
+    fn space_left(&self) -> f64 {
+        let length = self.out.length();
+        if length == 0 {
+            return 0.0;
+        }
+        let found = unsafe { self.out.attribute_atIndex_effectiveRange(objc2_app_kit::NSParagraphStyleAttributeName, length - 1, std::ptr::null_mut()) };
+        found
+            .and_then(|object| object.downcast::<objc2_app_kit::NSParagraphStyle>().ok())
+            .filter(|style| style.textBlocks().is_empty())
+            .map_or(0.0, |style| style.paragraphSpacing())
+    }
+
     fn paragraph_block(&mut self, block: &Block) {
         let ink = self.page.ink;
         // GTK's heading scale, gaps (in the heading's ems) and leading;
@@ -402,7 +417,10 @@ impl Writer<'_> {
             BlockKind::Heading => {
                 let (_, above, below, leading) = crate::chrome_layout::heading(block.level);
                 let size = heading_size(block.level);
-                (size, above * size, below * size, leading)
+                // TextKit adds the paragraph above's spacing to this one's;
+                // GTK's margins collapse to the larger. Take back what the
+                // paragraph above already left.
+                (size, (above * size - self.space_left()).max(0.0), below * size, leading)
             }
             _ => (body(), 0.0, 0.95 * body(), LEADING),
         };
