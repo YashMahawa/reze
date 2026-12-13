@@ -512,4 +512,5 @@
     <string name="replace_all">모두 바꾸기</string>
     <string name="replaced_count">바꿈: %1$d</string>
     <string name="source_line_numbers">소스에서 줄 번호와 접기</string>
+    <string name="report_bug">버그 신고</string>
 </resources>

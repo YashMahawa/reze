@@ -1,4 +1,5 @@
 {
+ "Report a bug": "回報問題",
  "Image could not be loaded": "無法載入圖片",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "顯示時會下載連結指向的網路圖片，並在這台電腦上建立快取。關閉後只會顯示圖片說明，不會下載任何內容。",
  "Show web images": "顯示網路圖片",

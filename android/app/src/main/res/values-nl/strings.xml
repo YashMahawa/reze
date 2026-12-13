@@ -515,4 +515,5 @@
     <string name="replace_all">Alles vervangen</string>
     <string name="replaced_count">Vervangen: %1$d</string>
     <string name="source_line_numbers">Regelnummers en invouwen in Bron</string>
+    <string name="report_bug">Een bug melden</string>
 </resources>

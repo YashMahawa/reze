@@ -515,4 +515,5 @@
     <string name="replace_all">Alle ersetzen</string>
     <string name="replaced_count">Ersetzt: %1$d</string>
     <string name="source_line_numbers">Zeilennummern und Falten in der Quelle</string>
+    <string name="report_bug">Fehler melden</string>
 </resources>

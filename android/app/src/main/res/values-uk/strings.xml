@@ -521,4 +521,5 @@
     <string name="replace_all">Замінити все</string>
     <string name="replaced_count">Замінено: %1$d</string>
     <string name="source_line_numbers">Номери рядків і згортання у вихідному коді</string>
+    <string name="report_bug">Повідомити про помилку</string>
 </resources>

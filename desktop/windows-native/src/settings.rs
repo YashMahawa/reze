@@ -477,6 +477,8 @@ impl Layout {
 
 /// Settings › Updates and Storage, as GTK's pages.
 const RELEASES: i32 = 1747;
+/// About › Report a bug: GitHub's new-issue page.
+const REPORT_BUG: i32 = 1749;
 const STORAGE_SCAN: i32 = 1748;
 /// The sheet's close button, top right, as GTK's.
 const CLOSE: i32 = IDCANCEL;
@@ -799,7 +801,7 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
                 rows: vec![Row::new(
                     concat!("Reze ", env!("CARGO_PKG_VERSION"), " (native Windows)"),
                     "Rendered natively with Direct2D and the Reze Typst engine: no web view. Preferences are kept in %LOCALAPPDATA%\\Reze. Formerly Super MD: your notes and settings carry over.",
-                )],
+                ), Row::new("", "").line(&[(REPORT_BUG, 170, 36)])],
             }],
         ),
     }
@@ -1676,6 +1678,7 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     button(PY_REMOVE, "Remove");
     button(PY_FIX, "Make a private environment");
     button(RELEASES, "Open latest release on GitHub");
+    button(REPORT_BUG, "Report a bug");
     button(STORAGE_SCAN, "Inspect app storage");
     agents::install(hwnd, &|id, class, title, style| add(id, class, title, style));
     a11y::install(hwnd);
@@ -1923,6 +1926,10 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
             let page = state.release.borrow().clone();
             let page = if page.starts_with("https://github.com/") { page } else { "https://github.com/YashMahawa/reze/releases".to_owned() };
             windows_sys::Win32::UI::Shell::ShellExecuteW(hwnd, windows_sys::w!("open"), wide(&page).as_ptr(), null(), null(), SW_SHOWNORMAL);
+            return 1;
+        }
+        WM_COMMAND if (w & 0xffff) as i32 == REPORT_BUG && (w >> 16) == 0 => {
+            windows_sys::Win32::UI::Shell::ShellExecuteW(hwnd, windows_sys::w!("open"), wide(reze_services::REPORT_BUG_URL).as_ptr(), null(), null(), SW_SHOWNORMAL);
             return 1;
         }
         WM_COMMAND if (w & 0xffff) as i32 == STORAGE_SCAN && (w >> 16) == 0 => {

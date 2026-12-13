@@ -518,4 +518,5 @@
     <string name="replace_all">Tout remplacer</string>
     <string name="replaced_count">Remplacements : %1$d</string>
     <string name="source_line_numbers">Numéros de ligne et repli dans Source</string>
+    <string name="report_bug">Signaler un bug</string>
 </resources>

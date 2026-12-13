@@ -2443,6 +2443,12 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                         leadingIcon = { Icon(painterResource(R.drawable.symbol_text_snippet), null) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.rename_note)) }, onClick = { onMenuExpandedChange(false); onRename() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_rename), null) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.settings)) }, onClick = { onMenuExpandedChange(false); onSettings() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_settings), null) })
+                    // The desktops' About › Report a bug: GitHub's new-issue page.
+                    val reporter = androidx.compose.ui.platform.LocalContext.current
+                    DropdownMenuItem(text = { Text(stringResource(R.string.report_bug)) }, onClick = {
+                        onMenuExpandedChange(false)
+                        runCatching { reporter.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/YashMahawa/reze/issues/new"))) }
+                    }, leadingIcon = { Icon(painterResource(R.drawable.symbol_warning), null) })
                 }
             }
         }

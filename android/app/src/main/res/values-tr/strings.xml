@@ -515,4 +515,5 @@
     <string name="replace_all">Tümünü değiştir</string>
     <string name="replaced_count">Değiştirilen: %1$d</string>
     <string name="source_line_numbers">Kaynakta satır numaraları ve katlama</string>
+    <string name="report_bug">Hata bildir</string>
 </resources>

@@ -521,4 +521,5 @@
     <string name="replace_all">Zamień wszystko</string>
     <string name="replaced_count">Zastąpiono: %1$d</string>
     <string name="source_line_numbers">Numery wierszy i zwijanie w Źródle</string>
+    <string name="report_bug">Zgłoś błąd</string>
 </resources>

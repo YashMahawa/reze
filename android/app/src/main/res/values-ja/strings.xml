@@ -512,4 +512,5 @@
     <string name="replace_all">すべて置換</string>
     <string name="replaced_count">置換済み: %1$d</string>
     <string name="source_line_numbers">ソースで行番号と折りたたみ</string>
+    <string name="report_bug">バグを報告</string>
 </resources>

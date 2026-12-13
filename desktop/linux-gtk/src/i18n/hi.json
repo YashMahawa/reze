@@ -1,4 +1,5 @@
 {
+ "Report a bug": "बग की रिपोर्ट करें",
  "Image could not be loaded": "तस्वीर लोड नहीं हो सकी",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "वेब से लिंक की गई तस्वीरें दिखाते समय डाउनलोड होती हैं और इस कंप्यूटर पर कैश में रखी जाती हैं। विकल्प बंद होने पर सिर्फ़ उनका विवरण दिखता है और कुछ भी डाउनलोड नहीं होता।",
  "Show web images": "वेब की तस्वीरें दिखाएँ",

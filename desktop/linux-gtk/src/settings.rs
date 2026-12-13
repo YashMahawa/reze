@@ -107,6 +107,15 @@ fn about() -> gtk::Box {
     )));
     info.append(&row);
     section.append(&info);
+    // Android's and the other desktops' Report a bug: GitHub's new-issue page.
+    let report = gtk::Button::with_label(tr("Report a bug"));
+    report.add_css_class("pill");
+    report.set_halign(gtk::Align::Start);
+    report.connect_clicked(|button| {
+        let window = button.root().and_downcast::<gtk::Window>();
+        gtk::UriLauncher::new(reze_services::REPORT_BUG_URL).launch(window.as_ref(), gtk::gio::Cancellable::NONE, |_| {});
+    });
+    section.append(&report);
     section
 }
 

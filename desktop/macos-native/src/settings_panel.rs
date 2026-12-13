@@ -215,6 +215,14 @@ define_class!(
             });
         }
 
+        /// About › Report a bug: GitHub's new-issue page.
+        #[unsafe(method(reportBug:))]
+        fn report_bug(&self, _sender: Option<&AnyObject>) {
+            if let Some(url) = objc2_foundation::NSURL::URLWithString(&NSString::from_str(reze_services::REPORT_BUG_URL)) {
+                objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url);
+            }
+        }
+
         /// Updates › Check for updates: the releases page.
         #[unsafe(method(openReleases:))]
         fn open_releases(&self, _sender: Option<&AnyObject>) {
@@ -417,7 +425,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
         page
     });
     pages.push(shortcuts_page(mtm));
-    pages.push(about_page(mtm));
+    pages.push(about_page(mtm, &closer));
     let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str("✕"), Some(&closer), Some(sel!(close:)), mtm) };
     close.setBordered(false);
     close.setFont(Some(&NSFont::systemFontOfSize(17.0)));
@@ -662,13 +670,14 @@ fn shortcuts_page(mtm: MainThreadMarker) -> Retained<NSView> {
     page
 }
 
-fn about_page(mtm: MainThreadMarker) -> Retained<NSView> {
-    let page = flipped_page(mtm, 240.0);
+fn about_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
+    let page = flipped_page(mtm, 290.0);
     let mut y = 16.0;
     y += text(mtm, &page, "Reze", 24.0, y, 520.0, 26.0, true, false) + 4.0;
     y += text(mtm, &page, &format!("Version {}", env!("CARGO_PKG_VERSION")), 24.0, y, 520.0, 15.0, false, true) + 14.0;
     y += text(mtm, &page, "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.", 24.0, y, 520.0, 15.0, false, false) + 14.0;
-    text(mtm, &page, "reze.agichaos.dev  ·  github.com/YashMahawa/reze", 24.0, y, 520.0, 15.0, false, true);
+    y += text(mtm, &page, "reze.agichaos.dev  ·  github.com/YashMahawa/reze", 24.0, y, 520.0, 15.0, false, true) + 14.0;
+    button(mtm, &page, "Report a bug", target, objc2::sel!(reportBug:), y);
     page
 }
 

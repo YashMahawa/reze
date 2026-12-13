@@ -521,4 +521,5 @@
     <string name="replace_all">Заменить все</string>
     <string name="replaced_count">Заменено: %1$d</string>
     <string name="source_line_numbers">Номера строк и сворачивание в исходнике</string>
+    <string name="report_bug">Сообщить об ошибке</string>
 </resources>

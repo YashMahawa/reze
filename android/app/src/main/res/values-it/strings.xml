@@ -518,4 +518,5 @@
     <string name="replace_all">Sostituisci tutto</string>
     <string name="replaced_count">Sostituiti: %1$d</string>
     <string name="source_line_numbers">Numeri di riga e piegatura in Sorgente</string>
+    <string name="report_bug">Segnala un bug</string>
 </resources>

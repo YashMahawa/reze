@@ -512,4 +512,5 @@
     <string name="replace_all">全部取代</string>
     <string name="replaced_count">已取代：%1$d</string>
     <string name="source_line_numbers">原始碼中的行號與摺疊</string>
+    <string name="report_bug">回報問題</string>
 </resources>

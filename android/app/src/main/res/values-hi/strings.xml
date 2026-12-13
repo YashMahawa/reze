@@ -515,4 +515,5 @@
     <string name="replace_all">सभी बदलें</string>
     <string name="replaced_count">बदले गए: %1$d</string>
     <string name="source_line_numbers">सोर्स में पंक्ति संख्या और फ़ोल्डिंग</string>
+    <string name="report_bug">बग की रिपोर्ट करें</string>
 </resources>

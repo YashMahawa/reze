@@ -1,4 +1,5 @@
 {
+ "Report a bug": "Повідомити про помилку",
  "Image could not be loaded": "Не вдалося завантажити зображення",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Зображення за посиланнями завантажуються під час показу й зберігаються в кеші на цьому комп’ютері. Якщо вимкнути цю опцію, буде видно лише опис і нічого не завантажуватиметься.",
  "Show web images": "Показувати зображення з інтернету",

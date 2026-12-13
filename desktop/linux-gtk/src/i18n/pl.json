@@ -1,4 +1,5 @@
 {
+ "Report a bug": "Zgłoś błąd",
  "Image could not be loaded": "Nie udało się wczytać obrazu",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Obrazy z linków są pobierane podczas wyświetlania i zapisywane w pamięci podręcznej komputera. Po wyłączeniu tej opcji widać tylko opis i nic nie jest pobierane.",
  "Show web images": "Pokazuj obrazy z internetu",

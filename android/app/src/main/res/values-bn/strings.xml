@@ -515,4 +515,5 @@
     <string name="replace_all">সব প্রতিস্থাপন</string>
     <string name="replaced_count">প্রতিস্থাপিত: %1$d</string>
     <string name="source_line_numbers">সোর্সে লাইন নম্বর ও ভাঁজ</string>
+    <string name="report_bug">বাগ রিপোর্ট করুন</string>
 </resources>
