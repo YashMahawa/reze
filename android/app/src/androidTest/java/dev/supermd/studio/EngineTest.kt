@@ -55,9 +55,9 @@ class EngineTest {
     @Test fun createDocumentIntentKeepsUnicodeNameAndMatchesRequestedFormat() {
         val context=ApplicationProvider.getApplicationContext<android.content.Context>()
         val cases=listOf(
-            Triple("application/pdf","Résumé 📚 [draft].smd","Résumé 📚 [draft].pdf"),
+            Triple("application/pdf","Résumé 📚 [draft].reze","Résumé 📚 [draft].pdf"),
             Triple("text/markdown","Résumé 📚 [draft].pdf","Résumé 📚 [draft].md"),
-            Triple("application/vnd.supermd.smd","Résumé 📚 [draft].md","Résumé 📚 [draft].smd"),
+            Triple("application/vnd.reze","Résumé 📚 [draft].md","Résumé 📚 [draft].reze"),
         )
         for((mime,input,expectedTitle) in cases) {
             val intent=NoteDestination(mime){""}.createIntent(context,input)

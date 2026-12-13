@@ -67,10 +67,77 @@ internal fun sourceAnchorOffset(markdown: String, fragment: String): Int? {
     val wanted = fragment.trim()
     if (wanted.isEmpty()) return null
     if (wanted.startsWith("^")) return MarkdownEditing.blockOffset(markdown, wanted.removePrefix("^"))
-    val slug = anchorSlug(wanted)
-    return sourceHeadings(markdown).firstOrNull { it.title.equals(wanted, ignoreCase = true) || anchorSlug(it.title) == slug }?.offset
+    val headings = sourceHeadings(markdown)
+    return headingForFragment(headings.map { it.title }, wanted)?.let { headings[it].offset }
+        ?: headings.firstOrNull { it.title.equals(wanted, ignoreCase = true) }?.offset
 }
 
-/** GitHub-style heading slug: lower case, punctuation dropped, spaces as hyphens. */
-internal fun anchorSlug(title: String): String =
-    title.trim().lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' }.replace(' ', '-')
+/**
+ * A heading's anchor, as every Reze app names it (smd_document::anchors):
+ * the title in NFC, lower-cased, keeping letters, digits, `_` and `-`, with
+ * each space a `-`; a title with none of those is `section`.
+ */
+internal fun anchorSlug(title: String): String {
+    val clean = StringBuilder()
+    java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFC).codePoints().forEach { point ->
+        String(Character.toChars(point)).lowercase(java.util.Locale.ROOT).codePoints().forEach { c ->
+            if (slugLetter(c) || slugSpace(c) || c == '_'.code || c == '-'.code) clean.appendCodePoint(c)
+        }
+    }
+    val slug = StringBuilder()
+    clean.toString().trimSlugSpace().codePoints().forEach { c -> if (slugSpace(c)) slug.append('-') else slug.appendCodePoint(c) }
+    return slug.toString().ifEmpty { "section" }
+}
+
+// Rust's char::is_alphanumeric (Alphabetic or Numeric) and char::is_whitespace (White_Space).
+private fun slugLetter(c: Int): Boolean = Character.isAlphabetic(c) || when (Character.getType(c).toByte()) {
+    Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER -> true
+    else -> false
+}
+private fun slugSpace(c: Int): Boolean = c in 0x09..0x0d || c == 0x20 || c == 0x85 || c == 0xa0 || c == 0x1680 ||
+    c in 0x2000..0x200a || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+private fun String.trimSlugSpace(): String {
+    var start = 0; var end = length
+    while (start < end && slugSpace(codePointAt(start))) start += Character.charCount(codePointAt(start))
+    while (end > start && slugSpace(codePointBefore(end))) end -= Character.charCount(codePointBefore(end))
+    return substring(start, end)
+}
+
+/** Anchors for headings in reading order: a repeated slug gets `-1`, `-2`, … */
+internal fun headingAnchors(titles: List<String>): List<String> {
+    val seen = HashMap<String, Int>()
+    return titles.map { title ->
+        val slug = anchorSlug(title)
+        val prior = seen[slug] ?: 0
+        seen[slug] = prior + 1
+        if (prior == 0) slug else "$slug-$prior"
+    }
+}
+
+/** What a link's `#fragment` asks for, as a slug: %-decoded first, so
+ *  `#Study%20notes` equals `#study-notes`. Null for an empty fragment. */
+internal fun fragmentSlug(fragment: String): String? {
+    val decoded = percentDecode(fragment).trim()
+    return if (decoded.isEmpty()) null else anchorSlug(decoded)
+}
+
+/** The heading (an index into [titles]) a `#fragment` names. */
+internal fun headingForFragment(titles: List<String>, fragment: String): Int? {
+    val wanted = fragmentSlug(fragment) ?: return null
+    return headingAnchors(titles).indexOf(wanted).takeIf { it >= 0 }
+}
+
+/** %XX escapes decoded as UTF-8 bytes (malformed text replaced); anything else kept, `+` included. */
+private fun percentDecode(text: String): String {
+    if ('%' !in text) return text
+    val bytes = java.io.ByteArrayOutputStream()
+    val raw = text.toByteArray(Charsets.UTF_8)
+    var i = 0
+    while (i < raw.size) {
+        val b = raw[i]
+        val hi = if (b == '%'.code.toByte() && i + 2 < raw.size) Character.digit(raw[i + 1].toInt(), 16) else -1
+        val lo = if (hi >= 0) Character.digit(raw[i + 2].toInt(), 16) else -1
+        if (hi >= 0 && lo >= 0) { bytes.write(hi * 16 + lo); i += 3 } else { bytes.write(b.toInt()); i++ }
+    }
+    return String(bytes.toByteArray(), Charsets.UTF_8)
+}
