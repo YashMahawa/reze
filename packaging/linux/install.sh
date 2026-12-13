@@ -47,6 +47,8 @@ RPM_URL="$PAGES/rpm/fedora/x86_64"
 REPO_KEY="${SUPERMD_TEST_REPO_KEY:-7F2F4DE0749FCB6CF258F571E10363086D934BF4}"
 PACMAN_CONF=/etc/pacman.conf
 YUM_REPO=/etc/yum.repos.d/reze.repo
+# The checked repository key, kept locally so dnf never fetches it again.
+RPM_KEY=/etc/pki/rpm-gpg/RPM-GPG-KEY-reze
 APP_ID="dev.agichaos.Reze"
 # Before the rename to Reze: the old repository files and package, and the
 # per-user install's names, are cleaned up or migrated when found.
@@ -266,9 +268,11 @@ fetch_repo_key() {
 
 install_apt() {
     exists "$APT_URL/dists/stable/InRelease" || return 1
+    # apt trusts exactly the key whose fingerprint was checked, never a
+    # keyring file downloaded beside it.
+    fetch_repo_key || return 1
     say "Adding the Reze apt repository"
-    workdir
-    get "$APT_URL/reze-archive-keyring.gpg" "$tmp/keyring.gpg"
+    GNUPGHOME="$tmp" gpg --batch --yes --dearmor -o "$tmp/keyring.gpg" "$tmp/reze.asc" || return 1
     as_root install -Dm644 "$tmp/keyring.gpg" /usr/share/keyrings/reze-archive-keyring.gpg
     # Reze's repository entry replaces Super MD's.
     as_root rm -f "$OLD_APT_SOURCES" "$OLD_APT_KEYRING"
@@ -334,14 +338,17 @@ install_dnf() {
     say "Adding the Reze dnf repository"
     # Reze's repository file replaces Super MD's.
     as_root rm -f "$OLD_YUM_REPO"
-    printf '[reze]\nname=Reze\nbaseurl=%s\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=%s\nmetadata_expire=6h\n' \
-        "$RPM_URL" "$PAGES/reze.asc" | as_root tee "$YUM_REPO" >/dev/null
+    # The checked key, from a local file: a gpgkey URL is fetched again by
+    # dnf at install time, without the fingerprint check.
+    as_root install -Dm644 "$tmp/reze.asc" "$RPM_KEY"
+    printf '[reze]\nname=Reze\nbaseurl=%s\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://%s\nmetadata_expire=6h\n' \
+        "$RPM_URL" "$RPM_KEY" | as_root tee "$YUM_REPO" >/dev/null
     # reze obsoletes the super-md package, which dnf replaces.
     as_root dnf -y install reze </dev/null || { remove_dnf_repo; return 1; }
 }
 
 remove_dnf_repo() {
-    as_root rm -f "$YUM_REPO" "$OLD_YUM_REPO"
+    as_root rm -f "$YUM_REPO" "$OLD_YUM_REPO" "$RPM_KEY"
     have rpm || return 0
     # rpm 6 keeps keys by fingerprint; older rpm as gpg-pubkey-<short id> packages.
     as_root rpmkeys --delete "$REPO_KEY" >/dev/null 2>&1 ||

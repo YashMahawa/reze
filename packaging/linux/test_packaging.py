@@ -169,6 +169,45 @@ class Signatures(unittest.TestCase):
                 package.verify_signature(sums, release / "SHA256SUMS-linux.sig", args.public, der=True)
 
 
+@unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+class CliInstaller(unittest.TestCase):
+    """scripts/install-cli.py installs only an AppImage whose checksum is in
+    the signed SHA256SUMS-linux, like install.sh."""
+
+    @staticmethod
+    def load():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("install_cli", HERE.parents[1] / "scripts/install-cli.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_it_uses_install_sh_s_key_and_finds_the_appimage(self):
+        cli = self.load()
+        self.assertIn(f'UPDATE_KEY="${{SUPERMD_TEST_RELEASE_KEY:-{cli.RELEASE_KEY}}}"', (HERE / "install.sh").read_text())
+        sums = "1" * 64 + "  reze_0.8.0_amd64.deb\n" + "a" * 64 + "  Reze-0.8.0-beta.1-x86_64.AppImage\n"
+        self.assertEqual(cli.pick_appimage(sums), ("Reze-0.8.0-beta.1-x86_64.AppImage", "a" * 64))
+        with self.assertRaises(SystemExit):
+            cli.pick_appimage("1" * 64 + "  evil.AppImage\n")
+
+    def test_a_tampered_checksum_list_is_refused(self):
+        cli = self.load()
+        with tempfile.TemporaryDirectory() as folder:
+            key = Path(folder) / "key.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", str(key)], check=True)
+            public = subprocess.run(["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"],
+                                    check=True, capture_output=True).stdout
+            sums = Path(folder) / "sums"
+            sums.write_bytes(b"a" * 64 + b"  Reze-1.0.0-x86_64.AppImage\n")
+            signature = subprocess.run(["openssl", "pkeyutl", "-sign", "-inkey", str(key), "-rawin", "-in", str(sums)],
+                                       check=True, capture_output=True).stdout
+            import base64
+            public = base64.b64encode(public).decode()
+            self.assertTrue(cli.verify_sums(sums.read_bytes(), signature, public))
+            with self.assertRaises(SystemExit):
+                cli.verify_sums(sums.read_bytes().replace(b"a", b"b"), signature, public)
+
+
 class RepositoryVersions(unittest.TestCase):
     def test_pacman_packages_sort_like_vercmp(self):
         names = ["reze-0.7.0-1-x86_64.pkg.tar.zst", "reze-0.7.0beta.10-1-x86_64.pkg.tar.zst",
