@@ -2510,6 +2510,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "smd-document",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
