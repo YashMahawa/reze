@@ -1150,6 +1150,10 @@ impl DocumentWindow {
     }
 
     fn is_dirty(&self) -> bool {
+        // A different length is a change: no copy of the note per keystroke.
+        if usize::try_from(self.source.char_count()).ok() != Some(self.saved.borrow().chars().count()) {
+            return true;
+        }
         self.text().as_str() != self.saved.borrow().as_str()
     }
 
