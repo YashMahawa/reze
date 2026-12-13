@@ -90,13 +90,15 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
                 control
             };
             let o = &state.options;
+            // GTK's sheet: no Win32 caption; the title is painted inside.
+            picker::sheet_frame(dialog, scale(410), scale(374));
             let rows: [(&str, i32); 4] = [("Paper", PAPER), ("Margins (mm)", MARGIN), ("Text size (pt)", SIZE), ("Line spacing", SPACING)];
             for (row, (label, id)) in rows.iter().enumerate() {
-                let y = 20 + row as i32 * 46;
-                add("STATIC", label, -1, 0, 20, y + 6, 170, 24);
+                let y = 72 + row as i32 * 46;
+                add("STATIC", label, -1, 0, 24, y + 6, 170, 24);
                 if *id == PAPER {
                     // GTK's dropdown: a tonal pill that opens Reze's menu.
-                    add("BUTTON", SIZES[state.paper].1, PAPER, BS_OWNERDRAW as u32 | WS_TABSTOP, 200, y - 2, 170, 36);
+                    add("BUTTON", SIZES[state.paper].1, PAPER, BS_OWNERDRAW as u32 | WS_TABSTOP, 204, y - 2, 182, 36);
                 } else {
                     let value = match *id {
                         MARGIN => o["margin"].as_f64().unwrap_or(14.0),
@@ -104,13 +106,14 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
                         _ => o["lineHeight"].as_f64().unwrap_or(1.5),
                     };
                     // Borderless, inside the rounded well WM_PAINT draws.
-                    add("EDIT", &format!("{value}"), *id, WS_TABSTOP | ES_AUTOHSCROLL as u32, 212, y + 6, 96, 22);
+                    add("EDIT", &format!("{value}"), *id, WS_TABSTOP | ES_AUTOHSCROLL as u32, 216, y + 6, 96, 22);
                 }
             }
             // GTK's switch row: the title, the switch at the row's end.
-            add("BUTTON", "Page numbers", NUMBERS, BS_OWNERDRAW as u32 | WS_TABSTOP, 20, 204, 350, 34);
-            add("BUTTON", "Export PDF…", IDOK, BS_OWNERDRAW as u32 | WS_TABSTOP, 160, 256, 140, 36);
-            add("BUTTON", "Cancel", IDCANCEL, BS_OWNERDRAW as u32 | WS_TABSTOP, 310, 256, 100, 36);
+            add("BUTTON", "Page numbers", NUMBERS, BS_OWNERDRAW as u32 | WS_TABSTOP, 24, 256, 362, 34);
+            // GTK's order: Cancel, then the accent default at the end.
+            add("BUTTON", "Cancel", IDCANCEL, BS_OWNERDRAW as u32 | WS_TABSTOP, 136, 314, 100, 36);
+            add("BUTTON", "Export PDF…", IDOK, BS_OWNERDRAW as u32 | WS_TABSTOP, 246, 314, 140, 36);
             1
         }
         WM_CTLCOLOREDIT if !state.is_null() => {
@@ -138,12 +141,31 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
                 .collect();
             if let Some(canvas) = &state.canvas {
                 let radius = 12.0 * GetDpiForWindow(dialog).max(96) as f32 / 96.0;
+                let edge = crate::platform::mix(state.background, state.text, 16);
+                let sheet = picker::sheet_radius(dialog) as f32;
                 let _ = canvas.paint(dc, client, state.background, |canvas| {
+                    // The hairline the rounded window region would cut off.
+                    canvas.rounded(windows_sys::Win32::Foundation::RECT { right: client.right - 1, bottom: client.bottom - 1, ..client }, sheet, state.background, Some(edge));
                     for well in &wells {
                         canvas.rounded(*well, radius, state.field, None);
                     }
                 });
             }
+            // The title, as GTK's sheet heading (19 px, semibold).
+            let dpi = GetDpiForWindow(dialog).max(96) as i32;
+            let mut face = std::mem::zeroed::<LOGFONTW>();
+            GetObjectW(crate::platform::ui_font(dialog) as HGDIOBJ, std::mem::size_of::<LOGFONTW>() as i32, (&mut face as *mut LOGFONTW).cast());
+            face.lfHeight = -(19 * dpi / 96);
+            face.lfWeight = 600;
+            let heading = CreateFontIndirectW(&face);
+            let old = SelectObject(dc, heading as HGDIOBJ);
+            SetBkMode(dc, TRANSPARENT as i32);
+            SetTextColor(dc, state.text);
+            let title = wide("PDF options");
+            let mut at = windows_sys::Win32::Foundation::RECT { left: 24 * dpi / 96, top: 22 * dpi / 96, right: client.right, bottom: 56 * dpi / 96 };
+            DrawTextW(dc, title.as_ptr(), title.len() as i32 - 1, &mut at, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(dc, old);
+            DeleteObject(heading as HGDIOBJ);
             EndPaint(dialog, &paint);
             1
         }

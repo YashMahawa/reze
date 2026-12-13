@@ -72,6 +72,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> is
     if msg == WM_INITDIALOG {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, l);
         let model = &*(l as *const Prompt<'_>);
+        // GTK's sheet: rounded, no Win32 caption.
+        picker::adopt_sheet(hwnd, crate::platform::mix(model.style.background, model.style.text, 16));
         let mut client = RECT::default();
         GetClientRect(hwnd, &mut client);
         let scale = |value| value * GetDpiForWindow(hwnd).max(96) as i32 / 96;
@@ -82,7 +84,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> is
         } else {
             model.style.font
         };
-        let margin = scale(20);
+        let margin = scale(24);
         let height = scale(36);
         let bottom = client.bottom - margin - height;
         let body = CreateWindowExW(
