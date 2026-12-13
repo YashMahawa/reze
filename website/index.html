@@ -51,7 +51,7 @@
   "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "downloadUrl": "https://github.com/YashMahawa/reze/releases",
-  "softwareVersion": "0.8.0-beta.1",
+  "softwareVersion": "0.8.0-beta.2",
   "image": "https://reze.vexlor.dev/assets/og.png?v=39460f2f",
   "screenshot": "https://reze.vexlor.dev/assets/media/read-light-1440.webp?v=a29d7b43",
   "author": { "@type": "Person", "name": "Yash Mahawa", "url": "https://github.com/YashMahawa" },
@@ -97,10 +97,10 @@
   },
   {
    "@type": "Question",
-   "name": "What about macOS?",
+   "name": "Is there a Mac app?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Windows now has its native app (0.8.0 beta.1). macOS still runs 0.6.34, released as Super MD, with a Qt interface and a web-based note view; its native AppKit app is being written on the same Rust core and comes next."
+    "text": "Yes, since 0.8.0 beta.2: a native AppKit app on the same Rust core, one DMG for Apple silicon and Intel on macOS 11 or newer. It is new, so please report anything that differs from Linux."
    }
   },
   {
@@ -430,18 +430,18 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
     <div class="tab-list" role="tablist" aria-label="Platform">
       <button role="tab" type="button" id="tab-linux" aria-controls="panel-linux" aria-selected="true">Linux<small>GTK4 · beta</small></button>
       <button role="tab" type="button" id="tab-android" aria-controls="panel-android" aria-selected="false" tabindex="-1">Android<small>Compose</small></button>
-      <button role="tab" type="button" id="tab-mac" aria-controls="panel-mac" aria-selected="false" tabindex="-1">macOS<small>rewrite under way</small></button>
+      <button role="tab" type="button" id="tab-mac" aria-controls="panel-mac" aria-selected="false" tabindex="-1">macOS<small>AppKit · beta</small></button>
       <button role="tab" type="button" id="tab-win" aria-controls="panel-win" aria-selected="false" tabindex="-1">Windows<small>Win32 · beta</small></button>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux">
       <div class="row"><b>Interface</b><span>GTK4 in Rust, Material 3 Expressive. No web engine.</span></div>
-      <div class="row"><b>Version</b><span>0.8.0 beta.1, x86-64. Needs GTK 4.14 and Pango 1.56: Debian 13, Ubuntu 25.04, Fedora 41, Arch or newer.</span></div>
+      <div class="row"><b>Version</b><span>0.8.0 beta.2, x86-64. Packages for Ubuntu 24.04, Debian 13, Fedora 40, Arch and newer; an AppImage with its own GTK for Ubuntu 22.04, Debian 12, Fedora 39, AlmaLinux 9 and openSUSE Leap.</span></div>
       <div class="row"><b>Install</b><span>One line, or the signed apt, dnf and pacman repositories. AppImage and tarball too.</span></div>
       <div class="row"><b>Status</b><span>Public beta. Back up notes you care about and report problems on GitHub.</span></div>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-android" aria-labelledby="tab-android" hidden>
       <div class="row"><b>Interface</b><span>Kotlin and Jetpack Compose, Material 3 Expressive.</span></div>
-      <div class="row"><b>Version</b><span>0.8.0 beta.1, or 0.6.34 stable. Android 8 or newer, ARM64.</span></div>
+      <div class="row"><b>Version</b><span>0.8.0 beta.2, or 0.6.34 stable. Android 8 or newer, ARM64 or 32-bit ARM.</span></div>
       <div class="row"><b>Install</b><span>Signed APK from the GitHub releases.</span></div>
       <div class="row"><b>Status</b><span>Stable.</span></div>
       <div class="android-shots">
@@ -452,13 +452,14 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
       </div>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-mac" aria-labelledby="tab-mac" hidden>
-      <div class="row"><b>Today</b><span>0.6.34 (released as Super MD): Qt Quick interface with a web-based note view. DMG for Apple silicon and Intel.</span></div>
-      <div class="row"><b>Next</b><span>A native macOS interface is being written. It will use the same Rust core as Linux.</span></div>
-      <div class="row"><b>Signing</b><span>Ad-hoc signed, not notarized: allow it once in System Settings.</span></div>
+      <div class="row"><b>Interface</b><span>Native AppKit in Rust, drawn in the same Material 3 Expressive design as Linux. No web engine.</span></div>
+      <div class="row"><b>Version</b><span>0.8.0 beta.2, macOS 11 or newer. One DMG for Apple silicon and Intel.</span></div>
+      <div class="row"><b>Signing</b><span>Not notarized yet: open it the first time with right-click → Open.</span></div>
+      <div class="row"><b>Status</b><span>New in this beta. Back up notes you care about and report problems on GitHub.</span></div>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-win" aria-labelledby="tab-win" hidden>
       <div class="row"><b>Interface</b><span>Native Win32 and Direct2D in Rust, Material 3 Expressive with Windows touches. No web engine.</span></div>
-      <div class="row"><b>Version</b><span>0.8.0 beta.1, 64-bit Windows 10 and 11. Installer or portable ZIP.</span></div>
+      <div class="row"><b>Version</b><span>0.8.0 beta.2, 64-bit Windows 10 and 11. Installer or portable ZIP.</span></div>
       <div class="row"><b>Signing</b><span>Not code-signed yet; SmartScreen may ask once. Free signing through the SignPath Foundation is on the way.</span></div>
       <div class="row"><b>Status</b><span>Public beta. Back up notes you care about and report problems on GitHub.</span></div>
     </div>
@@ -495,24 +496,24 @@ sudo pacman -Syu reze</code></pre><button class="copy" type="button" data-copy-f
       <div class="call"><pre><code>sudo curl -fsSLo /usr/share/keyrings/reze-archive-keyring.gpg https://yashmahawa.github.io/reze/apt/reze-archive-keyring.gpg
 sudo curl -fsSLo /etc/apt/sources.list.d/reze.sources https://yashmahawa.github.io/reze/apt/reze.sources
 sudo apt update && sudo apt install reze</code></pre><button class="copy" type="button" data-copy-from-pre>Copy</button></div>
-      <p>Debian 13, Ubuntu 25.04 and newer. Older releases lack GTK 4.14.</p>
+      <p>Ubuntu 24.04, Debian 13 and newer. On Ubuntu 22.04 or Debian 12, use the one-line installer: it sets up the AppImage, which brings its own GTK.</p>
     </div>
     <div class="install-panel" data-os="fedora" hidden>
       <div class="call"><pre><code>sudo curl -fsSLo /etc/yum.repos.d/reze.repo https://yashmahawa.github.io/reze/rpm/reze.repo
 sudo dnf install reze</code></pre><button class="copy" type="button" data-copy-from-pre>Copy</button></div>
-      <p>Fedora 41 and newer. dnf asks once to import the signing key.</p>
+      <p>Fedora 40 and newer. dnf asks once to import the signing key. On Fedora 39 or AlmaLinux 9, use the one-line installer.</p>
     </div>
     <div class="install-panel" data-os="android" hidden>
-      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.1/Reze-0.8.0-beta.1-arm64-release.apk">Download the APK</a></p>
-      <p>Reze 0.8.0 beta.1 for Android 8 and newer on ARM64. Android asks you to allow the install once. It installs beside the older Super MD app rather than replacing it. The last stable release is the <a href="https://github.com/YashMahawa/reze/releases/download/v0.6.34/Super-MD-0.6.34-arm64-release.apk">0.6.34 APK</a>.</p>
+      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-arm64-release.apk">Download the APK</a></p>
+      <p>Reze 0.8.0 beta.2 for Android 8 and newer on ARM64 (older 32-bit phones: the <a href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-armeabi-v7a-release.apk">armeabi-v7a APK</a>). Android asks you to allow the install once. It installs beside the older Super MD app rather than replacing it. The last stable release is the <a href="https://github.com/YashMahawa/reze/releases/download/v0.6.34/Super-MD-0.6.34-arm64-release.apk">0.6.34 APK</a>.</p>
     </div>
     <div class="install-panel" data-os="mac" hidden>
-      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.6.34/Super-MD_0.6.34_aarch64.dmg">Apple silicon DMG</a> <a class="link" href="https://github.com/YashMahawa/reze/releases/download/v0.6.34/Super-MD_0.6.34_x64.dmg">Intel DMG <span aria-hidden="true">→</span></a></p>
-      <p>Version 0.6.34 (Qt). The native macOS app is in progress.</p>
+      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-macos-universal.dmg">Download the DMG</a></p>
+      <p>Reze 0.8.0 beta.2, the native app for macOS 11 and newer, Apple silicon and Intel in one. Drag Reze to Applications. It is not notarized yet, so open it the first time with right-click → Open. The old Qt build stays on the <a href="https://github.com/YashMahawa/reze/releases/tag/v0.6.34">0.6.34 release</a>.</p>
     </div>
     <div class="install-panel" data-os="windows" hidden>
-      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.1/Reze-0.8.0-beta.1-windows-x64-setup.exe">Download the installer</a> <a class="link" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.1/Reze-0.8.0-beta.1-windows-x64.zip">Portable ZIP <span aria-hidden="true">→</span></a></p>
-      <p>Reze 0.8.0 beta.1, the native app for 64-bit Windows 10 and 11. Not code-signed yet, so SmartScreen may ask once: choose More info, then Run anyway.</p>
+      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-windows-x64-setup.exe">Download the installer</a> <a class="link" href="https://github.com/YashMahawa/reze/releases/download/v0.8.0-beta.2/Reze-0.8.0-beta.2-windows-x64.zip">Portable ZIP <span aria-hidden="true">→</span></a></p>
+      <p>Reze 0.8.0 beta.2, the native app for 64-bit Windows 10 and 11. Not code-signed yet, so SmartScreen may ask once: choose More info, then Run anyway.</p>
     </div>
   </div>
 </section>
@@ -537,8 +538,8 @@ sudo dnf install reze</code></pre><button class="copy" type="button" data-copy-f
       <p>A script in the repository starts each app with an isolated profile on a headless Wayland desktop, opens the same generated note and reads memory and CPU from /proc for every process of the app. It reports the median of five runs, and every run is published. You can run it yourself.</p>
     </details>
     <details name="faq">
-      <summary>What about macOS?</summary>
-      <p>Windows now has its native app (0.8.0 beta.1). macOS still runs 0.6.34, released as Super MD, with a Qt interface and a web-based note view; its native AppKit app is being written on the same Rust core and comes next.</p>
+      <summary>Is there a Mac app?</summary>
+      <p>Yes, since 0.8.0 beta.2: a native AppKit app on the same Rust core, one DMG for Apple silicon and Intel on macOS 11 or newer. It is new, so please report anything that differs from Linux.</p>
     </details>
     <details name="faq">
       <summary>Do my notes leave my computer?</summary>
@@ -579,7 +580,7 @@ sudo dnf install reze</code></pre><button class="copy" type="button" data-copy-f
 <footer class="foot">
   <div class="tile t-statement"><p>Native study notes, written for each system and kept small on purpose.</p><small>Formerly Super MD · MIT licence · Manrope under the SIL Open Font License</small></div>
   <nav class="tile t-nav" aria-label="Footer"><a href="https://github.com/YashMahawa/reze">GitHub</a><a href="https://github.com/YashMahawa/reze/releases">Releases</a><a href="https://github.com/YashMahawa/reze/blob/main/docs/AUTHORING.md">Authoring guide</a><a href="https://github.com/YashMahawa/reze/issues">Report a problem</a><a href="https://github.com/sponsors/YashMahawa">Sponsor</a></nav>
-  <div class="tile t-version"><p>Linux, Windows and Android 0.8.0 beta<br>Stable 0.6.34 for Android and macOS</p></div>
+  <div class="tile t-version"><p>Linux, Windows, macOS and Android 0.8.0 beta<br>Stable 0.6.34</p></div>
   <div class="tile t-word" aria-hidden="true">Reze</div>
   <a class="tile t-cta" href="#install"><span>Install it</span><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><path d="M12 44 44 12M20 12h24v24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
 </footer>
