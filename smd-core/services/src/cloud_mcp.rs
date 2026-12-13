@@ -1,6 +1,7 @@
 //! Cloud MCP is opt-in. The main run loop owns the link, its processes and
 //! its listeners. Worker threads only read pipes for one generation.
 use crate::{
+    agent_bridge,
     platform::{get, tr},
     private,
 };
@@ -743,11 +744,7 @@ fn release_bridge_with(owned: bool, user_enabled: bool, stop: impl FnOnce()) {
 fn release_bridge() {
     let owned = STATE.with(|state| std::mem::take(&mut state.borrow_mut().owns_bridge));
     if owned {
-        release_bridge_with(
-            owned,
-            (get().load)()["agentAccess"] == true,
-            get().stop_bridge,
-        );
+        release_bridge_with(owned, agent_bridge::enabled_setting(), agent_bridge::stop);
     }
 }
 
@@ -835,7 +832,7 @@ fn start_server(generation: u64, launcher: PathBuf, cloudflared: PathBuf) {
     if !current(generation) {
         return;
     }
-    match claim_bridge_with((get().bridge_running)(), get().start_bridge) {
+    match claim_bridge_with(agent_bridge::is_running(), agent_bridge::start) {
         Ok(owned) => STATE.with(|s| s.borrow_mut().owns_bridge = owned),
         Err(error) => {
             return fail(
@@ -977,9 +974,7 @@ mod tests {
             mcp_port: || None,
             schedule: |_, _| unreachable!(),
             translate: str::to_owned,
-            bridge_running: || false,
-            start_bridge: || unreachable!(),
-            stop_bridge: || unreachable!(),
+            request: |_| unreachable!(),
             load: || {
                 std::fs::read(get().data_dir.join("settings.json"))
                     .ok()

@@ -9,6 +9,8 @@ publish = false
 name = "reze_services"
 
 [dependencies]
+sha2 = "0.10"
+smd-document = { path = "../document" }
 base64 = "0.22"
 getrandom = "0.4"
 serde_json = "1"

@@ -16,9 +16,7 @@ pub struct Platform {
     /// Map native settings to the JSON keys used by the services.
     pub load: fn() -> Value,
     pub save: fn(&str, Value) -> std::io::Result<()>,
-    pub bridge_running: fn() -> bool,
-    pub start_bridge: fn() -> Result<(), String>,
-    pub stop_bridge: fn(),
+    pub request: fn(&Value) -> Result<Value, String>,
 }
 
 static PLATFORM: OnceLock<(ThreadId, Platform)> = OnceLock::new();
