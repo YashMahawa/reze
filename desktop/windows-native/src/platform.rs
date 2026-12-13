@@ -3829,7 +3829,9 @@ impl Window {
             None
         };
         if command == 13 && create.is_none() {
-            return false;
+            // GTK explains instead of leaving Ctrl+Enter to do nothing.
+            crate::notice::tell(parent, &crate::i18n::tr("Could not find the linked note in this workspace."));
+            return true;
         }
         let mut labels: Vec<_> = candidates.iter().map(|(title, _)| title.as_str()).collect();
         if let Some(label) = create.as_deref() {
