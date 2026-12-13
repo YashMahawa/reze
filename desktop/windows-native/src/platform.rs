@@ -2020,11 +2020,11 @@ impl Window {
         self.title(parent);
         drop(current);
         drop(inactive);
-        self.refresh_outline();
+        self.refresh_outline(true);
     }
 
     /// Contents: the note's headings with GTK's anchors (repeats get -1, -2…).
-    unsafe fn refresh_outline(&self) {
+    unsafe fn refresh_outline(&self, note_changed: bool) {
         let text = if self.source_loaded.get() {
             self.source_text()
         } else {
@@ -2040,7 +2040,7 @@ impl Window {
                 (block.level.clamp(1, 6), title.trim().to_owned(), id)
             })
             .collect();
-        sidebar::outline(self.tree.get(), headings);
+        sidebar::outline(self.tree.get(), headings, note_changed);
     }
 
     /// The find card, painted behind its fields and buttons.
@@ -6774,7 +6774,7 @@ unsafe extern "system" fn window_proc(
         }
         WM_TIMER if wparam == OUTLINE_TIMER => {
             KillTimer(hwnd, OUTLINE_TIMER);
-            window.refresh_outline();
+            window.refresh_outline(false);
         }
         WORKSPACE_OPEN => {
             if let Some(path) = sidebar::path(window.tree.get(), wparam) {

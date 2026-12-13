@@ -143,14 +143,20 @@ impl Drawer {
 
     /// The note's headings as Contents rows; sections stay open or closed
     /// as they were, and as GTK a lone top heading starts open.
-    fn outline(&mut self, headings: Vec<(u8, String, String)>) {
+    fn outline(&mut self, headings: Vec<(u8, String, String)>, note_changed: bool) {
         let (old_rows, old_open) = if self.tab == Tab::Contents {
             (&self.rows, &self.open)
         } else {
             (&self.other.rows, &self.other.open)
         };
-        let was_open: HashSet<&str> = old_open.iter().filter_map(|&i| old_rows.get(i)?.id.as_deref()).collect();
-        let fresh = old_rows.is_empty();
+        // A new note starts with only a lone top heading open; the same
+        // note keeps the sections the reader opened.
+        let was_open: HashSet<&str> = if note_changed {
+            HashSet::new()
+        } else {
+            old_open.iter().filter_map(|&i| old_rows.get(i)?.id.as_deref()).collect()
+        };
+        let fresh = note_changed || old_rows.is_empty();
         let top = headings.iter().map(|h| h.0).min().unwrap_or(1);
         let mut rows: Vec<Row> = headings
             .iter()
@@ -303,9 +309,9 @@ pub unsafe fn heading(hwnd: HWND, row: usize) -> Option<String> {
 }
 
 /// Show the note's headings (level, title, anchor) under Contents.
-pub unsafe fn outline(hwnd: HWND, headings: Vec<(u8, String, String)>) {
+pub unsafe fn outline(hwnd: HWND, headings: Vec<(u8, String, String)>, note_changed: bool) {
     if let Some(model) = state(hwnd) {
-        model.borrow_mut().outline(headings);
+        model.borrow_mut().outline(headings, note_changed);
     }
     InvalidateRect(hwnd, null(), 0);
 }
@@ -436,6 +442,24 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                                     );
                                 }
                             }
+                            // GTK's chevrons, drawn as the gutter's fold arrows.
+                            let scale = dpi as f32 / 96.0;
+                            for position in model.offset..end {
+                                let index = model.visible[position];
+                                let row = &model.rows[index];
+                                if !row.folder {
+                                    continue;
+                                }
+                                let rect = row_rect(position, model.offset);
+                                let cx = ((12 + row.depth.min(6) * 12) * dpi / 96) as f32 + 6.0 * scale;
+                                let cy = (rect.top + rect.bottom) as f32 / 2.0;
+                                let ink = if position == model.selected {
+                                    model.colors.on_secondary
+                                } else {
+                                    model.colors.tertiary
+                                };
+                                canvas.chevron(cx, cy, scale, !model.open.contains(&index), ink);
+                            }
                         })
                         .is_ok()
                 });
@@ -468,13 +492,17 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 rect.left = (12 + row.depth.min(6) * 12) * dpi / 96;
                 rect.right -= 6 * dpi / 96;
                 let name = &row.title;
-                let prefix = if !row.folder {
+                // Room for the chevron, drawn above; labels line up either way.
+                let prefix = if painted { "" } else if !row.folder {
                     "  "
                 } else if model.open.contains(&index) {
                     "˅  "
                 } else {
                     "›  "
                 };
+                if painted {
+                    rect.left += 20 * dpi / 96;
+                }
                 let ink = if position == model.selected {
                     model.colors.on_secondary
                 } else {
