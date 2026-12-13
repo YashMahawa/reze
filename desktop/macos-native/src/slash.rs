@@ -6,10 +6,9 @@
 use std::cell::RefCell;
 
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::AnyObject;
-use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSMenu, NSMenuItem, NSTextView, NSView};
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRange, NSString};
+use objc2::{define_class, MainThreadOnly};
+use objc2_app_kit::{NSMenuItem, NSTextView, NSView};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSRange};
 
 /// GTK's list (`editing.rs` `SLASH`), without its file picker.
 const SLASH: &[(&str, &str)] = &[
@@ -48,8 +47,15 @@ define_class!(
 
         #[unsafe(method(slashChosen:))]
         fn chosen(&self, item: &NSMenuItem) {
+            slash_chosen(item.tag());
+        }
+    }
+);
+
+/// An entry was chosen from the `/` menu.
+fn slash_chosen(index: isize) {
             let Some(view) = VIEW.with(|view| view.borrow().as_ref().and_then(Weak::load)) else { return };
-            let Some((_, template)) = SLASH.get(item.tag().max(0) as usize) else { return };
+            let Some((_, template)) = SLASH.get(index.max(0) as usize) else { return };
             let caret = view.selectedRange().location;
             let string = view.string();
             if caret == 0 || string.substringWithRange(NSRange::new(caret - 1, 1)).to_string() != "/" {
@@ -58,9 +64,7 @@ define_class!(
             let (head, tail) = template.split_once('‸').unwrap_or((template, ""));
             let at = caret - 1 + head.encode_utf16().count();
             crate::pairs::replace(&view, NSRange::new(caret - 1, 1), &format!("{head}{tail}"), NSRange::new(at, 0));
-        }
-    }
-);
+}
 
 /// After `/` was typed at `at` (UTF-16, before the `/`): open the menu once
 /// the character is in, when the `/` starts a word.
@@ -82,22 +86,9 @@ pub fn typed(view: &NSTextView, at: usize) {
 }
 
 fn show(view: &NSTextView) {
-    let mtm = MainThreadMarker::from(view);
     let caret = view.selectedRange().location;
     if caret == 0 || view.string().substringWithRange(NSRange::new(caret - 1, 1)).to_string() != "/" {
         return;
-    }
-    let target = TARGET.with(|slot| slot.borrow_mut().get_or_insert_with(|| unsafe { msg_send![Target::alloc(mtm), init] }).clone());
-    let menu = NSMenu::new(mtm);
-    menu.setAutoenablesItems(false);
-    for (index, (title, _)) in SLASH.iter().enumerate() {
-        let item = unsafe {
-            NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(title), Some(sel!(slashChosen:)), &NSString::from_str(""))
-        };
-        let object: &AnyObject = &target;
-        unsafe { item.setTarget(Some(object)) };
-        item.setTag(index as isize);
-        menu.addItem(&item);
     }
     // Under the caret (the text view is flipped).
     let Some(layout) = (unsafe { view.layoutManager() }) else { return };
@@ -109,7 +100,8 @@ fn show(view: &NSTextView) {
     rect.origin.y += origin.y;
     let host: &NSView = view;
     // The first item under the caret, highlighted, as GTK opens it.
-    menu.popUpMenuPositioningItem_atLocation_inView(menu.itemAtIndex(0).as_deref(), NSPoint::new(rect.origin.x, rect.origin.y + rect.size.height + 4.0), Some(host));
+    let entries = SLASH.iter().map(|(title, _)| crate::popmenu::Entry::new(crate::i18n::tr(title))).collect();
+    crate::popmenu::show(host, rect, entries, true, |index| slash_chosen(index as isize));
 }
 
 thread_local! {
@@ -163,21 +155,6 @@ pub fn wiki(view: &NSTextView, folder: Option<std::path::PathBuf>) {
 }
 
 fn show_notes(view: &NSTextView) {
-    let mtm = MainThreadMarker::from(view);
-    let target = TARGET.with(|slot| slot.borrow_mut().get_or_insert_with(|| unsafe { msg_send![Target::alloc(mtm), init] }).clone());
-    let menu = NSMenu::new(mtm);
-    menu.setAutoenablesItems(false);
-    NOTES.with(|notes| {
-        for (index, name) in notes.borrow().iter().enumerate() {
-            let item = unsafe {
-                NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(name), Some(sel!(noteChosen:)), &NSString::from_str(""))
-            };
-            let object: &AnyObject = &target;
-            unsafe { item.setTarget(Some(object)) };
-            item.setTag(index as isize);
-            menu.addItem(&item);
-        }
-    });
     let caret = view.selectedRange().location;
     let Some(layout) = (unsafe { view.layoutManager() }) else { return };
     let Some(container) = (unsafe { view.textContainer() }) else { return };
@@ -188,7 +165,8 @@ fn show_notes(view: &NSTextView) {
     rect.origin.y += origin.y;
     let host: &NSView = view;
     // The first item under the caret, highlighted, as GTK opens it.
-    menu.popUpMenuPositioningItem_atLocation_inView(menu.itemAtIndex(0).as_deref(), NSPoint::new(rect.origin.x, rect.origin.y + rect.size.height + 4.0), Some(host));
+    let entries = NOTES.with(|notes| notes.borrow().iter().map(crate::popmenu::Entry::new).collect());
+    crate::popmenu::show(host, rect, entries, true, |index| note_chosen(index as isize));
 }
 
 /// A note was chosen from the `[[` menu.
