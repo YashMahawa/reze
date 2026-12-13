@@ -396,6 +396,8 @@ jobs:
           REZE_PROBE_SETTINGS=language shot settings-language-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           REZE_PROBE_SETTINGS=ai shot settings-agents read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           REZE_PROBE_SETTINGS=ai shot settings-agents-dark-de read '{"scheme":"dark","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
+          REZE_PROBE_CLOUD=1 REZE_PROBE_SETTINGS=ai shot settings-agents-cloud read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
+          REZE_PROBE_CLOUD=1 REZE_PROBE_SETTINGS=ai shot settings-agents-cloud-dark-de read '{"scheme":"dark","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           REZE_PROBE_SETTINGS=writing shot settings-writing-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           shot settings-appearance-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           REZE_PROBE_SETTINGS=reading shot settings-reading-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings

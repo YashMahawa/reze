@@ -234,6 +234,12 @@ pub fn build(mtm: MainThreadMarker, page: &NSView) {
     page.setFrameSize(NSSize::new(width, TOP + shown_local.frame().size.height));
     *target.ivars().halves.borrow_mut() = Some((page.retain(), local, remote));
     *target.ivars().cloud.borrow_mut() = Some(cloud);
+    // The real-machine probe photographs the Cloud half.
+    if std::env::var_os("REZE_PROBE_CLOUD").is_some() {
+        popup.selectItemAtIndex(1);
+        switch.set_chosen(1);
+        let _: () = unsafe { msg_send![&*target, halfChosen: &*popup] };
+    }
 }
 
 /// GTK's Local MCP half.
