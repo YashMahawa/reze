@@ -5946,14 +5946,15 @@ unsafe fn editor_bar_drag(window: &Window, hwnd: HWND, y: i32) {
     invalidate_editor_bar(hwnd);
 }
 
-/// The numbers' font: 15 px, as GTK's gutter (no text in Reze is smaller).
-unsafe fn gutter_font(hwnd: HWND) -> HFONT {
+/// The numbers' font: 15 px, as GTK's gutter (no text in Reze is smaller);
+/// the caret's line is semibold.
+unsafe fn gutter_font(hwnd: HWND, weight: i32) -> HFONT {
     CreateFontW(
         -((15 * GetDpiForWindow(hwnd).max(96) / 96) as i32),
         0,
         0,
         0,
-        400,
+        weight,
         0,
         0,
         0,
@@ -6007,7 +6008,7 @@ impl Window {
         let digits = self.gutter_starts().len().to_string().len().max(2);
         self.gutter_digits.set(digits);
         let dc = GetDC(edit);
-        let font = gutter_font(edit);
+        let font = gutter_font(edit, 400);
         let old = SelectObject(dc, font as _);
         let mut size = SIZE::default();
         GetTextExtentPoint32W(dc, wide("0").as_ptr(), 1, &mut size);
@@ -6049,7 +6050,8 @@ unsafe fn paint_line_numbers(window: &Window, hwnd: HWND) {
     let dc = GetDC(hwnd);
     let saved = SaveDC(dc);
     IntersectClipRect(dc, 0, format.top, format.left, client.bottom);
-    let font = gutter_font(hwnd);
+    let font = gutter_font(hwnd, 400);
+    let bold = gutter_font(hwnd, 600);
     SelectObject(dc, font as _);
     SetBkMode(dc, TRANSPARENT as _);
     let mut metrics = TEXTMETRICW::default();
@@ -6069,13 +6071,16 @@ unsafe fn paint_line_numbers(window: &Window, hwnd: HWND) {
         let next = SendMessageW(hwnd, EM_LINEINDEX, display as usize + 1, 0);
         let height = if next > index { top_of(next) - y } else { metrics.tmHeight };
         let height = if height <= 0 { metrics.tmHeight } else { height };
-        SetTextColor(dc, if line == caret { colors.text } else { colors.muted });
+        // GTK's: the caret's line semibold in the accent colour.
+        SelectObject(dc, if line == caret { bold } else { font } as _);
+        SetTextColor(dc, if line == caret { colors.accent } else { colors.muted });
         let label = wide(&(line + 1).to_string());
         let mut rect = RECT { left: 0, top: y + (height - metrics.tmHeight).max(0) / 2, right: format.left - pad, bottom: y + height };
         DrawTextW(dc, label.as_ptr(), -1, &mut rect, DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
     }
     RestoreDC(dc, saved);
     DeleteObject(font as _);
+    DeleteObject(bold as _);
     ReleaseDC(hwnd, dc);
 }
 
