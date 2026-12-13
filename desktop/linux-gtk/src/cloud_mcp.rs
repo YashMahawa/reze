@@ -231,19 +231,20 @@ pub(crate) fn set_tunnel_token(text: &str) -> std::io::Result<()> {
 /// ~/.local/bin, then the folder Super MD installs it into.
 fn cloudflared_candidates() -> Vec<PathBuf> {
     let search = std::env::var_os("SUPERMD_CLOUDFLARED_SEARCH_PATH").or_else(|| std::env::var_os("PATH")).unwrap_or_default();
+    // Never a relative PATH entry (`.`, `bin`): the current folder decides it.
     let mut found: Vec<PathBuf> =
-        std::env::split_paths(&search).filter(|dir| !dir.as_os_str().is_empty()).map(|dir| dir.join("cloudflared")).collect();
+        std::env::split_paths(&search).filter(|dir| dir.is_absolute()).map(|dir| dir.join("cloudflared")).collect();
     found.push(glib::home_dir().join(".local/bin/cloudflared"));
     found.push(crate::app_dirs::data().join("bin/cloudflared"));
     found
 }
 
-/// The cloudflared to run, if one is installed.
+/// The cloudflared to run, if a trusted one is installed (as
+/// `cloudflared_setup._executable`: see `agent_clients::trusted_program`).
 pub(crate) fn cloudflared() -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     cloudflared_candidates()
         .into_iter()
-        .find(|path| std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0))
+        .find(|path| crate::agent_clients::trusted_program(path, |name| name.starts_with("cloudflared")))
 }
 
 // ── Processes ──────────────────────────────────────────────────────────────
@@ -274,7 +275,18 @@ pub(crate) fn quick_tunnel_url(line: &str) -> Option<String> {
         .then(|| format!("https://{host}"))
 }
 
+/// Drop the agent and tunnel secrets the app inherited (`SECRET_ENV`) from
+/// a helper's environment, keeping any it is given on purpose.
+fn scrub_secrets(command: &mut Command) {
+    for name in crate::python_cell::SECRET_ENV {
+        if !command.get_envs().any(|(key, value)| key == name && value.is_some()) {
+            command.env_remove(name);
+        }
+    }
+}
+
 fn spawn(mut command: Command, stdout: bool) -> std::io::Result<Child> {
+    scrub_secrets(&mut command);
     command.stdin(Stdio::null()).stdout(if stdout { Stdio::piped() } else { Stdio::null() }).stderr(Stdio::piped());
     // SAFETY: setpgid and prctl are async-signal-safe. Its own process
     // group lets stop() end helpers too (pip, the installer); the child
@@ -632,6 +644,17 @@ fn start_tunnel(generation: u64, cloudflared: &std::path::Path, mode: Mode, port
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn helpers_get_only_the_secrets_they_are_given() {
+        let mut command = std::process::Command::new("cloudflared");
+        command.env("TUNNEL_TOKEN", "given");
+        super::scrub_secrets(&mut command);
+        let envs: Vec<_> = command.get_envs().map(|(key, value)| (key.to_owned(), value.map(ToOwned::to_owned))).collect();
+        assert!(envs.contains(&("TUNNEL_TOKEN".into(), Some("given".into()))));
+        assert!(envs.contains(&("SUPERMD_MCP_TOKEN".into(), None)));
+        assert!(envs.contains(&("REZE_MCP_TOKEN".into(), None)));
+    }
+
     use super::*;
 
     #[test]

@@ -52,10 +52,54 @@ pub(crate) fn launcher() -> Option<PathBuf> {
             return Some(beside);
         }
     }
+    // A PATH match goes into every agent's config and is run with the
+    // person's rights: held to the checks `agent_integrations.py` applies.
     ["reze", "super-md"]
         .into_iter()
         .filter_map(glib::find_program_in_path)
-        .find(|path| not_self(path))
+        .find(|path| not_self(path) && trusted_program(path, launcher_name))
+}
+
+/// A launcher for `reze agent …` without the agent and tunnel secrets the
+/// app inherited: the tools take their tokens from files, never from us.
+pub(crate) fn scrubbed_launcher(flags: gtk::gio::SubprocessFlags) -> gtk::gio::SubprocessLauncher {
+    let launcher = gtk::gio::SubprocessLauncher::new(flags);
+    for name in crate::python_cell::SECRET_ENV {
+        launcher.unsetenv(name);
+    }
+    launcher
+}
+
+/// A Reze command's file name (as `agent_integrations._LAUNCHER_NAME`):
+/// `reze`, `super-md` or a Reze AppImage.
+pub(crate) fn launcher_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    matches!(name.as_str(), "reze" | "super-md")
+        || name.ends_with(".appimage") && ["reze", "super-md", "supermd"].iter().any(|stem| name.starts_with(stem))
+}
+
+/// A program Reze may run for the person (the launcher, cloudflared): an
+/// absolute path to an executable regular file whose real name passes
+/// `named`, that only its owner or root can change, and, when the path is
+/// a link, a link of theirs too. A binary planted by another user, a
+/// world-writable one or a relative PATH entry is never run.
+pub(crate) fn trusted_program(path: &Path, named: impl Fn(&str) -> bool) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    if !path.is_absolute() {
+        return false;
+    }
+    let Ok(target) = path.canonicalize() else { return false };
+    let Ok(info) = std::fs::metadata(&target) else { return false };
+    // SAFETY: getuid cannot fail.
+    let me = unsafe { libc::getuid() };
+    let owned = |uid: u32| uid == 0 || uid == me;
+    let mode = info.mode();
+    info.is_file()
+        && target.file_name().and_then(|name| name.to_str()).is_some_and(named)
+        && mode & 0o111 != 0
+        && mode & 0o022 == 0
+        && owned(info.uid())
+        && std::fs::symlink_metadata(path).is_ok_and(|link| !link.file_type().is_symlink() || owned(link.uid()))
 }
 
 /// Keep the skill copies Super MD installed into agents (recorded in
@@ -67,7 +111,7 @@ pub(crate) fn sync_installed_skills() {
         return;
     }
     let Some(launcher) = launcher() else { return };
-    let spawned = gtk::gio::SubprocessLauncher::new(
+    let spawned = scrubbed_launcher(
         gtk::gio::SubprocessFlags::STDOUT_SILENCE | gtk::gio::SubprocessFlags::STDERR_SILENCE,
     )
     .spawn(&[launcher.as_os_str(), "agent".as_ref(), "integrations".as_ref(), "sync-skills".as_ref()]);
@@ -111,6 +155,34 @@ pub(crate) fn connector_url(url: &str, token: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_trusted_programs_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let program = |name: &str, mode: u32| {
+            let path = folder.path().join(name);
+            std::fs::write(&path, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            path
+        };
+        let cloudflared = |name: &str| name.starts_with("cloudflared");
+        assert!(trusted_program(&program("cloudflared", 0o755), cloudflared));
+        assert!(!trusted_program(&program("cloudflared-open", 0o777), cloudflared), "world-writable");
+        assert!(!trusted_program(&program("cloudflared-group", 0o775), cloudflared), "group-writable");
+        assert!(!trusted_program(&program("cloudflared-plain", 0o644), cloudflared), "not executable");
+        assert!(!trusted_program(Path::new("cloudflared"), cloudflared), "relative");
+        // A link is judged by what it points at: `cloudflared` -> `evil`.
+        let evil = program("evil", 0o755);
+        let link = folder.path().join("bin");
+        std::fs::create_dir(&link).unwrap();
+        std::os::unix::fs::symlink(&evil, link.join("cloudflared")).unwrap();
+        assert!(!trusted_program(&link.join("cloudflared"), cloudflared));
+        let reze = program("reze", 0o755);
+        assert!(trusted_program(&reze, launcher_name));
+        assert!(trusted_program(&program("Reze-0.8.0-x86_64.AppImage", 0o755), launcher_name));
+        assert!(!trusted_program(&evil, launcher_name));
+    }
 
     #[test]
     fn local_configs_parse_in_each_format() {

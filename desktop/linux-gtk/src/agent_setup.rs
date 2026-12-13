@@ -232,7 +232,7 @@ fn run_agent(launcher: &std::path::Path, args: &[&str], done: impl FnOnce(Option
     let launcher_flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
     let mut argv: Vec<&std::ffi::OsStr> = vec![launcher.as_os_str(), std::ffi::OsStr::new("agent")];
     argv.extend(args.iter().map(std::ffi::OsStr::new));
-    match gio::Subprocess::newv(&argv, launcher_flags) {
+    match agent_clients::scrubbed_launcher(launcher_flags).spawn(&argv) {
         Ok(process) => process.communicate_utf8_async(None, gio::Cancellable::NONE, move |result| {
             done(result.ok().and_then(|(out, _)| out.map(|text| text.to_string())));
         }),
