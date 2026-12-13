@@ -271,6 +271,10 @@ jobs:
           shot spell-menu source '{"scheme":"light","spellcheck":true,"grammarcheck":true}' "$PWD/desktop/macos-native/probe/spelling.md" --spell-menu
           shot spell-menu-dark live '{"scheme":"dark","accent":"fuchsia","spellcheck":true}' "$PWD/desktop/macos-native/probe/spelling.md" --spell-menu
           shot spell-settings read '{"scheme":"light","spellcheck":true}' --settings
+          # Reze's drawn dialogs (no NSAlert): PDF options, unsaved changes.
+          shot dialog-pdf read '{"scheme":"light"}' --dialog pdf
+          shot dialog-pdf-dark read '{"scheme":"dark","accent":"fuchsia"}' --dialog pdf
+          shot dialog-unsaved-dark live '{"scheme":"dark"}' --dialog unsaved
           # Windows: a second window, a tab dragged in its strip, a tab
           # dragged out into a window of its own, one moved between windows.
           shot windows-two read '{"scheme":"light"}' --new-window "$PWD/desktop/macos-native/probe/spelling.md"
