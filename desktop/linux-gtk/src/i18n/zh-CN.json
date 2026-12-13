@@ -276,7 +276,6 @@
  "In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.": "在 claude.ai 或 ChatGPT 中，用连接器 URL 添加自定义连接器。其他智能体请复制下方的配置：它会在请求头中发送令牌。",
  "Insert image or file…": "插入图片或文件…",
  "Insert image or link": "插入图片或链接",
- "Insert into note": "插入到笔记",
  "Inserted below the paragraph in view.": "已插入到当前段落下方。",
  "Inspect app storage": "检查应用存储",
  "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.": "查看此应用保存的数据。笔记、设置、字体和智能体会话受到保护；只有可重新生成的缓存可以清除。",

@@ -276,7 +276,6 @@
  "In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.": "В claude.ai или ChatGPT добавьте свой коннектор с URL коннектора. Для других агентов скопируйте их конфигурацию ниже: она передаёт токен в заголовке.",
  "Insert image or file…": "Вставить изображение или файл…",
  "Insert image or link": "Вставить изображение или ссылку",
- "Insert into note": "Вставить в заметку",
  "Inserted below the paragraph in view.": "Вставлено под видимым абзацем.",
  "Inspect app storage": "Проверить хранилище",
  "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.": "Посмотрите, какие данные хранит приложение. Заметки, настройки, шрифты и сеансы агентов защищены; очистить можно только восстанавливаемые кэши.",

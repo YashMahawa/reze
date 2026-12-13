@@ -276,7 +276,6 @@
  "In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.": "claude.ai 또는 ChatGPT에서 커넥터 URL로 사용자 지정 커넥터를 추가하세요. 다른 에이전트는 아래 설정을 복사하세요. 토큰을 헤더로 보냅니다.",
  "Insert image or file…": "이미지 또는 파일 삽입…",
  "Insert image or link": "이미지 또는 링크 삽입",
- "Insert into note": "노트에 삽입",
  "Inserted below the paragraph in view.": "보이는 단락 아래에 삽입했습니다.",
  "Inspect app storage": "앱 저장 공간 검사",
  "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.": "이 앱이 보관하는 데이터를 살펴봅니다. 노트, 설정, 글꼴, 에이전트 세션은 보호되며 다시 만들 수 있는 캐시만 지울 수 있습니다.",

@@ -276,7 +276,6 @@
  "In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.": "在 claude.ai 或 ChatGPT 中，以連接器 URL 新增自訂連接器。其他代理請複製下方設定：它會在標頭中傳送權杖。",
  "Insert image or file…": "插入圖片或檔案…",
  "Insert image or link": "插入圖片或連結",
- "Insert into note": "插入到筆記",
  "Inserted below the paragraph in view.": "已插入到目前段落下方。",
  "Inspect app storage": "檢查應用程式儲存空間",
  "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.": "檢視此應用程式保存的資料。筆記、設定、字型與代理程式工作階段受到保護；只有可重新產生的快取可以清除。",

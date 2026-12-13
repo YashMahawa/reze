@@ -276,7 +276,6 @@
  "In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.": "claude.ai veya ChatGPT'de bağlayıcı URL'siyle özel bir bağlayıcı ekleyin. Diğer ajanlar için aşağıdaki yapılandırmalarını kopyalayın: belirteci bir başlıkta gönderir.",
  "Insert image or file…": "Görsel veya dosya ekle…",
  "Insert image or link": "Görsel veya bağlantı ekle",
- "Insert into note": "Nota ekle",
  "Inserted below the paragraph in view.": "Görünen paragrafın altına eklendi.",
  "Inspect app storage": "Uygulama depolamasını incele",
  "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.": "Bu uygulamanın sakladığı verileri inceleyin. Notlar, ayarlar, yazı tipleri ve ajan oturumları korunur; yalnızca yeniden oluşturulabilen önbellekler temizlenebilir.",

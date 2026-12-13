@@ -276,7 +276,6 @@
  "In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.": "claude.ai বা ChatGPT-এ কানেক্টর URL দিয়ে একটি কাস্টম কানেক্টর যোগ করুন। অন্য এজেন্টদের জন্য নিচে থেকে তাদের কনফিগারেশন কপি করুন: এটি টোকেন হেডারে পাঠায়।",
  "Insert image or file…": "ছবি বা ফাইল যোগ করুন…",
  "Insert image or link": "ছবি বা লিংক যোগ করুন",
- "Insert into note": "নোটে যোগ করুন",
  "Inserted below the paragraph in view.": "দৃশ্যমান অনুচ্ছেদের নিচে যোগ করা হয়েছে।",
  "Inspect app storage": "অ্যাপের স্টোরেজ পরীক্ষা করুন",
  "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.": "এই অ্যাপ কোন ডেটা রাখে তা দেখুন। নোট, সেটিংস, ফন্ট ও এজেন্ট সেশন সুরক্ষিত; শুধু পুনরায় তৈরি করা যায় এমন ক্যাশে মোছা যায়।",

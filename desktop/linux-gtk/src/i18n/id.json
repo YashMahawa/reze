@@ -276,7 +276,6 @@
  "In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.": "Di claude.ai atau ChatGPT, tambahkan konektor kustom dengan URL konektor. Untuk agen lain, salin konfigurasinya di bawah: konfigurasi itu mengirim token dalam header.",
  "Insert image or file…": "Sisipkan gambar atau berkas…",
  "Insert image or link": "Sisipkan gambar atau tautan",
- "Insert into note": "Sisipkan ke catatan",
  "Inserted below the paragraph in view.": "Disisipkan di bawah paragraf yang terlihat.",
  "Inspect app storage": "Periksa penyimpanan aplikasi",
  "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.": "Periksa data yang disimpan aplikasi ini. Catatan, pengaturan, fon, dan sesi agen dilindungi; hanya cache yang dapat dibuat ulang yang bisa dibersihkan.",

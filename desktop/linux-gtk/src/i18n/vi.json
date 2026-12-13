@@ -276,7 +276,6 @@
  "In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.": "Trong claude.ai hoặc ChatGPT, thêm trình kết nối tùy chỉnh bằng URL trình kết nối. Với các tác tử khác, sao chép cấu hình của chúng bên dưới: cấu hình gửi mã trong tiêu đề.",
  "Insert image or file…": "Chèn ảnh hoặc tệp…",
  "Insert image or link": "Chèn hình ảnh hoặc liên kết",
- "Insert into note": "Chèn vào ghi chú",
  "Inserted below the paragraph in view.": "Đã chèn bên dưới đoạn đang xem.",
  "Inspect app storage": "Kiểm tra bộ nhớ ứng dụng",
  "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.": "Kiểm tra dữ liệu ứng dụng này lưu giữ. Ghi chú, cài đặt, phông chữ và phiên tác tử được bảo vệ; chỉ bộ nhớ đệm có thể tạo lại mới xóa được.",

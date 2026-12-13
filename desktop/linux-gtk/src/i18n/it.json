@@ -276,7 +276,6 @@
  "In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.": "In claude.ai o ChatGPT aggiungi un connettore personalizzato con l’URL del connettore. Per gli altri agenti copia la loro configurazione qui sotto: invia il token in un’intestazione.",
  "Insert image or file…": "Inserisci immagine o file…",
  "Insert image or link": "Inserisci immagine o link",
- "Insert into note": "Inserisci nella nota",
  "Inserted below the paragraph in view.": "Inserito sotto il paragrafo visibile.",
  "Inspect app storage": "Esamina lo spazio dell’app",
  "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.": "Esamina i dati conservati dall’app. Note, impostazioni, font e sessioni degli agenti sono protetti; solo le cache rigenerabili si possono svuotare.",
