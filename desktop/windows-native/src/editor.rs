@@ -393,6 +393,11 @@ pub fn wiki_at(text: &str, caret: usize) -> Option<WikiLink<'_>> {
 }
 
 impl WikiLink<'_> {
+    pub fn fragment(&self) -> Option<&str> {
+        let heading = self.suffix.strip_prefix('#')?.split('|').next()?.trim();
+        (!heading.is_empty()).then_some(heading)
+    }
+
     pub fn query(&self, caret: usize) -> Option<String> {
         let prefix: String = self.target.chars().chain(self.suffix.chars())
             .take(caret.checked_sub(self.range.start)?).collect();
@@ -537,6 +542,13 @@ mod tests {
         assert_eq!(edit.text, "Note#Heading|alias");
         assert_eq!(edit.select, (23, 23));
         assert_eq!(wiki_at("[[Sc", 4).unwrap().complete("[[Sc", "Science").text, "Science]]");
+    }
+
+    #[test]
+    fn wiki_heading_stops_before_the_alias() {
+        assert_eq!(wiki_at("[[Note#Part 2|read]]", 5).unwrap().fragment(), Some("Part 2"));
+        assert_eq!(wiki_at("[[#Here]]", 3).unwrap().fragment(), Some("Here"));
+        assert_eq!(wiki_at("[[Note|#alias]]", 5).unwrap().fragment(), None);
     }
 
     #[test]

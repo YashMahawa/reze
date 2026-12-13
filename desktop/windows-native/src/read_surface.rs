@@ -64,21 +64,13 @@ pub const EMBED_MARGIN: f32 = 12.0;
 /// The block an in-note link points at: the equation labelled `eq-x`, or
 /// the heading whose slug (or text) matches.
 pub(crate) fn anchor_block(blocks: &[Block], fragment: &str) -> Option<usize> {
-    let fragment = percent_decode(fragment);
-    if fragment.starts_with("eq-") {
-        return blocks.iter().position(|block| block.runs.iter().any(|run| run.anchors.iter().any(|anchor| *anchor == fragment)));
+    let decoded = percent_decode(fragment);
+    if decoded.starts_with("eq-") {
+        if let Some(index) = blocks.iter().position(|block| block.runs.iter().any(|run| run.anchors.contains(&decoded))) {
+            return Some(index);
+        }
     }
-    let slug = |text: &str| {
-        text.trim()
-            .to_lowercase()
-            .chars()
-            .filter_map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { Some(c) } else if c.is_whitespace() { Some('-') } else { None })
-            .collect::<String>()
-    };
-    let wanted = slug(&fragment);
-    blocks.iter().position(|block| {
-        block.kind == BlockKind::Heading && slug(&block.runs.iter().map(|run| run.text.as_str()).collect::<String>()) == wanted
-    })
+    crate::live_blocks::heading_block(blocks, fragment)
 }
 
 /// The open workspace, as a second place note links may lead.
@@ -346,6 +338,7 @@ struct Surface {
     layout_zoom: f32,
     scrollbar_hover: bool,
     restore: Anchor,
+    linked_heading: Option<String>,
     wheel: f32,
     /// Drawn inside Live's editor: no page margins, scrolling or backdrop,
     /// as tall as its content (reported to the editor in pixels).
@@ -419,6 +412,7 @@ impl Surface {
             layout_zoom: 1.0,
             scrollbar_hover: false,
             restore: Anchor::default(),
+            linked_heading: None,
             wheel: 0.0,
             embedded: false,
             reported: 0,
@@ -3058,10 +3052,36 @@ pub unsafe fn anchor(hwnd: HWND) -> Anchor {
         .unwrap_or_default()
 }
 
+/// A newly opened note may still be on the render worker. Keep its
+/// destination until installation, and discard it on tab change in clear().
+pub unsafe fn reveal_heading(hwnd: HWND, fragment: &str) {
+    let Some(state) = state(hwnd) else { return };
+    let mut surface = state.borrow_mut();
+    if surface.embedded { return; }
+    if surface.loading {
+        surface.linked_heading = Some(fragment.to_owned());
+        return;
+    }
+    let Some(block) = anchor_block(&surface.blocks, fragment) else { return };
+    // Shaping the blocks near the destination corrects estimated heights.
+    let anchor = Anchor { block, offset: 0.0 };
+    for _ in 0..8 {
+        surface.restore(anchor);
+        let before = surface.offsets.last().copied();
+        surface.prepare();
+        if surface.offsets.last().copied() == before { break; }
+    }
+    surface.restore(anchor);
+    surface.reveal_scrollbar(hwnd);
+    drop(surface);
+    InvalidateRect(hwnd, null(), 0);
+}
+
 pub unsafe fn clear(hwnd: HWND) {
     if let Some(state) = state(hwnd) {
         let mut surface = state.borrow_mut();
         surface.restore = Anchor::default();
+        surface.linked_heading = None;
         surface.pending = false;
         surface.loading = false;
         surface.animations.clear();
@@ -3397,6 +3417,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                     surface.loading = false;
                     surface.install(blocks, anchors, controls);
                     if !surface.embedded {
+                        let heading = surface.linked_heading.take();
+                        drop(surface);
+                        if let Some(fragment) = heading {
+                            reveal_heading(hwnd, &fragment);
+                        }
                         PostMessageW(GetParent(hwnd), crate::platform::FIND_DOCUMENT_READY, 0, 0);
                     }
                 }
@@ -3489,28 +3514,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
             ReleaseCapture();
             // A link inside the note (`#heading`, `\ref`'s `#eq-x`) scrolls here.
             if let Some(fragment) = clicked.as_deref().and_then(|target| target.strip_prefix('#')) {
-                let mut surface = state.borrow_mut();
-                if surface.embedded {
-                    return 0;
-                }
-                // Anchor on the target itself: the blocks above may still be
-                // estimates, and reflow keeps the anchored block in place.
-                if let Some(block) = anchor_block(&surface.blocks, fragment) {
-                    // Shaping the blocks near it corrects their estimated
-                    // heights (and the scroll limit); settle in a few passes.
-                    for _ in 0..8 {
-                        surface.restore(Anchor { block, offset: 0.0 });
-                        let before = surface.offsets.last().copied();
-                        surface.prepare();
-                        if surface.offsets.last().copied() == before {
-                            break;
-                        }
-                    }
-                    surface.restore(Anchor { block, offset: 0.0 });
-                    surface.reveal_scrollbar(hwnd);
-                    drop(surface);
-                    InvalidateRect(hwnd, null(), 0);
-                }
+                reveal_heading(hwnd, fragment);
                 return 0;
             }
             if let Some(target) = clicked {
