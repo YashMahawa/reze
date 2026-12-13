@@ -815,6 +815,24 @@ pub(crate) fn pill(button: &NSButton, fill: &NSColor, ink: &NSColor) {
 
 const PRIMARY: &str = "reze.primary";
 
+/// A push button (or one already made a pill), not a checkbox or radio:
+/// recent macOS gives new buttons the Automatic bezel rather than Push.
+fn is_push(button: &NSButton) -> bool {
+    use objc2_app_kit::NSUserInterfaceItemIdentification;
+    if button.downcast_ref::<objc2_app_kit::NSPopUpButton>().is_some() {
+        return false;
+    }
+    // Checkboxes and radios show their state; push buttons don't.
+    if let Some(cell) = button.cell() {
+        let shows: usize = unsafe { msg_send![&*cell, showsStateBy] };
+        if shows != 0 {
+            return false;
+        }
+    }
+    let style = button.bezelStyle().0;
+    style == 0 || style == objc2_app_kit::NSBezelStyle::Push.0 || (!button.isBordered() && button.identifier().is_some())
+}
+
 fn is_primary(button: &NSButton) -> bool {
     use objc2_app_kit::NSUserInterfaceItemIdentification;
     button.identifier().is_some_and(|id| id.to_string() == PRIMARY)
@@ -836,7 +854,7 @@ fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
             }
         } else if let Some(slider) = child.downcast_ref::<objc2_app_kit::NSSlider>() {
             slider.setTrackFillColor(Some(&ink.accent));
-        } else if let Some(button) = child.downcast_ref::<NSButton>().filter(|button| button.bezelStyle() == objc2_app_kit::NSBezelStyle::Push) {
+        } else if let Some(button) = child.downcast_ref::<NSButton>().filter(|button| is_push(button)) {
             // Push buttons only: a checkbox or radio keeps its own look.
             // A page's main action (GTK's suggested-action) is filled.
             if is_primary(button) {
