@@ -138,7 +138,7 @@ The preview DMG is universal (Apple silicon and Intel). It is ad-hoc signed and 
 
 ## Known gaps
 
-- **macOS** quotes do not yet have the side bar in Read; the DMG is ad-hoc signed and not notarized (first open needs right-click, then Open); macOS Python cells use the Python on your system.
+- **macOS:** the DMG is ad-hoc signed and not notarized (first open needs right-click, then Open); macOS Python cells use the Python on your system.
 - **Read mode cannot tick tasks** on any desktop. Tick them in Live or Source.
 - Windows keeps your unsaved edits and warns once when a note changes on disk, instead of asking to keep or reload.
 - Tabs do not drag between Android windows, and Android decides where a new window goes.
