@@ -62,6 +62,8 @@ const LIVE: usize = 105;
 const RECENT: usize = 106;
 const SETTINGS: usize = 107;
 const SAVE_AS: usize = 108;
+/// Reopen the most recently closed note, as GTK (Ctrl+Shift+T).
+const REOPEN_TAB: usize = 241;
 const TAB_STRIP: usize = 109;
 const TAB_CLASS: *const u16 = windows_sys::w!("SuperMD.Tabs");
 const LIGHT: usize = 112;
@@ -209,6 +211,7 @@ const PALETTE_COMMANDS: &[(usize, &str)] = &[
     (UNDO, "Undo"),
     (REDO, "Redo"),
     (CLOSE_TAB, "Close tab"),
+    (REOPEN_TAB, "Reopen closed tab"),
     (READ, "Read mode"),
     (LIVE, "Live mode"),
     (SOURCE, "Source mode"),
@@ -440,6 +443,8 @@ struct Window {
     sidebar_open: Cell<bool>,
     find_active: Cell<bool>,
     find_index: Cell<usize>,
+    /// Notes closed in this window, newest last (at most 20), for Reopen closed tab.
+    closed: RefCell<Vec<PathBuf>>,
     find_options: Cell<find::Options>,
     find_status: RefCell<String>,
     find_background: Cell<HBRUSH>,
@@ -2639,7 +2644,8 @@ impl Window {
         {
             return;
         }
-        self.inactive.borrow_mut().remove(index);
+        let closed = self.inactive.borrow_mut().remove(index);
+        self.remember_closed(&closed);
         if requested < active {
             self.active.set(active - 1);
         }
@@ -2656,6 +2662,7 @@ impl Window {
         {
             return;
         }
+        self.remember_closed(&self.document.borrow());
         let mut inactive = self.inactive.borrow_mut();
         let (index, next) = if inactive.is_empty() {
             (0, Document::default())
@@ -2667,6 +2674,26 @@ impl Window {
         self.document.replace(next);
         drop(inactive);
         self.activate(parent);
+    }
+
+    fn remember_closed(&self, doc: &Document) {
+        let Some(path) = doc.path() else { return };
+        let mut closed = self.closed.borrow_mut();
+        closed.retain(|known| known != path);
+        closed.push(path.to_owned());
+        let excess = closed.len().saturating_sub(20);
+        closed.drain(..excess);
+    }
+
+    /// Opens the most recently closed note that still exists.
+    unsafe fn reopen_closed(&self, parent: HWND) {
+        loop {
+            let Some(path) = self.closed.borrow_mut().pop() else { return };
+            if path.exists() {
+                self.open(parent, path);
+                return;
+            }
+        }
     }
 
     unsafe fn open(&self, parent: HWND, path: PathBuf) {
@@ -3176,6 +3203,9 @@ impl Window {
                 .map(|(id, title)| Item::new(id, title))
                 .collect();
             let first = items.len();
+            let reopen = Item::new(REOPEN_TAB, "Reopen closed tab")
+                .shortcut("Ctrl+Shift+T")
+                .enabled(!self.closed.borrow().is_empty());
             items.extend([
                 (RECENT, "Recent notes"),
                 (SAVE_AS, "Save as…"),
@@ -3190,6 +3220,7 @@ impl Window {
                 let item = Item::new(id, title);
                 if index == 0 && first > 0 { item.group() } else { item }
             }));
+            items.insert(first + 1, reopen);
             items
         } else {
             let dark = self.session.borrow().theme == Some(Theme::Dark);
@@ -7075,6 +7106,7 @@ unsafe extern "system" fn window_proc(
             (SPLIT, 0) => window.show_mode(hwnd, Mode::Split),
             (SAVE, 0) => window.save(hwnd, false),
             (CLOSE_TAB, 0) => window.close_tab(hwnd),
+            (REOPEN_TAB, 0) => window.reopen_closed(hwnd),
             (NEW_TAB, 0) => window.new_tab(hwnd),
             (command @ (NEXT_TAB | PREVIOUS_TAB), 0) => {
                 let count = window.inactive.borrow().len() + 1;
@@ -7377,6 +7409,7 @@ pub fn run() {
         sidebar_open: Cell::new(sidebar_open),
         find_active: Cell::new(false),
         find_index: Cell::new(0),
+        closed: RefCell::new(Vec::new()),
         find_options: Cell::new(find::Options::default()),
         find_status: RefCell::new(String::new()),
         find_background: Cell::new(null_mut()),
@@ -7604,6 +7637,7 @@ pub fn run() {
                     (83, false) => SAVE,
                     (87, true) => CLOSE_WINDOW,
                     (87, false) => CLOSE_TAB,
+                    (84, true) => REOPEN_TAB,
                     (89, false) | (90, true) => REDO,
                     (90, false) => UNDO,
                     (0xbc, false) => SETTINGS,

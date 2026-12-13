@@ -277,7 +277,7 @@ const SWITCHES: [&str; 15] = [
     "Line numbers in Source",
     "Show web images",
 ];
-const SHORTCUTS: [(&str, &str); 13] = [
+const SHORTCUTS: [(&str, &str); 14] = [
     ("Open note", "Ctrl+O"),
     ("Save note", "Ctrl+S"),
     ("Find in note", "Ctrl+F"),
@@ -289,6 +289,7 @@ const SHORTCUTS: [(&str, &str); 13] = [
     ("New window", "Ctrl+Shift+N"),
     ("New tab", "Ctrl+N"),
     ("Close tab", "Ctrl+W"),
+    ("Reopen closed tab", "Ctrl+Shift+T"),
     ("Reset content zoom", "Ctrl+0"),
     ("Settings", "Ctrl+,"),
 ];
