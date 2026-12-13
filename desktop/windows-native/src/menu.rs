@@ -142,6 +142,13 @@ unsafe fn text_width(hdc: HDC, text: &str) -> i32 {
 }
 
 pub unsafe fn show(owner: HWND, anchor: RECT, items: &[Item], style: Style) -> usize {
+    show_at(owner, anchor, items, style, None)
+}
+
+pub unsafe fn show_at(
+    owner: HWND, anchor: RECT, items: &[Item], style: Style,
+    typing: Option<&mut Option<MSG>>,
+) -> usize {
     if items.is_empty() {
         return 0;
     }
@@ -283,8 +290,12 @@ pub unsafe fn show(owner: HWND, anchor: RECT, items: &[Item], style: Style) -> u
         (&border as *const u32).cast(),
         4,
     );
-    ShowWindow(hwnd, SW_SHOW);
-    SetFocus(hwnd);
+    if typing.is_some() {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    } else {
+        ShowWindow(hwnd, SW_SHOW);
+        SetFocus(hwnd);
+    }
     SetCapture(hwnd);
     let mut event = MSG::default();
     while model.result.get().is_none() {
@@ -292,6 +303,21 @@ pub unsafe fn show(owner: HWND, anchor: RECT, items: &[Item], style: Style) -> u
         if status <= 0 {
             if status == 0 {
                 PostQuitMessage(event.wParam as i32);
+            }
+            break;
+        }
+        // Completion leaves focus and text input (including IME) in RichEdit.
+        // Return the first editing event to the outer loop, in queue order.
+        if typing.is_some() && matches!(event.message, WM_KEYDOWN | WM_CHAR | WM_SYSKEYDOWN | WM_IME_STARTCOMPOSITION) {
+            if event.message == WM_KEYDOWN && crate::platform::modifiers() == crate::editor::Modifiers::Plain
+                && matches!(event.wParam, 9 | 13 | 27 | 38 | 40)
+            {
+                let key = if event.wParam == 9 { 13 } else { event.wParam };
+                SendMessageW(hwnd, WM_KEYDOWN, key, event.lParam);
+                continue;
+            }
+            if let Some(next) = typing {
+                *next = Some(event);
             }
             break;
         }

@@ -14,37 +14,25 @@ pub fn note_path(path: &Path) -> bool {
     })
 }
 
-/// Keep the first 60 distinct stems in alphabetical order, independent of
-/// the order in which the filesystem returns entries.
-pub fn note_names(folder: &Path) -> Vec<String> {
-    use std::collections::BTreeSet;
-
-    fn walk(folder: &Path, depth: u8, names: &mut BTreeSet<(String, String)>) {
+/// Without a workspace, include notes up to three folders below the current one.
+pub fn nearby_notes(folder: &Path) -> Vec<PathBuf> {
+    fn walk(folder: &Path, depth: u8, paths: &mut Vec<PathBuf>) {
         let Ok(entries) = fs::read_dir(folder) else { return };
         for entry in entries.flatten() {
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
+            if paths.len() >= 4000 { break; }
+            if entry.file_name().to_string_lossy().starts_with('.') { continue; }
             let Ok(kind) = entry.file_type() else { continue };
             let path = entry.path();
             if kind.is_dir() && depth < 3 {
-                walk(&path, depth + 1, names);
-            } else if kind.is_file() && path.extension().is_some_and(|ext| {
-                ["md", "smd", "reze"].iter().any(|suffix| ext.eq_ignore_ascii_case(suffix))
-            }) {
-                if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
-                    names.insert((stem.to_lowercase(), stem.to_owned()));
-                    if names.len() > 60 {
-                        names.pop_last();
-                    }
-                }
+                walk(&path, depth + 1, paths);
+            } else if kind.is_file() && note_path(&path) {
+                paths.push(path);
             }
         }
     }
-
-    let mut names = BTreeSet::new();
-    walk(folder, 0, &mut names);
-    names.into_iter().map(|(_, name)| name).collect()
+    let mut paths = Vec::new();
+    walk(folder, 0, &mut paths);
+    paths
 }
 
 impl Entry {
@@ -122,7 +110,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn note_menu_sorts_stems_across_three_subfolders_and_limits_results() {
+    fn nearby_menu_keeps_duplicate_paths_across_three_subfolders() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         fs::create_dir_all(root.join("one/two/three/four")).unwrap();
@@ -132,13 +120,10 @@ mod tests {
         ] {
             fs::write(root.join(file), "").unwrap();
         }
-        assert_eq!(note_names(root), ["a", "b", "Z"]);
-        for i in 0..61 {
-            fs::write(root.join(format!("{i:02}.md")), "").unwrap();
-        }
-        let names = note_names(root);
-        assert_eq!(names.len(), 60);
-        assert_eq!(names[59], "59");
+        let notes = nearby_notes(root);
+        assert_eq!(notes.len(), 5);
+        assert!(notes.contains(&root.join("one/Z.reze")));
+        assert!(notes.contains(&root.join("one/two/three/b.reze")));
     }
 
     #[test]
