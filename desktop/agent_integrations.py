@@ -109,6 +109,8 @@ def _claude_code_config() -> Path:
 def _claude_desktop_dir() -> Path:
     if sys.platform == "darwin":
         return home() / "Library/Application Support/Claude"
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or home() / "AppData" / "Roaming") / "Claude"
     return config_home() / "Claude"
 
 
