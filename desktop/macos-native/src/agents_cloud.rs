@@ -19,7 +19,6 @@ use crate::cloud_mcp::{self, Mode, Status};
 use crate::i18n::tr;
 
 const X: f64 = 24.0;
-const WIDTH: f64 = 560.0;
 const HIDDEN: &str = "••••••••••••••••";
 
 /// Everything the layout moves or the status rewrites.
@@ -192,7 +191,7 @@ fn copy(text: &str) {
 }
 
 fn field(mtm: MainThreadMarker, page: &NSView, value: &str, bold: bool, muted: bool) -> Retained<NSTextField> {
-    crate::agents_page::label(mtm, page, value, X, 0.0, WIDTH, bold, muted)
+    crate::agents_page::label(mtm, page, value, X, 0.0, 480.0, bold, muted)
 }
 
 fn button(mtm: MainThreadMarker, page: &NSView, title: &str, target: &Cloud, action: objc2::runtime::Sel, tag: isize) -> Retained<NSButton> {
@@ -271,8 +270,8 @@ impl Cloud {
             (false, false, _) => "Get a link",
         };
         w.action.setTitle(&NSString::from_str(&tr(action)));
-        // The main action is the default (accent) button until it stops.
-        w.action.setKeyEquivalent(&NSString::from_str(if running { "" } else { "\r" }));
+        // The main action is filled (GTK's suggested-action) until it stops.
+        crate::settings_panel::set_primary(&w.action, !running);
         let online = matches!(status, Status::Online { .. });
         match &status {
             Status::Starting(_, Some(fraction)) => {
@@ -324,10 +323,11 @@ impl Cloud {
             |path| path.display().to_string().replacen(&std::env::var("HOME").unwrap_or_default(), "~", 1),
         )));
 
-        // Lay out from the top.
-        let right = X + WIDTH;
+        // Lay out from the top, as wide as the page is now.
+        let width = (w.page.frame().size.width - 2.0 * X).max(480.0);
+        let right = X + width;
         let mut y = 16.0;
-        y += place(&w.intro, X, y, WIDTH, None) + 20.0;
+        y += place(&w.intro, X, y, width, None) + 20.0;
         place(&w.dot, X, y + 1.0, 18.0, Some(22.0));
         let left = place_button(&w.action, right, y);
         let text = left - X - 26.0;
@@ -335,20 +335,20 @@ impl Cloud {
         y += title + 2.0;
         y += place(&w.detail, X + 26.0, y, text, None).max(32.0 - title) + 12.0;
         if !w.progress.isHidden() {
-            place(&w.progress, X, y, WIDTH, Some(6.0));
+            place(&w.progress, X, y, width, Some(6.0));
             y += 18.0;
         }
         if online {
             let left = place_button(&w.link_copy, right, y);
             place(&w.link, X, y + 4.0, left - X, Some(24.0));
             y += 40.0;
-            y += place(&w.link_note, X, y, WIDTH, None) + 12.0;
+            y += place(&w.link_note, X, y, width, None) + 12.0;
         }
         w.in_link.setFrame(NSRect::new(NSPoint::new(right - 46.0, y), NSSize::new(42.0, 24.0)));
-        y += place(&w.auth_title, X, y, WIDTH - 60.0, None) + 2.0;
-        y += place(&w.auth_note, X, y, WIDTH - 60.0, None) + 28.0;
+        y += place(&w.auth_title, X, y, width - 60.0, None) + 2.0;
+        y += place(&w.auth_note, X, y, width - 60.0, None) + 28.0;
 
-        y += place(&w.agents_title, X, y, WIDTH, None) + 12.0;
+        y += place(&w.agents_title, X, y, width, None) + 12.0;
         for (_, name, hint, copy) in &w.agents {
             let left = place_button(copy, right, y + 2.0);
             let name = place(name, X, y, left - X, None);
@@ -356,25 +356,25 @@ impl Cloud {
             y += (name + 2.0 + hint).max(36.0) + 16.0;
         }
         if !w.message.stringValue().to_string().is_empty() {
-            y += place(&w.message, X, y, WIDTH, None) + 12.0;
+            y += place(&w.message, X, y, width, None) + 12.0;
             w.message.setHidden(false);
         } else {
             w.message.setHidden(true);
         }
         y += 16.0;
 
-        y += place(&w.advanced, X, y, WIDTH, None) + 14.0;
-        y += place(&w.tunnel, X, y, WIDTH, None) + 8.0;
+        y += place(&w.advanced, X, y, width, None) + 14.0;
+        y += place(&w.tunnel, X, y, width, None) + 8.0;
         let frame = w.modes.frame();
         w.modes.setFrameOrigin(NSPoint::new(X, y));
         y += frame.size.height + 10.0;
-        y += place(&w.mode_note, X, y, WIDTH, None) + 10.0;
+        y += place(&w.mode_note, X, y, width, None) + 10.0;
         if named {
-            y += place(&w.host, X, y, WIDTH, Some(28.0)) + 8.0;
-            y += place(&w.tunnel_token, X, y, WIDTH, Some(28.0)) + 12.0;
+            y += place(&w.host, X, y, width, Some(28.0)) + 8.0;
+            y += place(&w.tunnel_token, X, y, width, Some(28.0)) + 12.0;
         }
-        y += place(&w.tool_title, X, y, WIDTH, None) + 2.0;
-        y += place(&w.tool, X, y, WIDTH, None) + 20.0;
+        y += place(&w.tool_title, X, y, width, None) + 2.0;
+        y += place(&w.tool, X, y, width, None) + 20.0;
         let left = place_button(&w.access_copy, right, y + 2.0);
         let left = place_button(&w.reveal, left, y + 2.0);
         let title = place(&w.access_title, X, y, left - X, None);
