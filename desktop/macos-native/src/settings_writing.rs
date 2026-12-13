@@ -11,7 +11,7 @@ use objc2_app_kit::{NSColor, NSFont, NSPopUpButton, NSSwitch, NSTextField, NSVie
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 /// The section's height.
-pub const HEIGHT: f64 = 410.0 + TOP;
+pub const HEIGHT: f64 = 504.0 + TOP;
 /// GTK's editing switches and startup choice, above Writing assistance.
 const TOP: f64 = 256.0;
 
@@ -88,6 +88,13 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
             sel!(autoPairToggled:),
             HEIGHT - TOP - 280.0,
         ),
+        (
+            "Line numbers in Source",
+            "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.",
+            crate::gutter::on(),
+            sel!(lineNumbersSwitched:),
+            HEIGHT - TOP - 374.0,
+        ),
     ];
     for (title, detail, on, action, y) in rows {
         label(title, 24.0, y + 18.0, width - 120.0, NSFont::systemFontOfSize(15.0), false);
@@ -103,8 +110,8 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
         }
         content.addSubview(&switch as &NSView);
     }
-    label("Spell-check dictionary", 24.0, HEIGHT - TOP - 365.0, 170.0, NSFont::systemFontOfSize(15.0), false);
-    let popup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::new(NSPoint::new(196.0, HEIGHT - TOP - 369.0), NSSize::new(width - 220.0, 26.0)), false);
+    label("Spell-check dictionary", 24.0, HEIGHT - TOP - 459.0, 170.0, NSFont::systemFontOfSize(15.0), false);
+    let popup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::new(NSPoint::new(196.0, HEIGHT - TOP - 463.0), NSSize::new(width - 220.0, 26.0)), false);
     popup.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Spell-check dictionary"))));
     popup.addItemWithTitle(&NSString::from_str(&crate::i18n::tr("Automatic (by language)")));
     let chosen = crate::spell::chosen_language();
