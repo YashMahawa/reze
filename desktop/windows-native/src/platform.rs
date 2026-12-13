@@ -1683,53 +1683,77 @@ impl Window {
             .collect()
     }
 
-    /// Every line of the workspace's notes in a picker that matches text
-    /// as typed; the chosen note opens with the match shown, as GTK's search.
     unsafe fn search_folder(&self, parent: HWND) {
-        let notes = self
-            .session
-            .borrow()
-            .workspace
-            .clone()
-            .map(|root| folder_notes(&root))
-            .unwrap_or_default();
-        if notes.is_empty() {
-            message(parent, "Open a folder to search its notes.", MB_OK);
-            return;
+        enum Target {
+            Tab(usize),
+            File(PathBuf),
         }
-        let mut lines: Vec<(usize, String)> = Vec::new();
-        'notes: for (index, path) in notes.iter().enumerate() {
-            let Some(text) = std::fs::metadata(path)
-                .ok()
-                .filter(|meta| meta.len() <= 4 * 1024 * 1024)
-                // Portable notes are compressed: decode them, as opening does.
-                .and_then(|_| crate::storage::OpenNote::open(path).ok())
-                .map(|note| note.markdown().to_owned())
-            else {
-                continue;
-            };
-            let name = path.file_stem().unwrap_or_default().to_string_lossy();
-            for line in text.lines().map(str::trim).filter(|line| line.chars().count() > 1) {
-                let snippet: String = line.chars().take(140).collect();
-                lines.push((index, format!("{name}  ·  {snippet}")));
-                if lines.len() >= 50_000 {
-                    break 'notes;
+        let mut targets = Vec::new();
+        let mut notes = Vec::new();
+        let mut open = std::collections::HashSet::new();
+        // The active tab's draft is only stashed on a tab switch.
+        {
+            let inactive = self.inactive.borrow();
+            let current = self.document.borrow();
+            let mut tabs: Vec<_> = inactive.iter().collect();
+            tabs.insert(self.active.get(), &current);
+            for (index, doc) in tabs.into_iter().enumerate() {
+                if let Some(path) = doc.path() {
+                    open.insert(path.to_owned());
+                }
+                let text = if index == self.active.get() {
+                    self.source_text()
+                } else {
+                    doc.text().replace("\r\n", "\n").replace('\r', "\n")
+                };
+                targets.push(Target::Tab(index));
+                notes.push((label(doc), text));
+            }
+        }
+        if let Some(root) = self.session.borrow().workspace.as_deref() {
+            // Bound retained disk snapshots separately from open documents.
+            let mut remaining = 64 * 1024 * 1024usize;
+            for path in folder_notes(root) {
+                let Ok(path) = path.canonicalize() else { continue };
+                if !open.insert(path.clone()) || !path.metadata().is_ok_and(|m| m.len() <= 4 * 1024 * 1024) {
+                    continue;
+                }
+                let Ok(file) = OpenNote::open(&path) else { continue };
+                let text = file.markdown().replace("\r\n", "\n").replace('\r', "\n");
+                if text.len() > remaining {
+                    break;
+                }
+                remaining -= text.len();
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                targets.push(Target::File(path));
+                notes.push((name, text));
+            }
+        }
+        let colors = self.colors();
+        let Some(hit) = picker::search(parent, &notes, colors.canvas, colors.text) else { return };
+        if self.find_active.get() {
+            self.close_find(parent);
+        }
+        match &targets[hit.note] {
+            Target::Tab(index) => self.select(parent, *index),
+            Target::File(path) => {
+                self.open(parent, path.clone());
+                if self.document.borrow().path() != Some(path.as_path()) {
+                    return;
                 }
             }
         }
-        let labels: Vec<&str> = lines.iter().map(|(_, label)| label.as_str()).collect();
-        let colors = self.colors();
-        let Some(chosen) = picker::search(parent, &labels, colors.canvas, colors.text) else {
+        let text = self.source_text();
+        if !hit.still_matches(&notes[hit.note].1, &text) {
+            message(parent, crate::i18n::tr("This match changed. Search again for its current location."), MB_OK);
             return;
-        };
-        let query = picker::last_query();
-        let Some(path) = lines.get(chosen).and_then(|(note, _)| notes.get(*note)) else {
-            return;
-        };
-        self.open(parent, path.clone());
-        let field = GetDlgItem(parent, FIND_ENTRY as i32);
-        SetWindowTextW(field, wide(&query).as_ptr());
-        self.open_find(parent);
+        }
+        self.show_mode(parent, Mode::Source);
+        if self.mode.get() == Mode::Source {
+            let source = self.source.get();
+            SendMessageW(source, EM_SETSEL, hit.span.start, hit.span.end as isize);
+            SendMessageW(source, EM_SCROLLCARET, 0, 0);
+        }
     }
 
     unsafe fn quick_switcher(&self, parent: HWND) {

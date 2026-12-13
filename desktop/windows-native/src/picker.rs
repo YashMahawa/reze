@@ -23,8 +23,12 @@ struct Model<'a> {
     theme: Theme,
     chrome: Option<Canvas>,
     visible: RefCell<Vec<usize>>,
-    /// Full-text search: plain substring matches, ignoring case.
-    literal: bool,
+    workspace: Option<&'a Workspace<'a>>,
+}
+
+struct Workspace<'a> {
+    notes: &'a [(String, String)],
+    hits: RefCell<Vec<crate::find::WorkspaceHit>>,
 }
 
 struct Theme {
@@ -68,23 +72,21 @@ fn wide(text: &str) -> Vec<u16> {
 
 pub unsafe fn choose(owner: HWND, title: &str, initial: &str, choices: &[&str]) -> Option<usize> {
     let choices: Vec<&str> = choices.iter().map(|choice| crate::i18n::tr(choice)).collect();
-    choose_model(owner, crate::i18n::tr(title), initial, &choices, None, None)
+    choose_model(owner, crate::i18n::tr(title), initial, &choices, None, None, None)
 }
 
-thread_local! {
-    static LITERAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static LAST_QUERY: RefCell<String> = const { RefCell::new(String::new()) };
-}
-
-/// What was typed in the last picker, for showing the match in the note.
-pub fn last_query() -> String {
-    LAST_QUERY.with(|query| query.borrow().clone())
-}
-
-/// Search every line of the workspace's notes, as GTK's Search in folder.
-pub unsafe fn search(owner: HWND, lines: &[&str], background: u32, text: u32) -> Option<usize> {
-    LITERAL.with(|literal| literal.set(true));
-    choose_model(owner, crate::i18n::tr("Search across notes"), "", lines, None, Some(Theme::new(background, text)))
+pub unsafe fn search(
+    owner: HWND,
+    notes: &[(String, String)],
+    background: u32,
+    text: u32,
+) -> Option<crate::find::WorkspaceHit> {
+    let workspace = Workspace { notes, hits: RefCell::default() };
+    let index = choose_model(
+        owner, crate::i18n::tr("Search across notes"), "", &[], None,
+        Some(Theme::new(background, text)), Some(&workspace),
+    )?;
+    workspace.hits.into_inner().into_iter().nth(index)
 }
 
 pub unsafe fn quick_switcher(
@@ -102,6 +104,7 @@ pub unsafe fn quick_switcher(
         choices,
         Some(command_start),
         Some(theme),
+        None,
     )
 }
 
@@ -112,6 +115,7 @@ unsafe fn choose_model(
     choices: &[&str],
     command_start: Option<usize>,
     theme: Option<Theme>,
+    workspace: Option<&Workspace<'_>>,
 ) -> Option<usize> {
     let model = Model {
         choices,
@@ -120,7 +124,7 @@ unsafe fn choose_model(
         theme: theme.unwrap_or_else(|| Theme::new(0x00f5eef7, 0x00322834)),
         chrome: Canvas::new().ok(),
         visible: RefCell::new(Vec::new()),
-        literal: LITERAL.with(|literal| literal.replace(false)),
+        workspace,
     };
     let result = dialog(
         owner,
@@ -173,39 +177,27 @@ unsafe fn update(dialog: HWND, model: &Model<'_>) {
         .command_start
         .and_then(|_| query.trim_start().strip_prefix('>'));
     let query = command.unwrap_or(&query).trim();
-    LAST_QUERY.with(|last| *last.borrow_mut() = query.to_owned());
-    let choices = model.command_start.map_or(0..model.choices.len(), |start| {
-        if command.is_some() {
-            start..model.choices.len()
-        } else {
-            0..start
-        }
-    });
-    let mut ranked: Vec<_> = model
-        .choices
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| choices.contains(index))
-        .filter_map(|(index, name)| {
-            if model.literal {
-                if query.chars().count() < 2 {
-                    return None;
-                }
-                let lower = name.to_lowercase();
-                let at = lower.find(&query.to_lowercase())?;
-                return Some((-(at.min(10_000) as i64) as _, index));
-            }
-            fuzzy_score(query, name).map(|score| (score, index))
-        })
-        .collect();
-    ranked.sort_by_key(|&(score, index)| (std::cmp::Reverse(score), index));
+    let rows: Vec<_> = if let Some(workspace) = model.workspace {
+        let hits = crate::find::workspace_hits(workspace.notes, query);
+        let rows = hits.iter().enumerate().map(|(i, hit)| (i, wide(&hit.label))).collect();
+        workspace.hits.replace(hits);
+        rows
+    } else {
+        let choices = model.command_start.map_or(0..model.choices.len(), |start| {
+            if command.is_some() { start..model.choices.len() } else { 0..start }
+        });
+        let mut ranked: Vec<_> = choices.filter_map(|index| {
+            fuzzy_score(query, model.choices[index]).map(|score| (std::cmp::Reverse(score), index))
+        }).collect();
+        ranked.sort_unstable();
+        ranked.into_iter().take(100).map(|(_, index)| (index, wide(model.choices[index]))).collect()
+    };
     let list = GetDlgItem(dialog, RESULTS);
     SendMessageW(list, WM_SETREDRAW, 0, 0);
     SendMessageW(list, LB_RESETCONTENT, 0, 0);
     let mut visible = model.visible.borrow_mut();
     visible.clear();
-    for (_, index) in ranked.into_iter().take(100) {
-        let name = wide(model.choices[index]);
+    for (index, name) in rows {
         if SendMessageW(list, LB_ADDSTRING, 0, name.as_ptr() as isize) >= 0 {
             visible.push(index);
         }
