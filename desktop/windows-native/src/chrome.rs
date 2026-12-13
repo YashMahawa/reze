@@ -117,6 +117,34 @@ impl Canvas {
         resvg::render(&tree, transform, &mut image.as_mut());
     }
 
+    pub fn chevron(&self, cx: f32, cy: f32, scale: f32, folded: bool, ink: u32) {
+        let mut storage = self.image.borrow_mut();
+        let Some(image) = storage.as_mut() else { return };
+        let (x, y) = self.origin.get();
+        let mut path = PathBuilder::new();
+        if folded {
+            path.move_to(-2.5, -5.0);
+            path.line_to(2.5, 0.0);
+            path.line_to(-2.5, 5.0);
+        } else {
+            path.move_to(-5.0, -2.5);
+            path.line_to(0.0, 2.5);
+            path.line_to(5.0, -2.5);
+        }
+        let Some(path) = path.finish() else { return };
+        let mut paint = Paint::default();
+        paint.anti_alias = true;
+        paint.set_color(color(ink));
+        let stroke = Stroke {
+            width: 1.8,
+            line_cap: tiny_skia::LineCap::Round,
+            line_join: tiny_skia::LineJoin::Round,
+            ..Default::default()
+        };
+        let transform = Transform::from_translate(cx - x as f32, cy - y as f32).pre_scale(scale, scale);
+        image.stroke_path(&path, &paint, &stroke, transform, None);
+    }
+
     pub unsafe fn pill(&self, rect: RECT, fill: u32, outline: Option<u32>) {
         let radius = (rect.bottom - rect.top).min(rect.right - rect.left).max(0) as f32 * 0.5;
         self.rounded(rect, radius, fill, outline);

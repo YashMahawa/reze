@@ -382,9 +382,10 @@ struct Window {
     bar_hover: Cell<bool>,
     bar_drag: Cell<Option<i32>>,
     bar_line: Cell<isize>,
-    /// Source's line numbers: where each line starts (UTF-16), found
-    /// again only after an edit, and the digit count the layout made room for.
-    gutter_starts: RefCell<Vec<usize>>,
+    folding: RefCell<crate::folding::Folding>,
+    /// Reuse the dirty check's buffer for edits without an explicit range.
+    fold_text: RefCell<Vec<u16>>,
+    before_edit: Cell<Option<(usize, usize)>>,
     gutter_digits: Cell<usize>,
     /// Split: the reader leads scrolling (it had the last input), and a
     /// pane is being moved to follow the other.
@@ -2039,8 +2040,10 @@ impl Window {
         self.activate(parent);
     }
 
-    unsafe fn text_changed(&self, parent: HWND) {
-        let text = self.source_text();
+    unsafe fn text_changed(&self, parent: HWND, replaced_all: bool) {
+        let units = self.source_units();
+        let text = Self::decode_source(&units);
+        self.folds_changed(units, replaced_all);
         let mut doc = self.document.borrow_mut();
         let dirty = doc.differs_from_saved(&text);
         let changed = doc.dirty != dirty;
@@ -2079,6 +2082,8 @@ impl Window {
 
     unsafe fn activate(&self, parent: HWND) {
         let mode = self.document.borrow().mode;
+        self.folding.take();
+        self.fold_text.take();
         if self.source_loaded.get() {
             self.set_editor_text(windows_sys::w!(""));
             self.source_loaded.set(false);
@@ -2892,7 +2897,7 @@ impl Window {
                     return Err("Could not load the editor".to_owned());
                 }
                 self.set_editor_text(wide(next).as_ptr());
-                self.text_changed(hwnd);
+                self.text_changed(hwnd, true);
                 match self.mode.get() {
                     Mode::Live | Mode::Source => self.refresh_live(true),
                     Mode::Read => self.render(),
@@ -3245,6 +3250,15 @@ impl Window {
                 .replace("\r\n", "\n")
                 .replace('\r', "\n");
         }
+        Self::decode_source(&self.source_units())
+    }
+
+    fn decode_source(units: &[u16]) -> String {
+        String::from_utf16_lossy(units).replace("\r\n", "\n").replace('\r', "\n")
+    }
+
+    // GT_DEFAULT includes hidden text and counts one unit per paragraph.
+    unsafe fn source_units(&self) -> Vec<u16> {
         let edit = self.source.get();
         let options = TextLength {
             flags: GTL_PRECISE | GTL_NUMBYTES,
@@ -3271,9 +3285,8 @@ impl Window {
             buffer.as_mut_ptr() as isize,
         );
         let read = (read.max(0) as usize).min(buffer.len().saturating_sub(1));
-        String::from_utf16_lossy(&buffer[..read])
-            .replace("\r\n", "\n")
-            .replace('\r', "\n")
+        buffer.truncate(read);
+        buffer
     }
 
     unsafe fn selection(&self, text: &str) -> (usize, usize) {
@@ -4252,6 +4265,8 @@ impl Window {
         if !park && parked.is_none() && (previous == Mode::Live) != (mode == Mode::Live) {
             self.style_editor(mode);
         }
+        // Live clears its own hidden markers before Source restores folds.
+        self.show_folds(previous);
         if matches!(mode, Mode::Read | Mode::Split) {
             self.render();
         }
@@ -5920,7 +5935,8 @@ unsafe fn editor_bar_message(window: &Window, hwnd: HWND, msg: u32, wparam: WPAR
             let mut point = POINT::default();
             GetCursorPos(&mut point);
             ScreenToClient(hwnd, &mut point);
-            let over = window.bar_drag.get().is_some()
+            let over = window.fold_column(point.x)
+                || window.bar_drag.get().is_some()
                 || editor_bar(hwnd).is_some_and(|(zone, ..)| point.x >= zone);
             over.then(|| {
                 SetCursor(LoadCursorW(null_mut(), IDC_ARROW));
@@ -5967,120 +5983,248 @@ unsafe fn gutter_font(hwnd: HWND, weight: i32) -> HFONT {
     )
 }
 
-/// The line holding UTF-16 offset `at`.
-fn gutter_line(starts: &[usize], at: usize) -> usize {
-    match starts.binary_search(&at) {
-        Ok(line) => line,
-        Err(next) => next.saturating_sub(1),
-    }
+unsafe fn editor_selection(edit: HWND) -> (usize, usize) {
+    let (mut from, mut to) = (0u32, 0u32);
+    SendMessageW(edit, EM_GETSEL, &mut from as *mut u32 as usize, &mut to as *mut u32 as isize);
+    (from as usize, to as usize)
 }
 
+unsafe fn editor_rect(edit: HWND) -> RECT {
+    let mut rect = RECT::default();
+    SendMessageW(edit, EM_GETRECT, 0, &mut rect as *mut RECT as isize);
+    rect
+}
+
+const FOLD_COLUMN: i32 = 22;
+
 impl Window {
-    /// Whether Source and Split number their lines now.
-    unsafe fn numbering(&self) -> bool {
-        self.session.borrow().preferences.line_numbers && self.source_loaded.get() && matches!(self.mode.get(), Mode::Source | Mode::Split)
+    fn gutter(&self) -> bool {
+        self.source_loaded.get() && matches!(self.mode.get(), Mode::Source | Mode::Split)
     }
 
-    /// Where each line of the editor starts, read again after an edit.
-    unsafe fn gutter_starts(&self) -> std::cell::Ref<'_, Vec<usize>> {
-        if self.gutter_starts.borrow().is_empty() {
-            let text = self.source_text();
-            let mut starts = vec![0];
-            let mut at = 0;
-            for character in text.chars() {
-                at += character.len_utf16();
-                if character == '\n' {
-                    starts.push(at);
-                }
+    unsafe fn show_folds(&self, previous: Mode) {
+        if !self.gutter() {
+            if matches!(previous, Mode::Source | Mode::Split) && self.folding.borrow().bodies().next().is_some() {
+                let length = self.folding.borrow().length();
+                self.apply_folds(Some(0..length));
             }
-            *self.gutter_starts.borrow_mut() = starts;
+            return;
         }
-        self.gutter_starts.borrow()
+        let (from, to) = editor_selection(self.source.get());
+        let opening = self.folding.borrow().count() == 0;
+        if opening {
+            let units = self.source_units();
+            let mut folds = crate::folding::Folding::new(&Self::decode_source(&units));
+            folds.fold_long_fences(from);
+            self.folding.replace(folds);
+            self.fold_text.replace(units);
+        }
+        if opening || !matches!(previous, Mode::Source | Mode::Split) {
+            self.unfold_selection(from, to);
+            self.apply_folds(None);
+        }
     }
 
-    /// The left inset that holds the numbers (0 when they are off): 16 px,
-    /// the widest number (at least two digits), 16 px before the text.
+    unsafe fn apply_folds(&self, clear: Option<std::ops::Range<usize>>) {
+        let folds = self.folding.borrow();
+        let bodies = folds.bodies().filter(|body| self.gutter() && clear.as_ref().is_none_or(|span| {
+            body.start < span.end && span.start < body.end
+        })).collect::<Vec<_>>();
+        drop(folds);
+        if clear.is_none() && bodies.is_empty() {
+            return;
+        }
+        let Some(document) = self.text_document() else { return };
+        let populating = self.populating.replace(true);
+        crate::folding::format(&document, clear, bodies.into_iter());
+        self.populating.set(populating);
+        InvalidateRect(self.source.get(), null(), 0);
+    }
+
+    unsafe fn folds_changed(&self, units: Vec<u16>, replaced_all: bool) {
+        if self.folding.borrow().count() == 0 {
+            return;
+        }
+        let (from, to) = editor_selection(self.source.get());
+        let before = self.fold_text.replace(units);
+        let selection = self.before_edit.take();
+        let replaced = replaced_all || !before.is_empty() && selection == Some((0, before.len()));
+        let dirty = self.folding.borrow_mut().changed(
+            &before, &self.fold_text.borrow(), selection.filter(|_| !replaced), from,
+        );
+        if self.gutter() {
+            if replaced {
+                // Replace All rewrites the formatting even on unchanged lines.
+                let length = self.folding.borrow().length();
+                self.apply_folds(Some(0..length));
+            } else if let Some(span) = dirty {
+                self.apply_folds(Some(span));
+            }
+            self.unfold_selection(from, to);
+            self.invalidate_gutter();
+        }
+    }
+
+    unsafe fn unfold_selection(&self, from: usize, to: usize) {
+        for at in [from, to] {
+            let changed = self.folding.borrow_mut().unfold_around(at);
+            if let Some(span) = changed {
+                self.apply_folds(Some(span));
+            }
+        }
+    }
+
+    unsafe fn invalidate_gutter(&self) {
+        let edit = self.source.get();
+        let mut rect = RECT::default();
+        GetClientRect(edit, &mut rect);
+        rect.right = editor_rect(edit).left;
+        InvalidateRect(edit, &rect, 0);
+    }
+
+    unsafe fn fold_column(&self, x: i32) -> bool {
+        if !self.gutter() {
+            return false;
+        }
+        let edit = self.source.get();
+        let width = editor_rect(edit).left;
+        (width - self.scale(edit, FOLD_COLUMN)..width).contains(&x)
+    }
+
+    unsafe fn click_fold(&self, y: i32) {
+        let edit = self.source.get();
+        let format = editor_rect(edit);
+        if y < format.top || y >= format.bottom {
+            return;
+        }
+        let mut hit = None;
+        self.gutter_rows(format, |line, top, height| {
+            if (top..top + height).contains(&y) {
+                hit = Some(line);
+            }
+        });
+        let Some(line) = hit else { return };
+        let Some(body) = self.folding.borrow_mut().toggle(line) else { return };
+        let (from, to) = editor_selection(edit);
+        if self.folding.borrow().hidden(from) || self.folding.borrow().hidden(to) {
+            let end = body.start - 1;
+            SendMessageW(edit, EM_SETSEL, end, end as isize);
+        }
+        self.apply_folds(Some(body));
+    }
+
     unsafe fn gutter_width(&self, edit: HWND) -> i32 {
-        if !self.numbering() {
-            self.gutter_digits.set(0);
+        if !self.gutter() {
             return 0;
         }
-        let digits = self.gutter_starts().len().to_string().len().max(2);
+        if !self.session.borrow().preferences.line_numbers {
+            self.gutter_digits.set(0);
+            return self.scale(edit, 12 + FOLD_COLUMN);
+        }
+        let digits = self.folding.borrow().count().to_string().len().max(2);
         self.gutter_digits.set(digits);
         let dc = GetDC(edit);
         let font = gutter_font(edit, 400);
         let old = SelectObject(dc, font as _);
         let mut size = SIZE::default();
-        GetTextExtentPoint32W(dc, wide("0").as_ptr(), 1, &mut size);
+        GetTextExtentPoint32W(dc, wide(&"8".repeat(digits)).as_ptr(), digits as i32, &mut size);
         SelectObject(dc, old);
         DeleteObject(font as _);
         ReleaseDC(edit, dc);
-        let pad = 16 * GetDpiForWindow(edit).max(96) as i32 / 96;
-        2 * pad + size.cx * digits as i32
+        self.scale(edit, 16 + 10 + FOLD_COLUMN) + size.cx
+    }
+
+    /// Painting and hit testing share the first display row of each logical
+    /// line. Skip entire hidden sections, even when RichEdit reports their
+    /// first character as the beginning of the next display row.
+    unsafe fn gutter_rows(&self, format: RECT, mut visit: impl FnMut(usize, i32, i32)) {
+        let edit = self.source.get();
+        let folds = self.folding.borrow();
+        let mut line = folds.line_of(visible_character(edit) as usize);
+        let top_of = |index: usize| {
+            let mut point = POINTL::default();
+            SendMessageW(edit, EM_POSFROMCHAR_PT, &mut point as *mut POINTL as usize, index as isize);
+            point.y
+        };
+        let mut height = self.scale(edit, 18);
+        while line < folds.count() {
+            let at = folds.start(line);
+            if let Some(body) = folds.hiding(at) {
+                line = folds.line_of(body.end).max(line + 1);
+                continue;
+            }
+            let y = top_of(at);
+            if y >= format.bottom {
+                break;
+            }
+            let display = SendMessageW(edit, EM_EXLINEFROMCHAR, 0, at as isize);
+            let next = SendMessageW(edit, EM_LINEINDEX, (display + 1) as usize, 0);
+            if next > at as isize {
+                let next = next as usize;
+                let bottom = top_of(folds.hiding(next).map_or(next, |body| body.end));
+                if bottom > y {
+                    height = bottom - y;
+                }
+            }
+            if y + height > format.top {
+                visit(line, y, height);
+            }
+            line += 1;
+        }
     }
 }
 
-/// Number the visible lines in the editor's left inset, the caret's line
-/// in the text colour and the rest muted, as GTK's gutter.
 unsafe fn paint_line_numbers(window: &Window, hwnd: HWND) {
-    if !window.numbering() {
+    if !window.gutter() {
         return;
     }
-    let digits = window.gutter_starts().len().to_string().len().max(2);
+    let numbers = window.session.borrow().preferences.line_numbers;
+    let digits = if numbers { window.folding.borrow().count().to_string().len().max(2) } else { 0 };
     if digits != window.gutter_digits.get() {
-        // A new digit: widen the column (the editor repaints).
         window.layout(GetParent(hwnd));
         return;
     }
-    let starts = window.gutter_starts();
-    let mut client = RECT::default();
-    GetClientRect(hwnd, &mut client);
-    let mut format = RECT::default();
-    SendMessageW(hwnd, EM_GETRECT, 0, (&mut format as *mut RECT) as isize);
-    let dpi = GetDpiForWindow(hwnd).max(96) as i32;
-    let pad = 16 * dpi / 96;
-    let first = SendMessageW(hwnd, EM_GETFIRSTVISIBLELINE, 0, 0).max(0);
-    let mut bottom = POINTL { x: format.left, y: client.bottom - 1 };
-    let at = SendMessageW(hwnd, EM_CHARFROMPOS, 0, &mut bottom as *mut POINTL as isize);
-    let last = SendMessageW(hwnd, EM_EXLINEFROMCHAR, 0, at).max(first);
-    let mut caret = 0u32;
-    SendMessageW(hwnd, EM_GETSEL, &mut caret as *mut u32 as usize, 0);
-    let caret = gutter_line(&starts, caret as usize);
+    let format = editor_rect(hwnd);
+    let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+    let folds = window.folding.borrow();
+    let caret = folds.line_of(editor_selection(hwnd).0);
     let colors = window.colors();
     let dc = GetDC(hwnd);
     let saved = SaveDC(dc);
-    IntersectClipRect(dc, 0, format.top, format.left, client.bottom);
-    let font = gutter_font(hwnd, 400);
-    let bold = gutter_font(hwnd, 600);
-    SelectObject(dc, font as _);
-    SetBkMode(dc, TRANSPARENT as _);
-    let mut metrics = TEXTMETRICW::default();
-    GetTextMetricsW(dc, &mut metrics);
-    let top_of = |index: isize| {
-        let mut point = POINTL::default();
-        SendMessageW(hwnd, EM_POSFROMCHAR_PT, &mut point as *mut POINTL as usize, index);
-        point.y
-    };
-    for display in first..=last + 1 {
-        let index = SendMessageW(hwnd, EM_LINEINDEX, display as usize, 0);
-        if index < 0 {
-            break;
+    IntersectClipRect(dc, 0, format.top, format.left, format.bottom);
+    let mut rows = Vec::new();
+    window.gutter_rows(format, |line, y, height| rows.push((line, y, height)));
+    // The same antialiased paths and GDI transfer as the rest of the chrome.
+    let gutter = RECT { left: 0, right: format.left, ..format };
+    let _ = chrome::Canvas::default().paint(dc, gutter, colors.canvas, |canvas| {
+        for &(line, y, height) in &rows {
+            if folds.arrow(line) {
+                let cx = format.left as f32 - 16.0 * scale;
+                let cy = y as f32 + height as f32 / 2.0 + 3.0 * scale;
+                canvas.chevron(cx, cy, scale, folds.folded(line), colors.muted);
+            }
         }
-        let Ok(line) = starts.binary_search(&(index as usize)) else { continue };
-        let y = top_of(index);
-        let next = SendMessageW(hwnd, EM_LINEINDEX, display as usize + 1, 0);
-        let height = if next > index { top_of(next) - y } else { metrics.tmHeight };
-        let height = if height <= 0 { metrics.tmHeight } else { height };
-        // GTK's: the caret's line semibold in the accent colour.
-        SelectObject(dc, if line == caret { bold } else { font } as _);
-        SetTextColor(dc, if line == caret { colors.accent } else { colors.muted });
-        let label = wide(&(line + 1).to_string());
-        let mut rect = RECT { left: 0, top: y + (height - metrics.tmHeight).max(0) / 2, right: format.left - pad, bottom: y + height };
-        DrawTextW(dc, label.as_ptr(), -1, &mut rect, DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+    });
+    if numbers {
+        let font = gutter_font(hwnd, 400);
+        let bold = gutter_font(hwnd, 600);
+        let old = SelectObject(dc, font as _);
+        SetBkMode(dc, TRANSPARENT as _);
+        let mut metrics = TEXTMETRICW::default();
+        GetTextMetricsW(dc, &mut metrics);
+        let right = format.left - window.scale(hwnd, 32);
+        for (line, y, height) in rows {
+            SelectObject(dc, if line == caret { bold } else { font } as _);
+            SetTextColor(dc, if line == caret { colors.accent } else { colors.muted });
+            let label = wide(&(line + 1).to_string());
+            let mut rect = RECT { left: 0, top: y + (height - metrics.tmHeight) / 2, right, bottom: y + height };
+            DrawTextW(dc, label.as_ptr(), -1, &mut rect, DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+        }
+        SelectObject(dc, old);
+        DeleteObject(font as _);
+        DeleteObject(bold as _);
     }
     RestoreDC(dc, saved);
-    DeleteObject(font as _);
-    DeleteObject(bold as _);
     ReleaseDC(hwnd, dc);
 }
 
@@ -6158,6 +6302,17 @@ unsafe extern "system" fn edit_proc(
         FIND_DOCUMENT_READY | READER_MENU | READER_MEDIA | READER_STEP | READER_RUN => return 0,
         _ => {}
     }
+    if window.gutter() && !window.populating.get() {
+        if msg == WM_LBUTTONDOWN && window.fold_column((lparam & 0xffff) as i16 as i32) {
+            window.click_fold((lparam >> 16) as i16 as i32);
+            return 0;
+        }
+        // Reveal programmatic jumps and Find before RichEdit can adjust a
+        // selection that would land inside a hidden paragraph.
+        if msg == EM_SETSEL && wparam != usize::MAX && lparam >= 0 {
+            window.unfold_selection(wparam, lparam as usize);
+        }
+    }
     if let Some(result) = editor_bar_message(window, hwnd, msg, wparam, lparam) {
         return result;
     }
@@ -6171,7 +6326,17 @@ unsafe extern "system" fn edit_proc(
     {
         return 0;
     }
+    let editing = (msg == EM_REPLACESEL
+        || msg == WM_CHAR && (wparam >= 32 || matches!(wparam, 8 | 9 | 13))
+        || msg == WM_KEYDOWN && wparam == 0x2e)
+        && !window.populating.get() && window.folding.borrow().count() != 0;
+    if editing {
+        window.before_edit.set(Some(editor_selection(hwnd)));
+    }
     let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+    if editing {
+        window.before_edit.set(None);
+    }
     if window.mode.get() == Mode::Live && !window.populating.get() {
         if matches!(
             msg,
@@ -6453,6 +6618,11 @@ unsafe extern "system" fn window_proc(
         WM_NOTIFY if lparam != 0 => {
             let header = &*(lparam as *const NMHDR);
             if header.idFrom == EDIT && header.code == 0x0702 && !window.populating.get() {
+                if window.gutter() && window.before_edit.get().is_none() {
+                    let (start, end) = editor_selection(window.source.get());
+                    window.unfold_selection(start, end);
+                    window.invalidate_gutter();
+                }
                 if window.mode.get() == Mode::Source {
                     if let (Ok(doc), Ok(mut names)) = (window.document.try_borrow(), window.tab_names.try_borrow_mut()) {
                         if let Some(name) = names.get_mut(window.active.get()) {
@@ -6759,19 +6929,15 @@ unsafe extern "system" fn window_proc(
                 let step = if command == NEXT_TAB { 1 } else { count - 1 };
                 window.select(hwnd, (window.active.get() + step) % count);
             }
-            (EDIT, notification) if notification == EN_CHANGE as usize && window.populating.get() => {
-                window.gutter_starts.borrow_mut().clear();
-            }
             (EDIT, notification)
                 if notification == EN_CHANGE as usize && !window.populating.get() =>
             {
-                window.gutter_starts.borrow_mut().clear();
                 let mut caret = 0u32;
                 SendMessageW(window.source.get(), EM_GETSEL, &mut caret as *mut u32 as usize, 0);
                 window.hang_paragraphs(Some(caret as usize));
                 // Typed text would take a match's wash; it returns on the next search.
                 window.wash_source(&[], None);
-                window.text_changed(hwnd);
+                window.text_changed(hwnd, false);
                 if window.mode.get() == Mode::Split {
                     KillTimer(hwnd, 1);
                     SetTimer(hwnd, 1, 140, None);
@@ -7033,7 +7199,9 @@ pub fn run() {
         bar_hover: Cell::new(false),
         bar_drag: Cell::new(None),
         bar_line: Cell::new(-1),
-        gutter_starts: RefCell::new(Vec::new()),
+        folding: RefCell::default(),
+        fold_text: RefCell::default(),
+        before_edit: Cell::new(None),
         gutter_digits: Cell::new(0),
         split_reader_leads: Cell::new(false),
         split_busy: Cell::new(false),
