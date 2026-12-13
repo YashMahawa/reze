@@ -791,5 +791,7 @@
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "नोट तेज़ी से खोलने के लिए Reze, YouTube के थंबनेल और रेंडर किए गए चित्र सहेजता है। इन्हें साफ़ करना सुरक्षित है। ज़रूरत पड़ने पर ये फिर आ जाते हैं।",
  "The page's share of the window, 50 to 150 percent.": "विंडो की चौड़ाई के अनुपात में पृष्ठ की चौड़ाई, 50 से 150 प्रतिशत तक।",
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Markdown में नोट लिखने के लिए नेटिव ऐप। इसमें बिना वेब इंजन के लाइव, स्रोत और पढ़ें व्यू, समीकरण, आरेख और Python सेल की सुविधा है।",
- "Package to install": "इंस्टॉल किया जाने वाला पैकेज"
+ "Package to install": "इंस्टॉल किया जाने वाला पैकेज",
+ "Line numbers in Source": "स्रोत में पंक्ति संख्या",
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "स्रोत और विभाजित दृश्य में हर पंक्ति पर संख्या दिखाएँ। शीर्षकों और फ़ेंस्ड ब्लॉकों के फ़ोल्ड तीर दोनों स्थितियों में रहते हैं।"
 }

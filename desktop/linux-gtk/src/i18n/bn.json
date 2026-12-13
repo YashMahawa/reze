@@ -791,5 +791,7 @@
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "নোট দ্রুত খুলতে YouTube থাম্বনেইল ও রেন্ডার করা ছবি রাখা হয়। এগুলো নির্ভয়ে মুছে ফেলতে পারেন। প্রয়োজনে আবার ফিরে আসবে।",
  "The page's share of the window, 50 to 150 percent.": "উইন্ডোর প্রস্থের শতকরা কতটা পৃষ্ঠা নেবে, ৫০ থেকে ১৫০ শতাংশ পর্যন্ত।",
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Markdown নোটের জন্য নেটিভ অ্যাপ। ওয়েব ইঞ্জিন ছাড়াই লাইভ, সোর্স ও পড়ুন ভিউ, সমীকরণ, ডায়াগ্রাম এবং Python সেল ব্যবহার করা যায়।",
- "Package to install": "যে প্যাকেজ ইনস্টল করা হবে"
+ "Package to install": "যে প্যাকেজ ইনস্টল করা হবে",
+ "Line numbers in Source": "সোর্সে লাইন নম্বর",
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "সোর্স ও বিভক্ত দৃশ্যে প্রতিটি লাইনে নম্বর দিন। শিরোনাম ও ফেন্সড ব্লকের ভাঁজ-তীর যেকোনো অবস্থায় থাকে।"
 }

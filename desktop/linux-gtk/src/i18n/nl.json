@@ -791,5 +791,7 @@
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "Reze bewaart YouTube-miniaturen en gerenderde afbeeldingen om notities sneller te openen. Je kunt ze veilig wissen. Ze komen terug zodra ze nodig zijn.",
  "The page's share of the window, 50 to 150 percent.": "Het percentage van de vensterbreedte dat de pagina inneemt, van 50 tot 150 procent.",
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Een native app voor Markdown-notities met de weergaven Live, Bron en Lezen, vergelijkingen, diagrammen en Python-cellen, zonder webengine.",
- "Package to install": "Te installeren pakket"
+ "Package to install": "Te installeren pakket",
+ "Line numbers in Source": "Regelnummers in Bron",
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Nummer elke regel in Bron en Gesplitst. De vouwpijlen voor koppen en afgebakende blokken blijven in beide gevallen."
 }

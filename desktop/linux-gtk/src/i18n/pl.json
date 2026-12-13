@@ -791,5 +791,7 @@
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "Reze przechowuje miniatury z YouTube i wyrenderowane obrazy, aby szybciej otwierać notatki. Możesz je bezpiecznie usunąć. Pojawią się ponownie w razie potrzeby.",
  "The page's share of the window, 50 to 150 percent.": "Szerokość strony jako procent szerokości okna, od 50 do 150%.",
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Natywna aplikacja do notatek w formacie Markdown z widokami Live, Źródło i Czytanie, równaniami, diagramami i komórkami Python, bez silnika przeglądarki.",
- "Package to install": "Pakiet do zainstalowania"
+ "Package to install": "Pakiet do zainstalowania",
+ "Line numbers in Source": "Numery wierszy w Źródle",
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Numeruj każdy wiersz w widokach Źródło i Podział. Strzałki zwijania nagłówków i bloków kodu zostają w obu przypadkach."
 }

@@ -791,5 +791,7 @@
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "Reze menyimpan gambar mini YouTube dan gambar hasil render agar catatan lebih cepat dibuka. Anda dapat menghapusnya dengan aman. Gambar akan muncul kembali saat diperlukan.",
  "The page's share of the window, 50 to 150 percent.": "Persentase lebar jendela yang digunakan halaman, dari 50 hingga 150 persen.",
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Aplikasi catatan Markdown native dengan tampilan Langsung, Sumber, dan Baca, persamaan, diagram, dan sel Python, tanpa mesin web.",
- "Package to install": "Paket yang akan diinstal"
+ "Package to install": "Paket yang akan diinstal",
+ "Line numbers in Source": "Nomor baris di Sumber",
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Beri nomor setiap baris di Sumber dan Terbagi. Panah lipat untuk judul dan blok berpagar tetap ada."
 }

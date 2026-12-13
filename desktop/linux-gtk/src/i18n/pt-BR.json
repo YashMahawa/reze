@@ -791,5 +791,7 @@
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "O Reze guarda as miniaturas do YouTube e as imagens renderizadas para abrir as notas mais rápido. Você pode apagá-las com segurança. Elas voltam quando necessário.",
  "The page's share of the window, 50 to 150 percent.": "Porcentagem da largura da janela ocupada pela página, de 50 a 150%.",
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Um app nativo de notas em Markdown com visualizações Live, Código e Leitura, equações, diagramas e células Python, sem motor web.",
- "Package to install": "Pacote a instalar"
+ "Package to install": "Pacote a instalar",
+ "Line numbers in Source": "Números de linha no Código",
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Numera cada linha no Código e no Dividido. As setas para recolher títulos e blocos cercados ficam de qualquer forma."
 }

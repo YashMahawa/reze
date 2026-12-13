@@ -791,5 +791,7 @@
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "ノートをすばやく開けるように、YouTube のサムネイルと描画済みの画像を保存します。消去しても必要なときに復元されるので安心です。",
  "The page's share of the window, 50 to 150 percent.": "ウインドウの幅に対するページ幅の割合（50〜150%）。",
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "ライブ、ソース、閲覧の各表示モード、数式、図表、Python セルに対応したネイティブの Markdown ノートアプリです。Web エンジンは使用しません。",
- "Package to install": "インストールするパッケージ"
+ "Package to install": "インストールするパッケージ",
+ "Line numbers in Source": "ソースの行番号",
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "ソースと分割表示ですべての行に番号を付けます。見出しとフェンスブロックの折りたたみ矢印はどちらの場合も表示されます。"
 }

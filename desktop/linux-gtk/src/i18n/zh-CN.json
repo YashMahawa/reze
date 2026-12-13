@@ -791,5 +791,7 @@
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "Reze 会保存 YouTube 缩略图和已渲染的图片，以便更快地打开笔记。可以放心清除，需要时会自动恢复。",
  "The page's share of the window, 50 to 150 percent.": "页面宽度占窗口宽度的比例，范围为 50% 到 150%。",
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "原生 Markdown 笔记应用，支持实时、源码和阅读视图，以及公式、图表和 Python 单元格，无需网页引擎。",
- "Package to install": "要安装的软件包"
+ "Package to install": "要安装的软件包",
+ "Line numbers in Source": "源码中的行号",
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "在源码和分栏中为每一行编号。标题和围栏代码块的折叠箭头始终保留。"
 }

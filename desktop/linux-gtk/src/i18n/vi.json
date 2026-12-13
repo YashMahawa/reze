@@ -791,5 +791,7 @@
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "Reze lưu hình thu nhỏ từ YouTube và hình ảnh đã kết xuất để mở ghi chú nhanh hơn. Bạn có thể yên tâm xóa các hình này vì chúng sẽ xuất hiện lại khi cần.",
  "The page's share of the window, 50 to 150 percent.": "Chiều rộng trang tính theo phần trăm chiều rộng cửa sổ, từ 50% đến 150%.",
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Ứng dụng ghi chú Markdown gốc với các chế độ Trực tiếp, Nguồn và Đọc, hỗ trợ phương trình, sơ đồ và ô Python mà không dùng công cụ web.",
- "Package to install": "Gói cần cài đặt"
+ "Package to install": "Gói cần cài đặt",
+ "Line numbers in Source": "Số dòng trong Nguồn",
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Đánh số mọi dòng trong Nguồn và Chia đôi. Mũi tên thu gọn tiêu đề và khối rào luôn được giữ lại."
 }

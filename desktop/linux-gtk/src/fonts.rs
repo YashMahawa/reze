@@ -679,6 +679,12 @@ impl ReadingFont {
                 crate::editing::set_flag(key, on);
             }));
         }
+        assistance.append(&crate::settings::switch_row(
+            tr("Line numbers in Source"),
+            Some(tr("Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.")),
+            crate::source_chrome::line_numbers(),
+            crate::source_chrome::set_line_numbers,
+        ));
         writing.append(&assistance);
         writing.append(&crate::settings::note(tr(
             "Review LaTeX repairs (the bug button in the toolbar) lists every suggested fix in the open note before anything changes.",
