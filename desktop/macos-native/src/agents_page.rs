@@ -216,7 +216,7 @@ pub fn build(mtm: MainThreadMarker, page: &NSView) {
             status.setStringValue(&NSString::from_str(&format!("{path}\n{extra}")));
         });
     }
-    y += 52.0;
+    y += 40.0 + 28.0;
 
     // Connect an agent.
     label(mtm, page, &tr("Connect an agent"), X, y, WIDTH, true, false);
@@ -225,9 +225,10 @@ pub fn build(mtm: MainThreadMarker, page: &NSView) {
     for (index, client) in CLIENTS.iter().enumerate() {
         let left = push(mtm, page, "Add", &target, sel!(addClient:), right, y + 2.0, index as isize);
         let left = push(mtm, page, "Copy", &target, sel!(copyConfig:), left, y + 2.0, index as isize);
-        label(mtm, page, client.name(), X, y, left - X - 8.0, false, false);
-        label(mtm, page, &crate::agent_clients::config_path_hint(*client), X, y + 20.0, left - X - 8.0, false, true);
-        y += 56.0;
+        let name = label(mtm, page, client.name(), X, y, left - X - 8.0, false, false).frame().size.height;
+        // A long path wraps; the next row starts below it.
+        let hint = label(mtm, page, &crate::agent_clients::config_path_hint(*client), X, y + name + 2.0, left - X - 8.0, false, true).frame().size.height;
+        y += (name + 2.0 + hint).max(36.0) + 16.0;
     }
     let message = label(mtm, page, " ", X, y, WIDTH, false, true);
     message.setFrameSize(NSSize::new(WIDTH, 40.0));
