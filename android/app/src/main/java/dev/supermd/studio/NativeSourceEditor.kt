@@ -496,6 +496,20 @@ internal open class NativeSourceEditor(
         if (!unpublished && !TextUtils.equals(loading ?: text, content)) bindText(content)
     }
 
+    private var lift = 0
+
+    /**
+     * The view moved up by [value] px (the toolbar hid; see `liftedUnder`):
+     * scrolling back by the change keeps the text where it was, as a padding
+     * change used to.
+     */
+    fun liftBy(value: Int) {
+        if (value == lift) return
+        val moved = value - lift
+        lift = value
+        if (scrollY > 0) scrollTo(scrollX, (scrollY - moved).coerceAtLeast(0))
+    }
+
     /** Extra start padding for a line-number gutter (Source only). */
     protected open fun lineGutter(): Int = 0
 

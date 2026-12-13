@@ -92,6 +92,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -1456,15 +1457,16 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     sourceEditor = this
                                 }
                             },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().liftedUnder(if (chromeShown) 0 else chromeHeight),
                             update = { editor ->
+                                editor.liftBy(if (chromeShown) 0 else chromeHeight)
                                 editor.youtubeCards = state.youtubeCards
                                 editor.repairPastes = state.latexAutofix
                                 // An accent tint that keeps text, maths and code readable under a selection.
                                 editor.highlightColor = palette.primary.copy(alpha = if (dark) .34f else .26f).toArgb()
                                 editor.look = look
                                 editor.useReadingFont(NativeLiveEditor.readingTypeface(editor.context, state.font) { model.importedFontFile(it) })
-                                editor.bind(state.active.content, palette.onSurface.toArgb(), liveSize, state.lineHeight, (if (chromeShown) chromeHeight else 0) + gutter, gutter)
+                                editor.bind(state.active.content, palette.onSurface.toArgb(), liveSize, state.lineHeight, chromeHeight + gutter, gutter)
                             },
                             onRelease = { editor ->
                                 if (sourceEditor === editor) {
@@ -1492,8 +1494,9 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     sourceEditor = this
                                 }
                             },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().liftedUnder(if (chromeShown) 0 else chromeHeight),
                             update = { editor ->
+                                editor.liftBy(if (chromeShown) 0 else chromeHeight)
                                 editor.youtubeCards = state.youtubeCards
                                 editor.repairPastes = state.latexAutofix
                                 // An accent tint that keeps text, maths and code readable under a selection.
@@ -1501,7 +1504,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 editor.look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.copy(alpha = .75f).toArgb(), palette.primary.toArgb(),
                                     palette.surfaceContainerHigh.toArgb(), palette.primaryContainer.copy(alpha = .45f).toArgb(), dark)
                                 editor.bind(state.active.content, palette.onSurface.toArgb(),
-                                    sourceSize, state.lineHeight, (if (chromeShown) chromeHeight else 0) + gutter, gutter)
+                                    sourceSize, state.lineHeight, chromeHeight + gutter, gutter)
                             },
                             onRelease = { editor ->
                                 if (sourceEditor === editor) {
@@ -3235,4 +3238,20 @@ internal fun hideKeyboard(view: android.view.View) {
                 onDismiss() }) { Text(stringResource(R.string.export_show_in_files)) }
             TextButton(onDismiss) { Text(stringResource(R.string.done)) }
         } })
+}
+
+/**
+ * The editors keep one top inset (the toolbar's height): a TextView that
+ * changes its padding throws its text layout away, and a long note was laid
+ * out again from scratch each time a scroll hid or showed the toolbar. While
+ * the toolbar is hidden the editor is instead drawn [lift] px taller and
+ * [lift] px higher, so its text uses that space at no cost.
+ */
+internal fun Modifier.liftedUnder(lift: Int): Modifier = layout { measurable, constraints ->
+    if (lift <= 0 || !constraints.hasBoundedHeight) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val placeable = measurable.measure(constraints.copy(minHeight = constraints.minHeight + lift, maxHeight = constraints.maxHeight + lift))
+    layout(placeable.width, constraints.maxHeight) { placeable.place(0, -lift) }
 }
