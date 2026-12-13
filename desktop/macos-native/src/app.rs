@@ -1844,14 +1844,14 @@ impl Delegate {
         let saved = self.ivars().pdf.borrow().clone();
         let number = |key: &str, default: f64| saved[key].as_f64().unwrap_or(default);
         unsafe {
-            let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(330.0, 180.0)));
+            let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(330.0, 214.0)));
             let row = |index: f64, label: &str| {
                 let text = NSTextField::labelWithString(&NSString::from_str(label), mtm);
                 text.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
                 text.setTextColor(Some(&self.ink().1.text));
-                text.setFrame(NSRect::new(NSPoint::new(0.0, 144.0 - index * 40.0), NSSize::new(130.0, 22.0)));
+                text.setFrame(NSRect::new(NSPoint::new(0.0, 178.0 - index * 44.0), NSSize::new(130.0, 22.0)));
                 view.addSubview(&text);
-                NSRect::new(NSPoint::new(140.0, 140.0 - index * 40.0), NSSize::new(180.0, 30.0))
+                NSRect::new(NSPoint::new(140.0, 174.0 - index * 44.0), NSSize::new(180.0, 30.0))
             };
             let paper = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), row(0.0, "Paper"), false);
             paper.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
