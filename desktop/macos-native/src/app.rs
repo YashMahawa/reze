@@ -1731,6 +1731,18 @@ impl Delegate {
         let Some(storage) = (unsafe { text.textStorage() }) else { return };
         let source = self.ivars().source.borrow().clone();
         let (mut start, mut end) = crate::live_edit::changed_lines(previous, &source);
+        // A callout restyles whole: its lines are one panel.
+        let quoted = |line: &str| line.trim_start().starts_with('>');
+        while start > 0 {
+            let before = source[..start - 1].rfind('\n').map_or(0, |at| at + 1);
+            if !quoted(&source[before..start]) {
+                break;
+            }
+            start = before;
+        }
+        while end < source.len() && quoted(&source[end..]) {
+            end = source[end..].find('\n').map_or(source.len(), |at| end + at + 1);
+        }
         let (_, ink) = self.ink();
         let fenced = source[..start].lines().filter(|line| {
             let line = line.trim_start();

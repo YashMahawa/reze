@@ -165,7 +165,11 @@ define_class!(
                         }
                     }
                 } else if !original[at].contains(NSGlyphProperty::ControlCharacter) {
-                    changed.get_or_insert_with(|| original.to_vec())[at] = NSGlyphProperty::Null;
+                    // A zero-width control, not a null glyph: TextKit keeps
+                    // null glyphs after a newline on the line it ends, so a
+                    // callout's hidden `> [!kind] ` sat on the blank line
+                    // above (outside the card) and left an empty band.
+                    changed.get_or_insert_with(|| original.to_vec())[at] = NSGlyphProperty::ControlCharacter;
                 }
             }
             let Some(changed) = changed else { return 0 };
@@ -189,7 +193,16 @@ define_class!(
             match holding(&hidden, index) {
                 Some(block) if index == block.start => NSControlCharacterAction::Whitespace,
                 Some(_) => NSControlCharacterAction::ZeroAdvancement,
-                None => action,
+                // A hidden mark (made a control above); real breaks stay.
+                None if action.intersects(NSControlCharacterAction::LineBreak | NSControlCharacterAction::ParagraphBreak | NSControlCharacterAction::ContainerBreak) => action,
+                None => {
+                    let (line_start, line_end) = self.ivars().caret_line.get();
+                    let marks = self.ivars().marks.borrow();
+                    match crate::live_plan::mark_at(&marks, index) {
+                        Some(mark) if !mark.bullet && !(index >= line_start && index < line_end) => NSControlCharacterAction::ZeroAdvancement,
+                        _ => action,
+                    }
+                }
             }
         }
 
