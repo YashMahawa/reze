@@ -304,3 +304,82 @@ mod replace_tests {
         assert_eq!(search.replacement("cat", 0, "", false), Some((0..3, String::new())));
     }
 }
+
+pub struct WorkspaceHit {
+    pub note: usize,
+    pub span: Range<usize>,
+    pub label: String,
+}
+
+impl WorkspaceHit {
+    pub fn still_matches(&self, snapshot: &str, current: &str) -> bool {
+        let len = self.span.len();
+        snapshot.encode_utf16().skip(self.span.start).take(len)
+            .eq(current.encode_utf16().skip(self.span.start).take(len))
+    }
+}
+
+/// Snapshots use the same LF paragraphs as source_text. Search the entire
+/// body before clipping snippets, keeping repeated hits on a line distinct.
+pub fn workspace_hits(notes: &[(String, String)], query: &str) -> Vec<WorkspaceHit> {
+    let mut hits = Vec::new();
+    if query.is_empty() {
+        return hits;
+    }
+    let Ok(search) = Search::new(query, Options::default()) else {
+        return hits;
+    };
+    for (note, (name, text)) in notes.iter().enumerate() {
+        let mut previous = 0;
+        let mut offset = 0;
+        let mut line = 1;
+        let mut column = 1;
+        for found in search.exact.find_iter(text).take(50) {
+            let before = &text[previous..found.start()];
+            for ch in before.chars() {
+                if ch == '\n' {
+                    line += 1;
+                    column = 1;
+                } else {
+                    column += 1;
+                }
+            }
+            offset += before.encode_utf16().count();
+            let end = offset + found.as_str().encode_utf16().count();
+            let prefix = &text[..found.start()];
+            let left = prefix.char_indices().rev().take(50)
+                .take_while(|&(_, ch)| ch != '\n').last().map_or(found.start(), |(i, _)| i);
+            let snippet: String = text[left..].chars().take(140).take_while(|&ch| ch != '\n').collect();
+            hits.push(WorkspaceHit {
+                note,
+                span: offset..end,
+                label: format!("{name}  ·  {line}:{column}  ·  {snippet}"),
+            });
+            if hits.len() == 500 {
+                return hits;
+            }
+            previous = found.end();
+            offset = end;
+            column += found.as_str().chars().count();
+        }
+    }
+    hits
+}
+
+#[test]
+fn workspace_hits_use_full_bodies_and_distinct_utf16_spans() {
+    let notes = [
+        ("cat".into(), "unrelated".into()),
+        ("draft".into(), format!("😀\n{}Cat cat", "日".repeat(150))),
+    ];
+    let hits = workspace_hits(&notes, "cat");
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].note, 1);
+    assert_eq!(hits[0].span, 153..156);
+    assert_eq!(hits[1].span, 157..160);
+    assert!(hits[1].still_matches(&notes[1].1, &notes[1].1));
+    assert!(!hits[1].still_matches(&notes[1].1, &notes[1].1.replace("cat", "dog")));
+    assert!(hits[1].label.contains("2:155"));
+    assert!(hits[1].label.contains("Cat cat"));
+    assert!(workspace_hits(&notes, "").is_empty());
+}
