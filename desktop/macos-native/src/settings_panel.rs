@@ -379,7 +379,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
 
     let nav = {
         let made = Nav::alloc(mtm).set_ivars(NavIvars {
-            titles: vec!["Appearance", "Reading", "Writing", "Language", "Accessibility", "Python", "Updates", "Storage", "Keyboard shortcuts", "About"],
+            titles: vec!["Appearance", "Reading", "Writing", "Language", "Accessibility", "Python", "Updates", "Storage", "AI agents", "Keyboard shortcuts", "About"],
             selected: Cell::new(0),
             text: RefCell::new(NSColor::textColor()),
             tonal: RefCell::new(NSColor::controlAccentColor()),
@@ -408,6 +408,11 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     pages.insert(4, accessibility_page(mtm, &closer));
     pages.push(updates_page(mtm, &closer));
     pages.push(storage_page(mtm, &closer));
+    pages.push({
+        let page = flipped_page(mtm, 100.0);
+        crate::agents_page::build(mtm, &page);
+        page
+    });
     pages.push(shortcuts_page(mtm));
     pages.push(about_page(mtm));
     let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str("✕"), Some(&closer), Some(sel!(close:)), mtm) };
@@ -438,10 +443,10 @@ fn layout(state: &Panel, bounds: NSSize) {
 }
 
 /// The nav rows' icons, in `titles`' order.
-const ICONS: [&str; 10] = ["Palette", "MenuBook", "EditNote", "Translate", "Accessibility", "Code", "DownloadSimple", "HardDrive", "Keyboard", "Info"];
+const ICONS: [&str; 11] = ["Palette", "MenuBook", "EditNote", "Translate", "Accessibility", "Code", "DownloadSimple", "HardDrive", "SmartToy", "Keyboard", "Info"];
 
 /// Each section's line under its title, as Windows' and GTK's.
-const ABOUT: [&str; 10] = [
+const ABOUT: [&str; 11] = [
     "System follows your desktop colors. Fullscreen can have a different theme.",
     "How notes look in Read and Live: the font and the width of the page.",
     "Spelling, grammar and the dictionary the editor checks against.",
@@ -450,6 +455,7 @@ const ABOUT: [&str; 10] = [
     "",
     "New versions of Reze are published on GitHub.",
     "What Reze keeps on this Mac besides your notes.",
+    "",
     "The keys the app answers, as its menus show them.",
     "",
 ];

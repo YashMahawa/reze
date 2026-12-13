@@ -1,0 +1,277 @@
+//! Settings › AI agents, as GTK's Local MCP page: Live Agent Access, the
+//! MCP command's state, Add and Copy for each agent on this Mac, the Reze
+//! skill export and the step-by-step guide. The CLI calls run off the main
+//! thread; their answers come back on it.
+
+use std::cell::RefCell;
+use std::sync::mpsc;
+
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{NSAccessibility as _, NSButton, NSColor, NSFont, NSPasteboard, NSPasteboardTypeString, NSSwitch, NSTextField, NSView};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSTimer};
+
+use crate::agent_clients::CLIENTS;
+use crate::i18n::tr;
+
+const X: f64 = 24.0;
+const WIDTH: f64 = 560.0;
+
+pub struct Ivars {
+    status: RefCell<Option<Retained<NSTextField>>>,
+    message: RefCell<Option<Retained<NSTextField>>>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Ivars]
+    struct Target;
+
+    unsafe impl NSObjectProtocol for Target {}
+
+    impl Target {
+        #[unsafe(method(accessSwitched:))]
+        fn access_switched(&self, sender: &NSSwitch) {
+            let on = sender.state() == 1;
+            match crate::agent_bridge::set_enabled(on) {
+                Ok(()) => self.say(""),
+                Err(error) => {
+                    sender.setState(if crate::agent_bridge::is_running() { 1 } else { 0 });
+                    self.say(&error);
+                }
+            }
+        }
+
+        #[unsafe(method(copyConfig:))]
+        fn copy_config(&self, sender: &NSButton) {
+            let Some(client) = CLIENTS.get(sender.tag() as usize).copied() else { return };
+            let board = NSPasteboard::generalPasteboard();
+            board.clearContents();
+            board.setString_forType(&NSString::from_str(&crate::agent_clients::config_text(client)), unsafe { NSPasteboardTypeString });
+            flash(sender, "Copied", "Copy");
+        }
+
+        #[unsafe(method(addClient:))]
+        fn add_client(&self, sender: &NSButton) {
+            let Some(client) = CLIENTS.get(sender.tag() as usize).copied() else { return };
+            sender.setEnabled(false);
+            let button = sender.retain();
+            let this = self.retain();
+            later(move || crate::agent_clients::add(client), move |result| {
+                button.setEnabled(true);
+                match result {
+                    Ok(()) => {
+                        button.setTitle(&NSString::from_str(&tr("Added")));
+                        this.say("");
+                    }
+                    Err(error) => this.say(&error),
+                }
+            });
+        }
+
+        #[unsafe(method(exportSkill:))]
+        fn export_skill(&self, _sender: Option<&AnyObject>) {
+            let mtm = MainThreadMarker::from(self);
+            let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
+            panel.setNameFieldStringValue(&NSString::from_str("super-md-skill.zip"));
+            if panel.runModal() != objc2_app_kit::NSModalResponseOK {
+                return;
+            }
+            let Some(path) = panel.URL().and_then(|url| url.path()) else { return };
+            let path = std::path::PathBuf::from(path.to_string());
+            let this = self.retain();
+            later(move || crate::agent_clients::export_skill(&path), move |result| {
+                this.say(&result.err().unwrap_or_default());
+            });
+        }
+    }
+);
+
+use objc2::Message as _;
+
+impl Target {
+    /// Show `text` under Connect an agent (empty clears it).
+    fn say(&self, text: &str) {
+        if let Some(label) = self.ivars().message.borrow().as_ref() {
+            label.setStringValue(&NSString::from_str(text));
+            label.setHidden(text.is_empty());
+        }
+    }
+}
+
+thread_local! {
+    /// The page's buttons answer this; it lives as long as the app.
+    static TARGET: RefCell<Option<Retained<Target>>> = const { RefCell::new(None) };
+}
+
+/// Run `work` on a thread and `done` with its answer on the main thread.
+fn later<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
+    let (send, answer) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(work());
+    });
+    let done = RefCell::new(Some(done));
+    let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<NSTimer>| {
+        if let Ok(value) = answer.try_recv() {
+            unsafe { timer.as_ref() }.invalidate();
+            if let Some(done) = done.borrow_mut().take() {
+                done(value);
+            }
+        }
+    });
+    unsafe {
+        let timer = NSTimer::timerWithTimeInterval_repeats_block(0.1, true, &block);
+        objc2_foundation::NSRunLoop::mainRunLoop().addTimer_forMode(&timer, objc2_foundation::NSDefaultRunLoopMode);
+    }
+}
+
+/// Show `title` on `button` for a moment, then `back`.
+fn flash(button: &NSButton, title: &str, back: &'static str) {
+    button.setTitle(&NSString::from_str(&tr(title)));
+    let button = button.retain();
+    let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
+        button.setTitle(&NSString::from_str(&tr(back)));
+    });
+    unsafe {
+        let timer = NSTimer::timerWithTimeInterval_repeats_block(1.5, false, &block);
+        objc2_foundation::NSRunLoop::mainRunLoop().addTimer_forMode(&timer, objc2_foundation::NSDefaultRunLoopMode);
+    }
+}
+
+fn label(mtm: MainThreadMarker, page: &NSView, value: &str, x: f64, y: f64, width: f64, bold: bool, muted: bool) -> Retained<NSTextField> {
+    let field = NSTextField::wrappingLabelWithString(&NSString::from_str(value), mtm);
+    let font = if bold { NSFont::boldSystemFontOfSize(15.0) } else { NSFont::systemFontOfSize(15.0) };
+    field.setFont(Some(&font));
+    if muted {
+        field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    }
+    field.setPreferredMaxLayoutWidth(width);
+    let height = field.fittingSize().height.max(19.0);
+    field.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)));
+    page.addSubview(&field);
+    field
+}
+
+fn push(mtm: MainThreadMarker, page: &NSView, title: &str, target: &Target, action: objc2::runtime::Sel, right: f64, y: f64, tag: isize) -> f64 {
+    let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&tr(title)), Some(target), Some(action), mtm) };
+    button.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+    button.setTag(tag);
+    let width = button.fittingSize().width.max(72.0) + 8.0;
+    button.setFrame(NSRect::new(NSPoint::new(right - width, y), NSSize::new(width, 32.0)));
+    page.addSubview(&button);
+    right - width - 8.0
+}
+
+/// The page, in a flipped view `page` (its height is set to fit).
+pub fn build(mtm: MainThreadMarker, page: &NSView) {
+    let target = TARGET.with(|slot| {
+        slot.borrow_mut()
+            .get_or_insert_with(|| {
+                let made = Target::alloc(mtm).set_ivars(Ivars { status: RefCell::new(None), message: RefCell::new(None) });
+                unsafe { msg_send![super(made), init] }
+            })
+            .clone()
+    });
+    let right = X + WIDTH;
+    let mut y = 16.0;
+
+    // Live Agent Access.
+    label(mtm, page, &tr("Live Agent Access"), X, y, WIDTH - 80.0, true, false);
+    let switch = NSSwitch::initWithFrame(NSSwitch::alloc(mtm), NSRect::new(NSPoint::new(right - 46.0, y), NSSize::new(42.0, 24.0)));
+    switch.setState(if crate::agent_bridge::is_running() { 1 } else { 0 });
+    switch.setAccessibilityLabel(Some(&NSString::from_str(&tr("Live Agent Access"))));
+    unsafe {
+        switch.setTarget(Some(&target));
+        switch.setAction(Some(sel!(accessSwitched:)));
+    }
+    page.addSubview(&switch);
+    y += 24.0;
+    y += label(mtm, page, &tr("Share open tabs with MCP clients configured for Reze"), X, y, WIDTH - 80.0, false, true).frame().size.height + 24.0;
+
+    // The MCP command.
+    label(mtm, page, &tr("MCP command"), X, y, WIDTH, true, false);
+    y += 24.0;
+    let found = crate::agent_clients::launcher_found();
+    let status = label(
+        mtm,
+        page,
+        &found.clone().unwrap_or_else(|| tr("Not found. Install Reze with the one-line installer or a package to get the reze command.")),
+        X,
+        y,
+        WIDTH,
+        false,
+        true,
+    );
+    status.setFrameSize(NSSize::new(WIDTH, 40.0));
+    *target.ivars().status.borrow_mut() = Some(status.clone());
+    if let Some(path) = found {
+        later(crate::agent_clients::runtime_status, move |state| {
+            let extra = match state {
+                "ready" => tr("MCP runtime ready."),
+                "no-python" => tr("Python 3.10 or newer is needed for the MCP server."),
+                _ => tr("The MCP runtime installs itself on first use (about 30 MB)."),
+            };
+            status.setStringValue(&NSString::from_str(&format!("{path}\n{extra}")));
+        });
+    }
+    y += 52.0;
+
+    // Connect an agent.
+    label(mtm, page, &tr("Connect an agent"), X, y, WIDTH, true, false);
+    y += 24.0;
+    y += label(mtm, page, &tr("Connect an agent on this computer"), X, y, WIDTH, false, true).frame().size.height + 12.0;
+    for (index, client) in CLIENTS.iter().enumerate() {
+        let left = push(mtm, page, "Add", &target, sel!(addClient:), right, y + 2.0, index as isize);
+        let left = push(mtm, page, "Copy", &target, sel!(copyConfig:), left, y + 2.0, index as isize);
+        label(mtm, page, client.name(), X, y, left - X - 8.0, false, false);
+        label(mtm, page, &crate::agent_clients::config_path_hint(*client), X, y + 20.0, left - X - 8.0, false, true);
+        y += 56.0;
+    }
+    let message = label(mtm, page, " ", X, y, WIDTH, false, true);
+    message.setFrameSize(NSSize::new(WIDTH, 40.0));
+    message.setHidden(true);
+    *target.ivars().message.borrow_mut() = Some(message);
+    y += 44.0;
+
+    // The skill.
+    label(mtm, page, &tr("Reze skill"), X, y, WIDTH, true, false);
+    y += 24.0;
+    y += label(
+        mtm,
+        page,
+        &tr("Teaches agents to write Reze notes, diagrams and slides, with its example images. Upload the .zip in Claude (Settings › Capabilities › Skills) or unzip it into ~/.codex/skills."),
+        X,
+        y,
+        WIDTH,
+        false,
+        true,
+    )
+    .frame()
+    .size
+    .height
+        + 10.0;
+    let export = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&tr("Export skill .zip…")), Some(&target), Some(sel!(exportSkill:)), mtm) };
+    export.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+    export.setFrame(NSRect::new(NSPoint::new(X - 4.0, y), NSSize::new(export.fittingSize().width + 24.0, 32.0)));
+    page.addSubview(&export);
+    y += 56.0;
+
+    // The guide.
+    label(mtm, page, &tr("Step-by-step guide"), X, y, WIDTH, true, false);
+    y += 28.0;
+    let steps = [
+        tr("Turn on Live Agent Access above. Agents only see the notes open in Reze."),
+        tr("Press Add next to your agent, or press Copy and paste the configuration into the file shown under its name."),
+        tr("Restart the agent so it starts the Reze MCP server. The first start sets up the MCP runtime once."),
+        tr("Optional: export the skill .zip and install it, so the agent writes notes in Reze’s format."),
+        tr("Ask the agent about your notes, for example:"),
+    ];
+    for (index, step) in steps.iter().enumerate() {
+        label(mtm, page, &format!("{}.", index + 1), X, y, 24.0, true, true);
+        y += label(mtm, page, step, X + 26.0, y, WIDTH - 26.0, false, false).frame().size.height + 8.0;
+    }
+    y += label(mtm, page, &tr("“Summarise the note I have open in Reze.”"), X + 26.0, y, WIDTH - 26.0, false, true).frame().size.height + 24.0;
+    page.setFrameSize(NSSize::new(page.frame().size.width, y));
+}

@@ -211,7 +211,7 @@ const ICONS: &[(&str, &str)] = icons![
     "Export", "GearSix", "Fullscreen", "Lock", "LockOpen", "X", "Plus", "FolderSearch", "CaretDown", "MatchCase",
     "Code", "FindNext", "FindPrevious", "FindReplace", "WholeWord", "Regex",
     // Settings' sections, as GTK's and Windows'.
-    "Palette", "MenuBook", "EditNote", "Keyboard", "Info", "DownloadSimple", "Accessibility", "HardDrive", "Translate",
+    "Palette", "MenuBook", "EditNote", "Keyboard", "Info", "DownloadSimple", "Accessibility", "HardDrive", "Translate", "SmartToy",
 ];
 
 /// A colour as sRGB bytes, as it resolves now (dynamic system colours
