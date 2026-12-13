@@ -208,7 +208,7 @@ mod tests {
     fn windows_sources() -> String {
         let mut text = String::new();
         // The macOS app reads them too.
-        for folder in ["../windows-native/src", "../macos-native/src"] {
+        for folder in ["../windows-native/src", "../macos-native/src", "../../smd-core/services/src"] {
             let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
             let Ok(entries) = std::fs::read_dir(dir) else { continue };
             for entry in entries {
