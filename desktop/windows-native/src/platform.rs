@@ -71,6 +71,12 @@ const SEED: usize = 117;
 const RESET_SEED: usize = 118;
 const TREE_READY: u32 = WM_APP + 2;
 pub const WORKSPACE_OPEN: u32 = WM_APP + 9;
+/// Contents: go to heading row `wparam`.
+pub const WORKSPACE_HEADING: u32 = WM_APP + 80;
+/// Folder with no folder open: ask for one.
+pub const WORKSPACE_CHOOSE: u32 = WM_APP + 81;
+/// Contents follows typing after a short pause.
+const OUTLINE_TIMER: usize = 19;
 const PDF: usize = 119;
 const THEMED_PDF: usize = 120;
 const OBSIDIAN: usize = 121;
@@ -323,7 +329,7 @@ fn find_field(colors: &Palette) -> u32 {
     mix(colors.surface, colors.canvas, 60)
 }
 
-fn mix(a: u32, b: u32, percent: u32) -> u32 {
+pub(crate) fn mix(a: u32, b: u32, percent: u32) -> u32 {
     let channel = |shift: u32| -> u32 {
         (((a >> shift) & 255_u32) * (100 - percent) + ((b >> shift) & 255_u32) * percent + 50_u32)
             / 100_u32
@@ -902,8 +908,8 @@ impl Window {
         if fullscreen && self.study_shown.get() && self.study_slide.get().is_none() {
             MoveWindow(self.study.get(), 0, 0, width, self.scale(parent, 56), 1);
         }
-        let show_tree =
-            !fullscreen && self.sidebar_open.get() && self.session.borrow().workspace.is_some();
+        // As GTK, the drawer opens without a folder too, on Contents.
+        let show_tree = !fullscreen && self.sidebar_open.get();
         let margin = self.scale(parent, 12);
         let sidebar = if show_tree {
             self.scale(parent, 213)
@@ -1288,7 +1294,7 @@ impl Window {
         SetTextColor(item.hDC, ink);
         let icon = match id {
             // Open or closed shows in the icon (a filled panel or an outline).
-            SIDEBAR => Some(if self.sidebar_open.get() && self.session.borrow().workspace.is_some() {
+            SIDEBAR => Some(if self.sidebar_open.get() {
                 Icon::Sidebar
             } else {
                 Icon::SidebarClosed
@@ -2012,6 +2018,29 @@ impl Window {
         self.tab_names.replace(names);
         InvalidateRect(self.tabs.get(), null(), 0);
         self.title(parent);
+        drop(current);
+        drop(inactive);
+        self.refresh_outline();
+    }
+
+    /// Contents: the note's headings with GTK's anchors (repeats get -1, -2…).
+    unsafe fn refresh_outline(&self) {
+        let text = if self.source_loaded.get() {
+            self.source_text()
+        } else {
+            self.document.borrow().text().to_string()
+        };
+        let mut ids = smd_document::anchors::HeadingIds::default();
+        let headings = smd_document::rich_presentation(&text)
+            .into_iter()
+            .filter(|block| block.kind == smd_document::BlockKind::Heading)
+            .map(|block| {
+                let title: String = block.runs.iter().map(|run| run.text.as_str()).collect();
+                let id = ids.next(&title);
+                (block.level.clamp(1, 6), title.trim().to_owned(), id)
+            })
+            .collect();
+        sidebar::outline(self.tree.get(), headings);
     }
 
     /// The find card, painted behind its fields and buttons.
@@ -5343,7 +5372,7 @@ unsafe fn restore_character(edit: HWND, character: isize) {
     }
 }
 
-fn wide(text: &str) -> Vec<u16> {
+pub(crate) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
@@ -6731,6 +6760,22 @@ unsafe extern "system" fn window_proc(
             }
         }
         TREE_READY => window.show_workspace(),
+        WORKSPACE_HEADING => {
+            if let Some(id) = sidebar::heading(window.tree.get(), wparam) {
+                window.reveal_heading(hwnd, &id);
+            }
+        }
+        WORKSPACE_CHOOSE => {
+            if let Some(path) = choose_workspace(hwnd) {
+                window.change_workspace(path);
+                window.layout(hwnd);
+                window.refresh_workspace(hwnd);
+            }
+        }
+        WM_TIMER if wparam == OUTLINE_TIMER => {
+            KillTimer(hwnd, OUTLINE_TIMER);
+            window.refresh_outline();
+        }
         WORKSPACE_OPEN => {
             if let Some(path) = sidebar::path(window.tree.get(), wparam) {
                 window.open(hwnd, path);
@@ -7041,16 +7086,12 @@ unsafe extern "system" fn window_proc(
                     window.sidebar_pop.set(Some(std::time::Instant::now()));
                     SetTimer(hwnd, SIDEBAR_POP_TIMER, 16, None);
                 }
-                if window.session.borrow().workspace.is_some() {
-                    window.sidebar_open.set(!window.sidebar_open.get());
-                    window.slide_sidebar(hwnd);
-                    window.layout(hwnd);
-                } else if let Some(path) = choose_workspace(hwnd) {
-                    window.sidebar_open.set(true);
-                    window.change_workspace(path);
-                    window.layout(hwnd);
-                    window.refresh_workspace(hwnd);
+                window.sidebar_open.set(!window.sidebar_open.get());
+                if window.session.borrow().workspace.is_none() {
+                    sidebar::prefer_contents(window.tree.get());
                 }
+                window.slide_sidebar(hwnd);
+                window.layout(hwnd);
             }
             (SHARE, 0) => {
                 let menu_anchor = SHARE;
@@ -7147,6 +7188,9 @@ unsafe extern "system" fn window_proc(
                 // Typed text would take a match's wash; it returns on the next search.
                 window.wash_source(&[], None);
                 window.text_changed(hwnd, false);
+                if window.sidebar_open.get() {
+                    SetTimer(hwnd, OUTLINE_TIMER, 400, None);
+                }
                 if window.mode.get() == Mode::Split {
                     KillTimer(hwnd, 1);
                     SetTimer(hwnd, 1, 140, None);

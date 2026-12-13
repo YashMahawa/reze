@@ -34,9 +34,34 @@ pub struct Colors {
 
 struct Row {
     path: PathBuf,
+    /// A heading's anchor (Contents only).
+    id: Option<String>,
+    /// What the row shows: the file name, or the heading's title.
+    title: String,
     depth: i32,
     end: usize,
     folder: bool,
+}
+
+/// The drawer's two pages, as GTK's Folder / Contents switch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Folder,
+    Contents,
+}
+
+/// The page not shown: its rows, open sections, scroll and selection.
+#[derive(Default)]
+struct Page {
+    rows: Vec<Row>,
+    open: HashSet<usize>,
+    offset: usize,
+    selected: usize,
+}
+
+/// "Your files" and the Folder / Contents switch above the rows.
+fn header(dpi: i32) -> i32 {
+    100 * dpi / 96
 }
 
 struct Drawer {
@@ -53,14 +78,22 @@ struct Drawer {
     /// the tooltip shows only for names that do not fit, as GTK's.
     truncated: std::cell::RefCell<Vec<(usize, Vec<u16>, RECT)>>,
     tip: HWND,
+    tab: Tab,
+    other: Page,
+    /// "Your files" (19 px, 650) and the switch's labels (15 px, 650).
+    fonts: std::cell::Cell<(HFONT, HFONT)>,
+    hover_tab: Option<Tab>,
 }
 
 impl Drawer {
     fn install(&mut self, root: Entry) {
         fn append(rows: &mut Vec<Row>, entry: Entry, depth: i32) {
             let start = rows.len();
+            let title = entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy().into_owned();
             rows.push(Row {
                 path: entry.path,
+                id: None,
+                title,
                 depth,
                 end: start + 1,
                 folder: depth == 0 || !entry.children.is_empty(),
@@ -70,12 +103,96 @@ impl Drawer {
             }
             rows[start].end = rows.len();
         }
-        self.rows.clear();
-        append(&mut self.rows, root, 0);
-        self.open = HashSet::from([0]);
-        self.offset = 0;
-        self.selected = 0;
+        let mut rows = Vec::new();
+        append(&mut rows, root, 0);
+        let page = Page { rows, open: HashSet::from([0]), offset: 0, selected: 0 };
+        if self.tab == Tab::Folder {
+            self.restore(page);
+        } else {
+            self.other = page;
+        }
+    }
+
+    /// Show `page`, keeping the one it replaces.
+    fn restore(&mut self, page: Page) -> Page {
+        let old = Page {
+            rows: std::mem::replace(&mut self.rows, page.rows),
+            open: std::mem::replace(&mut self.open, page.open),
+            offset: std::mem::replace(&mut self.offset, page.offset),
+            selected: std::mem::replace(&mut self.selected, page.selected),
+        };
+        let (offset, selected) = (self.offset, self.selected);
         self.rebuild();
+        self.offset = offset.min(self.visible.len().saturating_sub(1));
+        self.selected = selected.min(self.visible.len().saturating_sub(1));
+        old
+    }
+
+    fn switch(&mut self, tab: Tab) {
+        if self.tab != tab {
+            self.tab = tab;
+            let page = std::mem::take(&mut self.other);
+            self.other = self.restore(page);
+        }
+    }
+
+    /// The folder's rows, whichever page is shown.
+    fn files(&self) -> &[Row] {
+        if self.tab == Tab::Folder { &self.rows } else { &self.other.rows }
+    }
+
+    /// The note's headings as Contents rows; sections stay open or closed
+    /// as they were, and as GTK a lone top heading starts open.
+    fn outline(&mut self, headings: Vec<(u8, String, String)>) {
+        let (old_rows, old_open) = if self.tab == Tab::Contents {
+            (&self.rows, &self.open)
+        } else {
+            (&self.other.rows, &self.other.open)
+        };
+        let was_open: HashSet<&str> = old_open.iter().filter_map(|&i| old_rows.get(i)?.id.as_deref()).collect();
+        let fresh = old_rows.is_empty();
+        let top = headings.iter().map(|h| h.0).min().unwrap_or(1);
+        let mut rows: Vec<Row> = headings
+            .iter()
+            .map(|(level, title, id)| Row {
+                path: PathBuf::new(),
+                id: Some(id.clone()),
+                title: title.clone(),
+                depth: i32::from(level - top),
+                end: 0,
+                folder: false,
+            })
+            .collect();
+        for index in 0..rows.len() {
+            let depth = rows[index].depth;
+            let end = (index + 1..rows.len()).find(|&j| rows[j].depth <= depth).unwrap_or(rows.len());
+            rows[index].end = end;
+            rows[index].folder = end > index + 1;
+        }
+        let mut open: HashSet<usize> =
+            rows.iter().enumerate().filter(|(_, row)| was_open.contains(row.id.as_deref().unwrap_or(""))).map(|(i, _)| i).collect();
+        if fresh && rows.iter().filter(|row| row.depth == 0).count() == 1 {
+            open.insert(0);
+        }
+        if self.tab == Tab::Contents {
+            let (offset, selected) = (self.offset, self.selected);
+            self.restore(Page { rows, open, offset, selected });
+        } else {
+            self.other = Page { rows, open, offset: 0, selected: 0 };
+        }
+    }
+
+    /// Open or close the selected folder or section.
+    fn toggle(&mut self) {
+        let Some(&index) = self.visible.get(self.selected) else {
+            return;
+        };
+        if self.rows[index].folder {
+            if !self.open.remove(&index) {
+                self.open.insert(index);
+            }
+            self.rebuild();
+        }
     }
 
     fn rebuild(&mut self) {
@@ -106,11 +223,10 @@ impl Drawer {
         let Some(&index) = self.visible.get(self.selected) else {
             return;
         };
-        if self.rows[index].folder {
-            if !self.open.remove(&index) {
-                self.open.insert(index);
-            }
-            self.rebuild();
+        if self.tab == Tab::Contents {
+            PostMessageW(GetParent(hwnd), crate::platform::WORKSPACE_HEADING, index, 0);
+        } else if self.rows[index].folder {
+            self.toggle();
         } else {
             PostMessageW(GetParent(hwnd), crate::platform::WORKSPACE_OPEN, index, 0);
         }
@@ -163,6 +279,11 @@ pub unsafe fn theme(hwnd: HWND, colors: Colors, font: HFONT) {
         let mut model = model.borrow_mut();
         model.colors = colors;
         model.font = font;
+        let (title, label) = model.fonts.replace((null_mut(), null_mut()));
+        if !title.is_null() {
+            DeleteObject(title);
+            DeleteObject(label);
+        }
     }
     InvalidateRect(hwnd, null(), 0);
 }
@@ -170,16 +291,41 @@ pub unsafe fn theme(hwnd: HWND, colors: Colors, font: HFONT) {
 pub unsafe fn path(hwnd: HWND, row: usize) -> Option<PathBuf> {
     state(hwnd)?
         .borrow()
-        .rows
+        .files()
         .get(row)
         .map(|row| row.path.clone())
+}
+
+/// The anchor of Contents row `row`.
+pub unsafe fn heading(hwnd: HWND, row: usize) -> Option<String> {
+    let model = state(hwnd)?.borrow();
+    (model.tab == Tab::Contents).then(|| model.rows.get(row)?.id.clone())?
+}
+
+/// Show the note's headings (level, title, anchor) under Contents.
+pub unsafe fn outline(hwnd: HWND, headings: Vec<(u8, String, String)>) {
+    if let Some(model) = state(hwnd) {
+        model.borrow_mut().outline(headings);
+    }
+    InvalidateRect(hwnd, null(), 0);
+}
+
+/// Without a folder the drawer opens on Contents.
+pub unsafe fn prefer_contents(hwnd: HWND) {
+    if let Some(model) = state(hwnd) {
+        let mut model = model.borrow_mut();
+        if model.files().is_empty() {
+            model.switch(Tab::Contents);
+        }
+    }
+    InvalidateRect(hwnd, null(), 0);
 }
 
 pub unsafe fn notes(hwnd: HWND) -> Vec<PathBuf> {
     state(hwnd).map_or_else(Vec::new, |state| {
         state
             .borrow()
-            .rows
+            .files()
             .iter()
             .filter(|row| !row.folder)
             .map(|row| row.path.clone())
@@ -189,7 +335,7 @@ pub unsafe fn notes(hwnd: HWND) -> Vec<PathBuf> {
 
 /// Where a visible row is drawn, `offset` rows scrolled away.
 fn row_rect(area: RECT, row_height: i32, position: usize, offset: usize) -> RECT {
-    let top = (position as i32 - offset as i32) * row_height;
+    let top = area.top + (position as i32 - offset as i32) * row_height;
     RECT {
         left: 1,
         top,
@@ -218,6 +364,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             hover: None,
             truncated: Default::default(),
             tip: null_mut(),
+            tab: Tab::Folder,
+            other: Page::default(),
+            fonts: std::cell::Cell::new((null_mut(), null_mut())),
+            hover_tab: None,
         };
         SetWindowLongPtrW(
             hwnd,
@@ -237,10 +387,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         return DefWindowProcW(hwnd, msg, w, l);
     };
     let dpi = GetDpiForWindow(hwnd).max(96) as i32;
-    let mut area = RECT::default();
-    GetClientRect(hwnd, &mut area);
+    let mut client = RECT::default();
+    GetClientRect(hwnd, &mut client);
+    // The rows sit under "Your files" and the switch.
+    let area = RECT { top: header(dpi), ..client };
     let row_height = 36 * dpi / 96;
-    let page = (area.bottom / row_height).max(1) as usize;
+    let page = ((area.bottom - area.top) / row_height).max(1) as usize;
     let row_rect = |position: usize, offset: usize| row_rect(area, row_height, position, offset);
     match msg {
         WM_ERASEBKGND => return 1,
@@ -249,6 +401,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             let model = model.borrow();
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(hwnd, &mut paint);
+            let (title_font, label_font) = fonts(&model, dpi);
+            let tabs = tab_rects(dc, label_font, dpi);
             let end = (model.offset + page + 1).min(model.visible.len());
             model.truncated.borrow_mut().clear();
             let focus = GetFocus() == hwnd;
@@ -258,7 +412,16 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 .as_ref()
                 .is_some_and(|canvas| {
                     canvas
-                        .paint(dc, area, model.colors.background, |canvas| {
+                        .paint(dc, client, model.colors.background, |canvas| {
+                            let (_, _, track) = tabs;
+                            canvas.pill(track, model.colors.surface, None);
+                            for (tab, rect) in [(Tab::Folder, tabs.0), (Tab::Contents, tabs.1)] {
+                                if tab == model.tab {
+                                    canvas.pill(rect, model.colors.secondary, None);
+                                } else if model.hover_tab == Some(tab) {
+                                    canvas.pill(rect, crate::platform::mix(model.colors.surface, model.colors.text, 9), None);
+                                }
+                            }
                             for position in model.offset..end {
                                 if position == model.selected || Some(position) == model.hover {
                                     canvas.pill(
@@ -278,11 +441,25 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 });
             if !painted {
                 let brush = CreateSolidBrush(model.colors.background);
-                FillRect(dc, &area, brush);
+                FillRect(dc, &client, brush);
                 DeleteObject(brush);
             }
-            let font = SelectObject(dc, model.font);
             SetBkMode(dc, TRANSPARENT as i32);
+            let font = SelectObject(dc, title_font);
+            SetTextColor(dc, model.colors.text);
+            let title = crate::platform::wide(crate::i18n::tr("Your files"));
+            let mut place = RECT { left: 9 * dpi / 96, top: 0, right: client.right, bottom: 34 * dpi / 96 };
+            DrawTextW(dc, title.as_ptr(), -1, &mut place, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            SelectObject(dc, label_font);
+            for (tab, mut rect, name) in [(Tab::Folder, tabs.0, "Folder"), (Tab::Contents, tabs.1, "Contents")] {
+                SetTextColor(dc, if tab == model.tab { model.colors.on_secondary } else { model.colors.text });
+                let name = crate::platform::wide(crate::i18n::tr(name));
+                DrawTextW(dc, name.as_ptr(), -1, &mut rect, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+            }
+            SelectObject(dc, model.font);
+            // Rows scrolled above the list stay under the header.
+            IntersectClipRect(dc, 0, area.top, area.right, area.bottom);
+            SetTextColor(dc, model.colors.text);
             SetTextColor(dc, model.colors.text);
             for position in model.offset..end {
                 let index = model.visible[position];
@@ -290,11 +467,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 let mut rect = row_rect(position, model.offset);
                 rect.left = (12 + row.depth.min(6) * 12) * dpi / 96;
                 rect.right -= 6 * dpi / 96;
-                let name = row
-                    .path
-                    .file_name()
-                    .unwrap_or(row.path.as_os_str())
-                    .to_string_lossy();
+                let name = &row.title;
                 let prefix = if !row.folder {
                     "  "
                 } else if model.open.contains(&index) {
@@ -361,8 +534,43 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 SetFocus(hwnd);
             }
             let mut model = model.borrow_mut();
-            let position = model.offset + (((l >> 16) as i16 as i32).max(0) / row_height) as usize;
+            let (x, y) = (l as i16 as i32, (l >> 16) as i16 as i32);
+            if y < area.top {
+                let dc = GetDC(hwnd);
+                let (_, label_font) = fonts(&model, dpi);
+                let (folder, contents, _) = tab_rects(dc, label_font, dpi);
+                ReleaseDC(hwnd, dc);
+                let point = POINT { x, y };
+                let tab = if PtInRect(&folder, point) != 0 {
+                    Some(Tab::Folder)
+                } else if PtInRect(&contents, point) != 0 {
+                    Some(Tab::Contents)
+                } else {
+                    None
+                };
+                if msg == WM_MOUSEMOVE {
+                    if model.hover_tab == tab && model.hover.is_none() {
+                        return 0;
+                    }
+                    model.hover_tab = tab;
+                    model.hover = None;
+                    track_leave(hwnd);
+                } else if let Some(tab) = tab {
+                    if tab == Tab::Folder && model.files().is_empty() {
+                        // No folder yet: Folder asks for one.
+                        PostMessageW(GetParent(hwnd), crate::platform::WORKSPACE_CHOOSE, 0, 0);
+                    }
+                    model.switch(tab);
+                }
+                InvalidateRect(hwnd, null(), 0);
+                return 0;
+            }
+            if model.hover_tab.take().is_some() {
+                InvalidateRect(hwnd, null(), 0);
+            }
+            let position = model.offset + ((y - area.top).max(0) / row_height) as usize;
             if msg == WM_MOUSEMOVE {
+                track_leave(hwnd);
                 let hit = (position < model.visible.len()).then_some(position);
                 if model.hover == hit {
                     return 0;
@@ -372,7 +580,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             } else if position < model.visible.len() {
                 model.select(position, page);
                 let index = model.visible[position];
-                if msg == WM_LBUTTONDBLCLK || model.rows[index].folder {
+                if model.tab == Tab::Contents {
+                    // The chevron opens a section; the title goes there.
+                    let chevron = (12 + model.rows[index].depth.min(6) * 12 + 18) * dpi / 96;
+                    if model.rows[index].folder && x < chevron {
+                        model.toggle();
+                    } else if msg == WM_LBUTTONDOWN {
+                        model.activate(hwnd);
+                    }
+                } else if msg == WM_LBUTTONDBLCLK || model.rows[index].folder {
                     // A folder switches on the first click.
                     if msg != WM_LBUTTONDBLCLK || !model.rows[index].folder {
                         model.activate(hwnd);
@@ -390,7 +606,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 .collect();
             let selected = model.selected;
             match crate::access::tree_arrow(&rows, selected, w == 0x27) {
-                crate::access::TreeStep::Expand | crate::access::TreeStep::Collapse => model.activate(hwnd),
+                crate::access::TreeStep::Expand | crate::access::TreeStep::Collapse => model.toggle(),
                 crate::access::TreeStep::Move(position) => model.select(position, page),
                 crate::access::TreeStep::Stay => {}
             }
@@ -409,11 +625,68 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             };
             model.select(position, page);
         }
+        0x02A3 => {
+            // WM_MOUSELEAVE
+            let mut model = model.borrow_mut();
+            model.hover_tab = None;
+            model.hover = None;
+            show_full_name(hwnd, &mut model, None);
+        }
         WM_SETFOCUS | WM_KILLFOCUS | WM_SIZE => {}
         _ => return DefWindowProcW(hwnd, msg, w, l),
     }
     InvalidateRect(hwnd, null(), 0);
     0
+}
+
+unsafe fn track_leave(hwnd: HWND) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+    let mut track = TRACKMOUSEEVENT {
+        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_LEAVE,
+        hwndTrack: hwnd,
+        dwHoverTime: 0,
+    };
+    TrackMouseEvent(&mut track);
+}
+
+/// "Your files" and the switch's labels, made from the drawer's font.
+unsafe fn fonts(model: &Drawer, dpi: i32) -> (HFONT, HFONT) {
+    let (title, label) = model.fonts.get();
+    if !title.is_null() {
+        return (title, label);
+    }
+    let mut base = LOGFONTW::default();
+    GetObjectW(model.font, std::mem::size_of::<LOGFONTW>() as i32, (&mut base as *mut LOGFONTW).cast());
+    let make = |px: i32| {
+        let mut font = base;
+        font.lfHeight = -px * dpi / 96;
+        font.lfWeight = 650;
+        CreateFontIndirectW(&font)
+    };
+    let made = (make(19), make(15));
+    model.fonts.set(made);
+    made
+}
+
+/// Folder, Contents and the track around them: GTK's mode switcher, 4 px
+/// inside a 48 px pill, each label padded 19 px a side.
+unsafe fn tab_rects(dc: HDC, font: HFONT, dpi: i32) -> (RECT, RECT, RECT) {
+    let previous = SelectObject(dc, font);
+    let width = |text: &str| {
+        let text = crate::platform::wide(crate::i18n::tr(text));
+        let mut size = SIZE::default();
+        GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32 - 1, &mut size);
+        size.cx + 38 * dpi / 96
+    };
+    let (folder, contents) = (width("Folder"), width("Contents"));
+    SelectObject(dc, previous);
+    let (left, top, pad) = (4 * dpi / 96, 40 * dpi / 96, 4 * dpi / 96);
+    let height = 48 * dpi / 96;
+    let track = RECT { left, top, right: left + folder + contents + pad * 2, bottom: top + height };
+    let first = RECT { left: left + pad, top: top + pad, right: left + pad + folder, bottom: top + height - pad };
+    let second = RECT { left: first.right, right: first.right + contents, ..first };
+    (first, second, track)
 }
 
 /// A tooltip with the full name, only over a name drawn cut short.

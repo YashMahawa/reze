@@ -13,8 +13,9 @@ unsafe fn geometry(hwnd: HWND) -> (RECT, i32, usize) {
     let dpi = GetDpiForWindow(hwnd).max(96) as i32;
     let mut area = RECT::default();
     GetClientRect(hwnd, &mut area);
+    area.top = header(dpi);
     let row_height = 36 * dpi / 96;
-    (area, row_height, (area.bottom / row_height).max(1) as usize)
+    (area, row_height, ((area.bottom - area.top) / row_height).max(1) as usize)
 }
 
 unsafe fn describe(hwnd: HWND) -> Option<access::Model> {
@@ -23,10 +24,7 @@ unsafe fn describe(hwnd: HWND) -> Option<access::Model> {
     let names: Vec<String> = model
         .visible
         .iter()
-        .map(|&index| {
-            let path = &model.rows[index].path;
-            path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
-        })
+        .map(|&index| model.rows[index].title.clone())
         .collect();
     let rows: Vec<(usize, TreeRow)> = model
         .visible
@@ -39,7 +37,7 @@ unsafe fn describe(hwnd: HWND) -> Option<access::Model> {
         .collect();
     let shown = model.offset..(model.offset + page + 1).min(model.visible.len());
     Some(access::tree(
-        crate::i18n::tr("Workspace folders"),
+        crate::i18n::tr(if model.tab == Tab::Contents { "Contents" } else { "Workspace folders" }),
         &rows,
         model.selected,
         GetFocus() == hwnd,
@@ -72,8 +70,9 @@ unsafe fn act(hwnd: HWND, key: Option<u32>, action: Action) {
                 let open = model.open.contains(&index);
                 match action {
                     Action::Invoke if !folder => model.activate(hwnd),
-                    Action::Expand if folder && !open => model.activate(hwnd),
-                    Action::Collapse if folder && open => model.activate(hwnd),
+                    Action::Invoke if model.tab == Tab::Contents => model.activate(hwnd),
+                    Action::Expand if folder && !open => model.toggle(),
+                    Action::Collapse if folder && open => model.toggle(),
                     _ => {}
                 }
             }
