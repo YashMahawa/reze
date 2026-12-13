@@ -101,6 +101,9 @@ define_class!(
         #[unsafe(method(copyRemote:))]
         fn copy_remote(&self, sender: &NSButton) {
             let Some(client) = CLIENTS.get(sender.tag() as usize).copied() else { return };
+            if client == Client::ClaudeDesktop && !cloud_mcp::token_in_link() {
+                return;
+            }
             if let (Status::Online { url }, Ok(token)) = (cloud_mcp::status(), cloud_mcp::token()) {
                 copy(&crate::agent_clients::remote_config(client, &url, &token));
                 crate::agents_page::flash(sender, "Copied", "Copy");
@@ -305,8 +308,11 @@ impl Cloud {
         for (client, _, _, copy) in &w.agents {
             // The connector form needs the token in the link.
             let url_only = *client == Client::ClaudeDesktop && !cloud_mcp::token_in_link();
-            copy.setEnabled(online && !url_only);
+            // Faded but legible when it can't copy yet: AppKit's disabled
+            // title vanishes on a dark pill. The handler checks again.
             crate::settings_panel::restyle(copy);
+            copy.setAlphaValue(if online && !url_only { 1.0 } else { 0.5 });
+            copy.setAccessibilityEnabled(online && !url_only);
             copy.setToolTip(Some(&NSString::from_str(&if url_only {
                 tr("Turn on “Put the access token in the link” for claude.ai and Claude Desktop")
             } else {

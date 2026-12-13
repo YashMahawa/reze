@@ -324,7 +324,12 @@ fn button(document: &NSView, title: &str, target: &AnyObject, action: Sel, tag: 
     button.setTag(tag);
     button.setFont(Some(&NSFont::systemFontOfSize(15.0)));
     button.sizeToFit();
+    // Made after Settings took its colours (the list fills in later), so
+    // it takes GTK's pill itself, with the pill's padding.
+    let size = button.frame().size;
+    button.setFrameSize(objc2_foundation::NSSize::new(size.width + 20.0, size.height.max(30.0)));
     button.setFrameOrigin(NSPoint::new(x, y));
+    crate::settings_panel::restyle(&button);
     document.addSubview(&button);
     button
 }
