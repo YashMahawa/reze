@@ -38,6 +38,18 @@ pub(super) unsafe fn install(window: &Window, parent: HWND) {
         move |tabs, key, action| tab_action(&*window, tabs, key, action),
     );
     uia::attach(
+        window_ref.status.get(),
+        move |status| Some(status_model(&*window, status)),
+        move |status, key, action| {
+            if action == Action::Focus {
+                return;
+            }
+            if let Some(id) = key {
+                SendMessageW(GetParent(status), WM_COMMAND, id as usize, 0);
+            }
+        },
+    );
+    uia::attach(
         window_ref.study.get(),
         move |study| Some(study_model(&*window, study)),
         move |study, key, action| {
@@ -202,4 +214,15 @@ unsafe fn study_model(window: &Window, study: HWND) -> Model {
         }));
     }
     Model { root: Element::new(0, Role::Group, ""), items }
+}
+
+/// Source's status bar: the language, the caret's place, two toggles and
+/// the encoding.
+unsafe fn status_model(window: &Window, status: HWND) -> Model {
+    let mut items = vec![Element::new(0, Role::Text, "Markdown"), Element::new(0, Role::Text, window.caret_position())];
+    for (id, area, title) in window.status_buttons(status) {
+        items.push(Element::new(id as u32, Role::ToggleButton, title).at(rect(area)).toggled(window.status_on(id)));
+    }
+    items.push(Element::new(0, Role::Text, "UTF-8"));
+    Model { root: Element::new(0, Role::Group, tr("Source mode")), items }
 }
