@@ -814,6 +814,18 @@ impl Projection {
             line.forward_line();
             Some(start..line.offset())
         };
+        // While text is selected, a block already showing its source keeps
+        // showing it where the selection reaches (drawing it again would
+        // drop the selection mid-drag); nothing else opens, so Select All
+        // does not expand the note.
+        let selection = self.buffer.selection_bounds().map(|(start, end)| {
+            self.to_source(start.offset())..self.to_source(end.offset())
+        });
+        let drawn: HashSet<i32> = if selection.is_some() {
+            self.placements.borrow().iter().map(|entry| self.source_bounds(entry).start).collect()
+        } else {
+            HashSet::new()
+        };
         let found = self.find_range();
         let defer_media = self
             .defer_reveal
@@ -830,6 +842,7 @@ impl Projection {
                 !found
                     .as_ref()
                     .is_some_and(|hit| hit.start < range.end && range.start < hit.end)
+                    && !held_open(selection.as_ref(), &drawn, range)
                     && (!reveal_at(active.as_ref(), caret, range, element)
                         || defer_media
                             && matches!(
@@ -1646,6 +1659,25 @@ fn reveal_at(line: Option<&Range<i32>>, caret: i32, range: &Range<i32>, element:
     } else {
         (range.start..=range.end).contains(&caret)
     }
+}
+
+/// An element showing its source (not among the `drawn` starts) that the
+/// `selection` reaches stays open while the selection lasts.
+fn held_open(selection: Option<&Range<i32>>, drawn: &HashSet<i32>, range: &Range<i32>) -> bool {
+    selection.is_some_and(|selection| selection.start < range.end && range.start < selection.end && !drawn.contains(&range.start))
+}
+
+#[test]
+fn a_selection_keeps_open_blocks_open_and_opens_no_others() {
+    let drawn: HashSet<i32> = [40].into_iter().collect();
+    let block = 10..30;
+    // Dragging inside the open block keeps it open.
+    assert!(held_open(Some(&(12..20)), &drawn, &block));
+    // No selection, or one elsewhere: it follows the caret as before.
+    assert!(!held_open(None, &drawn, &block));
+    assert!(!held_open(Some(&(30..35)), &drawn, &block));
+    // A drawn block the selection crosses (Select All) stays drawn.
+    assert!(!held_open(Some(&(0..100)), &drawn, &(40..60)));
 }
 
 #[test]
