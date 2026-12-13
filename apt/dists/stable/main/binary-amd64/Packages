@@ -82,5 +82,5 @@ Description: transitional package: Super MD is now Reze
  This empty package installs reze and can be removed afterwards.
 Filename: pool/main/r/reze/super-md_0.8.0-beta.2_all.deb
 Size: 808
-MD5sum: eeac064ddea1cc6791ec7c0989352679
-SHA256: daf0f1f3438a5934d3b5d8419b2092e7190c6098b7978c824d2e4a0715166af8
+MD5sum: 0e27004f712e3bad97e63aa4c02c645c
+SHA256: b6771e5727875f1a2c38491494cadde7cb3c1aeece7221441bc85acc495313ff

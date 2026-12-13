@@ -8,14 +8,14 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: Reze — beautiful, fast native Markdown notes (formerly Super MD)
-Date: Sun, 13 Dec 2026 21:08:17 GMT
+Date: Sun, 13 Dec 2026 21:30:22 GMT
 SHA256:
- a95da42ff995bb05f8afa10f2539783d6c7ec82b8816302283d058053db4bb71       3735 main/binary-amd64/Packages
- 7da4f3e51e149d434b855cf58d45c9bd6e5e31f9588af7f6a60e240e14ca5a2f       1127 main/binary-amd64/Packages.gz
+ b8f4cc2e6568d946547770bc779eba777f0bbc292f591e8615b9affddf39c76e       3735 main/binary-amd64/Packages
+ ba20be79422b6e347f6112caa7ed1f66e2181b06860bfdfec57ce2133c999391       1126 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQR/L03gdJ/LbPJY9XHhA2MIbZNL9AUCax8JQQAKCRDhA2MIbZNL
-9MpDAQDz+fdpSwWbaCQzu4oW/aUqrbZAv4WVEPK0//i6PZQNwAEA8JBM1r9LzzqH
-B5ndfpg67eZEYGTkeQ8mP2Bx9So9nAo=
-=kHzS
+iHUEARYKAB0WIQR/L03gdJ/LbPJY9XHhA2MIbZNL9AUCax8ObgAKCRDhA2MIbZNL
+9B4GAP9LpfBQ7f+oQhl9UFWd99fmXqanROLrxJYqgr9GnWe3RgD/WkJyEGdbH0ZL
+KwDV32PMI6zbUQNHXWSI67a9KZMcEwM=
+=JGlo
 -----END PGP SIGNATURE-----
