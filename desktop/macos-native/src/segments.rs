@@ -16,6 +16,8 @@ const PAD: f64 = 16.0;
 
 pub struct Ivars {
     chosen: Cell<usize>,
+    /// The pills' (untranslated) titles: the theme names unless given.
+    labels: Vec<&'static str>,
     popup: OnceCell<Retained<NSPopUpButton>>,
     target: OnceCell<Retained<AnyObject>>,
     colors: RefCell<Option<(Retained<NSColor>, Retained<NSColor>, Retained<NSColor>, Retained<NSColor>)>>,
@@ -47,11 +49,11 @@ define_class!(
                 None => fallback,
             };
             let font = NSFont::systemFontOfSize_weight(15.0, unsafe { objc2_app_kit::NSFontWeightSemibold });
-            for (index, r) in Self::cells().into_iter().enumerate() {
+            for (index, r) in self.cells().into_iter().enumerate() {
                 let chosen = index == self.ivars().chosen.get();
                 (if chosen { &accent } else { &tonal }).setFill();
                 NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, HEIGHT / 2.0, HEIGHT / 2.0).fill();
-                let title = NSString::from_str(&crate::i18n::tr(crate::theme::SCHEMES[index].1));
+                let title = NSString::from_str(&crate::i18n::tr(self.ivars().labels[index]));
                 let color = if chosen { &on_accent } else { &text };
                 let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
                     NSDictionary::from_slices(&[NSFontAttributeName, NSForegroundColorAttributeName], &[&*font as &AnyObject, &**color as &AnyObject])
@@ -65,7 +67,7 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             let at = self.convertPoint_fromView(event.locationInWindow(), None);
-            let hit = Self::cells().into_iter().position(|r| {
+            let hit = self.cells().into_iter().position(|r| {
                 at.x >= r.origin.x && at.x <= r.origin.x + r.size.width && at.y >= r.origin.y && at.y <= r.origin.y + r.size.height
             });
             if let Some(index) = hit {
@@ -76,11 +78,11 @@ define_class!(
 );
 
 impl Segments {
-    fn widths() -> Vec<f64> {
+    fn widths_of(labels: &[&str]) -> Vec<f64> {
         let font = NSFont::systemFontOfSize_weight(15.0, unsafe { objc2_app_kit::NSFontWeightSemibold });
-        crate::theme::SCHEMES
+        labels
             .iter()
-            .map(|(_, name)| {
+            .map(|name| {
                 let attributes: Retained<NSDictionary<NSString, AnyObject>> =
                     unsafe { NSDictionary::from_slices(&[NSFontAttributeName], &[&*font as &AnyObject]) };
                 (unsafe { NSString::from_str(&crate::i18n::tr(name)).sizeWithAttributes(Some(&attributes)) }.width + 2.0 * PAD).ceil()
@@ -88,9 +90,9 @@ impl Segments {
             .collect()
     }
 
-    fn cells() -> Vec<NSRect> {
+    fn cells(&self) -> Vec<NSRect> {
         let mut x = 0.0;
-        Self::widths()
+        Self::widths_of(&self.ivars().labels)
             .into_iter()
             .map(|width| {
                 let r = NSRect::new(NSPoint::new(x, 0.0), NSSize::new(width, HEIGHT));
@@ -100,26 +102,42 @@ impl Segments {
             .collect()
     }
 
+    fn themes() -> Vec<&'static str> {
+        crate::theme::SCHEMES.iter().map(|(_, name)| *name).collect()
+    }
+
+    fn width_of(labels: &[&str]) -> f64 {
+        Self::widths_of(labels).iter().sum::<f64>() + GAP * (labels.len() as f64 - 1.0)
+    }
+
     pub fn width() -> f64 {
-        Self::widths().iter().sum::<f64>() + GAP * (crate::theme::SCHEMES.len() as f64 - 1.0)
+        Self::width_of(&Self::themes())
     }
 
     pub const HEIGHT: f64 = HEIGHT;
 
     pub fn new(mtm: MainThreadMarker, origin: NSPoint, popup: &NSPopUpButton, target: &AnyObject) -> Retained<Self> {
+        Self::with_labels(mtm, origin, popup, target, Self::themes(), "Theme")
+    }
+
+    /// Pills titled `labels` (translated when drawn), named `name` for
+    /// VoiceOver; a click picks the popup's item of the same index.
+    pub fn with_labels(mtm: MainThreadMarker, origin: NSPoint, popup: &NSPopUpButton, target: &AnyObject, labels: Vec<&'static str>, name: &str) -> Retained<Self> {
+        let width = Self::width_of(&labels);
         let this = Self::alloc(mtm).set_ivars(Ivars {
+            labels,
             chosen: Cell::new(0),
             popup: OnceCell::new(),
             target: OnceCell::new(),
             colors: RefCell::new(None),
         });
-        let frame = NSRect::new(origin, NSSize::new(Self::width(), HEIGHT));
+        let frame = NSRect::new(origin, NSSize::new(width, HEIGHT));
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         let _ = this.ivars().popup.set(popup.retain());
         let _ = this.ivars().target.set(target.retain());
         this.setAccessibilityElement(true);
         this.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityRadioGroupRole }));
-        this.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Theme"))));
+        this.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr(name))));
         this
     }
 
@@ -135,7 +153,7 @@ impl Segments {
 
     pub fn set_chosen(&self, index: usize) {
         self.ivars().chosen.set(index);
-        let value = NSString::from_str(&crate::theme::SCHEMES.get(index).map_or(String::new(), |(_, name)| crate::i18n::tr(name)));
+        let value = NSString::from_str(&self.ivars().labels.get(index).map_or(String::new(), |name| crate::i18n::tr(name)));
         unsafe { self.setAccessibilityValue(Some(&*value as &AnyObject)) };
         self.setNeedsDisplay(true);
     }
@@ -144,6 +162,25 @@ impl Segments {
         *self.ivars().colors.borrow_mut() = Some((accent.retain(), on_accent.retain(), tonal.retain(), text.retain()));
         self.setNeedsDisplay(true);
     }
+}
+
+thread_local! {
+    /// Pill rows outside the Theme row, coloured with the Settings panel.
+    static ADOPTED: RefCell<Vec<Retained<Segments>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Colour `segments` with the panel's theme from now on.
+pub fn adopt(segments: &Segments) {
+    ADOPTED.with(|all| all.borrow_mut().push(segments.retain()));
+}
+
+/// The panel's colours for every adopted pill row.
+pub fn color_adopted(accent: &NSColor, on_accent: &NSColor, tonal: &NSColor, text: &NSColor) {
+    ADOPTED.with(|all| {
+        for segments in all.borrow().iter() {
+            segments.set_colors(accent, on_accent, tonal, text);
+        }
+    });
 }
 
 pub struct ToggleIvars {

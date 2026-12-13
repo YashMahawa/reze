@@ -21,6 +21,9 @@ const WIDTH: f64 = 560.0;
 pub struct Ivars {
     status: RefCell<Option<Retained<NSTextField>>>,
     message: RefCell<Option<Retained<NSTextField>>>,
+    /// The page, its Local and Cloud halves, and the Cloud page's controller.
+    halves: RefCell<Option<(Retained<NSView>, Retained<NSView>, Retained<NSView>)>>,
+    cloud: RefCell<Option<Retained<crate::agents_cloud::Cloud>>>,
 }
 
 define_class!(
@@ -69,6 +72,23 @@ define_class!(
                     Err(error) => this.say(&error),
                 }
             });
+        }
+
+        /// Local MCP or Cloud MCP, as GTK's tabs.
+        #[unsafe(method(halfChosen:))]
+        fn half_chosen(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            let cloud = sender.indexOfSelectedItem() == 1;
+            if let Some((page, local, remote)) = self.ivars().halves.borrow().as_ref() {
+                local.setHidden(cloud);
+                remote.setHidden(!cloud);
+                let shown = if cloud { remote } else { local };
+                page.setFrameSize(NSSize::new(page.frame().size.width, TOP + shown.frame().size.height));
+            }
+            if cloud {
+                if let Some(page) = self.ivars().cloud.borrow().as_ref() {
+                    page.refresh();
+                }
+            }
         }
 
         #[unsafe(method(exportSkill:))]
@@ -128,7 +148,7 @@ fn later<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: imp
 }
 
 /// Show `title` on `button` for a moment, then `back`.
-fn flash(button: &NSButton, title: &str, back: &'static str) {
+pub(crate) fn flash(button: &NSButton, title: &str, back: &'static str) {
     button.setTitle(&NSString::from_str(&tr(title)));
     let button = button.retain();
     let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
@@ -140,7 +160,7 @@ fn flash(button: &NSButton, title: &str, back: &'static str) {
     }
 }
 
-fn label(mtm: MainThreadMarker, page: &NSView, value: &str, x: f64, y: f64, width: f64, bold: bool, muted: bool) -> Retained<NSTextField> {
+pub(crate) fn label(mtm: MainThreadMarker, page: &NSView, value: &str, x: f64, y: f64, width: f64, bold: bool, muted: bool) -> Retained<NSTextField> {
     let field = NSTextField::wrappingLabelWithString(&NSString::from_str(value), mtm);
     let font = if bold { NSFont::boldSystemFontOfSize(15.0) } else { NSFont::systemFontOfSize(15.0) };
     field.setFont(Some(&font));
@@ -164,12 +184,69 @@ fn push(mtm: MainThreadMarker, page: &NSView, title: &str, target: &Target, acti
     right - width - 8.0
 }
 
-/// The page, in a flipped view `page` (its height is set to fit).
+/// Where the Local and Cloud halves start, under their switch.
+const TOP: f64 = 66.0;
+
+/// The page, in a flipped view `page` (its height is set to fit): GTK's
+/// Local MCP / Cloud MCP switch over the two halves.
 pub fn build(mtm: MainThreadMarker, page: &NSView) {
     let target = TARGET.with(|slot| {
         slot.borrow_mut()
             .get_or_insert_with(|| {
-                let made = Target::alloc(mtm).set_ivars(Ivars { status: RefCell::new(None), message: RefCell::new(None) });
+                let made = Target::alloc(mtm).set_ivars(Ivars {
+                    status: RefCell::new(None),
+                    message: RefCell::new(None),
+                    halves: RefCell::new(None),
+                    cloud: RefCell::new(None),
+                });
+                unsafe { msg_send![super(made), init] }
+            })
+            .clone()
+    });
+    let popup = objc2_app_kit::NSPopUpButton::new(mtm);
+    for name in ["Local MCP", "Cloud MCP"] {
+        popup.addItemWithTitle(&NSString::from_str(&tr(name)));
+    }
+    unsafe {
+        popup.setTarget(Some(&target));
+        popup.setAction(Some(sel!(halfChosen:)));
+    }
+    let switch = crate::segments::Segments::with_labels(mtm, NSPoint::new(X, 16.0), &popup, &target, vec!["Local MCP", "Cloud MCP"], "Connection");
+    page.addSubview(&switch);
+    crate::segments::adopt(&switch);
+    let width = page.frame().size.width;
+    let local = crate::settings_panel::flipped_page(mtm, 100.0);
+    local.setFrame(NSRect::new(NSPoint::new(0.0, TOP), NSSize::new(width, 100.0)));
+    page.addSubview(&local);
+    build_local(mtm, &local);
+    let remote = crate::settings_panel::flipped_page(mtm, 100.0);
+    remote.setFrame(NSRect::new(NSPoint::new(0.0, TOP), NSSize::new(width, 100.0)));
+    remote.setHidden(true);
+    page.addSubview(&remote);
+    let outer = page.retain();
+    let (shown_local, shown_remote) = (local.clone(), remote.clone());
+    let cloud = crate::agents_cloud::build(mtm, &remote, move |height| {
+        // The page follows the Cloud half's height while it is shown.
+        if !shown_remote.isHidden() {
+            outer.setFrameSize(NSSize::new(outer.frame().size.width, TOP + height));
+        }
+    });
+    page.setFrameSize(NSSize::new(width, TOP + shown_local.frame().size.height));
+    *target.ivars().halves.borrow_mut() = Some((page.retain(), local, remote));
+    *target.ivars().cloud.borrow_mut() = Some(cloud);
+}
+
+/// GTK's Local MCP half.
+fn build_local(mtm: MainThreadMarker, page: &NSView) {
+    let target = TARGET.with(|slot| {
+        slot.borrow_mut()
+            .get_or_insert_with(|| {
+                let made = Target::alloc(mtm).set_ivars(Ivars {
+                    status: RefCell::new(None),
+                    message: RefCell::new(None),
+                    halves: RefCell::new(None),
+                    cloud: RefCell::new(None),
+                });
                 unsafe { msg_send![super(made), init] }
             })
             .clone()

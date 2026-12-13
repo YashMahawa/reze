@@ -112,3 +112,35 @@ pub(crate) fn write_skill_zip(path: &Path) -> std::io::Result<()> {
         }
     }
 }
+
+/// What to paste to reach Super MD through the cloud tunnel. `url` is the
+/// MCP endpoint (…/mcp) for clients that send the token as a header.
+pub(crate) fn remote_config(client: Client, url: &str, token: &str) -> String {
+    let bearer = format!("Bearer {token}");
+    match client {
+        Client::ClaudeCode => format!(
+            "claude mcp add --scope user --transport http super-md {} --header {}",
+            shell_quote(url),
+            shell_quote(&format!("Authorization: {bearer}"))
+        ),
+        Client::ClaudeDesktop => connector_url(url, token),
+        Client::Codex => format!(
+            "[mcp_servers.super-md]\nurl = {}\nhttp_headers = {{ Authorization = {} }}\n",
+            toml_string(url),
+            toml_string(&bearer)
+        ),
+        Client::Antigravity => pretty(json!({ "mcpServers": { "super-md": {
+            "serverUrl": url, "headers": { "Authorization": bearer } } } })),
+        Client::Gemini => pretty(json!({ "mcpServers": { "super-md": {
+            "httpUrl": url, "headers": { "Authorization": bearer } } } })),
+        Client::Cursor => pretty(json!({ "mcpServers": { "super-md": {
+            "url": url, "headers": { "Authorization": bearer } } } })),
+    }
+}
+
+/// The URL-only form for web connectors (Claude, ChatGPT): the token is a
+/// secret path segment, so the whole URL is a credential.
+pub(crate) fn connector_url(url: &str, token: &str) -> String {
+    let base = url.trim_end_matches('/').trim_end_matches("/mcp");
+    format!("{base}/s/{token}/mcp")
+}
