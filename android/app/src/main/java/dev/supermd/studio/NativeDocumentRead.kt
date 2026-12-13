@@ -481,18 +481,8 @@ internal fun NativeDocumentRead(
                     }
                 }) {
                     if (index == 0) properties?.let { PropertiesCard(it, context.size) }
-                    // GTK's shared margins collapse with the block above: a callout
-                    // keeps 1.55em outside, so it tops up what the block above left.
-                    val item = items[index]
-                    if (index > 0 && item is ReadItem.Quote && item.callout != null) {
-                        val above = blockBottom(items[index - 1], context.size)
-                        if (context.size * 1.55f > above) androidx.compose.foundation.layout.Spacer(Modifier.height((context.size * 1.55f - above).dp))
-                    }
-                    when (val item = items[index]) {
-                        is ReadItem.Single -> ReadBlock(item.block, context)
-                        is ReadItem.Table -> ReadTable(item.rows, context)
-                        is ReadItem.Quote -> ReadQuote(item, context)
-                    }
+                    ReadGap(items.getOrNull(index - 1), items[index], context.size)
+                    ReadItemView(items[index], context)
                 }
             }
         }
@@ -517,13 +507,7 @@ internal fun ReadExcerpt(markdown: String, modifier: Modifier = Modifier) {
     val shown = items
     if (shown == null) Text(markdown, modifier, color = palette.onSurfaceVariant)
     else Column(modifier) {
-        shown.forEach { item ->
-            when (item) {
-                is ReadItem.Single -> ReadBlock(item.block, context)
-                is ReadItem.Table -> ReadTable(item.rows, context)
-                is ReadItem.Quote -> ReadQuote(item, context)
-            }
-        }
+        shown.forEachIndexed { index, item -> ReadGap(shown.getOrNull(index - 1), item, context.size); ReadItemView(item, context) }
     }
 }
 
@@ -547,12 +531,12 @@ private fun ReadBlock(block: NativeReadBlock, context: ReadContext) {
     val palette = MaterialTheme.colorScheme
     if (block.summary >= 0) return DetailsSummary(block, context)
     when (block.kind) {
-        "rule" -> HorizontalDivider(Modifier.padding(vertical = 16.dp), color = palette.outlineVariant)
+        "rule" -> HorizontalDivider(Modifier.padding(vertical = (context.size * 0.75f).dp), color = palette.outlineVariant)
         "code" -> ReadCode(block, context)
         "heading" -> {
             val scale = headingScale[(block.level - 1).coerceIn(0, 5)]
             // Headings get room above them, as on the desktop apps, so sections read apart.
-            Paragraph(block.runs, context, context.size * scale, Modifier.padding(top = (context.size * scale * 1.05f).dp, bottom = (context.size * 0.5f).dp).semantics { heading() },
+            Paragraph(block.runs, context, context.size * scale, Modifier.semantics { heading() },
                 weight = if (block.level == 1) FontWeight.ExtraBold else FontWeight.Bold, leading = 1.23f, align = textAlignFor(block.align))
         }
         // Paragraphs breathe (about 0.9 em apart); list items sit closer but
@@ -562,7 +546,7 @@ private fun ReadBlock(block: NativeReadBlock, context: ReadContext) {
         else -> {
             val depth = block.listDepth.coerceAtMost(6)
             val step = context.size * 1.5f
-            val bottom = (context.size * if (depth > 0) 0.6f else 0.9f).dp
+            val bottom = 0.dp
             val split = remember(block) { listMarker(block) }
             if (depth > 0 && split != null) {
                 val (marker, rest) = split
@@ -1097,7 +1081,7 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
     val colours = remember(dark, palette.primary) { CodeColours(palette.primary, if (dark) Color(0xFF8BD5A0) else Color(0xFF1E7A3C),
         if (dark) Color(0xFFF2B866) else Color(0xFFA0570B), palette.onSurfaceVariant) }
     val highlighted = remember(code, language, colours) { highlightCode(code, language, colours) }
-    Column(Modifier.fillMaxWidth().padding(bottom = CODE_OUTSIDE).clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainerHigh)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainerHigh)) {
         // The header GTK and Windows draw: language, line count, copy, fold.
         Row(Modifier.fillMaxWidth().background(palette.surfaceContainerHighest).padding(start = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // Collapse on the left, as on the desktop apps.
@@ -1175,28 +1159,71 @@ internal fun ReadStepMarkdown(markdown: String, context: ReadContext, part: Bool
         }
     }
     // The presenter's landscape slide: pictures (part = true) beside the text (false).
-    items.filter { part == null || isPictureItem(it) == part }.forEach { item ->
-        when (item) {
-            is ReadItem.Single -> ReadBlock(item.block, context)
-            is ReadItem.Table -> ReadTable(item.rows, context)
-            is ReadItem.Quote -> ReadQuote(item, context)
-        }
-    }
+    val shown = items.filter { part == null || isPictureItem(it) == part }
+    shown.forEachIndexed { index, item -> ReadGap(shown.getOrNull(index - 1), item, context.size); ReadItemView(item, context) }
 }
 
 /** `.code-disclosure`'s 16 px outside margin, as GTK. */
 private val CODE_OUTSIDE = 16.dp
 
-/** The space (dp) a block leaves below itself, for the next block's collapsing margin. */
-private fun blockBottom(item: ReadItem, size: Float): Float = when (item) {
-    is ReadItem.Quote -> if (item.callout != null) size * 1.55f else 12f
-    is ReadItem.Table -> 12f
-    is ReadItem.Single -> when (item.block.kind) {
-        "heading" -> size * 0.5f
-        "code" -> CODE_OUTSIDE.value
-        "rule" -> 16f
-        else -> size * if (item.block.listDepth > 0) 0.6f else 0.9f
+/** Heading margins in em of the heading's own size (GTK `reader_layout::HEADINGS`). */
+private val headingAbove = floatArrayOf(0.25f, 1.75f, 1.75f, 1.33f, 1.67f, 2.33f)
+private val headingBelow = floatArrayOf(0.67f, 0.83f, 1.0f, 1.33f, 1.67f, 2.33f)
+
+/**
+ * A block's outside margins in dp, (top, bottom), as GTK's Read lays them out
+ * from the shared reader CSS: a paragraph .95em, a table 1.4em, a step deck
+ * 1.45em, display maths 1.5em, a callout 1.55em, code 16 px. Neighbours'
+ * margins collapse to the larger, so every platform spaces a note alike.
+ */
+internal fun readMargins(item: ReadItem, size: Float): Pair<Float, Float> {
+    fun both(em: Float) = size * em to size * em
+    return when (item) {
+        is ReadItem.Quote -> both(if (item.callout != null) 1.55f else 1f)
+        is ReadItem.Table -> both(1.4f)
+        is ReadItem.Single -> {
+            val block = item.block
+            val language = block.language.lowercase(Locale.ROOT).removePrefix("reze-").removePrefix("smd-")
+            when {
+                block.kind == "heading" -> {
+                    val level = (block.level - 1).coerceIn(0, 5)
+                    val own = size * headingScale[level]
+                    own * headingAbove[level] to own * headingBelow[level]
+                }
+                block.kind == "rule" -> both(0.5f)
+                block.kind == "code" && language == "steps" -> both(1.45f)
+                block.kind == "code" && isPictureItem(item) -> both(0.95f)
+                block.kind == "code" -> CODE_OUTSIDE.value to CODE_OUTSIDE.value
+                // DisplayMath pads itself 10 dp above and below.
+                block.runs.size == 1 && block.runs[0].kind == "displayMath" -> (size * 1.5f - 10f).coerceAtLeast(0f).let { it to it }
+                block.listDepth > 0 -> both(1f)
+                else -> both(0.95f)
+            }
+        }
     }
+}
+
+/** List items carry no margin between them (`li`); the list as a whole keeps 1em. */
+private fun isListItem(item: ReadItem?) = (item as? ReadItem.Single)?.block?.let { it.listDepth > 0 && it.kind != "heading" } == true
+
+/** The collapsed gap above [item]: the larger of the two neighbours' margins. */
+internal fun readGap(previous: ReadItem?, item: ReadItem, size: Float): Float {
+    if (previous == null) return 0f
+    if (isListItem(previous) && isListItem(item)) return 0f
+    return maxOf(readMargins(previous, size).second, readMargins(item, size).first)
+}
+
+@Composable
+private fun ReadGap(previous: ReadItem?, item: ReadItem, size: Float) {
+    val gap = readGap(previous, item, size)
+    if (gap > 0f) androidx.compose.foundation.layout.Spacer(Modifier.height(gap.dp))
+}
+
+@Composable
+private fun ReadItemView(item: ReadItem, context: ReadContext) = when (item) {
+    is ReadItem.Single -> ReadBlock(item.block, context)
+    is ReadItem.Table -> ReadTable(item.rows, context)
+    is ReadItem.Quote -> ReadQuote(item, context)
 }
 
 /** A block that is a picture or diagram: a lone image, or a fence drawn as a picture. */
@@ -1229,21 +1256,21 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
     // a 4 px accent bar inset 12 px, and the kind's icon before the title.
     val accent = if (kind == null) palette.outline else calloutColor(kind, context.dark, palette.primary)
     val shape = RoundedCornerShape(14.dp)
-    Box(Modifier.fillMaxWidth().padding(bottom = if (kind == null) 12.dp else (context.size * 1.55f).dp).clip(shape).background(palette.surface).background(accent.copy(alpha = if (kind == null) 0.05f else 0.08f))
+    Box(Modifier.fillMaxWidth().clip(shape).background(palette.surface).background(accent.copy(alpha = if (kind == null) 0.05f else 0.08f))
         .border(1.dp, accent.copy(alpha = if (kind == null) 0.3f else 0.36f), shape)) {
         Box(Modifier.matchParentSize().padding(vertical = 12.dp).wrapContentWidth(Alignment.Start).width(4.dp)
             .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(accent.copy(alpha = if (kind == null) 0.5f else 1f)))
         // `[!kind]-` starts folded and `[!kind]+` open, as Obsidian; the title folds it.
         val fold = item.blocks.firstOrNull()?.calloutFold?.takeIf { kind != null }
         var open by androidx.compose.runtime.saveable.rememberSaveable(item.blocks.firstOrNull()?.source) { mutableStateOf(fold != "folded") }
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = if (open) 2.dp else 10.dp)
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = if (open) (14f + context.size * 0.3f).dp else 10.dp)
             .animateContentSize()) {
             item.blocks.forEachIndexed { index, block ->
                 if (index == 0 && kind != null) {
                     val title = block.plainText.substringBefore('\n')
                     val name = title.ifBlank { kind.replaceFirstChar { it.titlecase(Locale.ROOT) } }
                     val stateText = stringResource(if (open) R.string.callout_expanded else R.string.callout_collapsed)
-                    Row(Modifier.fillMaxWidth().padding(bottom = if (open) 6.dp else 0.dp)
+                    Row(Modifier.fillMaxWidth().padding(bottom = if (open) (context.size * 0.49f).dp else 0.dp)
                         .then(if (fold != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button,
                             onClickLabel = name) { open = !open }.semantics { stateDescription = stateText } else Modifier),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -1256,7 +1283,10 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
                     }
                     val rest = block.runs.dropTitle(title.length)
                     if (open && rest.isNotEmpty()) ReadBlock(block.copy(runs = rest), context)
-                } else if (open) ReadBlock(block, context)
+                } else if (open) {
+                    if (index > 0) ReadGap(ReadItem.Single(item.blocks[index - 1]), ReadItem.Single(block), context.size)
+                    ReadBlock(block, context)
+                }
             }
         }
     }
@@ -1303,7 +1333,7 @@ private fun ReadTable(rows: List<NativeReadBlock>, context: ReadContext) {
     val columns = cells.maxOf { it.size }
     val density = LocalDensity.current
     val mathColumns = remember(cells) { BooleanArray(columns) { c -> cells.any { row -> row.getOrElse(c) { emptyList() }.any { it.kind == "math" } } } }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
     val viewport = constraints.maxWidth
     // Row bottoms from the last layout: the header band and the row rules are
     // drawn full row height and width, never per cell (cells differ in height).

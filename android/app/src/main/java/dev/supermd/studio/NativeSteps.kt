@@ -114,7 +114,7 @@ private fun StepDeckContent(
     val pager = rememberPagerState(initialPage = initialPage) { deck.steps.size }
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
-    val modifier = if (presenting) Modifier.fillMaxSize().safeDrawingPadding() else Modifier.fillMaxWidth().padding(bottom = 12.dp)
+    val modifier = if (presenting) Modifier.fillMaxSize().safeDrawingPadding() else Modifier.fillMaxWidth()
     Surface(modifier, shape = if (presenting) MaterialTheme.shapes.extraSmall else androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         color = if (presenting) colors.surface else colors.surfaceContainerLow,
         border = if (presenting) null else androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
