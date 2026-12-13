@@ -125,6 +125,27 @@ pub(crate) fn engine_path() -> Option<std::path::PathBuf> {
 
 fn main() {
     #[cfg(windows)]
+    {
+        // A panic in a window callback ends the process; say why first,
+        // and keep it in %LOCALAPPDATA%\Reze\crash.log.
+        std::panic::set_hook(Box::new(|info| {
+            let text = format!("{info}\n{}", std::backtrace::Backtrace::force_capture());
+            if let Some(dir) = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Reze")) {
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::fs::write(dir.join("crash.log"), &text);
+            }
+            let message: Vec<u16> = format!("Reze stopped because of a bug:\n\n{info}").encode_utf16().chain([0]).collect();
+            unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                    std::ptr::null_mut(),
+                    message.as_ptr(),
+                    windows_sys::w!("Reze"),
+                    windows_sys::Win32::UI::WindowsAndMessaging::MB_OK | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR,
+                );
+            }
+        }));
+    }
+    #[cfg(windows)]
     platform::run();
     #[cfg(not(windows))]
     eprintln!("This Reze preview runs on Windows.");
