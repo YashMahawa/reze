@@ -24,6 +24,8 @@ mod editor;
 mod export;
 #[cfg(any(windows, test))]
 mod find;
+#[cfg(any(windows, test))]
+mod folding;
 #[cfg(windows)]
 mod fonts;
 #[cfg(any(windows, test))]

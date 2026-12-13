@@ -863,9 +863,10 @@ fn normal(ink: u32, em: u32) -> CHARFORMAT2W {
 }
 
 /// Source's reset: effects and colour only, keeping Source's own font and size.
+// Source folding owns CFM_HIDDEN, including across syntax refreshes.
 fn plain(ink: u32) -> CHARFORMAT2W {
     let mut style = CHARFORMAT2W::default();
-    style.Base.dwMask = CFM_HIDDEN | CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT | CFM_UNDERLINE | CFM_UNDERLINETYPE | CFM_COLOR | CFM_OFFSET;
+    style.Base.dwMask = CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT | CFM_UNDERLINE | CFM_UNDERLINETYPE | CFM_COLOR | CFM_OFFSET;
     style.Base.crTextColor = COLORREF(ink);
     style
 }
