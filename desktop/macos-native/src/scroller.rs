@@ -31,6 +31,11 @@ pub fn set_colors(ink: &crate::style::Ink) {
     });
 }
 
+/// The palette's text and accent, for other drawn controls.
+pub fn palette() -> (Retained<NSColor>, Retained<NSColor>) {
+    colors()
+}
+
 fn colors() -> (Retained<NSColor>, Retained<NSColor>) {
     COLORS.with(|colors| colors.borrow().clone()).unwrap_or_else(|| (NSColor::labelColor(), NSColor::controlAccentColor()))
 }
