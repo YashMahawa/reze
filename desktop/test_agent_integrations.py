@@ -1,6 +1,7 @@
 """Agent integrations: skill copies and MCP entries for each AI client."""
 import json
 import os
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -16,6 +17,7 @@ class IntegrationTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.home = Path(self.folder.name)
+        self.claude = self.home / ("Library/Application Support/Claude" if sys.platform == "darwin" else ".config/Claude")
         env = {"HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config"),
                "XDG_DATA_HOME": str(self.home / ".local/share"), "PATH": "/nonexistent"}
         for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "CURSOR_HOME"):
@@ -29,9 +31,16 @@ class IntegrationTest(unittest.TestCase):
         self.env.stop()
         self.folder.cleanup()
 
+    @patch("sys.platform", "darwin")
+    def test_macos_uses_application_support_for_claude_but_xdg_for_sessions(self):
+        with patch.dict(os.environ, XDG_DATA_HOME="~/Reze data"):
+            self.assertEqual(ai.sessions_dir(), self.home / "Reze data/SuperMD/super-md/qt-studio/agent-sessions")
+        self.assertEqual(ai.client("claude-desktop").config_file(),
+                         self.home / "Library/Application Support/Claude/claude_desktop_config.json")
+
     def test_detects_only_present_agents(self):
         (self.home / ".codex").mkdir()
-        (self.home / ".config/Claude").mkdir(parents=True)
+        self.claude.mkdir(parents=True)
         found = {item["client"]: item["detected"] for item in ai.detect()}
         self.assertEqual(found, {"claude-code": False, "claude-desktop": True, "codex": True,
                                  "antigravity": False, "gemini": False, "cursor": False})
@@ -48,10 +57,10 @@ class IntegrationTest(unittest.TestCase):
         for rel in ("SKILL.md", "references/visual-authoring.md", "assets/study-visual-example.png",
                     "assets/study-visual-example.svg"):
             self.assertTrue((skill / rel).is_file(), rel)
-        self.assertFalse((self.home / ".config/Claude/skills").exists(), "Claude Desktop takes skills as a zip")
+        self.assertFalse((self.claude / "skills").exists(), "Claude Desktop takes skills as a zip")
         sessions = str(self.home / ".local/share/SuperMD/super-md/qt-studio/agent-sessions")
         expected = {"command": LAUNCHER, "args": ["agent", "mcp", "--live-sessions-dir", sessions]}
-        for path in (".claude.json", ".config/Claude/claude_desktop_config.json", ".gemini/settings.json",
+        for path in (".claude.json", self.claude / "claude_desktop_config.json", ".gemini/settings.json",
                      ".gemini/antigravity/mcp_config.json", ".cursor/mcp.json"):
             config = json.loads((self.home / path).read_text())
             self.assertEqual(config["mcpServers"]["super-md"], expected, path)

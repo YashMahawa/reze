@@ -186,6 +186,8 @@ for arch in $built; do
   "$app/Contents/Resources/agent/$arch/reze" mcp --help >/dev/null
 done
 "$app/Contents/Resources/bin/reze" mcp --help >/dev/null
+"$app/Contents/Resources/bin/reze" agent mcp --help >/dev/null
+test "$("$app/Contents/Resources/bin/reze" agent runtime-status)" = ready
 
 stage=$(mktemp -d)
 cp -R "$app" "$stage/"
