@@ -767,7 +767,37 @@ fn redraw_radios(view: &NSView) {
     }
 }
 
+/// Marks a push button as its page's main action, filled with the accent
+/// (GTK's suggested-action) rather than tonal; `false` turns it back.
+pub(crate) fn set_primary(button: &NSButton, primary: bool) {
+    use objc2_app_kit::NSUserInterfaceItemIdentification;
+    let id = if primary { PRIMARY } else { "" };
+    button.setIdentifier(Some(&objc2_foundation::NSString::from_str(id)));
+    if let Some(ink) = INK.with(|ink| ink.borrow().clone()) {
+        if primary {
+            button.setBezelColor(Some(&ink.0));
+            button.setContentTintColor(Some(&ink.1));
+        } else {
+            button.setBezelColor(Some(&ink.2));
+            button.setContentTintColor(Some(&ink.0));
+        }
+    }
+}
+
+const PRIMARY: &str = "reze.primary";
+
+fn is_primary(button: &NSButton) -> bool {
+    use objc2_app_kit::NSUserInterfaceItemIdentification;
+    button.identifier().is_some_and(|id| id.to_string() == PRIMARY)
+}
+
+thread_local! {
+    /// The panel's accent, on-accent and tonal colours, for set_primary.
+    static INK: RefCell<Option<(Retained<NSColor>, Retained<NSColor>, Retained<NSColor>)>> = const { RefCell::new(None) };
+}
+
 fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
+    INK.with(|slot| *slot.borrow_mut() = Some((ink.accent.clone(), ink.on_accent.clone(), ink.tonal.clone())));
     for child in view.subviews().iter() {
         if let Some(switch) = child.downcast_ref::<objc2_app_kit::NSSwitch>() {
             if !switch.isHidden() {
@@ -779,8 +809,14 @@ fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
             slider.setTrackFillColor(Some(&ink.accent));
         } else if let Some(button) = child.downcast_ref::<NSButton>().filter(|button| button.bezelStyle() == objc2_app_kit::NSBezelStyle::Push) {
             // Push buttons only: a checkbox or radio keeps its own look.
-            button.setBezelColor(Some(&ink.tonal));
-            button.setContentTintColor(Some(&ink.accent));
+            // A page's main action (GTK's suggested-action) is filled.
+            if is_primary(button) {
+                button.setBezelColor(Some(&ink.accent));
+                button.setContentTintColor(Some(&ink.on_accent));
+            } else {
+                button.setBezelColor(Some(&ink.tonal));
+                button.setContentTintColor(Some(&ink.accent));
+            }
         }
         theme_controls(&child, ink);
     }

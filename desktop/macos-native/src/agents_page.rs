@@ -16,7 +16,6 @@ use crate::agent_clients::CLIENTS;
 use crate::i18n::tr;
 
 const X: f64 = 24.0;
-const WIDTH: f64 = 560.0;
 
 pub struct Ivars {
     status: RefCell<Option<Retained<NSTextField>>>,
@@ -242,8 +241,10 @@ pub fn build(mtm: MainThreadMarker, page: &NSView) {
     }
 }
 
-/// GTK's Local MCP half.
+/// GTK's Local MCP half, as wide as its page.
 fn build_local(mtm: MainThreadMarker, page: &NSView) {
+    #[allow(non_snake_case)]
+    let WIDTH = (page.frame().size.width - 2.0 * X).max(480.0);
     let target = TARGET.with(|slot| {
         slot.borrow_mut()
             .get_or_insert_with(|| {
