@@ -399,6 +399,10 @@ fn track_active_note(browser: &gtk::Box, rows: &gtk::SingleSelection, current: R
     // Event driven: re-checked when the active note changes, the folder's
     // listing changes or the sidebar is shown; never on a timer.
     let (weak_browser, weak_rows) = (browser.downgrade(), rows.downgrade());
+    // DirectoryList populates each level asynchronously. Stop opening folders
+    // once the note is visible so a manual collapse stays collapsed.
+    let last_target = RefCell::new(None);
+    let pending = std::cell::Cell::new(false);
     let sync = Rc::new(move || -> bool {
         let (Some(browser), Some(rows)) = (weak_browser.upgrade(), weak_rows.upgrade()) else {
             return false;
@@ -412,12 +416,17 @@ fn track_active_note(browser: &gtk::Box, rows: &gtk::SingleSelection, current: R
                 && tab.host.upgrade().is_some_and(|host| Some(host.window.upcast_ref::<gtk::Window>()) == window.as_ref())
         });
         let file = active.filter(|tab| !tab.document.untitled.get()).map(|tab| tab.document.file.clone());
-        let _ = &current;
-        // Any shown row, at any depth of the tree.
-        let position = file
-            .as_ref()
-            .and_then(|file| (0..rows.n_items()).find(|&index| row_file(rows.item(index).as_ref()).is_some_and(|(row, _)| row.equal(file))))
+        let folder = current.borrow().as_ref().map(|location| location.folder.clone());
+        let target = (folder, file.clone());
+        if last_target.borrow().as_ref() != Some(&target) {
+            pending.set(true);
+            last_target.replace(Some(target));
+        }
+        let position = file.as_ref().and_then(|file| active_position(&rows, file, pending.get()))
             .unwrap_or(gtk::INVALID_LIST_POSITION);
+        if position != gtk::INVALID_LIST_POSITION {
+            pending.set(false);
+        }
         if rows.selected() != position {
             rows.set_selected(position);
         }
@@ -704,4 +713,48 @@ pub(super) fn is_note_path(path: &std::path::Path) -> bool {
             .iter()
             .any(|extension| suffix.eq_ignore_ascii_case(extension))
     })
+}
+
+fn active_position(rows: &gtk::SingleSelection, file: &gio::File, reveal: bool) -> Option<u32> {
+    for index in 0..rows.n_items() {
+        let item = rows.item(index);
+        let Some((entry, folder)) = row_file(item.as_ref()) else { continue };
+        if entry.equal(file) {
+            return Some(index);
+        }
+        if reveal && folder && file.has_prefix(&entry) {
+            let row = item.and_downcast::<gtk::TreeListRow>()?;
+            if !row.is_expanded() {
+                row.set_expanded(true);
+                // The model just changed. Resume on the items-changed idle.
+                return None;
+            }
+        }
+    }
+    None
+}
+
+#[gtk::test]
+fn reveal_nested_note_once_and_respect_manual_collapse() {
+    fn entry(path: &str, kind: gio::FileType) -> gio::ListStore {
+        let store = gio::ListStore::new::<gio::FileInfo>();
+        let info = gio::FileInfo::new();
+        info.set_file_type(kind);
+        info.set_attribute_object("standard::file", &gio::File::for_path(path));
+        store.append(&info);
+        store
+    }
+    let tree = gtk::TreeListModel::new(entry("/work/week", gio::FileType::Directory), false, false, |item| {
+        let info = item.downcast_ref::<gio::FileInfo>()?;
+        is_folder(info).then(|| entry("/work/week/day.md", gio::FileType::Regular).upcast())
+    });
+    let rows = gtk::SingleSelection::new(Some(tree.clone()));
+    let note = gio::File::for_path("/work/week/day.md");
+    active_position(&rows, &gio::File::for_path("/work/weekend/day.md"), true);
+    assert_eq!(rows.n_items(), 1);
+    active_position(&rows, &note, true);
+    assert_eq!(active_position(&rows, &note, true), Some(1));
+    tree.row(0).unwrap().set_expanded(false);
+    assert_eq!(active_position(&rows, &note, false), None);
+    assert_eq!(rows.n_items(), 1);
 }
