@@ -240,6 +240,24 @@ _SVG_ACTIVE = frozenset(("script", "foreignobject", "iframe", "object", "embed")
 _SVG_ANIMATIONS = frozenset(("set", "animate", "animatemotion", "animatetransform", "animatecolor"))
 _CSS_EXTERNAL_URL = re.compile(r"url\(\s*['\"]?\s*(?:https?:|//|file:)", re.IGNORECASE)
 _SCRIPT_URL = re.compile(r"(?:java|vb)script:", re.IGNORECASE)
+_CSS_COMMENT = re.compile(r"/\*.*?(?:\*/|$)", re.DOTALL)
+_CSS_ESCAPE = re.compile(r"\\(?:([0-9a-fA-F]{1,6})[ \t\r\n\f]?|([^\n]))")
+
+
+def _css_plain(css: str) -> str:
+    """CSS as a browser reads it: comments dropped, escapes decoded, lowercase."""
+
+    def decode(match: re.Match) -> str:
+        if match.group(2) is not None:
+            return match.group(2)
+        code = int(match.group(1), 16)
+        return chr(code) if 0 < code <= 0x10FFFF and not 0xD800 <= code <= 0xDFFF else "\ufffd"
+
+    return _CSS_ESCAPE.sub(decode, _CSS_COMMENT.sub("", css)).lower()
+
+
+def _css_external(css: str) -> bool:
+    return _CSS_EXTERNAL_URL.search(_css_plain(css)) is not None
 
 
 def _svg_local(name: str) -> str:
@@ -253,7 +271,7 @@ def _svg_attribute_unsafe(name: str, value: str) -> bool:
         return True
     if local == "href" and not (value.startswith("#") or value.lower().startswith("data:image/")):
         return True
-    return _CSS_EXTERNAL_URL.search(value) is not None
+    return _css_external(value)
 
 
 def _svg_element_unsafe(element) -> bool:
@@ -266,7 +284,7 @@ def _svg_element_unsafe(element) -> bool:
             return True
     if local == "style":
         css = "".join(element.itertext())
-        return "@import" in css.lower() or _CSS_EXTERNAL_URL.search(css) is not None
+        return "@import" in _css_plain(css) or _css_external(css)
     return False
 
 

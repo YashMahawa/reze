@@ -33,6 +33,15 @@ class DocumentsTest(unittest.TestCase):
         for not_svg in (b"<html/>", b"not xml", b"<x:svg xmlns:x='urn:other'/>", b"\xff\xfe"):
             self.assertIsNone(inert_svg(not_svg))
 
+    def test_inert_svg_sees_through_css_escapes_and_comments(self):
+        from documents import inert_svg
+        hostile = (b"<svg xmlns='http://www.w3.org/2000/svg'><style>@\\69mport '//e.example/s.css';</style>"
+                   b"<g style='fill:\\75rl(https://e.example/f)'/><g style='fill:\\000075 rl(//e.example/g)'/>"
+                   b"<g style='fill:u\\rl(HTTPS://e.example/h)'/><g style='fill:url(#grad) /* https: */'/></svg>")
+        out = inert_svg(hostile)
+        self.assertNotIn(b"e.example", out)
+        self.assertIn(b"url(#grad)", out)
+
     def test_materialized_svg_assets_are_inert(self):
         active = b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'><script>alert(2)</script><rect/></svg>"
         url = "data:image/svg+xml;base64," + base64.b64encode(active).decode("ascii")

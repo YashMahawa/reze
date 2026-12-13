@@ -18,9 +18,49 @@ fn parse(source: &str) -> Option<Document<'_>> {
     svg.then_some(document)
 }
 
+/// CSS as a browser reads it: comments dropped and escapes decoded, so
+/// `\75rl(` and `@\69mport` are seen as `url(` and `@import`. Lowercase.
+fn css_plain(value: &str) -> String {
+    let mut plain = String::with_capacity(value.len());
+    let mut chars = value.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut last = ' ';
+                for c in chars.by_ref() {
+                    if last == '*' && c == '/' {
+                        break;
+                    }
+                    last = c;
+                }
+            }
+            '\\' => {
+                let mut hex = String::new();
+                while hex.len() < 6 && chars.peek().is_some_and(char::is_ascii_hexdigit) {
+                    hex.push(chars.next().unwrap_or_default());
+                }
+                if hex.is_empty() {
+                    if let Some(c) = chars.next().filter(|c| *c != '\n') {
+                        plain.push(c);
+                    }
+                } else {
+                    if chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
+                        chars.next();
+                    }
+                    let code = u32::from_str_radix(&hex, 16).unwrap_or(0xFFFD);
+                    plain.push(char::from_u32(code).filter(|c| *c != '\0').unwrap_or('\u{FFFD}'));
+                }
+            }
+            c => plain.push(c),
+        }
+    }
+    plain.to_lowercase()
+}
+
 /// `url(…)` naming a file or a web address, in a style value or sheet.
 pub fn external_css_url(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
+    let lower = css_plain(value);
     let mut rest = lower.as_str();
     while let Some(at) = rest.find("url(") {
         let after = rest[at + 4..].trim_start();
@@ -31,6 +71,11 @@ pub fn external_css_url(value: &str) -> bool {
         rest = &rest[at + 4..];
     }
     false
+}
+
+/// `@import` in a style sheet, however it is spelled.
+fn css_import(css: &str) -> bool {
+    css_plain(css).contains("@import")
 }
 
 /// `javascript:` or `vbscript:`, even spread out with spaces or tabs.
@@ -64,7 +109,7 @@ fn element_unsafe(node: Node<'_, '_>) -> bool {
     }
     if tag == "style" {
         let css: String = node.children().filter_map(|child| child.text()).collect();
-        return css.to_ascii_lowercase().contains("@import") || external_css_url(&css);
+        return css_import(&css) || external_css_url(&css);
     }
     false
 }
@@ -129,6 +174,19 @@ pub const PLACEHOLDER_SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" wid
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escaped_and_commented_css_still_counts_as_external() {
+        assert!(external_css_url(r"fill:\75rl(https://e.example/x)"));
+        assert!(external_css_url(r"fill:\000075 rl('//e.example/x')"));
+        assert!(external_css_url(r"fill:u\rl(HTTPS://e.example/x)"));
+        assert!(external_css_url("fill:url(/**/https://e.example/x)"));
+        assert!(css_import(r"@\69mport 'x.css';"));
+        assert!(!external_css_url(r"fill:url(#grad) /* https: */"));
+        let hostile = r#"<svg xmlns='http://www.w3.org/2000/svg'><style>@\69mport '//e.example/s.css';</style><g style='fill:\75rl(https://e.example/f)'/></svg>"#;
+        let cleaned = inert_svg(hostile).unwrap();
+        assert!(!cleaned.contains("e.example"), "{cleaned}");
+    }
 
     const HOSTILE: &str = concat!(
         "<?xml version='1.0'?><?xml-stylesheet href='https://e.example/s.css'?>",
