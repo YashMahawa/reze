@@ -1554,7 +1554,34 @@ pub fn source(text: &str, ink: &Ink) -> Retained<NSMutableAttributedString> {
 /// Live mode: the Markdown stays editable; headings, emphasis and code take
 /// their shape while their marks fade.
 pub fn live(text: &str, ink: &Ink) -> Retained<NSMutableAttributedString> {
-    live_from(text, false, ink)
+    // The front matter, as GTK's Live: faint monospace, never Markdown.
+    let end = front_matter_end(text).min(text.len());
+    if end == 0 {
+        return live_from(text, false, ink);
+    }
+    let out = NSMutableAttributedString::new();
+    for line in text[..end].split_inclusive('\n') {
+        append(&out, line, &Look { font: font(body(), false, false, true), color: ink.faint.clone(), paragraph: paragraph(0.0, 0.0, 0.0, 1.3), strike: false, shade: None });
+    }
+    out.appendAttributedString(&live_from(&text[end..], false, ink));
+    out
+}
+
+/// Where a note's YAML front matter (`---` … `---`) ends, its closing line
+/// included; 0 without one.
+pub fn front_matter_end(text: &str) -> usize {
+    let Some(first) = text.split_inclusive('\n').next() else { return 0 };
+    if first.trim_end() != "---" {
+        return 0;
+    }
+    let mut at = first.len();
+    for line in text[first.len()..].split_inclusive('\n') {
+        at += line.len();
+        if matches!(line.trim_end(), "---" | "...") {
+            return at;
+        }
+    }
+    0
 }
 
 /// Live's styling for `text`, which starts inside a code fence when
