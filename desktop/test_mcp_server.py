@@ -171,6 +171,9 @@ class CloudflaredSetupTest(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.home = Path(self.folder.name)
+        platform_patch = patch.object(self.setup.sys, "platform", "linux")
+        platform_patch.start()
+        self.addCleanup(platform_patch.stop)
         patcher = patch.dict(os.environ, {"XDG_DATA_HOME": str(self.home / "data"),
                                           "SUPERMD_CLOUDFLARED_SEARCH_PATH": str(self.home / "empty"),
                                           "HOME": str(self.home)})
@@ -197,6 +200,35 @@ class CloudflaredSetupTest(unittest.TestCase):
         self.assertEqual(self.setup.asset_name("aarch64"), "cloudflared-linux-arm64")
         with self.assertRaises(self.setup.SetupError):
             self.setup.asset_name("mips")
+
+    def test_mac_checks_the_archive_before_installing_the_executable(self):
+        import hashlib
+        import io
+        import tarfile
+        with patch.object(self.setup.sys, "platform", "darwin"):
+            self.assertEqual(self.setup.asset_name("arm64"), "cloudflared-darwin-arm64.tgz")
+            self.assertEqual(self.setup.asset_name("x86_64"), "cloudflared-darwin-amd64.tgz")
+            for name in ("./cloudflared", "../cloudflared"):
+                data = io.BytesIO()
+                with tarfile.open(fileobj=data, mode="w:gz") as archive:
+                    member = tarfile.TarInfo(name)
+                    member.size = len(self.binary)
+                    archive.addfile(member, io.BytesIO(self.binary))
+                payload = data.getvalue()
+                digest = hashlib.sha256(payload).hexdigest()
+                def install(checksum):
+                    return self.setup.install(machine="x86_64", fetch=lambda url: self.release(checksum),
+                                              opener=self.opener(payload))
+                with self.assertRaisesRegex(self.setup.SetupError, "checksum"):
+                    install(self.digest)
+                if name == "./cloudflared":
+                    path = install(digest)
+                    self.assertEqual(path.read_bytes(), self.binary)
+                    self.assertEqual(self.setup.find(), path)
+                else:
+                    with self.assertRaises(self.setup.SetupError):
+                        install(digest)
+                    self.assertEqual(list(path.parent.iterdir()), [path])
 
     def test_lookup_prefers_path_then_local_bin_then_data_dir(self):
         self.assertIsNone(self.setup.find())

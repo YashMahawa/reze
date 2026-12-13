@@ -22,11 +22,13 @@ import json
 import os
 import platform
 import re
+import shutil
 import socket
 import ssl
 import stat
 import subprocess
 import sys
+import tarfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -71,6 +73,10 @@ def asset_name(machine: str | None = None) -> str:
         if arch is None:
             raise SetupError(f"Cloudflare does not publish cloudflared for this processor ({machine}).")
         return f"cloudflared-windows-{arch}.exe"
+    if sys.platform == "darwin":
+        if arch not in ("amd64", "arm64"):
+            raise SetupError(f"Cloudflare does not publish cloudflared for this processor ({machine}).")
+        return f"cloudflared-darwin-{arch}.tgz"
     return f"cloudflared-linux-{arch}"
 
 
@@ -187,6 +193,26 @@ def release_info(asset: str, fetch: Callable[[str], dict] | None = None) -> tupl
     return tag, expected
 
 
+def _unpack_mac(archive: Path, binary: Path) -> None:
+    # Only copy the executable from the verified archive. Never apply archive
+    # paths, links, modes or ownership to the installation directory.
+    try:
+        with tarfile.open(archive, "r:gz") as bundle:
+            for member in bundle:
+                if member.name not in ("cloudflared", "./cloudflared"):
+                    continue
+                if not member.isfile() or not 0 < member.size <= _MAX_BINARY:
+                    break
+                with bundle.extractfile(member) as source, binary.open("xb") as out:
+                    shutil.copyfileobj(source, out)
+                    out.flush()
+                    os.fsync(out.fileno())
+                return
+    except (tarfile.TarError, EOFError):
+        pass
+    raise SetupError("The downloaded cloudflared does not run on this computer.", "verify")
+
+
 def install(progress: Callable[[int, int], None] | None = None, machine: str | None = None,
             fetch: Callable[[str], dict] | None = None, opener: Callable[[str, float], object] | None = None) -> Path:
     """Download, verify and install cloudflared into ``data_bin_dir()``."""
@@ -200,10 +226,11 @@ def install(progress: Callable[[int, int], None] | None = None, machine: str | N
     target = target_dir / binary_name()
     suffix = ".exe" if sys.platform == "win32" else ""
     partial = target_dir / f".cloudflared.{os.getpid()}.partial{suffix}"
+    download = partial.with_suffix(".tgz") if asset.endswith(".tgz") else partial
     digest = hashlib.sha256()
     try:
         with (opener or _open)(DOWNLOAD.format(tag=tag, asset=asset), 60) as response, \
-                open(partial, "wb") as out:
+                open(download, "xb") as out:
             total = int(response.headers.get("Content-Length") or 0)
             done = 0
             if progress:
@@ -229,11 +256,15 @@ def install(progress: Callable[[int, int], None] | None = None, machine: str | N
             raise SetupError("The download was cut short. Check your connection and try again.", "offline")
         if digest.hexdigest() != expected:
             raise SetupError("The downloaded cloudflared does not match Cloudflare's checksum; deleted it.", "verify")
+        if download != partial:
+            _unpack_mac(download, partial)
         partial.chmod(stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
         version(partial)
         os.replace(partial, target)
     finally:
         partial.unlink(missing_ok=True)
+        if download != partial:
+            download.unlink(missing_ok=True)
     return target
 
 
