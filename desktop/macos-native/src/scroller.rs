@@ -64,6 +64,23 @@ define_class!(
             let _: () = unsafe { msg_send![super(self), setScrollerStyle: NSScrollerStyle::Overlay] };
         }
 
+        /// AppKit picks the system's style when the view joins a window
+        /// (legacy without a trackpad): overlay again.
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn moved_to_window(&self) {
+            let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
+            if self.window().is_some() {
+                if let Some(scroll) = self.enclosingScrollView() {
+                    if scroll.scrollerStyle() != NSScrollerStyle::Overlay {
+                        scroll.setScrollerStyle(NSScrollerStyle::Overlay);
+                    }
+                    if std::env::var_os("REZE_WIDGET_LOG").is_some() {
+                        eprintln!("reze-probe scroller style={:?}", scroll.scrollerStyle());
+                    }
+                }
+            }
+        }
+
         /// No AppKit track: only GTK's hover trough and the pill.
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
