@@ -1606,8 +1606,10 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     }
     slider(hwnd, TOUCHPAD, prefs.touchpad_speed as i32);
     // Lists draw their own rows: choice rows with a check, as GTK's.
-    let list_style = (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS) as u32 | WS_VSCROLL;
-    add(PY_LIST, windows_sys::w!("LISTBOX"), "", list_style);
+    // No Win32 scrollbar: list_proc draws GTK's overlay pill instead.
+    let list_style = (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS) as u32;
+    let list = add(PY_LIST, windows_sys::w!("LISTBOX"), "", list_style);
+    windows_sys::Win32::UI::Shell::SetWindowSubclass(list, Some(list_proc), 7, state as *const Dialog as usize);
     let folder_label = note_folder_label();
     button(PY_BROWSE, "Choose another Python…");
     button(NOTE_FOLDER, &folder_label);
@@ -1632,7 +1634,8 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     for (i, name) in python::POPULAR.iter().enumerate() {
         button(PY_CHIP + i as i32, name);
     }
-    add(PY_PACKAGES, windows_sys::w!("LISTBOX"), "", list_style);
+    let packages = add(PY_PACKAGES, windows_sys::w!("LISTBOX"), "", list_style);
+    windows_sys::Win32::UI::Shell::SetWindowSubclass(packages, Some(list_proc), 7, state as *const Dialog as usize);
     button(PY_UPDATE, "Update");
     button(PY_REMOVE, "Remove");
     button(PY_FIX, "Make a private environment");
@@ -2621,4 +2624,100 @@ unsafe fn draw_list_row(state: &Dialog, item: &DRAWITEMSTRUCT) {
             fill,
         );
     }
+}
+
+/// The list's scroll pill: (top, length) in client pixels, when it overflows.
+unsafe fn list_thumb(list: HWND) -> Option<(i32, i32, i32)> {
+    let mut client = RECT::default();
+    GetClientRect(list, &mut client);
+    let height = client.bottom;
+    let row = SendMessageW(list, LB_GETITEMHEIGHT, 0, 0).max(1) as i32;
+    let count = SendMessageW(list, LB_GETCOUNT, 0, 0).max(0) as i32;
+    let visible = (height / row).max(1);
+    if count <= visible {
+        return None;
+    }
+    let top = SendMessageW(list, LB_GETTOPINDEX, 0, 0).max(0) as i32;
+    let length = (height * visible / count).max(scale(list, 32)).min(height);
+    let at = (height - length) * top.min(count - visible) / (count - visible);
+    Some((at, length, count - visible))
+}
+
+/// Scroll so the pill's top sits at `y` (less the grab offset).
+unsafe fn list_drag(list: HWND, y: i32) {
+    let Some((_, length, most)) = list_thumb(list) else { return };
+    let mut client = RECT::default();
+    GetClientRect(list, &mut client);
+    let room = (client.bottom - length).max(1);
+    let top = ((y - length / 2) * most + room / 2) / room;
+    SendMessageW(list, LB_SETTOPINDEX, top.clamp(0, most) as usize, 0);
+    InvalidateRect(list, null(), 0);
+}
+
+/// GTK's overlay scrollbar on Settings' lists, in place of Win32's.
+unsafe extern "system" fn list_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, data: usize) -> isize {
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    let state = &*(data as *const Dialog);
+    let x = (lparam & 0xffff) as i16 as i32;
+    let y = ((lparam >> 16) & 0xffff) as i16 as i32;
+    let mut client = RECT::default();
+    GetClientRect(hwnd, &mut client);
+    match msg {
+        WM_NCDESTROY => {
+            RemoveWindowSubclass(hwnd, Some(list_proc), id);
+        }
+        WM_MOUSEWHEEL => {
+            let steps = (wparam >> 16) as u16 as i16 as i32 / 40;
+            let Some((_, _, most)) = list_thumb(hwnd) else {
+                // Nothing to scroll here: the page scrolls instead.
+                return SendMessageW(GetParent(hwnd), msg, wparam, lparam);
+            };
+            let top = SendMessageW(hwnd, LB_GETTOPINDEX, 0, 0) as i32;
+            let next = (top - steps).clamp(0, most);
+            if next == top {
+                return SendMessageW(GetParent(hwnd), msg, wparam, lparam);
+            }
+            SendMessageW(hwnd, LB_SETTOPINDEX, next as usize, 0);
+            InvalidateRect(hwnd, null(), 0);
+            return 0;
+        }
+        WM_LBUTTONDOWN if x >= client.right - scale(hwnd, 14) && list_thumb(hwnd).is_some() => {
+            SetCapture(hwnd);
+            list_drag(hwnd, y);
+            return 0;
+        }
+        WM_MOUSEMOVE if GetCapture() == hwnd => {
+            list_drag(hwnd, y);
+            return 0;
+        }
+        WM_LBUTTONUP if GetCapture() == hwnd => {
+            ReleaseCapture();
+            return 0;
+        }
+        _ => {}
+    }
+    let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+    if matches!(msg, WM_KEYDOWN | LB_SETCURSEL | LB_RESETCONTENT | LB_ADDSTRING | LB_DELETESTRING) {
+        // Scrolled rows were copied, pill and all: paint afresh.
+        InvalidateRect(hwnd, null(), 0);
+    }
+    if msg == WM_PAINT {
+        if let Some((top, length, _)) = list_thumb(hwnd) {
+            let style = state.style.get();
+            let width = scale(hwnd, 6);
+            let left = client.right - scale(hwnd, 4) - width;
+            let dc = GetDC(hwnd);
+            let brush = CreateSolidBrush(mix(field_color(&style), style.text, 30));
+            let pen = GetStockObject(NULL_PEN);
+            let old_brush = SelectObject(dc, brush as _);
+            let old_pen = SelectObject(dc, pen);
+            let inset = scale(hwnd, 2);
+            RoundRect(dc, left, top + inset, left + width + 1, top + length - inset + 1, width, width);
+            SelectObject(dc, old_pen);
+            SelectObject(dc, old_brush);
+            DeleteObject(brush as _);
+            ReleaseDC(hwnd, dc);
+        }
+    }
+    result
 }
