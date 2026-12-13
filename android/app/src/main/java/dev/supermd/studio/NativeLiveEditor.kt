@@ -62,6 +62,8 @@ internal class NativeLiveEditor(
     private var layoutJob: Job? = null
     private var picturesJob: Job? = null
     private var parsed: Parsed? = null
+    /** Live callouts' source ranges, drawn as cards in [onDraw]. */
+    private var calloutCards: List<IntRange> = emptyList()
     /** The text range currently styled: the screen and a margin either side. */
     private var window = 0 until 0
 
@@ -209,16 +211,21 @@ internal class NativeLiveEditor(
         // Replacement spans (pictures, rules) win over markers inside them.
         val drawnRanges = ArrayList<IntRange>()
         // A callout's lines are one card, as GTK draws it: rounded and outlined.
+        // Drawn in onDraw, a little wider than the text column, so its text
+        // has room on both sides (a span can only indent the leading side).
+        val cards = ArrayList<IntRange>()
         if (!sourceMode) {
             val bands = layout.styles.filter { it.kind == "callout" }.sortedBy { it.start }
             var first = -1; var last = -1
-            fun card() { if (first >= 0 && valid(first, last)) want(Tint(look.tint, look.accent, first, last, density), first, last) }
+            fun card() { if (first >= 0 && valid(first, last)) cards += first until last }
             bands.forEach { band ->
                 if (first >= 0 && band.start <= last + 1) last = maxOf(last, band.end)
                 else { card(); first = band.start; last = band.end }
             }
             card()
         }
+        if (cards != calloutCards) { calloutCards = cards; invalidate() }
+        val inCard = { start: Int -> cards.any { start in it } }
         layout.styles.forEach { item ->
             if (!valid(item.start, item.end)) return@forEach
             if (sourceMode) {
@@ -227,7 +234,8 @@ internal class NativeLiveEditor(
             }
             when (item.kind) {
                 "list" -> want(Indent(item.a, (item.a * 22 * density).toInt(), look, bullet = item.b == 0), item.start, item.end)
-                "quote" -> want(Indent(0, (18 * density).toInt(), look, bar = true), item.start, item.end)
+                "quote" -> if (inCard(item.start)) want(Indent(0, (CARD_INSET * density).toInt(), look), item.start, item.end)
+                    else want(Indent(0, (18 * density).toInt(), look, bar = true), item.start, item.end)
                 "calloutEdge" -> Unit
                 "blank" -> want(Blank(), item.start, item.end)
                 "rule" -> if (!onCaretLine(item.start, item.end)) { want(Rule(look), item.start, item.end); drawnRanges += item.start until item.end }
@@ -437,6 +445,47 @@ internal class NativeLiveEditor(
         invalidate()
     }
 
+    private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /**
+     * Each callout as one card behind its lines: rounded on the right, its
+     * left side the accent bar, outlined faintly, as on GTK and in Read. It
+     * reaches [CARD_OUT] past the text column on each side, so the text sits
+     * inside it with room at both ends.
+     */
+    private fun drawCalloutCards(canvas: Canvas) {
+        val layout = layout ?: return
+        if (calloutCards.isEmpty()) return
+        val length = text?.length ?: return
+        val density = resources.displayMetrics.density
+        val out = minOf(CARD_OUT * density, (minOf(totalPaddingLeft, totalPaddingRight) - 4 * density).coerceAtLeast(0f))
+        val radius = 12 * density
+        val left = scrollX + totalPaddingLeft - out
+        val right = scrollX + width - totalPaddingRight + out
+        val viewTop = scrollY; val viewBottom = scrollY + height
+        val previous = cardPaint.color
+        calloutCards.forEach { card ->
+            if (card.first >= length) return@forEach
+            val first = layout.getLineForOffset(card.first)
+            val last = layout.getLineForOffset(minOf(card.last, length - 1))
+            val top = totalPaddingTop + layout.getLineTop(first) + density
+            val bottom = totalPaddingTop + layout.getLineBottom(last) - density
+            if (bottom < viewTop || top > viewBottom) return@forEach
+            val rect = android.graphics.RectF(left, top, right, bottom)
+            val path = android.graphics.Path().apply {
+                addRoundRect(rect, floatArrayOf(0f, 0f, radius, radius, radius, radius, 0f, 0f), android.graphics.Path.Direction.CW)
+            }
+            cardPaint.style = Paint.Style.FILL; cardPaint.color = look.tint
+            canvas.drawPath(path, cardPaint)
+            cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = density
+            cardPaint.color = (look.accent and 0x00ffffff) or (0x59 shl 24)
+            canvas.drawPath(path, cardPaint)
+            cardPaint.style = Paint.Style.FILL; cardPaint.color = look.accent
+            canvas.drawRect(left, top, left + 4 * density, bottom, cardPaint)
+        }
+        cardPaint.color = previous
+    }
+
     /** A caret or selection that reaches folded text (find, arrows) unfolds it. */
     private fun unfoldAround(start: Int, end: Int) {
         val content = text ?: return
@@ -446,6 +495,7 @@ internal class NativeLiveEditor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        drawCalloutCards(canvas)
         super.onDraw(canvas)
         if (!showLineNumbers) return
         val layout = layout ?: return
@@ -1048,6 +1098,9 @@ internal class NativeLiveEditor(
         /** Characters with pictures beyond each edge of the screen. */
         const val MARGIN = 6_000
         /** What Source colours; the rest (indents, rules, pictures) belongs to Live. */
+        /** How far a callout card reaches past the text column, and its text's inset (dp). */
+        const val CARD_OUT = 10f
+        const val CARD_INSET = 8f
         val SOURCE_STYLES = setOf("heading", "bold", "italic", "strike", "code", "math", "link", "calloutTitle")
         // Measuring calls style spans constantly; create each face once.
         var BOLD: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); private set
