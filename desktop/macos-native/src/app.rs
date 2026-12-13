@@ -49,6 +49,8 @@ pub struct State {
     text: OnceCell<Retained<NSTextView>>,
     /// Source's line numbers.
     gutter: OnceCell<Retained<crate::gutter::Gutter>>,
+    /// Source's status bar (GTK's): Ln/Col, Typewriter, Wrap lines.
+    status: OnceCell<crate::source_status::Status>,
     settings: OnceCell<Settings>,
     /// The saved appearance (`crate::theme`).
     appearance: RefCell<Value>,
@@ -469,6 +471,12 @@ define_class!(
             if let Some(gutter) = self.ivars().gutter.get() {
                 gutter.caret_moved();
             }
+            if let (Some(status), Some(text)) = (self.ivars().status.get(), self.ivars().text.get()) {
+                if matches!(self.mode(), Mode::Source | Mode::Split) {
+                    let (line, column) = crate::source_status::position(&self.ivars().source.borrow(), text.selectedRange().location);
+                    status.set_position(line, column);
+                }
+            }
             if !self.ivars().applying.get() && self.mode() == Mode::Live {
                 self.update_widgets();
             }
@@ -851,15 +859,36 @@ define_class!(
         }
 
         #[unsafe(method(toggleTypewriter:))]
-        fn toggle_typewriter(&self, sender: Option<&NSMenuItem>) {
+        fn toggle_typewriter(&self, sender: Option<&AnyObject>) {
             let on = !typewriter_on();
             let _ = crate::theme::save("typewriter", serde_json::Value::Bool(on));
             TYPEWRITER.set(Some(on));
-            if let Some(item) = sender {
+            // The menu item and every window's status-bar toggle follow.
+            if let Some(item) = sender.and_then(|sender| sender.downcast_ref::<NSMenuItem>()) {
                 item.setState(if on { 1 } else { 0 });
+            }
+            for window in windows::all() {
+                if let Some(status) = window.ivars().status.get() {
+                    status.typewriter.setState(if on { 1 } else { 0 });
+                    status.redraw();
+                }
             }
             if on {
                 self.centre_caret();
+            }
+        }
+
+        /// Source › Wrap lines (GTK's status-bar toggle), for every window.
+        #[unsafe(method(toggleWrap:))]
+        fn toggle_wrap(&self, _sender: Option<&AnyObject>) {
+            let on = !crate::source_status::wrap();
+            let _ = crate::theme::save("sourceWrap", serde_json::Value::Bool(on));
+            for window in windows::all() {
+                if let Some(status) = window.ivars().status.get() {
+                    status.wrap.setState(if on { 1 } else { 0 });
+                    status.redraw();
+                }
+                window.apply_wrap();
             }
         }
 
@@ -1017,6 +1046,9 @@ impl Delegate {
             .expect("document view")
             .downcast::<NSTextView>()
             .expect("text view");
+        let status = crate::source_status::Status::new(mtm, self, typewriter_on());
+        content.addSubview(&status.bar);
+        let _ = self.ivars().status.set(status);
         // Finder's picture files drop in as GTK's image drop.
         pictures::adopt(&text);
         text.setTextContainerInset(NSSize::new(48.0, 28.0));
@@ -1389,6 +1421,10 @@ impl Delegate {
         if let Some(scroll) = self.ivars().scroll.get() {
             scroll.setBackgroundColor(&ink.paper);
         }
+        crate::source_status::Status::set_colors(&ink);
+        if let Some(status) = self.ivars().status.get() {
+            status.redraw();
+        }
         if let Some(gutter) = self.ivars().gutter.get() {
             gutter.set_colors(&ink.muted, &ink.accent);
         }
@@ -1460,6 +1496,33 @@ impl Delegate {
     }
 
     /// Source and Split number their lines when the setting is on.
+    /// Source and Split wrap long lines unless Wrap lines is off; Live and
+    /// Read always wrap.
+    fn apply_wrap(&self) {
+        let (Some(scroll), Some(text)) = (self.ivars().scroll.get(), self.ivars().text.get()) else { return };
+        let Some(container) = (unsafe { text.textContainer() }) else { return };
+        let wrap = !matches!(self.mode(), Mode::Source | Mode::Split) || crate::source_status::wrap();
+        if container.widthTracksTextView() == wrap {
+            return;
+        }
+        const WIDE: f64 = 1.0e7;
+        if wrap {
+            text.setHorizontallyResizable(false);
+            container.setWidthTracksTextView(true);
+            text.setFrameSize(NSSize::new(scroll.contentSize().width, text.frame().size.height));
+            text.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+            scroll.setHasHorizontalScroller(false);
+        } else {
+            container.setWidthTracksTextView(false);
+            container.setContainerSize(NSSize::new(WIDE, WIDE));
+            text.setMaxSize(NSSize::new(WIDE, WIDE));
+            text.setHorizontallyResizable(true);
+            text.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
+            scroll.setHasHorizontalScroller(true);
+        }
+        text.sizeToFit();
+    }
+
     fn place_gutter(&self, reset: bool) {
         let Some(gutter) = self.ivars().gutter.get() else { return };
         gutter.show(matches!(self.mode(), Mode::Source | Mode::Split), reset, &self.ivars().source.borrow());
@@ -1487,6 +1550,7 @@ impl Delegate {
         self.sync_assets();
         let Some(text) = self.ivars().text.get() else { return };
         self.place_gutter(!keep);
+        self.apply_wrap();
         {
             let _span = crate::perf::span("render-margins");
             self.apply_margins();
@@ -2064,18 +2128,26 @@ impl Delegate {
         let (Some(sidebar), Some(scroll), Some(window)) = (self.ivars().sidebar.get(), self.ivars().scroll.get(), self.ivars().window.get()) else { return };
         let Some(content) = window.contentView() else { return };
         let bounds = content.bounds();
-        let height = scroll.frame().size.height;
+        let total = scroll.frame().origin.y + scroll.frame().size.height;
         let side = if self.ivars().sidebar_hidden.get() { 0.0 } else { crate::sidebar::WIDTH };
+        // Source and Split keep GTK's status bar under the source pane.
+        let coding = matches!(self.mode(), Mode::Source | Mode::Split);
+        let low = if coding { crate::source_status::HEIGHT } else { 0.0 };
+        let height = total - low;
         sidebar.pane.setHidden(side == 0.0);
         // Split shares the width evenly between the source and the reader.
         let room = bounds.size.width - side;
         let split = self.mode() == Mode::Split;
         let left = if split { (room / 2.0).floor() } else { room };
-        scroll.setFrame(NSRect::new(NSPoint::new(side, 0.0), NSSize::new(left, height)));
+        scroll.setFrame(NSRect::new(NSPoint::new(side, low), NSSize::new(left, height)));
+        if let Some(status) = self.ivars().status.get() {
+            status.bar.setHidden(!coding);
+            status.place(NSRect::new(NSPoint::new(side, 0.0), NSSize::new(left, low.max(1.0))));
+        }
         if let Some(pane) = self.ivars().split.get() {
             pane.scroll.setHidden(!split);
             if split {
-                pane.scroll.setFrame(NSRect::new(NSPoint::new(side + left + 1.0, 0.0), NSSize::new(room - left - 1.0, height)));
+                pane.scroll.setFrame(NSRect::new(NSPoint::new(side + left + 1.0, 0.0), NSSize::new(room - left - 1.0, total)));
                 let margin = crate::chrome_layout::reading_margin(room - left - 1.0, crate::reading::width(&self.ivars().appearance.borrow()));
                 let padding = unsafe { pane.text.textContainer() }.map_or(5.0, |container| container.lineFragmentPadding());
                 pane.text.setTextContainerInset(NSSize::new((margin - padding).max(0.0), 28.0));
