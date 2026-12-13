@@ -4837,7 +4837,12 @@ impl Window {
             1.0 - (1.0 - t).powi(3)
         };
         let x = margin + if done { 0 } else { ((eased - 1.0) * sidebar as f32).round() as i32 };
-        SetWindowPos(self.tree.get(), null_mut(), x, origin.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // Fresh paint each frame: copied bits left a stale strip behind.
+        SetWindowPos(self.tree.get(), null_mut(), x, origin.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+        if done {
+            // The drawer's panel and line are the window's own paint.
+            RedrawWindow(hwnd, null(), null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        }
     }
 
     unsafe fn pop_mode(&self, hwnd: HWND) {
