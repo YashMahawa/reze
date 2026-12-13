@@ -143,6 +143,12 @@ const SIDEBAR_POP_TIMER: usize = 0x5b01;
 const SIDEBAR_POP_SECONDS: f32 = 0.24;
 const SIDEBAR_SECONDS: f32 = 0.26;
 const STUDY_CLASS: *const u16 = windows_sys::w!("SuperMD.Study");
+/// Source's status bar (GTK's): Markdown, Ln/Col, Typewriter, Wrap lines, UTF-8.
+const STATUS_CLASS: *const u16 = windows_sys::w!("SuperMD.SourceStatus");
+const STATUS_TYPEWRITER: usize = 180;
+const STATUS_WRAP: usize = 181;
+/// RichEdit: wrap to the window (0) or not at all (1).
+const EM_SETTARGETDEVICE: u32 = WM_USER + 72;
 /// The study bar's buttons, right to left.
 const STUDY_BUTTONS: &[(usize, &str)] = &[
     (CENTER_LOCK, "Lock document to centre"),
@@ -435,6 +441,10 @@ struct Window {
     hovered: Cell<usize>,
     /// Fullscreen's study bar: shown, sliding, waiting to hide.
     study: Cell<HWND>,
+    status: Cell<HWND>,
+    status_hover: Cell<usize>,
+    /// The wrap the editor was last given: 0 not yet, 1 wraps, 2 does not.
+    wrapped: Cell<u8>,
     study_shown: Cell<bool>,
     study_slide: Cell<Option<(std::time::Instant, bool)>>,
     mode_pop: Cell<Option<std::time::Instant>>,
@@ -588,6 +598,28 @@ impl Window {
             (self as *const Self).cast(),
         );
         self.study.set(study);
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(status_proc),
+            hInstance: instance,
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            lpszClassName: STATUS_CLASS,
+            ..Default::default()
+        });
+        let status = CreateWindowExW(
+            0,
+            STATUS_CLASS,
+            windows_sys::w!("Source status"),
+            WS_CHILD | WS_CLIPSIBLINGS,
+            0,
+            0,
+            0,
+            0,
+            parent,
+            null_mut(),
+            instance,
+            (self as *const Self).cast(),
+        );
+        self.status.set(status);
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(tabs_proc),
             hInstance: instance,
@@ -924,7 +956,14 @@ impl Window {
         if source.is_null() {
             return;
         }
-        MoveWindow(source, sidebar, top, source_width, height, 1);
+        // Source and Split keep GTK's status bar under the source pane.
+        let coding = matches!(mode, Mode::Source | Mode::Split);
+        let bar = if coding { self.scale(parent, 42).min(height) } else { 0 };
+        MoveWindow(source, sidebar, top, source_width, height - bar, 1);
+        MoveWindow(self.status.get(), sidebar, top + height - bar, source_width, bar, 1);
+        ShowWindow(self.status.get(), if coding { SW_SHOW } else { SW_HIDE });
+        InvalidateRect(self.status.get(), null(), 0);
+        self.apply_wrap();
         let mut rect = RECT::default();
         GetClientRect(source, &mut rect);
         let width = rect.right;
@@ -1903,18 +1942,59 @@ impl Window {
     }
 
     unsafe fn active_label(&self, doc: &Document) -> Vec<u16> {
-        let mut name = label(doc);
-        if self.mode.get() == Mode::Source {
-            let mut end = 0u32;
-            SendMessageW(self.source.get(), EM_GETSEL, 0, &mut end as *mut u32 as isize);
-            let (line, column) = self.positions.borrow().at(end as usize);
-            let status = crate::i18n::tr("Ln {line}, Col {column}")
-                .replace("{line}", &line.to_string())
-                .replace("{column}", &column.to_string());
-            name.push_str(" · ");
-            name.push_str(&status);
+        wide(&label(doc))
+    }
+
+    /// The caret's place for the status bar, as GTK's "Ln 3, Col 7".
+    unsafe fn caret_position(&self) -> String {
+        let mut end = 0u32;
+        SendMessageW(self.source.get(), EM_GETSEL, 0, &mut end as *mut u32 as isize);
+        let (line, column) = self.positions.borrow().at(end as usize);
+        crate::i18n::tr("Ln {line}, Col {column}").replace("{line}", &line.to_string()).replace("{column}", &column.to_string())
+    }
+
+    /// Source and Split wrap unless Wrap lines is off; Live always wraps.
+    unsafe fn apply_wrap(&self) {
+        let wrap = !matches!(self.mode.get(), Mode::Source | Mode::Split) || self.session.borrow().preferences.source_wrap;
+        let state = if wrap { 1 } else { 2 };
+        if self.wrapped.replace(state) != state {
+            SendMessageW(self.source.get(), EM_SETTARGETDEVICE, 0, if wrap { 0 } else { 1 });
+            self.invalidate_gutter();
         }
-        wide(&name)
+    }
+
+    /// The status bar's toggles, right to left before UTF-8: Wrap lines,
+    /// then Typewriter; 30 px pills with 12 px padding, 14 px apart.
+    unsafe fn status_buttons(&self, bar: HWND) -> Vec<(usize, RECT, String)> {
+        let mut client = RECT::default();
+        GetClientRect(bar, &mut client);
+        let dc = GetDC(bar);
+        let previous = SelectObject(dc, self.font.get());
+        let measure = |text: &str| {
+            let text = wide(text);
+            let mut size = SIZE::default();
+            GetTextExtentPoint32W(dc, text.as_ptr(), text.len().saturating_sub(1) as i32, &mut size);
+            size.cx
+        };
+        let gap = self.scale(bar, 14);
+        let height = self.scale(bar, 30);
+        let mut right = client.right - self.scale(bar, 18) - measure("UTF-8") - gap;
+        let mut found = Vec::new();
+        for (id, title) in [(STATUS_WRAP, "Wrap lines"), (STATUS_TYPEWRITER, "Typewriter")] {
+            let title = crate::i18n::tr(title).to_string();
+            let width = measure(&title) + self.scale(bar, 24);
+            let top = (client.bottom - height) / 2;
+            found.push((id, RECT { left: right - width, top, right, bottom: top + height }, title));
+            right -= width + gap;
+        }
+        SelectObject(dc, previous);
+        ReleaseDC(bar, dc);
+        found
+    }
+
+    unsafe fn status_on(&self, id: usize) -> bool {
+        let preferences = self.session.borrow().preferences;
+        if id == STATUS_WRAP { preferences.source_wrap } else { preferences.typewriter }
     }
 
     unsafe fn refresh_tabs(&self, parent: HWND) {
@@ -5724,6 +5804,107 @@ unsafe extern "system" fn study_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
     DefWindowProcW(hwnd, msg, w, l)
 }
 
+/// Source's status bar: painted and clicked here, as the study bar.
+unsafe extern "system" fn status_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+    if msg == WM_NCCREATE {
+        let create = &*(l as *const CREATESTRUCTW);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, create.lpCreateParams as isize);
+    }
+    let Some(window) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Window).as_ref() else {
+        return DefWindowProcW(hwnd, msg, w, l);
+    };
+    let point = POINT { x: l as i16 as i32, y: (l >> 16) as i16 as i32 };
+    let hit = || window.status_buttons(hwnd).into_iter().find(|(_, rect, _)| PtInRect(rect, point) != 0).map_or(0, |(id, ..)| id);
+    match msg {
+        WM_ERASEBKGND => return 1,
+        WM_PAINT => {
+            let mut paint = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut paint);
+            let mut client = RECT::default();
+            GetClientRect(hwnd, &mut client);
+            let colors = window.colors();
+            // GTK's .source-status: the surface at 72% over the page.
+            let background = mix(colors.canvas, colors.surface_low, 72);
+            let buttons = window.status_buttons(hwnd);
+            let hovered = window.status_hover.get();
+            let fill = |id: usize| {
+                if window.status_on(id) {
+                    Some(mix(background, colors.accent, 22))
+                } else if id == hovered {
+                    Some(mix(background, colors.surface, 90))
+                } else {
+                    None
+                }
+            };
+            let painted = window.chrome.get_or_init(|| chrome::Canvas::new().ok()).as_ref().is_some_and(|canvas| {
+                canvas
+                    .paint(hdc, client, background, |canvas| {
+                        for (id, rect, _) in &buttons {
+                            if let Some(color) = fill(*id) {
+                                canvas.pill(*rect, color, None);
+                            }
+                        }
+                        canvas.rounded(RECT { bottom: 1, ..client }, 0.0, mix(background, colors.outline, 60), None);
+                    })
+                    .is_ok()
+            });
+            if !painted {
+                let brush = CreateSolidBrush(background);
+                FillRect(hdc, &client, brush);
+                DeleteObject(brush);
+            }
+            let previous = SelectObject(hdc, window.font.get());
+            SetBkMode(hdc, TRANSPARENT as i32);
+            let pad = window.scale(hwnd, 18);
+            let gap = window.scale(hwnd, 14);
+            let draw = |text: &str, rect: &mut RECT, flags: u32, color: u32| {
+                SetTextColor(hdc, color);
+                let text = wide(text);
+                DrawTextW(hdc, text.as_ptr(), -1, rect, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            };
+            let mut left = RECT { left: pad, ..client };
+            let mut size = SIZE::default();
+            let markdown = wide("Markdown");
+            GetTextExtentPoint32W(hdc, markdown.as_ptr(), markdown.len() as i32 - 1, &mut size);
+            draw("Markdown", &mut left, DT_LEFT, colors.muted);
+            left.left += size.cx + gap;
+            draw(&window.caret_position(), &mut left, DT_LEFT, colors.muted);
+            let mut right = RECT { right: client.right - pad, ..client };
+            draw("UTF-8", &mut right, DT_RIGHT, colors.muted);
+            for (id, mut rect, title) in buttons {
+                draw(&title, &mut rect, DT_CENTER, if window.status_on(id) { colors.text } else { colors.muted });
+            }
+            SelectObject(hdc, previous);
+            EndPaint(hwnd, &paint);
+            return 0;
+        }
+        WM_MOUSEMOVE => {
+            let over = hit();
+            if window.status_hover.replace(over) != over {
+                InvalidateRect(hwnd, null(), 0);
+            }
+            let mut track = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+            TrackMouseEvent(&mut track);
+            return 0;
+        }
+        WM_MOUSELEAVE => {
+            window.status_hover.set(0);
+            InvalidateRect(hwnd, null(), 0);
+            return 0;
+        }
+        WM_LBUTTONUP => {
+            let id = hit();
+            if id != 0 {
+                SendMessageW(GetParent(hwnd), WM_COMMAND, id, 0);
+            }
+            return 0;
+        }
+        _ => {}
+    }
+    DefWindowProcW(hwnd, msg, w, l)
+}
+
 unsafe extern "system" fn zoom_proc(
     hwnd: HWND,
     msg: u32,
@@ -6623,13 +6804,8 @@ unsafe extern "system" fn window_proc(
                     window.unfold_selection(start, end);
                     window.invalidate_gutter();
                 }
-                if window.mode.get() == Mode::Source {
-                    if let (Ok(doc), Ok(mut names)) = (window.document.try_borrow(), window.tab_names.try_borrow_mut()) {
-                        if let Some(name) = names.get_mut(window.active.get()) {
-                            *name = window.active_label(&doc);
-                            InvalidateRect(window.tabs.get(), null(), 0);
-                        }
-                    }
+                if matches!(window.mode.get(), Mode::Source | Mode::Split) {
+                    InvalidateRect(window.status.get(), null(), 0);
                 }
                 window.highlight_reader();
                 if matches!(window.mode.get(), Mode::Live | Mode::Source | Mode::Split) && !window.live_needs_parse.get() {
@@ -6883,6 +7059,19 @@ unsafe extern "system" fn window_proc(
                         window.sharing.replace(None);
                     }
                 }
+            }
+            (command @ (STATUS_TYPEWRITER | STATUS_WRAP), 0) => {
+                {
+                    let mut session = window.session.borrow_mut();
+                    let preferences = &mut session.preferences;
+                    if command == STATUS_WRAP {
+                        preferences.source_wrap = !preferences.source_wrap;
+                    } else {
+                        preferences.typewriter = !preferences.typewriter;
+                    }
+                }
+                window.apply_wrap();
+                InvalidateRect(window.status.get(), null(), 0);
             }
             (CENTER_LOCK, 0) => {
                 let mut session = window.session.borrow_mut();
@@ -7230,6 +7419,9 @@ pub fn run() {
         fullscreen: Cell::new(None),
         hovered: Cell::new(0),
         study: Cell::new(null_mut()),
+        status: Cell::new(null_mut()),
+        status_hover: Cell::new(0),
+        wrapped: Cell::new(0),
         study_shown: Cell::new(false),
         study_slide: Cell::new(None),
         mode_pop: Cell::new(None),

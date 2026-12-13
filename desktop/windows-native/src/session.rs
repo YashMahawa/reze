@@ -139,6 +139,9 @@ pub struct Preferences {
     /// Source › Line numbers (on, as GTK's).
     #[serde(default = "on")]
     pub line_numbers: bool,
+    /// Source › Wrap lines, the status bar's toggle (on, as GTK's).
+    #[serde(default = "on")]
+    pub source_wrap: bool,
 }
 
 fn hundred() -> u32 {
@@ -196,6 +199,7 @@ impl Default for Preferences {
             language: 0,
             web_previews: true,
             line_numbers: true,
+            source_wrap: true,
         }
     }
 }
