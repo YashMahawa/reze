@@ -448,6 +448,12 @@ struct Window {
     /// Where a `/` that opened the insert menu sits (UTF-16), while what is
     /// typed after it still filters the menu, as GTK's.
     slash_at: Cell<Option<i32>>,
+    /// Split: the source pane's share of the width (GTK's movable divider),
+    /// the gutter that drags it and the span it divides (left, width).
+    split_ratio: Cell<f32>,
+    split_handle: Cell<RECT>,
+    split_span: Cell<(i32, i32)>,
+    split_drag: Cell<bool>,
     find_options: Cell<find::Options>,
     find_status: RefCell<String>,
     find_background: Cell<HBRUSH>,
@@ -955,9 +961,22 @@ impl Window {
         ShowWindow(self.tree.get(), if show_tree { SW_SHOW } else { SW_HIDE });
         let section = (width - sidebar).max(0);
         let gutter = self.scale(parent, 16);
-        let divider = (section / 2 - gutter).max(0);
+        let least = self.scale(parent, 240).max(self.status_natural(self.status.get())).min(section / 2);
+        let divider = ((section as f32 * self.split_ratio.get()) as i32 - gutter)
+            .clamp((least - gutter).max(0), (section - least - gutter).max(0));
+        let handle = if mode == Mode::Split {
+            RECT { left: sidebar + divider, top, right: sidebar + divider + gutter * 2, bottom: top + height }
+        } else {
+            RECT::default()
+        };
+        let before = self.split_handle.replace(handle);
+        if (before.left, before.right, before.top, before.bottom) != (handle.left, handle.right, handle.top, handle.bottom) {
+            InvalidateRect(parent, &before, 1);
+            InvalidateRect(parent, &handle, 1);
+        }
+        self.split_span.set((sidebar, section));
         let (rx, rw) = if mode == Mode::Split {
-            (sidebar + divider + gutter * 2, divider)
+            (sidebar + divider + gutter * 2, (section - divider - gutter * 2).max(0))
         } else {
             (sidebar, section)
         };
@@ -2036,6 +2055,27 @@ impl Window {
         SelectObject(dc, previous);
         ReleaseDC(bar, dc);
         found
+    }
+
+    /// The status bar's natural width, as GTK's minimum: the file kind and
+    /// a long caret position on the left, the toggles and UTF-8 on the right.
+    unsafe fn status_natural(&self, bar: HWND) -> i32 {
+        if bar.is_null() {
+            return 0;
+        }
+        let dc = GetDC(bar);
+        let previous = SelectObject(dc, self.font.get());
+        let measure = |text: &str| {
+            let text = wide(&crate::i18n::tr(text));
+            let mut size = SIZE::default();
+            GetTextExtentPoint32W(dc, text.as_ptr(), text.len().saturating_sub(1) as i32, &mut size);
+            size.cx
+        };
+        let text = measure("Markdown") + measure("Ln 10000, Col 100") + measure("UTF-8")
+            + measure("Wrap lines") + measure("Typewriter");
+        SelectObject(dc, previous);
+        ReleaseDC(bar, dc);
+        text + self.scale(bar, 18 * 2 + 24 * 2 + 14 * 4)
     }
 
     unsafe fn status_on(&self, id: usize) -> bool {
@@ -6755,6 +6795,41 @@ unsafe extern "system" fn window_proc(
             );
             return 0;
         }
+        WM_LBUTTONDOWN if in_rect(window.split_handle.get(), lparam) => {
+            window.split_drag.set(true);
+            SetCapture(hwnd);
+            let handle = window.split_handle.get();
+            InvalidateRect(hwnd, &handle, 1);
+            return 0;
+        }
+        WM_MOUSEMOVE if window.split_drag.get() => {
+            let x = (lparam & 0xffff) as i16 as i32;
+            let (left, width) = window.split_span.get();
+            if width > 0 {
+                window.split_ratio.set(((x - left) as f32 / width as f32).clamp(0.2, 0.8));
+                window.layout(hwnd);
+            }
+            return 0;
+        }
+        WM_LBUTTONUP | WM_CAPTURECHANGED if window.split_drag.get() => {
+            window.split_drag.set(false);
+            if msg == WM_LBUTTONUP {
+                ReleaseCapture();
+            }
+            let handle = window.split_handle.get();
+            InvalidateRect(hwnd, &handle, 1);
+            return 0;
+        }
+        WM_SETCURSOR if window.split_drag.get() || {
+            let mut point = POINT::default();
+            GetCursorPos(&mut point);
+            ScreenToClient(hwnd, &mut point);
+            let handle = window.split_handle.get();
+            (handle.left..handle.right).contains(&point.x) && (handle.top..handle.bottom).contains(&point.y)
+        } => {
+            SetCursor(LoadCursorW(null_mut(), IDC_SIZEWE));
+            return 1;
+        }
         WM_MOUSEMOVE => {
             if window.hovered.get() != 0 {
                 window.hover(hwnd, 0);
@@ -6885,6 +6960,19 @@ unsafe extern "system" fn window_proc(
                     FillRect(wparam as HDC, &edge, line);
                 }
                 DeleteObject(line);
+            }
+            // GTK's Split divider: one line down the middle of the gutter.
+            let handle = window.split_handle.get();
+            if handle.right > handle.left {
+                let mid = (handle.left + handle.right) / 2;
+                let rule = RECT { left: mid, right: mid + window.scale(hwnd, 1).max(1), ..handle };
+                let brush = CreateSolidBrush(if window.split_drag.get() {
+                    window.colors().accent
+                } else {
+                    mix(window.colors().canvas, window.colors().outline, 60)
+                });
+                FillRect(wparam as HDC, &rule, brush);
+                DeleteObject(brush);
             }
             window.paint_find(hwnd, wparam as HDC);
             return 1;
@@ -7518,6 +7606,10 @@ pub fn run() {
         find_index: Cell::new(0),
         closed: RefCell::new(Vec::new()),
         slash_at: Cell::new(None),
+        split_ratio: Cell::new(0.5),
+        split_handle: Cell::new(RECT::default()),
+        split_span: Cell::new((0, 0)),
+        split_drag: Cell::new(false),
         find_options: Cell::new(find::Options::default()),
         find_status: RefCell::new(String::new()),
         find_background: Cell::new(null_mut()),
@@ -7886,4 +7978,10 @@ fn local_stamp() -> String {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         format!("{secs}")
     }
+}
+
+fn in_rect(rect: RECT, lparam: LPARAM) -> bool {
+    let x = (lparam & 0xffff) as i16 as i32;
+    let y = ((lparam >> 16) & 0xffff) as i16 as i32;
+    (rect.left..rect.right).contains(&x) && (rect.top..rect.bottom).contains(&y)
 }
