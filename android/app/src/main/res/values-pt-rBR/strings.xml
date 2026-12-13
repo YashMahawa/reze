@@ -513,4 +513,6 @@
     <string name="whole_word">Palavra inteira</string>
     <string name="use_regex">Expressão regular</string>
     <string name="replace_all">Substituir tudo</string>
+    <string name="replaced_count">Substituídos: %1$d</string>
+    <string name="source_line_numbers">Números de linha e recolhimento no Código</string>
 </resources>

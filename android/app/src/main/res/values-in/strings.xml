@@ -507,4 +507,6 @@
     <string name="whole_word">Seluruh kata</string>
     <string name="use_regex">Ekspresi reguler</string>
     <string name="replace_all">Ganti semua</string>
+    <string name="replaced_count">Diganti: %1$d</string>
+    <string name="source_line_numbers">Nomor baris dan lipatan di Sumber</string>
 </resources>

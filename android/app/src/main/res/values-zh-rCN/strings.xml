@@ -507,4 +507,6 @@
     <string name="whole_word">全字匹配</string>
     <string name="use_regex">正则表达式</string>
     <string name="replace_all">全部替换</string>
+    <string name="replaced_count">已替换：%1$d</string>
+    <string name="source_line_numbers">源码中的行号和折叠</string>
 </resources>

@@ -507,4 +507,6 @@
     <string name="whole_word">단어 단위</string>
     <string name="use_regex">정규식</string>
     <string name="replace_all">모두 바꾸기</string>
+    <string name="replaced_count">바꿈: %1$d</string>
+    <string name="source_line_numbers">소스에서 줄 번호와 접기</string>
 </resources>

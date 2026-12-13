@@ -510,4 +510,6 @@
     <string name="whole_word">Tam sözcük</string>
     <string name="use_regex">Düzenli ifade</string>
     <string name="replace_all">Tümünü değiştir</string>
+    <string name="replaced_count">Değiştirilen: %1$d</string>
+    <string name="source_line_numbers">Kaynakta satır numaraları ve katlama</string>
 </resources>

@@ -557,4 +557,6 @@
     <string name="whole_word">Whole word</string>
     <string name="use_regex">Regular expression</string>
     <string name="replace_all">Replace all</string>
+    <string name="replaced_count">Replaced: %1$d</string>
+    <string name="source_line_numbers">Line numbers and folding in Source</string>
 </resources>

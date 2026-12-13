@@ -510,4 +510,6 @@
     <string name="whole_word">Ganzes Wort</string>
     <string name="use_regex">Regulärer Ausdruck</string>
     <string name="replace_all">Alle ersetzen</string>
+    <string name="replaced_count">Ersetzt: %1$d</string>
+    <string name="source_line_numbers">Zeilennummern und Falten in der Quelle</string>
 </resources>

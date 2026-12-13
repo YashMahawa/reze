@@ -516,4 +516,6 @@
     <string name="whole_word">Ціле слово</string>
     <string name="use_regex">Регулярний вираз</string>
     <string name="replace_all">Замінити все</string>
+    <string name="replaced_count">Замінено: %1$d</string>
+    <string name="source_line_numbers">Номери рядків і згортання у вихідному коді</string>
 </resources>

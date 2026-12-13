@@ -522,4 +522,6 @@
     <string name="whole_word">الكلمة كاملة</string>
     <string name="use_regex">تعبير نمطي</string>
     <string name="replace_all">استبدال الكل</string>
+    <string name="replaced_count">تم الاستبدال: %1$d</string>
+    <string name="source_line_numbers">أرقام الأسطر والطي في وضع المصدر</string>
 </resources>

@@ -1104,7 +1104,13 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         // pane modes; offer split only when both dimensions have tablet room.
         val displayIsLarge = if (Build.VERSION.SDK_INT >= 30) activity.windowManager.maximumWindowMetrics.bounds.let { minOf(it.width(), it.height()) / density.density >= 600f } else activity.resources.configuration.smallestScreenWidthDp >= 600
         val wide = displayIsLarge && maxWidth >= 720.dp && maxHeight >= 400.dp
-        val actualMode = if (!wide && state.mode == "split") "live" else state.mode
+        // Split needs only width: a landscape phone (about 800 dp) gets two panes too.
+        val splitRoom = maxWidth >= 640.dp && maxWidth > maxHeight
+        // Expanded width (tablet landscape, open foldable): the sidebar can stay open.
+        var sidebarDocked by rememberSaveable { mutableStateOf(true) }
+        val canDock = displayIsLarge && maxWidth >= 960.dp
+        val docked = canDock && sidebarDocked && !state.fullscreen
+        val actualMode = if (!splitRoom && state.mode == "split") "live" else state.mode
         val split = nativeLive && actualMode == "split"
         var readerFollowOffset by remember(state.active.id, split) { mutableIntStateOf(-1) }
         var editorFollowOffset by remember(state.active.id, split) { mutableIntStateOf(-1) }
@@ -1199,8 +1205,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         LaunchedEffect(state.folder) { model.syncExpandedFolders(state.folder) }
         // Opening the drawer refreshes a stale folder walk (empty folders hide).
         LaunchedEffect(drawer.isOpen, state.folder) { if (drawer.isOpen) model.refreshFolderTree() }
-        ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen && !state.fullscreen, drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.widthIn(max = 340.dp)) {
+        val drawerBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
                 // Folder and Contents, as in the Linux sidebar.
                 PrimaryTabRow(selectedTabIndex = drawerTab, containerColor = Color.Transparent,
                     modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
@@ -1243,8 +1248,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     onRemoveRecent = { note -> model.removeRecent(note.uri) },
                     onClearAllRecent = model::clearAllRecent,
                 )
-            }
-        }) {
+        }
+        val page: @Composable () -> Unit = {
             // Measure chrome even when hidden, but place it in a separate layer.
             // Its visibility must never resize/recreate the editor underneath.
             Box(Modifier.fillMaxSize().imePadding().clipToBounds()) {
@@ -1275,6 +1280,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             onMenuExpandedChange = { menu = it },
                             onNavigateIcon = {
                                 if (state.fullscreen) contentsShown = true
+                                else if (canDock) sidebarDocked = !sidebarDocked
                                 else {
                                     scope.launch { drawer.open() }
                                     state.folder?.let { if (state.files.isEmpty()) model.listFolder(android.net.Uri.parse(it), state.folderRelative) }
@@ -1309,6 +1315,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         if(!state.fullscreen && wide) NoteTabs(state.tabs, state.active.id, motion, model::select, model::requestClose, model::reorder, model::newNote, conflictedTabIds = state.conflictedTabIds)
                         if(!state.fullscreen) StudioModeBar(
                             wide = wide,
+                            splitRoom = splitRoom,
                             actualMode = actualMode,
                             centerLock = state.centerLock,
                             readerReady = nativeSurface,
@@ -1412,6 +1419,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         val look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), palette.primary.toArgb(),
                             palette.surfaceContainerHigh.toArgb(), palette.primaryContainer.copy(alpha = .45f).toArgb(), dark,
                             palette.surface.toArgb(), state.imageAppearance, state.svgAppearance)
+                        // Full screen: a plain tap on Live's text shows the toolbar, as in Read.
+                        val plainTap = rememberUpdatedState<() -> Unit> { if (state.fullscreen) { readingChromeVisible = true; chromeRevealTick++ } }
                         val onOffset = rememberUpdatedState<(Int) -> Unit> { offset ->
                             readingOffsets.putInt(id, offset)
                             if (split) readerFollowOffset = offset
@@ -1435,6 +1444,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     onPasteImage = { uri, _ -> pasteImage.value(uri) }
                                     onTrigger = { kind, at -> editorTrigger.value(kind, at) }
                                     onPeekLink = { peekLink.value(it) }
+                                    onPlainTap = { plainTap.value() }
                                     onOpenPicture = { openViewer.value(it) }
                                     onOpenSteps = { openSteps.value(it) }
                                     this.initialReadingOffset = if (state.restorePosition) readingOffsets.getInt(id).coerceAtMost(state.active.content.length) else null
@@ -1534,6 +1544,10 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             motion = motion && viewer == null && stepPresentation == null && !modalOpen && !commandPalette,
                             initialReadingOffset = initialReadingOffset,
                             linkedReadingOffset = readerFollowOffset.takeIf { split && it >= 0 },
+                            onSourceTap = if (split) { offset -> sourceEditor?.let { editor ->
+                                editor.followReadingOffset(offset)
+                                editor.setSelection(offset.coerceIn(0, editor.text?.length ?: 0))
+                            } } else null,
                             onReadingOffsetChanged = { offset ->
                                 readingOffsets.putInt(state.active.id, offset)
                                 if (split) editorFollowOffset = offset
@@ -1607,19 +1621,29 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                 if (showFormattingBar) KeyboardFormattingBar(onFormat = { triggerFormat.value(it) }) }
             }
         }
+        // Tablets keep the folder sidebar docked beside the page (as desktop);
+        // phones and the full-screen page use the modal drawer.
+        if (docked) Row(Modifier.fillMaxSize()) {
+            androidx.compose.material3.PermanentDrawerSheet(Modifier.width(300.dp)) { drawerBody() }
+            VerticalDivider(Modifier.fillMaxHeight(), color = palette.outlineVariant)
+            Box(Modifier.weight(1f).fillMaxHeight()) { page() }
+        } else ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen && !state.fullscreen, drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.widthIn(max = 340.dp)) { drawerBody() }
+        }) { page() }
     }
-    if (nativeEditor && nativeFindOpen && !nativeReplaceOpen) {
-        // Live and Source share Read's find bar; replace keeps its dialog.
+    if (nativeEditor && nativeFindOpen) {
+        // Live and Source share Read's find bar, with a Replace row (Ctrl+H opens it shown).
         LaunchedEffect(nativeQuery, FindOptions.matchCase, FindOptions.wholeWord, FindOptions.regex) { findMatches = sourceEditor?.findInBar(nativeQuery, 0) ?: (0 to 0) }
         NativeReadFindBar(nativeQuery, { nativeQuery = it }, findMatches.first, findMatches.second,
             { direction -> findMatches = sourceEditor?.findInBar(nativeQuery, direction) ?: (0 to 0) },
-            { sourceEditor?.endFind(nativeQuery); nativeFindOpen = false; nativeQuery = "" })
-    } else if (nativeEditor && nativeFindOpen) {
-        NativeSourceFindDialog(nativeQuery, { nativeQuery = it }, nativeReplaceOpen,
-            onFind = { sourceEditor?.find(nativeQuery, 1) == true },
-            onReplace = { sourceEditor?.replaceMatch(nativeQuery, it) == true },
-            onReplaceAll = { sourceEditor?.replaceAll(nativeQuery, it) ?: 0 },
-            onDismiss = { nativeFindOpen = false })
+            { sourceEditor?.endFind(nativeQuery); nativeFindOpen = false; nativeReplaceOpen = false; nativeQuery = "" },
+            onReplace = { findMatches = sourceEditor?.replaceInBar(nativeQuery, it) ?: (0 to 0) },
+            onReplaceAll = { replacement ->
+                val count = sourceEditor?.replaceAll(nativeQuery, replacement) ?: 0
+                if (count > 0) model.notify(activity.getString(R.string.replaced_count, count))
+                findMatches = sourceEditor?.findInBar(nativeQuery, 0) ?: (0 to 0)
+            },
+            replaceShown = nativeReplaceOpen)
     } else if (nativeRead && nativeFindOpen) {
         NativeReadFindBar(nativeQuery, { nativeQuery = it; nativeSearchRequest = 0 }, findMatches.first, findMatches.second,
             { direction -> nativeSearchDirection = direction; nativeSearchRequest++ }, { nativeFindOpen = false; nativeQuery = "" })
@@ -2408,8 +2432,9 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                     DropdownMenuItem(text = { Text(stringResource(R.string.share_note)) }, enabled = exportReady && !busy, onClick = { onMenuExpandedChange(false); onShare() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_share), null) })
                     if (rendererActions) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.insert_image_or_link)) }, onClick = { onMenuExpandedChange(false); onInsertMedia() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_image), null) })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.fix_latex)) }, onClick = { onMenuExpandedChange(false); onFixLatex() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_bug), null) })
                     }
+                    // The desktop's bug button (Fix LaTeX) is in every mode, Read included.
+                    DropdownMenuItem(text = { Text(stringResource(R.string.fix_latex)) }, enabled = readerReady && !busy, onClick = { onMenuExpandedChange(false); onFixLatex() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_bug), null) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.note_statistics)) }, enabled = readerReady,
                         onClick = { onMenuExpandedChange(false); onNoteStatistics() },
                         leadingIcon = { Icon(painterResource(R.drawable.symbol_text_snippet), null) })
@@ -2423,6 +2448,7 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
 
 @Composable internal fun StudioModeBar(
     wide: Boolean,
+    splitRoom: Boolean = wide,
     actualMode: String,
     centerLock: Boolean,
     readerReady: Boolean,
@@ -2435,7 +2461,7 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
     onToggleCenterLock: () -> Unit,
 ) {
     val palette = MaterialTheme.colorScheme
-    val modes = if (wide) listOf("live", "editor", "reader", "split") else listOf("live", "editor", "reader")
+    val modes = if (wide || splitRoom) listOf("live", "editor", "reader", "split") else listOf("live", "editor", "reader")
     // A compact segmented row; Contents lives in the drawer, as on Linux.
     Row(Modifier.fillMaxWidth().padding(start = if (wide) 24.dp else 12.dp, end = if (wide) 24.dp else 4.dp, top = 2.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         // Material 3 Expressive connected button group: the chosen mode is a filled pill.
@@ -2758,6 +2784,10 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
             }
             if (section == "Writing & shortcuts") SettingsGroup(stringResource(R.string.writing)) {
                 SwitchRow(stringResource(R.string.typewriter_scrolling), state.typewriterScroll, onChange = model::typewriterScroll)
+                // Read by the Source editor on its next bind (Settings closing rebinds it).
+                val writingPrefs = LocalContext.current.getSharedPreferences("studio", 0)
+                var lineNumbers by remember { mutableStateOf(writingPrefs.getBoolean("sourceLineNumbers", true)) }
+                SwitchRow(stringResource(R.string.source_line_numbers), lineNumbers) { lineNumbers = it; writingPrefs.edit().putBoolean("sourceLineNumbers", it).apply() }
                 Text(stringResource(R.string.typewriter_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 SwitchRow(stringResource(R.string.spell_check), state.spellCheck) { model.writing(spellCheck = it) }
                 SwitchRow(stringResource(R.string.grammar_check), state.grammarCheck) { model.writing(grammarCheck = it) }

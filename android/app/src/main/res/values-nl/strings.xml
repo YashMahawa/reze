@@ -510,4 +510,6 @@
     <string name="whole_word">Heel woord</string>
     <string name="use_regex">Reguliere expressie</string>
     <string name="replace_all">Alles vervangen</string>
+    <string name="replaced_count">Vervangen: %1$d</string>
+    <string name="source_line_numbers">Regelnummers en invouwen in Bron</string>
 </resources>

@@ -510,4 +510,6 @@
     <string name="whole_word">पूरा शब्द</string>
     <string name="use_regex">रेगुलर एक्सप्रेशन</string>
     <string name="replace_all">सभी बदलें</string>
+    <string name="replaced_count">बदले गए: %1$d</string>
+    <string name="source_line_numbers">सोर्स में पंक्ति संख्या और फ़ोल्डिंग</string>
 </resources>

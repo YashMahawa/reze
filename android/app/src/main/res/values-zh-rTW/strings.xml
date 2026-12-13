@@ -507,4 +507,6 @@
     <string name="whole_word">全字相符</string>
     <string name="use_regex">規則運算式</string>
     <string name="replace_all">全部取代</string>
+    <string name="replaced_count">已取代：%1$d</string>
+    <string name="source_line_numbers">原始碼中的行號與摺疊</string>
 </resources>
