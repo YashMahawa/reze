@@ -43,6 +43,8 @@ pub struct State {
     window: OnceCell<Retained<NSWindow>>,
     scroll: OnceCell<Retained<NSScrollView>>,
     text: OnceCell<Retained<NSTextView>>,
+    /// Source's line numbers.
+    gutter: OnceCell<Retained<crate::gutter::Gutter>>,
     settings: OnceCell<Settings>,
     /// The saved appearance (`crate::theme`).
     appearance: RefCell<Value>,
@@ -432,6 +434,9 @@ define_class!(
             let Some(text) = self.ivars().text.get() else { return };
             let previous = std::mem::replace(&mut *self.ivars().source.borrow_mut(), text.string().to_string());
             self.ivars().dirty.set(true);
+            if let Some(gutter) = self.ivars().gutter.get() {
+                gutter.edited();
+            }
             if let Some(spell) = self.ivars().spell.get() {
                 spell.edited(&previous, &self.ivars().source.borrow());
             }
@@ -453,6 +458,9 @@ define_class!(
         #[unsafe(method(textViewDidChangeSelection:))]
         fn text_view_did_change_selection(&self, _notification: &NSNotification) {
             let _span = crate::perf::span("selection");
+            if let Some(gutter) = self.ivars().gutter.get() {
+                gutter.caret_moved();
+            }
             if !self.ivars().applying.get() && self.mode() == Mode::Live {
                 self.update_widgets();
             }
@@ -819,6 +827,14 @@ define_class!(
             }
         }
 
+        #[unsafe(method(lineNumbersSwitched:))]
+        fn line_numbers_switched(&self, sender: &objc2_app_kit::NSSwitch) {
+            crate::gutter::set(sender.state() == 1);
+            for window in windows::all() {
+                window.place_gutter();
+            }
+        }
+
         #[unsafe(method(startupChosen:))]
         fn startup_chosen(&self, sender: &NSPopUpButton) {
             let value = if sender.indexOfSelectedItem() == 1 { "new" } else { "restore" };
@@ -1027,6 +1043,7 @@ impl Delegate {
         }
         let _ = self.ivars().split.set(reader);
         let _ = self.ivars().window.set(window.clone());
+        let _ = self.ivars().gutter.set(crate::gutter::Gutter::new(&scroll, &text));
         let _ = self.ivars().scroll.set(scroll);
         let _ = self.ivars().text.set(text);
         self.ivars().mode.set(Mode::Read as u8);
@@ -1360,6 +1377,9 @@ impl Delegate {
         if let Some(scroll) = self.ivars().scroll.get() {
             scroll.setBackgroundColor(&ink.paper);
         }
+        if let Some(gutter) = self.ivars().gutter.get() {
+            gutter.set_colors(&ink.muted, &ink.text, &ink.paper);
+        }
         if let Some(text) = self.ivars().text.get() {
             text.setBackgroundColor(&ink.paper);
             text.setDrawsBackground(true);
@@ -1415,6 +1435,12 @@ impl Delegate {
         self.render(false);
     }
 
+    /// Source and Split number their lines when the setting is on.
+    fn place_gutter(&self) {
+        let (Some(scroll), Some(gutter)) = (self.ivars().scroll.get(), self.ivars().gutter.get()) else { return };
+        gutter.show(scroll, matches!(self.mode(), Mode::Source | Mode::Split) && crate::gutter::on());
+    }
+
     /// Fill the text view for the current mode; `keep` holds the scroll
     /// position (a repaint), else the note shows from the top.
     /// Readers find the open note's own pictures (a portable `.smd`).
@@ -1440,6 +1466,7 @@ impl Delegate {
             let _span = crate::perf::span("render-margins");
             self.apply_margins();
         }
+        self.place_gutter();
         if let Some(sidebar) = self.ivars().sidebar.get() {
             let _span = crate::perf::span("render-headings");
             sidebar.set_headings(crate::sidebar::headings(&self.ivars().source.borrow()));
