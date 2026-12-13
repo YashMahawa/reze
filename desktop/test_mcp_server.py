@@ -76,6 +76,31 @@ class BearerAuthTest(unittest.IsolatedAsyncioTestCase):
 
 
 class QuickTunnelTest(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("mcp") and importlib.util.find_spec("uvicorn"), "MCP runtime")
+    def test_desktop_tunnel_reports_only_its_own_listener(self):
+        from mcp_server import main
+        from contextlib import redirect_stderr
+        import socket
+
+        output = io.StringIO()
+        def check_listener(*, sockets):
+            port = sockets[0].getsockname()[1]
+            self.assertGreater(port, 0)
+            self.assertIn(f"reze-tunnel-port {port}\n", output.getvalue())
+
+        args = ["--transport", "streamable-http", "--tunnel", "--report-tunnel-port", "--root", "."]
+        with patch("uvicorn.Server.run", side_effect=check_listener) as run, redirect_stderr(output):
+            with patch.dict(os.environ, {"SUPERMD_MCP_TOKEN": "x" * 48}):
+                self.assertEqual(main(args + ["--port", "0"]), 0)
+            run.assert_called_once()
+            output.seek(0)
+            output.truncate()
+            with socket.socket() as busy, patch.dict(os.environ, {"SUPERMD_MCP_TOKEN": "x" * 48}):
+                busy.bind(("127.0.0.1", 0))
+                busy.listen()
+                self.assertEqual(main(args + ["--port", str(busy.getsockname()[1])]), 2)
+                self.assertNotIn("reze-tunnel-port", output.getvalue())
+
     def test_quick_tunnel_url_is_parsed_strictly(self):
         from mcp_server import quick_tunnel_url
         line = "2026-12-05T06:00:00Z INF |  https://able-baker-charlie.trycloudflare.com                    |"
