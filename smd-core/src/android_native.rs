@@ -332,6 +332,68 @@ pub fn svg_fitted(svg: &str, width: f32, density: f32) -> Option<Raster> {
     draw(&tree, scale)
 }
 
+/// Web pictures for the Android reader, on the shared rules of
+/// `smd_portable::web_image`: Kotlin downloads (it owns the network and its
+/// public-address checks), the core decides, saves, checks and prunes.
+mod web {
+    use smd_portable::{request_web_image, web_image_card_text, WebDownload, WebImage};
+    use std::{collections::HashMap, path::PathBuf, sync::{LazyLock, Mutex}};
+
+    /// Downloads handed to Kotlin, by normalized URL, until it reports back.
+    static JOBS: LazyLock<Mutex<HashMap<String, WebDownload>>> = LazyLock::new(Default::default);
+
+    /// `{"url", "state", "path"}` for an image target: state `none` (not a web
+    /// picture), `cached` (with `path`), `start` (Kotlin downloads, then calls
+    /// [`web_image_finish`]), `pending` (another viewer is downloading) or `failed`.
+    pub fn web_image_json(dir: &str, target: &str, enabled: bool) -> String {
+        let Some(url) = smd_portable::web_image_url(target) else {
+            return serde_json::json!({ "url": "", "state": "none" }).to_string();
+        };
+        if dir.is_empty() {
+            return serde_json::json!({ "url": url, "state": "failed" }).to_string();
+        }
+        let mut started = false;
+        let result = request_web_image(PathBuf::from(dir), &url, enabled, |job| {
+            started = true;
+            JOBS.lock().unwrap().insert(url.clone(), job);
+        });
+        let (state, path) = match result {
+            WebImage::Cached(path) => ("cached", path.to_string_lossy().into_owned()),
+            WebImage::Placeholder { .. } if !enabled => ("off", String::new()),
+            WebImage::Placeholder { .. } if started => ("start", String::new()),
+            WebImage::Placeholder { failed: true } => ("failed", String::new()),
+            WebImage::Placeholder { failed: false } => ("pending", String::new()),
+        };
+        serde_json::json!({ "url": url, "state": state, "path": path }).to_string()
+    }
+
+    /// Ends a download [`web_image_json`] started: `bytes` are saved when they
+    /// are a picture, otherwise the URL counts as failed (retried after 60 s).
+    /// The cached file's path, or an empty string.
+    pub fn web_image_finish(dir: &str, url: &str, bytes: Option<Vec<u8>>) -> String {
+        if let Some(job) = JOBS.lock().unwrap().remove(url) {
+            job.run(move |_| bytes);
+        }
+        smd_portable::cached_web_image(std::path::Path::new(dir), url)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// The placeholder card for a web picture `width` px wide in a note whose
+    /// body is `em` px, laid out as on the desktop.
+    pub fn web_image_card_json(url: &str, alt: &str, failed: bool, failed_text: &str, width: f64, em: f64) -> String {
+        let card = web_image_card_text(url, alt, failed, failed_text);
+        let l = card.layout(width, em);
+        serde_json::json!({
+            "height": l.height, "scale": l.scale, "titleSize": l.title_size, "detailSize": l.detail_size,
+            "title": l.title, "detail": l.detail, "glyphTop": l.glyph_top,
+            "titleMiddles": l.title_middles, "detailMiddle": l.detail_middle,
+        })
+        .to_string()
+    }
+}
+pub use web::{web_image_card_json, web_image_finish, web_image_json};
+
 #[cfg(test)]
 fn rasterize(svg: &str, scale: f32, fonts: bool) -> Option<Raster> {
     draw(&tree(svg, fonts)?, scale)
@@ -500,5 +562,57 @@ mod tests {
     fn packing_keeps_failed_pictures_as_empty_slots() {
         let packed = Raster::pack(&[None, Some(Raster { width: 1, height: 1, baseline: 1.0, pixels: vec![9; 4] })]);
         assert_eq!(packed.len(), 12 + 12 + 4);
+    }
+
+    /// The Android bridge follows the shared web picture rules: links that are
+    /// not public HTTPS pictures are no web pictures, one download per URL,
+    /// saved only when it is a picture, a failure remembered.
+    #[test]
+    fn web_pictures_follow_the_shared_rules() {
+        let state = |json: String| serde_json::from_str::<serde_json::Value>(&json).unwrap();
+        let dir = std::env::temp_dir().join(format!("reze-android-web-{}", std::process::id()));
+        let d = dir.to_str().unwrap();
+        for target in ["assets/a.png", "data:image/png;base64,AA==", "https://localhost/a.png", "https://10.0.0.1/a.png", "https://u@example.org/a.png", "https://example.org:8443/a.png"] {
+            assert_eq!(state(web_image_json(d, target, true))["state"], "none", "{target}");
+        }
+        let target = "http://Example.org/android-test.gif";
+        let off = state(web_image_json(d, target, false));
+        assert_eq!((off["state"].as_str(), off["url"].as_str()), (Some("off"), Some("https://example.org/android-test.gif")));
+        assert_eq!(state(web_image_json(d, target, true))["state"], "start");
+        assert_eq!(state(web_image_json(d, target, true))["state"], "pending");
+        let url = "https://example.org/android-test.gif";
+        let saved = web_image_finish(d, url, Some(b"GIF89a".to_vec()));
+        assert!(saved.ends_with(".gif"));
+        let cached = state(web_image_json(d, target, true));
+        assert_eq!((cached["state"].as_str(), cached["path"].as_str()), (Some("cached"), Some(saved.as_str())));
+        // Not a picture: failed, and not asked again for a minute.
+        let page = "https://example.org/android-page.png";
+        assert_eq!(state(web_image_json(d, page, true))["state"], "start");
+        assert_eq!(web_image_finish(d, page, Some(b"<html>nope</html>".to_vec())), "");
+        assert_eq!(state(web_image_json(d, page, true))["state"], "failed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The card is the desktop's: the alt text at the body size, the reason
+    /// and site a step smaller (never under 15 px), 132 or 180 × scale tall.
+    #[test]
+    fn web_picture_card_matches_desktop() {
+        let card = |failed, alt: &str, em| serde_json::from_str::<serde_json::Value>(&web_image_card_json("https://example.org/a.png", alt, failed, "Image could not be loaded", 360.0, em)).unwrap();
+        let loading = card(false, "A diagram", 18.0);
+        assert_eq!(loading["title"][0], "A diagram");
+        assert_eq!(loading["detail"][0], "example.org");
+        assert_eq!(loading["titleSize"], 18.0);
+        assert!((loading["detailSize"].as_f64().unwrap() - 15.3).abs() < 1e-9);
+        assert!((loading["height"].as_f64().unwrap() - 180.0 * 18.0 / 17.0).abs() < 1e-9);
+        let failed = card(true, "", 14.0);
+        assert_eq!(failed["title"][0], "Image could not be loaded");
+        assert_eq!(failed["detail"][0], "example.org");
+        assert_eq!((failed["titleSize"].as_f64(), failed["detailSize"].as_f64(), failed["height"].as_f64()), (Some(17.0), Some(15.0), Some(132.0)));
+        let reason = card(true, "Plot", 18.0);
+        assert_eq!(reason["detail"][0], "Image could not be loaded · example.org");
+        let long = card(false, &"word ".repeat(80), 18.0);
+        assert_eq!(long["title"].as_array().unwrap().len(), 2);
+        assert!(long["title"][1].as_str().unwrap().ends_with('…'));
+        assert!(long["glyphTop"].as_f64().unwrap() >= 10.0);
     }
 }

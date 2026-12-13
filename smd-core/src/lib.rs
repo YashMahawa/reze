@@ -113,6 +113,13 @@ fn parse_typst_zoom(raw: &str) -> Option<String> {
     (v.is_finite() && v > 0.0).then(|| format!("{}%", fmt_num(v * 100.0)))
 }
 
+/// A picture target for an error message: a long one (a `data:` URL) is cut
+/// to its start, so the message stays readable.
+pub(crate) fn shown_target(target: &str) -> String {
+    if target.chars().count() <= 80 { return target.to_owned(); }
+    target.chars().take(60).collect::<String>() + "…"
+}
+
 fn format_smd_image(key: &str, width: Option<&str>, zoom: Option<&str>) -> String {
     match (width, zoom) {
         (None, None) => format!("#smd-image({})", string(key)),
@@ -1116,9 +1123,9 @@ impl<'a> Renderer<'a> {
                 }
             } else {
                 for img in imgs {
-                    validate_asset_path(&img.src)?;
+                    validate_asset_path(&img.src).map_err(|_| anyhow::anyhow!("Invalid PDF asset path: {}", shown_target(&img.src)))?;
                     if is_font_asset(&img.src) || !self.assets.contains_key(&img.src) {
-                        bail!("Image unavailable for PDF: {}", img.src);
+                        bail!("Image unavailable for PDF: {}", shown_target(&img.src));
                     }
                     out.push_str(&format_smd_image(&img.src, img.width.as_deref(), img.zoom.as_deref()));
                     if is_block {
@@ -1284,8 +1291,8 @@ impl<'a> Renderer<'a> {
                                 }
                             }
                             let key = dest_url.to_string();
-                            validate_asset_path(&key)?;
-                            if is_font_asset(&key) || !self.assets.contains_key(&key) { bail!("Image unavailable for PDF: {key}"); }
+                            validate_asset_path(&key).map_err(|_| anyhow::anyhow!("Invalid PDF asset path: {}", shown_target(&key)))?;
+                            if is_font_asset(&key) || !self.assets.contains_key(&key) { bail!("Image unavailable for PDF: {}", shown_target(&key)); }
                             let (width, zoom, trailing) = consume_image_brace_attrs(&mut self.events);
                             out.push_str(&format_smd_image(&key, width.as_deref(), zoom.as_deref()));
                             if let Some(rem) = trailing {
@@ -1686,6 +1693,51 @@ pub extern "system" fn Java_dev_supermd_studio_NativeRender_gifFrames(
         .unwrap_or(std::ptr::null_mut())
 }
 
+/// A web picture's state (`android_native::web_image_json`).
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_NativeRender_webImage(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, dir: jni::objects::JString, target: jni::objects::JString, enabled: jni::sys::jboolean,
+) -> jni::sys::jstring {
+    let payload = jni_guard(String::new(), || {
+        let dir = String::from(env.get_string(&dir)?);
+        let target = String::from(env.get_string(&target)?);
+        Ok(android_native::web_image_json(&dir, &target, enabled != 0))
+    });
+    jni_string(env, &payload)
+}
+
+/// Ends a web picture download with its bytes, or null when it failed.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_NativeRender_webImageFinish(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, dir: jni::objects::JString, url: jni::objects::JString, bytes: jni::objects::JByteArray,
+) -> jni::sys::jstring {
+    let payload = jni_guard(String::new(), || {
+        let dir = String::from(env.get_string(&dir)?);
+        let url = String::from(env.get_string(&url)?);
+        let bytes = if bytes.is_null() { None } else { env.convert_byte_array(&bytes).ok() };
+        Ok(android_native::web_image_finish(&dir, &url, bytes))
+    });
+    jni_string(env, &payload)
+}
+
+/// A web picture's placeholder card layout (`android_native::web_image_card_json`).
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_NativeRender_webImageCard(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, url: jni::objects::JString, alt: jni::objects::JString,
+    failed: jni::sys::jboolean, failed_text: jni::objects::JString, width: jni::sys::jfloat, em: jni::sys::jfloat,
+) -> jni::sys::jstring {
+    let payload = jni_guard(String::new(), || {
+        let url = String::from(env.get_string(&url)?);
+        let alt = String::from(env.get_string(&alt)?);
+        let failed_text = String::from(env.get_string(&failed_text)?);
+        Ok(android_native::web_image_card_json(&url, &alt, failed != 0, &failed_text, width as f64, em as f64))
+    });
+    jni_string(env, &payload)
+}
+
 /// An agent document operation: `{"result": …}` or `{"error": "…"}`.
 #[cfg(target_os = "android")]
 #[no_mangle]
@@ -1768,7 +1820,7 @@ pub extern "system" fn Java_dev_supermd_studio_NativeRender_exportObsidian(
 #[no_mangle]
 pub extern "system" fn Java_dev_supermd_studio_PdfEngine_export(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, markdown: jni::objects::JString,
-    options: jni::objects::JString, asset_dir: jni::objects::JString, output: jni::objects::JString,
+    options: jni::objects::JString, asset_dir: jni::objects::JString, web_dir: jni::objects::JString, output: jni::objects::JString,
 ) -> jni::sys::jstring {
     let message = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let result = (|| -> Result<()> {
@@ -1776,8 +1828,11 @@ pub extern "system" fn Java_dev_supermd_studio_PdfEngine_export(
             let options: String = env.get_string(&options)?.into();
             let asset_dir: String = env.get_string(&asset_dir)?.into();
             let output: String = env.get_string(&output)?.into();
+            let web_dir: String = env.get_string(&web_dir)?.into();
             let options: PdfOptions = serde_json::from_str(&options)?;
-            let assets = pdf_assets::load_referenced_assets(&markdown, std::path::Path::new(&asset_dir))?;
+            let mut assets = pdf_assets::load_referenced_assets(&markdown, std::path::Path::new(&asset_dir))?;
+            let web_dir = (!web_dir.is_empty()).then(|| std::path::Path::new(&web_dir));
+            let markdown = pdf_assets::inline_pictures(&markdown, web_dir, &mut assets)?;
             std::fs::write(&output, export(&markdown, &options, &assets)?)?;
             Ok(())
         })();

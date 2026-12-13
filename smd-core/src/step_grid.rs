@@ -35,8 +35,8 @@ pub fn render(source: &str, assets: &HashMap<String, Vec<u8>>, footnote_number: 
             out.push_str(&format!("[#set text(size: .94em)\n#set par(spacing: 3pt, leading: .28em)\n#block(below: 3pt)[#strong[{}]]\n", text(&step.label)));
             if step.markdown.is_some() && step.image.is_some() { out.push_str("#grid(columns: (1fr, 1fr), gutter: 10pt, ["); }
             if let Some(image) = &step.image {
-                crate::validate_asset_path(image)?;
-                if crate::is_font_asset(image) || !assets.contains_key(image) { bail!("Image unavailable for PDF step: {image}"); }
+                crate::validate_asset_path(image).map_err(|_| anyhow::anyhow!("Invalid PDF asset path: {}", crate::shown_target(image)))?;
+                if crate::is_font_asset(image) || !assets.contains_key(image) { bail!("Image unavailable for PDF step: {}", crate::shown_target(image)); }
                 out.push_str(&format!("#smd-step-image({})\n", string(image)));
             }
             if let Some(chart) = &step.chart {
