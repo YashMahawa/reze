@@ -592,6 +592,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
     }
     val history: (Boolean) -> Boolean = { redo: Boolean ->
         val editor = sourceEditor
+        editor?.flushEdit()
         val now = editor?.text?.toString()
         // Only while the editor shows the note's current text (Live may still be laying it out).
         if (editor != null && now == state.active.content) {
@@ -1382,7 +1383,9 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             if (!change.pressed) { up = change; break }
                         }
                         // A plain tap on the page (not a link, formula or picture) reveals the toolbar.
-                        if (!moved && up != null && !up.isConsumed && !down.isConsumed) { readingChromeVisible = true; chromeRevealTick++ }
+                        // Links, buttons and pictures consume the up; the down may be
+                        // taken by text selection or a double-tap watcher, so it is ignored.
+                        if (!moved && up != null && !up.isConsumed) { readingChromeVisible = true; chromeRevealTick++ }
                     }
                 } else Modifier.pointerInput(Unit) {
                     // Watches drags without taking them: reading down hides the

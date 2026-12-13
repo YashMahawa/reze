@@ -13,9 +13,12 @@ class NativeSourceEditorHistoryTest {
         val edits = mutableListOf<String>()
         val editor = NativeSourceEditor(RuntimeEnvironment.getApplication()) { edits += it }
         val history = EditHistory("")
+        // Typed edits reach the note a frame later (see schedulePublish); flush them here.
         editor.setText("(")
+        editor.flushEdit()
         history.record(edits.last())
         editor.text!!.insert(1, ")")
+        editor.flushEdit()
         history.record(edits.last())
         assertEquals("()", edits.last())
         edits.clear()

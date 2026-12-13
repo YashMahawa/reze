@@ -607,6 +607,8 @@ internal open class NativeSourceEditor(
         } finally {
             replaying = false
         }
+        // An undo or redo step is reported at once, as its own history entry.
+        flushEdit()
         setSelection((start + change.text.length).coerceAtMost(editable.length))
         bringPointIntoView(selectionStart)
     }
