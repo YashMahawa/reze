@@ -310,9 +310,8 @@ impl Cloud {
             let url_only = *client == Client::ClaudeDesktop && !cloud_mcp::token_in_link();
             // Faded but legible when it can't copy yet: AppKit's disabled
             // title vanishes on a dark pill. The handler checks again.
-            crate::settings_panel::restyle(copy);
-            copy.setAlphaValue(if online && !url_only { 1.0 } else { 0.5 });
             copy.setAccessibilityEnabled(online && !url_only);
+            crate::settings_panel::restyle(copy);
             copy.setToolTip(Some(&NSString::from_str(&if url_only {
                 tr("Turn on “Put the access token in the link” for claude.ai and Claude Desktop")
             } else {
