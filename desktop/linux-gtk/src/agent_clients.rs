@@ -78,29 +78,7 @@ pub(crate) fn launcher_name(name: &str) -> bool {
         || name.ends_with(".appimage") && ["reze", "super-md", "supermd"].iter().any(|stem| name.starts_with(stem))
 }
 
-/// A program Reze may run for the person (the launcher, cloudflared): an
-/// absolute path to an executable regular file whose real name passes
-/// `named`, that only its owner or root can change, and, when the path is
-/// a link, a link of theirs too. A binary planted by another user, a
-/// world-writable one or a relative PATH entry is never run.
-pub(crate) fn trusted_program(path: &Path, named: impl Fn(&str) -> bool) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    if !path.is_absolute() {
-        return false;
-    }
-    let Ok(target) = path.canonicalize() else { return false };
-    let Ok(info) = std::fs::metadata(&target) else { return false };
-    // SAFETY: getuid cannot fail.
-    let me = unsafe { libc::getuid() };
-    let owned = |uid: u32| uid == 0 || uid == me;
-    let mode = info.mode();
-    info.is_file()
-        && target.file_name().and_then(|name| name.to_str()).is_some_and(named)
-        && mode & 0o111 != 0
-        && mode & 0o022 == 0
-        && owned(info.uid())
-        && std::fs::symlink_metadata(path).is_ok_and(|link| !link.file_type().is_symlink() || owned(link.uid()))
-}
+use reze_services::cloud_mcp::trusted_program;
 
 /// Keep the skill copies Super MD installed into agents (recorded in
 /// ~/.config/super-md/agent-integrations.json) in step with this version:

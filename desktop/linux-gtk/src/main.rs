@@ -1,10 +1,10 @@
 #[macro_use]
 mod i18n;
 mod app_dirs;
-mod agent_bridge;
+use reze_services::{agent_bridge, cloud_mcp};
 mod agent_clients;
 mod agent_setup;
-mod cloud_mcp;
+mod services;
 mod updater;
 mod view_capture;
 mod animation;
@@ -1194,64 +1194,14 @@ impl DocumentWindow {
             start = block_start(top.offset());
             end = block_end(bottom.offset()).max(start);
         }
-        let chars: Vec<char> = text.chars().collect();
-        let line_of = |offset: i32| 1 + chars[..offset.clamp(0, length) as usize].iter().filter(|c| **c == '\n').count();
-        let shown = ((end - start) as usize).min(limit);
-        let visible: String = chars[start as usize..start as usize + shown].iter().collect();
-        let returned_end = start + shown as i32;
-        // The headings above the top of the view, outermost first.
-        let mut path: Vec<(usize, String)> = Vec::new();
-        let mut fence: Option<String> = None;
-        for line in chars[..start as usize].iter().collect::<String>().lines() {
-            let trimmed = line.trim_start();
-            if let Some(open) = &fence {
-                if trimmed.starts_with(open.as_str()) {
-                    fence = None;
-                }
-                continue;
-            }
-            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-                fence = Some(trimmed.chars().take_while(|c| *c == '`' || *c == '~').collect());
-                continue;
-            }
-            let level = trimmed.chars().take_while(|c| *c == '#').count();
-            if (1..=6).contains(&level) && trimmed[level..].starts_with(' ') {
-                path.retain(|(depth, _)| *depth < level);
-                path.push((level, trimmed[level..].trim().trim_end_matches('#').trim().to_owned()));
-            }
-        }
-        let heading_path: Vec<String> = path.into_iter().map(|(_, title)| title).collect();
-        let mut value = serde_json::json!({
-            "reading": {
-                "offset": start,
-                "heading": heading_path.last().cloned().unwrap_or_default(),
-                "headingPath": heading_path,
-                "visibleText": visible.trim().chars().take(2000).collect::<String>(),
-            },
-            "visibleSource": {
-                "start": start,
-                "end": returned_end,
-                "text": visible,
-                "firstLine": line_of(start),
-                "lastLine": line_of((end - 1).max(start)),
-                "returned_chars": shown,
-            },
-        });
         let buffer = view.buffer();
-        if let Some((from, to)) = buffer.selection_bounds() {
-            let selected = buffer.text(&from, &to, false).to_string();
-            let (first, last) = (block_start(from.offset()), block_end(to.offset()));
-            value["selection"] = serde_json::json!({
-                "text": selected.chars().take(20_000).collect::<String>(),
-                "start": first,
-                "end": last.max(first),
-                // In the reader the range is the blocks holding it.
-                "exact": direct,
-                "firstLine": line_of(first),
-                "lastLine": line_of((last - 1).max(first)),
-            });
-        }
-        value
+        let selection = buffer.selection_bounds().map(|(from, to)| agent_bridge::Selection {
+            text: buffer.text(&from, &to, false).to_string(),
+            start: block_start(from.offset()) as usize,
+            end: block_end(to.offset()) as usize,
+            exact: direct,
+        });
+        agent_bridge::reading_context(&text, start as usize, end as usize, limit, selection)
     }
 
     /// A still of the reader's current frame laid over it (see `render`).
@@ -3743,6 +3693,7 @@ fn main() -> glib::ExitCode {
             appearance::apply_motion();
             settings::apply_accessibility();
         }
+        services::install();
         if agent_bridge::enabled_setting() {
             if let Err(error) = agent_bridge::set_enabled(true) {
                 eprintln!("Live Agent Access could not start: {error}");
@@ -3753,7 +3704,7 @@ fn main() -> glib::ExitCode {
     });
     app.connect_shutdown(|_| {
         python_group::shutdown();
-        cloud_mcp::stop();
+        cloud_mcp::shutdown();
         agent_bridge::stop();
     });
     app.connect_open(|app, files, _| {

@@ -11,12 +11,7 @@ pub(super) const MAX_BYTES: usize = 1024 * 1024;
 const MIN_EDGE: f64 = 480.0;
 const MAX_HEIGHT: f64 = 8192.0;
 
-pub(super) struct Capture {
-    pub(super) data: Vec<u8>,
-    pub(super) mime_type: &'static str,
-    pub(super) width: u32,
-    pub(super) height: u32,
-}
+use reze_services::agent_bridge::Capture;
 
 /// Render `widget` as it is on screen, at most `max_width` (and
 /// `MAX_EDGE`) pixels wide, as JPEG or PNG under `MAX_BYTES`.

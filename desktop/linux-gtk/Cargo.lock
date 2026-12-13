@@ -1064,6 +1064,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "reze-services"
+version = "0.8.0-beta.1"
+dependencies = [
+ "base64",
+ "getrandom 0.4.3",
+ "libc",
+ "serde_json",
+ "sha2",
+ "smd-document",
+]
+
+[[package]]
 name = "rgb"
 version = "0.8.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1319,6 +1331,7 @@ dependencies = [
  "pulldown-cmark",
  "regex",
  "resvg",
+ "reze-services",
  "roxmltree 0.21.1",
  "serde_json",
  "sha2",

@@ -300,6 +300,13 @@ fn handle(
     }
 }
 
+pub struct Capture {
+    pub data: Vec<u8>,
+    pub mime_type: &'static str,
+    pub width: u32,
+    pub height: u32,
+}
+
 pub struct Note {
     pub title: String,
     pub path: Option<PathBuf>,
@@ -319,7 +326,7 @@ pub trait Tab {
     fn note(&self) -> Note;
     fn replace(&self, source: &str, next: &str) -> Result<bool, String>;
     fn context(&self, note: &Note, limit: usize) -> Value;
-    fn capture(&self, width: u32, jpeg: bool) -> Result<(Vec<u8>, u32, u32), String>;
+    fn capture(&self, width: u32, jpeg: bool) -> Result<Capture, String>;
     fn activate(&self);
     fn save(&self) -> bool;
     fn apply(&self, source: &str, repairs: &[&Repair]) -> Result<(String, usize), String> {
@@ -492,12 +499,17 @@ pub fn dispatch(payload: &Value, tabs: Vec<impl Tab>) -> Result<Value, String> {
                 return Err(OFF_SCREEN.into());
             }
 
-            let (data, width, height) = tab.capture(width, jpeg)?;
+            let Capture {
+                data,
+                width,
+                height,
+                mime_type,
+            } = tab.capture(width, jpeg)?;
             use base64::Engine;
             Ok(merge(json!({
                 "title": note.title,
                 "mode": note.mode,
-                "mime_type": if jpeg { "image/jpeg" } else { "image/png" },
+                "mime_type": mime_type,
                 "data": base64::engine::general_purpose::STANDARD.encode(data),
                 "width": width,
                 "height": height,

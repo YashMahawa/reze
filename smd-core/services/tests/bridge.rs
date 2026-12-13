@@ -26,7 +26,7 @@ impl Tab for Editor {
     fn context(&self, _: &Note, _: usize) -> Value {
         unreachable!()
     }
-    fn capture(&self, _: u32, _: bool) -> Result<(Vec<u8>, u32, u32), String> {
+    fn capture(&self, _: u32, _: bool) -> Result<agent_bridge::Capture, String> {
         unreachable!()
     }
     fn activate(&self) {
