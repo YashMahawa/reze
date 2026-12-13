@@ -413,7 +413,7 @@ pub fn build(mtm: MainThreadMarker, page: &NSView, resized: impl Fn(f64) + 'stat
     let title = field(mtm, page, "", true, false);
     let detail = field(mtm, page, "", false, true);
     let action = button(mtm, page, "Get a link", target, sel!(linkAction:), 0);
-    let progress = NSProgressIndicator::new(mtm);
+    let progress = crate::progress::new(mtm, NSRect::ZERO);
     progress.setStyle(NSProgressIndicatorStyle::Bar);
     progress.setMinValue(0.0);
     progress.setMaxValue(100.0);

@@ -17,7 +17,7 @@ use objc2::runtime::{AnyObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::NSAccessibility as _;
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSButton, NSColor, NSControlStateValueOn, NSFont, NSModalResponseOK, NSOpenPanel, NSProgressIndicator,
+    NSAutoresizingMaskOptions, NSButton, NSColor, NSControlStateValueOn, NSFont, NSModalResponseOK, NSOpenPanel,
     NSScrollView, NSStandardKeyBindingResponding, NSTabView, NSTabViewItem, NSTextField, NSTextView, NSView, NSWindow,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
@@ -495,7 +495,7 @@ impl Page {
                 if self.ivars().busy.borrow().is_some() {
                     let percent = (self.ivars().progress.get() * 100.0).round();
                     y += label(document, &format!("Installing Python… {percent:.0}%"), &body, &text, x, y, width) + 6.0;
-                    let bar = NSProgressIndicator::initWithFrame(NSProgressIndicator::alloc(mtm), NSRect::new(NSPoint::new(x, y), NSSize::new(width.min(360.0), 14.0)));
+                    let bar = crate::progress::new(mtm, NSRect::new(NSPoint::new(x, y), NSSize::new(width.min(360.0), 14.0)));
                     bar.setIndeterminate(false);
                     bar.setMaxValue(1.0);
                     bar.setDoubleValue(self.ivars().progress.get());

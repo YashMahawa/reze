@@ -15,6 +15,7 @@ mod agent_clients;
 mod cloud_mcp;
 mod context;
 mod popmenu;
+mod progress;
 mod scroller;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod chrome_layout;
