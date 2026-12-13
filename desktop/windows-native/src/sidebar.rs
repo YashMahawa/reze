@@ -251,7 +251,8 @@ pub unsafe fn create(
         hInstance: instance,
         hCursor: LoadCursorW(null_mut(), IDC_ARROW),
         lpszClassName: CLASS,
-        style: CS_DBLCLKS,
+        // Width-dependent pills: redraw whole on every resize.
+        style: CS_DBLCLKS | windows_sys::Win32::UI::WindowsAndMessaging::CS_HREDRAW | windows_sys::Win32::UI::WindowsAndMessaging::CS_VREDRAW,
         ..Default::default()
     });
     let data = (colors, font);
