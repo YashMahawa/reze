@@ -248,6 +248,8 @@ thread_local! {
     static STORAGE_LABEL: RefCell<Option<Retained<NSTextField>>> = const { RefCell::new(None) };
     /// The palette's switches over the stock ones.
     static TOGGLES: RefCell<Vec<Retained<crate::segments::Toggle>>> = const { RefCell::new(Vec::new()) };
+    /// The drawn sliders over the stock ones.
+    static SLIDERS: RefCell<Vec<Retained<crate::segments::Slider>>> = const { RefCell::new(Vec::new()) };
     /// A section card's fill, from the open palette.
     static SECTION_FILL: RefCell<Retained<NSColor>> = RefCell::new(NSColor::controlBackgroundColor());
 }
@@ -836,6 +838,65 @@ fn is_push(button: &NSButton) -> bool {
     style == 0 || style == objc2_app_kit::NSBezelStyle::Push.0 || (!button.isBordered() && button.identifier().is_some())
 }
 
+const SWITCH: &str = "reze.switch";
+const WELL: &str = "reze.well";
+
+/// Marks a checkbox to be drawn as GTK's switch row.
+pub(crate) fn as_switch(button: &NSButton) {
+    use objc2_app_kit::NSUserInterfaceItemIdentification;
+    button.setIdentifier(Some(&objc2_foundation::NSString::from_str(SWITCH)));
+}
+
+fn is_switch(button: &NSButton) -> bool {
+    use objc2_app_kit::NSUserInterfaceItemIdentification;
+    button.identifier().is_some_and(|id| id.to_string() == SWITCH)
+}
+
+fn is_well(view: &NSView) -> bool {
+    use objc2_app_kit::NSUserInterfaceItemIdentification;
+    view.identifier().is_some_and(|id| id.to_string() == WELL)
+}
+
+/// The checkbox's title as a label, and GTK's switch at the row's end.
+fn switch_row(button: &NSButton) {
+    let mtm = MainThreadMarker::from(button);
+    let Some(parent) = (unsafe { button.superview() }) else { return };
+    let frame = button.frame();
+    let title = NSTextField::labelWithString(&button.title(), mtm);
+    title.setFont(button.font().as_deref());
+    title.setFrame(NSRect::new(NSPoint::new(frame.origin.x + 2.0, frame.origin.y), NSSize::new((frame.size.width - 64.0).max(40.0), frame.size.height)));
+    title.setAccessibilityElement(false);
+    parent.addSubview(&title);
+    if let Some(toggle) = crate::segments::Toggle::over(button) {
+        TOGGLES.with(|toggles| toggles.borrow_mut().push(toggle));
+    }
+}
+
+/// GTK's entry: a borderless field in a rounded, lightly filled well
+/// with room around the text.
+fn well(field: &NSTextField) {
+    use objc2_app_kit::NSUserInterfaceItemIdentification;
+    let mtm = MainThreadMarker::from(field);
+    let Some(parent) = (unsafe { field.superview() }) else { return };
+    let frame = field.frame();
+    field.setBezeled(false);
+    field.setBordered(false);
+    field.setDrawsBackground(false);
+    field.setFocusRingType(objc2_app_kit::NSFocusRingType::None);
+    if field.font().is_none_or(|font| font.pointSize() < 15.0) {
+        field.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+    }
+    let line = 20.0;
+    field.setFrame(NSRect::new(NSPoint::new(frame.origin.x + 12.0, frame.origin.y + (frame.size.height - line) / 2.0), NSSize::new((frame.size.width - 24.0).max(40.0), line)));
+    let well = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(frame.origin.x, frame.origin.y + (frame.size.height - 36.0) / 2.0), NSSize::new(frame.size.width, 36.0)));
+    well.setWantsLayer(true);
+    well.setIdentifier(Some(&objc2_foundation::NSString::from_str(WELL)));
+    if let Some(layer) = well.layer() {
+        let _: () = unsafe { msg_send![&*layer, setCornerRadius: 12.0_f64] };
+    }
+    parent.addSubview_positioned_relativeTo(&well, objc2_app_kit::NSWindowOrderingMode::Below, Some(field));
+}
+
 fn is_primary(button: &NSButton) -> bool {
     use objc2_app_kit::NSUserInterfaceItemIdentification;
     button.identifier().is_some_and(|id| id.to_string() == PRIMARY)
@@ -856,7 +917,28 @@ fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
                 }
             }
         } else if let Some(slider) = child.downcast_ref::<objc2_app_kit::NSSlider>() {
-            slider.setTrackFillColor(Some(&ink.accent));
+            if !slider.isHidden() {
+                if let Some(drawn) = crate::segments::Slider::over(slider) {
+                    SLIDERS.with(|sliders| sliders.borrow_mut().push(drawn));
+                }
+            }
+        } else if let Some(drawn) = child.downcast_ref::<crate::segments::Slider>() {
+            drawn.set_color(&ink.accent);
+        } else if let Some(button) = child.downcast_ref::<NSButton>().filter(|button| is_switch(button) && !button.isHidden()) {
+            // A Settings checkbox becomes GTK's row: title left, switch right.
+            switch_row(button);
+        } else if let Some(popup) = child.downcast_ref::<objc2_app_kit::NSPopUpButton>() {
+            if popup.font().is_some_and(|font| font.pointSize() < 15.0) {
+                popup.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+            }
+        } else if let Some(field) = child.downcast_ref::<NSTextField>().filter(|field| field.isEditable() && field.isBezeled()) {
+            well(field);
+        } else if is_well(&child) {
+            if let Some(layer) = child.layer() {
+                let fill = ink.text.colorWithAlphaComponent(0.07);
+                let colour: *const std::ffi::c_void = unsafe { msg_send![&*fill, CGColor] };
+                let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
+            }
         } else if let Some(button) = child.downcast_ref::<NSButton>().filter(|button| is_push(button)) {
             // Push buttons only: a checkbox or radio keeps its own look.
             // A page's main action (GTK's suggested-action) is filled.

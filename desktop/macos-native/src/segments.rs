@@ -231,14 +231,21 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, _event: &NSEvent) {
-            let Some(control) = self.ivars().control.get() else { return };
-            let state: isize = unsafe { msg_send![&**control, state] };
-            let on = state == 1;
-            let _: () = unsafe { msg_send![&**control, setState: if on { 0isize } else { 1isize }] };
-            if let (Some(action), target) = (control.action(), unsafe { control.target() }) {
-                unsafe { control.sendAction_to(Some(action), target.as_deref()) };
-            }
-            self.setNeedsDisplay(true);
+            self.flip();
+        }
+
+        #[unsafe(method(accessibilityPerformPress))]
+        fn accessibility_press(&self) -> bool {
+            self.flip();
+            true
+        }
+
+        #[unsafe(method_id(accessibilityValue))]
+        fn accessibility_value(&self) -> Option<Retained<AnyObject>> {
+            self.ivars().control.get().map(|control| {
+                let state: isize = unsafe { msg_send![&**control, state] };
+                objc2_foundation::NSNumber::new_isize(state).into()
+            })
         }
     }
 );
@@ -254,9 +261,24 @@ impl Toggle {
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: place] };
         let _ = this.ivars().control.set(control.retain());
         control.setHidden(true);
-        this.setAccessibilityElement(false);
+        // VoiceOver reaches the drawn switch, as it did the hidden control.
+        this.setAccessibilityElement(true);
+        this.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityCheckBoxRole }));
+        let label = control.accessibilityLabel().or_else(|| control.downcast_ref::<objc2_app_kit::NSButton>().map(|button| button.title()));
+        this.setAccessibilityLabel(label.as_deref());
+        this.setAccessibilityHelp(control.accessibilityHelp().as_deref());
         parent.addSubview(&this);
         Some(this)
+    }
+
+    fn flip(&self) {
+        let Some(control) = self.ivars().control.get() else { return };
+        let state: isize = unsafe { msg_send![&**control, state] };
+        let _: () = unsafe { msg_send![&**control, setState: if state == 1 { 0isize } else { 1isize }] };
+        if let (Some(action), target) = (control.action(), unsafe { control.target() }) {
+            unsafe { control.sendAction_to(Some(action), target.as_deref()) };
+        }
+        self.setNeedsDisplay(true);
     }
 
     pub fn set_colors(&self, accent: &NSColor, on_accent: &NSColor, off: &NSColor) {
@@ -372,5 +394,148 @@ impl Radio {
             unsafe { control.sendAction_to(Some(action), target.as_deref()) };
         }
         self.setNeedsDisplay(true);
+    }
+}
+
+pub struct SliderIvars {
+    control: OnceCell<Retained<objc2_app_kit::NSSlider>>,
+    pressed: Cell<bool>,
+    colors: RefCell<Option<Retained<NSColor>>>,
+}
+
+/// GTK's (and Qt's) expressive slider, in 96-dpi points.
+const SLIDER_TRACK: f64 = 18.0;
+const SLIDER_HANDLE: f64 = 32.0;
+const SLIDER_HANDLE_WIDTH: f64 = 6.0;
+const SLIDER_PRESSED_WIDTH: f64 = 4.0;
+const SLIDER_GAP: f64 = 6.0;
+
+define_class!(
+    /// GTK's expressive slider over a hidden `NSSlider`: an 18 pt rounded
+    /// track, a fill stopping 6 pt short of a 6 × 32 handle (4 × 38 while
+    /// pressed). Dragging sets the slider and sends its action.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = SliderIvars]
+    pub struct Slider;
+
+    impl Slider {
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let Some(control) = self.ivars().control.get() else { return };
+            let Some(accent) = self.ivars().colors.borrow().clone() else { return };
+            let b = self.bounds();
+            let width = b.size.width;
+            let fraction = self.fraction(control);
+            let handle_width = if self.ivars().pressed.get() { SLIDER_PRESSED_WIDTH } else { SLIDER_HANDLE_WIDTH };
+            let handle_height = SLIDER_HANDLE + (SLIDER_HANDLE_WIDTH - handle_width) * 3.0;
+            let x = fraction * (width - handle_width);
+            let top = ((b.size.height - SLIDER_TRACK) / 2.0).round();
+            accent.colorWithAlphaComponent(0.22).setFill();
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(NSRect::new(NSPoint::new(0.0, top), NSSize::new(width, SLIDER_TRACK)), SLIDER_TRACK / 2.0, SLIDER_TRACK / 2.0).fill();
+            let filled = (x - SLIDER_GAP).max(0.0);
+            if filled > 0.5 {
+                let radius = (SLIDER_TRACK / 2.0).min(filled / 2.0);
+                accent.setFill();
+                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(NSRect::new(NSPoint::new(0.0, top), NSSize::new(filled, SLIDER_TRACK)), radius, radius).fill();
+            }
+            // Clear the track behind the handle's gap on both sides.
+            let handle = NSRect::new(NSPoint::new(x, ((b.size.height - handle_height) / 2.0).round()), NSSize::new(handle_width, handle_height));
+            accent.setFill();
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(handle, 3.0_f64.min(handle_width / 2.0), 3.0_f64.min(handle_width / 2.0)).fill();
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            self.ivars().pressed.set(true);
+            self.track(event);
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            self.track(event);
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            self.ivars().pressed.set(false);
+            self.track(event);
+        }
+
+        #[unsafe(method(accessibilityPerformIncrement))]
+        fn accessibility_increment(&self) -> bool {
+            self.step(1.0);
+            true
+        }
+
+        #[unsafe(method(accessibilityPerformDecrement))]
+        fn accessibility_decrement(&self) -> bool {
+            self.step(-1.0);
+            true
+        }
+
+        #[unsafe(method_id(accessibilityValue))]
+        fn accessibility_value(&self) -> Option<Retained<AnyObject>> {
+            self.ivars().control.get().map(|control| objc2_foundation::NSNumber::new_f64(control.doubleValue()).into())
+        }
+    }
+);
+
+impl Slider {
+    /// Over `control`, which it hides, as tall as GTK's (44 pt).
+    pub fn over(control: &objc2_app_kit::NSSlider) -> Option<Retained<Self>> {
+        let mtm = MainThreadMarker::from(control);
+        let parent = unsafe { control.superview() }?;
+        let frame = control.frame();
+        let this = Self::alloc(mtm).set_ivars(SliderIvars { control: OnceCell::new(), pressed: Cell::new(false), colors: RefCell::new(None) });
+        let place = NSRect::new(NSPoint::new(frame.origin.x, frame.origin.y + (frame.size.height - 44.0) / 2.0), NSSize::new(frame.size.width, 44.0));
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: place] };
+        let _ = this.ivars().control.set(control.retain());
+        control.setHidden(true);
+        this.setAccessibilityElement(true);
+        this.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilitySliderRole }));
+        this.setAccessibilityLabel(control.accessibilityLabel().as_deref());
+        this.setAccessibilityHelp(control.accessibilityHelp().as_deref());
+        parent.addSubview(&this);
+        Some(this)
+    }
+
+    pub fn set_color(&self, accent: &NSColor) {
+        *self.ivars().colors.borrow_mut() = Some(accent.retain());
+        self.setNeedsDisplay(true);
+    }
+
+    fn fraction(&self, control: &objc2_app_kit::NSSlider) -> f64 {
+        let (min, max) = (control.minValue(), control.maxValue());
+        if max <= min { 0.0 } else { ((control.doubleValue() - min) / (max - min)).clamp(0.0, 1.0) }
+    }
+
+    fn set_fraction(&self, fraction: f64) {
+        let Some(control) = self.ivars().control.get() else { return };
+        let (min, max) = (control.minValue(), control.maxValue());
+        control.setDoubleValue(min + fraction.clamp(0.0, 1.0) * (max - min));
+        if let (Some(action), target) = (control.action(), unsafe { control.target() }) {
+            unsafe { control.sendAction_to(Some(action), target.as_deref()) };
+        }
+        self.setNeedsDisplay(true);
+    }
+
+    fn track(&self, event: &NSEvent) {
+        let point = self.convertPoint_fromView(event.locationInWindow(), None);
+        let width = self.bounds().size.width - SLIDER_HANDLE_WIDTH;
+        if width > 0.0 {
+            self.set_fraction((point.x - SLIDER_HANDLE_WIDTH / 2.0) / width);
+        }
+    }
+
+    fn step(&self, by: f64) {
+        let Some(control) = self.ivars().control.get() else { return };
+        let fraction = self.fraction(control);
+        self.set_fraction(fraction + by * 0.05);
     }
 }
