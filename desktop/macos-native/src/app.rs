@@ -343,6 +343,7 @@ define_class!(
             if !all.iter().all(|window| window.confirm_unsaved()) {
                 return objc2_app_kit::NSApplicationTerminateReply::TerminateCancel;
             }
+            crate::cloud_mcp::shutdown();
             agent_bridge::stop();
             // A clean quit: everything was saved or let go; the tabs stay.
             for window in &all {
