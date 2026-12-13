@@ -408,7 +408,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(hwnd, &mut paint);
             let (title_font, label_font) = fonts(&model, dpi);
-            let tabs = tab_rects(dc, label_font, dpi);
+            let tabs = tab_rects(dc, label_font, dpi, client.right);
             let end = (model.offset + page + 1).min(model.visible.len());
             model.truncated.borrow_mut().clear();
             let focus = GetFocus() == hwnd;
@@ -573,7 +573,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             if y < area.top {
                 let dc = GetDC(hwnd);
                 let (_, label_font) = fonts(&model, dpi);
-                let (folder, contents, _) = tab_rects(dc, label_font, dpi);
+                let (folder, contents, _) = tab_rects(dc, label_font, dpi, client.right);
                 ReleaseDC(hwnd, dc);
                 let point = POINT { x, y };
                 let tab = if PtInRect(&folder, point) != 0 {
@@ -706,21 +706,24 @@ unsafe fn fonts(model: &Drawer, dpi: i32) -> (HFONT, HFONT) {
 
 /// Folder, Contents and the track around them: GTK's mode switcher, 4 px
 /// inside a 48 px pill, each label padded 19 px a side.
-unsafe fn tab_rects(dc: HDC, font: HFONT, dpi: i32) -> (RECT, RECT, RECT) {
+/// GTK's two-way switch: a track across the sidebar's width (as wide as
+/// both labels need, if more), split into two equal pills.
+unsafe fn tab_rects(dc: HDC, font: HFONT, dpi: i32, width: i32) -> (RECT, RECT, RECT) {
     let previous = SelectObject(dc, font);
-    let width = |text: &str| {
+    let need = |text: &str| {
         let text = crate::platform::wide(crate::i18n::tr(text));
         let mut size = SIZE::default();
         GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32 - 1, &mut size);
-        size.cx + 38 * dpi / 96
+        size.cx + 28 * dpi / 96
     };
-    let (folder, contents) = (width("Folder"), width("Contents"));
+    let half = need("Folder").max(need("Contents"));
     SelectObject(dc, previous);
     let (left, top, pad) = (4 * dpi / 96, 40 * dpi / 96, 4 * dpi / 96);
     let height = 48 * dpi / 96;
-    let track = RECT { left, top, right: left + folder + contents + pad * 2, bottom: top + height };
-    let first = RECT { left: left + pad, top: top + pad, right: left + pad + folder, bottom: top + height - pad };
-    let second = RECT { left: first.right, right: first.right + contents, ..first };
+    let inner = (width - 2 * left - 2 * pad).max(2 * half);
+    let track = RECT { left, top, right: left + inner + pad * 2, bottom: top + height };
+    let first = RECT { left: left + pad, top: top + pad, right: left + pad + inner / 2, bottom: top + height - pad };
+    let second = RECT { left: first.right, right: left + pad + inner, ..first };
     (first, second, track)
 }
 

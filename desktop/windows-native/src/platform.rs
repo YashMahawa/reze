@@ -1030,11 +1030,34 @@ impl Window {
             .collect::<Vec<_>>();
         SelectObject(dc, previous_font);
         ReleaseDC(hwnd, dc);
+        // As Adwaita's tab bar: when the tabs overflow, the wide ones
+        // shrink to an equal share (short names keep their width); only
+        // past a readable minimum does the strip scroll, and then the
+        // active tab is always whole.
+        let minimum = self.scale(hwnd, 150);
+        let count = widths.len() as i32;
+        let available = limit - gap * (count - 1).max(0);
+        let mut widths = widths;
+        if count > 0 && widths.iter().sum::<i32>() > available {
+            let mut cap = available / count;
+            loop {
+                let (short, used) = widths.iter().filter(|w| **w < cap).fold((0, 0), |(n, u), w| (n + 1, u + w));
+                let next = if count > short { (available - used) / (count - short) } else { cap };
+                if next <= cap {
+                    break;
+                }
+                cap = next;
+            }
+            let cap = cap.max(minimum);
+            for width in &mut widths {
+                *width = (*width).min(cap);
+            }
+        }
         let mut first = 0;
         let active = self.active.get();
-        if let Some(before_active) = widths.get(..active) {
-            let mut occupied: i32 = before_active.iter().map(|width| width + gap).sum();
-            while first < active && occupied + self.scale(hwnd, 94) > limit {
+        if let Some(through_active) = widths.get(..=active) {
+            let mut occupied: i32 = through_active.iter().map(|width| width + gap).sum();
+            while first < active && occupied > limit {
                 occupied -= widths[first] + gap;
                 first += 1;
             }
