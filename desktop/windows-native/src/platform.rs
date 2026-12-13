@@ -2770,11 +2770,19 @@ impl Window {
             let warned = std::mem::replace(&mut doc.disk_notice, true);
             drop(doc);
             if !warned {
-                message(
+                // GTK's two ways out: take the other version (keeping these
+                // edits in a recovered copy), or keep these and save over it.
+                // Dismissed, the edits stay and autosave waits.
+                let choice = crate::notice::ask(
                     parent,
-                    "This note changed on disk. Your unsaved edits are kept here; use Save As to keep both versions.",
-                    MB_OK | MB_ICONWARNING,
+                    &crate::i18n::tr("Another program changed this note while you were editing. Reload its version, or keep yours and save over it."),
+                    &[&crate::i18n::tr("Keep mine"), &crate::i18n::tr("Reload from disk")],
                 );
+                match choice {
+                    Some(0) => self.keep_mine(parent),
+                    Some(1) => self.reload_from_disk(parent, &path),
+                    _ => {}
+                }
             }
             return;
         }
@@ -2786,6 +2794,55 @@ impl Window {
             document.disk_notice = false;
         }
         self.activate(parent);
+    }
+
+    /// Keep mine: save over the other program's version from now on.
+    unsafe fn keep_mine(&self, parent: HWND) {
+        let mut doc = self.document.borrow_mut();
+        let Some(file) = doc.file.as_mut() else { return };
+        if file.keep_mine().is_err() {
+            return;
+        }
+        doc.disk_notice = false;
+        if doc.dirty && self.session.borrow().preferences.autosave {
+            doc.autosave_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(900));
+        }
+        drop(doc);
+        self.arm_autosave(parent);
+    }
+
+    /// Reload from disk, keeping the edits it replaces in a recovered copy
+    /// (%LOCALAPPDATA%\Reze\recovered), as GTK does.
+    unsafe fn reload_from_disk(&self, parent: HWND, path: &Path) {
+        let mine = self.source_text();
+        let copy = match recover_copy(path, &mine) {
+            Ok(copy) => copy,
+            Err(error) => {
+                crate::notice::tell(parent, &format!("{} {error}", crate::i18n::tr("Could not keep a copy of your edits, so the note was not reloaded.")));
+                return;
+            }
+        };
+        let Ok(file) = OpenNote::open(path) else {
+            crate::notice::tell(parent, &crate::i18n::tr("Could not reload the note from disk."));
+            return;
+        };
+        {
+            let mut document = self.document.borrow_mut();
+            document.file = Some(file);
+            document.draft = None;
+            document.dirty = false;
+            document.autosave_at = None;
+            document.disk_notice = false;
+        }
+        self.activate(parent);
+        let open = crate::notice::ask(
+            parent,
+            &crate::i18n::tr("Reloaded from disk. Your edits are kept in a recovered copy."),
+            &[&crate::i18n::tr("OK"), &crate::i18n::tr("Open copy")],
+        );
+        if open == Some(1) {
+            self.open(parent, copy);
+        }
     }
 
     /// Settings › AI agents: GTK's and the Mac's page (Local and Cloud MCP).
@@ -7741,4 +7798,37 @@ unsafe fn visible_chars(editor: HWND) -> (u32, u32) {
     let first = SendMessageW(editor, EM_CHARFROMPOS, 0, &mut top as *mut POINTL as isize).max(0) as u32;
     let last = SendMessageW(editor, EM_CHARFROMPOS, 0, &mut bottom as *mut POINTL as isize).max(0) as u32;
     (first, last.max(first))
+}
+
+/// Writes edits that Reload from disk replaces next to Reze's data, named
+/// after the note and the time: `Note (edits 2026-12-14 02.30.05).md`.
+fn recover_copy(note: &Path, text: &str) -> std::io::Result<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let folder = base.join("Reze").join("recovered");
+    std::fs::create_dir_all(&folder)?;
+    let stem = note.file_stem().map_or_else(|| "Note".into(), |stem| stem.to_string_lossy().into_owned());
+    let stamp = local_stamp();
+    let mut target = folder.join(format!("{stem} (edits {stamp}).md"));
+    let mut n = 2;
+    while target.exists() {
+        target = folder.join(format!("{stem} (edits {stamp} {n}).md"));
+        n += 1;
+    }
+    std::fs::write(&target, text)?;
+    Ok(target)
+}
+
+/// The local time as `2026-12-14 02.30.05`.
+fn local_stamp() -> String {
+    #[cfg(windows)]
+    unsafe {
+        let mut now = std::mem::zeroed::<windows_sys::Win32::Foundation::SYSTEMTIME>();
+        windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now);
+        format!("{:04}-{:02}-{:02} {:02}.{:02}.{:02}", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond)
+    }
+    #[cfg(not(windows))]
+    {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        format!("{secs}")
+    }
 }

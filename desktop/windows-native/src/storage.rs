@@ -105,6 +105,12 @@ impl OpenNote {
         Ok(())
     }
 
+    /// Keep mine: the next save writes over the other program's version.
+    pub fn keep_mine(&mut self) -> Result<()> {
+        self.loaded = fingerprint(&self.path)?;
+        Ok(())
+    }
+
     /// Whether another program changed the note since it was opened or saved.
     pub fn changed_on_disk(&self) -> bool {
         fingerprint(&self.path).is_ok_and(|now| now != self.loaded)
