@@ -10,6 +10,8 @@ use std::{
 };
 
 mod svg;
+mod web_image;
+pub use web_image::*;
 pub use svg::{external_css_url, inert_svg, inert_svg_bytes, svg_is_inert, PLACEHOLDER_SVG};
 
 pub const MAX_FILE: usize = 120_000_000;

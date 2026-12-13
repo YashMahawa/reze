@@ -318,6 +318,12 @@ fn standalone_asset(name: &str, data: &str) -> Result<Vec<u8>> {
     portable::inert_svg_bytes(&bytes).with_context(|| format!("{name} is not a self-contained SVG image"))
 }
 
+fn cached_picture(target: &str) -> Option<(&'static str, Vec<u8>)> {
+    let url = portable::web_image_url(target)?;
+    let path = portable::cached_web_image(&portable::web_image_dir()?, &url)?;
+    portable::accept_web_image(&std::fs::read(path).ok()?)
+}
+
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = args.first().map(String::as_str).unwrap_or("help");
@@ -399,6 +405,9 @@ fn run() -> Result<()> {
                 let resolve = |target: &str| -> Option<(String, Vec<u8>)> {
                     if let Some(data) = note.as_ref().and_then(|n| n.assets.get(target)) { return portable::image_bytes(data).ok().map(|(m, b)| (m.to_string(), b)); }
                     if target.starts_with("data:") { return portable::image_bytes(target).ok().map(|(m, b)| (m.to_string(), b)); }
+                    if let Some((ext, bytes)) = cached_picture(target) {
+                        return Some((portable::asset_mime(ext)?.to_owned(), bytes));
+                    }
                     if target.contains("://") || target.starts_with("//") { return None; }
                     let local = target.split(['#', '?']).next().unwrap_or(target);
                     let decoded = percent_encoding::percent_decode_str(local).decode_utf8().ok()?;
@@ -460,7 +469,12 @@ fn run() -> Result<()> {
             // A portable note keeps every picture it holds; pictures it
             // links (beside it, inline) are taken in.
             let held = note.as_ref().map(|n| n.assets.clone()).unwrap_or_default();
-            let packed = portable::pack_into(&markdown, held, |source| portable::local_image(&root, source).map(Some))?;
+            let packed = portable::pack_into(&markdown, held, |source| {
+                if let Some((ext, bytes)) = cached_picture(source) {
+                    return portable::asset_data(&format!("assets/image.{ext}"), &bytes).map(Some);
+                }
+                portable::local_image(&root, source).map(Some)
+            })?;
             atomic_write(Path::new(output),&packed.encode_compressed()?)?;
             println!("{}",serde_json::json!({"output":output,"assets":packed.assets.len()}));
         }
@@ -470,6 +484,7 @@ fn run() -> Result<()> {
             for source in smd_core::image_sources(&markdown) {
                 let bytes = if let Some(data) = note.as_ref().and_then(|n| n.assets.get(&source)) { portable::image_bytes(data)?.1 }
                 else if source.starts_with("data:") { portable::image_bytes(&source)?.1 }
+                else if let Some((_, bytes)) = cached_picture(&source) { bytes }
                 else {
                     if source.contains("://") || source.starts_with("//") { bail!("Remote image requires explicit download in the app: {source}"); }
                     let local_part = source.split('#').next().unwrap_or(&source).split('?').next().unwrap_or(&source);
