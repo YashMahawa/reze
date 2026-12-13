@@ -159,10 +159,13 @@ jobs:
       - name: Run the app on the note in each mode and theme, screenshot, measure
         env:
           SHOTS: ${{ inputs.shots }}
+          # Expressions stay out of the script: one in it makes GitHub parse
+          # the whole script as an expression, capped at 21,000 characters.
+          NOTE: ${{ inputs.note }}
         run: |
           mkdir -p probe
           app=desktop/macos-native/target/release/Reze
-          note="$PWD/${{ inputs.note }}"
+          note="$PWD/$NOTE"
           system_profiler SPHardwareDataType SPDisplaysDataType | grep -E "Chip|Memory|Resolution" > probe/machine.txt || true
           sw_vers >> probe/machine.txt
           # shot NAME MODE SETTINGS [ARGS...]: the app on the note with its own
