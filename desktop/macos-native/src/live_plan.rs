@@ -251,6 +251,18 @@ pub fn marks(source: &str) -> Vec<Mark> {
             found.push((span.bytes.clone(), false));
         }
     }
+    // A callout's `[!kind]` hides too: the card draws its icon there.
+    for line in &callouts {
+        let Some(text) = source.get(line.clone()) else { continue };
+        let trimmed = text.trim_start();
+        if let Some((_, title)) = crate::style::callout_header(trimmed) {
+            let lead = line.start + text.len() - trimmed.len();
+            let open = lead + 1 + (trimmed[1..].len() - trimmed[1..].trim_start_matches([' ', '\t']).len());
+            if lead + title > open {
+                found.push((open..lead + title, false));
+            }
+        }
+    }
     found.sort_by_key(|(range, _)| range.start);
     found.dedup_by(|b, a| b.0.start < a.0.end);
     // Byte offsets to UTF-16 units, in one pass.

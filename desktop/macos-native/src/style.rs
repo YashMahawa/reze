@@ -1079,13 +1079,18 @@ fn callout_title(runs: &[Run]) -> (Vec<Run>, Vec<Run>) {
 /// GTK's callout panel: tinted with its accent, a hairline edge, and the
 /// accent's bar down the left.
 fn callout_panel(accent: &NSColor, indent: f64) -> Retained<NSTextBlock> {
+    callout_card(accent, indent, None)
+}
+
+/// A callout's card; Live's carries its icon (`callout_icon_image`).
+fn callout_card(accent: &NSColor, indent: f64, icon: Option<(Retained<objc2_app_kit::NSImage>, f64)>) -> Retained<NSTextBlock> {
     let holder = NSTextTable::new();
     holder.setNumberOfColumns(1);
     holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
     holder.setValue_type_forDimension(100.0, NSTextBlockValueType::PercentageValueType, NSTextBlockDimension::Width);
     // GTK's callout: a 14 pt rounded card, accent fill and hairline edge,
     // and a 4 pt accent bar inset 12 pt from top and bottom.
-    let cell = RoundedCell::styled(&holder, &accent.colorWithAlphaComponent(0.08), 14.0, Some(accent.colorWithAlphaComponent(0.36)), Some(objc2::Message::retain(accent)));
+    let cell = RoundedCell::with_icon(&holder, &accent.colorWithAlphaComponent(0.08), 14.0, Some(accent.colorWithAlphaComponent(0.36)), Some(objc2::Message::retain(accent)), icon);
     pad(&cell, CALLOUT_PAD.0, CALLOUT_PAD.1);
     margin(&cell, indent, 6.0, 18.0);
     Retained::into_super(Retained::into_super(cell))
@@ -1573,7 +1578,7 @@ pub fn live_from(text: &str, fenced: bool, ink: &Ink) -> Retained<NSMutableAttri
         } else if callout.is_none() {
             if let Some((kind, _)) = callout_header(trimmed) {
                 let accent = callout_accent(&kind, ink);
-                callout = Some((callout_panel(&accent, 0.0), accent));
+                callout = Some((callout_card(&accent, 0.0, callout_icon_image(&kind, ink, 2.0)), accent));
             }
         }
         if let Some((panel, accent)) = &callout {
@@ -1649,6 +1654,8 @@ fn live_callout_line(
     let trimmed = &line[lead..];
     let mark = |text: &str| append(out, text, &Look { font: font(body(), false, false, false), color: faint.clone(), paragraph: para.clone(), strike: false, shade: None });
     if let Some((_, title)) = callout_header(trimmed) {
+        // Room for the icon the card draws, as Read's icon and en space.
+        para.setFirstLineHeadIndent((1.15 * 0.89 * body()).round() + 0.5 * body());
         mark(&line[..lead + title]);
         append(out, &line[lead + title..], &Look { font: font(body(), true, false, false), color: accent.clone(), paragraph: para.clone(), strike: false, shade: None });
         return;
@@ -1766,6 +1773,21 @@ pub struct RoundedIvars {
     radius: f64,
     edge: Option<Retained<NSColor>>,
     bar: Option<Retained<NSColor>>,
+    /// Live's callout icon, drawn on the card's first line (Read sets it
+    /// in the text instead).
+    icon: Option<(Retained<objc2_app_kit::NSImage>, f64)>,
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGContextGetClipBoundingBox(context: *mut std::ffi::c_void) -> NSRect;
+}
+
+/// The area the current drawing may paint, in the view's coordinates.
+fn clip_box() -> Option<NSRect> {
+    let context = objc2_app_kit::NSGraphicsContext::currentContext()?;
+    let port: *mut std::ffi::c_void = unsafe { objc2::msg_send![&*context, graphicsPort] };
+    (!port.is_null()).then(|| unsafe { CGContextGetClipBoundingBox(port) })
 }
 
 objc2::define_class!(
@@ -1784,29 +1806,34 @@ objc2::define_class!(
             let margin = |edge| self.widthForLayer_edge(NSTextBlockLayer::Margin, edge);
             let (left, right) = (margin(NSRectEdge::MinX), margin(NSRectEdge::MaxX));
             let (top, bottom) = (margin(NSRectEdge::MinY), margin(NSRectEdge::MaxY));
-            let r = NSRect::new(
+            let mut r = NSRect::new(
                 objc2_foundation::NSPoint::new(frame.origin.x + left, frame.origin.y + top),
                 objc2_foundation::NSSize::new((frame.size.width - left - right).max(0.0), (frame.size.height - top - bottom).max(0.0)),
             );
+            // A block can be laid wider than the text view lets it paint
+            // (Live's container): the card fits inside, or its rounded
+            // ends, edge and bar are cut off.
+            if let Some(clip) = clip_box().filter(|clip| clip.size.width > 0.0 && clip.size.width < 1.0e7) {
+                let (from, to) = (r.origin.x.max(clip.origin.x), (r.origin.x + r.size.width).min(clip.origin.x + clip.size.width));
+                if to - from > 2.0 * self.ivars().radius {
+                    r.origin.x = from;
+                    r.size.width = to - from;
+                }
+            }
             let radius = self.ivars().radius;
             if std::env::var_os("REZE_WIDGET_LOG").is_some() {
-                #[link(name = "CoreGraphics", kind = "framework")]
-                unsafe extern "C" {
-                    fn CGContextGetClipBoundingBox(context: *mut std::ffi::c_void) -> NSRect;
-                }
-                let clip = objc2_app_kit::NSGraphicsContext::currentContext().map(|context| {
-                    let port: *mut std::ffi::c_void = unsafe { objc2::msg_send![&*context, graphicsPort] };
-                    unsafe { CGContextGetClipBoundingBox(port) }
-                });
-                eprintln!("rounded-cell frame={frame:?} inner={r:?} range={_range:?} radius={radius} clip={clip:?}");
                 let layout: &objc2_app_kit::NSLayoutManager = unsafe { &*(_layout as *const AnyObject as *const objc2_app_kit::NSLayoutManager) };
+                let text = unsafe { layout.textStorage() }.map(|storage| storage.string().to_string()).unwrap_or_default();
+                let utf16: Vec<u16> = text.encode_utf16().collect();
+                eprintln!("rounded-cell frame={frame:?} card={r:?} chars={_range:?} clip={:?}", clip_box());
                 let glyphs = unsafe { layout.glyphRangeForCharacterRange_actualCharacterRange(_range, std::ptr::null_mut()) };
                 let mut at = glyphs.location;
                 while at < glyphs.location + glyphs.length {
                     let mut line = objc2_foundation::NSRange::new(0, 0);
                     let rect = unsafe { layout.lineFragmentRectForGlyphAtIndex_effectiveRange(at, &mut line) };
-                    let used = unsafe { layout.lineFragmentUsedRectForGlyphAtIndex_effectiveRange(at, std::ptr::null_mut()) };
-                    eprintln!("  callout-line glyphs={line:?} rect={rect:?} used={used:?}");
+                    let chars = unsafe { layout.characterRangeForGlyphRange_actualGlyphRange(line, std::ptr::null_mut()) };
+                    let piece = String::from_utf16_lossy(&utf16[chars.location.min(utf16.len())..(chars.location + chars.length).min(utf16.len())]);
+                    eprintln!("  callout-line chars={chars:?} rect={rect:?} text={piece:?}");
                     if line.length == 0 { break; }
                     at = line.location + line.length;
                 }
@@ -1832,6 +1859,19 @@ objc2::define_class!(
                 bar.setFill();
                 objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(mark, 2.0, 2.0).fill();
             }
+            if let Some((image, size)) = &self.ivars().icon {
+                // Centred on the first line, where the title's indent left room.
+                let layout: &objc2_app_kit::NSLayoutManager = unsafe { &*(_layout as *const AnyObject as *const objc2_app_kit::NSLayoutManager) };
+                let glyph = layout.glyphIndexForCharacterAtIndex(_range.location);
+                let line = unsafe { layout.lineFragmentUsedRectForGlyphAtIndex_effectiveRange(glyph, std::ptr::null_mut()) };
+                let origin = _view.downcast_ref::<objc2_app_kit::NSTextView>().map_or(objc2_foundation::NSPoint::new(0.0, 0.0), |text| text.textContainerOrigin());
+                let pad = self.widthForLayer_edge(NSTextBlockLayer::Padding, NSRectEdge::MinX);
+                let at = NSRect::new(
+                    objc2_foundation::NSPoint::new((frame.origin.x + left + pad).round(), (origin.y + line.origin.y + (line.size.height - size) / 2.0).round()),
+                    objc2_foundation::NSSize::new(*size, *size),
+                );
+                unsafe { image.drawInRect_fromRect_operation_fraction_respectFlipped_hints(at, NSRect::ZERO, objc2_app_kit::NSCompositingOperation::SourceOver, 1.0, true, None) };
+            }
         }
     }
 );
@@ -1842,8 +1882,12 @@ impl RoundedCell {
     }
 
     pub fn styled(table: &NSTextTable, fill: &NSColor, radius: f64, edge: Option<Retained<NSColor>>, bar: Option<Retained<NSColor>>) -> Retained<Self> {
+        Self::with_icon(table, fill, radius, edge, bar, None)
+    }
+
+    pub fn with_icon(table: &NSTextTable, fill: &NSColor, radius: f64, edge: Option<Retained<NSColor>>, bar: Option<Retained<NSColor>>, icon: Option<(Retained<objc2_app_kit::NSImage>, f64)>) -> Retained<Self> {
         use objc2::Message;
-        let made = Self::alloc().set_ivars(RoundedIvars { fill: fill.retain(), radius, edge, bar });
+        let made = Self::alloc().set_ivars(RoundedIvars { fill: fill.retain(), radius, edge, bar, icon });
         unsafe { objc2::msg_send![super(made), initWithTable: table, startingRow: 0isize, rowSpan: 1isize, startingColumn: 0isize, columnSpan: 1isize] }
     }
 }
