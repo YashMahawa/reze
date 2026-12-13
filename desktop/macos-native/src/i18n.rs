@@ -47,6 +47,7 @@ pub fn chosen() -> String {
     crate::theme::load()["language"].as_str().unwrap_or("system").to_owned()
 }
 
+#[cfg(target_os = "macos")]
 /// Load the chosen language's catalog (once, at launch).
 pub fn init() {
     let choice = chosen();
@@ -64,6 +65,7 @@ pub fn init() {
     let _ = ACTIVE.set(Catalog { exact, loose });
 }
 
+#[cfg(target_os = "macos")]
 /// macOS's first preferred language, as a catalog code.
 pub fn system_language() -> String {
     let first = objc2_foundation::NSLocale::preferredLanguages().firstObject().map(|tag| tag.to_string()).unwrap_or_default();

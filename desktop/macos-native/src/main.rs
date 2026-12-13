@@ -7,9 +7,12 @@ mod app;
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
 pub(crate) use app::agent_bridge;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", all(test, unix)))]
 #[allow(dead_code)] // Settings page entry points.
 mod agent_clients;
+#[cfg(any(target_os = "macos", all(test, unix)))]
+#[allow(dead_code)] // Settings page entry points.
+mod cloud_mcp;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod chrome_layout;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -79,7 +82,8 @@ mod slash;
 mod positions;
 #[cfg(target_os = "macos")]
 mod wide;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", all(test, unix)))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod i18n;
 #[cfg(target_os = "macos")]
 mod gutter;

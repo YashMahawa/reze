@@ -29,14 +29,18 @@ fn launcher() -> PathBuf {
 /// The reze command agents will start, if there is one: the bundled
 /// launcher, else `reze` on PATH (shortened with ~).
 pub fn launcher_found() -> Option<String> {
+    let found = launcher_path()?;
+    let home = home();
+    Some(found.strip_prefix(&home).map(|rest| Path::new("~").join(rest)).unwrap_or(found).display().to_string())
+}
+
+pub(crate) fn launcher_path() -> Option<PathBuf> {
     let launcher = launcher();
-    let found = if launcher.is_absolute() {
+    if launcher.is_absolute() {
         Some(launcher)
     } else {
         std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|dir| dir.join("reze")).find(|path| path.is_file()))
-    }?;
-    let home = home();
-    Some(found.strip_prefix(&home).map(|rest| Path::new("~").join(rest)).unwrap_or(found).display().to_string())
+    }
 }
 
 pub fn config_text(client: Client) -> String {

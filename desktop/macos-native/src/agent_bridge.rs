@@ -63,6 +63,9 @@ pub fn set_enabled(on: bool) -> Result<(), String> {
     if on && !is_running() {
         start().map_err(|error| tr("Live Agent Access could not start: {error}").replace("{error}", &error))?;
     } else if !on {
+        if crate::cloud_mcp::status() != crate::cloud_mcp::Status::Off {
+            crate::cloud_mcp::stop_by_user();
+        }
         stop();
     }
     if let Err(error) = crate::theme::save("agentAccess", json!(on)) {
@@ -93,7 +96,7 @@ fn poll(requests: mpsc::Receiver<Request>) -> Retained<NSTimer> {
     }
 }
 
-fn start() -> Result<(), String> {
+pub(crate) fn start() -> Result<(), String> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
     let directory = crate::agent_clients::sessions_dir();
     if directory.is_symlink() {
@@ -180,7 +183,7 @@ fn start() -> Result<(), String> {
 }
 
 /// Stop the bridge and remove its discovery record.
-pub(super) fn stop() {
+pub(crate) fn stop() {
     if let Some(running) = RUNNING.with(|running| running.take()) {
         running.timer.invalidate();
         running.stop.store(true, Ordering::SeqCst);

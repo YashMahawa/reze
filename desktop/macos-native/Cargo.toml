@@ -16,6 +16,7 @@ smd-core = { path = "../../smd-core" }
 smd-portable = { path = "../../smd-core/portable" }
 anyhow = "1"
 base64 = "0.22"
+libc = "0.2"
 sha2 = "0.10"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
 regex = "1"
