@@ -357,9 +357,10 @@ struct Document {
     step_positions: crate::projection::StepPositions,
     /// This tab's own undo history, kept across tab switches (the shared
     /// editor's undo stack is cleared when another note loads into it):
-    /// the text as it stood at each pause in typing.
-    history: Vec<String>,
-    future: Vec<String>,
+    /// each step the change made between two pauses in typing (only the
+    /// changed text, with its place, so undo puts the caret back there).
+    history: Vec<smd_document::text_edit::TextEdit>,
+    future: Vec<smd_document::text_edit::TextEdit>,
     /// The text at the last pause; `history` entries from `native_from` on
     /// were made since the note last loaded, so the editor can undo them.
     settled: Option<String>,
@@ -2262,16 +2263,14 @@ impl Window {
         }
         let now = self.source_text();
         let mut document = self.document.borrow_mut();
-        match document.settled.replace(now.clone()) {
-            Some(before) if before != now => {
-                document.history.push(before);
-                document.future.clear();
-                if document.history.len() > 100 {
-                    document.history.remove(0);
-                    document.native_from = document.native_from.saturating_sub(1);
-                }
+        let before = document.settled.replace(now.clone());
+        if let Some(edit) = before.and_then(|before| smd_document::text_edit::TextEdit::between(&before, &now)) {
+            document.history.push(edit);
+            document.future.clear();
+            if document.history.len() > 100 {
+                document.history.remove(0);
+                document.native_from = document.native_from.saturating_sub(1);
             }
-            _ => {}
         }
     }
 
@@ -2286,33 +2285,43 @@ impl Window {
             return SendMessageW(source, if undo { EM_UNDO } else { EM_REDO }, 0, 0) != 0;
         }
         self.settle();
-        let now = self.source_text();
-        let target = {
+        let edit = {
             let mut document = self.document.borrow_mut();
             if undo {
                 let floor = document.native_from;
                 document.history.truncate(floor);
-                let target = document.history.pop();
-                if target.is_some() {
-                    document.future.push(now);
-                }
-                target
+                document.history.pop()
             } else {
-                let target = document.future.pop();
-                if target.is_some() {
-                    document.history.push(now);
-                }
-                target
+                document.future.pop()
             }
         };
-        let Some(target) = target else { return false };
-        SendMessageW(source, EM_SETSEL, 0, -1);
-        SendMessageW(source, EM_REPLACESEL, 1, wide(&target).as_ptr() as isize);
+        let Some(edit) = edit else { return false };
+        // Only the changed span is replaced, and the caret lands on it (as
+        // GTK's undo does), not the whole note with the caret at the top.
+        let (from, len, with) = if undo {
+            (edit.at, edit.inserted_len(), edit.removed.clone())
+        } else {
+            (edit.at, edit.removed_len(), edit.inserted.clone())
+        };
+        SendMessageW(source, EM_SETSEL, from, (from + len) as isize);
+        SendMessageW(source, EM_REPLACESEL, 1, wide(&with).as_ptr() as isize);
+        let end = from + with.encode_utf16().count();
+        SendMessageW(source, EM_SETSEL, from, end as isize);
+        SendMessageW(source, EM_SCROLLCARET, 0, 0);
         SendMessageW(source, EM_EMPTYUNDOBUFFER, 0, 0);
-        self.hang_paragraphs(None);
+        self.hang_paragraphs(Some(from));
         let mut document = self.document.borrow_mut();
-        document.settled = Some(target);
+        if undo {
+            document.future.push(edit);
+        } else {
+            document.history.push(edit);
+        }
         document.native_from = document.history.len();
+        drop(document);
+        // What the editor really holds now, so the next pause records
+        // only new typing.
+        let now = self.source_text();
+        self.document.borrow_mut().settled = Some(now);
         true
     }
 
