@@ -52,6 +52,21 @@ define_class!(
             true
         }
 
+        /// Always an overlay, even with "Show scroll bars: Always":
+        /// AppKit's legacy style tiles a grey track beside the content.
+        #[unsafe(method(setScrollerStyle:))]
+        fn set_style(&self, _style: NSScrollerStyle) {
+            let _: () = unsafe { msg_send![super(self), setScrollerStyle: NSScrollerStyle::Overlay] };
+        }
+
+        /// No AppKit track: only GTK's hover trough and the pill.
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let slot = self.rectForPart(NSScrollerPart::KnobSlot);
+            self.drawKnobSlotInRect_highlight(slot, false);
+            self.drawKnob();
+        }
+
         #[unsafe(method(drawKnobSlotInRect:highlight:))]
         fn draw_slot(&self, slot: NSRect, _highlight: bool) {
             if !self.ivars().hover.get() && !self.ivars().dragging.get() {
@@ -145,7 +160,6 @@ fn make(mtm: MainThreadMarker, frame: NSRect) -> Retained<Scroller> {
 pub fn adopt(scroll: &NSScrollView) {
 
     let mtm = MainThreadMarker::from(scroll);
-    scroll.setScrollerStyle(NSScrollerStyle::Overlay);
     if scroll.hasVerticalScroller() {
         let frame = scroll.verticalScroller().map(|s| s.frame()).filter(|f| f.size.height > f.size.width).unwrap_or(NSRect::new(objc2_foundation::NSPoint::new(0.0, 0.0), NSSize::new(15.0, 100.0)));
         scroll.setVerticalScroller(Some(&make(mtm, frame)));
@@ -154,4 +168,36 @@ pub fn adopt(scroll: &NSScrollView) {
         let frame = scroll.horizontalScroller().map(|s| s.frame()).filter(|f| f.size.width > f.size.height).unwrap_or(NSRect::new(objc2_foundation::NSPoint::new(0.0, 0.0), NSSize::new(100.0, 15.0)));
         scroll.setHorizontalScroller(Some(&make(mtm, frame)));
     }
+    // After the scrollers, so the style reaches them too.
+    scroll.setScrollerStyle(NSScrollerStyle::Overlay);
+    watch_preference();
+}
+
+/// AppKit restyles every scroll view when the system's "Show scroll
+/// bars" changes; put GTK's overlay back afterwards.
+fn watch_preference() {
+    thread_local!(static WATCHING: Cell<bool> = const { Cell::new(false) });
+    if WATCHING.with(|watching| watching.replace(true)) {
+        return;
+    }
+    let block = block2::RcBlock::new(|_note: std::ptr::NonNull<objc2_foundation::NSNotification>| {
+        ALL.with(|all| {
+            for scroller in all.borrow().iter().filter_map(|weak| weak.load()) {
+                if let Some(scroll) = scroller.enclosingScrollView() {
+                    scroll.setScrollerStyle(NSScrollerStyle::Overlay);
+                }
+            }
+        });
+    });
+    let center = objc2_foundation::NSNotificationCenter::defaultCenter();
+    let token = unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(objc2_app_kit::NSPreferredScrollerStyleDidChangeNotification),
+            None,
+            Some(&objc2_foundation::NSOperationQueue::mainQueue()),
+            &block,
+        )
+    };
+    // Lives as long as the app.
+    std::mem::forget(token);
 }
