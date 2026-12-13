@@ -435,7 +435,9 @@ define_class!(
             let previous = std::mem::replace(&mut *self.ivars().source.borrow_mut(), text.string().to_string());
             self.ivars().dirty.set(true);
             if let Some(gutter) = self.ivars().gutter.get() {
-                gutter.edited();
+                if gutter.edited(&self.ivars().source.borrow()) {
+                    self.apply_margins();
+                }
             }
             if let Some(spell) = self.ivars().spell.get() {
                 spell.edited(&previous, &self.ivars().source.borrow());
@@ -832,6 +834,7 @@ define_class!(
             crate::gutter::set(sender.state() == 1);
             for window in windows::all() {
                 window.place_gutter();
+                window.apply_margins();
             }
         }
 
@@ -1043,7 +1046,7 @@ impl Delegate {
         }
         let _ = self.ivars().split.set(reader);
         let _ = self.ivars().window.set(window.clone());
-        let _ = self.ivars().gutter.set(crate::gutter::Gutter::new(&scroll, &text));
+        let _ = self.ivars().gutter.set(crate::gutter::Gutter::new(&text));
         let _ = self.ivars().scroll.set(scroll);
         let _ = self.ivars().text.set(text);
         self.ivars().mode.set(Mode::Read as u8);
@@ -1378,7 +1381,7 @@ impl Delegate {
             scroll.setBackgroundColor(&ink.paper);
         }
         if let Some(gutter) = self.ivars().gutter.get() {
-            gutter.set_colors(&ink.muted, &ink.text, &ink.paper);
+            gutter.set_colors(&ink.muted, &ink.text);
         }
         if let Some(text) = self.ivars().text.get() {
             text.setBackgroundColor(&ink.paper);
@@ -1437,8 +1440,8 @@ impl Delegate {
 
     /// Source and Split number their lines when the setting is on.
     fn place_gutter(&self) {
-        let (Some(scroll), Some(gutter)) = (self.ivars().scroll.get(), self.ivars().gutter.get()) else { return };
-        gutter.show(scroll, matches!(self.mode(), Mode::Source | Mode::Split) && crate::gutter::on());
+        let Some(gutter) = self.ivars().gutter.get() else { return };
+        gutter.show(matches!(self.mode(), Mode::Source | Mode::Split) && crate::gutter::on(), &self.ivars().source.borrow());
     }
 
     /// Fill the text view for the current mode; `keep` holds the scroll
@@ -1462,11 +1465,11 @@ impl Delegate {
         let _span = crate::perf::span("render");
         self.sync_assets();
         let Some(text) = self.ivars().text.get() else { return };
+        self.place_gutter();
         {
             let _span = crate::perf::span("render-margins");
             self.apply_margins();
         }
-        self.place_gutter();
         if let Some(sidebar) = self.ivars().sidebar.get() {
             let _span = crate::perf::span("render-headings");
             sidebar.set_headings(crate::sidebar::headings(&self.ivars().source.borrow()));
@@ -2752,7 +2755,7 @@ impl Delegate {
         let (Some(scroll), Some(text)) = (self.ivars().scroll.get(), self.ivars().text.get()) else { return };
         // Source runs the pane's width, as GTK's code editor.
         let margin = match self.mode() {
-            Mode::Source | Mode::Split => 24.0,
+            Mode::Source | Mode::Split => self.ivars().gutter.get().map_or(0.0, |gutter| gutter.width()).max(24.0),
             _ => crate::chrome_layout::reading_margin(scroll.contentSize().width, crate::reading::width(&self.ivars().appearance.borrow())),
         };
         let padding = unsafe { text.textContainer() }.map_or(5.0, |container| container.lineFragmentPadding());
