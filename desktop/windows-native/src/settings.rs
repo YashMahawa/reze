@@ -881,7 +881,7 @@ unsafe fn measure(hwnd: HWND, font: HFONT, text: &str, width: i32) -> i32 {
     let dc = GetDC(hwnd);
     let old = SelectObject(dc, font);
     let mut rect = RECT { left: 0, top: 0, right: scale(hwnd, width.max(1)), bottom: 0 };
-    DrawTextW(dc, wide(text).as_ptr(), -1, &mut rect, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    DrawTextW(dc, wide(text).as_ptr(), -1, &mut rect, DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
     SelectObject(dc, old);
     ReleaseDC(hwnd, dc);
     let dpi = GetDpiForWindow(hwnd).max(96) as i32;
@@ -1225,9 +1225,10 @@ unsafe fn sheet_paint(hwnd: HWND, state: &Dialog) {
     IntersectClipRect(dc, s(NAV_WIDTH + 1), header, area.right, area.bottom);
     for (r, text, kind) in &placed.texts {
         let (font, color, format) = match kind {
-            0 => (state.fonts.3, style.text, DT_WORDBREAK),
-            1 => (state.fonts.1, muted, DT_WORDBREAK),
-            2 => (state.fonts.2, style.accent, DT_WORDBREAK),
+            // DT_EDITCONTROL breaks a word longer than the line (a link) as GTK wraps it.
+            0 => (state.fonts.3, style.text, DT_WORDBREAK | DT_EDITCONTROL),
+            1 => (state.fonts.1, muted, DT_WORDBREAK | DT_EDITCONTROL),
+            2 => (state.fonts.2, style.accent, DT_WORDBREAK | DT_EDITCONTROL),
             _ if page == P_SHORTCUTS => (state.fonts.1, style.text, DT_RIGHT | DT_SINGLELINE | DT_VCENTER),
             _ => (state.fonts.1, muted, DT_RIGHT | DT_SINGLELINE | DT_VCENTER),
         };
