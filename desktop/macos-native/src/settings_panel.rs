@@ -917,6 +917,11 @@ thread_local! {
     static INK: RefCell<Option<(Retained<NSColor>, Retained<NSColor>, Retained<NSColor>)>> = const { RefCell::new(None) };
 }
 
+/// GTK's controls in place of AppKit's in any view (a dialog's accessory).
+pub(crate) fn theme(view: &NSView, ink: &crate::style::Ink) {
+    theme_controls(view, ink);
+}
+
 fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
     INK.with(|slot| *slot.borrow_mut() = Some((ink.accent.clone(), ink.on_accent.clone(), ink.tonal.clone())));
     for child in view.subviews().iter() {

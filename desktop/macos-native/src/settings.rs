@@ -83,10 +83,7 @@ define_class!(
                     (self.ivars().changed)();
                 }
                 Err(error) => {
-                    let alert = objc2_app_kit::NSAlert::new(mtm);
-                    alert.setMessageText(&NSString::from_str(&crate::i18n::tr("Import font…")));
-                    alert.setInformativeText(&NSString::from_str(&error));
-                    alert.runModal();
+                    crate::dialog::tell("Import font…", Some(&error));
                 }
             }
         }

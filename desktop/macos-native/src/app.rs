@@ -166,6 +166,7 @@ define_class!(
             let mut detach: Option<usize> = None;
             let mut move_tab: Option<usize> = None;
             let mut spell_menu = false;
+            let mut dialog: Option<String> = None;
             let mut find: Option<String> = None;
             let mut images: Option<String> = None;
             let mut perf = false;
@@ -186,6 +187,9 @@ define_class!(
                     move_tab = args.next().and_then(|n| n.into_string().ok()).and_then(|n| n.parse().ok());
                 } else if arg == "--spell-menu" {
                     spell_menu = true;
+                } else if arg == "--dialog" {
+                    // For the probe: open a dialog (pdf, unsaved) once shown.
+                    dialog = args.next().and_then(|kind| kind.into_string().ok());
                 } else if arg == "--scroll-end" {
                     // For the probe: show the end of the note.
                     scroll = Some(1.0);
@@ -317,6 +321,19 @@ define_class!(
             // For the real-machine probe: how long until the note is on screen.
             if let Some(start) = START.get() {
                 eprintln!("reze-probe shown-ms={}", start.elapsed().as_millis());
+            }
+            if let Some(kind) = dialog {
+                let this = self.retain();
+                let block = block2::RcBlock::new(move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+                    eprintln!("reze-probe dialog {kind}");
+                    if kind == "unsaved" {
+                        this.ivars().dirty.set(true);
+                        let _ = this.confirm_current();
+                    } else {
+                        let _ = this.ask_pdf_options();
+                    }
+                });
+                unsafe { objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(1.5, false, &block) };
             }
             if perf {
                 self.probe_perf();
@@ -1359,9 +1376,7 @@ impl Delegate {
     /// Save one appearance choice and repaint with it.
     /// A short message in a sheet-less alert.
     fn tell(&self, text: &str) {
-        let alert = objc2_app_kit::NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(text));
-        alert.runModal();
+        crate::dialog::tell(text, None);
     }
 
     /// Ask where to save `text`, starting from `name`, and write it.
@@ -1430,6 +1445,7 @@ impl Delegate {
         }
         let (scheme, ink) = self.ink();
         crate::popmenu::set_colors(&ink);
+        crate::dialog::set_colors(&ink);
         crate::scroller::set_colors(&ink);
         let chosen = crate::theme::chosen_scheme(&self.shown_appearance()).to_owned();
         let app = NSApplication::sharedApplication(self.mtm());
@@ -1823,18 +1839,19 @@ impl Delegate {
 
     /// Paper, margins, text size, line spacing and page numbers, as GTK's sheet.
     fn ask_pdf_options(&self) -> Option<String> {
-        use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSButton, NSPopUpButton, NSTextField};
+        use objc2_app_kit::{NSButton, NSPopUpButton, NSTextField};
         let mtm = self.mtm();
         let saved = self.ivars().pdf.borrow().clone();
         let number = |key: &str, default: f64| saved[key].as_f64().unwrap_or(default);
         unsafe {
-            let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(320.0, 170.0)));
+            let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(330.0, 180.0)));
             let row = |index: f64, label: &str| {
                 let text = NSTextField::labelWithString(&NSString::from_str(label), mtm);
-                text.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-                text.setFrame(NSRect::new(NSPoint::new(0.0, 142.0 - index * 34.0), NSSize::new(130.0, 22.0)));
+                text.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
+                text.setTextColor(Some(&self.ink().1.text));
+                text.setFrame(NSRect::new(NSPoint::new(0.0, 144.0 - index * 40.0), NSSize::new(130.0, 22.0)));
                 view.addSubview(&text);
-                NSRect::new(NSPoint::new(140.0, 140.0 - index * 34.0), NSSize::new(170.0, 26.0))
+                NSRect::new(NSPoint::new(140.0, 140.0 - index * 40.0), NSSize::new(180.0, 30.0))
             };
             let paper = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), row(0.0, "Paper"), false);
             paper.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
@@ -1859,17 +1876,15 @@ impl Delegate {
             let size = field(2.0, "Text size (pt)", number("fontSize", 10.5));
             let spacing = field(3.0, "Line spacing", number("lineHeight", 1.5));
             let numbers = NSButton::checkboxWithTitle_target_action(&NSString::from_str("Page numbers"), None, None, mtm);
-            numbers.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-            numbers.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(200.0, 22.0)));
+            numbers.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
+            numbers.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(330.0, 32.0)));
             numbers.setState(if saved["pageNumbers"].as_bool().unwrap_or(true) { 1 } else { 0 });
             view.addSubview(&numbers);
+            // GTK's controls: a dropdown pill, field wells, a switch row.
+            crate::settings_panel::as_switch(&numbers);
+            crate::settings_panel::theme(&view, &self.ink().1);
 
-            let alert = NSAlert::new(mtm);
-            alert.setMessageText(&NSString::from_str("PDF options"));
-            alert.addButtonWithTitle(&NSString::from_str("Export PDF…"));
-            alert.addButtonWithTitle(&NSString::from_str("Cancel"));
-            alert.setAccessoryView(Some(&view));
-            if alert.runModal() != NSAlertFirstButtonReturn {
+            if crate::dialog::ask("PDF options", None, Some(&view), &["Export PDF…", "Cancel"], 1) != 0 {
                 return None;
             }
             let read = |field: &NSTextField, low: f64, high: f64, default: f64| {
@@ -2020,22 +2035,21 @@ impl Delegate {
 
     /// Ask about unsaved changes to the note on screen: false means cancel.
     fn confirm_current(&self) -> bool {
-        use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn};
         if !self.ivars().dirty.get() {
             return true;
         }
         let name = self.ivars().path.borrow().as_ref().and_then(|p| p.file_name()).map_or("Untitled".into(), |n| n.to_string_lossy().into_owned());
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&format!("Save changes to “{name}”?")));
-        alert.setInformativeText(ns_string!("Your changes will be lost if you don’t save them."));
-        alert.addButtonWithTitle(ns_string!("Save"));
-        alert.addButtonWithTitle(ns_string!("Cancel"));
-        alert.addButtonWithTitle(ns_string!("Don’t Save"));
-        let answer = alert.runModal();
-        if answer == NSAlertFirstButtonReturn {
+        let answer = crate::dialog::ask(
+            &format!("Save changes to “{name}”?"),
+            Some("Your changes will be lost if you don’t save them."),
+            None,
+            &["Save", "Cancel", "Don’t Save"],
+            1,
+        );
+        if answer == 0 {
             self.save()
         } else {
-            answer != NSAlertSecondButtonReturn
+            answer != 1
         }
     }
 
@@ -2289,22 +2303,19 @@ impl Delegate {
 
     /// Ask what to do about a note another app changed under unsaved edits.
     fn ask_outside_change(&self, saving: bool) -> Outside {
-        use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn};
         let name = self.ivars().path.borrow().as_ref().and_then(|p| p.file_name()).map_or("Untitled".into(), |n| n.to_string_lossy().into_owned());
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&format!("“{name}” changed on disk")));
-        alert.setInformativeText(ns_string!(
-            "Another app changed this note while it has unsaved edits here. Keep yours to write them over the other version when you save, or reload to take the version on disk (your edits here are lost)."
-        ));
-        alert.addButtonWithTitle(if saving { ns_string!("Save Mine") } else { ns_string!("Keep Mine") });
-        alert.addButtonWithTitle(ns_string!("Reload from Disk"));
-        alert.addButtonWithTitle(if saving { ns_string!("Cancel") } else { ns_string!("Decide Later") });
         self.ivars().asking.set(true);
-        let answer = alert.runModal();
+        let answer = crate::dialog::ask(
+            &format!("“{name}” changed on disk"),
+            Some("Another app changed this note while it has unsaved edits here. Keep yours to write them over the other version when you save, or reload to take the version on disk (your edits here are lost)."),
+            None,
+            &[if saving { "Save Mine" } else { "Keep Mine" }, "Reload from Disk", if saving { "Cancel" } else { "Decide Later" }],
+            2,
+        );
         self.ivars().asking.set(false);
-        if answer == NSAlertFirstButtonReturn {
+        if answer == 0 {
             Outside::KeepMine
-        } else if answer == NSAlertSecondButtonReturn {
+        } else if answer == 1 {
             Outside::Reload
         } else {
             Outside::Cancel
@@ -2463,11 +2474,8 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn alert(mtm: MainThreadMarker, message: &str, detail: &str) {
-    let alert = objc2_app_kit::NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(message));
-    alert.setInformativeText(&NSString::from_str(detail));
-    alert.runModal();
+fn alert(_mtm: MainThreadMarker, message: &str, detail: &str) {
+    crate::dialog::tell(message, Some(detail));
 }
 
 pub fn run() {

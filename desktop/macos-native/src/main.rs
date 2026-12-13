@@ -14,6 +14,7 @@ mod agent_clients;
 #[allow(dead_code)] // Settings page entry points.
 mod cloud_mcp;
 mod context;
+mod dialog;
 mod popmenu;
 mod progress;
 mod scroller;
