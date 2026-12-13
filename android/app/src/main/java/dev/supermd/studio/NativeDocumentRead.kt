@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FindReplace
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.focus.focusRequester
@@ -68,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -360,6 +363,7 @@ internal fun NativeDocumentRead(
     initialReadingOffset: Int = 0,
     linkedReadingOffset: Int? = null,
     onReadingOffsetChanged: (Int) -> Unit = {},
+    onSourceTap: ((Int) -> Unit)? = null,
     zoom: Float = 1f,
     centerLock: Boolean = true,
     imageAppearance: String = "auto",
@@ -473,8 +477,24 @@ internal fun NativeDocumentRead(
         ) {
             items(items.size, key = { "${readItemOffset(items[it])}:$it" }, contentType = { items[it]::class }) { index ->
                 // Front matter shows as a properties card above the first block (indices stay jump targets).
-                Column {
+                Column(if (onSourceTap == null) Modifier else Modifier.pointerInput(index) {
+                    // Split: a plain tap (not a link, button or selection) shows the
+                    // block's source in the editor pane, as desktop's click-to-source.
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                        val up = waitForUpOrCancellation(PointerEventPass.Final) ?: return@awaitEachGesture
+                        if (!up.isConsumed && (up.position - down.position).getDistance() < viewConfiguration.touchSlop)
+                            readItemOffset(items[index]).takeIf { it >= 0 }?.let(onSourceTap)
+                    }
+                }) {
                     if (index == 0) properties?.let { PropertiesCard(it, context.size) }
+                    // GTK's shared margins collapse with the block above: a callout
+                    // keeps 1.55em outside, so it tops up what the block above left.
+                    val item = items[index]
+                    if (index > 0 && item is ReadItem.Quote && item.callout != null) {
+                        val above = blockBottom(items[index - 1], context.size)
+                        if (context.size * 1.55f > above) androidx.compose.foundation.layout.Spacer(Modifier.height((context.size * 1.55f - above).dp))
+                    }
                     when (val item = items[index]) {
                         is ReadItem.Single -> ReadBlock(item.block, context)
                         is ReadItem.Table -> ReadTable(item.rows, context)
@@ -877,6 +897,16 @@ internal val LocalFormulaSharpness = androidx.compose.runtime.compositionLocalOf
 
 internal fun formulaSharpness(zoom: Float): Float = if (zoom <= 1.05f) 1f else (kotlin.math.ceil(zoom * 2f) / 2f).coerceAtMost(3f)
 
+/** Sizes of pictures drawn before, so a row coming back reserves its height (no jump when it lands). */
+internal object PictureSizes {
+    private val sizes = object : android.util.LruCache<String, Pair<Int, Int>>(2048) {}
+    private val rasters = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    fun remember(key: String, width: Int, height: Int) { sizes.put(key, width to height) }
+    fun known(key: String): Pair<Int, Int>? = sizes.get(key)
+    fun markRaster(source: String, raster: Boolean) { rasters[source] = raster }
+    fun raster(source: String): Boolean = rasters[source] ?: false
+}
+
 /** A note picture (local, portable or SVG) or a Mermaid diagram, fitted to the column. */
 @Composable
 private fun ReadPicture(source: String, alt: String, context: ReadContext, mermaid: String? = null, link: String? = null, svg: String? = null,
@@ -892,23 +922,47 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
     }) {
         val width = constraints.maxWidth
         // Raster pictures are sized like CSS pixels (one per dp, as on Linux), up to the column.
-        var raster by remember(source, vector) { mutableStateOf(false) }
-        val drawn by produceState<Drawn?>(null, source, vector, width, context.dark, mermaid != null, context.imageMode, context.svgMode, context.paper, context.ink) {
+        var raster by remember(source, vector) { mutableStateOf(PictureSizes.raster(source)) }
+        // The adapted picture is cached too, so a row that scrolls (or zooms)
+        // back into view shows its picture in the first frame, not a
+        // placeholder that grows a frame later and shifts the page.
+        val shown = remember(source, vector, width, context.dark, mermaid != null, context.imageMode, context.svgMode, context.paper, context.ink) {
+            "a|$width|${context.dark}|${mermaid != null}|${context.imageMode}|${context.svgMode}|${context.paper.toArgb()}|${context.ink.toArgb()}|${vector?.hashCode() ?: 0}|${vector?.length ?: 0}|$source"
+        }
+        suspend fun load(at: Int): Drawn? {
             var isSvg = vector != null
             val plain = runCatching {
-                if (vector != null) Pictures.vector(vector, mermaid != null, context.dark, width)
+                if (vector != null) Pictures.vector(vector, mermaid != null, context.dark, at)
                 else context.openAsset(source)?.let { asset ->
                     raster = !asset.mime.contains("svg")
+                    PictureSizes.markRaster(source, raster)
                     isSvg = asset.mime.contains("svg")
-                    Pictures.image(asset.fingerprint, width, asset.mime.contains("svg"), asset.open)
+                    Pictures.image(asset.fingerprint, at, asset.mime.contains("svg"), asset.open)
                 }
-            }.getOrNull()
-            value = plain
+            }.getOrNull() ?: return null
             // The appearance setting (Settings › Reading › Images & diagrams).
             val mode = if (isSvg) context.svgMode else context.imageMode
-            if (plain != null && mode != "original") value = withContext(Dispatchers.Default) {
+            if (mode == "original") return plain
+            return withContext(Dispatchers.Default) {
                 runCatching { Drawn(adaptPicture(plain.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb()), plain.baseline) }.getOrDefault(plain)
             }
+        }
+        val drawn by produceState(Pictures.cached(shown), shown) {
+            if (value != null) return@produceState
+            value = load(width)?.also { Pictures.store(shown, it); PictureSizes.remember(shown, it.bitmap.width, it.bitmap.height) }
+        }
+        // After a pinch settles above 100%, the rows on screen are drawn again
+        // at that scale (as formulas are) and painted into the same frame, so
+        // they turn sharp without changing the layout.
+        val sharp = LocalFormulaSharpness.current
+        val sharper by produceState<Drawn?>(null, shown, sharp, visible) {
+            if (sharp <= 1f || !visible) { value = null; return@produceState }
+            val key = "$shown|x$sharp"
+            // The old picture stays up, scaled, until the zoom has settled a moment
+            // (as GTK); scrolling it out of view first cancels the work.
+            Pictures.cached(key)?.let { value = it; return@produceState }
+            kotlinx.coroutines.delay(150)
+            load((width * sharp).toInt())?.also { Pictures.store(key, it); value = it }
         }
         // Decode animated frames only when this row intersects the viewport.
         val moving by produceState<ViewerContent.Moving?>(null, source, width, visible, context.motion) {
@@ -965,8 +1019,12 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
                             animation.drawable.draw(canvas.nativeCanvas)
                         }
                     }
-                } else Image(picture.bitmap.asImageBitmap(), title, frame)
+                } else Image((sharper ?: picture).bitmap.asImageBitmap(), title, frame, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
             }
+        } ?: PictureSizes.known(shown)?.let { (w, h) ->
+            // Drawn before (then evicted): hold its exact height until it is back.
+            val scale = minOf(width.toFloat() / w, if (raster) LocalDensity.current.density else 1f)
+            with(LocalDensity.current) { Box(Modifier.align(Alignment.Center).width((w * scale).toDp()).height((h * scale).toDp())) }
         } ?: Text(alt.ifBlank { source }, color = context.ink.copy(alpha = 0.6f), fontSize = (context.size * 0.9f).sp)
     }
 }
@@ -1008,7 +1066,7 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
     val colours = remember(dark, palette.primary) { CodeColours(palette.primary, if (dark) Color(0xFF8BD5A0) else Color(0xFF1E7A3C),
         if (dark) Color(0xFFF2B866) else Color(0xFFA0570B), palette.onSurfaceVariant) }
     val highlighted = remember(code, language, colours) { highlightCode(code, language, colours) }
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainerHigh)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = CODE_OUTSIDE).clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainerHigh)) {
         // The header GTK and Windows draw: language, line count, copy, fold.
         Row(Modifier.fillMaxWidth().background(palette.surfaceContainerHighest).padding(start = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // Collapse on the left, as on the desktop apps.
@@ -1079,19 +1137,57 @@ internal fun highlightCode(code: String, language: String, colours: CodeColours)
 }
 
 @Composable
-internal fun ReadStepMarkdown(markdown: String, context: ReadContext) {
+internal fun ReadStepMarkdown(markdown: String, context: ReadContext, part: Boolean? = null) {
     val items by produceState<List<ReadItem>>(emptyList(), markdown) {
         value = withContext(Dispatchers.Default) {
             readItems(foldDetails(decodeNativeDocument(NativeRender.document(markdown)), emptySet()))
         }
     }
-    items.forEach { item ->
+    // The presenter's landscape slide: pictures (part = true) beside the text (false).
+    items.filter { part == null || isPictureItem(it) == part }.forEach { item ->
         when (item) {
             is ReadItem.Single -> ReadBlock(item.block, context)
             is ReadItem.Table -> ReadTable(item.rows, context)
             is ReadItem.Quote -> ReadQuote(item, context)
         }
     }
+}
+
+/** `.code-disclosure`'s 16 px outside margin, as GTK. */
+private val CODE_OUTSIDE = 16.dp
+
+/** The space (dp) a block leaves below itself, for the next block's collapsing margin. */
+private fun blockBottom(item: ReadItem, size: Float): Float = when (item) {
+    is ReadItem.Quote -> if (item.callout != null) size * 1.55f else 12f
+    is ReadItem.Table -> 12f
+    is ReadItem.Single -> when (item.block.kind) {
+        "heading" -> size * 0.5f
+        "code" -> CODE_OUTSIDE.value
+        "rule" -> 16f
+        else -> size * if (item.block.listDepth > 0) 0.6f else 0.9f
+    }
+}
+
+/** A block that is a picture or diagram: a lone image, or a fence drawn as a picture. */
+internal fun isPictureItem(item: ReadItem): Boolean {
+    val block = (item as? ReadItem.Single)?.block ?: return false
+    if (block.kind == "code") {
+        val language = block.language.lowercase(Locale.ROOT)
+        return language == "mermaid" || language == "svg" ||
+            (language.startsWith("reze-") || language.startsWith("smd-")) && !language.endsWith("-steps") && !language.endsWith("python")
+    }
+    return block.runs.size == 1 && block.runs[0].kind == "image"
+}
+
+/** The markdown's own pictures, without parsing it twice per frame. */
+@Composable
+internal fun hasPictures(markdown: String): Boolean {
+    val found by produceState(false, markdown) {
+        value = withContext(Dispatchers.Default) {
+            runCatching { readItems(foldDetails(decodeNativeDocument(NativeRender.document(markdown)), emptySet())).any(::isPictureItem) }.getOrDefault(false)
+        }
+    }
+    return found
 }
 
 @Composable
@@ -1102,7 +1198,7 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
     // a 4 px accent bar inset 12 px, and the kind's icon before the title.
     val accent = if (kind == null) palette.outline else calloutColor(kind, context.dark, palette.primary)
     val shape = RoundedCornerShape(14.dp)
-    Box(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).background(palette.surface).background(accent.copy(alpha = if (kind == null) 0.05f else 0.08f))
+    Box(Modifier.fillMaxWidth().padding(bottom = if (kind == null) 12.dp else (context.size * 1.55f).dp).clip(shape).background(palette.surface).background(accent.copy(alpha = if (kind == null) 0.05f else 0.08f))
         .border(1.dp, accent.copy(alpha = if (kind == null) 0.3f else 0.36f), shape)) {
         Box(Modifier.matchParentSize().padding(vertical = 12.dp).wrapContentWidth(Alignment.Start).width(4.dp)
             .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(accent.copy(alpha = if (kind == null) 0.5f else 1f)))
@@ -1325,14 +1421,19 @@ private fun PythonCell(code: String, context: ReadContext, cell: CellRun, run: s
 }
 
 @Composable
-internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current: Int, total: Int, onStep: (Int) -> Unit, onDismiss: () -> Unit) {
+internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current: Int, total: Int, onStep: (Int) -> Unit, onDismiss: () -> Unit,
+    onReplace: ((String) -> Unit)? = null, onReplaceAll: ((String) -> Unit)? = null, replaceShown: Boolean = false) {
+    // Live and Source can replace, as on the desktop: a toggle opens a second
+    // row with the replacement, Replace (this match, then the next) and Replace all.
+    var replacing by rememberSaveable { mutableStateOf(replaceShown && onReplace != null) }
+    var replacement by rememberSaveable { mutableStateOf("") }
     // A find bar above the keyboard, as on the desktop apps: it searches as you
     // type, tints every match, counts them and steps with the arrows or Enter.
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-        Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 6.dp, shadowElevation = 6.dp) {
+        Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 6.dp, shadowElevation = 6.dp) { Column {
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 androidx.compose.foundation.text.BasicTextField(query, onQuery, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 16.dp).focusRequester(focus),
@@ -1344,11 +1445,29 @@ internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current
                 if (query.isNotBlank()) Text(if (total == 0) stringResource(R.string.find_none) else stringResource(R.string.find_count, current, total),
                     color = if (total == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 FindOptionsButton()
+                if (onReplace != null) IconButton({ replacing = !replacing }) {
+                    Icon(Icons.Outlined.FindReplace, stringResource(R.string.find_and_replace),
+                        tint = if (replacing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 IconButton({ onStep(-1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.find_previous)) }
                 IconButton({ onStep(1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.find_next)) }
                 IconButton(onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
             }
-        }
+            if (replacing && onReplace != null) {
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.padding(start = 16.dp, end = 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.text.BasicTextField(replacement, { replacement = it },
+                        Modifier.weight(1f).padding(start = 36.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
+                        singleLine = true, textStyle = LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (total > 0) onReplace(replacement) }),
+                        decorationBox = { field -> Box { if (replacement.isEmpty()) Text(stringResource(R.string.replace_with), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp); field() } })
+                    TextButton({ onReplace(replacement) }, enabled = total > 0) { Text(stringResource(R.string.replace), maxLines = 1) }
+                    TextButton({ onReplaceAll?.invoke(replacement) }, enabled = total > 0 && onReplaceAll != null) { Text(stringResource(R.string.replace_all), maxLines = 1) }
+                }
+            }
+        } }
     }
 }
 
@@ -1454,6 +1573,22 @@ internal fun Modifier.sidewaysFade(state: androidx.compose.foundation.ScrollStat
             if (if (rtl) back else forward) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - edge, size.width),
                 topLeft = androidx.compose.ui.geometry.Offset(size.width - edge, 0f), size = androidx.compose.ui.geometry.Size(edge, size.height),
                 blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            // A chevron on each side with more to see, so wide content reads as
+            // scrollable, not clipped (as GTK's edge arrows).
+            fun chevron(right: Boolean) {
+                val h = minOf(10.dp.toPx(), size.height / 3)
+                if (h < 3f) return
+                val w = h * 0.55f
+                val x = if (right) size.width - 6.dp.toPx() - w else 6.dp.toPx() + w
+                val y = size.height / 2
+                val tip = if (right) x + w else x - w
+                val path = androidx.compose.ui.graphics.Path().apply { moveTo(x, y - h / 2); lineTo(tip, y); lineTo(x, y + h / 2) }
+                drawCircle(Color(0x99808080), radius = h * 0.95f, center = androidx.compose.ui.geometry.Offset((x + tip) / 2, y))
+                drawPath(path, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            if (if (rtl) back else forward) chevron(right = true)
+            if (if (rtl) forward else back) chevron(right = false)
         }
 
 /**

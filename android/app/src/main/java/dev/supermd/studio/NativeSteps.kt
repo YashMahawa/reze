@@ -41,6 +41,7 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.toUpperCase
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -140,15 +141,29 @@ private fun StepDeckContent(
                 verticalAlignment = Alignment.Top,
             ) { index ->
                 val step = deck.steps[index]
-                Column(Modifier.fillMaxWidth().then(if (presenting) Modifier.fillMaxSize() else Modifier)
-                    .verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                @Composable fun stepHeading() {
                     // As on Linux: a small accent "STEP n" over the step's title.
                     Text(stringResource(R.string.step_label, index + 1).toUpperCase(LocaleList.current),
                         style = MaterialTheme.typography.labelMedium, color = colors.primary,
                         letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
                     if (step.label.isNotBlank()) Text(step.label, Modifier.semantics { heading() }.padding(top = 2.dp, bottom = 8.dp),
                         style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
-                    ReadStepMarkdown(step.body, context)
+                }
+                if (presenting) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // As the Linux presenter: in landscape the picture sits left and
+                    // the text right; the whole slide is scaled to fit the height,
+                    // never cut off above Previous and Next.
+                    val wide = maxWidth > maxHeight * 1.2f && maxWidth >= 560.dp
+                    if (wide && hasPictures(step.body)) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        FitToHeight(Modifier.weight(1.15f).fillMaxSize()) { Column { ReadStepMarkdown(step.body, context, part = true) } }
+                        FitToHeight(Modifier.weight(1f).fillMaxSize()) { Column { stepHeading(); ReadStepMarkdown(step.body, context, part = false) } }
+                    } else if (wide) FitToHeight(Modifier.fillMaxSize()) { Column { stepHeading(); ReadStepMarkdown(step.body, context) } }
+                    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                        stepHeading(); ReadStepMarkdown(step.body, context)
+                    }
+                } else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                    stepHeading(); ReadStepMarkdown(step.body, context)
                 }
             }
             fun navigate(page: Int) {
@@ -171,6 +186,27 @@ private fun StepDeckContent(
                 FilledTonalIconButton(onClick = { navigate(pager.currentPage + 1) }, enabled = pager.currentPage < deck.steps.lastIndex) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.next_step))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Lays [content] out at the full width and its natural height; when that is
+ * taller than the space, the whole of it is scaled down (centred) to fit.
+ */
+@Composable
+private fun FitToHeight(modifier: Modifier, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, modifier.then(Modifier.clipToBounds())) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val placeable = measurables.first().measure(androidx.compose.ui.unit.Constraints(maxWidth = width))
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else placeable.height
+        val scale = if (placeable.height > height && height > 0) height.toFloat() / placeable.height else 1f
+        val top = ((height - placeable.height * scale) / 2).toInt().coerceAtLeast(0)
+        layout(width, height) {
+            placeable.placeWithLayer(((width - placeable.width * scale) / 2).toInt(), top) {
+                scaleX = scale; scaleY = scale
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
             }
         }
     }
