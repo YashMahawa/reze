@@ -109,6 +109,9 @@ cat > "$app/Contents/Resources/bin/reze" <<'LAUNCHER'
 #!/bin/sh
 # Reze's agent CLI; `reze mcp` is its stdio MCP server. Runs the build for
 # this Mac (Apple silicon falls back to the Intel one under Rosetta).
+# Accept the same MCP configs as the Linux launcher. The frozen CLI
+# already includes Python and MCP, and takes its subcommand directly.
+if [ "${1-}" = agent ]; then shift; fi
 self=$0
 while [ -L "$self" ]; do
   link=$(readlink "$self")
@@ -116,13 +119,18 @@ while [ -L "$self" ]; do
 done
 agent=$(cd "$(dirname "$self")/../agent" && pwd -P) || exit 1
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && [ -x "$agent/arm64/reze" ]; then
-  exec "$agent/arm64/reze" "$@"
+  cli="$agent/arm64/reze"
+elif [ -x "$agent/x86_64/reze" ]; then
+  cli="$agent/x86_64/reze"
+else
+  echo "reze: this Reze.app has no agent tools for $(uname -m)" >&2
+  exit 1
 fi
-if [ -x "$agent/x86_64/reze" ]; then
-  exec "$agent/x86_64/reze" "$@"
+if [ "${1-}" = runtime-status ]; then
+  "$cli" mcp --help >/dev/null && echo ready || echo missing
+  exit 0
 fi
-echo "reze: this Reze.app has no agent tools for $(uname -m)" >&2
-exit 1
+exec "$cli" "$@"
 LAUNCHER
 chmod 755 "$app/Contents/Resources/bin/reze"
 

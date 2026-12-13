@@ -106,6 +106,12 @@ def _claude_code_config() -> Path:
     return Path(configured).expanduser() / ".claude.json" if configured else home() / ".claude.json"
 
 
+def _claude_desktop_dir() -> Path:
+    if sys.platform == "darwin":
+        return home() / "Library/Application Support/Claude"
+    return config_home() / "Claude"
+
+
 def _codex_dir() -> Path:
     return _env_path("CODEX_HOME", home() / ".codex")
 
@@ -127,9 +133,9 @@ CLIENTS: tuple[Client, ...] = (
            lambda: _claude_dir().is_dir() or _claude_code_config().is_file() or _on_path("claude"),
            lambda: _claude_dir() / "skills" / SERVER_NAME, _claude_code_config, "json"),
     Client("claude-desktop", "Claude Desktop",
-           lambda: (config_home() / "Claude").is_dir(),
+           lambda: _claude_desktop_dir().is_dir(),
            # Claude Desktop installs skills from an uploaded .zip, not a folder.
-           lambda: None, lambda: config_home() / "Claude" / "claude_desktop_config.json", "json"),
+           lambda: None, lambda: _claude_desktop_dir() / "claude_desktop_config.json", "json"),
     Client("codex", "Codex",
            lambda: _codex_dir().is_dir() or _on_path("codex"),
            lambda: _codex_dir() / "skills" / SERVER_NAME, lambda: _codex_dir() / "config.toml", "codex-toml"),
