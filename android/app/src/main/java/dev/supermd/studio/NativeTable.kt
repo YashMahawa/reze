@@ -84,7 +84,8 @@ internal fun drawTable(source: String, width: Int, textSize: Float, look: LiveLo
         rows.withIndex().maxOf { (row, cells) -> Layout.getDesiredWidth(text(cells.getOrElse(column) { "" }), if (row == 0) bold else plain) } + 2 * pad
     }
     val shrink = minOf(1f, width / natural.sum())
-    val widths = natural.map { maxOf(it * shrink, minOf(it, 3 * textSize)).toInt() }
+    // Rounded up: a column cut a fraction short of its words wraps the last letter.
+    val widths = natural.map { kotlin.math.ceil(maxOf(it * shrink, minOf(it, 3 * textSize))).toInt() + 1 }
     val layouts = rows.mapIndexed { row, cells ->
         List(columns) { column ->
             val content = text(cells.getOrElse(column) { "" })

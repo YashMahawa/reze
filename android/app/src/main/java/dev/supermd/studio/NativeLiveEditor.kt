@@ -208,6 +208,17 @@ internal class NativeLiveEditor(
         val density = resources.displayMetrics.density
         // Replacement spans (pictures, rules) win over markers inside them.
         val drawnRanges = ArrayList<IntRange>()
+        // A callout's lines are one card, as GTK draws it: rounded and outlined.
+        if (!sourceMode) {
+            val bands = layout.styles.filter { it.kind == "callout" }.sortedBy { it.start }
+            var first = -1; var last = -1
+            fun card() { if (first >= 0 && valid(first, last)) want(Tint(look.tint, look.accent, first, last, density), first, last) }
+            bands.forEach { band ->
+                if (first >= 0 && band.start <= last + 1) last = maxOf(last, band.end)
+                else { card(); first = band.start; last = band.end }
+            }
+            card()
+        }
         layout.styles.forEach { item ->
             if (!valid(item.start, item.end)) return@forEach
             if (sourceMode) {
@@ -220,7 +231,7 @@ internal class NativeLiveEditor(
                 "calloutEdge" -> Unit
                 "blank" -> want(Blank(), item.start, item.end)
                 "rule" -> if (!onCaretLine(item.start, item.end)) { want(Rule(look), item.start, item.end); drawnRanges += item.start until item.end }
-                "callout" -> want(Tint(look.tint), item.start, item.end)
+                "callout" -> Unit
                 "properties" -> {
                     if (onCaretLine(item.start, item.end)) want(Style("code", 1, look), item.start, item.end)
                     else {
@@ -230,7 +241,7 @@ internal class NativeLiveEditor(
                             want(PropertiesTitle(context.getString(R.string.note_properties), look), item.start, headerEnd)
                             want(Style("properties", 0, look), headerEnd, footerStart)
                             want(Hidden(fold = true), footerStart, item.end)
-                            want(Tint(look.surface), item.start, item.end)
+                            want(Tint(look.surface, 0, item.start, item.end, density), item.start, item.end)
                             drawnRanges += item.start until item.end
                         }
                     }
@@ -264,8 +275,12 @@ internal class NativeLiveEditor(
         // Overlapping replacement spans would split a picture into pieces.
         layout.markers.forEach { item ->
             if (sourceMode) { if (valid(item.start, item.end)) want(Faint(look.faint), item.start, item.end) }
-            else if (valid(item.start, item.end) && !onCaretLine(item.start, item.end) && drawnRanges.none { item.start in it })
-                want(Hidden(), item.start, item.end)
+            else if (valid(item.start, item.end) && !onCaretLine(item.start, item.end) && drawnRanges.none { item.start in it }) {
+                // A callout's `[!NOTE]` shows as its icon, as in Read and on GTK.
+                if (editable.startsWith("[!", item.start) && editable.indexOf(']', item.start).let { it in item.start until item.end })
+                    want(CalloutIcon(look.accent), item.start, item.end)
+                else want(Hidden(), item.start, item.end)
+            }
         }
         // Each span change re-lays its paragraph out, so a fresh note is styled
         // on a copy and laid out once; later passes change only what differs.
@@ -864,15 +879,55 @@ internal class NativeLiveEditor(
         }
     }
 
-    /** Callout boxes: a tinted band behind their lines. */
-    private class Tint(val color: Int) : LineBackgroundSpan, LiveMark {
-        override val key = "t$color"
+    /**
+     * Callout and properties boxes: one tinted card behind their lines,
+     * rounded at its first and last line and outlined in a faint `edge`.
+     */
+    private class Tint(val color: Int, val edge: Int, val from: Int, val to: Int, val density: Float) : LineBackgroundSpan, LiveMark {
+        override val key = "t$color:$edge"
         override fun drawBackground(c: Canvas, p: Paint, left: Int, right: Int, top: Int, baseline: Int, bottom: Int,
                                     text: CharSequence, start: Int, end: Int, line: Int) {
-            val previous = p.color
-            p.color = color
-            c.drawRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), p)
-            p.color = previous
+            val previous = p.color; val style = p.style; val stroke = p.strokeWidth
+            val radius = 12 * density
+            // The card runs past this line where it continues, clipped to the
+            // line, so only its true first and last lines are rounded.
+            val rect = android.graphics.RectF(left.toFloat() + density, if (start <= from) top + density else top - 3 * radius,
+                right.toFloat() - density, if (end >= to) bottom - density else bottom + 3 * radius)
+            // A callout's left side is its accent bar, straight as on GTK.
+            val side = if (edge != 0) 0f else radius
+            val card = android.graphics.Path().apply {
+                addRoundRect(rect, floatArrayOf(side, side, radius, radius, radius, radius, side, side), android.graphics.Path.Direction.CW)
+            }
+            c.save()
+            c.clipRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
+            p.style = Paint.Style.FILL; p.color = color
+            c.drawPath(card, p)
+            if (edge != 0) {
+                p.style = Paint.Style.STROKE; p.strokeWidth = density
+                p.color = (edge and 0x00ffffff) or (0x59 shl 24)
+                c.drawPath(card, p)
+            }
+            c.restore()
+            p.color = previous; p.style = style; p.strokeWidth = stroke
+        }
+    }
+
+    /** A callout's kind marker, drawn as Read's info icon. */
+    private class CalloutIcon(val color: Int) : ReplacementSpan(), LiveMark {
+        override val key = "ci$color"
+        override fun getSize(p: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
+            (p.textSize * 1.45f).toInt()
+        override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, p: Paint) {
+            val previous = p.color; val style = p.style; val stroke = p.strokeWidth
+            val r = p.textSize * 0.4f
+            val cx = x + r + p.textSize * 0.05f; val cy = y - p.textSize * 0.36f
+            p.color = color; p.style = Paint.Style.STROKE; p.strokeWidth = p.textSize * 0.085f
+            c.drawCircle(cx, cy, r, p)
+            p.strokeCap = Paint.Cap.ROUND
+            c.drawLine(cx, cy - r * 0.05f, cx, cy + r * 0.45f, p)
+            p.style = Paint.Style.FILL
+            c.drawCircle(cx, cy - r * 0.42f, p.strokeWidth * 0.62f, p)
+            p.color = previous; p.style = style; p.strokeWidth = stroke; p.strokeCap = Paint.Cap.BUTT
         }
     }
 
