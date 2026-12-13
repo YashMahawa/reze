@@ -1,37 +1,55 @@
-**Beta, not a stable release.** This is the first beta of 0.8, the first Reze release with all three native apps: Linux, Android and Windows. v0.6.34 stays the latest stable release, and nothing on the stable channel updates to this beta by itself. Keep a backup of notes you care about, and please report problems in [Issues](https://github.com/YashMahawa/reze/issues).
+**Beta, not a stable release.** The second beta of 0.8 is the first Reze release with all four native apps: Linux, Windows, Android and, new here, **macOS**. v0.6.34 stays the latest stable release, and nothing on the stable channel updates to this beta by itself. Keep a backup of notes you care about, and please report problems in [Issues](https://github.com/YashMahawa/reze/issues) or from **Report a bug** (About on the desktops, the menu on Android).
 
-Coming from Super MD? Reze is the same app under a new name: notes and settings carry over on Linux and Windows. On Android Reze installs as a new app (`dev.agichaos.reze`); open it and choose your notes folder again.
+## Downloads
 
-## What's new since 0.7.0 beta 4
+| Platform | File |
+|---|---|
+| Linux (Ubuntu 24.04+, Debian 13, Fedora 40+, Arch) | `.deb`, `.rpm` or `.pkg.tar.zst`, or the one-line installer in the README |
+| Older Linux (Ubuntu 22.04, Debian 12, Fedora 39, AlmaLinux 9, openSUSE Leap 15.6) | `Reze-0.8.0-beta.2-x86_64.AppImage` (bundles its own GTK; the installer picks it for you) |
+| Windows 10/11 x64 | `Reze-0.8.0-beta.2-windows-x64-setup.exe`, or the portable `.zip` |
+| macOS 11+ (Apple silicon and Intel) | `Reze-0.8.0-beta.2-macos-universal.dmg`: not notarized yet, so open it the first time with right-click → Open |
+| Android 8+ | `Reze-0.8.0-beta.2-arm64-release.apk`, or `-armeabi-v7a-` for older 32-bit phones |
 
-### Windows (new in the release)
-The native Windows app (a ZIP: unpack it anywhere and run Reze from the folder) now matches Linux:
-- **Reading:** lists hang their bullets and numbers in their own column; wide equations scroll sideways (breaking them onto lines is optional); code blocks with a header, syntax colours and Copy; pictures, formulas, tables and code copy from the right-click menu.
-- **Links** in Read draw in the accent, open on click (a note link in Reze, a web link in the browser) and preview on hover.
-- **Search across notes** (Ctrl+Shift+F), **New window** (Ctrl+Shift+N), **Export Reze (.reze)** and **PDF options** (paper, margins, text size, spacing, page numbers).
-- **Crisper text:** ClearType interface text at your display's scaling everywhere, including pickers and prompts that used to look small and blurry; smoother mode switches and sidebar.
-- **Live and Source:** Source highlights Markdown as on Linux (headings, bold, italic, maths and links in the accent, marks shown faint); both get Read's overlay scrollbar.
-- **Settings, as on Linux:**
-  - Appearance: theme colours and palettes, Import theme…, Export theme template…, Theme authoring guide…
-  - Reading: text size, width and spacing; Images and Diagrams appearance (Auto adapt to theme by default); touchpad scroll speed; Import font… and Use default font.
-  - Writing: autosave existing notes, LaTeX autofix on paste, spell check, grammar check (repeated words, a/an), typewriter scrolling, continue from the last reading position, re-fit the page when zoomed out, new notes folder.
-  - Accessibility: reduce motion, expressive motion, strong focus rings, interface text size and interface language (19 languages, following Windows by default).
-  - AI agents, Python, Keyboard shortcuts and About (with Check for updates…).
+Every package was installed and started on each listed Linux distribution in CI before publishing.
+
+## What's new since 0.8.0 beta 1
+
+### macOS (new)
+A native AppKit app on the same Rust engine, drawn in Reze's Material 3 Expressive design rather than stock controls:
+- **Read, Live, Source and Split**, with typeset maths, numbered equations, callouts, tables that fit or scroll sideways, charts, trees, diagrams, Python cells, step decks, YouTube cards and raw HTML.
+- **Tabs and windows:** several windows, tabs that drag between them, the sidebar with Your files, Folder and Contents, Search across notes, and Find and Replace (formulas found by their TeX).
+- **Writing:** auto-pairing, smart paste (links, YouTube, rich text, LaTeX repair), the / insert and [[ link menus, spelling and grammar checks, typewriter scrolling, Source line numbers and folding.
+- **Settings as on Linux:** Appearance (palettes, custom colour and themes), Reading, Writing, Python, AI agents (local MCP and a Cloud MCP quick link), Accessibility, Language (19 languages), Updates and About.
+- **Safe with your notes:** drafts survive a crash or forced quit, and notes changed by another app reload or ask first.
+- **VoiceOver** reads and presses the drawn controls.
 
 ### Android
-- **Lists** hang their markers like Linux, with larger bullets and no wasted indent.
-- **Formulas:** long inline formulas wrap after `=` at full size; wide display equations scroll sideways with arrows at their edges.
-- **Formulas stay sharp when zoomed:** after a pinch, formulas are typeset again at the new zoom.
-- **Images and diagrams:** Auto adapts them to the theme in Read, Live and the picture viewer; the viewer can Copy and Share a picture.
-- **Source** highlights Markdown like Linux; Live and Source get Read's draggable scrollbar.
-- **Speed:** switching to Live or Source on long notes no longer stalls.
-- **Find** in Read with a match count; folder search groups results per note with clean snippets; a code header with Run, Copy and collapse.
+- **Cloud MCP quick link:** Settings › Agent connection › Quick link gives claude.ai, ChatGPT or another computer's agents a private link to the notes open on your phone, with no account. Cloudflare's tunnel tool (about 30 MB) downloads into Reze on first use and is checked against a pinned SHA-256.
+- **Split** on landscape phones, a docked sidebar on tablets.
+- **Find and Replace:** match case, whole word, regular expressions, Replace all.
+- **Faster editors:** smoother typing and scrolling on long notes; Source line numbers and folding; Live in its real weights.
+- **Read spacing as on Linux:** headings, lists, callouts, tables and the properties card keep the desktop's rhythm.
+- **Live:** charts, callout cards and tables as Read draws them; a linked picture follows its link.
+- Undo and redo replay exactly and survive rotation; conflicts never replace your edits silently.
+- Web images, equation numbers and `\ref` links, typewriter scrolling, grammar hints, and a 32-bit ARM APK for older phones.
+
+### Windows
+- **Editing like Linux:** Markdown typing aids and paste conversion in Source; Enter continues lists; Tab and Shift+Tab indent; Backspace removes an empty marker; Ctrl+Enter makes or checks a task; formatting shortcuts for code, strikethrough, maths and headings; the / and [[ menus with notes and headings.
+- **Source:** line numbers, folding of headings and fenced blocks, and Linux's status bar.
+- **Live** renders formulas, pictures and blocks in place and shows Markdown only on the caret's line.
+- **Find:** Unicode case folding (STRASSE finds Straße), patterns of any length, a new search starts from the page you're reading, and searching across notes includes unsaved edits.
+- **Tabs keep their caret and undo history**, and each note autosaves even after you switch tabs; Ctrl+Shift+T reopens a closed tab.
+- **Linux's drawn interface everywhere:** the sidebar drawer, frosted menus, Settings and PDF options as sheets, overlay scrollbars; no stock Windows controls left.
+- Screen readers reach the drawn controls (UI Automation); an installer ships next to the portable ZIP.
 
 ### Linux
-- Optional Python: Settings › Python lists system, venv, conda, pyenv and uv Pythons, or installs one on request.
-- Reading text size is a percent that adapts to the screen and follows the window to another monitor.
-- Zooming out shows more of a wide equation instead of shrinking it; Reze uses about 90 MB less memory at idle.
-- Dragging a tab out of the strip opens it in a new window.
+- **Runs on more systems:** Ubuntu 24.04 and newer with the system's GTK, and older distributions through an AppImage that bundles GTK.
+- Live and Source restyle only what an edit changes; Find is much faster on long notes; Live shows a clicked line at once.
+- A conflict banner and tab badge when a note changes on disk; PDF export carries every picture.
+- Find finds formulas by their TeX; step decks swipe with your fingers; folds, footnotes and heading links behave as in Read.
 
 ### Everywhere
-- Exports and the engine say Reze; Reze's own code fences are named `reze-*` (the `smd-*` names keep working).
+- **Material 3 task boxes** in Read instead of font glyphs; raw HTML (alignment, sub/sup, kbd, sized images, details) renders on every platform.
+- **Agents stay inside your folders:** the MCP server, CLI and relay are confined to the roots you choose, run only Reze's own engine, and never pass your link's credentials on.
+- Equations number themselves as in LaTeX, starred environments included.
+- Portable notes are `.reze` everywhere (`.smd` still opens).

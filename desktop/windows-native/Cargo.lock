@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "reze-services"
-version = "0.8.0-beta.1"
+version = "0.8.0-beta.2"
 dependencies = [
  "base64",
  "getrandom",
@@ -732,7 +732,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "smd-document"
-version = "0.8.0-beta.1"
+version = "0.8.0-beta.2"
 dependencies = [
  "compiler",
  "percent-encoding",
@@ -746,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "smd-portable"
-version = "0.8.0-beta.1"
+version = "0.8.0-beta.2"
 dependencies = [
  "anyhow",
  "base64",
@@ -768,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "supermd-windows"
-version = "0.8.0-beta.1"
+version = "0.8.0-beta.2"
 dependencies = [
  "anyhow",
  "flate2",
