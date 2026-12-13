@@ -226,6 +226,8 @@ jobs:
           shot live-state live '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/diagrams.md" --caret "A state diagram:"
           shot live-graph live '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/diagrams.md" --scroll 0.39
           shot source source '{"scheme":"light"}'
+          shot fold-source source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/folding.md"
+          shot fold-split-dark read '{"scheme":"dark"}' "$PWD/desktop/macos-native/probe/folding.md" --mode split
           shot read-dark read '{"scheme":"dark"}'
           # Down the note, light and dark: a long note shows every part.
           for at in 15 30 45 60 75 90 100; do
