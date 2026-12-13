@@ -933,12 +933,16 @@ impl Window {
             }
             _ => 0,
         };
+        // GTK's drawer: the browser sits in the panel's padding, clear of
+        // the dividing line.
+        let padding = self.scale(parent, SIDEBAR_PADDING);
+        let _ = margin;
         MoveWindow(
             self.tree.get(),
-            margin + slide,
-            top,
-            sidebar.saturating_sub(margin * 2),
-            height,
+            padding + slide,
+            top + padding,
+            (sidebar - padding * 2 - 1).max(0),
+            (height - padding).max(0),
             1,
         );
         ShowWindow(self.tree.get(), if show_tree { SW_SHOW } else { SW_HIDE });
@@ -1755,7 +1759,8 @@ impl Window {
     fn sidebar_colors(&self) -> sidebar::Colors {
         let colors = self.colors();
         sidebar::Colors {
-            background: colors.canvas,
+            // GTK's drawer is the chrome's surface, a step off the page.
+            background: colors.surface_low,
             surface: colors.surface,
             text: colors.text,
             accent: colors.accent,
@@ -4823,7 +4828,7 @@ impl Window {
         let mut origin = POINT { x: rect.left, y: rect.top };
         ScreenToClient(hwnd, &mut origin);
         let sidebar = self.scale(hwnd, SIDEBAR_WIDTH);
-        let margin = self.scale(hwnd, 12);
+        let margin = self.scale(hwnd, SIDEBAR_PADDING);
         let t = (start.elapsed().as_secs_f32() / SIDEBAR_SECONDS).min(1.0);
         let eased = if self.session.borrow().preferences.expressive_motion {
             let (c1, u) = (1.2_f32, t - 1.0);
@@ -6039,8 +6044,10 @@ unsafe extern "system" fn zoom_proc(
 
 const BAR_TIMER: usize = 0x5BA2;
 const AUTOSAVE_TIMER: usize = 0x5BA3;
-/// GTK's workspace browser width, in 96-dpi pixels.
-const SIDEBAR_WIDTH: i32 = 244;
+/// GTK's workspace drawer: a 244 px browser inside 10 px of padding,
+/// with a 1 px line on its right, in 96-dpi pixels.
+const SIDEBAR_WIDTH: i32 = 265;
+const SIDEBAR_PADDING: i32 = 10;
 const DRAFT_TIMER: usize = 0x5BA4;
 const EM_LINEFROMCHAR: u32 = 0x00C9;
 
@@ -6889,9 +6896,20 @@ unsafe extern "system" fn window_proc(
                     top: chrome.bottom - window.scale(hwnd, 1),
                     ..chrome
                 };
-                let brush = CreateSolidBrush(mix(colors.surface_low, colors.outline, 40));
-                FillRect(wparam as HDC, &divider, brush);
-                DeleteObject(brush);
+                let line = CreateSolidBrush(mix(colors.surface_low, colors.outline, 40));
+                FillRect(wparam as HDC, &divider, line);
+                // GTK's workspace drawer: the chrome's surface from the
+                // window's edge, closed off from the page by a line.
+                if window.sidebar_open.get() {
+                    let width = window.scale(hwnd, SIDEBAR_WIDTH);
+                    let panel = RECT { top: chrome.bottom, right: width - 1, ..rect };
+                    let brush = CreateSolidBrush(colors.surface_low);
+                    FillRect(wparam as HDC, &panel, brush);
+                    DeleteObject(brush);
+                    let edge = RECT { top: chrome.bottom, left: width - 1, right: width, ..rect };
+                    FillRect(wparam as HDC, &edge, line);
+                }
+                DeleteObject(line);
             }
             window.paint_find(hwnd, wparam as HDC);
             return 1;
@@ -7136,6 +7154,8 @@ unsafe extern "system" fn window_proc(
                 }
                 window.slide_sidebar(hwnd);
                 window.layout(hwnd);
+                // The drawer's panel and line are the window's own paint.
+                InvalidateRect(hwnd, null(), 1);
             }
             (SHARE, 0) => {
                 let menu_anchor = SHARE;
@@ -7190,6 +7210,7 @@ unsafe extern "system" fn window_proc(
                     window.sidebar_open.set(true);
                     window.change_workspace(path);
                     window.layout(hwnd);
+                    InvalidateRect(hwnd, null(), 1);
                     window.refresh_workspace(hwnd);
                 }
             }
