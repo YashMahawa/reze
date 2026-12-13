@@ -99,12 +99,10 @@ pub fn image(
         match smd_portable::request_web_image(dir, &url, WEB_IMAGES.load(Ordering::Relaxed), start_web_image) {
             smd_portable::WebImage::Cached(path) => local_asset(&path)?,
             smd_portable::WebImage::Placeholder { failed } => {
-                let host = smd_portable::web_image_host(&url);
-                let label = if failed {
-                    format!("{} · {host}", crate::i18n::tr("Image could not be loaded"))
-                } else if alt.trim().is_empty() { host.to_owned() } else { alt.to_owned() };
+                let text = smd_portable::web_image_card_text(&url, alt, failed, &crate::i18n::tr("Image could not be loaded"));
                 let muted = format!("#{:06x}", MUTED.load(Ordering::Relaxed));
-                let card = smd_portable::web_image_card(&label, card_width, &colors.surface, &muted);
+                let em = f64::from(READING.load(Ordering::Relaxed));
+                let card = smd_portable::web_image_card(&text, card_width, em, &colors.surface, &colors.foreground, &muted);
                 let mut picture = svg_picture(card.as_bytes(), svg)?;
                 picture.placeholder = true;
                 return Some(picture);
@@ -219,6 +217,8 @@ fn local_asset(local: &Path) -> Option<(String, Vec<u8>)> {
 }
 
 pub static MUTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x808080);
+/// The reading text's size in px, which the web image card follows.
+pub static READING: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(18);
 pub static WEB_IMAGES: AtomicBool = AtomicBool::new(true);
 pub static WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub const WEB_READY: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 28;

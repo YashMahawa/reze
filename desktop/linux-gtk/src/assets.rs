@@ -124,16 +124,14 @@ impl Image {
         }) {
             smd_portable::WebImage::Cached(path) => Some(Self::Local(path)),
             smd_portable::WebImage::Placeholder { failed } => {
-                let host = smd_portable::web_image_host(&url);
-                let label = if failed {
-                    format!("{} · {host}", crate::i18n::tr("Image could not be loaded"))
-                } else if alt.trim().is_empty() { host.to_owned() } else { alt.to_owned() };
+                let card = smd_portable::web_image_card_text(&url, alt, failed, crate::i18n::tr("Image could not be loaded"));
                 let color = |role| {
                     let rgb = crate::appearance::Skin::role(role);
                     let [r, g, b] = [rgb.red(), rgb.green(), rgb.blue()].map(|v| (v * 255.0).round() as u8);
                     format!("#{r:02x}{g:02x}{b:02x}")
                 };
-                let svg = smd_portable::web_image_card(&label, width, &color("surface-high"), &color("muted"));
+                let em = crate::fonts::ReadingFont::get().map_or(crate::fonts::DEFAULT_SIZE, |font| font.size());
+                let svg = smd_portable::web_image_card(&card, width, em, &color("surface-high"), &color("text"), &color("muted"));
                 Some(Self::Placeholder(svg.into()))
             }
         }

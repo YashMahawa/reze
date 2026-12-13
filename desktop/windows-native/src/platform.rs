@@ -4391,6 +4391,8 @@ impl Window {
     fn media_palette(&self) -> smd_document::mermaid::Palette {
         let colors = self.colors();
         crate::media::MUTED.store(from_rgb(colors.muted), std::sync::atomic::Ordering::Relaxed);
+        let reading = self.session.borrow().reading.sized(unsafe { read_surface::logical_height(self.reader.get()) }).normalized().size;
+        crate::media::READING.store(reading, std::sync::atomic::Ordering::Relaxed);
         let css = |value| seed::hex(from_rgb(value));
         smd_document::mermaid::Palette {
             background: css(colors.canvas),

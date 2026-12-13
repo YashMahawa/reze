@@ -57,27 +57,43 @@ pub fn picture(
             crate::pictures::picture_with(&path, stamp, ink.media, room, scale)
         }
         smd_portable::WebImage::Placeholder { failed } => {
-            let host = smd_portable::web_image_host(url);
-            let label = if failed {
-                format!("{} · {host}", crate::i18n::tr("Image could not be loaded"))
-            } else if alt.trim().is_empty() {
-                host.to_owned()
-            } else {
-                alt.to_owned()
-            };
-            let size = NSSize::new(room.min(640.0), 180.0);
-            let (surface, muted) = (ink.raised.clone(), ink.muted.clone());
+            let card = smd_portable::web_image_card_text(url, alt, failed, &crate::i18n::tr("Image could not be loaded"));
+            let width = room.min(640.0);
+            let l = card.layout(width, crate::style::body());
+            let size = NSSize::new(width, l.height);
+            let (surface, text, muted) = (ink.raised.clone(), ink.text.clone(), ink.muted.clone());
             Some(crate::steps::picture(size, 0.0, move || {
+                // The shared card's layout, drawn natively (flipped: y down).
                 surface.setFill();
-                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-                    NSRect::new(NSPoint::new(0.0, 0.0), size),
-                    16.0,
-                    16.0,
-                )
-                .fill();
-                let font = crate::chrome::manrope(16.0, 400.0);
-                let left = ((size.width - crate::chrome::width(&label, &font)) / 2.0).max(10.0);
-                crate::chrome::draw_text(&label, &font, &muted, left, 90.0, size.width - 20.0);
+                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(NSRect::new(NSPoint::new(0.0, 0.0), size), 16.0, 16.0).fill();
+                let title_font = crate::chrome::manrope(l.title_size, 600.0);
+                let detail_font = crate::chrome::manrope(l.detail_size, 400.0);
+                let (k, top, centre) = (l.scale, l.glyph_top, size.width / 2.0);
+                let at = |x: f64, y: f64| NSPoint::new(centre - 17.0 * k + x * k, top + y * k);
+                muted.setStroke();
+                let frame = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(NSRect::new(at(1.0, 1.0), NSSize::new(32.0 * k, 26.0 * k)), 6.0 * k, 6.0 * k);
+                frame.setLineWidth(2.0 * k);
+                frame.stroke();
+                let hill = NSBezierPath::bezierPath();
+                hill.moveToPoint(at(2.0, 23.0));
+                for point in [(11.0, 14.0), (18.0, 20.0), (23.0, 16.0), (33.0, 24.0)] {
+                    hill.lineToPoint(at(point.0, point.1));
+                }
+                hill.setLineWidth(2.0 * k);
+                hill.setLineJoinStyle(objc2_app_kit::NSLineJoinStyle::Round);
+                hill.stroke();
+                muted.setFill();
+                NSBezierPath::bezierPathWithOvalInRect(NSRect::new(at(20.0, 6.0), NSSize::new(6.0 * k, 6.0 * k))).fill();
+                let line = |label: &str, font: &objc2::rc::Retained<objc2_app_kit::NSFont>, color: &objc2_app_kit::NSColor, middle: f64| {
+                    let left = ((size.width - crate::chrome::width(label, font)) / 2.0).max(24.0);
+                    crate::chrome::draw_text(label, font, color, left, middle, size.width - 48.0);
+                };
+                for (piece, middle) in l.title.iter().zip(&l.title_middles) {
+                    line(piece, &title_font, &text, *middle);
+                }
+                for piece in &l.detail {
+                    line(piece, &detail_font, &muted, l.detail_middle);
+                }
             }))
         }
     }

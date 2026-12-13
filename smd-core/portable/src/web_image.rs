@@ -396,30 +396,111 @@ mod tests {
     }
 }
 
-/// A placeholder for the SVG renderers in Live and Read.
-pub fn web_image_card(label: &str, width: f64, surface: &str, muted: &str) -> String {
-    let columns = ((width - 24.0) / 10.0).max(4.0) as usize;
-    let mut chars = label.chars().filter(|c| !c.is_control()).peekable();
+/// What a web image's placeholder says: the alt text (or the site) over
+/// the site (or why it failed). Shared so every app words and lays it out
+/// alike; `failed_text` is "Image could not be loaded", translated.
+pub struct WebImageCard {
+    pub title: String,
+    pub detail: String,
+    pub failed: bool,
+}
+
+pub fn web_image_card_text(url: &str, alt: &str, failed: bool, failed_text: &str) -> WebImageCard {
+    let host = web_image_host(url).to_owned();
+    let alt = alt.chars().filter(|c| !c.is_control()).collect::<String>();
+    let alt = alt.trim();
+    let (title, detail) = match (alt.is_empty(), failed) {
+        (true, false) => (host, String::new()),
+        (true, true) => (failed_text.to_owned(), host),
+        (false, false) => (alt.to_owned(), host),
+        (false, true) => (alt.to_owned(), format!("{failed_text} · {host}")),
+    };
+    WebImageCard { title, detail, failed }
+}
+
+/// A card laid out for a note whose body text is `em` px: the title at the
+/// body size, the detail a step smaller (never under 15 px), a picture
+/// glyph above them, all centred in a card `height` tall.
+pub struct WebImageLayout {
+    pub height: f64,
+    pub scale: f64,
+    pub title_size: f64,
+    pub detail_size: f64,
+    pub title: Vec<String>,
+    pub detail: Vec<String>,
+    /// The top of the 34 × 28 (× `scale`) glyph.
+    pub glyph_top: f64,
+    /// The middle of each title line, then of the detail line.
+    pub title_middles: Vec<f64>,
+    pub detail_middle: f64,
+}
+
+impl WebImageCard {
+    pub fn layout(&self, width: f64, em: f64) -> WebImageLayout {
+        let title_size = em.max(17.0);
+        let detail_size = (em * 0.85).max(15.0);
+        let scale = title_size / 17.0;
+        let height = if self.failed { 132.0 } else { 180.0 } * scale;
+        let title = wrap(&self.title, ((width - 48.0) / (title_size * 0.56)).max(4.0) as usize, 2);
+        let detail = wrap(&self.detail, ((width - 48.0) / (detail_size * 0.52)).max(4.0) as usize, 1);
+        let line = title_size * 1.4;
+        let block = (30.0 + 12.0) * scale + line * title.len() as f64 + if detail.is_empty() { 0.0 } else { detail_size * 1.45 };
+        let glyph_top = ((height - block) / 2.0).max(10.0);
+        let first = glyph_top + (30.0 + 12.0) * scale + line / 2.0;
+        let title_middles = (0..title.len()).map(|i| first + line * i as f64).collect::<Vec<_>>();
+        let detail_middle = first + line * (title.len() as f64 - 0.5) + detail_size * 0.72;
+        WebImageLayout { height, scale, title_size, detail_size, title, detail, glyph_top, title_middles, detail_middle }
+    }
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// Up to `rows` lines of about `columns` characters, the last cut with "…".
+fn wrap(text: &str, columns: usize, rows: usize) -> Vec<String> {
+    let mut chars = text.chars().peekable();
     let mut lines = Vec::new();
-    while chars.peek().is_some() && lines.len() < 6 {
+    while chars.peek().is_some() && lines.len() < rows {
         let mut line: String = chars.by_ref().take(columns).collect();
-        if lines.len() == 5 && chars.peek().is_some() {
+        if lines.len() + 1 == rows && chars.peek().is_some() {
             line.pop();
             line.push('…');
         }
-        lines.push(
-            line.replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;"),
-        );
+        lines.push(line);
     }
+    lines
+}
+
+/// The placeholder as SVG for the Live and Read renderers: a rounded card
+/// with a picture glyph, the title in the text colour and the detail muted.
+pub fn web_image_card(card: &WebImageCard, width: f64, em: f64, surface: &str, text: &str, muted: &str) -> String {
+    let l = card.layout(width, em);
+    let (height, k) = (l.height, l.scale);
+    let centre = width / 2.0;
     let mut svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="180"><rect width="100%" height="180" rx="16" fill="{surface}"/>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><rect width="100%" height="{height}" rx="16" fill="{surface}"/>"#
     );
-    let mut y = 105 - 10 * lines.len();
-    for line in lines {
-        svg.push_str(&format!(r#"<text x="{}" y="{y}" text-anchor="middle" font-family="Manrope, sans-serif" font-size="16" fill="{muted}">{line}</text>"#, width / 2.0));
-        y += 20;
+    // The picture glyph: a frame, a sun and a hill, drawn on a 34 × 28 grid.
+    svg.push_str(&format!(
+        r#"<g transform="translate({} {}) scale({k})"><g fill="none" stroke="{muted}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="1" y="1" width="32" height="26" rx="6"/><path d="M2 23 l9 -9 l7 6 l5 -4 l10 8"/></g><circle cx="23" cy="9" r="3" fill="{muted}"/></g>"#,
+        centre - 17.0 * k,
+        l.glyph_top
+    ));
+    for (line, middle) in l.title.iter().zip(&l.title_middles) {
+        svg.push_str(&format!(
+            r#"<text x="{centre}" y="{middle}" dominant-baseline="central" text-anchor="middle" font-family="Manrope, sans-serif" font-size="{}" font-weight="600" fill="{text}">{}</text>"#,
+            l.title_size,
+            escape(line)
+        ));
+    }
+    for line in &l.detail {
+        svg.push_str(&format!(
+            r#"<text x="{centre}" y="{}" dominant-baseline="central" text-anchor="middle" font-family="Manrope, sans-serif" font-size="{}" fill="{muted}">{}</text>"#,
+            l.detail_middle,
+            l.detail_size,
+            escape(line)
+        ));
     }
     svg + "</svg>"
 }
