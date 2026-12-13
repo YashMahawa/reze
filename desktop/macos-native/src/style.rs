@@ -1257,6 +1257,8 @@ struct Pass<'a> {
     next: usize,
     writing: Option<(usize, usize)>,
     length: usize,
+    /// The width changed: the properties card is drawn again too.
+    resized: bool,
 }
 
 impl Pass<'_> {
@@ -1312,6 +1314,11 @@ pub fn update(source: &str, page: &Page, appearance: &Value, length: usize, cach
     };
     // Compact obsolete placeholder numbers periodically during extended edits.
     let reuse = slots.slots.len() < 8192 && cache.compatible(&layout, length, &blocks, &groups);
+    // A new width: only what is drawn to the width is written again.
+    let resized = reuse && cache.layout.as_ref().is_some_and(|old| old.width != layout.width);
+    if resized {
+        cache.invalidate(crate::read_patch::sized);
+    }
     if crate::perf::on() {
         if let Some(old) = &cache.layout {
             eprintln!("reze-perf previous={} current={} slots={} width={}->{} scale={}->{} size={}->{} appearance={} folder={} properties={} reuse={}",
@@ -1335,7 +1342,7 @@ pub fn update(source: &str, page: &Page, appearance: &Value, length: usize, cach
     }
     let offsets = crate::read_patch::offsets(source, &mut blocks);
     let previous = reuse.then_some(&*cache);
-    let mut pass = Pass { previous, offsets, groups, changes, dirty, next: 0, writing: None, length: 0 };
+    let mut pass = Pass { previous, offsets, groups, changes, dirty, next: 0, writing: None, length: 0, resized };
     let content = write_blocks(source, page, PAGE_FIGURE, &blocks, Some(&mut pass));
     pass.finish(content.length());
     if crate::perf::on() {
@@ -1391,10 +1398,11 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
     let mut headings = 0;
     let mut callouts = 0;
     // The front matter as GTK's properties card, above the note.
-    if let Some(p) = pass.as_deref_mut().filter(|p| p.previous.is_some()) {
+    let front = crate::properties::parse(source);
+    if let Some(p) = pass.as_deref_mut().filter(|p| p.previous.is_some() && !(p.resized && front.is_some())) {
         let previous = p.previous.unwrap();
         p.length = previous.groups.first().map_or(previous.length, |g| g.text.start);
-    } else if let Some(properties) = crate::properties::parse(source) {
+    } else if let Some(properties) = front {
         let card = crate::props_card::card(&properties, page.ink, page.width - 12.0);
         // GTK's `margin: 0 0 1.65em` at the card's max(13px, .86em) size.
         let para = paragraph(8.0, 1.65 * (0.86 * body()).max(13.0), 0.0, 1.0);
@@ -1402,7 +1410,14 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
         append(&writer.out, "\n", &Look { font: font(body(), false, false, false), color: page.ink.text.clone(), paragraph: para, strike: false, shade: None });
     }
     if let Some(p) = pass.as_deref_mut() {
-        if p.previous.is_none() { p.length = writer.out.length(); }
+        if let Some(previous) = p.previous.filter(|_| p.resized && writer.out.length() > 0) {
+            // The card, redrawn to the new width, replaces the old one.
+            let old = previous.groups.first().map_or(previous.length, |g| g.text.start);
+            p.changes.replacements.push((NSRange::new(0, old), NSRange::new(0, writer.out.length())));
+            p.length = writer.out.length();
+        } else if p.previous.is_none() {
+            p.length = writer.out.length();
+        }
     }
     // Each block's start carries its source offset, for Split's scroll sync.
     let (mut byte, mut unit) = (0usize, 0usize);

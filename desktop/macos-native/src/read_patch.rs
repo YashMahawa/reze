@@ -76,6 +76,21 @@ pub fn groups(blocks: &[Block]) -> Option<Vec<Group>> {
     Some(groups)
 }
 
+impl Layout {
+    /// Everything but the width matches.
+    pub fn same_but_width(&self, other: &Layout) -> bool {
+        self.scale == other.scale && self.size == other.size && self.folder == other.folder
+            && self.appearance == other.appearance && self.properties == other.properties
+    }
+}
+
+/// Whether a block is drawn to the page's width (pictures, display maths,
+/// tables, code and its figures), so a new width must redraw it.
+pub fn sized(block: &Block) -> bool {
+    matches!(block.kind, BlockKind::TableRow | BlockKind::Code)
+        || block.runs.iter().any(|run| matches!(run.kind, smd_document::RunKind::Image | smd_document::RunKind::DisplayMath))
+}
+
 impl Cache {
     pub fn invalidate(&mut self, predicate: impl Fn(&Block) -> bool) {
         for group in &mut self.groups {
@@ -90,7 +105,9 @@ impl Cache {
         blocks: &[Block],
         groups: &[Group],
     ) -> bool {
-        self.layout.as_ref() == Some(layout)
+        // A new width alone keeps the cache: TextKit rewraps text itself,
+        // and the groups sized to the width are invalidated (see `sized`).
+        self.layout.as_ref().is_some_and(|old| old.same_but_width(layout))
             && self.length == length
             && self.groups.len() == groups.len()
             && self
