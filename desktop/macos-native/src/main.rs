@@ -85,6 +85,8 @@ mod i18n;
 mod gutter;
 #[cfg(target_os = "macos")]
 mod agents_page;
+#[cfg(target_os = "macos")]
+mod source_status;
 #[cfg(any(target_os = "macos", test))]
 mod folding;
 #[cfg(target_os = "macos")]
