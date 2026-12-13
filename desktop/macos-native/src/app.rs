@@ -441,7 +441,7 @@ define_class!(
             let previous = std::mem::replace(&mut *self.ivars().source.borrow_mut(), text.string().to_string());
             self.ivars().dirty.set(true);
             if let Some(gutter) = self.ivars().gutter.get() {
-                if gutter.edited(&self.ivars().source.borrow()) {
+                if gutter.did_change() {
                     self.apply_margins();
                 }
             }
@@ -839,7 +839,7 @@ define_class!(
         fn line_numbers_switched(&self, sender: &objc2_app_kit::NSSwitch) {
             crate::gutter::set(sender.state() == 1);
             for window in windows::all() {
-                window.place_gutter();
+                window.place_gutter(false);
                 window.apply_margins();
             }
         }
@@ -1274,9 +1274,11 @@ impl Delegate {
         if mode == self.ivars().mode.get() {
             return;
         }
+        let source = matches!(self.mode(), Mode::Source | Mode::Split);
         self.ivars().mode.set(mode);
         self.layout_sidebar();
-        self.show();
+        // Source and Split share the same selection, scroll position and folds.
+        self.render(source && matches!(self.mode(), Mode::Source | Mode::Split));
     }
 
     fn open_settings(&self) {
@@ -1388,7 +1390,7 @@ impl Delegate {
             scroll.setBackgroundColor(&ink.paper);
         }
         if let Some(gutter) = self.ivars().gutter.get() {
-            gutter.set_colors(&ink.muted, &ink.text);
+            gutter.set_colors(&ink.muted, &ink.accent);
         }
         if let Some(text) = self.ivars().text.get() {
             text.setBackgroundColor(&ink.paper);
@@ -1458,9 +1460,9 @@ impl Delegate {
     }
 
     /// Source and Split number their lines when the setting is on.
-    fn place_gutter(&self) {
+    fn place_gutter(&self, reset: bool) {
         let Some(gutter) = self.ivars().gutter.get() else { return };
-        gutter.show(matches!(self.mode(), Mode::Source | Mode::Split) && crate::gutter::on(), &self.ivars().source.borrow());
+        gutter.show(matches!(self.mode(), Mode::Source | Mode::Split), reset, &self.ivars().source.borrow());
     }
 
     /// Fill the text view for the current mode; `keep` holds the scroll
@@ -1484,7 +1486,7 @@ impl Delegate {
         let _span = crate::perf::span("render");
         self.sync_assets();
         let Some(text) = self.ivars().text.get() else { return };
-        self.place_gutter();
+        self.place_gutter(!keep);
         {
             let _span = crate::perf::span("render-margins");
             self.apply_margins();
@@ -1548,7 +1550,14 @@ impl Delegate {
         self.ivars().applying.set(true);
         if let Some(storage) = unsafe { text.textStorage() } {
             let _span = crate::perf::span("render-set");
+            let gutter = self.ivars().gutter.get();
+            if let Some(gutter) = gutter {
+                gutter.begin_render();
+            }
             changes.apply(&storage, &content);
+            if let Some(gutter) = gutter {
+                gutter.end_render();
+            }
         }
         self.ivars().applying.set(false);
         if mode == Mode::Split {
