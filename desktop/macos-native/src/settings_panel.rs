@@ -398,6 +398,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
     panel.addSubview(&card);
     let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), NSRect::ZERO);
     scroll.setHasVerticalScroller(true);
+    crate::scroller::adopt(&scroll);
     scroll.setDrawsBackground(false);
     scroll.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     card.addSubview(&scroll);

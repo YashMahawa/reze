@@ -121,6 +121,7 @@ pub fn place(text: &NSTextView, paper: &NSColor) {
         picture.setFrame(NSRect::new(NSPoint::new(0.0, top.max(0.0)), size));
         let document = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(size.width + 8.0, frame.size.height)));
         document.addSubview(&picture);
+        crate::scroller::adopt(&strip);
         strip.setDocumentView(Some(&document));
         // VoiceOver reads the formula from the text beneath.
         strip.setAccessibilityElement(false);
@@ -153,6 +154,7 @@ fn table_strip(text: &NSTextView, table: &NSAttributedString, frame: NSRect, pap
     view.setSelectable(true);
     view.setDrawsBackground(false);
     view.setTextContainerInset(NSSize::new(0.0, 0.0));
+    crate::scroller::adopt(&strip);
     strip.setDocumentView(Some(&view));
     text.addSubview(&strip as &NSView);
 }

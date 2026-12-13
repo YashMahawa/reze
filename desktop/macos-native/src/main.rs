@@ -14,6 +14,7 @@ mod agent_clients;
 #[allow(dead_code)] // Settings page entry points.
 mod cloud_mcp;
 mod popmenu;
+mod scroller;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod chrome_layout;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

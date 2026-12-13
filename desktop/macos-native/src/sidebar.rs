@@ -730,6 +730,7 @@ impl Sidebar {
         let list = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), spots(frame.size.width, frame.size.height, false).list);
         list.setHasVerticalScroller(true);
         list.setAutohidesScrollers(true);
+        crate::scroller::adopt(&list);
         list.setDocumentView(Some(&view));
         list.setDrawsBackground(false);
         list.setFocusRingType(objc2_app_kit::NSFocusRingType::None);

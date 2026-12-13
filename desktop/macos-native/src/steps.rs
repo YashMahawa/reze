@@ -538,6 +538,7 @@ fn present<H: Host>(host: &H, deck: u64) {
     scroll.setFrame(content.bounds());
     scroll.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     scroll.setHasVerticalScroller(true);
+    crate::scroller::adopt(&scroll);
     scroll.setAllowsMagnification(true);
     scroll.setMagnification(ZOOM);
     let Some(text) = scroll.documentView().and_then(|view| view.downcast::<NSTextView>().ok()) else { return };

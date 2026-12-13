@@ -1427,6 +1427,7 @@ impl Delegate {
         }
         let (scheme, ink) = self.ink();
         crate::popmenu::set_colors(&ink);
+        crate::scroller::set_colors(&ink);
         let chosen = crate::theme::chosen_scheme(&self.shown_appearance()).to_owned();
         let app = NSApplication::sharedApplication(self.mtm());
         let appearance = match (chosen.as_str(), scheme) {

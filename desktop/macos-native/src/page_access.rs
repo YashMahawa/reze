@@ -226,6 +226,7 @@ pub fn scrollable(mtm: MainThreadMarker) -> Retained<NSScrollView> {
         container.setContainerSize(NSSize::new(size.width, f64::from(f32::MAX)));
         container.setWidthTracksTextView(true);
     }
+    crate::scroller::adopt(&scroll);
     scroll.setDocumentView(Some(&page));
     page.observe();
     scroll
