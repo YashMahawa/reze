@@ -582,9 +582,13 @@ impl Deck {
                 }
                 Shape::TextOnly => {
                     page.add_css_class("step-shape-text");
+                    // From the top-left, as a slide's text reads: centred,
+                    // a short step left a wide empty band above it, and
+                    // prose (held to a measure) sat indented from steps
+                    // with maths or code (which take the full width).
                     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                    column.set_halign(gtk::Align::Center);
-                    column.set_valign(gtk::Align::Center);
+                    column.set_halign(gtk::Align::Start);
+                    column.set_valign(gtk::Align::Start);
                     column.set_vexpand(true);
                     column.append(&header);
                     column.append(&text_scroller);
