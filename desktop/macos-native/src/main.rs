@@ -83,6 +83,7 @@ mod wide;
 mod i18n;
 #[cfg(target_os = "macos")]
 mod gutter;
+mod agents_page;
 #[cfg(target_os = "macos")]
 mod fonts;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
