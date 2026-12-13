@@ -310,6 +310,7 @@ impl Settings {
         web_previews.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         web_previews.setFrame(NSRect::new(NSPoint::new(22.0, 56.0), NSSize::new(width - 44.0, 22.0)));
         web_previews.setAccessibilityHelp(Some(&NSString::from_str(&crate::i18n::tr("YouTube cards download their thumbnails from YouTube when shown."))));
+        crate::settings_panel::as_switch(&web_previews);
         content.addSubview(&web_previews as &NSView);
         let previews_note = NSTextField::wrappingLabelWithString(
             &NSString::from_str(&crate::i18n::tr("YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.")),
@@ -317,7 +318,7 @@ impl Settings {
         );
         previews_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
         previews_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-        previews_note.setFrame(NSRect::new(NSPoint::new(42.0, 12.0), NSSize::new(width - 66.0, 40.0)));
+        previews_note.setFrame(NSRect::new(NSPoint::new(24.0, 12.0), NSSize::new(width - 112.0, 40.0)));
         content.addSubview(&previews_note as &NSView);
         // Move the existing Reading rows up together.
         for view in content.subviews().iter() {
@@ -334,11 +335,12 @@ impl Settings {
         web_images.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         web_images.setFrame(NSRect::new(NSPoint::new(22.0, BREAK_ROW + 82.0), NSSize::new(width - 44.0, 22.0)));
         web_images.setAccessibilityHelp(Some(&help));
+        crate::settings_panel::as_switch(&web_images);
         content.addSubview(&web_images as &NSView);
         let description = NSTextField::wrappingLabelWithString(&help, mtm);
         description.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
         description.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-        description.setFrame(NSRect::new(NSPoint::new(42.0, BREAK_ROW), NSSize::new(width - 66.0, 78.0)));
+        description.setFrame(NSRect::new(NSPoint::new(24.0, BREAK_ROW), NSSize::new(width - 112.0, 78.0)));
         content.addSubview(&description as &NSView);
         let breaks = unsafe {
             NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Break long equations onto lines")), Some(target), Some(sel!(breakEquationsChosen:)), mtm)
@@ -346,6 +348,7 @@ impl Settings {
         breaks.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         breaks.setFrame(NSRect::new(NSPoint::new(22.0, 56.0), NSSize::new(width - 44.0, 22.0)));
         breaks.setState(if crate::pictures::breaks_equations() { NSControlStateValueOn } else { NSControlStateValueOff });
+        crate::settings_panel::as_switch(&breaks);
         content.addSubview(&breaks as &NSView);
         let breaks_note = NSTextField::wrappingLabelWithString(
             &NSString::from_str(&crate::i18n::tr("Off: an equation wider than the page scrolls sideways. On: it is broken onto lines that fit.")),
@@ -353,7 +356,7 @@ impl Settings {
         );
         breaks_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
         breaks_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-        breaks_note.setFrame(NSRect::new(NSPoint::new(42.0, 12.0), NSSize::new(width - 66.0, 40.0)));
+        breaks_note.setFrame(NSRect::new(NSPoint::new(24.0, 12.0), NSSize::new(width - 112.0, 40.0)));
         content.addSubview(&breaks_note as &NSView);
         let _ = reading.ivars().font.set(font.clone());
         let _ = reading.ivars().width.set(slider.clone());
