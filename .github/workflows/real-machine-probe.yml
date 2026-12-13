@@ -353,6 +353,7 @@ jobs:
           shot find-loose read '{"scheme":"light"}' "$fr" --find 'hangng indnt'
           shot find-tex read '{"scheme":"light"}' "$fr" --find '\Theta(n)'
           shot find-tex-display read '{"scheme":"dark"}' "$fr" --find 'bmod N'
+          shot find-tex-table read '{"scheme":"light"}' "$fr" --find '\sqrt{z}'
           shot find-live-regex live '{"scheme":"light"}' "$fr" --find 'item \d+|regex,word'
           shot find-source-replace source '{"scheme":"light"}' "$fr" --find 'colour|replace=color'
           shot find-live-replaced live '{"scheme":"dark"}' "$fr" --find 'colour|replace=color,all'

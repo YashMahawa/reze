@@ -350,6 +350,21 @@ fn typo_ranges(text: &str, terms: &[Vec<char>]) -> Vec<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn copied_inline_display_and_table_tex_each_find_one_attachment() {
+        let shown = "🌱 \u{fffc}\n\u{fffc}\ncell\t\u{fffc}";
+        let formulas: Vec<_> = shown.encode_utf16().enumerate()
+            .filter_map(|(at, unit)| (unit == 0xfffc).then_some(at))
+            .zip([r"\Theta(n)", r"\frac{1}{x}", r"\sqrt{z}"].map(str::to_owned))
+            .collect();
+        let expanded = Expanded::new(shown, &formulas);
+        assert_eq!(formulas.len(), 3);
+        for (at, copied) in formulas {
+            let Outcome::Found { ranges, loose: false } = search(&expanded.text, &copied, PLAIN) else { panic!() };
+            assert_eq!(expanded.to_shown(&ranges), [(at, at + 1)]);
+        }
+    }
+
+    #[test]
     fn formulas_are_found_by_their_tex() {
         let shown = "Each moves once, so \u{fffc} amortised; one can cost \u{fffc}.";
         let units: Vec<u16> = shown.encode_utf16().collect();

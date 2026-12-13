@@ -110,6 +110,7 @@ pub struct State {
     replacing: Cell<bool>,
     /// The shown match, in the text's UTF-16 units.
     active: Cell<Option<(usize, usize)>>,
+    pending_formula: Cell<Option<((usize, usize), f64)>>,
     /// Where to search from when no match is shown (the caret).
     anchor: Cell<usize>,
     status: RefCell<String>,
@@ -214,6 +215,7 @@ pub fn act(scroll: &NSScrollView, text: &Retained<NSTextView>, ink: Ink, action:
                 options: Cell::new(Options::default()),
                 replacing: Cell::new(false),
                 active: Cell::new(None),
+                pending_formula: Cell::new(None),
                 anchor: Cell::new(0),
                 status: RefCell::new(String::new()),
                 loose: Cell::new(false),
@@ -314,6 +316,17 @@ pub fn probe(scroll: &NSScrollView, text: &Retained<NSTextView>, ink: impl Fn() 
         }
     }
     eprintln!("reze-probe find {words:?}: {}", bar.ivars().status.borrow());
+}
+
+/// Honour a pending Find request after attachment layout. Do not pull
+/// the reader back if they scrolled away or moved to a different match.
+pub fn pictures_done(text: &NSTextView) {
+    let Some(bar) = bar_for(text).filter(|bar| unsafe { bar.superview() }.is_some()) else { return };
+    let Some((chosen, top)) = bar.ivars().pending_formula.take() else { return };
+    let Some(scroll) = text.enclosingScrollView() else { return };
+    if bar.ivars().active.get() == Some(chosen) && (scroll.contentView().bounds().origin.y - top).abs() < 1.0 {
+        bar.reveal(text, chosen);
+    }
 }
 
 /// The note was laid out again (a mode, a tab, a repaint): find again in
@@ -516,9 +529,18 @@ impl Bar {
                 self.ivars().active.set(Some(chosen));
                 self.ivars().anchor.set(chosen.0);
                 self.ivars().loose.set(loose);
-                self.paint_matches(text, &ranges, chosen, loose);
+                let formula = formulas.iter().any(|(at, _)| (chosen.0..chosen.1).contains(at));
+                self.paint_matches(text, &ranges, chosen, loose, formula);
                 if reveal {
                     self.reveal(text, chosen);
+                    // A placeholder can fit even when the final equation
+                    // will not. Remember where Find left the viewport.
+                    let pending = if formula {
+                        text.enclosingScrollView().map(|scroll| (chosen, scroll.contentView().bounds().origin.y))
+                    } else {
+                        None
+                    };
+                    self.ivars().pending_formula.set(pending);
                 }
                 crate::find::status(index, ranges.len(), loose)
             }
@@ -527,7 +549,7 @@ impl Bar {
         self.place();
     }
 
-    fn paint_matches(&self, text: &NSTextView, ranges: &[(usize, usize)], chosen: (usize, usize), loose: bool) {
+    fn paint_matches(&self, text: &NSTextView, ranges: &[(usize, usize)], chosen: (usize, usize), loose: bool, formula: bool) {
         let Some(layout) = (unsafe { text.layoutManager() }) else { return };
         let srgb = |r: f64, g: f64, b: f64, a: f64| NSColor::colorWithSRGBRed_green_blue_alpha(r / 255.0, g / 255.0, b / 255.0, a);
         // Every other match: a quieter wash, as in Typora and Obsidian.
@@ -536,6 +558,8 @@ impl Bar {
             unsafe { layout.addTemporaryAttribute_value_forCharacterRange(objc2_app_kit::NSBackgroundColorAttributeName, &wash, NSRange::new(start, end - start)) };
         }
         let (background, foreground) = if loose { (srgb(169.0, 201.0, 239.0, 1.0), srgb(16.0, 35.0, 58.0, 1.0)) } else { (srgb(242.0, 196.0, 146.0, 1.0), srgb(56.0, 34.0, 15.0, 1.0)) };
+        // A rasterised equation retains its original ink in dark mode.
+        let background = if formula { background.colorWithAlphaComponent(0.45) } else { background };
         let range = NSRange::new(chosen.0, chosen.1 - chosen.0);
         unsafe {
             layout.addTemporaryAttribute_value_forCharacterRange(objc2_app_kit::NSBackgroundColorAttributeName, &background, range);
@@ -568,6 +592,15 @@ impl Bar {
         let fits = found.origin.y >= visible.origin.y + covered && found.origin.y + found.size.height <= visible.origin.y + visible.size.height - 16.0;
         if fits {
             return;
+        }
+        if !text.isEditable() {
+            // Before the first paint the document frame may end at the
+            // match. Lay out the following screenful before clamping.
+            let through = found.origin.y + found.size.height + visible.size.height;
+            unsafe { layout.ensureLayoutForBoundingRect_inTextContainer(
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(container.size().width, through)), &container
+            ) };
+            text.scrollRangeToVisible(NSRange::new(start, end - start));
         }
         let room = (text.frame().size.height - visible.size.height).max(0.0);
         let y = (found.origin.y - (0.14 * visible.size.height).max(covered + 8.0)).clamp(0.0, room);

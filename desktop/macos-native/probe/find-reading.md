@@ -17,3 +17,7 @@ Find this: colour, color, Colour. Item 1, item 2, item 30. The hanging indent of
 A formula to find by its TeX: one dequeue can cost $\Theta(n)$, and
 
 $$(tail+1) \bmod N = head$$
+
+| Expression | Meaning |
+| --- | --- |
+| $\sqrt{z}$ | Principal root |

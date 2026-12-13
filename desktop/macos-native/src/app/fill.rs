@@ -182,6 +182,11 @@ impl Delegate {
         if self.ivars().read_again.replace(false) && self.mode() == Mode::Read {
             self.render(true);
         }
+        if self.mode() == Mode::Read {
+            if let Some(text) = self.ivars().text.get() {
+                crate::find_bar::pictures_done(text);
+            }
+        }
         if self.ivars().split_again.replace(false) && self.mode() == Mode::Split {
             self.render_split();
         }
