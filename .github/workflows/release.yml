@@ -280,7 +280,7 @@ jobs:
   publish:
     needs: [prepare, linux, android, windows, macos]
     # Linux is required; Android, Windows and macOS ship only when their jobs passed.
-    if: ${{ always() && !inputs.attach_android && needs.prepare.result == 'success' && needs.linux.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.attach_android && needs.prepare.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
