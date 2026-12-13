@@ -133,13 +133,22 @@ The native Linux app ([0.7.0 beta](https://github.com/YashMahawa/reze/releases/t
 Debian 13, Ubuntu 25.04, Fedora 41, Arch, or newer. On older systems use the
 0.6.34 AppImage from [Releases](https://github.com/YashMahawa/reze/releases).
 
+The manual steps below do what the installer does. Each first downloads the
+repository key and checks it: go on only if the second command prints
+`7F2F4DE0749FCB6CF258F571E10363086D934BF4`.
+
+```sh
+curl -fsSLo reze.asc https://yashmahawa.github.io/reze/reze.asc
+gpg --show-keys --with-colons reze.asc | awk -F: '/^fpr/ { print $10; exit }'
+```
+
 <details>
 <summary>Debian and Ubuntu (apt)</summary>
 
 ```sh
-sudo curl -fsSLo /usr/share/keyrings/super-md-archive-keyring.gpg https://yashmahawa.github.io/reze/apt/super-md-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/super-md.sources https://yashmahawa.github.io/reze/apt/super-md.sources
-sudo apt update && sudo apt install super-md
+gpg --dearmor < reze.asc | sudo install -Dm644 /dev/stdin /usr/share/keyrings/reze-archive-keyring.gpg
+printf 'Types: deb\nURIs: https://yashmahawa.github.io/reze/apt\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/reze-archive-keyring.gpg\n' | sudo tee /etc/apt/sources.list.d/reze.sources
+sudo apt update && sudo apt install reze
 ```
 
 </details>
@@ -148,8 +157,9 @@ sudo apt update && sudo apt install super-md
 <summary>Fedora (dnf)</summary>
 
 ```sh
-sudo curl -fsSLo /etc/yum.repos.d/super-md.repo https://yashmahawa.github.io/reze/rpm/super-md.repo
-sudo dnf install super-md
+sudo install -Dm644 reze.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-reze
+printf '[reze]\nname=Reze\nbaseurl=https://yashmahawa.github.io/reze/rpm/fedora/x86_64\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-reze\nmetadata_expire=6h\n' | sudo tee /etc/yum.repos.d/reze.repo
+sudo dnf install reze
 ```
 
 </details>
@@ -158,11 +168,10 @@ sudo dnf install super-md
 <summary>Arch Linux (pacman)</summary>
 
 ```sh
-curl -fsSLo super-md.asc https://yashmahawa.github.io/reze/super-md.asc
-sudo pacman-key --add super-md.asc
+sudo pacman-key --add reze.asc
 sudo pacman-key --lsign-key 7F2F4DE0749FCB6CF258F571E10363086D934BF4
-printf '\n[super-md]\nSigLevel = Required\nServer = https://yashmahawa.github.io/reze/arch/$arch\n' | sudo tee -a /etc/pacman.conf
-sudo pacman -Syu super-md
+printf '\n[reze]\nSigLevel = Required\nServer = https://yashmahawa.github.io/reze/arch/$arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu reze
 ```
 
 </details>

@@ -46,6 +46,15 @@ pub fn store(folder: &Path, container: &mut Container, bytes: &[u8], name_hint: 
         _ if smd_portable::asset_mime(name_hint) == Some("image/svg+xml") && std::str::from_utf8(bytes).is_ok() => "svg",
         _ => anyhow::bail!("Choose a PNG, JPEG, GIF, WebP, AVIF, or SVG image."),
     };
+    // A picture kept as its own file can be opened in a browser: an SVG
+    // (dropped or pasted from elsewhere) is made inert first, as GTK's.
+    let inert;
+    let bytes = if extension == "svg" {
+        inert = smd_portable::inert_svg_bytes(bytes).ok_or_else(|| anyhow::anyhow!("It is not a self-contained SVG image."))?;
+        &inert[..]
+    } else {
+        bytes
+    };
     let stem = Path::new(name_hint).file_stem().and_then(|stem| stem.to_str()).unwrap_or("image");
     let stamp = format!("{:016x}", fnv(bytes));
     let file = smd_document::editing::asset_file_name(stem, &stamp, extension);
@@ -328,6 +337,24 @@ mod tests {
         assert_eq!(markdown(&[target.clone(), target.clone()]), format!("![Image]({target})\n\n![Image]({target})"));
         let svg = store(dir.path(), &mut container, b"<svg/>", "plot.svg").unwrap();
         assert!(svg.starts_with("assets/plot-") && svg.ends_with(".svg"));
+    }
+
+    #[test]
+    fn a_dropped_svg_is_kept_inert() {
+        let dir = tempfile::tempdir().unwrap();
+        let hostile = br#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><rect width="4" height="4"/></svg>"#;
+        for mut container in [Container::Markdown { bom: false }, Container::portable()] {
+            let target = store(dir.path(), &mut container, hostile, "drop.svg").unwrap();
+            let inert = smd_portable::inert_svg_bytes(hostile).unwrap();
+            let text = String::from_utf8_lossy(&inert).into_owned();
+            assert!(!text.contains("script") && !text.contains("onload") && text.contains("<rect"), "{text}");
+            match &container {
+                Container::Portable { note: Note::Portable { document, .. } } => {
+                    assert_eq!(document.assets[&target], smd_portable::asset_data(&target, &inert).unwrap());
+                }
+                _ => assert_eq!(std::fs::read(dir.path().join(&target)).unwrap(), inert),
+            }
+        }
     }
 
     #[test]
