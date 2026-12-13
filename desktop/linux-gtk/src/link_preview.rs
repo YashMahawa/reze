@@ -6,9 +6,6 @@ use crate::{DocumentWindow, Mode};
 use gtk::{gio, glib, prelude::*};
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 
-/// Characters of excerpt shown under the title.
-const EXCERPT: usize = 420;
-
 #[derive(Default)]
 struct Cache {
     /// href → (title, excerpt); `None` while loading.
@@ -105,7 +102,7 @@ fn preview(
                     let text = smd_portable::Note::searchable_text(bytes, &extension).ok()?;
                     let name = path.file_stem()?.to_string_lossy().into_owned();
                     let title = if heading.is_empty() { name } else { format!("{name} › {heading}") };
-                    Some((title, excerpt(&text, &heading)))
+                    Some((title, smd_document::editing::link_excerpt(&text, &heading)))
                 })
                 .await
                 .ok()
@@ -120,93 +117,5 @@ fn preview(
             });
             None
         }
-    }
-}
-
-/// Readable text of a note: from the linked heading (or `^block` line), or
-/// from the top past any front matter, without Markdown syntax.
-fn excerpt(text: &str, heading: &str) -> String {
-    let body = if let Some(id) = heading.strip_prefix('^') {
-        let Some(start) = smd_document::editing::block_offset(text, id) else { return String::new() };
-        let start = text.char_indices().nth(start).map_or(text.len(), |(at, _)| at);
-        let line = text[start..].lines().next().unwrap_or("");
-        return plain(line.trim_end().trim_end_matches(&format!("^{id}")));
-    } else if heading.is_empty() {
-        strip_front_matter(text)
-    } else {
-        let slug = |title: &str| smd_document::editing::note_key(title);
-        let blocks = smd_document::rich_presentation(text);
-        let Some(start) = blocks.iter().find_map(|block| {
-            let source = block.heading_source?;
-            let title: String = block.runs.iter().map(|run| run.text.as_str()).collect();
-            (slug(&title) == slug(heading)).then_some(source)
-        }) else {
-            return String::new();
-        };
-        let after = text[start..].find('\n').map_or(text.len(), |end| start + end + 1);
-        &text[after..]
-    };
-    plain(&body[..body.len().min(floor(body, 4096))])
-}
-
-fn floor(text: &str, at: usize) -> usize {
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
-}
-
-fn strip_front_matter(text: &str) -> &str {
-    if let Some(rest) = text.strip_prefix("---\n") {
-        if let Some(end) = rest.find("\n---") {
-            let after = &rest[end + 4..];
-            return after.strip_prefix('\n').unwrap_or(after);
-        }
-    }
-    text
-}
-
-/// Rendered words of the Markdown, a paragraph per line, cut to `EXCERPT`.
-fn plain(markdown: &str) -> String {
-    let mut out = String::new();
-    for block in smd_document::rich_presentation(markdown) {
-        let line: String = block.runs.iter().map(|run| run.text.as_str()).collect();
-        let mut words: Vec<&str> = line.split_whitespace().collect();
-        // A trailing `^block-id` is an anchor, not text.
-        if words.last().is_some_and(|word| word.len() > 1 && word.starts_with('^')) {
-            words.pop();
-        }
-        let line = words.join(" ");
-        if line.is_empty() {
-            continue;
-        }
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(&line);
-        if out.chars().count() >= EXCERPT {
-            break;
-        }
-    }
-    if out.chars().count() > EXCERPT {
-        out = out.chars().take(EXCERPT).collect::<String>().trim_end().to_owned() + "…";
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn excerpts_follow_the_heading_or_block_and_skip_syntax() {
-        let note = "---\ntags: [a]\n---\n# Title\n\nFirst **bold** line.\n\n## Part two\n\nSecond part. ^key\n";
-        assert_eq!(excerpt(note, ""), "Title\nFirst bold line.\nPart two\nSecond part.");
-        assert_eq!(excerpt(note, "part two"), "Second part.");
-        assert_eq!(excerpt(note, "^key"), "Second part.");
-        assert_eq!(excerpt(note, "Nowhere"), "");
-        let long = format!("{}\n", "word ".repeat(200));
-        assert!(excerpt(&long, "").ends_with('…'));
     }
 }

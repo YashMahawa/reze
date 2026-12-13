@@ -1136,6 +1136,83 @@ pub fn replaced_image(old: &str, chosen: String) -> String {
     }
 }
 
+/// Characters of a link preview's excerpt.
+const EXCERPT: usize = 420;
+
+/// A link preview's text (GTK's and Windows' hover): readable text of a
+/// note, from the linked heading (or `^block` line), or
+/// from the top past any front matter, without Markdown syntax.
+pub fn link_excerpt(text: &str, heading: &str) -> String {
+    let body = if let Some(id) = heading.strip_prefix('^') {
+        let Some(start) = block_offset(text, id) else { return String::new() };
+        let start = text.char_indices().nth(start).map_or(text.len(), |(at, _)| at);
+        let line = text[start..].lines().next().unwrap_or("");
+        return plain(line.trim_end().trim_end_matches(&format!("^{id}")));
+    } else if heading.is_empty() {
+        strip_front_matter(text)
+    } else {
+        let slug = |title: &str| note_key(title);
+        let blocks = crate::rich_presentation(text);
+        let Some(start) = blocks.iter().find_map(|block| {
+            let source = block.heading_source?;
+            let title: String = block.runs.iter().map(|run| run.text.as_str()).collect();
+            (slug(&title) == slug(heading)).then_some(source)
+        }) else {
+            return String::new();
+        };
+        let after = text[start..].find('\n').map_or(text.len(), |end| start + end + 1);
+        &text[after..]
+    };
+    plain(&body[..body.len().min(excerpt_floor(body, 4096))])
+}
+
+fn excerpt_floor(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+fn strip_front_matter(text: &str) -> &str {
+    if let Some(rest) = text.strip_prefix("---\n") {
+        if let Some(end) = rest.find("\n---") {
+            let after = &rest[end + 4..];
+            return after.strip_prefix('\n').unwrap_or(after);
+        }
+    }
+    text
+}
+
+/// Rendered words of the Markdown, a paragraph per line, cut to `EXCERPT`.
+fn plain(markdown: &str) -> String {
+    let mut out = String::new();
+    for block in crate::rich_presentation(markdown) {
+        let line: String = block.runs.iter().map(|run| run.text.as_str()).collect();
+        let mut words: Vec<&str> = line.split_whitespace().collect();
+        // A trailing `^block-id` is an anchor, not text.
+        if words.last().is_some_and(|word| word.len() > 1 && word.starts_with('^')) {
+            words.pop();
+        }
+        let line = words.join(" ");
+        if line.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&line);
+        if out.chars().count() >= EXCERPT {
+            break;
+        }
+    }
+    if out.chars().count() > EXCERPT {
+        out = out.chars().take(EXCERPT).collect::<String>().trim_end().to_owned() + "…";
+    }
+    out
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1413,5 +1490,16 @@ mod tests {
         assert_eq!(replaced_image("![A cat](pics/cat.png)", "![new](new.png)".into()), "![A cat](new.png)");
         assert_eq!(replaced_image("![](a.png)", "![new](new.png)".into()), "![new](new.png)");
         assert_eq!(replaced_image("![A](a.png)", "[file.pdf](file.pdf)".into()), "[file.pdf](file.pdf)");
+    }
+
+    #[test]
+    fn link_excerpts_follow_the_heading_or_block_and_skip_syntax() {
+        let note = "---\ntags: [a]\n---\n# Title\n\nFirst **bold** line.\n\n## Part two\n\nSecond part. ^key\n";
+        assert_eq!(link_excerpt(note, ""), "Title\nFirst bold line.\nPart two\nSecond part.");
+        assert_eq!(link_excerpt(note, "part two"), "Second part.");
+        assert_eq!(link_excerpt(note, "^key"), "Second part.");
+        assert_eq!(link_excerpt(note, "Nowhere"), "");
+        let long = format!("{}\n", "word ".repeat(200));
+        assert!(link_excerpt(&long, "").ends_with('…'));
     }
 }

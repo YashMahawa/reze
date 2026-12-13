@@ -101,6 +101,8 @@ mod svg_theme;
 #[path = "../../linux-gtk/src/syntax.rs"]
 mod syntax;
 #[cfg(windows)]
+mod link_tip;
+#[cfg(windows)]
 mod tips;
 #[cfg(windows)]
 mod uia;

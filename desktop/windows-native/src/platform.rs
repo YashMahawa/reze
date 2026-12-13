@@ -460,6 +460,11 @@ struct Window {
     split_handle: Cell<RECT>,
     split_span: Cell<(i32, i32)>,
     split_drag: Cell<bool>,
+    /// Link previews: the link waiting out the hover delay, the one shown,
+    /// and each note link's (title, excerpt), read once as GTK's.
+    link_pending: RefCell<Option<String>>,
+    link_shown: RefCell<Option<String>>,
+    link_cache: RefCell<std::collections::HashMap<String, Option<(String, String)>>>,
     find_options: Cell<find::Options>,
     find_status: RefCell<String>,
     find_background: Cell<HBRUSH>,
@@ -2279,6 +2284,9 @@ impl Window {
     }
 
     unsafe fn activate(&self, parent: HWND) {
+        // Another tab may have changed a linked note since its preview.
+        self.link_cache.borrow_mut().clear();
+        self.hide_link_tip(parent);
         let mode = self.document.borrow().mode;
         self.folding.take();
         self.fold_text.take();
@@ -3684,6 +3692,131 @@ impl Window {
             );
         }
         true
+    }
+
+    /// The note a link's target opens, by Read's local-link policy; a unique
+    /// wiki stem can also name a note nested anywhere in the workspace.
+    fn note_for_link(&self, target: &str) -> Option<PathBuf> {
+        read_surface::local_note(target).or_else(|| {
+            // Recheck its relative path through the same local-link policy.
+            let smd_document::links::Link::Local { path, .. } = smd_document::links::classify(target) else {
+                return None;
+            };
+            if path.contains('/') || Path::new(&path).extension().is_some() { return None; }
+            let root = self.session.borrow().workspace.clone()
+                .or_else(|| self.document.borrow().path()?.parent().map(Path::to_owned))?;
+            let root = editor::ordinary_path(&root);
+            let notes = self.wiki_candidates();
+            let (_, file) = &notes[editor::wiki_index(&notes, &path)?];
+            let relative = file.strip_prefix(&root).ok()?.to_str()?.replace('\\', "/");
+            read_surface::note_in(&root, None, &relative)
+        })
+    }
+
+    /// A link preview's (title, excerpt), as GTK's: a note's name (› the
+    /// heading) over its readable opening, a heading here, a web address.
+    fn link_preview(&self, target: &str) -> Option<(String, String)> {
+        use smd_document::links::{classify, Link};
+        match classify(target) {
+            Link::Web(address) | Link::Mail(address) => Some((address, String::new())),
+            Link::Anchor(heading) => Some((format!("# {heading}"), String::new())),
+            Link::Blocked => None,
+            Link::Local { fragment, .. } => {
+                if let Some(cached) = self.link_cache.borrow().get(target) {
+                    return cached.clone();
+                }
+                let found = self.note_for_link(target).and_then(|path| {
+                    use std::io::Read;
+                    let mut bytes = Vec::new();
+                    std::fs::File::open(&path).ok()?.take(8 << 20).read_to_end(&mut bytes).ok()?;
+                    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_owned();
+                    let text = smd_portable::Note::searchable_text(bytes, &extension).ok()?;
+                    let name = path.file_stem()?.to_string_lossy().into_owned();
+                    let title = if fragment.is_empty() { name } else { format!("{name} › {fragment}") };
+                    Some((title, smd_document::editing::link_excerpt(&text, &fragment)))
+                });
+                let entry = found.or_else(|| Some((crate::i18n::tr("Could not find the linked note in this workspace.").to_string(), String::new())));
+                self.link_cache.borrow_mut().insert(target.to_owned(), entry.clone());
+                entry
+            }
+        }
+    }
+
+    /// The pointer is over `link` (or no link): its preview follows after
+    /// GTK's tooltip delay; leaving it hides the preview.
+    unsafe fn hover_link(&self, parent: HWND, link: Option<String>) {
+        if link.is_some() && (*self.link_shown.borrow() == link || *self.link_pending.borrow() == link) {
+            return;
+        }
+        self.hide_link_tip(parent);
+        if link.is_some() {
+            self.link_pending.replace(link);
+            SetTimer(parent, LINK_TIP_TIMER, 450, None);
+        }
+    }
+
+    unsafe fn show_link_tip(&self, parent: HWND) {
+        KillTimer(parent, LINK_TIP_TIMER);
+        let Some(link) = self.link_pending.borrow_mut().take() else { return };
+        if GetForegroundWindow() != parent {
+            return;
+        }
+        let Some((title, excerpt)) = self.link_preview(&link) else { return };
+        let mut at = POINT::default();
+        GetCursorPos(&mut at);
+        let colors = self.colors();
+        crate::link_tip::show(
+            parent,
+            at,
+            &title,
+            &excerpt,
+            crate::link_tip::Colors { surface: colors.surface, ink: colors.text },
+            ui_font(parent),
+        );
+        self.link_shown.replace(Some(link));
+    }
+
+    unsafe fn hide_link_tip(&self, parent: HWND) {
+        KillTimer(parent, LINK_TIP_TIMER);
+        self.link_pending.replace(None);
+        if self.link_shown.replace(None).is_some() || crate::link_tip::shown() {
+            crate::link_tip::hide();
+        }
+    }
+
+    /// The link under the pointer in the editor (Live, Source or Split):
+    /// only the pointer's line is read and parsed.
+    unsafe fn editor_link_at(&self, x: i32, y: i32) -> Option<String> {
+        use windows::Win32::UI::Controls::RichEdit::{CHARRANGE, EM_GETTEXTRANGE, TEXTRANGEW};
+        let source = self.source.get();
+        if source.is_null() || self.mode.get() == Mode::Read {
+            return None;
+        }
+        let point = POINT { x, y };
+        let at = SendMessageW(source, EM_CHARFROMPOS, 0, &point as *const POINT as isize) as i32;
+        if at < 0 {
+            return None;
+        }
+        // The pointer must be on the character, not past the line's end.
+        let near = live::position(source, at);
+        if (near.x - x).abs() > 24 * GetDpiForWindow(source).max(96) as i32 / 96 {
+            return None;
+        }
+        const AROUND: i32 = 1024;
+        let from = (at - AROUND).max(0);
+        let mut buffer = vec![0u16; (AROUND * 2 + 1) as usize];
+        let range = TEXTRANGEW {
+            chrg: CHARRANGE { cpMin: from, cpMax: at + AROUND },
+            lpstrText: windows::core::PWSTR(buffer.as_mut_ptr()),
+        };
+        let read = SendMessageW(source, EM_GETTEXTRANGE, 0, &range as *const _ as isize) as usize;
+        let units = &buffer[..read.min(buffer.len())];
+        let caret = (at - from) as usize;
+        let start = units[..caret.min(units.len())].iter().rposition(|&unit| unit == 13 || unit == 10).map_or(0, |i| i + 1);
+        let end = units[caret.min(units.len())..].iter().position(|&unit| unit == 13 || unit == 10).map_or(units.len(), |i| caret + i);
+        let line = String::from_utf16_lossy(&units[start..end]);
+        let column = String::from_utf16_lossy(&units[start..caret.min(end)]).chars().count();
+        smd_document::link_at(&line, column as i32)
     }
 
     /// GTK's title for a pasted YouTube card, if the card is still there;
@@ -6191,6 +6324,8 @@ const AUTOSAVE_TIMER: usize = 0x5BA3;
 const SIDEBAR_WIDTH: i32 = 265;
 const SIDEBAR_PADDING: i32 = 10;
 const DRAFT_TIMER: usize = 0x5BA4;
+/// GTK's tooltip delay before a link preview shows.
+const LINK_TIP_TIMER: usize = 0x5BA6;
 const EM_LINEFROMCHAR: u32 = 0x00C9;
 
 /// Rich Edit's own spell checking (Windows 8 and later), as GTK's switch.
@@ -6975,6 +7110,9 @@ unsafe extern "system" fn window_proc(
             InvalidateRect(GetDlgItem(hwnd, SIDEBAR as i32), null(), 0);
         }
         WM_ACTIVATE => {
+            if wparam & 0xffff == 0 {
+                window.hide_link_tip(hwnd);
+            }
             InvalidateRect(window.reader.get(), null(), 0);
             if wparam & 0xffff != 0 {
                 window.check_disk(hwnd);
@@ -7138,21 +7276,7 @@ unsafe extern "system" fn window_proc(
             // A note link opens in Reze; a web or mail link in its app.
             let target = read_surface::CLICKED_LINK.lock().ok().and_then(|mut slot| slot.take());
             if let Some(target) = target {
-                let note = read_surface::local_note(&target).or_else(|| {
-                    // A unique wiki stem can refer to a nested workspace note.
-                    // Recheck its relative path through the same local-link policy.
-                    let smd_document::links::Link::Local { path, .. } = smd_document::links::classify(&target) else {
-                        return None;
-                    };
-                    if path.contains('/') || Path::new(&path).extension().is_some() { return None; }
-                    let root = window.session.borrow().workspace.clone()
-                        .or_else(|| window.document.borrow().path()?.parent().map(Path::to_owned))?;
-                    let root = editor::ordinary_path(&root);
-                    let notes = window.wiki_candidates();
-                    let (_, file) = &notes[editor::wiki_index(&notes, &path)?];
-                    let relative = file.strip_prefix(&root).ok()?.to_str()?.replace('\\', "/");
-                    read_surface::note_in(&root, None, &relative)
-                });
+                let note = window.note_for_link(&target);
                 if let Some(note) = note {
                     window.follow_note(hwnd, note, target.split_once('#').map(|(_, fragment)| fragment));
                 } else if matches!(
@@ -7170,6 +7294,11 @@ unsafe extern "system" fn window_proc(
                 }
             }
         }
+        read_surface::READER_HOVER => {
+            let link = read_surface::HOVERED_LINK.lock().ok().and_then(|mut slot| slot.take());
+            window.hover_link(hwnd, link);
+        }
+        WM_TIMER if wparam == LINK_TIP_TIMER => window.show_link_tip(hwnd),
         read_surface::READER_INPUT => window.split_reader_leads.set(true),
         read_surface::READER_SCROLLED => {
             if window.split_reader_leads.get() {
@@ -7738,6 +7867,9 @@ pub fn run() {
         split_handle: Cell::new(RECT::default()),
         split_span: Cell::new((0, 0)),
         split_drag: Cell::new(false),
+        link_pending: RefCell::new(None),
+        link_shown: RefCell::new(None),
+        link_cache: RefCell::new(std::collections::HashMap::new()),
         find_options: Cell::new(find::Options::default()),
         find_status: RefCell::new(String::new()),
         find_background: Cell::new(null_mut()),
@@ -8001,6 +8133,22 @@ pub fn run() {
             }
             if mods == Modifiers::Plain && crate::uia::enter_presses(&event, hwnd) {
                 continue;
+            }
+            // Link previews: over the editor's links, and gone on any key,
+            // click or scroll.
+            match event.message {
+                WM_MOUSEMOVE if event.hwnd == window.source.get() => {
+                    let (x, y) = ((event.lParam & 0xffff) as i16 as i32, ((event.lParam >> 16) & 0xffff) as i16 as i32);
+                    let link = if event.wParam & 0x13 == 0 { window.editor_link_at(x, y) } else { None };
+                    window.hover_link(hwnd, link);
+                }
+                WM_MOUSEMOVE if event.hwnd != window.reader.get() && window.link_shown.borrow().is_some() => {
+                    window.hide_link_tip(hwnd);
+                }
+                WM_KEYDOWN | WM_SYSKEYDOWN | WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                    window.hide_link_tip(hwnd);
+                }
+                _ => {}
             }
             let complete = event.hwnd == window.source.get()
                 && (event.message == WM_CHAR && (event.wParam >= 32 || event.wParam == 8)

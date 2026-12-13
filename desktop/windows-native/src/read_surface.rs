@@ -41,6 +41,10 @@ const CLASS: *const u16 = windows_sys::w!("SuperMD.Reader");
 pub static NOTE_DIR: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
 /// The link a click followed, read by the window on READER_LINK.
 pub static CLICKED_LINK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// The link under the pointer (None when it left one), read by the window
+/// on READER_HOVER, which shows the link preview.
+pub static HOVERED_LINK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+pub const READER_HOVER: u32 = WM_APP + 92;
 pub const READER_LINK: u32 = WM_APP + 26;
 /// An embedded surface (one of Live's rendered blocks, see `embed`) tells
 /// the editor it sits in: its content's height in pixels (l), a click that
@@ -139,43 +143,6 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// A note link's preview: its name and opening text, as GTK's link preview;
-/// a web link shows its address.
-fn link_preview(target: &str) -> String {
-    let Some(file) = local_note(target) else {
-        return target.to_owned();
-    };
-    let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    let mut text = String::new();
-    if let Ok(mut handle) = std::fs::File::open(&file) {
-        use std::io::Read;
-        let mut bytes = vec![0; 16 * 1024];
-        let read = handle.read(&mut bytes).unwrap_or(0);
-        text = String::from_utf8_lossy(&bytes[..read]).into_owned();
-    }
-    let mut lines = text.lines().map(str::trim);
-    // Skip front matter.
-    let mut body: Vec<&str> = Vec::new();
-    let mut in_front = false;
-    for (index, line) in lines.by_ref().enumerate() {
-        if index == 0 && line == "---" {
-            in_front = true;
-            continue;
-        }
-        if in_front {
-            in_front = line != "---";
-            continue;
-        }
-        if !line.is_empty() && !line.starts_with('#') {
-            body.push(line);
-        }
-        if body.iter().map(|line| line.len()).sum::<usize>() > 220 {
-            break;
-        }
-    }
-    let excerpt: String = body.join(" ").chars().take(220).collect();
-    if excerpt.is_empty() { name } else { format!("{name}\r\n{excerpt}") }
-}
 const BITMAP_LIMIT: usize = 16 * 1024 * 1024;
 /// Typeset formulas and pictures kept off screen, so scrolling back never
 /// typesets twice; the farthest go first past this.
@@ -308,7 +275,6 @@ struct Surface {
     /// The control (block, part) Tab put the focus ring on.
     focus: Option<(usize, u32)>,
     hovered_link: Option<String>,
-    link_tip: HWND,
     source_blocks: Vec<(usize, usize)>,
     media_offsets: Vec<usize>,
     step_controls: BTreeMap<usize, crate::projection::StepControl>,
@@ -389,7 +355,6 @@ impl Surface {
             pressed_text: false,
             focus: None,
             hovered_link: None,
-            link_tip: null_mut(),
             source_blocks: Vec::new(),
             media_offsets: Vec::new(),
             step_controls: BTreeMap::new(),
@@ -2474,56 +2439,12 @@ impl Surface {
     }
 
     /// A tooltip at the pointer with the hovered link's preview.
+    /// The window shows (or hides) the drawn link preview.
     unsafe fn show_link_tip(&mut self, hwnd: HWND) {
-        use windows_sys::Win32::UI::Controls::*;
-        if self.link_tip.is_null() {
-            self.link_tip = CreateWindowExW(
-                WS_EX_TOPMOST,
-                TOOLTIPS_CLASSW,
-                null(),
-                WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
-                0, 0, 0, 0,
-                hwnd,
-                null_mut(),
-                null_mut(),
-                null(),
-            );
-            if self.link_tip.is_null() {
-                return;
-            }
-            let mut tool = TTTOOLINFOW {
-                cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
-                uFlags: TTF_TRACK | TTF_ABSOLUTE,
-                hwnd,
-                ..Default::default()
-            };
-            SendMessageW(self.link_tip, TTM_ADDTOOLW, 0, (&mut tool as *mut TTTOOLINFOW) as isize);
-            SendMessageW(self.link_tip, TTM_SETMAXTIPWIDTH, 0, (420 * self.dpi as isize) / 96);
-            SendMessageW(self.link_tip, WM_SETFONT, crate::platform::ui_font(hwnd) as usize, 0);
+        if let Ok(mut slot) = HOVERED_LINK.lock() {
+            *slot = self.hovered_link.clone();
         }
-        let mut tool = TTTOOLINFOW {
-            cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
-            uFlags: TTF_TRACK | TTF_ABSOLUTE,
-            hwnd,
-            ..Default::default()
-        };
-        let Some(target) = self.hovered_link.clone() else {
-            SendMessageW(self.link_tip, TTM_TRACKACTIVATE, 0, (&mut tool as *mut TTTOOLINFOW) as isize);
-            return;
-        };
-        let mut text: Vec<u16> = link_preview(&target).encode_utf16().chain([0]).collect();
-        tool.lpszText = text.as_mut_ptr();
-        SendMessageW(self.link_tip, TTM_UPDATETIPTEXTW, 0, (&mut tool as *mut TTTOOLINFOW) as isize);
-        let mut point = POINT::default();
-        GetCursorPos(&mut point);
-        point.y += (22.0 * self.dpi / 96.0) as i32;
-        SendMessageW(
-            self.link_tip,
-            TTM_TRACKPOSITION,
-            0,
-            ((point.y as isize & 0xffff) << 16) | (point.x as isize & 0xffff),
-        );
-        SendMessageW(self.link_tip, TTM_TRACKACTIVATE, 1, (&mut tool as *mut TTTOOLINFOW) as isize);
+        PostMessageW(GetParent(hwnd), READER_HOVER, 0, 0);
     }
 
     unsafe fn text_at(&self, x: f32, y: f32) -> Option<(usize, u32)> {
