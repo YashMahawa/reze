@@ -325,6 +325,8 @@ impl Writer<'_> {
                         line.setTabStops(Some(&NSArray::from_retained_slice(&tabs)));
                         // Tabs place the formula and its number: no centring, no indent.
                         line.setAlignment(NSTextAlignment::Left);
+                        // The text's leading would stretch the formula's tall line.
+                        line.setLineHeightMultiple(1.0);
                         line.setFirstLineHeadIndent(0.0);
                         line.setHeadIndent(0.0);
                         let tabbed = Look { paragraph: line.clone(), ..look };
@@ -338,6 +340,9 @@ impl Writer<'_> {
                         append(&self.out, "\n", &look);
                         let centred = objc2_foundation::NSMutableCopying::mutableCopy(&**para);
                         centred.setAlignment(NSTextAlignment::Center);
+                        // The text's 1.65 leading would stretch the formula's
+                        // tall line by two thirds; GTK sets it at its height.
+                        centred.setLineHeightMultiple(1.0);
                         append_attachment(&self.out, &picture, &centred);
                         append(&self.out, "\n", &Look { paragraph: centred, ..look });
                         continue;
@@ -1097,7 +1102,11 @@ fn callout_title(runs: &[Run]) -> (Vec<Run>, Vec<Run>) {
 /// GTK's callout panel: tinted with its accent, a hairline edge, and the
 /// accent's bar down the left.
 fn callout_panel(accent: &NSColor, indent: f64) -> Retained<NSTextBlock> {
-    callout_card(accent, indent, None)
+    let panel = callout_card(accent, indent, None);
+    // GTK's 1.55em outside. TextKit adds the paragraph above's .95em to the
+    // top margin (GTK collapses them), so the top takes only the rest.
+    margin(&panel, indent, 0.6 * body(), 1.55 * body());
+    panel
 }
 
 /// A callout's card; Live's carries its icon (`callout_icon_image`).
