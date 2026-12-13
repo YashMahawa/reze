@@ -13,6 +13,7 @@ mod agent_clients;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 #[allow(dead_code)] // Settings page entry points.
 mod cloud_mcp;
+mod context;
 mod popmenu;
 mod scroller;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

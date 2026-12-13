@@ -518,13 +518,16 @@ define_class!(
             selector == sel!(deleteBackward:) && crate::pairs::backspace(view)
         }
 
-        /// A right-click on a misspelling offers GTK's suggestions first.
+        /// A right-click opens GTK's menu, suggestions first on a misspelling.
         #[unsafe(method_id(textView:menu:forEvent:atIndex:))]
-        fn text_view_menu(&self, _view: &NSTextView, menu: &NSMenu, _event: &objc2_app_kit::NSEvent, index: usize) -> Option<Retained<NSMenu>> {
+        fn text_view_menu(&self, view: &NSTextView, menu: &NSMenu, event: &objc2_app_kit::NSEvent, index: usize) -> Option<Retained<NSMenu>> {
             if let Some(spell) = self.ivars().spell.get() {
                 spell.menu(menu, index, self, sel!(spellReplace:), sel!(spellLearn:));
             }
-            Some(menu.retain())
+            // Reze's drawn menu with GTK's items, not AppKit's.
+            let me = self.retain();
+            crate::context::show(view, menu, event, move || me.find(crate::find_bar::Action::Open));
+            None
         }
 
         #[unsafe(method(textView:clickedOnLink:atIndex:))]
