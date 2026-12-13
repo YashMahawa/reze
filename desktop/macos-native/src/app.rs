@@ -25,6 +25,8 @@ pub(crate) mod pictures;
 mod fill;
 mod perf;
 mod windows;
+#[path = "agent_bridge.rs"]
+pub(crate) mod agent_bridge;
 
 /// Room for the traffic lights before the header's first button.
 const CHROME_INSET: f64 = 84.0;
@@ -40,6 +42,8 @@ enum Mode {
 
 #[derive(Default)]
 pub struct State {
+    agent_window: Cell<u64>,
+    agent_tab: Cell<u64>,
     window: OnceCell<Retained<NSWindow>>,
     scroll: OnceCell<Retained<NSScrollView>>,
     text: OnceCell<Retained<NSTextView>>,
@@ -293,6 +297,7 @@ define_class!(
             }
             crate::page_access::probe_dump_later(self.mtm());
             self.restore_drafts();
+            agent_bridge::restore();
             self.probe_windows_and_spelling(second, drag, detach, move_tab, spell_menu);
             // For the real-machine probe: how long until the note is on screen.
             if let Some(start) = START.get() {
@@ -323,6 +328,7 @@ define_class!(
             if !all.iter().all(|window| window.confirm_unsaved()) {
                 return objc2_app_kit::NSApplicationTerminateReply::TerminateCancel;
             }
+            agent_bridge::stop();
             // A clean quit: everything was saved or let go; the tabs stay.
             for window in &all {
                 window.let_go();
@@ -1210,6 +1216,7 @@ impl Delegate {
         let blank = self.ivars().path.borrow().is_none() && !self.ivars().dirty.get();
         let disk = crate::note::Disk::read(&path);
         if blank {
+            self.ivars().agent_tab.set(0);
             *self.ivars().container.borrow_mut() = Some(container);
             *self.ivars().source.borrow_mut() = text;
             *self.ivars().path.borrow_mut() = Some(path.clone());
@@ -1848,6 +1855,7 @@ impl Delegate {
             crate::positions::record(path, scroll);
         }
         crate::tabs::Parked {
+            agent_tab: Cell::new(ivars.agent_tab.take()),
             path: ivars.path.borrow_mut().take(),
             source: std::mem::take(&mut *ivars.source.borrow_mut()),
             container: ivars.container.borrow_mut().take(),
@@ -1863,6 +1871,7 @@ impl Delegate {
 
     fn unpark(&self, tab: crate::tabs::Parked) {
         let ivars = self.ivars();
+        ivars.agent_tab.set(tab.agent_tab.get());
         *ivars.path.borrow_mut() = tab.path;
         *ivars.source.borrow_mut() = tab.source;
         *ivars.container.borrow_mut() = tab.container;

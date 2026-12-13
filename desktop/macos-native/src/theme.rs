@@ -122,6 +122,10 @@ pub fn save(key: &str, next: Value) -> std::io::Result<Value> {
     Ok(value)
 }
 
+pub fn agent_access() -> bool {
+    load()["agentAccess"].as_bool().unwrap_or(false)
+}
+
 /// The chosen scheme as saved (`system` when unset or unknown).
 pub fn chosen_scheme(value: &Value) -> &str {
     match value["scheme"].as_str() {

@@ -7,6 +7,9 @@ use crate::note::Container;
 
 #[derive(Default)]
 pub struct Parked {
+    /// Stays with the note across tab moves, including between windows.
+    #[cfg(target_os = "macos")]
+    pub agent_tab: std::cell::Cell<u64>,
     pub path: Option<PathBuf>,
     pub source: String,
     pub container: Option<Container>,
