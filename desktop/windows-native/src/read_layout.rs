@@ -156,8 +156,8 @@ impl Typography {
                     (metrics, air),
                     fragment
                         .run
-                        .filter(|run| matches!(run.kind, RunKind::Math | RunKind::DisplayMath))
-                        .map(|run| run.text.clone()),
+                        .and_then(crate::projection::formula_tex)
+                        .map(str::to_owned),
                 ));
             } else if let Some(run) = fragment
                 .run
@@ -350,6 +350,7 @@ impl Typography {
                     remaining -= line.length;
                 }
                 Some(Graphic {
+                    position,
                     x: hit.left,
                     y: top,
                     width: size.width,
@@ -1192,6 +1193,8 @@ pub fn spacing(blocks: &[Block], callouts: &[Option<usize>], reading: Reading) -
 }
 
 pub struct Graphic {
+    /// The inline object in this DirectWrite layout, in UTF-16 units.
+    position: u32,
     pub x: f32,
     pub y: f32,
     pub width: f32,
@@ -1296,6 +1299,12 @@ impl Line {
     /// A highlight no taller than the text: rows grown by a tall inline
     /// formula keep their highlight on the text's own box, as GTK's.
     pub unsafe fn hug(&self, rect: &DWRITE_HIT_TEST_METRICS) -> DWRITE_HIT_TEST_METRICS {
+        // Only shrink highlights on text. DirectWrite represents an entire
+        // formula by one inline object, even for a tall fraction or matrix.
+        let range = rect.textPosition..rect.textPosition.saturating_add(rect.length);
+        if self.graphics.iter().any(|g| g.tex.is_some() && range.contains(&g.position)) {
+            return *rect;
+        }
         let mut out = *rect;
         let mut size = 0.0;
         if self

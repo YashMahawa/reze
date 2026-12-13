@@ -1,6 +1,11 @@
 use smd_document::{Block, BlockKind, Run, RunKind};
 use std::collections::BTreeMap;
 
+/// Copy TeX uses exactly the text that Read projects into the search string.
+pub fn formula_tex(run: &Run) -> Option<&str> {
+    matches!(run.kind, RunKind::Math | RunKind::DisplayMath).then_some(run.text.as_str())
+}
+
 pub type StepPositions = BTreeMap<usize, usize>;
 
 #[derive(Clone)]
@@ -449,6 +454,31 @@ mod tests {
         let (blocks, _) = interactive_blocks(source, &StepPositions::from([(control.source, 1)]));
         assert_eq!(blocks[1].runs[0].text, "Verify");
         assert_eq!(blocks[3].runs[0].text, "2 / 2");
+    }
+
+    #[test]
+    fn copied_tex_finds_exactly_its_read_formula() {
+        use crate::find::{Options, Search};
+        let note = "🌱 $\\Theta(n)$\n\n$$\n\\frac{1}{x}\n$$\n\n| x | y |\n|---|---|\n| 🟢 | $\\sqrt{z}$ |";
+        let blocks = blocks(note);
+        let displayed = texts(&blocks);
+        let mut count = 0;
+        for (row, block) in blocks.iter().enumerate() {
+            let mut start = 0;
+            for run in &block.runs {
+                let end = start + run.text.encode_utf16().count() as u32;
+                if let Some(copied) = formula_tex(run) {
+                    let query = Search::new(copied, Options::default()).unwrap();
+                    let hits: Vec<_> = displayed.iter().enumerate()
+                        .flat_map(|(i, text)| query.matches(text, false).into_iter().map(move |hit| (i, hit)))
+                        .collect();
+                    assert_eq!(hits, [(row, start..end)]);
+                    count += 1;
+                }
+                start = end;
+            }
+        }
+        assert_eq!(count, 3);
     }
 
     #[test]
