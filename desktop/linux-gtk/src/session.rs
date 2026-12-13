@@ -157,9 +157,22 @@ pub(super) fn new_note_folder() -> gio::File {
         .map_or_else(|| gio::File::for_path(glib::home_dir()), gio::File::for_path)
 }
 
+/// A nested note takes precedence inside the folder being browsed. If
+/// the reader switched workspaces, start in that workspace instead.
+pub(super) fn draft_folder(document: &DocumentWindow) -> Option<gio::File> {
+    let current = document.workspace_location.borrow();
+    let folder = &current.as_ref()?.folder;
+    let parent = document.file.parent().filter(|_| document.file.has_prefix(folder));
+    parent.filter(local_folder).or_else(|| local_folder(folder).then(|| folder.clone()))
+}
+
+fn local_folder(folder: &gio::File) -> bool {
+    folder.path().is_some_and(|path| path.is_dir())
+}
+
 /// A fresh Untitled note path that is neither on disk nor already open.
-pub(super) fn untitled_file() -> gio::File {
-    let folder = new_note_folder();
+pub(super) fn untitled_file(preferred: Option<gio::File>) -> gio::File {
+    let folder = preferred.unwrap_or_else(new_note_folder);
     let file = (1..)
         .map(|n| {
             let name = if n == 1 { format!("{}.md", tr("Untitled")) } else { format!("{} {n}.md", tr("Untitled")) };
@@ -333,7 +346,12 @@ pub(super) fn restore(app: &gtk::Application) -> bool {
                 if untitled && draft.as_deref().is_none_or(str::is_empty) {
                     return None;
                 }
-                let file = if untitled { untitled_file() } else { gio::File::for_uri(uri) };
+                let file = gio::File::for_uri(uri);
+                let file = if untitled {
+                    untitled_file(file.parent().filter(local_folder))
+                } else {
+                    file
+                };
                 Some((index, SavedTab { file, untitled, draft }))
             })
             .inspect(|(index, _)| active += usize::from(*index < saved_active))
@@ -832,4 +850,32 @@ mod tests {
         assert_eq!(pairs.first().map(|run| run.as_str()), Some("modulation index"));
         assert!(!runs.contains(&"where the".to_owned()));
     }
+}
+
+#[gtk::test]
+fn untitled_follows_nested_note_and_newly_chosen_workspace() {
+    let app = gtk::Application::builder()
+        .application_id("dev.supermd.DraftFolderTest")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("week");
+    std::fs::create_dir(&nested).unwrap();
+    let path = nested.join("lesson.md");
+    std::fs::write(&path, "Lesson").unwrap();
+    let root = gio::File::for_path(dir.path());
+    let host = crate::tabs::open_new(&app, &gio::File::for_path(&path),
+        Some(crate::workspace::Location::new(root.clone()))).unwrap();
+    assert!(host.new_untitled(false));
+    let draft = host.active_document();
+    assert_eq!(draft.file.parent().unwrap().path().unwrap(), nested);
+    assert!(draft.workspace_location.borrow().as_ref().unwrap().root.equal(&root));
+    assert!(!draft.file.query_exists(gio::Cancellable::NONE));
+    let other = tempfile::tempdir().unwrap();
+    draft.workspace_location.replace(Some(crate::workspace::Location::new(gio::File::for_path(other.path()))));
+    assert_eq!(draft_folder(&draft).unwrap().path().unwrap(), other.path());
+    assert!(host.new_untitled(false));
+    assert_eq!(host.active_document().file.parent().unwrap().path().unwrap(), other.path());
+    host.window.destroy();
 }

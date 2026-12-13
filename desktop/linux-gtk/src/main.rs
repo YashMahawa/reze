@@ -1972,7 +1972,7 @@ impl DocumentWindow {
             .title(tr("Save note"))
             .modal(true)
             .accept_label(tr("Save"))
-            .initial_folder(&session::new_note_folder())
+            .initial_folder(&session::draft_folder(self).unwrap_or_else(session::new_note_folder))
             .build();
         if let Some(name) = self.file.basename() {
             dialog.set_initial_name(Some(&name.to_string_lossy()));

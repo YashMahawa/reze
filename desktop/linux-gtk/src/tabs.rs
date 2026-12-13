@@ -506,8 +506,11 @@ impl Window {
     /// Qt's "New note": an unsaved Untitled tab. A `placeholder` gives way to
     /// the next note opened while it is still untouched.
     pub(super) fn new_untitled(self: &Rc<Self>, placeholder: bool) -> bool {
-        let file = crate::session::untitled_file();
-        if !self.add(&file, None) {
+        let active = self.selected_document();
+        let folder = active.as_deref().and_then(crate::session::draft_folder);
+        let file = crate::session::untitled_file(folder);
+        let location = active.and_then(|doc| workspace::location_for(&doc.workspace_location.borrow(), &file));
+        if !self.add(&file, location) {
             crate::session::forget_untitled(&file);
             return false;
         }
