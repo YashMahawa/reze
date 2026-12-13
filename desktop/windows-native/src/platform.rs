@@ -445,6 +445,9 @@ struct Window {
     find_index: Cell<usize>,
     /// Notes closed in this window, newest last (at most 20), for Reopen closed tab.
     closed: RefCell<Vec<PathBuf>>,
+    /// Where a `/` that opened the insert menu sits (UTF-16), while what is
+    /// typed after it still filters the menu, as GTK's.
+    slash_at: Cell<Option<i32>>,
     find_options: Cell<find::Options>,
     find_status: RefCell<String>,
     find_background: Cell<HBRUSH>,
@@ -3739,6 +3742,54 @@ impl Window {
         true
     }
 
+    /// The `/` insert menu, filtered by what is typed after the slash: arrows
+    /// and Enter choose, Esc leaves the text as typed. Returns true when the
+    /// choice was Link to note, so note suggestions follow at once.
+    unsafe fn complete_slash(&self, next: &mut Option<MSG>) -> bool {
+        use windows::Win32::UI::Controls::RichEdit::{CHARRANGE, EM_GETTEXTRANGE, TEXTRANGEW};
+        let Some(at) = self.slash_at.get() else { return false };
+        let source = self.source.get();
+        let (mut from, mut to) = (0i32, 0i32);
+        SendMessageW(source, EM_GETSEL, &mut from as *mut i32 as usize, &mut to as *mut i32 as isize);
+        if source.is_null() || GetFocus() != source || from != to || from <= at || from - at > 26 {
+            self.slash_at.set(None);
+            return false;
+        }
+        let mut buffer = [0u16; 32];
+        let range = TEXTRANGEW {
+            chrg: CHARRANGE { cpMin: at, cpMax: from },
+            lpstrText: windows::core::PWSTR(buffer.as_mut_ptr()),
+        };
+        SendMessageW(source, EM_GETTEXTRANGE, 0, &range as *const _ as isize);
+        let typed = String::from_utf16_lossy(&buffer[..(from - at) as usize]);
+        let Some(query) = typed.strip_prefix('/').filter(|query| editor::slash_query_ok(query)) else {
+            self.slash_at.set(None);
+            return false;
+        };
+        let rows = editor::slash_matches(query);
+        if rows.is_empty() {
+            self.slash_at.set(None);
+            return false;
+        }
+        let choice = self.caret_menu(rows.iter().map(|&index| editor::SLASH[index].0), Some(next));
+        let Some(choice) = choice else {
+            // Typing goes on filtering; Esc or a click elsewhere ends it.
+            if next.is_none() {
+                self.slash_at.set(None);
+            }
+            return false;
+        };
+        self.slash_at.set(None);
+        let index = rows[choice];
+        let text = self.source_text();
+        let start = editor::utf16_to_char(&text, at as usize);
+        let typed_chars = typed.chars().count();
+        self.insert_choice(start + typed_chars, &typed, |_| {
+            editor::slash_query_edit(start, typed_chars - 1, editor::SLASH[index].1)
+        });
+        editor::SLASH[index].1.starts_with("[[")
+    }
+
     unsafe fn complete_wiki(&self, cache: &mut Option<Completion>, next: &mut Option<MSG>) {
         use windows::Win32::UI::Controls::RichEdit::{CHARRANGE, EM_GETTEXTRANGE, TEXTRANGEW};
         let source = self.source.get();
@@ -3941,13 +3992,12 @@ impl Window {
             if start != end || !text.chars().take(start).last().is_none_or(char::is_whitespace) {
                 return false;
             }
-            // Let RichEdit type the slash first so Esc leaves it in place.
+            // Let RichEdit type the slash first so Esc leaves it in place;
+            // the menu then opens (and filters) from `complete_slash`.
+            let mut at = 0i32;
+            SendMessageW(event.hwnd, EM_GETSEL, &mut at as *mut i32 as usize, 0);
             SendMessageW(event.hwnd, WM_CHAR, action, event.lParam);
-            if let Some(index) = self.caret_menu(editor::SLASH.iter().map(|entry| entry.0), None) {
-                self.insert_choice(start + 1, "/", |_| {
-                    editor::slash_edit(start, editor::SLASH[index].1)
-                });
-            }
+            self.slash_at.set(Some(at));
             return true;
         }
         let edit = match (event.message, action) {
@@ -7467,6 +7517,7 @@ pub fn run() {
         find_active: Cell::new(false),
         find_index: Cell::new(0),
         closed: RefCell::new(Vec::new()),
+        slash_at: Cell::new(None),
         find_options: Cell::new(find::Options::default()),
         find_status: RefCell::new(String::new()),
         find_background: Cell::new(null_mut()),
@@ -7735,7 +7786,10 @@ pub fn run() {
                 && (event.message == WM_CHAR && (event.wParam >= 32 || event.wParam == 8)
                     || event.message == WM_KEYDOWN && matches!(event.wParam, 8 | 46) && mods == Modifiers::Plain);
             if window.edit_key(&event, mods) {
-                if complete { window.complete_wiki(&mut completion, &mut next); }
+                if complete {
+                    window.complete_slash(&mut next);
+                    if next.is_none() { window.complete_wiki(&mut completion, &mut next); }
+                }
                 continue;
             }
             // Native edit controls can interpret modified letters as ordinary
@@ -7758,7 +7812,8 @@ pub fn run() {
             TranslateMessage(&event);
             DispatchMessageW(&event);
             if complete {
-                window.complete_wiki(&mut completion, &mut next);
+                window.complete_slash(&mut next);
+                if next.is_none() { window.complete_wiki(&mut completion, &mut next); }
             }
         }
         UnregisterClassW(class.as_ptr(), instance);

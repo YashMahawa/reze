@@ -113,15 +113,37 @@ pub const SLASH: &[(&str, &str)] = &[
     ("Link to note", "[[‸]]"),
 ];
 
-pub fn slash_edit(start: usize, template: &str) -> Edit {
+/// Replaces `/` and the `query_len` characters typed after it with `template`.
+pub fn slash_query_edit(start: usize, query_len: usize, template: &str) -> Edit {
     let (head, tail) = template.split_once('‸').expect("slash template caret");
     let caret = start + head.chars().count();
     Edit {
         start,
-        end: start + 1,
+        end: start + 1 + query_len,
         text: format!("{head}{tail}"),
         select: (caret, caret),
     }
+}
+
+/// The `/` menu's entries for what was typed after the slash, best first:
+/// GTK's fuzzy ranking over each entry's English and translated name.
+pub fn slash_matches(query: &str) -> Vec<usize> {
+    let query = query.trim();
+    if query.is_empty() {
+        return (0..SLASH.len()).collect();
+    }
+    let mut rows: Vec<_> = SLASH.iter().enumerate().filter_map(|(index, (label, _))| {
+        let english = editing::fuzzy_score(query, label);
+        let local = editing::fuzzy_score(query, &crate::i18n::tr(label));
+        Some((std::cmp::Reverse(english.max(local)?), index))
+    }).collect();
+    rows.sort_unstable();
+    rows.into_iter().map(|(_, index)| index).collect()
+}
+
+/// Whether text typed after `/` can still be a command name.
+pub fn slash_query_ok(query: &str) -> bool {
+    query.chars().count() <= 24 && !query.contains(['/', '\r', '\n', '\t']) && !query.starts_with(' ')
 }
 
 pub fn note_edit(text: &str, start: usize, name: &str) -> Edit {
@@ -495,10 +517,22 @@ mod tests {
     }
 
     #[test]
+    fn slash_query_filters_and_replaces_what_was_typed() {
+        let first = slash_matches("cod")[0];
+        assert_eq!(SLASH[first].0, "Code block");
+        assert_eq!(SLASH[slash_matches("h2")[0]].0, "Heading 2");
+        assert_eq!(slash_matches("").len(), SLASH.len());
+        assert!(slash_matches("zzzq").is_empty());
+        let edit = slash_query_edit(4, 3, "> ‸");
+        assert_eq!((edit.start, edit.end, edit.text.as_str(), edit.select), (4, 8, "> ", (6, 6)));
+        assert!(slash_query_ok("table") && !slash_query_ok("a/b") && !slash_query_ok(" x"));
+    }
+
+    #[test]
     fn slash_replaces_one_character_and_selects_the_marker() {
         assert_eq!(SLASH.len(), 13);
         for &(_, template) in SLASH {
-            let edit = slash_edit(2, template);
+            let edit = slash_query_edit(2, 0, template);
             assert_eq!((edit.start, edit.end), (2, 3));
             assert_eq!(edit.select.0, edit.select.1);
             let mut marked: Vec<_> = edit.text.chars().collect();
