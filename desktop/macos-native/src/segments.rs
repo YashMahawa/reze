@@ -16,6 +16,9 @@ const PAD: f64 = 16.0;
 
 pub struct Ivars {
     chosen: Cell<usize>,
+    /// GTK's segmented group: the row's whole width, in equal parts (0: each
+    /// pill as wide as its title).
+    span: Cell<f64>,
     /// The pills' (untranslated) titles: the theme names unless given.
     labels: Vec<&'static str>,
     popup: OnceCell<Retained<NSPopUpButton>>,
@@ -49,10 +52,31 @@ define_class!(
                 None => fallback,
             };
             let font = NSFont::systemFontOfSize_weight(15.0, unsafe { objc2_app_kit::NSFontWeightSemibold });
-            for (index, r) in self.cells().into_iter().enumerate() {
+            let cells = self.cells();
+            let grouped = self.ivars().span.get() > 0.0;
+            let last = cells.len().saturating_sub(1);
+            for (index, r) in cells.into_iter().enumerate() {
                 let chosen = index == self.ivars().chosen.get();
                 (if chosen { &accent } else { &tonal }).setFill();
-                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, HEIGHT / 2.0, HEIGHT / 2.0).fill();
+                let pill = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, HEIGHT / 2.0, HEIGHT / 2.0);
+                if grouped && !chosen && (index > 0 || index < last) {
+                    // GTK's group: round outside, nearly square between parts
+                    // (one path, so a translucent fill is painted once).
+                    let inner = |x: f64, width: f64| NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(NSRect::new(NSPoint::new(x, r.origin.y), NSSize::new(width, r.size.height)), 6.0, 6.0);
+                    let shape = if index == 0 {
+                        pill.appendBezierPath(&inner(r.origin.x + r.size.width / 2.0, r.size.width / 2.0));
+                        pill
+                    } else if index == last {
+                        pill.appendBezierPath(&inner(r.origin.x, r.size.width / 2.0));
+                        pill
+                    } else {
+                        inner(r.origin.x, r.size.width)
+                    };
+                    shape.setWindingRule(objc2_app_kit::NSWindingRule::NonZero);
+                    shape.fill();
+                } else {
+                    pill.fill();
+                }
                 let title = NSString::from_str(&crate::i18n::tr(self.ivars().labels[index]));
                 let color = if chosen { &on_accent } else { &text };
                 let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
@@ -91,6 +115,14 @@ impl Segments {
     }
 
     fn cells(&self) -> Vec<NSRect> {
+        let span = self.ivars().span.get();
+        let count = self.ivars().labels.len().max(1) as f64;
+        if span > 0.0 {
+            let width = (span - 3.0 * (count - 1.0)) / count;
+            return (0..self.ivars().labels.len())
+                .map(|index| NSRect::new(NSPoint::new((index as f64 * (width + 3.0)).round(), 0.0), NSSize::new(width.floor(), HEIGHT)))
+                .collect();
+        }
         let mut x = 0.0;
         Self::widths_of(&self.ivars().labels)
             .into_iter()
@@ -127,6 +159,7 @@ impl Segments {
         let this = Self::alloc(mtm).set_ivars(Ivars {
             labels,
             chosen: Cell::new(0),
+            span: Cell::new(0.0),
             popup: OnceCell::new(),
             target: OnceCell::new(),
             colors: RefCell::new(None),
@@ -139,6 +172,13 @@ impl Segments {
         this.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityRadioGroupRole }));
         this.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr(name))));
         this
+    }
+
+    /// Fill `width` as GTK's segmented group: equal parts, joined.
+    pub fn stretch(&self, width: f64) {
+        self.ivars().span.set(width);
+        self.setFrameSize(NSSize::new(width, HEIGHT));
+        self.setNeedsDisplay(true);
     }
 
     fn pick(&self, index: usize) {
