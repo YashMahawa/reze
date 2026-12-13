@@ -44,9 +44,13 @@ const THEME_GUIDE_BUTTON: i32 = 1741;
 /// Settings › About › Check for updates: the Windows ZIP updates by hand,
 /// like GTK's manual installs, from the releases page (betas included).
 const UPDATES: i32 = 1742;
-/// Settings › AI agents: opens Reze's agent dialog (local and cloud MCP,
-/// Live Agent Access), which the toolbar's agent button also opens.
-const AGENTS_OPEN: i32 = 1743;
+#[path = "settings_agents.rs"]
+mod agents;
+
+/// The page Settings opens on (then back to Appearance): the toolbar's
+/// agent button opens AI agents.
+pub static START_PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub const AGENTS_PAGE: usize = P_AGENTS;
 const THEME_IMPORT: i32 = 1744;
 const FONT_IMPORT: i32 = 1745;
 const FONT_DEFAULT: i32 = 1746;
@@ -371,6 +375,7 @@ struct Dialog {
     storage: RefCell<Vec<(String, String, u64, bool)>>,
     storage_status: RefCell<String>,
     python: RefCell<PyPage>,
+    agents: agents::Page,
     apply: &'static dyn Fn(Values) -> Style,
 }
 
@@ -418,6 +423,7 @@ pub unsafe fn open(owner: HWND, values: Values, style: Style, apply: &dyn Fn(Val
         storage: RefCell::new(Vec::new()),
         storage_status: RefCell::new(crate::i18n::tr("No inventory has been run.").to_owned()),
         python: RefCell::new(PyPage::default()),
+        agents: agents::Page::default(),
         apply,
     };
     let dim = backdrop(owner);
@@ -504,6 +510,8 @@ struct Row {
     right: Option<(i32, i32)>,
     lines: Vec<Vec<(i32, i32, i32)>>,
     grid: bool,
+    /// Buttons at the right, left to right (Copy and Add).
+    rights: Vec<(i32, i32)>,
 }
 
 impl Row {
@@ -517,6 +525,11 @@ impl Row {
 
     fn right(mut self, id: i32, width: i32) -> Self {
         self.right = Some((id, width));
+        self
+    }
+
+    fn rights(mut self, items: &[(i32, i32)]) -> Self {
+        self.rights = items.to_vec();
         self
     }
 
@@ -537,7 +550,15 @@ fn segments(first: i32) -> [(i32, i32, i32); 4] {
 
 /// The first id of a segmented group the id belongs to.
 fn segment_group(id: i32) -> Option<i32> {
+    if (agents::QUICK..=agents::NAMED).contains(&id) {
+        return Some(agents::QUICK);
+    }
     [WORKSPACE, STUDY, TEXT_SIZE].into_iter().find(|first| (*first..*first + 4).contains(&id))
+}
+
+/// How many segments the group starting at `first` has.
+fn segment_len(first: i32) -> i32 {
+    if first == agents::QUICK { 2 } else { 4 }
 }
 
 fn is_choice(id: i32) -> bool {
@@ -551,11 +572,11 @@ fn sheet_style(mut style: Style) -> Style {
 }
 
 fn is_switch(id: i32) -> bool {
-    (WRITING..WRITING + SWITCHES.len() as i32).contains(&id) || matches!(id, MOTION | 1666 | 1668)
+    (WRITING..WRITING + SWITCHES.len() as i32).contains(&id) || matches!(id, MOTION | 1666 | 1668) || agents::is_switch(id)
 }
 
 fn is_edit(id: i32) -> bool {
-    matches!(id, SEED | PY_SPEC)
+    matches!(id, SEED | PY_SPEC) || agents::is_edit(id)
 }
 
 /// The page as GTK lays it out: its introduction and its cards.
@@ -756,17 +777,7 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
                 vec![Group { heading: "", rows }],
             )
         }
-        P_AGENTS => (
-            intro("Agents such as Claude connect to Reze over MCP, locally or through a cloud link."),
-            vec![Group {
-                heading: "",
-                rows: vec![Row::new(
-                    "Live Agent Access",
-                    "Lets a connected agent list, read and edit your open tabs while Reze runs.",
-                )
-                .line(&[(AGENTS_OPEN, 220, 36)])],
-            }],
-        ),
+        P_AGENTS => agents::model(state),
         P_SHORTCUTS => (
             String::new(),
             vec![Group {
@@ -915,7 +926,9 @@ unsafe fn place(hwnd: HWND, state: &Dialog) -> Placed {
         for (index, row) in group.rows.into_iter().enumerate() {
             let inner = left + 18;
             let inner_width = width - 36;
+            let rights: i32 = row.rights.iter().map(|(_, w)| w + 8).sum();
             let reserve = match (&row.right, row.value.is_empty()) {
+                _ if rights > 0 => rights + 12,
                 (Some((_, w)), _) => w + 20,
                 (None, false) => 220,
                 _ => 0,
@@ -981,7 +994,11 @@ unsafe fn place(hwnd: HWND, state: &Dialog) -> Placed {
                 }
                 bottom = line_y - 8;
             }
-            let control_height = row.right.map_or(0, |(id, _)| if is_switch(id) { 32 } else { 40 });
+            let control_height = if row.rights.is_empty() {
+                row.right.map_or(0, |(id, _)| if is_switch(id) { 32 } else { 40 })
+            } else {
+                36
+            };
             let text_height = cursor - (y + 14);
             bottom = bottom.max(y + 14 + control_height) + 14;
             // A one-line row centres its text against its control, as GTK's.
@@ -994,7 +1011,14 @@ unsafe fn place(hwnd: HWND, state: &Dialog) -> Placed {
                     }
                 }
             }
-            if let Some((id, w)) = row.right {
+            if !row.rights.is_empty() {
+                let middle = (row_top + bottom) / 2;
+                let mut x = left + width - 18 - (rights - 8);
+                for &(id, w) in &row.rights {
+                    out.controls.push((id, rect(x, middle - 18, w, 36)));
+                    x += w + 8;
+                }
+            } else if let Some((id, w)) = row.right {
                 let middle = (row_top + bottom) / 2;
                 out.controls.push((id, rect(left + width - 18 - w, middle - control_height / 2, w, control_height)));
             } else if !row.value.is_empty() {
@@ -1062,6 +1086,9 @@ unsafe fn position(hwnd: HWND) {
 unsafe fn change_page(hwnd: HWND, state: &Dialog, page: usize) {
     state.page.set(page);
     state.scroll.set(0);
+    if page == P_AGENTS {
+        agents::refresh(hwnd, state);
+    }
     if page == PY_PAGE {
         py_buttons(hwnd, state);
         if state.python.borrow().found.is_empty() && state.python.borrow().busy.is_none() {
@@ -1618,7 +1645,6 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     button(FONT_IMPORT, "Import font…");
     button(FONT_DEFAULT, "Use default font");
     button(UPDATES, "Check for updates…");
-    button(AGENTS_OPEN, "Connect an agent…");
     button(THEME_GUIDE_BUTTON, "Theme authoring guide…");
     button(PY_INSTALL, "Install Python");
     button(PY_REMOVE_OWN, "Remove Reze's Python");
@@ -1641,9 +1667,10 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     button(PY_FIX, "Make a private environment");
     button(RELEASES, "Open latest release on GitHub");
     button(STORAGE_SCAN, "Inspect app storage");
+    agents::install(hwnd, &|id, class, title, style| add(id, class, title, style));
     a11y::install(hwnd);
     position(hwnd);
-    change_page(hwnd, state, 0);
+    change_page(hwnd, state, START_PAGE.swap(0, Ordering::Relaxed));
     SetFocus(GetDlgItem(hwnd, NAV));
 }
 
@@ -1708,6 +1735,18 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
                     });
                 return 1;
             }
+            if id == agents::PROGRESS {
+                // GTK's agent progress: a thin accent bar on a faint trough.
+                let r = item.rcItem;
+                let filled = r.left + ((r.right - r.left) as f32 * agents::progress_fraction()) as i32;
+                let _ = state.chrome.paint(item.hDC, r, style.card, |canvas| {
+                    canvas.pill(r, mix(style.card, style.text, 12), None);
+                    if filled > r.left + (r.bottom - r.top) {
+                        canvas.pill(RECT { right: filled, ..r }, style.accent, None);
+                    }
+                });
+                return 1;
+            }
             if is_switch(id) {
                 draw_switch(state, item, GetWindowLongPtrW(item.hwndItem, GWLP_USERDATA) != 0);
                 return 1;
@@ -1735,13 +1774,14 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
                 WORKSPACE..=1603 => OPTIONS[(id - WORKSPACE) as usize].0 == values.theme,
                 STUDY..=1607 => OPTIONS[(id - STUDY) as usize].0 == values.fullscreen,
                 TEXT_SIZE..=1753 => (id - TEXT_SIZE) as u8 == values.preferences.interface_size.min(3),
+                _ if agents::owns(id) => agents::selected(state, id).unwrap_or(false),
                 _ => navigation && (id - NAV) as usize == state.page.get(),
             };
             let segment = segment_group(id);
             let choice = is_choice(id);
             // GTK: the chosen page on a tonal pill, the chosen segment on the
             // accent, buttons on the secondary container, one filled action.
-            let (fill, text) = match (navigation, selected) {
+            let (fill, mut text) = match (navigation, selected) {
                 (true, true) => (style.secondary, style.on_secondary),
                 (true, false) => (style.background, style.text),
                 (false, true) => (style.accent, style.on_accent),
@@ -1749,6 +1789,11 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
                 _ if id == PY_FIX => (style.accent, style.on_accent),
                 _ => (style.secondary, style.on_secondary),
             };
+            // An unavailable button (a cloud Copy before the link is online)
+            // keeps its shape, its caption faded, as GTK's insensitive buttons.
+            if item.itemState & windows_sys::Win32::UI::Controls::ODS_DISABLED != 0 {
+                text = mix(fill, text, 45);
+            }
             let backdrop = if navigation { style.background } else { style.card };
             // The chosen page shows by its fill; a ring would only repeat it.
             let focus = item.itemState & ODS_FOCUS != 0 && item.itemState & 0x200 == 0 && !(navigation && selected);
@@ -1761,7 +1806,7 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
                         let (outer, inner) = (scale(hwnd, 22) as f32, scale(hwnd, 10) as f32);
                         let radii = match id - first {
                             0 => [outer, inner, inner, outer],
-                            3 => [inner, outer, outer, inner],
+                            n if n == segment_len(first) - 1 => [inner, outer, outer, inner],
                             _ => [inner; 4],
                         };
                         canvas.corners(item.rcItem, radii, fill);
@@ -1832,6 +1877,18 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
                 state.scroll.set(next);
                 position(hwnd);
             }
+            return 1;
+        }
+        WM_COMMAND if agents::owns((w & 0xffff) as i32) => {
+            agents::command(hwnd, state, (w & 0xffff) as i32, (w >> 16) as u32);
+            return 1;
+        }
+        agents::EVENT if l != 0 => {
+            agents::added(hwnd, state, *Box::from_raw(l as *mut (usize, Result<(), String>)));
+            return 1;
+        }
+        WM_TIMER if w == agents::COPIED_TIMER => {
+            agents::copied_done(hwnd, state);
             return 1;
         }
         UPDATE_EVENT if l != 0 => {
@@ -1928,12 +1985,6 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
         }
         WM_COMMAND if (w >> 16) == 0 && (w & 0xffff) as i32 == THEME_IMPORT => {
             import_theme(hwnd, state);
-            return 1;
-        }
-        WM_COMMAND if (w >> 16) == 0 && (w & 0xffff) as i32 == AGENTS_OPEN => {
-            // Close Settings, then open the agent dialog from the main window.
-            PostMessageW(GetWindow(hwnd, GW_OWNER), WM_COMMAND, 128, 0);
-            PostMessageW(hwnd, WM_COMMAND, IDCANCEL as usize, 0);
             return 1;
         }
         WM_COMMAND if (w >> 16) == 0 && (w & 0xffff) as i32 == UPDATES => {

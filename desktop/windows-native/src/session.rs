@@ -211,6 +211,10 @@ impl Default for Preferences {
 pub struct Session {
     /// Live Agent Access: the local bridge `reze agent mcp` talks to.
     pub live_agents: bool,
+    /// The shared services' other settings (Cloud MCP: `cloudMode`,
+    /// `cloudHostname`, `cloudTokenInLink`, `cloudQuickUrl`), as GTK keeps them.
+    #[serde(default)]
+    pub services: serde_json::Map<String, serde_json::Value>,
     pub paths: Vec<PathBuf>,
     pub modes: BTreeMap<PathBuf, Mode>,
     /// Settings › Writing › New notes folder (None: Downloads, as GTK).
