@@ -1,0 +1,67 @@
+# Reze's Android builds of cloudflared for the phone's Cloud MCP quick link.
+# The app downloads one on first use and checks it against the SHA-256 pinned
+# in android/.../QuickLink.kt, so update both together.
+name: Android cloudflared
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: cloudflared release tag to build
+        required: true
+        default: "2026.12.0"
+      publish:
+        description: Publish as release cloudflared-android-<version>
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: cloudflare/cloudflared
+          ref: ${{ inputs.version }}
+          path: cloudflared
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cloudflared/go.mod
+          cache: false
+      - name: Build for Android (arm64, arm, amd64)
+        working-directory: cloudflared
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p ../out
+          build() {
+            local goarch=$1 cc=$2 name=$3 extra=${4:-}
+            env CGO_ENABLED=1 GOOS=android GOARCH=$goarch $extra CC="$ndk/$cc" GOFLAGS=-mod=mod \
+              go build -trimpath -ldflags "-s -w -X main.Version=$VERSION -X main.BuildTime=reze-android" \
+              -o ../out/$name ./cmd/cloudflared
+          }
+          build arm64 aarch64-linux-android26-clang cloudflared-android-arm64
+          build arm armv7a-linux-androideabi26-clang cloudflared-android-arm GOARM=7
+          build amd64 x86_64-linux-android26-clang cloudflared-android-amd64
+          cd ../out
+          sha256sum cloudflared-android-* | tee SHA256SUMS
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudflared-android-${{ inputs.version }}
+          path: out/*
+      - name: Publish release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "cloudflared-android-$VERSION" out/* -R "$GITHUB_REPOSITORY" \
+            --title "cloudflared $VERSION for Reze on Android" \
+            --notes "Built by .github/workflows/android-cloudflared.yml from cloudflare/cloudflared $VERSION (Apache-2.0) for Reze's Android quick link. Not a Reze release." \
+            --latest=false
