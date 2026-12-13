@@ -7,7 +7,7 @@
 //! source links. Every suggestion carries exact byte offsets and is only
 //! offered when the result is structurally valid; code, links and existing
 //! valid math are never touched.
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -240,15 +240,60 @@ fn repaired_formula(body: &str) -> Option<String> {
 
 struct Context<'a> {
     markdown: &'a str,
-    protected: Vec<(usize, usize)>,
-    math: Vec<(usize, usize)>,
+    protected: Spans,
+    math: Spans,
     tables: Vec<(usize, usize)>,
     headings: Vec<(usize, usize)>,
     changes: Vec<Repair>,
+    /// The changes' byte ranges (they never overlap), for quick lookups.
+    taken: std::collections::BTreeMap<usize, usize>,
 }
 
-fn overlaps(ranges: &[(usize, usize)], from: usize, to: usize) -> bool {
-    ranges.iter().any(|&(start, end)| from < end && to > start)
+/// Byte ranges (possibly nested) sorted by start, with the furthest end
+/// reached so far: overlap queries take a binary search, not a scan of
+/// every formula or link, so a note with thousands stays linear.
+#[derive(Default)]
+struct Spans {
+    ranges: Vec<(usize, usize)>,
+    reach: Vec<usize>,
+}
+
+impl Spans {
+    fn new(mut ranges: Vec<(usize, usize)>) -> Self {
+        ranges.sort_unstable();
+        let mut spans = Self { ranges, reach: Vec::new() };
+        spans.index();
+        spans
+    }
+
+    fn index(&mut self) {
+        let mut furthest = 0;
+        self.reach = self.ranges.iter().map(|&(_, end)| {
+            furthest = furthest.max(end);
+            furthest
+        }).collect();
+    }
+
+    fn insert(&mut self, range: (usize, usize)) {
+        let at = self.ranges.partition_point(|known| *known < range);
+        self.ranges.insert(at, range);
+        self.index();
+    }
+
+    fn overlaps(&self, from: usize, to: usize) -> bool {
+        let count = self.ranges.partition_point(|&(start, _)| start < to);
+        count > 0 && self.reach[count - 1] > from
+    }
+
+    /// The ranges overlapping `from..to`.
+    fn overlapping(&self, from: usize, to: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let count = self.ranges.partition_point(|&(start, _)| start < to);
+        (0..count)
+            .rev()
+            .take_while(move |&index| self.reach[index] > from)
+            .map(move |index| self.ranges[index])
+            .filter(move |&(_, end)| end > from)
+    }
 }
 
 impl Context<'_> {
@@ -258,21 +303,17 @@ impl Context<'_> {
             || !self.markdown.is_char_boundary(from)
             || !self.markdown.is_char_boundary(to)
             || self.markdown[from..to] == after
-            || overlaps(&self.protected, from, to)
-            || !inside_math && overlaps(&self.math, from, to)
-            || self.changes.iter().any(|change| from < change.to && to > change.from)
+            || self.protected.overlaps(from, to)
+            || !inside_math && self.math.overlaps(from, to)
+            || self.changed(from, to)
         {
             return;
         }
         // Never rewrite a fragment of a longer formula.
-        if self
-            .math
-            .iter()
-            .any(|&(start, end)| from < end && to > start && (from != start || to != end))
-        {
+        if self.math.overlapping(from, to).any(|(start, end)| from != start || to != end) {
             return;
         }
-        self.changes.push(Repair {
+        self.push(Repair {
             from,
             to,
             before: self.markdown[from..to].to_owned(),
@@ -281,25 +322,32 @@ impl Context<'_> {
         });
     }
 
+    /// An earlier change overlaps `from..to`.
+    fn changed(&self, from: usize, to: usize) -> bool {
+        self.taken.range(..to).next_back().is_some_and(|(_, &end)| end > from)
+    }
+
+    fn push(&mut self, repair: Repair) {
+        self.taken.insert(repair.from, repair.to);
+        self.changes.push(repair);
+    }
+
     /// As `add`, for a span that may swallow whole formulas but never part
     /// of one.
     fn add_covering(&mut self, from: usize, to: usize, after: String, reason: &'static str) {
-        let partial = self
-            .math
-            .iter()
-            .any(|&(start, end)| from < end && to > start && (start < from || end > to));
+        let partial = self.math.overlapping(from, to).any(|(start, end)| start < from || end > to);
         if partial
             || self.changes.len() >= LIMIT
             || to > self.markdown.len()
             || !self.markdown.is_char_boundary(from)
             || !self.markdown.is_char_boundary(to)
             || self.markdown[from..to] == after
-            || overlaps(&self.protected, from, to)
-            || self.changes.iter().any(|change| from < change.to && to > change.from)
+            || self.protected.overlaps(from, to)
+            || self.changed(from, to)
         {
             return;
         }
-        self.changes.push(Repair { from, to, before: self.markdown[from..to].to_owned(), after, reason });
+        self.push(Repair { from, to, before: self.markdown[from..to].to_owned(), after, reason });
     }
 
     fn in_table(&self, at: usize) -> bool {
@@ -348,12 +396,14 @@ fn escape_pipes(body: &str) -> String {
 fn scan(markdown: &str) -> Context<'_> {
     let mut context = Context {
         markdown,
-        protected: Vec::new(),
-        math: Vec::new(),
+        protected: Spans::default(),
+        math: Spans::default(),
         tables: Vec::new(),
         headings: Vec::new(),
         changes: Vec::new(),
+        taken: std::collections::BTreeMap::new(),
     };
+    let (mut protected, mut math) = (Vec::new(), Vec::new());
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
@@ -365,10 +415,8 @@ fn scan(markdown: &str) -> Context<'_> {
             Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::MetadataBlock(_))
             | Event::Code(_)
             | Event::Html(_)
-            | Event::InlineHtml(_) => context.protected.push((range.start, range.end)),
-            Event::Start(Tag::Link { .. } | Tag::Image { .. }) => {
-                context.protected.push((range.start, range.end))
-            }
+            | Event::InlineHtml(_) => protected.push((range.start, range.end)),
+            Event::Start(Tag::Link { .. } | Tag::Image { .. }) => protected.push((range.start, range.end)),
             Event::Start(Tag::Table(_)) => context.tables.push((range.start, range.end)),
             Event::Start(Tag::Heading { .. }) => context.headings.push((range.start, range.end)),
             _ => {}
@@ -376,12 +424,11 @@ fn scan(markdown: &str) -> Context<'_> {
     }
     for (event, range) in Parser::new_ext(markdown, options | Options::ENABLE_MATH).into_offset_iter() {
         if matches!(event, Event::InlineMath(_) | Event::DisplayMath(_)) {
-            context.math.push((range.start, range.end));
-        }
-        if let Event::End(TagEnd::Table) = event {
-            let _ = range;
+            math.push((range.start, range.end));
         }
     }
+    context.protected = Spans::new(protected);
+    context.math = Spans::new(math);
     context
 }
 
@@ -474,7 +521,7 @@ fn escaped_delimiters(context: &mut Context) {
 /// Existing `$…$` and `$$…$$` whose body is invalid or Markdown-escaped.
 fn existing_math(context: &mut Context) {
     let markdown = context.markdown;
-    let ranges = context.math.clone();
+    let ranges = context.math.ranges.clone();
     for (from, to) in ranges {
         let raw = &markdown[from..to];
         let (fence, body) = if let Some(body) = raw.strip_prefix("$$").and_then(|rest| rest.strip_suffix("$$")) {
@@ -597,13 +644,13 @@ fn dollar_runs(context: &mut Context) {
         let after = format!("${style}{body}$");
         let to = close + 1;
         if context.changes.len() >= LIMIT
-            || overlaps(&context.protected, from, to)
-            || context.changes.iter().any(|change| from < change.to && to > change.from)
+            || context.protected.overlaps(from, to)
+            || context.changed(from, to)
             || markdown[from..to] == after
         {
             continue;
         }
-        context.changes.push(Repair {
+        context.push(Repair {
             from,
             to,
             before: markdown[from..to].to_owned(),
@@ -611,7 +658,7 @@ fn dollar_runs(context: &mut Context) {
             reason: "Collapse repeated math dollar delimiters",
         });
         // Later passes must not wrap the inside of this span.
-        context.math.push((from, to));
+        context.math.insert((from, to));
     }
 }
 
@@ -750,7 +797,7 @@ fn inline_commands(context: &mut Context) {
     let bytes = markdown.as_bytes();
     for found in START.find_iter(markdown) {
         let from = found.start();
-        if overlaps(&context.protected, from, found.end()) || overlaps(&context.math, from, found.end()) {
+        if context.protected.overlaps(from, found.end()) || context.math.overlaps(from, found.end()) {
             continue;
         }
         // Already after an opening `$` (however malformed the formula is):
@@ -836,7 +883,7 @@ fn tracking_links(context: &mut Context) {
     });
     let markdown = context.markdown;
     // Links themselves are protected; this repair only edits the URL tail.
-    let protected = std::mem::take(&mut context.protected);
+    let protected = std::mem::take(&mut context.protected).ranges;
     let mut kept = Vec::new();
     for capture in TRACKING.captures_iter(markdown) {
         let whole = capture.get(0).unwrap();
@@ -852,10 +899,12 @@ fn tracking_links(context: &mut Context) {
         kept.push((whole.start(), whole.end(), format!("]({url})")));
     }
     // Restore protection for every other repair, but allow these URL edits.
-    context.protected = protected
-        .into_iter()
-        .filter(|&(start, end)| !kept.iter().any(|&(from, to, _)| from >= start && to <= end))
-        .collect();
+    context.protected = Spans::new(
+        protected
+            .into_iter()
+            .filter(|&(start, end)| !kept.iter().any(|&(from, to, _)| from >= start && to <= end))
+            .collect(),
+    );
     for (from, to, after) in kept {
         context.add(from, to, after, "Remove chat tracking from a cited link", false);
     }
@@ -911,6 +960,25 @@ pub fn repair_pasted(text: &str, before: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn span_lookups_match_a_scan() {
+        // Nested and disjoint ranges, as links inside HTML or formulas.
+        let ranges = vec![(50, 60), (0, 100), (10, 20), (30, 35), (120, 130), (125, 127)];
+        let spans = super::Spans::new(ranges.clone());
+        for from in 0..140 {
+            for to in from..140 {
+                let scanned: Vec<_> = ranges.iter().copied().filter(|&(start, end)| from < end && to > start).collect();
+                assert_eq!(spans.overlaps(from, to), !scanned.is_empty(), "{from}..{to}");
+                let mut found: Vec<_> = spans.overlapping(from, to).collect();
+                found.sort_unstable();
+                let mut scanned = scanned;
+                scanned.sort_unstable();
+                assert_eq!(found, scanned, "{from}..{to}");
+            }
+        }
+    }
+
 
     fn fixed(markdown: &str) -> String {
         apply_repairs(markdown, &suggest_repairs(markdown))
