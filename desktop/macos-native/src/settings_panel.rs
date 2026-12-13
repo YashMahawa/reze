@@ -865,7 +865,10 @@ fn switch_row(button: &NSButton) {
     let frame = button.frame();
     let title = NSTextField::labelWithString(&button.title(), mtm);
     title.setFont(button.font().as_deref());
-    title.setFrame(NSRect::new(NSPoint::new(frame.origin.x + 2.0, frame.origin.y), NSSize::new((frame.size.width - 64.0).max(40.0), frame.size.height)));
+    // Centred on the switch, whatever the row's height.
+    let height = title.fittingSize().height.ceil();
+    let y = frame.origin.y + ((frame.size.height - height) / 2.0).max(0.0);
+    title.setFrame(NSRect::new(NSPoint::new(frame.origin.x, y), NSSize::new((frame.size.width - 64.0).max(40.0), height)));
     title.setAccessibilityElement(false);
     parent.addSubview(&title);
     if let Some(toggle) = crate::segments::Toggle::over(button) {
