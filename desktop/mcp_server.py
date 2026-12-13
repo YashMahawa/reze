@@ -1608,6 +1608,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Publish this server on a free Cloudflare quick tunnel (no account; installs cloudflared "
                              "into ~/.local/share/super-md/bin if missing) and print the links. Implies "
                              "--transport streamable-http --tunnel --path-token; makes a token if none is given.")
+    parser.add_argument("--report-tunnel-port", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--wait-for-parent", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.wait_for_parent:
@@ -1651,7 +1652,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         is_loopback = args.host in ("127.0.0.1", "localhost", "::1")
-        if not (0 if args.quick_tunnel else 1) <= args.port <= 65535:
+        report_port = args.report_tunnel_port and args.tunnel and args.host == "127.0.0.1"
+        if not (0 if args.quick_tunnel or report_port else 1) <= args.port <= 65535:
             raise ValueError("port must be between 1 and 65535")
         token = _token(args)
         import uvicorn
@@ -1686,12 +1688,16 @@ def main(argv: list[str] | None = None) -> int:
             options = dict(host=args.host, port=args.port, access_log=False,
                            timeout_keep_alive=10, timeout_graceful_shutdown=3,
                            limit_concurrency=64, log_level="warning")
-            if args.quick_tunnel:
+            if args.quick_tunnel or report_port:
                 listener = quick_tunnel_listener(args.host, args.port)
                 options["port"] = listener.getsockname()[1]
                 # Reserve the socket before launching cloudflared, so its
                 # public URL can never forward to a different local listener.
-                tunnel = start_quick_tunnel(options["port"], token, host=args.host)
+                if args.quick_tunnel:
+                    tunnel = start_quick_tunnel(options["port"], token, host=args.host)
+                else:
+                    # The Mac app must only forward to a socket this server owns.
+                    print(f"reze-tunnel-port {options['port']}", file=sys.stderr, flush=True)
                 uvicorn.Server(uvicorn.Config(app, **options)).run(sockets=[listener])
             else:
                 uvicorn.run(app, **options)
