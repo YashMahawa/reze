@@ -548,6 +548,8 @@ internal class NativeLiveEditor(
     /** A tapped picture or diagram (not on the caret's line), for the immersive viewer. */
     var onOpenSteps: ((StepDeck) -> Unit)? = null
     var onOpenPicture: ((ViewerRequest) -> Unit)? = null
+    /** A linked picture's tap follows its link, as Read's does. */
+    var onOpenLink: ((String) -> Unit)? = null
 
     // Live mode reads first: a single tap only opens pictures and decks, and
     // a double tap starts editing where it lands, so scrolling and reading
@@ -611,7 +613,8 @@ internal class NativeLiveEditor(
         val content = text ?: return false
         val offset = offsetAt(x, y).takeIf { it >= 0 } ?: return false
         return content.getSpans(offset, offset, StepPreview::class.java).isNotEmpty() ||
-            content.getSpans(offset, offset, Picture::class.java).isNotEmpty()
+            content.getSpans(offset, offset, Picture::class.java).isNotEmpty() ||
+            linkedPictureAt(content, offset) != null
     }
 
     /**
@@ -655,6 +658,11 @@ internal class NativeLiveEditor(
                 return true
             }
         }
+        // `[![alt](picture)](target)`: the picture is a link card, followed
+        // as Read follows it (the tap may land on its hidden `](target)`).
+        linkedPictureAt(content, offset)?.let { target ->
+            onOpenLink?.let { follow -> follow(target); return true }
+        }
         val open = onOpenPicture ?: return false
         if (content.getSpans(offset, offset, Picture::class.java).isEmpty()) return false
         val element = parsed?.elements?.firstOrNull { offset >= it.start && offset <= it.end && (it.kind == "image" || it.kind == "diagram") } ?: return false
@@ -673,6 +681,20 @@ internal class NativeLiveEditor(
             }
         })
         return true
+    }
+
+    /** The link of a linked picture whose source (link included) holds `offset`. */
+    private fun linkedPictureAt(content: CharSequence, offset: Int): String? =
+        parsed?.elements?.asSequence()?.filter { it.kind == "image" && offset >= it.start - 1 && offset <= it.end + 2050 }
+            ?.firstNotNullOfOrNull { element -> linkAround(content, element.start, element.end)?.takeIf { offset <= it.second + 1 }?.first }
+
+    /** The target of a `[…](target)` wrapping exactly `start..end`, and its `)`. */
+    private fun linkAround(content: CharSequence, start: Int, end: Int): Pair<String, Int>? {
+        if (start < 1 || content[start - 1] != '[' || end + 2 > content.length) return null
+        if (content[end] != ']' || content[end + 1] != '(') return null
+        val close = (end + 2 until minOf(content.length, end + 2050)).firstOrNull { content[it] == ')' || content[it] == '\n' } ?: return null
+        if (content[close] != ')') return null
+        return content.subSequence(end + 2, close).toString().trim().substringBefore(' ').trim('<', '>').takeIf { it.isNotEmpty() }?.let { it to close }
     }
 
     private val pxPerPt get() = Pictures.mathScale(textSize)

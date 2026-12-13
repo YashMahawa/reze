@@ -1449,6 +1449,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     onPeekLink = { peekLink.value(it) }
                                     onPlainTap = { plainTap.value() }
                                     onOpenPicture = { openViewer.value(it) }
+                                    onOpenLink = { followLink.value(it) }
                                     onOpenSteps = { openSteps.value(it) }
                                     this.initialReadingOffset = if (state.restorePosition) readingOffsets.getInt(id).coerceAtMost(state.active.content.length) else null
                                     onReadingOffsetChanged = { offset -> onOffset.value(offset) }
