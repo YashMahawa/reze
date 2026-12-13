@@ -977,6 +977,83 @@ impl ReaderView {
         self.queue_draw();
     }
 
+    /// `update_decorations` within `window` only: the bands wholly inside
+    /// it are replaced by `decorations` wholly inside it, and every other
+    /// band (its marks moved with the text) stays, so a keystroke never
+    /// rebuilds the whole note's bands.
+    pub(super) fn update_decorations_in(
+        &self,
+        buffer: &gtk::TextBuffer,
+        decorations: Vec<Decoration>,
+        window: std::ops::Range<i32>,
+    ) {
+        use gtk::subclass::prelude::ObjectSubclassIsExt;
+        if window.start <= 0 && window.end >= buffer.char_count() {
+            return self.update_decorations(buffer, decorations);
+        }
+        let inside = |start: i32, end: i32| window.start <= start && end <= window.end;
+        let mut bands = self.imp().bands.borrow_mut();
+        let foreign = bands.iter().flatten().next().is_some_and(|band| band.start.buffer().as_ref() != Some(buffer));
+        if foreign {
+            drop(bands);
+            return self.update_decorations(buffer, decorations);
+        }
+        let mut fresh = [Vec::new(), Vec::new()];
+        for item in decorations.into_iter().filter(|item| inside(item.start, item.end)) {
+            let index = usize::from(matches!(item.kind, Kind::Callout(..) | Kind::Code(..)));
+            fresh[index].push(Band {
+                start: buffer.create_mark(None, &buffer.iter_at_offset(item.start), true),
+                end: buffer.create_mark(None, &buffer.iter_at_offset(item.end), false),
+                kind: item.kind,
+            });
+        }
+        let mut changed = false;
+        let at = |mark: &gtk::TextMark| buffer.iter_at_mark(mark).offset();
+        for (series, fresh) in bands.iter_mut().zip(fresh) {
+            // Each series is in text order: only bands starting in the
+            // window can lie wholly in it.
+            let first = series.partition_point(|band| at(&band.start) < window.start);
+            let last = first + series[first..].partition_point(|band| at(&band.start) <= window.end);
+            let mut region: Vec<Band> = series.drain(first..last).collect();
+            let before = region.len();
+            region.retain(|band| {
+                let keep = !inside(at(&band.start), at(&band.end));
+                if !keep {
+                    buffer.delete_mark(&band.start);
+                    buffer.delete_mark(&band.end);
+                }
+                keep
+            });
+            changed |= region.len() != before || !fresh.is_empty();
+            region.extend(fresh);
+            region.sort_by_cached_key(|band| at(&band.start));
+            series.splice(first..first, region);
+        }
+        drop(bands);
+        if changed {
+            self.queue_draw();
+        }
+    }
+
+    /// The bands drawn (series, start, end), for tests.
+    #[cfg(test)]
+    pub(super) fn band_offsets(&self) -> Vec<(usize, i32, i32)> {
+        use gtk::subclass::prelude::ObjectSubclassIsExt;
+        let bands = self.imp().bands.borrow();
+        let mut out: Vec<_> = bands
+            .iter()
+            .enumerate()
+            .flat_map(|(series, bands)| {
+                bands.iter().map(move |band| {
+                    let buffer = band.start.buffer().unwrap();
+                    (series, buffer.iter_at_mark(&band.start).offset(), buffer.iter_at_mark(&band.end).offset())
+                })
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
     pub(super) fn add_table(
         &self,
         anchor: &gtk::TextChildAnchor,
