@@ -240,6 +240,8 @@ const PALETTE_COMMANDS: &[(usize, &str)] = &[
     (SEARCH_FOLDER, "Search across notes"),
 ];
 const EXPORT_DONE: u32 = WM_APP + 3;
+/// A pasted YouTube card's title arrived: lparam is a Box<(card, updated)>.
+const YOUTUBE_TITLE: u32 = WM_APP + 91;
 const RECENT_FIRST: usize = 200;
 const EDIT: usize = 110;
 const RENDERED: usize = 111;
@@ -3663,6 +3665,12 @@ impl Window {
             .or_else(|| plain.map(|text| {
                 editor::paste_plain(text, &before, self.session.borrow().preferences.latex_autofix)
             }));
+        // A card is a block of its own, like a picture; its title follows.
+        if let Some(card) = replacement.as_ref().filter(|text| text.starts_with("[![YouTube video](")) {
+            self.insert_block(card);
+            fetch_youtube_title(GetParent(self.source.get()), card.clone());
+            return true;
+        }
         if let Some(replacement) = replacement {
             let caret = start + replacement.chars().count();
             self.apply_edit(
@@ -3676,6 +3684,22 @@ impl Window {
             );
         }
         true
+    }
+
+    /// GTK's title for a pasted YouTube card, if the card is still there;
+    /// the caret keeps its place.
+    unsafe fn retitle_card(&self, card: &str, updated: String) {
+        let text = self.source_text();
+        let Some(at) = text.find(card) else { return };
+        let start = text[..at].chars().count();
+        let end = start + card.chars().count();
+        let shift = |at: usize| if at >= end { at + updated.chars().count() - card.chars().count() } else { at.min(start) };
+        let (from, to) = self.selection(&text);
+        let select = (shift(from), shift(to));
+        self.apply_edit(&text, Edit { start, end, text: updated, select });
+        if self.mode.get() != Mode::Source {
+            self.render();
+        }
     }
 
     fn wiki_candidates(&self) -> Vec<(String, PathBuf)> {
@@ -6984,6 +7008,10 @@ unsafe extern "system" fn window_proc(
             }
         }
         EXPORT_DONE => window.finish_export(hwnd),
+        YOUTUBE_TITLE if lparam != 0 => {
+            let (card, updated) = *Box::from_raw(lparam as *mut (String, String));
+            window.retitle_card(&card, updated);
+        }
         services::SERVICE_TASK if lparam != 0 => services::task(hwnd, lparam),
         WM_TIMER if wparam == services::SERVICE_TIMER => services::timer(hwnd),
         WM_GETMINMAXINFO if lparam != 0 => {
@@ -8082,4 +8110,35 @@ fn in_rect(rect: RECT, lparam: LPARAM) -> bool {
     let x = (lparam & 0xffff) as i16 as i32;
     let y = ((lparam >> 16) & 0xffff) as i16 as i32;
     (rect.left..rect.right).contains(&x) && (rect.top..rect.bottom).contains(&y)
+}
+
+/// Asks YouTube's oEmbed for a pasted card's title off the UI thread, as
+/// GTK does, and posts the retitled card back to the window.
+fn fetch_youtube_title(hwnd: HWND, card: String) {
+    let Some(url) = card.rsplit_once("](").map(|(_, url)| url.trim_end_matches(')').to_owned()) else { return };
+    let escaped: String = url
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (byte as char).to_string(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect();
+    let endpoint = format!("https://www.youtube.com/oembed?format=json&url={escaped}");
+    let target = hwnd as isize;
+    std::thread::spawn(move || {
+        let Some(body) = crate::media::web_image_curl::fetch(&endpoint).filter(|body| body.len() <= 64 * 1024) else { return };
+        let Some(title) = serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|json| json.get("title")?.as_str().map(str::to_owned))
+        else {
+            return;
+        };
+        let Some(updated) = smd_document::editing::youtube_markdown(&url, &title) else { return };
+        let message = Box::into_raw(Box::new((card, updated)));
+        unsafe {
+            if PostMessageW(target as HWND, YOUTUBE_TITLE, 0, message as isize) == 0 {
+                drop(Box::from_raw(message));
+            }
+        }
+    });
 }

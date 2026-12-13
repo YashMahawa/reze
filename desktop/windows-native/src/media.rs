@@ -1,5 +1,5 @@
 #[path = "../../web_image_curl.rs"]
-mod web_image_curl;
+pub(crate) mod web_image_curl;
 
 use crate::formulas::Picture;
 use resvg::{tiny_skia, usvg};
