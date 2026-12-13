@@ -480,7 +480,13 @@ internal fun NativeDocumentRead(
                             readItemOffset(items[index]).takeIf { it >= 0 }?.let(onSourceTap)
                     }
                 }) {
-                    if (index == 0) properties?.let { PropertiesCard(it, context.size) }
+                    if (index == 0) properties?.let {
+                        PropertiesCard(it, context.size)
+                        // GTK's card keeps `margin: 0 0 1.65em` at its max(13px, .86em)
+                        // size, collapsing with the first block's top (the card pads 16 dp).
+                        val below = maxOf(1.65f * maxOf(13f, 0.86f * context.size), readMargins(items[0], context.size).first) - 16f
+                        if (below > 0f) androidx.compose.foundation.layout.Spacer(Modifier.height(below.dp))
+                    }
                     ReadGap(items.getOrNull(index - 1), items[index], context.size)
                     ReadItemView(items[index], context)
                 }
@@ -536,8 +542,12 @@ private fun ReadBlock(block: NativeReadBlock, context: ReadContext) {
         "heading" -> {
             val scale = headingScale[(block.level - 1).coerceIn(0, 5)]
             // Headings get room above them, as on the desktop apps, so sections read apart.
-            Paragraph(block.runs, context, context.size * scale, Modifier.semantics { heading() },
-                weight = if (block.level == 1) FontWeight.ExtraBold else FontWeight.Bold, leading = 1.23f, align = textAlignFor(block.align))
+            Column(Modifier.semantics { heading() }) {
+                Paragraph(block.runs, context, context.size * scale, Modifier,
+                    weight = if (block.level == 1) FontWeight.ExtraBold else FontWeight.Bold, leading = 1.23f, align = textAlignFor(block.align))
+                // A second-level heading is ruled off, as on GTK: a hairline .36em below.
+                if (block.level == 2) HorizontalDivider(Modifier.padding(top = (context.size * scale * 0.36f).dp), color = palette.outlineVariant)
+            }
         }
         // Paragraphs breathe (about 0.9 em apart); list items sit closer but
         // still clear of each other. As on GTK, a list marker hangs in its own
