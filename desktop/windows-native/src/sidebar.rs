@@ -508,25 +508,32 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 } else {
                     model.colors.text
                 };
+                // DrawTextW reads its text even when told it is empty, and
+                // an empty Vec's pointer is dangling: draw only real text.
                 let prefix: Vec<u16> = prefix.encode_utf16().collect();
-                let mut size = SIZE::default();
-                GetTextExtentPoint32W(dc, prefix.as_ptr(), prefix.len() as i32, &mut size);
-                SetTextColor(
-                    dc,
-                    if row.folder && position != model.selected {
-                        model.colors.tertiary
-                    } else {
-                        ink
-                    },
-                );
-                DrawTextW(
-                    dc,
-                    prefix.as_ptr(),
-                    prefix.len() as i32,
-                    &mut rect.clone(),
-                    DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
-                );
-                rect.left += size.cx;
+                if !prefix.is_empty() {
+                    let mut size = SIZE::default();
+                    GetTextExtentPoint32W(dc, prefix.as_ptr(), prefix.len() as i32, &mut size);
+                    SetTextColor(
+                        dc,
+                        if row.folder && position != model.selected {
+                            model.colors.tertiary
+                        } else {
+                            ink
+                        },
+                    );
+                    DrawTextW(
+                        dc,
+                        prefix.as_ptr(),
+                        prefix.len() as i32,
+                        &mut rect.clone(),
+                        DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+                    );
+                    rect.left += size.cx;
+                }
+                if name.is_empty() {
+                    continue;
+                }
                 let units: Vec<u16> = name.encode_utf16().collect();
                 let mut extent = SIZE::default();
                 GetTextExtentPoint32W(dc, units.as_ptr(), units.len() as i32, &mut extent);

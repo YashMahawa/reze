@@ -351,6 +351,9 @@ struct Document {
     mode: Mode,
     reader_anchor: read_surface::Anchor,
     source_anchor: isize,
+    /// The editor's selection when this tab was left, as GTK keeps each
+    /// tab's caret.
+    caret: Option<(usize, usize)>,
     step_positions: crate::projection::StepPositions,
     /// This tab's own undo history, kept across tab switches (the shared
     /// editor's undo stack is cleared when another note loads into it):
@@ -2192,6 +2195,9 @@ impl Window {
         }
         if self.source_loaded.get() {
             document.source_anchor = visible_character(self.source.get());
+            let (mut start, mut end) = (0u32, 0u32);
+            SendMessageW(self.source.get(), EM_GETSEL, &mut start as *mut u32 as usize, &mut end as *mut u32 as isize);
+            document.caret = Some((start as usize, end as usize));
         }
         document.mode = self.mode.get();
     }
@@ -2380,6 +2386,10 @@ impl Window {
             let text = wide(self.document.borrow().text());
             self.set_editor_text(text.as_ptr());
             self.source_loaded.set(true);
+            let caret = self.document.borrow().caret;
+            if let Some((start, end)) = caret {
+                SendMessageW(self.source.get(), EM_SETSEL, start, end as isize);
+            }
             restore_character(self.source.get(), self.document.borrow().source_anchor);
         }
         true
