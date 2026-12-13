@@ -522,4 +522,24 @@
     <string name="replaced_count">Замінено: %1$d</string>
     <string name="source_line_numbers">Номери рядків і згортання у вихідному коді</string>
     <string name="report_bug">Повідомити про помилку</string>
+    <string name="quick_link">Швидке посилання</string>
+    <string name="quick_link_idle">Отримайте публічне посилання MCP за кілька секунд. Обліковий запис не потрібен.</string>
+    <string name="get_a_link">Отримати посилання</string>
+    <string name="getting_link">Отримання посилання…</string>
+    <string name="quick_link_online">У мережі</string>
+    <string name="stop">Зупинити</string>
+    <string name="copy">Копіювати</string>
+    <string name="access_token">Токен доступу</string>
+    <string name="token_in_link">Додати токен доступу в посилання</string>
+    <string name="could_not_get_link">Не вдалося отримати посилання</string>
+    <string name="try_again">Повторити</string>
+    <string name="quick_link_expired">Ваше останнє посилання (%1$s) перестало працювати після закриття Reze. Швидкі посилання щоразу змінюються: отримайте нове й передайте його агентам.</string>
+    <string name="quick_link_relay">Ретранслятор</string>
+    <string name="quick_link_intro">Відкривайте нотатки, відкриті тут, із claude.ai, ChatGPT або агента на іншому комп’ютері. Натисніть «Отримати посилання»: Reze відкриє на цьому телефоні безкоштовний швидкий тунель Cloudflare, без облікового запису й без сервера Reze.</string>
+    <string name="quick_link_downloading">Завантаження інструмента тунелю: %1$s з %2$s</string>
+    <string name="quick_link_first_use">Перше посилання завантажить у Reze інструмент тунелю Cloudflare (близько 10 МБ).</string>
+    <string name="quick_link_online_body">Агенти можуть звертатися до відкритих тут нотаток, доки ви не натиснете «Зупинити» або не закриєте Reze.</string>
+    <string name="quick_link_paste">Вставте його як власний конектор у claude.ai або ChatGPT. Воно містить ваш токен, тож тримайте його в таємниці. Адреса змінюється щоразу, коли ви отримуєте посилання.</string>
+    <string name="quick_link_header_only">Саме посилання відхиляється: агенти мають надсилати токен доступу в заголовку (Authorization: Bearer).</string>
+    <string name="token_in_link_help">Швидке посилання публічне, тож кожен запит має містити ваш приватний токен. У посиланні це працює з claude.ai і ChatGPT; якщо вимкнено, агенти мають надсилати його в заголовку.</string>
 </resources>

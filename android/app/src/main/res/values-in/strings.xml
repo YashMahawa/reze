@@ -513,4 +513,24 @@
     <string name="replaced_count">Diganti: %1$d</string>
     <string name="source_line_numbers">Nomor baris dan lipatan di Sumber</string>
     <string name="report_bug">Laporkan bug</string>
+    <string name="quick_link">Tautan cepat</string>
+    <string name="quick_link_idle">Dapatkan tautan MCP publik dalam beberapa detik. Tanpa akun.</string>
+    <string name="get_a_link">Buat tautan</string>
+    <string name="getting_link">Membuat tautan Anda…</string>
+    <string name="quick_link_online">Daring</string>
+    <string name="stop">Hentikan</string>
+    <string name="copy">Salin</string>
+    <string name="access_token">Token akses</string>
+    <string name="token_in_link">Masukkan token akses ke dalam tautan</string>
+    <string name="could_not_get_link">Tidak dapat membuat tautan</string>
+    <string name="try_again">Coba lagi</string>
+    <string name="quick_link_expired">Tautan terakhir Anda (%1$s) berhenti berfungsi saat Reze ditutup. Tautan cepat selalu berubah: buat yang baru dan berikan ke agen Anda.</string>
+    <string name="quick_link_relay">Relai</string>
+    <string name="quick_link_intro">Akses catatan yang terbuka di sini dari claude.ai, ChatGPT, atau agen di komputer lain. Tekan Dapatkan tautan: Reze membuka tunnel cepat Cloudflare gratis di ponsel ini, tanpa akun dan tanpa server Reze.</string>
+    <string name="quick_link_downloading">Mengunduh alat tunnel: %1$s dari %2$s</string>
+    <string name="quick_link_first_use">Tautan pertama mengunduh alat tunnel Cloudflare (sekitar 10 MB) ke Reze.</string>
+    <string name="quick_link_online_body">Agen dapat mengakses catatan yang terbuka di sini sampai Anda menekan Berhenti atau menutup Reze.</string>
+    <string name="quick_link_paste">Tempelkan sebagai konektor kustom di claude.ai atau ChatGPT. Tautan ini berisi token Anda, jadi jaga kerahasiaannya. Alamatnya berubah setiap kali Anda mendapatkan tautan.</string>
+    <string name="quick_link_header_only">Tautan ini saja ditolak: agen harus mengirim token akses sebagai header (Authorization: Bearer).</string>
+    <string name="token_in_link_help">Tautan cepat bersifat publik, jadi setiap permintaan harus membawa token pribadi Anda. Di dalam tautan, ini berfungsi dengan claude.ai dan ChatGPT; jika dimatikan, agen harus mengirimnya sebagai header.</string>
 </resources>

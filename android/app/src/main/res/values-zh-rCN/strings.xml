@@ -513,4 +513,24 @@
     <string name="replaced_count">已替换：%1$d</string>
     <string name="source_line_numbers">源码中的行号和折叠</string>
     <string name="report_bug">报告问题</string>
+    <string name="quick_link">快速链接</string>
+    <string name="quick_link_idle">几秒钟内获取公开的 MCP 链接。无需账户。</string>
+    <string name="get_a_link">获取链接</string>
+    <string name="getting_link">正在获取链接…</string>
+    <string name="quick_link_online">在线</string>
+    <string name="stop">停止</string>
+    <string name="copy">复制</string>
+    <string name="access_token">访问令牌</string>
+    <string name="token_in_link">将访问令牌放入链接</string>
+    <string name="could_not_get_link">无法获取链接</string>
+    <string name="try_again">重试</string>
+    <string name="quick_link_expired">你上次的链接（%1$s）已在 Reze 退出时失效。快速链接每次都会改变：获取新链接并交给你的代理。</string>
+    <string name="quick_link_relay">中继</string>
+    <string name="quick_link_intro">从 claude.ai、ChatGPT 或另一台电脑上的智能体访问这里打开的笔记。点按“获取链接”：Reze 会在这部手机上打开一个免费的 Cloudflare 快速隧道，无需账户，也无需 Reze 服务器。</string>
+    <string name="quick_link_downloading">正在下载隧道工具：%1$s / %2$s</string>
+    <string name="quick_link_first_use">首次获取链接时会将 Cloudflare 的隧道工具（约 10 MB）下载到 Reze 中。</string>
+    <string name="quick_link_online_body">在你点按“停止”或关闭 Reze 之前，智能体都可以访问这里打开的笔记。</string>
+    <string name="quick_link_paste">在 claude.ai 或 ChatGPT 中将其粘贴为自定义连接器。它包含你的令牌，请妥善保密。每次获取链接时地址都会改变。</string>
+    <string name="quick_link_header_only">仅凭此链接会被拒绝：智能体必须在请求头中发送访问令牌（Authorization: Bearer）。</string>
+    <string name="token_in_link_help">快速链接是公开的，因此每个请求都必须携带你的私人令牌。放在链接中可用于 claude.ai 和 ChatGPT；关闭后，智能体必须在请求头中发送它。</string>
 </resources>

@@ -513,4 +513,24 @@
     <string name="replaced_count">바꿈: %1$d</string>
     <string name="source_line_numbers">소스에서 줄 번호와 접기</string>
     <string name="report_bug">버그 신고</string>
+    <string name="quick_link">빠른 링크</string>
+    <string name="quick_link_idle">몇 초 만에 공개 MCP 링크를 받으세요. 계정이 필요 없습니다.</string>
+    <string name="get_a_link">링크 받기</string>
+    <string name="getting_link">링크를 받는 중…</string>
+    <string name="quick_link_online">온라인</string>
+    <string name="stop">중지</string>
+    <string name="copy">복사</string>
+    <string name="access_token">액세스 토큰</string>
+    <string name="token_in_link">링크에 액세스 토큰 넣기</string>
+    <string name="could_not_get_link">링크를 받을 수 없음</string>
+    <string name="try_again">다시 시도</string>
+    <string name="quick_link_expired">마지막 링크(%1$s)는 Reze가 종료되면서 작동을 멈췄습니다. 빠른 링크는 매번 바뀝니다. 새 링크를 받아 에이전트에게 주세요.</string>
+    <string name="quick_link_relay">릴레이</string>
+    <string name="quick_link_intro">claude.ai, ChatGPT 또는 다른 컴퓨터의 에이전트에서 여기 열린 노트에 접근하세요. 링크 받기를 누르면 Reze가 이 휴대전화에서 무료 Cloudflare 빠른 터널을 엽니다. 계정도 Reze 서버도 필요 없습니다.</string>
+    <string name="quick_link_downloading">터널 도구 다운로드 중: %1$s / %2$s</string>
+    <string name="quick_link_first_use">첫 링크를 받을 때 Cloudflare 터널 도구(약 10MB)를 Reze에 내려받습니다.</string>
+    <string name="quick_link_online_body">중지를 누르거나 Reze를 닫을 때까지 에이전트가 여기 열린 노트에 접근할 수 있습니다.</string>
+    <string name="quick_link_paste">claude.ai 또는 ChatGPT에 사용자 지정 커넥터로 붙여 넣으세요. 토큰이 들어 있으니 비공개로 유지하세요. 링크를 받을 때마다 주소가 바뀝니다.</string>
+    <string name="quick_link_header_only">이 링크만으로는 거부됩니다. 에이전트는 액세스 토큰을 헤더(Authorization: Bearer)로 보내야 합니다.</string>
+    <string name="token_in_link_help">빠른 링크는 공개되므로 모든 요청에 비공개 토큰이 있어야 합니다. 링크에 넣으면 claude.ai와 ChatGPT에서 작동하고, 끄면 에이전트가 헤더로 보내야 합니다.</string>
 </resources>

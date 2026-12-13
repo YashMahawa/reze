@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         GuardedIo.bind(this)
         super.onCreate(savedInstanceState)
+        openWindows++
         workspaceKey = (savedInstanceState?.getString("workspace") ?: intent.getStringExtra("workspace") ?: "main").takeIf { it == "main" || runCatching { java.util.UUID.fromString(it) }.isSuccess } ?: "main"
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
@@ -228,7 +229,21 @@ class MainActivity : ComponentActivity() {
         model.requestOpen(uri, relative)
     }
     override fun onStop() { model.flush(); agentController.onStop(); super.onStop() }
-    override fun onResume() { super.onResume(); model.refreshMetadata(); model.refreshExternal(); model.reloadCustomTheme(); refreshAgentRelay() }
+
+    override fun onDestroy() {
+        openWindows--
+        val mine = QuickLink.router.let { it != null && it == (::dispatchAgentRequest as Any) }
+        if (mine) { QuickLink.router = null; QuickLink.validator = null }
+        // A quick link ends with Reze, as on the desktops: when its last window closes.
+        if (openWindows <= 0 && isFinishing && !isChangingConfigurations) QuickLink.stop()
+        super.onDestroy()
+    }
+    override fun onResume() {
+        super.onResume(); model.refreshMetadata(); model.refreshExternal(); model.reloadCustomTheme(); refreshAgentRelay()
+        // A quick link answers through the window in front.
+        QuickLink.router = ::dispatchAgentRequest
+        QuickLink.validator = agentController.agentRelayClient::validateRequest
+    }
     internal fun agentConfigForThisWindow(): AgentAccessConfig? = agentController.agentConfigForThisWindow()
     internal fun localAgentTabId(value: String): String? = agentController.localAgentTabId(value)
     internal fun setAgentRequestHandlers(bridge: ((JSONObject, (Any?, String?) -> Unit) -> Unit)?, ui: ((JSONObject, (Any?, String?) -> Unit) -> Boolean)?) { agentBridgeHandler = bridge; agentUiHandler = ui }
@@ -245,6 +260,13 @@ class MainActivity : ComponentActivity() {
     internal suspend fun nativeAgent(request: JSONObject, content: String): JSONObject = agentController.nativeAgent(request, content)
     internal suspend fun captureAgentViewport(source: android.graphics.Rect, context: JSONObject, requestedWidth: Int, imageFormat: String = "png"): JSONObject = agentController.captureAgentViewport(source, context, requestedWidth, imageFormat, model)
     internal fun refreshAgentRelay() = agentController.refreshAgentRelay(agentRelayState, { agentUiHandler }, { agentBridgeHandler })
+
+    /** One agent request through this window, as the relay's arrive: the UI first, then the bridge. */
+    internal fun dispatchAgentRequest(request: JSONObject, reply: (Any?, String?) -> Unit) {
+        if (agentUiHandler?.invoke(request, reply) == true) return
+        val bridge = agentBridgeHandler ?: return reply(null, "The live reader is not ready. Keep Reze open on a note and retry.")
+        bridge(request, reply)
+    }
     fun handleShortcut(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             // Undo and redo go to the note's own history wherever focus is
@@ -322,6 +344,8 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     companion object {
+        /** Reze windows alive in this process (each is a MainActivity). */
+        @JvmStatic internal var openWindows = 0
         private const val OPEN_DISPATCHER_SESSION = "open_dispatcher_session"
         private const val MAX_AGENT_EXPORT_BYTES = 128L * 1024 * 1024
         private const val AGENT_EXPORT_LEASE_MILLIS = 10L * 60 * 1000
@@ -2931,6 +2955,16 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
     val guideExport = rememberByteDocumentExporter("text/markdown", stringResource(R.string.guide_write_failed), stringResource(R.string.setup_saved), stringResource(R.string.guide_save_failed), activity.contentResolver) { message = it }
     val skillExport = rememberByteDocumentExporter("application/zip", stringResource(R.string.skill_write_failed), stringResource(R.string.skill_saved), stringResource(R.string.skill_save_failed), activity.contentResolver) { message = it }
     val config = activity.agentConfigForThisWindow() ?: activity.agentAccessState.currentConfig()
+    // The desktops' Cloud MCP quick link, or the relay (a server of your own).
+    var tab by rememberSaveable { mutableStateOf(if (config != null && enabled) "relay" else "quick") }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        listOf("quick" to stringResource(R.string.quick_link), "relay" to stringResource(R.string.quick_link_relay)).forEachIndexed { index, (key, name) ->
+            ToggleButton(checked = tab == key, onCheckedChange = { tab = key }, shapes = connectedShapes(index, 1), colors = connectedColors(),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton }) { Text(name, maxLines = 1) }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    if (tab == "quick") { QuickLinkSettings(activity); return }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.agent_intro), style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(value = origin, onValueChange = { origin = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -2981,6 +3015,73 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
             }
         }) { Text(stringResource(R.string.revoke_device)) }
         if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** Settings › Live agent access › Quick link: the desktops' Cloud MCP page on the phone. */
+@Composable private fun QuickLinkSettings(activity: MainActivity) {
+    val state = QuickLink.state
+    var tokenInLink by remember { mutableStateOf(QuickLink.tokenInLink(activity)) }
+    var note by remember { mutableStateOf("") }
+    fun copy(label: String, text: String) {
+        activity.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+        note = activity.getString(R.string.copied)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.quick_link_intro), style = MaterialTheme.typography.bodyMedium)
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(stringResource(if (state is QuickLink.State.Online) R.string.quick_link_online else R.string.quick_link), style = MaterialTheme.typography.titleMedium)
+                        val expired = QuickLink.expiredUrl(activity)?.let { android.net.Uri.parse(it).host }
+                        Text(when (state) {
+                            is QuickLink.State.Online -> stringResource(R.string.quick_link_online_body)
+                            is QuickLink.State.Downloading -> stringResource(R.string.quick_link_downloading,
+                                android.text.format.Formatter.formatShortFileSize(activity, state.done),
+                                if (state.total > 0) android.text.format.Formatter.formatShortFileSize(activity, state.total) else "…")
+                            QuickLink.State.Starting -> stringResource(R.string.getting_link)
+                            is QuickLink.State.Failed -> stringResource(R.string.could_not_get_link) + ": " + state.reason
+                            QuickLink.State.Off -> if (expired != null) stringResource(R.string.quick_link_expired, expired) else stringResource(R.string.quick_link_idle)
+                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    when (state) {
+                        is QuickLink.State.Online, is QuickLink.State.Downloading, QuickLink.State.Starting ->
+                            OutlinedButton(onClick = { QuickLink.stop(activity) }) { Text(stringResource(R.string.stop)) }
+                        else -> Button(onClick = { note = ""; QuickLink.start(activity) }) {
+                            Text(stringResource(if (state is QuickLink.State.Failed) R.string.try_again else R.string.get_a_link))
+                        }
+                    }
+                }
+                when (state) {
+                    is QuickLink.State.Downloading -> LinearWavyProgressIndicator(progress = { if (state.total > 0) state.done.toFloat() / state.total else 0f }, modifier = Modifier.fillMaxWidth())
+                    QuickLink.State.Starting -> LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    else -> {}
+                }
+                if (state is QuickLink.State.Online) {
+                    val link = QuickLink.shareLink(activity, state.url)
+                    HorizontalDivider()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(link, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                            Text(stringResource(if (tokenInLink) R.string.quick_link_paste else R.string.quick_link_header_only),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        FilledTonalButton(onClick = { copy("Reze MCP link", link) }) { Text(stringResource(R.string.copy)) }
+                    }
+                    if (!tokenInLink) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.access_token), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        FilledTonalButton(onClick = { copy("Reze access token", QuickLink.token(activity)) }) { Text(stringResource(R.string.copy)) }
+                    }
+                }
+            }
+        }
+        SwitchRow(stringResource(R.string.token_in_link), tokenInLink, description = stringResource(R.string.token_in_link_help)) {
+            tokenInLink = it; QuickLink.setTokenInLink(activity, it)
+        }
+        if (state !is QuickLink.State.Online && QuickLink.expiredUrl(activity) == null) Text(stringResource(R.string.quick_link_first_use),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
 }
 

@@ -516,4 +516,24 @@
     <string name="replaced_count">Vervangen: %1$d</string>
     <string name="source_line_numbers">Regelnummers en invouwen in Bron</string>
     <string name="report_bug">Een bug melden</string>
+    <string name="quick_link">Snelle link</string>
+    <string name="quick_link_idle">Krijg binnen enkele seconden een openbare MCP-link. Geen account nodig.</string>
+    <string name="get_a_link">Link maken</string>
+    <string name="getting_link">Je link wordt gemaakt…</string>
+    <string name="quick_link_online">Online</string>
+    <string name="stop">Stoppen</string>
+    <string name="copy">Kopiëren</string>
+    <string name="access_token">Toegangstoken</string>
+    <string name="token_in_link">Toegangstoken in de link opnemen</string>
+    <string name="could_not_get_link">Kon geen link maken</string>
+    <string name="try_again">Opnieuw proberen</string>
+    <string name="quick_link_expired">Je laatste link (%1$s) werkt niet meer sinds Reze werd afgesloten. Snelle links veranderen elke keer: maak een nieuwe en geef die aan je agents.</string>
+    <string name="quick_link_relay">Relay</string>
+    <string name="quick_link_intro">Bereik de notities die hier open zijn vanuit claude.ai, ChatGPT of een agent op een andere computer. Tik op Link ophalen: Reze opent een gratis Cloudflare-snelle tunnel op deze telefoon, zonder account en zonder Reze-server.</string>
+    <string name="quick_link_downloading">Tunnelhulpmiddel downloaden: %1$s van %2$s</string>
+    <string name="quick_link_first_use">De eerste link downloadt het tunnelhulpmiddel van Cloudflare (ongeveer 10 MB) in Reze.</string>
+    <string name="quick_link_online_body">Agents kunnen de notities die hier open zijn bereiken tot je op Stoppen tikt of Reze sluit.</string>
+    <string name="quick_link_paste">Plak hem als aangepaste connector in claude.ai of ChatGPT. Hij bevat je token, dus houd hem privé. Het adres verandert elke keer dat je een link ophaalt.</string>
+    <string name="quick_link_header_only">Deze link alleen wordt geweigerd: agents moeten het toegangstoken als header meesturen (Authorization: Bearer).</string>
+    <string name="token_in_link_help">Een snelle link is openbaar, dus elk verzoek moet je privétoken bevatten. In de link werkt het met claude.ai en ChatGPT; uitgeschakeld moeten agents het als header meesturen.</string>
 </resources>

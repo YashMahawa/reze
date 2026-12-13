@@ -56,8 +56,9 @@ internal class AgentWindowController(
         if (!value.startsWith("tab:")) return value.takeIf { ':' !in it }
         val parts = value.split(':')
         if (parts.size != 4) return null
-        val config = agentConfigForThisWindow() ?: return null
-        if (parts[1] != config.deviceId || parts[2] != activity.agentWorkspaceKey) return null
+        // Unpaired (a quick link), tabs are published as tab:local:….
+        val device = agentConfigForThisWindow()?.deviceId ?: "local"
+        if (parts[1] != device || parts[2] != activity.agentWorkspaceKey) return null
         return parts[3].takeIf { it.matches(Regex("^[A-Za-z0-9_-]{1,128}$")) }
     }
     internal fun requestAgentExport(args: JSONObject, exportHandler: ((JSONObject) -> Unit)?) {

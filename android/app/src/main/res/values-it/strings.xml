@@ -519,4 +519,24 @@
     <string name="replaced_count">Sostituiti: %1$d</string>
     <string name="source_line_numbers">Numeri di riga e piegatura in Sorgente</string>
     <string name="report_bug">Segnala un bug</string>
+    <string name="quick_link">Link rapido</string>
+    <string name="quick_link_idle">Ottieni un link MCP pubblico in pochi secondi. Nessun account necessario.</string>
+    <string name="get_a_link">Ottieni un link</string>
+    <string name="getting_link">Creazione del link…</string>
+    <string name="quick_link_online">Online</string>
+    <string name="stop">Ferma</string>
+    <string name="copy">Copia</string>
+    <string name="access_token">Token di accesso</string>
+    <string name="token_in_link">Inserisci il token di accesso nel link</string>
+    <string name="could_not_get_link">Impossibile ottenere un link</string>
+    <string name="try_again">Riprova</string>
+    <string name="quick_link_expired">Il tuo ultimo link (%1$s) ha smesso di funzionare alla chiusura di Reze. I link rapidi cambiano ogni volta: ottienine uno nuovo e dallo ai tuoi agenti.</string>
+    <string name="quick_link_relay">Relay</string>
+    <string name="quick_link_intro">Raggiungi le note aperte qui da claude.ai, ChatGPT o un agente su un altro computer. Tocca Ottieni un link: Reze apre un tunnel rapido Cloudflare gratuito su questo telefono, senza account e senza server Reze.</string>
+    <string name="quick_link_downloading">Download dello strumento tunnel: %1$s di %2$s</string>
+    <string name="quick_link_first_use">Il primo link scarica in Reze lo strumento tunnel di Cloudflare (circa 10 MB).</string>
+    <string name="quick_link_online_body">Gli agenti possono raggiungere le note aperte qui finché non tocchi Interrompi o chiudi Reze.</string>
+    <string name="quick_link_paste">Incollalo come connettore personalizzato in claude.ai o ChatGPT. Contiene il tuo token, quindi tienilo privato. L’indirizzo cambia ogni volta che ottieni un link.</string>
+    <string name="quick_link_header_only">Questo link da solo viene rifiutato: gli agenti devono inviare il token di accesso come intestazione (Authorization: Bearer).</string>
+    <string name="token_in_link_help">Un link rapido è pubblico, quindi ogni richiesta deve portare il tuo token privato. Nel link funziona con claude.ai e ChatGPT; disattivato, gli agenti devono inviarlo come intestazione.</string>
 </resources>

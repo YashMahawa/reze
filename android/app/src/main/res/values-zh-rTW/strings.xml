@@ -513,4 +513,24 @@
     <string name="replaced_count">已取代：%1$d</string>
     <string name="source_line_numbers">原始碼中的行號與摺疊</string>
     <string name="report_bug">回報問題</string>
+    <string name="quick_link">快速連結</string>
+    <string name="quick_link_idle">幾秒內取得公開的 MCP 連結。不需要帳號。</string>
+    <string name="get_a_link">取得連結</string>
+    <string name="getting_link">正在取得連結…</string>
+    <string name="quick_link_online">上線</string>
+    <string name="stop">停止</string>
+    <string name="copy">複製</string>
+    <string name="access_token">存取權杖</string>
+    <string name="token_in_link">將存取權杖放入連結</string>
+    <string name="could_not_get_link">無法取得連結</string>
+    <string name="try_again">重試</string>
+    <string name="quick_link_expired">你上次的連結（%1$s）已在 Reze 結束時失效。快速連結每次都會改變：請取得新連結並交給你的代理程式。</string>
+    <string name="quick_link_relay">中繼</string>
+    <string name="quick_link_intro">從 claude.ai、ChatGPT 或另一台電腦上的代理存取這裡開啟的筆記。點按「取得連結」：Reze 會在這支手機上開啟免費的 Cloudflare 快速通道，不需帳號，也不需 Reze 伺服器。</string>
+    <string name="quick_link_downloading">正在下載通道工具：%1$s / %2$s</string>
+    <string name="quick_link_first_use">第一次取得連結時，會將 Cloudflare 的通道工具（約 10 MB）下載到 Reze。</string>
+    <string name="quick_link_online_body">在你點按「停止」或關閉 Reze 之前，代理都能存取這裡開啟的筆記。</string>
+    <string name="quick_link_paste">在 claude.ai 或 ChatGPT 中將它貼上為自訂連接器。它包含你的權杖，請妥善保密。每次取得連結時位址都會改變。</string>
+    <string name="quick_link_header_only">僅憑此連結會被拒絕：代理必須在標頭中傳送存取權杖（Authorization: Bearer）。</string>
+    <string name="token_in_link_help">快速連結是公開的，因此每個請求都必須帶有你的私人權杖。放在連結中可用於 claude.ai 和 ChatGPT；關閉後，代理必須在標頭中傳送它。</string>
 </resources>

@@ -519,4 +519,24 @@
     <string name="replaced_count">Reemplazados: %1$d</string>
     <string name="source_line_numbers">Números de línea y plegado en Código</string>
     <string name="report_bug">Informar de un error</string>
+    <string name="quick_link">Enlace rápido</string>
+    <string name="quick_link_idle">Obtén un enlace MCP público en unos segundos. No necesitas cuenta.</string>
+    <string name="get_a_link">Obtener un enlace</string>
+    <string name="getting_link">Obteniendo tu enlace…</string>
+    <string name="quick_link_online">En línea</string>
+    <string name="stop">Detener</string>
+    <string name="copy">Copiar</string>
+    <string name="access_token">Token de acceso</string>
+    <string name="token_in_link">Incluir el token de acceso en el enlace</string>
+    <string name="could_not_get_link">No se pudo obtener un enlace</string>
+    <string name="try_again">Reintentar</string>
+    <string name="quick_link_expired">Tu último enlace (%1$s) dejó de funcionar al cerrar Reze. Los enlaces rápidos cambian cada vez: obtén uno nuevo y dáselo a tus agentes.</string>
+    <string name="quick_link_relay">Relé</string>
+    <string name="quick_link_intro">Accede a las notas abiertas aquí desde claude.ai, ChatGPT o un agente en otro ordenador. Pulsa Obtener un enlace: Reze abre un túnel rápido gratuito de Cloudflare en este teléfono, sin cuenta y sin servidor de Reze.</string>
+    <string name="quick_link_downloading">Descargando la herramienta de túnel: %1$s de %2$s</string>
+    <string name="quick_link_first_use">El primer enlace descarga la herramienta de túnel de Cloudflare (unos 10 MB) en Reze.</string>
+    <string name="quick_link_online_body">Los agentes pueden acceder a las notas abiertas aquí hasta que pulses Detener o cierres Reze.</string>
+    <string name="quick_link_paste">Pégalo como conector personalizado en claude.ai o ChatGPT. Contiene tu token, así que mantenlo en privado. La dirección cambia cada vez que obtienes un enlace.</string>
+    <string name="quick_link_header_only">Este enlace solo se rechaza: los agentes deben enviar el token de acceso como encabezado (Authorization: Bearer).</string>
+    <string name="token_in_link_help">Un enlace rápido es público, así que cada solicitud debe llevar tu token privado. En el enlace funciona con claude.ai y ChatGPT; desactivado, los agentes deben enviarlo como encabezado.</string>
 </resources>

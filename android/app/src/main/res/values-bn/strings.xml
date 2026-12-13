@@ -516,4 +516,24 @@
     <string name="replaced_count">প্রতিস্থাপিত: %1$d</string>
     <string name="source_line_numbers">সোর্সে লাইন নম্বর ও ভাঁজ</string>
     <string name="report_bug">বাগ রিপোর্ট করুন</string>
+    <string name="quick_link">কুইক লিংক</string>
+    <string name="quick_link_idle">কয়েক সেকেন্ডে একটি সর্বজনীন MCP লিংক নিন। কোনো অ্যাকাউন্ট লাগবে না।</string>
+    <string name="get_a_link">লিংক নিন</string>
+    <string name="getting_link">আপনার লিংক তৈরি হচ্ছে…</string>
+    <string name="quick_link_online">অনলাইন</string>
+    <string name="stop">থামান</string>
+    <string name="copy">কপি</string>
+    <string name="access_token">অ্যাক্সেস টোকেন</string>
+    <string name="token_in_link">অ্যাক্সেস টোকেন লিংকে রাখুন</string>
+    <string name="could_not_get_link">লিংক পাওয়া যায়নি</string>
+    <string name="try_again">আবার চেষ্টা করুন</string>
+    <string name="quick_link_expired">আপনার শেষ লিংক (%1$s) Reze বন্ধ হওয়ায় কাজ করা থামিয়েছে। কুইক লিংক প্রতিবার বদলায়: নতুন একটি নিয়ে আপনার এজেন্টদের দিন।</string>
+    <string name="quick_link_relay">রিলে</string>
+    <string name="quick_link_intro">claude.ai, ChatGPT বা অন্য কম্পিউটারের এজেন্ট থেকে এখানে খোলা নোটে পৌঁছান। লিংক নিন চাপুন: Reze এই ফোনে Cloudflare-এর একটি বিনামূল্যের কুইক টানেল খোলে, কোনো অ্যাকাউন্ট বা Reze সার্ভার ছাড়াই।</string>
+    <string name="quick_link_downloading">টানেল টুল ডাউনলোড হচ্ছে: %2$s-এর মধ্যে %1$s</string>
+    <string name="quick_link_first_use">প্রথম লিংকটি Reze-এ Cloudflare-এর টানেল টুল (প্রায় 10 MB) ডাউনলোড করে।</string>
+    <string name="quick_link_online_body">আপনি থামান চাপা বা Reze বন্ধ করা পর্যন্ত এজেন্টরা এখানে খোলা নোটে পৌঁছাতে পারবে।</string>
+    <string name="quick_link_paste">claude.ai বা ChatGPT-তে কাস্টম কানেক্টর হিসেবে এটি পেস্ট করুন। এতে আপনার টোকেন আছে, তাই গোপন রাখুন। প্রতিবার লিংক নিলে ঠিকানা বদলে যায়।</string>
+    <string name="quick_link_header_only">শুধু এই লিংকটি গ্রহণ করা হয় না: এজেন্টদের অ্যাক্সেস টোকেন হেডারে পাঠাতে হবে (Authorization: Bearer)।</string>
+    <string name="token_in_link_help">কুইক লিংক সর্বজনীন, তাই প্রতিটি অনুরোধে আপনার ব্যক্তিগত টোকেন থাকতে হবে। লিংকের ভেতরে থাকলে claude.ai ও ChatGPT-তে কাজ করে; বন্ধ থাকলে এজেন্টদের এটি হেডারে পাঠাতে হবে।</string>
 </resources>

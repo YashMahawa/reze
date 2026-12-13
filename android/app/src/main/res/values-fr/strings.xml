@@ -519,4 +519,24 @@
     <string name="replaced_count">Remplacements : %1$d</string>
     <string name="source_line_numbers">Numéros de ligne et repli dans Source</string>
     <string name="report_bug">Signaler un bug</string>
+    <string name="quick_link">Lien rapide</string>
+    <string name="quick_link_idle">Obtenez un lien MCP public en quelques secondes. Aucun compte requis.</string>
+    <string name="get_a_link">Obtenir un lien</string>
+    <string name="getting_link">Obtention de votre lien…</string>
+    <string name="quick_link_online">En ligne</string>
+    <string name="stop">Arrêter</string>
+    <string name="copy">Copier</string>
+    <string name="access_token">Jeton d’accès</string>
+    <string name="token_in_link">Mettre le jeton d’accès dans le lien</string>
+    <string name="could_not_get_link">Impossible d’obtenir un lien</string>
+    <string name="try_again">Réessayer</string>
+    <string name="quick_link_expired">Votre dernier lien (%1$s) a cessé de fonctionner à la fermeture de Reze. Les liens rapides changent à chaque fois : obtenez-en un nouveau et donnez-le à vos agents.</string>
+    <string name="quick_link_relay">Relais</string>
+    <string name="quick_link_intro">Accédez aux notes ouvertes ici depuis claude.ai, ChatGPT ou un agent sur un autre ordinateur. Touchez Obtenir un lien : Reze ouvre un tunnel rapide Cloudflare gratuit sur ce téléphone, sans compte ni serveur Reze.</string>
+    <string name="quick_link_downloading">Téléchargement de l’outil de tunnel : %1$s sur %2$s</string>
+    <string name="quick_link_first_use">Le premier lien télécharge l’outil de tunnel de Cloudflare (environ 10 Mo) dans Reze.</string>
+    <string name="quick_link_online_body">Les agents peuvent accéder aux notes ouvertes ici jusqu’à ce que vous touchiez Arrêter ou fermiez Reze.</string>
+    <string name="quick_link_paste">Collez-le comme connecteur personnalisé dans claude.ai ou ChatGPT. Il contient votre jeton : gardez-le privé. L’adresse change à chaque nouveau lien.</string>
+    <string name="quick_link_header_only">Ce lien seul est refusé : les agents doivent envoyer le jeton d’accès en en-tête (Authorization: Bearer).</string>
+    <string name="token_in_link_help">Un lien rapide est public : chaque requête doit porter votre jeton privé. Dans le lien, il fonctionne avec claude.ai et ChatGPT ; désactivé, les agents doivent l’envoyer en en-tête.</string>
 </resources>

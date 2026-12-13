@@ -516,4 +516,24 @@
     <string name="replaced_count">Ersetzt: %1$d</string>
     <string name="source_line_numbers">Zeilennummern und Falten in der Quelle</string>
     <string name="report_bug">Fehler melden</string>
+    <string name="quick_link">Quick-Link</string>
+    <string name="quick_link_idle">In wenigen Sekunden einen öffentlichen MCP-Link erhalten. Kein Konto nötig.</string>
+    <string name="get_a_link">Link erstellen</string>
+    <string name="getting_link">Link wird erstellt…</string>
+    <string name="quick_link_online">Online</string>
+    <string name="stop">Stopp</string>
+    <string name="copy">Kopieren</string>
+    <string name="access_token">Zugriffstoken</string>
+    <string name="token_in_link">Zugriffstoken in den Link aufnehmen</string>
+    <string name="could_not_get_link">Link konnte nicht erstellt werden</string>
+    <string name="try_again">Erneut versuchen</string>
+    <string name="quick_link_expired">Ihr letzter Link (%1$s) funktioniert nicht mehr, seit Reze beendet wurde. Quick-Links ändern sich jedes Mal: Erstellen Sie einen neuen und geben Sie ihn Ihren Agenten.</string>
+    <string name="quick_link_relay">Relay</string>
+    <string name="quick_link_intro">Greife von claude.ai, ChatGPT oder einem Agenten auf einem anderen Computer auf die hier geöffneten Notizen zu. Tippe auf „Link holen“: Reze öffnet auf diesem Telefon einen kostenlosen Cloudflare-Quick-Tunnel, ohne Konto und ohne Reze-Server.</string>
+    <string name="quick_link_downloading">Tunnel-Werkzeug wird geladen: %1$s von %2$s</string>
+    <string name="quick_link_first_use">Der erste Link lädt das Tunnel-Werkzeug von Cloudflare (etwa 10 MB) in Reze.</string>
+    <string name="quick_link_online_body">Agenten erreichen die hier geöffneten Notizen, bis du auf „Stopp“ tippst oder Reze schließt.</string>
+    <string name="quick_link_paste">Füge ihn in claude.ai oder ChatGPT als benutzerdefinierten Connector ein. Er enthält dein Token, halte ihn also privat. Die Adresse ändert sich bei jedem neuen Link.</string>
+    <string name="quick_link_header_only">Dieser Link allein wird abgelehnt: Agenten müssen das Zugriffstoken als Header senden (Authorization: Bearer).</string>
+    <string name="token_in_link_help">Ein Quick-Link ist öffentlich, daher muss jede Anfrage dein privates Token tragen. Im Link funktioniert er mit claude.ai und ChatGPT; ausgeschaltet müssen Agenten es als Header senden.</string>
 </resources>

@@ -513,4 +513,24 @@
     <string name="replaced_count">Đã thay thế: %1$d</string>
     <string name="source_line_numbers">Số dòng và thu gọn trong Nguồn</string>
     <string name="report_bug">Báo lỗi</string>
+    <string name="quick_link">Liên kết nhanh</string>
+    <string name="quick_link_idle">Nhận liên kết MCP công khai trong vài giây. Không cần tài khoản.</string>
+    <string name="get_a_link">Tạo liên kết</string>
+    <string name="getting_link">Đang tạo liên kết…</string>
+    <string name="quick_link_online">Trực tuyến</string>
+    <string name="stop">Dừng</string>
+    <string name="copy">Sao chép</string>
+    <string name="access_token">Mã truy cập</string>
+    <string name="token_in_link">Đưa mã thông báo truy cập vào liên kết</string>
+    <string name="could_not_get_link">Không thể tạo liên kết</string>
+    <string name="try_again">Thử lại</string>
+    <string name="quick_link_expired">Liên kết gần nhất của bạn (%1$s) đã ngừng hoạt động khi Reze thoát. Liên kết nhanh thay đổi mỗi lần: hãy tạo liên kết mới và đưa cho tác tử.</string>
+    <string name="quick_link_relay">Chuyển tiếp</string>
+    <string name="quick_link_intro">Truy cập các ghi chú đang mở ở đây từ claude.ai, ChatGPT hoặc một tác nhân trên máy tính khác. Nhấn Lấy liên kết: Reze mở một đường hầm nhanh miễn phí của Cloudflare trên điện thoại này, không cần tài khoản hay máy chủ Reze.</string>
+    <string name="quick_link_downloading">Đang tải công cụ đường hầm: %1$s / %2$s</string>
+    <string name="quick_link_first_use">Liên kết đầu tiên sẽ tải công cụ đường hầm của Cloudflare (khoảng 10 MB) vào Reze.</string>
+    <string name="quick_link_online_body">Các tác nhân có thể truy cập ghi chú đang mở ở đây cho đến khi bạn nhấn Dừng hoặc đóng Reze.</string>
+    <string name="quick_link_paste">Dán nó làm trình kết nối tùy chỉnh trong claude.ai hoặc ChatGPT. Liên kết chứa mã thông báo của bạn, nên hãy giữ kín. Địa chỉ thay đổi mỗi lần bạn lấy liên kết.</string>
+    <string name="quick_link_header_only">Chỉ liên kết này sẽ bị từ chối: tác nhân phải gửi mã truy cập trong tiêu đề (Authorization: Bearer).</string>
+    <string name="token_in_link_help">Liên kết nhanh là công khai, nên mọi yêu cầu phải mang mã riêng của bạn. Khi nằm trong liên kết, nó hoạt động với claude.ai và ChatGPT; khi tắt, tác nhân phải gửi nó trong tiêu đề.</string>
 </resources>

@@ -519,4 +519,24 @@
     <string name="replaced_count">Substituídos: %1$d</string>
     <string name="source_line_numbers">Números de linha e recolhimento no Código</string>
     <string name="report_bug">Relatar um bug</string>
+    <string name="quick_link">Link rápido</string>
+    <string name="quick_link_idle">Obtenha um link MCP público em poucos segundos. Sem conta.</string>
+    <string name="get_a_link">Obter um link</string>
+    <string name="getting_link">Obtendo seu link…</string>
+    <string name="quick_link_online">Online</string>
+    <string name="stop">Parar</string>
+    <string name="copy">Copiar</string>
+    <string name="access_token">Token de acesso</string>
+    <string name="token_in_link">Colocar o token de acesso no link</string>
+    <string name="could_not_get_link">Não foi possível obter um link</string>
+    <string name="try_again">Tentar novamente</string>
+    <string name="quick_link_expired">Seu último link (%1$s) parou de funcionar quando o Reze fechou. Links rápidos mudam toda vez: obtenha um novo e passe aos seus agentes.</string>
+    <string name="quick_link_relay">Retransmissor</string>
+    <string name="quick_link_intro">Acesse as notas abertas aqui pelo claude.ai, ChatGPT ou um agente em outro computador. Toque em Obter um link: o Reze abre um túnel rápido gratuito da Cloudflare neste celular, sem conta e sem servidor do Reze.</string>
+    <string name="quick_link_downloading">Baixando a ferramenta de túnel: %1$s de %2$s</string>
+    <string name="quick_link_first_use">O primeiro link baixa a ferramenta de túnel da Cloudflare (cerca de 10 MB) no Reze.</string>
+    <string name="quick_link_online_body">Os agentes podem acessar as notas abertas aqui até você tocar em Parar ou fechar o Reze.</string>
+    <string name="quick_link_paste">Cole-o como conector personalizado no claude.ai ou no ChatGPT. Ele contém seu token, então mantenha-o privado. O endereço muda sempre que você obtém um link.</string>
+    <string name="quick_link_header_only">Este link sozinho é recusado: os agentes precisam enviar o token de acesso como cabeçalho (Authorization: Bearer).</string>
+    <string name="token_in_link_help">Um link rápido é público, então toda solicitação precisa levar seu token privado. No link, funciona com o claude.ai e o ChatGPT; desativado, os agentes precisam enviá-lo como cabeçalho.</string>
 </resources>

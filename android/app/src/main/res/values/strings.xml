@@ -563,4 +563,24 @@
     <string name="replaced_count">Replaced: %1$d</string>
     <string name="source_line_numbers">Line numbers and folding in Source</string>
     <string name="report_bug">Report a bug</string>
+    <string name="quick_link">Quick link</string>
+    <string name="quick_link_idle">Get a public MCP link in a few seconds. No account needed.</string>
+    <string name="get_a_link">Get a link</string>
+    <string name="getting_link">Getting your link…</string>
+    <string name="quick_link_online">Online</string>
+    <string name="stop">Stop</string>
+    <string name="copy">Copy</string>
+    <string name="access_token">Access token</string>
+    <string name="token_in_link">Put the access token in the link</string>
+    <string name="could_not_get_link">Could not get a link</string>
+    <string name="try_again">Try again</string>
+    <string name="quick_link_expired">Your last link (%1$s) stopped working when Reze quit. Quick links change every time: get a new one and give it to your agents.</string>
+    <string name="quick_link_relay">Relay</string>
+    <string name="quick_link_intro">Reach the notes open here from claude.ai, ChatGPT or an agent on another computer. Press Get a link: Reze opens a free Cloudflare quick tunnel on this phone, with no account and no Reze server.</string>
+    <string name="quick_link_downloading">Downloading the tunnel tool: %1$s of %2$s</string>
+    <string name="quick_link_first_use">The first link downloads Cloudflare’s tunnel tool (about 10 MB) into Reze.</string>
+    <string name="quick_link_online_body">Agents can reach the notes open here until you press Stop or close Reze.</string>
+    <string name="quick_link_paste">Paste it as a custom connector in claude.ai or ChatGPT. It contains your token, so keep it private. The address changes each time you get a link.</string>
+    <string name="quick_link_header_only">This link alone is refused: agents must send the access token as a header (Authorization: Bearer).</string>
+    <string name="token_in_link_help">A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, agents must send it as a header.</string>
 </resources>
