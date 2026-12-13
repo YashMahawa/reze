@@ -145,7 +145,9 @@ fn row_label(mtm: MainThreadMarker, title: &str, y: f64) -> Retained<NSTextField
 
 /// The General page's height before Writing is added above it, and the
 /// top of its Reading part: `crate::settings_panel` splits it there.
-pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + WEB_ROW + BREAK_ROW + THEME_ROW;
+pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + WEB_ROW + BREAK_ROW + THEME_ROW + STACKED;
+/// GTK's theme rows put the title above a full-width group: their extra height.
+const STACKED: f64 = 60.0;
 /// GTK's Custom theme: import, the template and the guide, on two lines.
 const THEME_ROW: f64 = 80.0;
 /// Space below the thumbnail setting for web images and equations.
@@ -174,9 +176,12 @@ impl Settings {
         heading.setFrame(NSRect::new(NSPoint::new(24.0, height - 44.0), NSSize::new(300.0, 22.0)));
         content.addSubview(&heading as &NSView);
 
-        let rows: [(&str, f64); 3] = [("Workspace theme", height - 86.0), ("Fullscreen theme", height - 128.0), ("Theme colour", height - 170.0)];
+        // GTK's rows: each title above its control, the groups full width.
+        let rows: [(&str, f64); 3] = [("Workspace theme", height - 78.0), ("Fullscreen theme", height - 150.0), ("Theme colour", height - 222.0)];
         for (title, y) in rows {
             let label = row_label(mtm, title, y);
+            label.setPreferredMaxLayoutWidth(width - 48.0);
+            label.setFrameSize(NSSize::new(width - 48.0, label.frame().size.height));
             content.addSubview(&label as &NSView);
         }
         let names = |list: &[(&str, &'static str)]| list.iter().map(|(_, name)| *name).collect::<Vec<_>>();
@@ -197,7 +202,8 @@ impl Settings {
         accent.setHidden(true);
         scheme.setHidden(true);
         scheme.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Theme"))));
-        let segments = crate::segments::Segments::new(mtm, NSPoint::new(176.0, height - 92.0), &scheme, target);
+        let segments = crate::segments::Segments::new(mtm, NSPoint::new(24.0, height - 116.0), &scheme, target);
+        segments.stretch(width - 48.0);
         content.addSubview(&segments as &NSView);
         // GTK's Fullscreen theme: the same pills, used while fullscreen.
         let fullscreen = popup(
@@ -208,7 +214,8 @@ impl Settings {
             sel!(fullscreenChosen:),
         );
         fullscreen.setHidden(true);
-        let fullscreen_segments = crate::segments::Segments::new(mtm, NSPoint::new(176.0, height - 134.0), &fullscreen, target);
+        let fullscreen_segments = crate::segments::Segments::new(mtm, NSPoint::new(24.0, height - 188.0), &fullscreen, target);
+        fullscreen_segments.stretch(width - 48.0);
         content.addSubview(&fullscreen_segments as &NSView);
         content.addSubview(&fullscreen as &NSView);
         content.addSubview(&scheme as &NSView);
@@ -217,26 +224,26 @@ impl Settings {
         let caption = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         caption.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         caption.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
-        caption.setFrame(NSRect::new(NSPoint::new(24.0, height - 256.0), NSSize::new(width - 48.0, 20.0)));
-        let swatches = crate::swatches::Swatches::new(mtm, NSPoint::new(23.0, height - 228.0), &accent, target, &caption);
+        caption.setFrame(NSRect::new(NSPoint::new(24.0, height - 316.0), NSSize::new(width - 48.0, 20.0)));
+        let swatches = crate::swatches::Swatches::new(mtm, NSPoint::new(23.0, height - 288.0), &accent, target, &caption);
         content.addSubview(&swatches as &NSView);
         content.addSubview(&caption as &NSView);
         // Windows' and GTK's custom colour: any #RRGGBB builds the palette.
         let custom = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Custom colour")), mtm);
         custom.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-        custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 294.0), NSSize::new(140.0, 20.0)));
+        custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 354.0), NSSize::new(140.0, 20.0)));
         content.addSubview(&custom as &NSView);
         let seed = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
         seed.setFont(Some(&objc2_app_kit::NSFont::monospacedSystemFontOfSize_weight(15.0, 0.0)));
         seed.setPlaceholderString(Some(&NSString::from_str("#RRGGBB")));
-        seed.setFrame(NSRect::new(NSPoint::new(176.0, height - 298.0), NSSize::new(120.0, 26.0)));
+        seed.setFrame(NSRect::new(NSPoint::new(176.0, height - 358.0), NSSize::new(120.0, 26.0)));
         // GTK's Custom theme row: Import theme…, Export template… and the
         // authoring guide, flowing onto a second line as the language needs.
         let custom = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Custom theme")), mtm);
         custom.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-        custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 335.0), NSSize::new(150.0, 20.0)));
+        custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 395.0), NSSize::new(150.0, 20.0)));
         content.addSubview(&custom as &NSView);
-        let (mut x, mut y) = (172.0, height - 341.0);
+        let (mut x, mut y) = (172.0, height - 401.0);
         for (title, action) in [("Import theme…", sel!(importTheme:)), ("Export template…", sel!(exportThemeTemplate:)), ("Authoring guide", sel!(exportThemeGuide:))] {
             let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&crate::i18n::tr(title)), Some(target), Some(action), mtm) };
             button.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
