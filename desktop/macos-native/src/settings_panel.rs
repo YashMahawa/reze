@@ -775,13 +775,42 @@ pub(crate) fn set_primary(button: &NSButton, primary: bool) {
     button.setIdentifier(Some(&objc2_foundation::NSString::from_str(id)));
     if let Some(ink) = INK.with(|ink| ink.borrow().clone()) {
         if primary {
-            button.setBezelColor(Some(&ink.0));
-            button.setContentTintColor(Some(&ink.1));
+            pill(button, &ink.0, &ink.1);
         } else {
-            button.setBezelColor(Some(&ink.2));
-            button.setContentTintColor(Some(&ink.0));
+            pill(button, &ink.2, &ink.0);
         }
     }
+}
+
+/// Paint `button` again after its title or enabled state changed.
+pub(crate) fn restyle(button: &NSButton) {
+    set_primary(button, is_primary(button));
+}
+
+/// GTK's pill button on a native NSButton (it keeps its behaviour and
+/// accessibility): borderless, a fully rounded fill and a 15 px semibold
+/// title in `ink`. Our bezel tint is ignored by AppKit outside key windows,
+/// so the fill is the button's own layer. A disabled pill fades.
+pub(crate) fn pill(button: &NSButton, fill: &NSColor, ink: &NSColor) {
+    use objc2_app_kit::{NSFontAttributeName, NSForegroundColorAttributeName};
+    button.setBordered(false);
+    button.setWantsLayer(true);
+    let height = button.frame().size.height.max(28.0);
+    if let Some(layer) = button.layer() {
+        let colour: *const std::ffi::c_void = unsafe { msg_send![fill, CGColor] };
+        let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
+        let _: () = unsafe { msg_send![&*layer, setCornerRadius: height / 2.0] };
+    }
+    let font = crate::chrome::manrope(15.0, 600.0);
+    let attributes: Retained<objc2_foundation::NSDictionary<NSString, objc2::runtime::AnyObject>> = unsafe {
+        objc2_foundation::NSDictionary::from_slices(
+            &[NSFontAttributeName, NSForegroundColorAttributeName],
+            &[&*font as &objc2::runtime::AnyObject, ink as &objc2::runtime::AnyObject],
+        )
+    };
+    let title = unsafe { objc2_foundation::NSAttributedString::new_with_attributes(&button.title(), &attributes) };
+    button.setAttributedTitle(&title);
+    button.setAlphaValue(if button.isEnabled() { 1.0 } else { 0.45 });
 }
 
 const PRIMARY: &str = "reze.primary";
@@ -811,11 +840,9 @@ fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
             // Push buttons only: a checkbox or radio keeps its own look.
             // A page's main action (GTK's suggested-action) is filled.
             if is_primary(button) {
-                button.setBezelColor(Some(&ink.accent));
-                button.setContentTintColor(Some(&ink.on_accent));
+                pill(button, &ink.accent, &ink.on_accent);
             } else {
-                button.setBezelColor(Some(&ink.tonal));
-                button.setContentTintColor(Some(&ink.accent));
+                pill(button, &ink.tonal, &ink.accent);
             }
         }
         theme_controls(&child, ink);

@@ -155,6 +155,7 @@ define_class!(
                 widgets.access.setStringValue(&NSString::from_str(HIDDEN));
                 sender.setTitle(&NSString::from_str(&tr("Show")));
             }
+            crate::settings_panel::restyle(sender);
         }
 
         #[unsafe(method(copyToken:))]
@@ -172,6 +173,7 @@ define_class!(
                     if let Some(widgets) = self.ivars().widgets.borrow().as_ref() {
                         widgets.access.setStringValue(&NSString::from_str(HIDDEN));
                         widgets.reveal.setTitle(&NSString::from_str(&tr("Show")));
+                        crate::settings_panel::restyle(&widgets.reveal);
                     }
                     self.say(&tr("Made a new token. Update your agents’ configurations."));
                     if matches!(cloud_mcp::status(), Status::Online { .. } | Status::Starting(..)) {
@@ -217,7 +219,8 @@ fn place(view: &NSView, x: f64, y: f64, width: f64, height: Option<f64>) -> f64 
 
 /// A button's natural width, at least 72 pt, right-aligned at `right`.
 fn place_button(button: &NSButton, right: f64, y: f64) -> f64 {
-    let width = button.fittingSize().width.max(72.0) + 8.0;
+    // A pill: the title plus GTK's 14 pt each side.
+    let width = button.fittingSize().width.max(48.0) + 28.0;
     button.setFrame(NSRect::new(NSPoint::new(right - width, y), NSSize::new(width, 32.0)));
     right - width - 8.0
 }
@@ -303,6 +306,7 @@ impl Cloud {
             // The connector form needs the token in the link.
             let url_only = *client == Client::ClaudeDesktop && !cloud_mcp::token_in_link();
             copy.setEnabled(online && !url_only);
+            crate::settings_panel::restyle(copy);
             copy.setToolTip(Some(&NSString::from_str(&if url_only {
                 tr("Turn on “Put the access token in the link” for claude.ai and Claude Desktop")
             } else {

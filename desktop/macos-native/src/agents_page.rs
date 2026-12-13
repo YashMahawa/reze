@@ -149,9 +149,11 @@ fn later<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: imp
 /// Show `title` on `button` for a moment, then `back`.
 pub(crate) fn flash(button: &NSButton, title: &str, back: &'static str) {
     button.setTitle(&NSString::from_str(&tr(title)));
+    crate::settings_panel::restyle(button);
     let button = button.retain();
     let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
         button.setTitle(&NSString::from_str(&tr(back)));
+        crate::settings_panel::restyle(&button);
     });
     unsafe {
         let timer = NSTimer::timerWithTimeInterval_repeats_block(1.5, false, &block);
