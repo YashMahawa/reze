@@ -207,45 +207,33 @@ pub fn toggled(checked: bool) -> &'static str {
 /// The heading an in-note link (`#heading`) points at: its line's byte
 /// offset, matched by slug as Read's links are.
 pub fn heading_for(text: &str, fragment: &str) -> Option<usize> {
-    let slug = |text: &str| {
-        text.trim()
-            .to_lowercase()
-            .chars()
-            .filter_map(|c| {
-                if c.is_alphanumeric() || c == '-' || c == '_' {
-                    Some(c)
-                } else if c.is_whitespace() {
-                    Some('-')
-                } else {
-                    None
-                }
-            })
-            .collect::<String>()
-    };
-    let fragment = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
-    let wanted = slug(&fragment);
-    let mut at = 0;
-    let mut fence: Option<&str> = None;
-    for line in text.split_inclusive('\n') {
-        let body = line.trim_end_matches(['\r', '\n']);
-        let trimmed = body.trim_start();
-        if let Some(open) = fence {
-            if trimmed.starts_with(open) {
-                fence = None;
-            }
-        } else if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = Some(&trimmed[..3]);
-        } else if let Some(title) = trimmed.strip_prefix('#') {
-            let title = title.trim_start_matches('#');
-            if title.is_empty() || title.starts_with([' ', '\t']) {
-                if slug(title.trim_end_matches('#')) == wanted {
-                    return Some(at);
-                }
-            }
-        }
-        at += line.len();
+    let blocks = smd_document::rich_presentation(text);
+    blocks[heading_block(&blocks, fragment)?].heading_source
+}
+
+/// Resolve against rendered titles so formatting and fenced examples don't
+/// affect the destination. Repeated headings get GTK's -1, -2, … suffixes.
+pub fn heading_block(blocks: &[smd_document::Block], fragment: &str) -> Option<usize> {
+    fn slug(title: &str) -> String {
+        let clean: String = title.to_lowercase().chars()
+            .filter(|c| c.is_alphanumeric() || c.is_whitespace() || matches!(c, '-' | '_'))
+            .collect();
+        if clean.trim().is_empty() { return "section".into(); }
+        clean.trim().chars().map(|c| if c.is_whitespace() { '-' } else { c }).collect()
     }
-    None
+    let decoded = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
+    if decoded.trim().is_empty() { return None; }
+    let wanted = slug(&decoded);
+    let mut counts = std::collections::HashMap::new();
+    blocks.iter().position(|block| {
+        if block.kind != smd_document::BlockKind::Heading { return false; }
+        let title: String = block.runs.iter().map(|run| run.text.as_str()).collect();
+        let base = slug(&title);
+        let count = counts.entry(base.clone()).or_insert(0usize);
+        let id = if *count == 0 { base } else { format!("{base}-{count}") };
+        *count += 1;
+        id == wanted
+    })
 }
 
 /// A UTF-16 offset in `text` as a count of characters, for
@@ -449,6 +437,14 @@ mod tests {
         assert_eq!(task_box("- [link](x)"), None);
         assert_eq!(toggled(false), "x");
         assert_eq!(toggled(true), " ");
+    }
+
+    #[test]
+    fn wiki_fragments_use_rendered_titles_and_duplicate_ids() {
+        let text = "😀\n\n# **Study** notes\n\n## Study notes\n";
+        assert_eq!(heading_for(text, "Study%20notes"), text.find("# **"));
+        assert_eq!(heading_for(text, "study-notes-1"), text.find("##"));
+        assert_eq!(heading_for(text, ""), None);
     }
 
     #[test]

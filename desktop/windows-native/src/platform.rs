@@ -3460,11 +3460,47 @@ impl Window {
             .collect()
     }
 
+    unsafe fn follow_note(&self, parent: HWND, path: PathBuf, fragment: Option<&str>) {
+        let destination = path.canonicalize().ok();
+        self.open(parent, path);
+        // An unsuccessful open leaves the old tab active.
+        if destination.is_some() && self.document.borrow().path() == destination.as_deref() {
+            if let Some(fragment) = fragment.filter(|s| !s.is_empty()) {
+                self.reveal_heading(parent, fragment);
+            }
+        }
+    }
+
+    unsafe fn reveal_heading(&self, parent: HWND, fragment: &str) {
+        if self.find_active.get() {
+            self.close_find(parent);
+        }
+        if self.mode.get() != Mode::Read {
+            let text = self.source_text();
+            if let Some(byte) = crate::live_blocks::heading_for(&text, fragment) {
+                let at = text[..byte].encode_utf16().count();
+                let source = self.source.get();
+                SetFocus(source);
+                SendMessageW(source, EM_SETSEL, at, at as isize);
+                SendMessageW(source, EM_SCROLLCARET, 0, 0);
+            }
+        }
+        if matches!(self.mode.get(), Mode::Read | Mode::Split) {
+            read_surface::reveal_heading(self.reader.get(), fragment);
+        }
+    }
+
     unsafe fn wikilink_command(&self, command: usize, text: &str, caret: usize) -> bool {
         let Some(link) = editor::wiki_at(text, caret) else {
             return false;
         };
         let parent = GetParent(self.source.get());
+        if command == 13 && link.target.is_empty() && modifiers() != Modifiers::CtrlShift {
+            if let Some(fragment) = link.fragment() {
+                self.reveal_heading(parent, fragment);
+                return true;
+            }
+        }
         let candidates = self.wiki_candidates();
         if command == 13 {
             let found = editor::wiki_index(&candidates, link.target).map(|i| &candidates[i]);
@@ -3495,7 +3531,7 @@ impl Window {
                         }
                     }
                 } else {
-                    self.open(parent, path.clone());
+                    self.follow_note(parent, path.clone(), link.fragment());
                 }
                 return true;
             }
@@ -6272,8 +6308,23 @@ unsafe extern "system" fn window_proc(
             // A note link opens in Reze; a web or mail link in its app.
             let target = read_surface::CLICKED_LINK.lock().ok().and_then(|mut slot| slot.take());
             if let Some(target) = target {
-                if let Some(note) = read_surface::local_note(&target) {
-                    window.open(hwnd, note);
+                let note = read_surface::local_note(&target).or_else(|| {
+                    // A unique wiki stem can refer to a nested workspace note.
+                    // Recheck its relative path through the same local-link policy.
+                    let smd_document::links::Link::Local { path, .. } = smd_document::links::classify(&target) else {
+                        return None;
+                    };
+                    if path.contains('/') || Path::new(&path).extension().is_some() { return None; }
+                    let root = window.session.borrow().workspace.clone()
+                        .or_else(|| window.document.borrow().path()?.parent().map(Path::to_owned))?;
+                    let root = editor::ordinary_path(&root);
+                    let notes = window.wiki_candidates();
+                    let (_, file) = &notes[editor::wiki_index(&notes, &path)?];
+                    let relative = file.strip_prefix(&root).ok()?.to_str()?.replace('\\', "/");
+                    read_surface::note_in(&root, None, &relative)
+                });
+                if let Some(note) = note {
+                    window.follow_note(hwnd, note, target.split_once('#').map(|(_, fragment)| fragment));
                 } else if matches!(
                     smd_document::links::classify(&target),
                     smd_document::links::Link::Web(_) | smd_document::links::Link::Mail(_)
