@@ -1369,7 +1369,8 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
         p.length = previous.groups.first().map_or(previous.length, |g| g.text.start);
     } else if let Some(properties) = crate::properties::parse(source) {
         let card = crate::props_card::card(&properties, page.ink, page.width - 12.0);
-        let para = paragraph(8.0, 0.95 * body(), 0.0, 1.0);
+        // GTK's `margin: 0 0 1.65em` at the card's max(13px, .86em) size.
+        let para = paragraph(8.0, 1.65 * (0.86 * body()).max(13.0), 0.0, 1.0);
         append_attachment(&writer.out, &card, &para);
         append(&writer.out, "\n", &Look { font: font(body(), false, false, false), color: page.ink.text.clone(), paragraph: para, strike: false, shade: None });
     }
