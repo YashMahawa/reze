@@ -256,7 +256,7 @@ const OPTIONS: [(Theme, &str); 4] = [
 const LOOKS: [&str; 5] = ["Original", "Invert in dark themes", "Auto adapt to theme", "Theme monochrome", "Separate from theme"];
 const LOOK: i32 = READING + 3;
 const TOUCHPAD: i32 = READING + 5;
-const SWITCHES: [&str; 13] = [
+const SWITCHES: [&str; 14] = [
     "Restore previous tabs",
     "Auto-pair brackets and quotes",
     "YouTube links as cards",
@@ -270,6 +270,7 @@ const SWITCHES: [&str; 13] = [
     "Grammar check (repeated words, a/an)",
     "Re-fit the page when zoomed out",
     "Show YouTube thumbnails",
+    "Line numbers in Source",
 ];
 const SHORTCUTS: [(&str, &str); 13] = [
     ("Open note", "Ctrl+O"),
@@ -651,6 +652,7 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
                         switch(1, "Typing an opening bracket, quote, backtick or $ adds its partner; typing it over a selection wraps the selection."),
                         switch(2, "A pasted YouTube link becomes a thumbnail card that opens the video."),
                         switch(3, "The rendered side follows the source as you scroll either one."),
+                        switch(13, "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way."),
                     ],
                 },
                 Group {
@@ -1462,6 +1464,7 @@ unsafe fn values(hwnd: HWND, mut values: Values) -> Result<Values, (usize, i32)>
     values.preferences.grammar_check = checked(WRITING + 10);
     values.preferences.refit_zoom_out = checked(WRITING + 11);
     values.preferences.web_previews = checked(WRITING + 12);
+    values.preferences.line_numbers = checked(WRITING + 13);
     let choice = |id| GetWindowLongPtrW(GetDlgItem(hwnd, id), GWLP_USERDATA).clamp(0, LOOKS.len() as isize - 1) as u8;
     values.preferences.image_appearance = choice(LOOK);
     values.preferences.touchpad_speed = slid(TOUCHPAD);
@@ -1576,6 +1579,7 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
             prefs.grammar_check,
             prefs.refit_zoom_out,
             prefs.web_previews,
+            prefs.line_numbers,
         ])
         .enumerate()
     {
