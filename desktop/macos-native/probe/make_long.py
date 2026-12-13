@@ -38,6 +38,8 @@ while sum(len(part) for part in out) < size:
 
 sys.stdout.reconfigure(encoding="utf-8")
 with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    # Front matter: the properties card is redrawn when the width changes.
+    handle.write("---\ntitle: A long note\nauthor: Reze probe\n---\n\n")
     handle.write(f"# A long note ({section} sections)\n\nEvery section has its own formulas, so nothing is drawn twice.\n\n")
     handle.write("".join(out))
 print(f"{sys.argv[1]}: {sum(len(part) for part in out)} bytes, {section} sections")
