@@ -524,6 +524,9 @@
     <string name="youtube_open">Open video</string>
     <string name="web_previews">Show YouTube thumbnails</string>
     <string name="web_previews_desc">YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.</string>
+    <string name="web_images">Show web images</string>
+    <string name="web_images_desc">Pictures linked from the web are downloaded when shown and cached on this device. Off, they show their description and nothing is fetched.</string>
+    <string name="web_image_failed">Image could not be loaded</string>
     <string name="web_previews_off">Thumbnails off</string>
     <string name="fmt_strike">Strikethrough</string>
     <string name="fmt_highlight">Highlight</string>

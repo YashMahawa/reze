@@ -480,6 +480,9 @@
     <string name="youtube_open">Ouvrir la vidéo</string>
     <string name="web_previews">Afficher les miniatures YouTube</string>
     <string name="web_previews_desc">Les cartes YouTube téléchargent leurs miniatures depuis YouTube à l’affichage. Désactivé, elles affichent un espace réservé et rien n’est téléchargé.</string>
+    <string name="web_images">Afficher les images du Web</string>
+    <string name="web_images_desc">Les images liées sont téléchargées à l’affichage et mises en cache sur cet appareil. Si cette option est désactivée, seule leur description apparaît et rien n’est téléchargé.</string>
+    <string name="web_image_failed">Impossible de charger l’image</string>
     <string name="web_previews_off">Miniatures désactivées</string>
     <string name="fmt_strike">Barré</string>
     <string name="fmt_highlight">Surligner</string>

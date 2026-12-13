@@ -22,7 +22,11 @@ private fun fallbackMarkdownImageSourcesJson(markdown: String): String {
 
 object PdfEngine {
     init { System.loadLibrary("smd_core") }
-    @JvmStatic external fun export(markdown: String, options: String, assets: String, output: String): String
+    /** Writes [markdown] as a PDF to [output]: pictures staged in [assets], `data:` URL
+     *  pictures, and web pictures found in the cache [webImages] ("" for none).
+     *  An empty string, or the error. */
+    @JvmStatic external fun export(markdown: String, options: String, assets: String, webImages: String, output: String): String
+    @JvmStatic fun export(markdown: String, options: String, assets: String, output: String): String = export(markdown, options, assets, "", output)
     @JvmStatic external fun imageSources(markdown: String): String
     @JvmStatic external fun fontFamilies(path: String): String
     @JvmStatic external fun validateTheme(input:String):String

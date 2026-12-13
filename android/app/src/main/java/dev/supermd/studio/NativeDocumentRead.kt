@@ -127,7 +127,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.Normalizer
 import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -298,13 +297,7 @@ internal fun tableCells(row: NativeReadBlock): List<List<NativeReadRun>> {
     return cells
 }
 
-private val headingPunctuation = Regex("""[^\p{L}\p{N}_\s-]""")
-private val headingSpacing = Regex("""\s+""")
 private val headingScale = floatArrayOf(2f, 1.5f, 1.17f, 1f, 0.83f, 0.67f)
-
-private fun nativeHeadingSlug(title: String): String =
-    Normalizer.normalize(title, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
-        .replace(headingPunctuation, "").trim().replace(headingSpacing, "-")
 
 internal fun canOpenNativeAndroidRead(note: Note): Boolean = note.id.isNotEmpty() && note.content.length <= 4_000_000
 
@@ -434,7 +427,7 @@ internal fun NativeDocumentRead(
         if (jump == null && anchor == null) return@LaunchedEffect
         val resolved = jump ?: anchor?.takeIf { it.startsWith("^") }?.let { blockAnchorItem(note.content, it.removePrefix("^"), items) }
             ?: anchor?.takeIf { it.startsWith("eq-") }?.let { equationItem(it, items) }
-            ?: headings.firstOrNull { nativeHeadingSlug(it.second.plainText) == nativeHeadingSlug(anchor.orEmpty()) }?.first
+            ?: anchor?.let { wanted -> headingForFragment(headings.map { it.second.plainText }, wanted)?.let { headings[it].first } }
         if (resolved != null && resolved in items.indices) list.scrollToItem(resolved)
         onJumped()
     }
@@ -910,11 +903,12 @@ internal object PictureSizes {
 /** A note picture (local, portable or SVG) or a Mermaid diagram, fitted to the column. */
 @Composable
 private fun ReadPicture(source: String, alt: String, context: ReadContext, mermaid: String? = null, link: String? = null, svg: String? = null,
-    htmlSize: NativeImageSize? = null, align: String = "start") {
+    htmlSize: NativeImageSize? = null, align: String = "start", webChecked: Boolean = false) {
     // A YouTube thumbnail inside a link is a video card (when the setting is on).
     val vector = mermaid ?: svg
     val video = remember(source, link) { link?.let { MarkdownEditing.youtubeThumbnailId(source) } }
     if (video != null && link != null) return YouTubeCard(video, alt, link, context)
+    if (vector == null && !webChecked && WebImages.maybeWeb(source)) return ReadWebPicture(source, alt, context, link, htmlSize, align)
     var visible by remember(source, vector) { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp).onGloballyPositioned {
         val bounds = it.boundsInWindow()
@@ -978,7 +972,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             }
         }
         val density = LocalDensity.current
-        val title = alt.ifBlank { source.substringAfterLast('/') }
+        val title = alt.ifBlank { if (source.startsWith("data:", ignoreCase = true)) "" else source.substringAfterLast('/') }
         val viewerTitle = if (vector != null) stringResource(R.string.viewer_diagram) else title
         drawn?.let { picture ->
             // `<img width height>`: that size (CSS px at the reading size), never wider than the column.
@@ -1025,7 +1019,44 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             // Drawn before (then evicted): hold its exact height until it is back.
             val scale = minOf(width.toFloat() / w, if (raster) LocalDensity.current.density else 1f)
             with(LocalDensity.current) { Box(Modifier.align(Alignment.Center).width((w * scale).toDp()).height((h * scale).toDp())) }
-        } ?: Text(alt.ifBlank { source }, color = context.ink.copy(alpha = 0.6f), fontSize = (context.size * 0.9f).sp)
+        } ?: Text(alt.ifBlank { if (source.startsWith("data:", ignoreCase = true)) "" else source }, color = context.ink.copy(alpha = 0.6f), fontSize = (context.size * 0.9f).sp)
+    }
+}
+
+/**
+ * A picture linked from the web: shown from the cache once downloaded (as
+ * any picture), until then, or when it fails or Settings › Show web images is
+ * off, the desktop's card with its description and site.
+ */
+@Composable
+private fun ReadWebPicture(source: String, alt: String, context: ReadContext, link: String?, htmlSize: NativeImageSize?, align: String) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val generation = WebImages.generation.intValue
+    val enabled = WebImages.enabled(app)
+    // null until looked up; then the state, or Unit for a link that is no web picture.
+    val state by produceState<Any?>(null, source, generation, enabled) {
+        value = withContext(Dispatchers.IO) { WebImages.state(app, source) } ?: Unit
+    }
+    val loadingHeight = 180f * maxOf(context.size, 17f) / 17f
+    when (val now = state) {
+        null -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(loadingHeight.dp))
+        is WebImages.State.Card -> BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            val width = constraints.maxWidth
+            val density = LocalDensity.current
+            val em = with(density) { context.size.sp.toPx() }
+            val colors = MaterialTheme.colorScheme
+            val failedText = stringResource(R.string.web_image_failed)
+            val card = remember(now, alt, width, em, colors.surfaceContainerHigh, colors.onSurface, colors.onSurfaceVariant) {
+                WebImages.card(now.url, alt, now.failed, failedText, width, em, density.density,
+                    colors.surfaceContainerHigh.toArgb(), colors.onSurface.toArgb(), colors.onSurfaceVariant.toArgb())
+            }
+            if (card != null) with(density) {
+                Image(card.asImageBitmap(), alt.ifBlank { now.url },
+                    Modifier.width(card.width.toDp()).height(card.height.toDp())
+                        .then(if (link != null) Modifier.clickable(onClick = { context.openLink(link) }) else Modifier))
+            }
+        }
+        else -> ReadPicture(source, alt, context, link = link, htmlSize = htmlSize, align = align, webChecked = true)
     }
 }
 

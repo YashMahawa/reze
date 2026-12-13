@@ -477,6 +477,9 @@
     <string name="youtube_open">Video öffnen</string>
     <string name="web_previews">YouTube-Vorschaubilder anzeigen</string>
     <string name="web_previews_desc">YouTube-Karten laden ihre Vorschaubilder beim Anzeigen von YouTube. Aus zeigen sie einen Platzhalter, und nichts wird heruntergeladen.</string>
+    <string name="web_images">Bilder aus dem Web anzeigen</string>
+    <string name="web_images_desc">Verlinkte Bilder werden beim Anzeigen aus dem Web geladen und auf diesem Gerät zwischengespeichert. Ist die Option aus, erscheint nur die Beschreibung und es wird nichts heruntergeladen.</string>
+    <string name="web_image_failed">Bild konnte nicht geladen werden</string>
     <string name="web_previews_off">Vorschaubilder aus</string>
     <string name="fmt_strike">Durchgestrichen</string>
     <string name="fmt_highlight">Hervorheben</string>

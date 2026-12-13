@@ -474,6 +474,9 @@
     <string name="youtube_open">開啟影片</string>
     <string name="web_previews">顯示 YouTube 縮圖</string>
     <string name="web_previews_desc">YouTube 卡片在顯示時會從 YouTube 下載縮圖。關閉後顯示預留位置，不下載任何內容。</string>
+    <string name="web_images">顯示網路圖片</string>
+    <string name="web_images_desc">顯示時會下載連結指向的網路圖片，並在這台裝置上建立快取。關閉後只會顯示圖片說明，不會下載任何內容。</string>
+    <string name="web_image_failed">無法載入圖片</string>
     <string name="web_previews_off">縮圖已關閉</string>
     <string name="fmt_strike">刪除線</string>
     <string name="fmt_highlight">醒目提示</string>

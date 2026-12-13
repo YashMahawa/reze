@@ -21,6 +21,8 @@ internal class ReaderAssetCoordinator(
     private val noteForAsset: (String) -> Note,
     private val resolveLinkedAssetUri: (Note, String) -> Uri,
     private val openWorkspaceLink: suspend (documentPath: String, target: String, fragment: String, wikilink: Boolean) -> JSONObject,
+    /** A web picture's cached file (see [WebImages]), or null. */
+    private val webImage: (String) -> java.io.File? = { null },
 ) {
     fun invalidateNoteAssets(noteId: String) {
         readerFolderIndex.clearNote(noteId)
@@ -79,6 +81,20 @@ internal class ReaderAssetCoordinator(
 
     fun resolveReaderAsset(document: String, source: String): Pair<String, ReaderAssetSource> {
         val note = noteForAsset(document)
+        // A picture written into the note as a data: URL is its own file.
+        if (source.startsWith("data:", ignoreCase = true)) {
+            val (mime, bytes) = media.decodePortableImage(source)
+            val fingerprint = readerAssetFingerprint("data|${source.length}|${source.hashCode()}", bytes.size.toLong(), 0L) { bytes.inputStream() }
+            return note.id to ReaderAssetSource(mime, fingerprint, bytes.size.toLong(), { bytes.inputStream() })
+        }
+        if (WebImages.maybeWeb(source)) {
+            webImage(source)?.let { file ->
+                val mime = media.imageMime(file.name, null)
+                val fingerprint = readerAssetFingerprint("web|$source", file.length(), file.lastModified())
+                return note.id to ReaderAssetSource(mime, fingerprint, file.length(), { file.inputStream() })
+            }
+            if (source.contains("://") || source.startsWith("//")) error("Web image is not cached")
+        }
         media.localTarget(source, note.assetDirectory, note.uri, note.relative)?.let { return note.id to media.readerAsset(it) }
         val uri = resolveLinkedAssetUri(note, source)
         val meta = querySafAssetMetadata(resolver, uri)

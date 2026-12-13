@@ -474,6 +474,9 @@
     <string name="youtube_open">打开视频</string>
     <string name="web_previews">显示 YouTube 缩略图</string>
     <string name="web_previews_desc">YouTube 卡片在显示时会从 YouTube 下载缩略图。关闭后显示占位图，不下载任何内容。</string>
+    <string name="web_images">显示网络图片</string>
+    <string name="web_images_desc">显示时会下载链接指向的网络图片，并缓存在本机上。关闭后只显示图片描述，不会下载任何内容。</string>
+    <string name="web_image_failed">无法加载图片</string>
     <string name="web_previews_off">缩略图已关闭</string>
     <string name="fmt_strike">删除线</string>
     <string name="fmt_highlight">高亮</string>

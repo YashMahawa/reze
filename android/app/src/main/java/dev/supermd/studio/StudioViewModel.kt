@@ -3573,6 +3573,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
                     readState = { mutable.value }, sameDocumentUri = ::sameDocumentUri,
                     noteForAsset = ::noteForAsset, resolveLinkedAssetUri = ::resolveLinkedAssetUri,
                     openWorkspaceLink = { documentPath, target, fragment, wikilink -> openWorkspaceLink(documentPath, target, fragment, wikilink) },
+                    webImage = { source -> WebImages.cachedFile(getApplication(), source) },
                 )
             }
             readerAssetCoordinatorCache
@@ -3963,14 +3964,19 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         onPublishing: (suspend (PdfExportJob) -> Unit)? = null,
     ) = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
         val target = destination ?: error("Choose a PDF destination first")
-        val outputTarget = prepareExportDestination(target, NativeExportFormat.PDF, allowRename = target == outputUri && pdfDestinationIsNew)
+        val created = target == outputUri && pdfDestinationIsNew
+        val ownDestination = target == outputUri
+        val outputTarget = prepareExportDestination(target, NativeExportFormat.PDF, allowRename = created)
         val staging = File(getApplication<Application>().cacheDir, "pdf-${UUID.randomUUID()}").apply { mkdirs() }
         try {
             val assetDir = File(staging, "assets").apply { mkdirs() }
             assets.keys().forEach { key -> stagePdfAsset(assetDir, key, assets.getString(key)) }
             fonts.addPdfFonts(JSONObject(options).optString("fontFamily"),assetDir)
             val output = File(staging, "document.pdf")
-            val error = PdfEngine.export(content, options, assetDir.absolutePath, output.absolutePath)
+            // Web pictures come from their cache, downloaded first when Read has not yet.
+            val sources = JSONArray(markdownImageSourcesJson(content)).let { list -> List(list.length()) { list.getString(it) } }
+            val webImages = WebImages.forExport(getApplication(), sources)
+            val error = PdfEngine.export(content, options, assetDir.absolutePath, webImages, output.absolutePath)
             if (error.isNotEmpty()) error(error)
             verifyExportHeader(output, NativeExportFormat.PDF)
             if (job != null) {
@@ -3982,6 +3988,11 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
             withContext(Dispatchers.Main) { if (!finishShare(outputTarget)) mutable.value = mutable.value.copy(busy = false, exported = ExportedFile(outputTarget.toString(), exportName(outputTarget), "application/pdf", null)); outputUri = null; pdfDestinationIsNew = false }
         } catch (error: Exception) {
             job?.fail()
+            // Never leave an empty or half-written PDF behind: the picker (or the
+            // share folder) created the destination for this export only.
+            if (target.scheme == "file") runCatching { outputTarget.path?.let { File(it).delete() } }
+            else if (created) runCatching { DocumentsContract.deleteDocument(resolver, outputTarget) }
+            if (ownDestination) withContext(Dispatchers.Main) { outputUri = null; pdfDestinationIsNew = false }
             throw error
         } finally { staging.deleteRecursively() }
     }

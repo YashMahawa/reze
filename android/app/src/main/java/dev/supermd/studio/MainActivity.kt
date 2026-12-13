@@ -2776,6 +2776,12 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                 DropdownChoice(stringResource(R.string.diagram_appearance),state.svgAppearance,choices){model.readingPreference("svgAppearance",it)}
                 StudySlider(label={v->Text(stringResource(R.string.separation_strength, "%.2f".format(v)))},value=state.imageContrast,onCommit=model::imageContrast,valueRange=1f..2f)
                 Text(stringResource(R.string.images_desc),style=MaterialTheme.typography.bodySmall)
+                // What Read and Live fetch from the web, as GTK's and the Mac's Reading page.
+                val webContext = LocalContext.current
+                SwitchRow(stringResource(R.string.web_previews), YouTubeThumbnails.enabled(webContext)) { YouTubeThumbnails.setEnabled(webContext, it) }
+                Text(stringResource(R.string.web_previews_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                SwitchRow(stringResource(R.string.web_images), WebImages.enabled(webContext)) { WebImages.setEnabled(webContext, it) }
+                Text(stringResource(R.string.web_images_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (section == "Files & startup") SettingsGroup(stringResource(R.string.file_handling)) {
                 OutlinedButton(onClick=recoverDraft) {Text(stringResource(R.string.recover_deleted_draft))}
@@ -2796,9 +2802,6 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                 SwitchRow(stringResource(R.string.grammar_check), state.grammarCheck) { model.writing(grammarCheck = it) }
                 SwitchRow(stringResource(R.string.youtube_cards), state.youtubeCards, onChange = model::youtubeCards)
                 Text(stringResource(R.string.youtube_cards_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                val webContext = LocalContext.current
-                SwitchRow(stringResource(R.string.web_previews), YouTubeThumbnails.enabled(webContext)) { YouTubeThumbnails.setEnabled(webContext, it) }
-                Text(stringResource(R.string.web_previews_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 SwitchRow(stringResource(R.string.latex_autofix), state.latexAutofix, onChange = model::latexAutofix)
                 Text(stringResource(R.string.latex_autofix_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.spelling_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)

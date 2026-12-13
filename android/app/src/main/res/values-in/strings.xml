@@ -474,6 +474,9 @@
     <string name="youtube_open">Buka video</string>
     <string name="web_previews">Tampilkan gambar mini YouTube</string>
     <string name="web_previews_desc">Kartu YouTube mengunduh gambar mininya dari YouTube saat ditampilkan. Jika mati, kartu menampilkan placeholder dan tidak ada yang diunduh.</string>
+    <string name="web_images">Tampilkan gambar dari web</string>
+    <string name="web_images_desc">Gambar yang ditautkan dari web diunduh saat ditampilkan dan disimpan dalam cache di perangkat ini. Jika dinonaktifkan, hanya deskripsi gambar yang ditampilkan dan tidak ada yang diunduh.</string>
+    <string name="web_image_failed">Gambar tidak dapat dimuat</string>
     <string name="web_previews_off">Gambar mini mati</string>
     <string name="fmt_strike">Coret</string>
     <string name="fmt_highlight">Sorot</string>

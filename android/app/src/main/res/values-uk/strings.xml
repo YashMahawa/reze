@@ -483,6 +483,9 @@
     <string name="youtube_open">Відкрити відео</string>
     <string name="web_previews">Показувати мініатюри YouTube</string>
     <string name="web_previews_desc">Картки YouTube завантажують мініатюри з YouTube під час показу. Якщо вимкнено, показується заглушка й нічого не завантажується.</string>
+    <string name="web_images">Показувати зображення з інтернету</string>
+    <string name="web_images_desc">Зображення за посиланнями завантажуються під час показу й зберігаються в кеші на цьому пристрої. Якщо вимкнути цю опцію, буде видно лише опис і нічого не завантажуватиметься.</string>
+    <string name="web_image_failed">Не вдалося завантажити зображення</string>
     <string name="web_previews_off">Мініатюри вимкнено</string>
     <string name="fmt_strike">Закреслений</string>
     <string name="fmt_highlight">Виділення</string>

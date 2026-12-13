@@ -483,6 +483,9 @@
     <string name="youtube_open">Открыть видео</string>
     <string name="web_previews">Показывать миниатюры YouTube</string>
     <string name="web_previews_desc">Карточки YouTube загружают миниатюры с YouTube при показе. Если выключено, показывается заглушка и ничего не загружается.</string>
+    <string name="web_images">Показывать изображения из интернета</string>
+    <string name="web_images_desc">Изображения по ссылкам загружаются при показе и сохраняются в кеше на этом устройстве. Если отключить эту настройку, будет видно только описание и ничего не загрузится.</string>
+    <string name="web_image_failed">Не удалось загрузить изображение</string>
     <string name="web_previews_off">Миниатюры выключены</string>
     <string name="fmt_strike">Зачёркнутый</string>
     <string name="fmt_highlight">Выделение</string>

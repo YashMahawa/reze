@@ -474,6 +474,9 @@
     <string name="youtube_open">Mở video</string>
     <string name="web_previews">Hiện hình thu nhỏ YouTube</string>
     <string name="web_previews_desc">Thẻ YouTube tải hình thu nhỏ từ YouTube khi hiển thị. Khi tắt, thẻ hiện ảnh giữ chỗ và không tải gì cả.</string>
+    <string name="web_images">Hiển thị ảnh trên web</string>
+    <string name="web_images_desc">Ảnh được liên kết từ web sẽ được tải xuống khi hiển thị và lưu vào bộ nhớ đệm trên thiết bị này. Khi tắt, chỉ phần mô tả ảnh được hiển thị và không có gì được tải xuống.</string>
+    <string name="web_image_failed">Không thể tải ảnh</string>
     <string name="web_previews_off">Đã tắt hình thu nhỏ</string>
     <string name="fmt_strike">Gạch ngang</string>
     <string name="fmt_highlight">Tô sáng</string>

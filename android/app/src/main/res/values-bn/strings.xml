@@ -477,6 +477,9 @@
     <string name="youtube_open">ভিডিও খুলুন</string>
     <string name="web_previews">YouTube থাম্বনেইল দেখান</string>
     <string name="web_previews_desc">YouTube কার্ড দেখানোর সময় YouTube থেকে থাম্বনেইল ডাউনলোড করে। বন্ধ থাকলে একটি প্লেসহোল্ডার দেখায় এবং কিছুই ডাউনলোড হয় না।</string>
+    <string name="web_images">ওয়েবের ছবি দেখান</string>
+    <string name="web_images_desc">ওয়েবের লিঙ্ক থেকে ছবি দেখানোর সময় তা ডাউনলোড করে এই ডিভাইসে ক্যাশে রাখা হয়। বন্ধ থাকলে শুধু ছবির বিবরণ দেখা যায় এবং কিছুই ডাউনলোড হয় না।</string>
+    <string name="web_image_failed">ছবি লোড করা যায়নি</string>
     <string name="web_previews_off">থাম্বনেইল বন্ধ</string>
     <string name="fmt_strike">স্ট্রাইকথ্রু</string>
     <string name="fmt_highlight">হাইলাইট</string>

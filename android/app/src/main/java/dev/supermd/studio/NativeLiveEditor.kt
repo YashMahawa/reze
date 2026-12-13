@@ -134,7 +134,22 @@ internal class NativeLiveEditor(
 
     private fun parse(layout: JSONObject): Parsed = parseStatic(layout)
 
+    /** A web picture finished downloading (or Settings changed): draw it. */
+    private val webImagesChanged: () -> Unit = {
+        val owner = findViewTreeLifecycleOwner()
+        if (owner != null && !sourceMode && parsed != null) {
+            picturesJob?.cancel()
+            picturesJob = owner.lifecycleScope.launch { loadPictures() }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        WebImages.addListener(webImagesChanged)
+    }
+
     override fun onDetachedFromWindow() {
+        WebImages.removeListener(webImagesChanged)
         layoutJob?.cancel()
         picturesJob?.cancel()
         super.onDetachedFromWindow()
@@ -653,7 +668,9 @@ internal class NativeLiveEditor(
         "formula" -> Pictures.mathKey(element.data.getString(3), element.data.getBoolean(4), pxPerPt, look.ink)
         "diagram" -> "live|d|${look.dark}|${look.svgMode}|${look.paper}|$column|${element.data.getString(3).hashCode()}"
         "table" -> "live|t|${look.hashCode()}|$column|$textSize|${tableSource(element).hashCode()}"
-        else -> "live|i|$assetScope|${look.imageMode}|${look.svgMode}|${look.dark}|${look.paper}|$column|${element.data.getString(3)}"
+        else -> "live|i|$assetScope|${look.imageMode}|${look.svgMode}|${look.dark}|${look.paper}|$column|${element.data.getString(3)}" +
+            // A web picture looks again when a download ends or the setting changes.
+            if (WebImages.maybeWeb(element.data.getString(3))) "|w${WebImages.generation.intValue}|$textSize|${look.hashCode()}" else ""
     }
 
     private fun tableSource(element: Element) = text?.let { it.subSequence(element.start.coerceAtMost(it.length), element.end.coerceAtMost(it.length)).toString() }.orEmpty()
@@ -683,8 +700,15 @@ internal class NativeLiveEditor(
         val column = column; val textSize = textSize; val look = look; val density = resources.displayMetrics.density; val pxPerPt = pxPerPt
         // The editor's text is read here, on the main thread; only drawing moves off it.
         val table = if (element.kind == "table") tableSource(element) else null
+        val face = typeface ?: Typeface.DEFAULT
+        val failedText = context.getString(R.string.web_image_failed)
         val drawn = withContext(Dispatchers.Default) { runCatching {
-                if (table != null) {
+                val web = if (element.kind == "image") WebImages.state(context, element.data.getString(3)) else null
+                if (web is WebImages.State.Card) {
+                    WebImages.card(web.url, element.data.optString(4), web.failed, failedText, column, textSize, density,
+                        look.surface, look.ink, look.faint, face)?.let { Drawn(it, 0f) }
+                }
+                else if (table != null) {
                     val source = table
                     val tex = tableFormulas(source)
                     val maths = tex.zip(Pictures.formulas(tex.map { it to false }, pxPerPt, look.ink)).mapNotNull { (t, d) -> d?.let { t to it } }.toMap()
@@ -693,11 +717,24 @@ internal class NativeLiveEditor(
                 else if (element.kind == "diagram") Pictures.vector(element.data.getString(3), element.data.getBoolean(4), look.dark, column)
                     ?.let { Drawn(look.adapt(it.bitmap, true), it.baseline) }
                 else openAsset(element.data.getString(3))?.let { asset ->
-                    Pictures.image(asset.fingerprint, column, asset.mime.contains("svg"), asset.open)
-                        ?.let { Drawn(look.adapt(it.bitmap, asset.mime.contains("svg")), it.baseline) }
+                    val svg = asset.mime.contains("svg")
+                    Pictures.image(asset.fingerprint, column, svg, asset.open)
+                        ?.let { Drawn(cssPixels(look.adapt(it.bitmap, svg), svg, column, density), it.baseline) }
                 }
             }.getOrNull() } ?: return
         Pictures.store(pictureKey(element), drawn)
+    }
+
+    /**
+     * A raster picture's pixels are CSS pixels, as Read lays them out: a
+     * small one grows by the density, never past the column. A copy, so the
+     * shared decode stays as it is.
+     */
+    private fun cssPixels(bitmap: android.graphics.Bitmap, svg: Boolean, column: Int, density: Float): android.graphics.Bitmap {
+        if (svg || bitmap.width <= 0) return bitmap
+        val target = minOf(column, (bitmap.width * density).toInt())
+        if (target <= bitmap.width) return bitmap
+        return android.graphics.Bitmap.createScaledBitmap(bitmap, target, (bitmap.height.toLong() * target / bitmap.width).toInt().coerceAtLeast(1), true)
     }
 
     private class PropertiesTitle(val label: String, val look: LiveLook) : ReplacementSpan(), LiveMark {

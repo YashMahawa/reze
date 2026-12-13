@@ -474,6 +474,9 @@
     <string name="youtube_open">動画を開く</string>
     <string name="web_previews">YouTube のサムネイルを表示</string>
     <string name="web_previews_desc">YouTube カードは表示時に YouTube からサムネイルをダウンロードします。オフにするとプレースホルダーを表示し、何もダウンロードしません。</string>
+    <string name="web_images">ウェブ上の画像を表示</string>
+    <string name="web_images_desc">ウェブ上の画像は表示時にダウンロードされ、このデバイスにキャッシュされます。オフにすると説明だけが表示され、何もダウンロードされません。</string>
+    <string name="web_image_failed">画像を読み込めませんでした</string>
     <string name="web_previews_off">サムネイルはオフ</string>
     <string name="fmt_strike">取り消し線</string>
     <string name="fmt_highlight">ハイライト</string>

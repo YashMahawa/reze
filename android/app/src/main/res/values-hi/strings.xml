@@ -477,6 +477,9 @@
     <string name="youtube_open">वीडियो खोलें</string>
     <string name="web_previews">YouTube थंबनेल दिखाएँ</string>
     <string name="web_previews_desc">YouTube कार्ड दिखाए जाने पर अपने थंबनेल YouTube से डाउनलोड करते हैं। बंद होने पर वे एक प्लेसहोल्डर दिखाते हैं और कुछ भी डाउनलोड नहीं होता।</string>
+    <string name="web_images">वेब की तस्वीरें दिखाएँ</string>
+    <string name="web_images_desc">वेब से लिंक की गई तस्वीरें दिखाते समय डाउनलोड होती हैं और इस डिवाइस पर कैश में रखी जाती हैं। विकल्प बंद होने पर सिर्फ़ उनका विवरण दिखता है और कुछ भी डाउनलोड नहीं होता।</string>
+    <string name="web_image_failed">तस्वीर लोड नहीं हो सकी</string>
     <string name="web_previews_off">थंबनेल बंद</string>
     <string name="fmt_strike">काटा गया</string>
     <string name="fmt_highlight">हाइलाइट</string>

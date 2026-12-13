@@ -480,6 +480,9 @@
     <string name="youtube_open">Apri video</string>
     <string name="web_previews">Mostra miniature di YouTube</string>
     <string name="web_previews_desc">Le schede YouTube scaricano le miniature da YouTube quando vengono mostrate. Se disattivato, mostrano un segnaposto e non viene scaricato nulla.</string>
+    <string name="web_images">Mostra immagini dal web</string>
+    <string name="web_images_desc">Le immagini collegate al web vengono scaricate alla visualizzazione e salvate nella cache del dispositivo. Se disattivi l’opzione, vedrai solo la descrizione e non verrà scaricato nulla.</string>
+    <string name="web_image_failed">Impossibile caricare l’immagine</string>
     <string name="web_previews_off">Miniature disattivate</string>
     <string name="fmt_strike">Barrato</string>
     <string name="fmt_highlight">Evidenzia</string>

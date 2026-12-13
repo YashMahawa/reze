@@ -483,6 +483,9 @@
     <string name="youtube_open">Otwórz film</string>
     <string name="web_previews">Pokazuj miniatury YouTube</string>
     <string name="web_previews_desc">Karty YouTube pobierają miniatury z YouTube podczas wyświetlania. Po wyłączeniu pokazują obraz zastępczy i nic nie jest pobierane.</string>
+    <string name="web_images">Pokazuj obrazy z internetu</string>
+    <string name="web_images_desc">Obrazy z linków są pobierane podczas wyświetlania i zapisywane w pamięci podręcznej urządzenia. Po wyłączeniu tej opcji widać tylko opis i nic nie jest pobierane.</string>
+    <string name="web_image_failed">Nie udało się wczytać obrazu</string>
     <string name="web_previews_off">Miniatury wyłączone</string>
     <string name="fmt_strike">Przekreślenie</string>
     <string name="fmt_highlight">Wyróżnienie</string>

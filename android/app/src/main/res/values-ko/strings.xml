@@ -474,6 +474,9 @@
     <string name="youtube_open">동영상 열기</string>
     <string name="web_previews">YouTube 썸네일 표시</string>
     <string name="web_previews_desc">YouTube 카드는 표시될 때 YouTube에서 썸네일을 내려받습니다. 끄면 자리 표시자를 보여 주고 아무것도 내려받지 않습니다.</string>
+    <string name="web_images">웹 이미지 표시</string>
+    <string name="web_images_desc">웹에 연결된 이미지는 표시할 때 다운로드되어 이 기기에 캐시됩니다. 끄면 이미지 설명만 표시되고 아무것도 다운로드되지 않습니다.</string>
+    <string name="web_image_failed">이미지를 불러올 수 없습니다</string>
     <string name="web_previews_off">썸네일 꺼짐</string>
     <string name="fmt_strike">취소선</string>
     <string name="fmt_highlight">강조 표시</string>

@@ -506,33 +506,49 @@ class MediaStorage(private val context: Context) {
 
     fun writeLocalPortable(output: java.io.OutputStream, markdown: String, directory: String?) =
         codec.writeLocalPortable(output, markdown, directory)
+    /**
+     * Insert from a web address: a picture keeps its link as written (Read and
+     * Live show it from the web image cache, as on the desktop), text is fetched.
+     */
     fun fetch(address: String, image: Boolean): String {
-        var url = URL(address)
-        repeat(5) {
-            require(url.protocol == "https" && (url.port == -1 || url.port == 443) && url.userInfo == null) { "Use a public HTTPS address" }
-            val addresses = InetAddress.getAllByName(url.host)
-            require(addresses.isNotEmpty() && addresses.all { publicAddress(it) }) { "Local/private network addresses are not allowed" }
-            val connection = url.openConnection() as HttpURLConnection
-            connection.instanceFollowRedirects = false; connection.connectTimeout = 15_000; connection.readTimeout = 15_000
-            connection.setRequestProperty("User-Agent", "SuperMD/0.3")
-            try {
-                val status = connection.responseCode
-                if (status in 300..399) { url = URL(url, connection.getHeaderField("Location") ?: error("Invalid redirect")); return@repeat }
-                require(status in 200..299) { "Server returned HTTP $status" }
-                val bytes = connection.inputStream.use { readLimited(it, if (image) 25_000_000 else 1_000_000) }
-                if (!image) return bytes.toString(Charsets.UTF_8)
-                val type = connection.contentType?.substringBefore(';')?.lowercase() ?: error("Server omitted image type")
-                val data = "data:$type;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP); decode(data); return data
-            } finally { connection.disconnect() }
+        if (image) {
+            val url = URL(address)
+            require(url.protocol.lowercase() in setOf("https", "http") && url.userInfo == null && url.host.isNotEmpty() &&
+                (url.port == -1 || url.port == 443)) { "Use a public HTTPS address" }
+            return address
         }
-        error("Too many redirects")
+        return download(address, 1_000_000).toString(Charsets.UTF_8)
     }
-    private fun publicAddress(ip: InetAddress): Boolean {
-        if (ip.isAnyLocalAddress || ip.isLoopbackAddress || ip.isLinkLocalAddress || ip.isSiteLocalAddress || ip.isMulticastAddress) return false
-        val b = ip.address.map { it.toInt() and 255 }
-        if (b.size == 4) return b[0] !in listOf(0, 127, 10, 255) && !(b[0] == 100 && b[1] in 64..127) && !(b[0] == 192 && b[1] == 168) && !(b[0] == 172 && b[1] in 16..31)
-        return b[0] and 0xfe != 0xfc
+}
+
+/** Downloads at most [limit] bytes from a public HTTPS [address], following up
+ *  to five redirects; every hop is checked, including every address its host
+ *  resolves to, so a note can never reach the phone's own network. */
+internal fun download(address: String, limit: Int): ByteArray {
+    var url = URL(address)
+    repeat(5) {
+        require(url.protocol == "https" && (url.port == -1 || url.port == 443) && url.userInfo == null) { "Use a public HTTPS address" }
+        val addresses = InetAddress.getAllByName(url.host)
+        require(addresses.isNotEmpty() && addresses.all { publicAddress(it) }) { "Local/private network addresses are not allowed" }
+        val connection = url.openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false; connection.connectTimeout = 15_000; connection.readTimeout = 15_000
+        connection.setRequestProperty("User-Agent", "Reze")
+        try {
+            val status = connection.responseCode
+            if (status in 300..399) { url = URL(url, connection.getHeaderField("Location") ?: error("Invalid redirect")); return@repeat }
+            require(status in 200..299) { "Server returned HTTP $status" }
+            require(connection.contentLengthLong <= limit) { "File exceeds the ${limit / 1_000_000} MB limit" }
+            return connection.inputStream.use { readLimited(it, limit) }
+        } finally { connection.disconnect() }
     }
+    error("Too many redirects")
+}
+
+internal fun publicAddress(ip: InetAddress): Boolean {
+    if (ip.isAnyLocalAddress || ip.isLoopbackAddress || ip.isLinkLocalAddress || ip.isSiteLocalAddress || ip.isMulticastAddress) return false
+    val b = ip.address.map { it.toInt() and 255 }
+    if (b.size == 4) return b[0] !in listOf(0, 127, 10) && b[0] < 224 && !(b[0] == 100 && b[1] in 64..127) && !(b[0] == 192 && b[1] == 168) && !(b[0] == 172 && b[1] in 16..31) && !(b[0] == 169 && b[1] == 254)
+    return b[0] and 0xfe != 0xfc
 }
 
 internal fun requireMediaSignature(mime: String, bytes: ByteArray) {

@@ -477,6 +477,9 @@
     <string name="youtube_open">Video openen</string>
     <string name="web_previews">YouTube-miniaturen tonen</string>
     <string name="web_previews_desc">YouTube-kaarten downloaden hun miniatuur van YouTube wanneer ze worden getoond. Uit tonen ze een tijdelijke afbeelding en wordt er niets gedownload.</string>
+    <string name="web_images">Afbeeldingen van internet tonen</string>
+    <string name="web_images_desc">Gekoppelde afbeeldingen worden bij weergave gedownload en op dit apparaat in de cache opgeslagen. Als je dit uitschakelt, zie je alleen de beschrijving en wordt er niets gedownload.</string>
+    <string name="web_image_failed">Afbeelding kon niet worden geladen</string>
     <string name="web_previews_off">Miniaturen uit</string>
     <string name="fmt_strike">Doorhalen</string>
     <string name="fmt_highlight">Markeren</string>

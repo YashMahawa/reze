@@ -28,6 +28,12 @@ internal object NativeRender {
     @JvmStatic external fun edit(request: String): String
     /** A GIF's `[width, height, frames]`, or an empty array when it is not a well-formed GIF. */
     @JvmStatic external fun gifFrames(bytes: ByteArray): IntArray
+    /** A web picture's `{"url", "state", "path"}` (`android_native::web_image_json`). */
+    @JvmStatic external fun webImage(dir: String, target: String, enabled: Boolean): String
+    /** Ends a download the core asked for: the picture's bytes, or null when it failed. */
+    @JvmStatic external fun webImageFinish(dir: String, url: String, bytes: ByteArray?): String
+    /** A web picture's placeholder card laid out by the shared core (`web_image_card_json`). */
+    @JvmStatic external fun webImageCard(url: String, alt: String, failed: Boolean, failedText: String, width: Float, em: Float): String
 }
 
 /** A drawn picture; [baseline] is pixels from the top (maths only). */

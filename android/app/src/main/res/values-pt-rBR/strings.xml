@@ -480,6 +480,9 @@
     <string name="youtube_open">Abrir vídeo</string>
     <string name="web_previews">Mostrar miniaturas do YouTube</string>
     <string name="web_previews_desc">Os cartões do YouTube baixam as miniaturas do YouTube quando exibidos. Desligado, mostram um espaço reservado e nada é baixado.</string>
+    <string name="web_images">Mostrar imagens da web</string>
+    <string name="web_images_desc">As imagens vinculadas são baixadas ao serem exibidas e ficam no cache deste dispositivo. Com a opção desativada, só aparece a descrição e nada é baixado.</string>
+    <string name="web_image_failed">Não foi possível carregar a imagem</string>
     <string name="web_previews_off">Miniaturas desligadas</string>
     <string name="fmt_strike">Tachado</string>
     <string name="fmt_highlight">Destacar</string>
