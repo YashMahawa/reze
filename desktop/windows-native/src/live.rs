@@ -75,6 +75,8 @@ pub struct Ink {
     pub outline: u32,
     /// Read's code card colour, behind Live's fenced code.
     pub surface: u32,
+    /// The reading line height (Settings), as GTK's Live spaces its lines.
+    pub leading: f32,
 }
 
 /// Inner padding of Live's code card, as GTK's.
@@ -147,6 +149,14 @@ impl Projection {
         let canvas = ink.canvas;
         let ink_text = ink.text;
         let surface = ink.surface;
+        // GTK's Live: `size × (line height − 1) − 4` px over a line's
+        // natural height (Manrope's is about 1.37 em), as a multiple.
+        let spacing = {
+            let size = em as f32;
+            let natural = size * 1.37;
+            let extra = (size * (ink.leading - 1.0) - 4.0).max(0.0);
+            ((natural + extra) / natural * 20.0).round() as i32
+        };
         let faint = source;
         let source = faint.is_some();
         let quiet = blend(ink_text, canvas, 55);
@@ -372,19 +382,20 @@ impl Projection {
         let mut dashes = Vec::new();
         let mut boxes = Vec::new();
         let mut quotes = Vec::new();
+        let mut lists: Vec<(Range<i32>, u8, bool)> = Vec::new();
         batch(edit, || {
             if let Some(previous) = previous {
                 let style = if previous.source { plain(ink_text) } else { normal(ink_text, previous.em) };
                 for range in &leftovers {
                     apply(edit, range, style);
-                    paragraph(edit, range, reset_paragraph());
+                    paragraph(edit, range, if source { reset_paragraph() } else { spaced_paragraph(spacing) });
                 }
             }
             if paint.is_empty() {
                 return;
             }
             apply(edit, &paint, if source { plain(ink_text) } else { normal(ink_text, em) });
-            paragraph(edit, &paint, reset_paragraph());
+            paragraph(edit, &paint, if source { reset_paragraph() } else { spaced_paragraph(spacing) });
             if !grammar.is_empty() {
                 let mut wave = CHARFORMAT2W::default();
                 wave.Base.dwMask = CFM_UNDERLINE | CFM_UNDERLINETYPE;
@@ -483,8 +494,9 @@ impl Projection {
                 back.Base.dwMask = CFM_BACKCOLOR;
                 back.crBackColor = COLORREF(surface);
                 apply(edit, &range, back);
+                // Code keeps single spacing, as Read's code block.
                 let mut format = PARAFORMAT2::default();
-                format.Base.dwMask = PFM_STARTINDENT | PFM_RIGHTINDENT;
+                format.Base.dwMask = PFM_STARTINDENT | PFM_RIGHTINDENT | PFM_LINESPACING;
                 format.Base.dxStartIndent = CARD_TWIPS;
                 format.Base.dxRightIndent = CARD_TWIPS;
                 paragraph(edit, &range, format);
@@ -524,18 +536,20 @@ impl Projection {
                     }
                 }
             }
-            // Nested list items: Read's 40 px per level (the top level keeps
-            // its place at the margin, its bullet or box in the `- ` room).
+            // GTK's (and Read's) list layout: an item's text starts 40 px per
+            // level in, its bullet, number or box in the room before it.
             for span in &spans {
                 let LiveStyle::ListItem(depth, _) = span.style else { continue };
                 let range = offsets[span.bytes.start]..offsets[span.bytes.end];
-                if depth < 2 || !overlaps(&range, &paint) || rendered(range.start) {
+                if !overlaps(&range, &paint) || rendered(range.start) {
                     continue;
                 }
                 let quoted = quotes.iter().any(|quote| overlaps(quote, &range));
+                let room = list_room(em, &text[span.bytes.clone()]);
                 let mut format = PARAFORMAT2::default();
                 format.Base.dwMask = PFM_STARTINDENT;
-                format.Base.dxStartIndent = LIST_TWIPS * (i32::from(depth.min(6)) - 1) + if quoted { QUOTE_TWIPS } else { 0 };
+                format.Base.dxStartIndent = list_indent(depth, quoted, room);
+                lists.push((range.clone(), depth, quoted));
                 paragraph(edit, &(range.start.max(paint.start)..range.end.min(paint.end)), format);
             }
             for heading in &heading_bytes {
@@ -588,6 +602,39 @@ impl Projection {
                 keep_room(edit, item, canvas);
             }
         })?;
+        // Measure where each item's text landed; a marker whose room was a
+        // guess (the first of its kind) is corrected once, then remembered.
+        if !lists.is_empty() {
+            let dpi = GetDpiForWindow(edit).max(96) as i32;
+            let mut fixes = Vec::new();
+            for (range, depth, quoted) in &lists {
+                let line = caret_line(&line_starts, end, range.start);
+                let source_line = text_at(text, &offsets, line.clone());
+                let marker = list_marker(&source_line);
+                let text_start = line.start + marker.encode_utf16().count() as i32;
+                if text_start >= line.end {
+                    continue;
+                }
+                let room_px = position(edit, text_start).x - position(edit, line.start).x;
+                let room = room_px * 1440 / dpi;
+                let key = list_key(&marker);
+                let known = ROOMS.with(|rooms| rooms.borrow().get(&(em, key.clone())).copied());
+                if known.is_none_or(|known| (known - room).abs() > 15) {
+                    ROOMS.with(|rooms| rooms.borrow_mut().insert((em, key), room));
+                    fixes.push((range.clone(), list_indent(*depth, *quoted, room)));
+                }
+            }
+            if !fixes.is_empty() {
+                batch(edit, || {
+                    for (range, indent) in &fixes {
+                        let mut format = PARAFORMAT2::default();
+                        format.Base.dwMask = PFM_STARTINDENT;
+                        format.Base.dxStartIndent = *indent;
+                        paragraph(edit, range, format);
+                    }
+                })?;
+            }
+        }
         // A drawn item's marks stay hidden until it is revealed as a whole.
         markers.retain(|marker| !inline.iter().any(|item| !item.revealed && item.room.is_some() && overlaps(marker, &item.range)));
         let rules = rule_bytes
@@ -729,6 +776,8 @@ impl Projection {
         };
         let dc = GetDC(edit);
         let pixel = (dpi / 96).max(1);
+        // A body line's own height, without the spacing Live adds below it.
+        let text_height = em * 137 / 100;
         // GTK's code cards: Rich Edit drew the text on the card's colour;
         // the rest of the card is the page's colour, recoloured here inside
         // a rounded rectangle, so text, selection and caret stay untouched.
@@ -774,8 +823,10 @@ impl Projection {
             let at = position(edit, *dash);
             let after = position(edit, dash + 1);
             let width = if after.y == at.y && after.x > at.x { after.x - at.x } else { em / 2 };
+            // Live's line spacing goes below the text: centre on the text.
             let (top, height) = line_height(*dash);
-            let size = (em * 34 / 100).max(4);
+            let height = height.min(text_height);
+            let size = (em * 39 / 100).max(4);
             let (cx, cy) = (at.x + width / 2, top + height * 53 / 100);
             let color = blend(self.ink.text, self.ink.canvas, 80);
             let (brush, pen) = brush_pen(color);
@@ -797,6 +848,7 @@ impl Projection {
             let after = position(edit, range.end);
             let width = if after.y == start.y && after.x > start.x { after.x - start.x } else { em };
             let (top, height) = line_height(range.start);
+            let height = height.min(text_height);
             let size = (em * 92 / 100).min(height * 85 / 100).max(8);
             let left = start.x + (width - size) / 2;
             let top = top + (height - size) * 55 / 100;
@@ -931,6 +983,56 @@ fn exact(twips: i32) -> PARAFORMAT2 {
     format.Base.dwMask = PFM_LINESPACING;
     format.bLineSpacingRule = 4;
     format.dyLineSpacing = twips.max(1);
+    format
+}
+
+thread_local! {
+    /// Measured room of each list marker (`-`, `1.`, `- [ ]`) by text size, in twips.
+    static ROOMS: std::cell::RefCell<std::collections::HashMap<(u32, String), i32>> = Default::default();
+}
+
+/// A list line's marker: indentation, quote marks, bullet or number, task box.
+fn list_marker(line: &str) -> String {
+    static PREFIX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let prefix = PREFIX.get_or_init(|| {
+        regex::Regex::new(r"^[ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?").unwrap()
+    });
+    prefix.find(line).map_or(String::new(), |found| line[..found.end()].to_owned())
+}
+
+/// What decides a marker's width: its kind and digits, not its indentation.
+fn list_key(marker: &str) -> String {
+    marker.trim_start_matches([' ', '\t', '>']).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The room a list line's marker takes, remembered or guessed (in twips).
+fn list_room(em: u32, item: &str) -> i32 {
+    let line = item.lines().next().unwrap_or("");
+    let marker = list_marker(line);
+    let key = list_key(&marker);
+    ROOMS.with(|rooms| rooms.borrow().get(&(em, key.clone())).copied()).unwrap_or_else(|| {
+        // About 0.6 em a character until measured.
+        (marker.trim_start_matches([' ', '\t', '>']).chars().count() as i32 * em as i32 * 9).max(0)
+    })
+}
+
+/// Read's 40 px a level, less the marker's room.
+fn list_indent(depth: u8, quoted: bool, room: i32) -> i32 {
+    (LIST_TWIPS * i32::from(depth.clamp(1, 6)) + if quoted { QUOTE_TWIPS } else { 0 } - room).max(0)
+}
+
+/// The note text of the UTF-16 `range` (one line).
+fn text_at(text: &str, offsets: &[i32], range: Range<i32>) -> String {
+    let start = offsets.partition_point(|&at| at < range.start);
+    let end = offsets.partition_point(|&at| at < range.end);
+    text.get(start.min(text.len())..end.min(text.len())).unwrap_or("").to_owned()
+}
+
+/// Live's reset: `twentieths` of a line apart, as GTK's spacing.
+fn spaced_paragraph(twentieths: i32) -> PARAFORMAT2 {
+    let mut format = reset_paragraph();
+    format.bLineSpacingRule = 5;
+    format.dyLineSpacing = twentieths.max(20);
     format
 }
 
@@ -1101,9 +1203,9 @@ fn format_span(kind: LiveStyle, accent: u32, em: u32, quiet: u32) -> Option<CHAR
         LiveStyle::Code | LiveStyle::Math | LiveStyle::MathCommand => {
             face(&mut style, "JetBrains Mono")
         }
+        // As GTK's Live: the accent, no underline (Source keeps one).
         LiveStyle::Link => {
-            style.Base.dwMask = CFM_UNDERLINE | CFM_COLOR;
-            style.Base.dwEffects = CFE_UNDERLINE;
+            style.Base.dwMask = CFM_COLOR;
             style.Base.crTextColor = COLORREF(accent);
         }
         LiveStyle::Blank => size(&mut style, 140),

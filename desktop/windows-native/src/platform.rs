@@ -4556,6 +4556,7 @@ impl Window {
                     canvas: colors.canvas,
                     outline: colors.outline,
                     surface: colors.surface,
+                    leading: self.session.borrow().reading.leading,
                 },
                 self.session
                     .borrow()
