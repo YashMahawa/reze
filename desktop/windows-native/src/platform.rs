@@ -386,6 +386,7 @@ struct Window {
     /// Split: the source's last synced scroll position.
     split_source_y: Cell<i32>,
     source_loaded: Cell<bool>,
+    positions: RefCell<crate::source_position::Positions>,
     editor_fonts: OnceCell<crate::fonts::Bundled>,
     live: RefCell<Option<live::Projection>>,
     /// Set while Read is shown after Live: Live's styling stays in the hidden
@@ -1863,11 +1864,26 @@ impl Window {
         session.write(path)
     }
 
+    unsafe fn active_label(&self, doc: &Document) -> Vec<u16> {
+        let mut name = label(doc);
+        if self.mode.get() == Mode::Source {
+            let mut end = 0u32;
+            SendMessageW(self.source.get(), EM_GETSEL, 0, &mut end as *mut u32 as isize);
+            let (line, column) = self.positions.borrow().at(end as usize);
+            let status = crate::i18n::tr("Ln {line}, Col {column}")
+                .replace("{line}", &line.to_string())
+                .replace("{column}", &column.to_string());
+            name.push_str(" · ");
+            name.push_str(&status);
+        }
+        wide(&name)
+    }
+
     unsafe fn refresh_tabs(&self, parent: HWND) {
         let inactive = self.inactive.borrow();
         let current = self.document.borrow();
         let mut names: Vec<_> = inactive.iter().map(|doc| wide(&label(doc))).collect();
-        names.insert(self.active.get(), wide(&label(&current)));
+        names.insert(self.active.get(), self.active_label(&current));
         self.tab_names.replace(names);
         InvalidateRect(self.tabs.get(), null(), 0);
         self.title(parent);
@@ -1998,7 +2014,10 @@ impl Window {
         doc.autosave_at = (dirty && !doc.disk_notice && doc.file.is_some() && self.session.borrow().preferences.autosave)
             .then(|| std::time::Instant::now() + std::time::Duration::from_millis(900));
         drop(doc);
-        if changed {
+        if self.mode.get() == Mode::Source {
+            self.positions.replace(crate::source_position::Positions::new(&text));
+        }
+        if changed || self.mode.get() == Mode::Source {
             self.refresh_tabs(parent);
         }
         self.arm_autosave(parent);
@@ -4117,6 +4136,12 @@ impl Window {
             mode
         };
         let previous = self.mode.replace(mode);
+        if mode == Mode::Source {
+            self.positions.replace(crate::source_position::Positions::new(&self.source_text()));
+        }
+        if mode == Mode::Source || previous == Mode::Source {
+            self.refresh_tabs(parent);
+        }
         if previous != mode && !self.session.borrow().preferences.reduce_motion {
             self.mode_pop.set(Some(std::time::Instant::now()));
             SetTimer(parent, MODE_TIMER, 8, None);
@@ -6216,6 +6241,14 @@ unsafe extern "system" fn window_proc(
         WM_NOTIFY if lparam != 0 => {
             let header = &*(lparam as *const NMHDR);
             if header.idFrom == EDIT && header.code == 0x0702 && !window.populating.get() {
+                if window.mode.get() == Mode::Source {
+                    if let (Ok(doc), Ok(mut names)) = (window.document.try_borrow(), window.tab_names.try_borrow_mut()) {
+                        if let Some(name) = names.get_mut(window.active.get()) {
+                            *name = window.active_label(&doc);
+                            InvalidateRect(window.tabs.get(), null(), 0);
+                        }
+                    }
+                }
                 window.highlight_reader();
                 if matches!(window.mode.get(), Mode::Live | Mode::Source | Mode::Split) && !window.live_needs_parse.get() {
                     window.refresh_live(false);
@@ -6757,6 +6790,7 @@ pub fn run() {
     let window = Box::new(Window {
         source: Cell::new(null_mut()),
         source_loaded: Cell::new(false),
+        positions: RefCell::default(),
         editor_fonts: OnceCell::new(),
         live: RefCell::new(None),
         live_parked: Cell::new(None),

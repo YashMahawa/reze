@@ -72,6 +72,8 @@ mod repair;
 #[cfg(any(windows, test))]
 mod split_sync;
 #[cfg(any(windows, test))]
+mod source_position;
+#[cfg(any(windows, test))]
 mod system;
 #[cfg(any(windows, test))]
 mod task_box;
