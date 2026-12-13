@@ -132,10 +132,11 @@ pub struct Preferences {
     /// Accessibility › Language: 0 follows Windows, else i18n::LANGUAGES[n-1].
     #[serde(default)]
     pub language: u8,
-    /// Reading › Show YouTube thumbnails: YouTube cards fetch their thumbnails
-    /// (the only request a note makes); off, they show a placeholder.
+    /// Reading: fetch thumbnails and web pictures when shown.
     #[serde(default = "on")]
     pub web_previews: bool,
+    #[serde(default = "on")]
+    pub web_images: bool,
     /// Source › Line numbers (on, as GTK's).
     #[serde(default = "on")]
     pub line_numbers: bool,
@@ -198,6 +199,7 @@ impl Default for Preferences {
             imported_theme: false,
             language: 0,
             web_previews: true,
+            web_images: true,
             line_numbers: true,
             source_wrap: true,
         }

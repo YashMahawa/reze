@@ -107,7 +107,7 @@ fn transfer(url: &str, limit: usize, headers: &[(&str, &str)], timeout: u32, sin
         match reply {
             Head::Redirect(location) => {
                 let _ = connection.close(gio::Cancellable::NONE);
-                url = redirect(&url, &location)?;
+                url = smd_portable::web_image_url(&redirect(&url, &location)?)?;
             }
             Head::Body(framing) => {
                 let mut body = Body::new(framing, limit);
@@ -142,7 +142,7 @@ fn split_url(url: &str) -> Option<(&str, &str)> {
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (host, path) = rest.split_at(end);
     let path = path.split('#').next().unwrap_or_default();
-    let valid = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    let valid = !host.ends_with(":443") && smd_portable::web_image_url(url).is_some();
     valid.then_some((host, if path.is_empty() { "/" } else { path }))
 }
 

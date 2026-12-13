@@ -28,7 +28,7 @@ pub fn cells(runs: &[Run]) -> Vec<Vec<Run>> {
 /// written when absolute. Web and data pictures are not files.
 pub fn picture_path(target: &str, folder: Option<&Path>) -> Option<PathBuf> {
     let target = target.trim();
-    if target.is_empty() || target.contains("://") && !target.starts_with("file://") || target.starts_with("data:") {
+    if target.is_empty() || target.starts_with("//") || target.contains("://") && !target.starts_with("file://") || target.starts_with("data:") {
         return None;
     }
     let target = target.strip_prefix("file://").unwrap_or(target);

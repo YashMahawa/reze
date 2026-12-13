@@ -1,4 +1,7 @@
 {
+ "Image could not be loaded": "Không thể tải ảnh",
+ "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Ảnh được liên kết từ web sẽ được tải xuống khi hiển thị và lưu vào bộ nhớ đệm trên máy tính này. Khi tắt, chỉ phần mô tả ảnh được hiển thị và không có gì được tải xuống.",
+ "Show web images": "Hiển thị ảnh trên web",
  "Could not download the image {target}.": "Không thể tải xuống hình ảnh {target}.",
  "Find and replace": "Tìm và thay thế",
  "Replaced {count}": "Đã thay {count}",

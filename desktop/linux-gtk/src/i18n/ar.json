@@ -1,4 +1,7 @@
 {
+ "Image could not be loaded": "تعذر تحميل الصورة",
+ "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "تُنزّل الصور المرتبطة بالويب عند عرضها وتُحفظ مؤقتًا على هذا الكمبيوتر. عند التعطيل، يظهر وصف الصور فقط ولا يُنزّل أي شيء.",
+ "Show web images": "إظهار صور الويب",
  "Could not download the image {target}.": "تعذّر تنزيل الصورة {target}.",
  "Find and replace": "بحث واستبدال",
  "Replaced {count}": "تم استبدال {count}",

@@ -1,4 +1,7 @@
 {
+ "Image could not be loaded": "ছবি লোড করা যায়নি",
+ "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "ওয়েবের লিঙ্ক থেকে ছবি দেখানোর সময় তা ডাউনলোড করে এই কম্পিউটারে ক্যাশে রাখা হয়। বন্ধ থাকলে শুধু ছবির বিবরণ দেখা যায় এবং কিছুই ডাউনলোড হয় না।",
+ "Show web images": "ওয়েবের ছবি দেখান",
  "Could not download the image {target}.": "{target} ছবিটি ডাউনলোড করা যায়নি।",
  "Find and replace": "খুঁজুন ও প্রতিস্থাপন করুন",
  "Replaced {count}": "{count}টি প্রতিস্থাপিত",

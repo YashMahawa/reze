@@ -124,6 +124,8 @@ mod live_widgets;
 mod swatches;
 #[cfg(target_os = "macos")]
 mod youtube;
+#[cfg(target_os = "macos")]
+mod web_images;
 // The Windows app's folder walker, shared.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[path = "../../windows-native/src/workspace.rs"]

@@ -1641,7 +1641,9 @@ fn fragments<'a>(block: &'a Block, pictures: Option<&reader::Pictures>) -> Vec<F
                     .then(|| block.image_size(index))
                     .flatten()
                     .and_then(|size| {
-                        let natural = pictures?.images.get(&index)?.dimensions();
+                        let picture = pictures?.images.get(&index)?;
+                        if picture.placeholder { return None; }
+                        let natural = picture.dimensions();
                         html_width(size.width, size.height, natural[0] / natural[1].max(1.0))
                     }),
                 picture: pictures

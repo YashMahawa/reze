@@ -319,6 +319,10 @@ fn draw(
                 pictures.images.insert(DIAGRAM, Arc::new(picture));
             }
             for (position, run) in block.runs.iter().enumerate() {
+                if let Some(card) = assets.placeholders.remove(&(index, position)) {
+                    pictures.images.insert(position, Arc::new(card));
+                    continue;
+                }
                 let picture = if run.kind == RunKind::Image {
                     run.target.as_ref().and_then(|target| images.get(target))
                 } else {

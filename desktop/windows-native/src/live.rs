@@ -127,7 +127,7 @@ impl Projection {
         em: u32,
         source: Option<u32>,
         heights: &dyn Fn(&str) -> Option<i32>,
-        art: &dyn Fn(&Art) -> Option<Option<[f32; 3]>>,
+        art: &dyn Fn(&Art) -> Option<Option<([f32; 3], bool)>>,
         previous: Option<&Projection>,
     ) -> Option<Self> {
         let accent = ink.accent;
@@ -224,7 +224,7 @@ impl Projection {
             if !overlaps(&range, &styled) {
                 continue;
             }
-            let picture = match art(&item.art) {
+            let (picture, placeholder) = match art(&item.art) {
                 None => {
                     if !missing.contains(&item.art) {
                         missing.push(item.art.clone());
@@ -234,7 +234,9 @@ impl Projection {
                 Some(None) => continue,
                 Some(Some(picture)) => picture,
             };
-            let size = crate::live_inline::size(&item.art, picture, em as f32, item.scale, item.sized);
+            let size = if placeholder { picture } else {
+                crate::live_inline::size(&item.art, picture, em as f32, item.scale, item.sized)
+            };
             let room = crate::live_inline::room(&text[item.bytes.clone()], size, em as f32 * item.scale);
             let kept = room
                 .as_ref()

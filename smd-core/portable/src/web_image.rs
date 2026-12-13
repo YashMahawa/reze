@@ -7,7 +7,7 @@ use std::{
     io::Write,
     net::{Ipv4Addr, Ipv6Addr},
     path::{Path, PathBuf},
-    sync::{LazyLock, Mutex},
+    sync::{Condvar, LazyLock, Mutex},
     time::{Instant, SystemTime},
 };
 
@@ -55,7 +55,13 @@ fn valid_host(host: &str) -> bool {
 }
 
 pub fn web_image_url(target: &str) -> Option<String> {
-    if !(target.starts_with("//") || target.get(..4).is_some_and(|s| s.eq_ignore_ascii_case("http"))) { return None; }
+    if !(target.starts_with("//")
+        || target
+            .get(..4)
+            .is_some_and(|s| s.eq_ignore_ascii_case("http")))
+    {
+        return None;
+    }
     if target
         .chars()
         .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
@@ -124,8 +130,11 @@ pub fn web_image_dir() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     let dir = PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/dev.agichaos.reze");
     #[cfg(not(any(windows, target_os = "macos")))]
-    let dir = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?.join("reze");
+    let dir = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?
+        .join("reze");
     Some(dir.join("web-images"))
 }
 
@@ -133,7 +142,10 @@ pub fn cached_web_image(dir: &Path, url: &str) -> Option<PathBuf> {
     let base = dir.join(web_image_key(url));
     for ext in ["png", "jpg", "gif", "webp", "avif", "svg"] {
         let path = base.with_extension(ext);
-        if path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_IMAGE as u64) {
+        if path
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= MAX_IMAGE as u64)
+        {
             if let Ok(file) = File::options().write(true).open(&path) {
                 let _ = file.set_modified(SystemTime::now());
             }
@@ -176,6 +188,8 @@ pub fn prune_web_images(dir: &Path, budget: u64) {
 static REQUESTS: LazyLock<Mutex<HashMap<String, Option<Instant>>>> =
     LazyLock::new(Default::default);
 
+static FINISHED: Condvar = Condvar::new();
+
 pub enum WebImage {
     Cached(PathBuf),
     Placeholder { failed: bool },
@@ -216,6 +230,20 @@ pub fn request_web_image(
     pending
 }
 
+/// An export worker can join a request already started by a reader.
+pub fn load_web_image(dir: &Path, url: &str, fetch: impl FnOnce(&str) -> Option<Vec<u8>>) -> Option<PathBuf> {
+    match request_web_image(dir.to_owned(), url, true, |job| job.run(fetch)) {
+        WebImage::Cached(path) => Some(path),
+        WebImage::Placeholder { failed: true } => None,
+        WebImage::Placeholder { failed: false } => {
+            let requests = REQUESTS.lock().unwrap();
+            let _guard = FINISHED.wait_timeout_while(requests, std::time::Duration::from_secs(20),
+                |requests| matches!(requests.get(url), Some(None))).unwrap();
+            cached_web_image(dir, url)
+        }
+    }
+}
+
 impl WebDownload {
     pub fn run(self, fetch: impl FnOnce(&str) -> Option<Vec<u8>>) {
         let saved = fetch(&self.url)
@@ -227,6 +255,7 @@ impl WebDownload {
         } else {
             requests.insert(self.url, Some(Instant::now()));
         }
+        FINISHED.notify_all();
     }
 
     fn save(&self, ext: &str, bytes: &[u8]) -> std::io::Result<()> {
@@ -235,8 +264,14 @@ impl WebDownload {
             .dir
             .join(web_image_key(&self.url))
             .with_extension("part");
-        let result = File::create(&partial)
-            .and_then(|mut file| file.write_all(bytes))
+        if partial.symlink_metadata().is_ok_and(|meta| meta.is_file() &&
+            meta.modified().is_ok_and(|t| t.elapsed().is_ok_and(|age| age.as_secs() > 60))) {
+            let _ = fs::remove_file(&partial);
+        }
+        let mut file = File::create_new(&partial)?;
+        let result = file.write_all(bytes);
+        drop(file);
+        let result = result
             .and_then(|()| fs::rename(&partial, partial.with_extension(ext)));
         if result.is_err() {
             let _ = fs::remove_file(partial);
@@ -253,6 +288,8 @@ mod tests {
 
     #[test]
     fn urls_and_keys() {
+        assert_eq!(web_image_url("//cdn.test").as_deref(), Some("https://cdn.test/"));
+        assert_eq!(web_image_url("http://8.8.8.8/p?q=1").as_deref(), Some("https://8.8.8.8/p?q=1"));
         let url = "https://example.org/a.png";
         for target in [
             url,
@@ -306,6 +343,8 @@ mod tests {
 
     #[test]
     fn only_pictures_and_inert_svg() {
+        assert!(accept_web_image(b"<svg invalid").is_none());
+        assert!(accept_web_image(&vec![0; MAX_IMAGE + 1]).is_none());
         assert_eq!(accept_web_image(b"\x89PNG\r\n\x1a\n").unwrap().0, "png");
         assert_eq!(accept_web_image(b"GIF89a").unwrap().0, "gif");
         assert!(accept_web_image(b"<html>oops</html>").is_none());
@@ -324,17 +363,21 @@ mod tests {
     fn single_request_touch_and_prune() {
         let dir = std::env::temp_dir().join(format!("reze-web-{}", std::process::id()));
         let url = "https://example.org/test.gif";
-        let request = |enabled, start| request_web_image(dir.clone(), url, enabled, start);
+        let request = |enabled, start: fn(WebDownload)| request_web_image(dir.clone(), url, enabled, start);
         let unexpected: fn(WebDownload) = |_| panic!("unexpected download");
         request(false, unexpected);
         request_web_image(dir.clone(), url, true, |job| {
             request(true, unexpected);
             job.run(|_| Some(b"GIF89a".to_vec()));
         });
+        let cached = load_web_image(&dir, url, |_| panic!("export downloaded a cached picture"));
+        assert_eq!(fs::read(cached.unwrap()).unwrap(), b"GIF89a");
         let old = dir.join("old.png");
         for path in [&old, &dir.join(web_image_key(url)).with_extension("gif")] {
             fs::write(path, b"GIF89a").unwrap();
-            File::options().write(true).open(path)
+            File::options()
+                .write(true)
+                .open(path)
                 .unwrap()
                 .set_modified(SystemTime::UNIX_EPOCH)
                 .unwrap();

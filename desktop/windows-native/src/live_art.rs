@@ -68,10 +68,10 @@ impl LiveArt {
 
     /// The picture for `art`: None while it is being made, Some(None) when
     /// it can't be.
-    pub fn picture(&self, art: &Art) -> Option<Option<[f32; 3]>> {
+    pub fn picture(&self, art: &Art) -> Option<Option<([f32; 3], bool)>> {
         self.pictures
             .get(art)
-            .map(|picture| picture.as_ref().map(|picture| picture.dimensions()))
+            .map(|picture| picture.as_ref().map(|picture| (picture.dimensions(), picture.placeholder)))
     }
 
     /// Make the pictures not made yet, posting `READY` to `window` when done.
@@ -113,7 +113,7 @@ impl LiveArt {
                         }
                         _ => None,
                     },
-                    Art::Image(target) => media::image(origin.as_ref(), target, &palette, &mut svg),
+                    Art::Image(target, alt) => media::image(origin.as_ref(), target, alt, &palette, &mut svg, 260.0),
                 };
                 made.push((generation, art, picture));
             }

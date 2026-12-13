@@ -13,6 +13,7 @@ pub(super) enum Image {
     Svg(Arc<str>),
     Embedded(Arc<str>),
     Local(PathBuf),
+    Placeholder(Arc<str>),
     /// A YouTube thumbnail drawn as a card: the cached thumbnail, a play
     /// badge and the title, or an offline placeholder.
     YouTube { id: Arc<str>, title: Arc<str> },
@@ -88,7 +89,7 @@ impl Image {
             Self::Local(path) => path
                 .extension()
                 .is_some_and(|suffix| suffix.eq_ignore_ascii_case("svg")),
-            Self::YouTube { .. } => false,
+            Self::YouTube { .. } | Self::Placeholder(_) => false,
         }
     }
 
@@ -104,6 +105,38 @@ impl Image {
             return crate::editing::youtube_cards().then(|| Self::YouTube { id: id.into(), title: title.into() });
         }
         Self::resolve(file, format, target)
+    }
+
+    /// Start requests only when the picture is laid out for display.
+    pub(super) fn shown(file: &gio::File, format: &crate::note::Format, target: &str, alt: &str, width: f64) -> Option<Self> {
+        if smd_document::editing::youtube_thumbnail_id(target).is_some() || format.image(target).is_some() {
+            return Self::resolve_titled(file, format, target, alt);
+        }
+        let Some(url) = smd_portable::web_image_url(target) else {
+            return Self::resolve(file, format, target);
+        };
+        let dir = crate::remote::cache_dir("web-images");
+        match smd_portable::request_web_image(dir, &url, crate::editing::web_images(), |job| {
+            gio::spawn_blocking(move || {
+                job.run(|url| crate::remote::get(url, MAX_IMAGE));
+                glib::idle_add_once(refresh_images);
+            });
+        }) {
+            smd_portable::WebImage::Cached(path) => Some(Self::Local(path)),
+            smd_portable::WebImage::Placeholder { failed } => {
+                let host = smd_portable::web_image_host(&url);
+                let label = if failed {
+                    format!("{} · {host}", crate::i18n::tr("Image could not be loaded"))
+                } else if alt.trim().is_empty() { host.to_owned() } else { alt.to_owned() };
+                let color = |role| {
+                    let rgb = crate::appearance::Skin::role(role);
+                    let [r, g, b] = [rgb.red(), rgb.green(), rgb.blue()].map(|v| (v * 255.0).round() as u8);
+                    format!("#{r:02x}{g:02x}{b:02x}")
+                };
+                let svg = smd_portable::web_image_card(&label, width, &color("surface-high"), &color("muted"));
+                Some(Self::Placeholder(svg.into()))
+            }
+        }
     }
 
     pub(super) fn themed(
@@ -126,7 +159,7 @@ impl Image {
         }
         let texture = self.texture(width, height, budget)?;
         // A GIF's frames are drawn as they are; its first frame matches them.
-        Some(if matches!(self, Self::YouTube { .. }) || self.is_gif() { texture } else { look.apply(texture) })
+        Some(if matches!(self, Self::YouTube { .. } | Self::Placeholder(_)) || self.is_gif() { texture } else { look.apply(texture) })
     }
 
     /// The themed SVG as a vector tree, when its look needs no pixel
@@ -182,7 +215,7 @@ impl Image {
                 (mime == "image/svg+xml").then(|| String::from_utf8(bytes).ok()).flatten()
             }
             Self::Local(path) => String::from_utf8(read_image(path)?).ok(),
-            Self::YouTube { .. } => None,
+            Self::YouTube { .. } | Self::Placeholder(_) => None,
         }
     }
 
@@ -196,6 +229,11 @@ impl Image {
         }
         if target.starts_with("data:") {
             return Some(Self::Embedded(Arc::from(target)));
+        }
+        if crate::editing::web_images() {
+            if let Some(url) = smd_portable::web_image_url(target) {
+                return smd_portable::cached_web_image(&crate::remote::cache_dir("web-images"), &url).map(Self::Local);
+            }
         }
         // `//host/…` is a web address without its scheme, not a path.
         if target.starts_with("//") {
@@ -223,7 +261,7 @@ impl Image {
             Self::Svg(svg) => Some(("image/svg+xml".into(), svg.as_bytes().to_vec())),
             Self::Embedded(data) => image_bytes(data).ok().map(|(mime, bytes)| (mime.to_string(), bytes)),
             Self::Local(path) => Some((asset_mime(path.extension()?.to_str()?)?.to_string(), read_image(path)?)),
-            Self::YouTube { .. } => None,
+            Self::YouTube { .. } | Self::Placeholder(_) => None,
         }
     }
 
@@ -253,6 +291,7 @@ impl Image {
             }
             Self::Embedded(data) => image_bytes(data).ok()?,
             Self::Local(path) => (asset_mime(path.extension()?.to_str()?)?, read_image(path)?),
+            Self::Placeholder(svg) => return crate::graphics::raster_texture(svg, width, height, true, budget),
             Self::YouTube { id, title } => {
                 // No request at all with web previews off: the card says so.
                 let previews = crate::editing::web_previews();
@@ -484,6 +523,20 @@ fn thumbnail(id: &str) -> Option<Vec<u8>> {
         let _ = std::fs::rename(&partial, &path);
     }
     Some(bytes)
+}
+
+pub(super) fn refresh_images() {
+    for tab in crate::tabs::agent_tabs() {
+        let document = tab.document;
+        if document.preview.is_mapped() {
+            document.render();
+        } else {
+            document.rendered_revision.set(None);
+        }
+        if let Some(editor) = document.projection.get() {
+            editor.refresh_images();
+        }
+    }
 }
 
 fn escape_xml(text: &str) -> String {

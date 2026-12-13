@@ -1,4 +1,7 @@
 {
+ "Image could not be loaded": "Не удалось загрузить изображение",
+ "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Изображения по ссылкам загружаются при показе и сохраняются в кеше на этом компьютере. Если отключить эту настройку, будет видно только описание и ничего не загрузится.",
+ "Show web images": "Показывать изображения из интернета",
  "Could not download the image {target}.": "Не удалось загрузить изображение {target}.",
  "Find and replace": "Найти и заменить",
  "Replaced {count}": "Заменено: {count}",

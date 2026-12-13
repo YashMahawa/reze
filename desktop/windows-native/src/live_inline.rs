@@ -16,7 +16,7 @@ use std::ops::Range;
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Art {
     Formula(MathSnippet),
-    Image(String),
+    Image(String, String),
 }
 
 pub struct Inline {
@@ -63,7 +63,7 @@ pub fn inline(
         }
         let art = match element {
             LiveElement::Formula(formula) => Art::Formula(formula.clone()),
-            LiveElement::Image { target, .. } if !target.trim().is_empty() => Art::Image(target.to_string()),
+            LiveElement::Image { target, title, .. } if !target.trim().is_empty() => Art::Image(target.to_string(), title.to_string()),
             _ => continue,
         };
         // Never across lines: Live reveals whole lines.
@@ -79,7 +79,7 @@ pub fn inline(
             })
             .unwrap_or(1.0);
         let sized = match &art {
-            Art::Image(_) => html_size(&text[bytes.clone()]),
+            Art::Image(..) => html_size(&text[bytes.clone()]),
             Art::Formula(_) => (None, None),
         };
         found.push(Inline { bytes, art, scale, sized });
@@ -122,7 +122,7 @@ pub fn size(art: &Art, picture: [f32; 3], em: f32, scale: f32, sized: (Option<u3
             [width * factor, height * factor, descent * factor]
         }
         // A picture sits on the baseline, fitted into GTK's box.
-        Art::Image(_) => {
+        Art::Image(..) => {
             // `<img width height>`: that size at the reading scale, as Read.
             let aspect = width / height.max(1.0);
             let wanted = match sized {
@@ -211,7 +211,7 @@ mod tests {
             .map(|item| {
                 let art = match &item.art {
                     Art::Formula(formula) => format!("tex:{}", formula.tex),
-                    Art::Image(target) => format!("img:{target}"),
+                    Art::Image(target, _) => format!("img:{target}"),
                 };
                 (art, &text[item.bytes], item.scale)
             })
@@ -268,7 +268,7 @@ mod tests {
         let formula = Art::Formula(MathSnippet { tex: "x".into(), display: false });
         assert_eq!(size(&formula, [18.0, 36.0, 9.0], 18.0, 1.0, (None, None)), [18.0, 36.0, 9.0]);
         assert_eq!(size(&formula, [18.0, 36.0, 9.0], 24.0, 1.5, (None, None)), [36.0, 72.0, 18.0]);
-        let image = Art::Image("a.png".into());
+        let image = Art::Image("a.png".into(), String::new());
         assert_eq!(size(&image, [520.0, 100.0, 0.0], 18.0, 1.0, (None, None)), [260.0, 50.0, 0.0]);
         assert_eq!(size(&image, [100.0, 300.0, 0.0], 18.0, 1.0, (None, None)), [50.0, 150.0, 0.0]);
         assert_eq!(size(&image, [16.0, 16.0, 0.0], 18.0, 1.0, (None, None)), [16.0, 16.0, 0.0]);

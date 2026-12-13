@@ -670,6 +670,7 @@ impl Window {
             crate::media::IMAGE_MODE.store(session.preferences.image_appearance, std::sync::atomic::Ordering::Relaxed);
             crate::media::SVG_MODE.store(session.preferences.svg_appearance, std::sync::atomic::Ordering::Relaxed);
             crate::media::WEB_PREVIEWS.store(session.preferences.web_previews, std::sync::atomic::Ordering::Relaxed);
+            crate::media::WEB_IMAGES.store(session.preferences.web_images, std::sync::atomic::Ordering::Relaxed);
             crate::chrome::STRONG_FOCUS.store(session.preferences.strong_focus, std::sync::atomic::Ordering::Relaxed);
             crate::live::GRAMMAR.store(session.preferences.grammar_check, std::sync::atomic::Ordering::Relaxed);
             read_surface::REFIT.store(session.preferences.refit_zoom_out, std::sync::atomic::Ordering::Relaxed);
@@ -1496,6 +1497,7 @@ impl Window {
             crate::media::IMAGE_MODE.store(appearance.preferences.image_appearance, std::sync::atomic::Ordering::Relaxed);
             crate::media::SVG_MODE.store(appearance.preferences.svg_appearance, std::sync::atomic::Ordering::Relaxed);
             crate::media::WEB_PREVIEWS.store(appearance.preferences.web_previews, std::sync::atomic::Ordering::Relaxed);
+            crate::media::WEB_IMAGES.store(appearance.preferences.web_images, std::sync::atomic::Ordering::Relaxed);
             crate::chrome::STRONG_FOCUS.store(appearance.preferences.strong_focus, std::sync::atomic::Ordering::Relaxed);
             crate::accents::USE_IMPORTED.store(appearance.preferences.imported_theme, std::sync::atomic::Ordering::Relaxed);
             crate::live::GRAMMAR.store(appearance.preferences.grammar_check, std::sync::atomic::Ordering::Relaxed);
@@ -1509,6 +1511,11 @@ impl Window {
                 appearance.preferences.reduce_motion,
             );
             self.apply_theme(hwnd);
+            *self.live_art.borrow_mut() = Default::default();
+            self.live_embeds.borrow_mut().invalidate_images();
+            if matches!(self.mode.get(), Mode::Live) {
+                self.refresh_live(true);
+            }
             // Line numbers on or off move the Source text.
             self.layout(hwnd);
             InvalidateRect(self.source.get(), null(), 1);
@@ -4383,6 +4390,7 @@ impl Window {
 
     fn media_palette(&self) -> smd_document::mermaid::Palette {
         let colors = self.colors();
+        crate::media::MUTED.store(from_rgb(colors.muted), std::sync::atomic::Ordering::Relaxed);
         let css = |value| seed::hex(from_rgb(value));
         smd_document::mermaid::Palette {
             background: css(colors.canvas),
@@ -6582,6 +6590,7 @@ unsafe extern "system" fn window_proc(
     };
     match msg {
         WM_CREATE => {
+            crate::media::WINDOW.store(hwnd as usize, std::sync::atomic::Ordering::Relaxed);
             if !window.add_controls(hwnd, (*(lparam as *const CREATESTRUCTW)).hInstance) {
                 return -1;
             }
@@ -6872,6 +6881,15 @@ unsafe extern "system" fn window_proc(
         READER_MEDIA => window.view_media(hwnd, wparam),
         READER_STEP => window.step_action(hwnd, wparam, lparam),
         READER_RUN => window.run_cell(hwnd, wparam),
+        crate::media::WEB_READY => {
+            *window.live_art.borrow_mut() = Default::default();
+            window.live_embeds.borrow_mut().invalidate_images();
+            match window.mode.get() {
+                Mode::Live => window.refresh_live(true),
+                Mode::Read | Mode::Split => window.render(),
+                _ => {}
+            }
+        }
         crate::live_art::READY => {
             let news = window.live_art.borrow_mut().receive();
             if news && matches!(window.mode.get(), Mode::Live) {

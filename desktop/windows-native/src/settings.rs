@@ -256,7 +256,7 @@ const OPTIONS: [(Theme, &str); 4] = [
 const LOOKS: [&str; 5] = ["Original", "Invert in dark themes", "Auto adapt to theme", "Theme monochrome", "Separate from theme"];
 const LOOK: i32 = READING + 3;
 const TOUCHPAD: i32 = READING + 5;
-const SWITCHES: [&str; 14] = [
+const SWITCHES: [&str; 15] = [
     "Restore previous tabs",
     "Auto-pair brackets and quotes",
     "YouTube links as cards",
@@ -271,6 +271,7 @@ const SWITCHES: [&str; 14] = [
     "Re-fit the page when zoomed out",
     "Show YouTube thumbnails",
     "Line numbers in Source",
+    "Show web images",
 ];
 const SHORTCUTS: [(&str, &str); 13] = [
     ("Open note", "Ctrl+O"),
@@ -624,6 +625,7 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
                     rows: vec![
                         Row::new("Images", "").right(LOOK, 250),
                         Row::new("Diagrams", "Auto recolours pictures and diagrams to the theme.").right(LOOK + 1, 250),
+                        switch(14, "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched."),
                         switch(12, "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched."),
                     ],
                 },
@@ -1464,6 +1466,7 @@ unsafe fn values(hwnd: HWND, mut values: Values) -> Result<Values, (usize, i32)>
     values.preferences.grammar_check = checked(WRITING + 10);
     values.preferences.refit_zoom_out = checked(WRITING + 11);
     values.preferences.web_previews = checked(WRITING + 12);
+    values.preferences.web_images = checked(WRITING + 14);
     values.preferences.line_numbers = checked(WRITING + 13);
     let choice = |id| GetWindowLongPtrW(GetDlgItem(hwnd, id), GWLP_USERDATA).clamp(0, LOOKS.len() as isize - 1) as u8;
     values.preferences.image_appearance = choice(LOOK);
@@ -1580,6 +1583,7 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
             prefs.refit_zoom_out,
             prefs.web_previews,
             prefs.line_numbers,
+            prefs.web_images,
         ])
         .enumerate()
     {

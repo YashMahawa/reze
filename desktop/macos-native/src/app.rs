@@ -119,6 +119,19 @@ pub struct State {
     pictures_asked: Cell<Option<std::time::Instant>>,
 }
 
+fn refresh_images() {
+    crate::web_images::invalidate();
+    for window in windows::all() {
+        window.invalidate_read(|b| b.runs.iter().any(|r| r.kind == smd_document::RunKind::Image) || crate::visual::kind(&b.language) == Some(crate::visual::Kind::Steps));
+        match window.mode() {
+            Mode::Read => window.render(true),
+            Mode::Split => window.render_split(),
+            Mode::Live => { window.update_widgets(); }
+            _ => {}
+        }
+    }
+}
+
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
@@ -393,12 +406,7 @@ define_class!(
 
         #[unsafe(method(youtubeArrived:))]
         fn youtube_arrived(&self, _sender: Option<&AnyObject>) {
-            self.invalidate_read(|b| b.runs.iter().any(|r| r.kind == smd_document::RunKind::Image) || crate::visual::kind(&b.language) == Some(crate::visual::Kind::Steps));
-            match self.mode() {
-                Mode::Read => self.render(true),
-                Mode::Split => self.render_split(),
-                _ => {}
-            }
+            refresh_images();
         }
 
         #[unsafe(method(splitScrolled:))]
@@ -700,6 +708,16 @@ define_class!(
                 #[allow(unused_unsafe)]
                 unsafe { app.sendAction_to_from(sel!(paste:), None, sender) };
             }
+        }
+
+        #[unsafe(method(webImagesChosen:))]
+        fn web_images_chosen(&self, sender: &objc2_app_kit::NSButton) {
+            let on = sender.state() == objc2_app_kit::NSControlStateValueOn;
+            match crate::web_images::set_enabled(on) {
+                Ok(saved) => *self.ivars().appearance.borrow_mut() = saved,
+                Err(error) => eprintln!("Could not save web images: {error}"),
+            }
+            refresh_images();
         }
 
         /// Settings › Show YouTube thumbnails: Read draws its YouTube cards again.
@@ -1732,7 +1750,7 @@ impl Delegate {
         let folder = self.picture_folder();
         let width = self.text_width();
         let page = style::Page { scale, ink: &ink, folder: folder.as_deref(), width, steps: None };
-        let look = format!("{width}:{scheme}:{}:{}", self.ivars().appearance.borrow(), style::body());
+        let look = format!("{width}:{scheme}:{}:{}:{}", self.ivars().appearance.borrow(), style::body(), crate::web_images::generation());
         let source = self.ivars().source.borrow().clone();
         let interim = self.ivars().window.get().is_some_and(|window| window.inLiveResize());
         let pending = widgets.update(text, &source, &page, &look, interim);

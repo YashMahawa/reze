@@ -42,7 +42,7 @@ pub(super) fn write(
     if markdown.len() > 20_000_000 {
         return Err(tr("The export supports up to 20 MB of note text.").into());
     }
-    let portable = prepare(markdown, &gtk::gio::File::for_path(source), original, false)?;
+    let portable = prepare(markdown, &gtk::gio::File::for_path(source), original, !matches!(kind, Export::Markdown), false)?;
     match kind {
         Export::Portable => {
             let document = PortableDocument::new(
@@ -98,7 +98,7 @@ pub(super) struct Bundle {
 /// bundle, beside the note, inline, or on the web, downloaded now) as an
 /// asset. Blocks on downloads; run it off the main thread.
 pub(super) fn pdf_input(markdown: String, file: &gtk::gio::File, original: Format) -> Result<Bundle, String> {
-    prepare(markdown, file, original, true)
+    prepare(markdown, file, original, true, true)
 }
 
 /// The picture `target` names, if it can be found (and, with `remote`,
@@ -114,30 +114,29 @@ fn linked(
             .map(Some)
             .ok_or_else(|| trf!("Could not bundle the image {target}.", target = target).to_string());
     }
-    let url = if target.starts_with("//") { format!("https:{target}") } else { target.to_owned() };
-    if !remote || !(url.starts_with("https://") || url.starts_with("http://")) {
+    let Some(url) = smd_portable::web_image_url(target) else { return Ok(None) };
+    if !remote || !crate::editing::web_images() {
         return Ok(None);
     }
     let failed = || trf!("Could not download the image {target}.", target = target).to_string();
-    let bytes = crate::remote::get(&url, smd_portable::MAX_IMAGE).ok_or_else(failed)?;
-    let mime = match smd_portable::sniff_image(&bytes) {
-        Some(mime) => mime,
-        None if is_svg(&bytes) => "image/svg+xml",
-        None => return Err(failed()),
-    };
-    Ok(Some((mime, data_url(mime, &bytes))))
-}
-
-fn is_svg(bytes: &[u8]) -> bool {
-    let start = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).to_ascii_lowercase();
-    let start = start.trim_start_matches('\u{feff}').trim_start();
-    start.starts_with("<svg") || (start.starts_with("<?xml") || start.starts_with("<!--")) && start.contains("<svg")
+    let dir = crate::remote::cache_dir("web-images");
+    let mut started = false;
+    let path = smd_portable::load_web_image(&dir, &url, |url| {
+        started = true;
+        crate::remote::get(url, smd_portable::MAX_IMAGE)
+    });
+    if started {
+        gtk::glib::idle_add_once(assets::refresh_images);
+    }
+    let path = path.ok_or_else(failed)?;
+    image_data(assets::Image::Local(path)).map(Some).ok_or_else(failed)
 }
 
 fn prepare(
     markdown: String,
     file: &gtk::gio::File,
     original: Format,
+    cached: bool,
     remote: bool,
 ) -> Result<Bundle, String> {
     let mut assets = match &original {
@@ -156,6 +155,10 @@ fn prepare(
         }
         if let Some(name) = mapped.get(target) {
             return Ok(Some(name.clone()));
+        }
+        // Markdown copies retain their web links even when cached.
+        if !cached && smd_portable::web_image_url(target).is_some() {
+            return Ok(None);
         }
         let Some((mime, data)) = linked(file, &original, target, remote)? else {
             return Ok(None);
@@ -184,7 +187,7 @@ fn image_data(image: assets::Image) -> Option<(&'static str, Arc<str>)> {
         assets::Image::Svg(svg) => {
             Some(("image/svg+xml", data_url("image/svg+xml", svg.as_bytes())))
         }
-        assets::Image::YouTube { .. } => None,
+        assets::Image::YouTube { .. } | assets::Image::Placeholder(_) => None,
     }
 }
 

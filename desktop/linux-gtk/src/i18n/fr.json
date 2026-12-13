@@ -1,4 +1,7 @@
 {
+ "Image could not be loaded": "Impossible de charger l’image",
+ "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Les images liées sont téléchargées à l’affichage et mises en cache sur cet ordinateur. Si cette option est désactivée, seule leur description apparaît et rien n’est téléchargé.",
+ "Show web images": "Afficher les images du Web",
  "Could not download the image {target}.": "Impossible de télécharger l’image {target}.",
  "Find and replace": "Rechercher et remplacer",
  "Replaced {count}": "{count} remplacés",

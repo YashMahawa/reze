@@ -113,7 +113,10 @@ fn fetch(id: &str, path: PathBuf) {
         }
         *signal.lock().unwrap() = Some(saved);
     });
-    // Back on the main thread: a thumbnail that arrived redraws the note.
+    watch(done);
+}
+
+pub fn watch(done: std::sync::Arc<Mutex<Option<bool>>>) {
     let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
         let Some(saved) = *done.lock().unwrap() else { return };
         unsafe { timer.as_ref().invalidate() };

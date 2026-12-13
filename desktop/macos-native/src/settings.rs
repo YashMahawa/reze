@@ -29,6 +29,7 @@ pub struct Settings {
     reading: Retained<Reading>,
     /// Reading › Show YouTube thumbnails.
     pub web_previews: Retained<NSButton>,
+    pub web_images: Retained<NSButton>,
     /// Appearance › Custom colour: a #RRGGBB seed for the whole palette.
     pub seed: Retained<NSTextField>,
 }
@@ -147,12 +148,13 @@ fn row_label(mtm: MainThreadMarker, title: &str, y: f64) -> Retained<NSTextField
 
 /// The General page's height before Writing is added above it, and the
 /// top of its Reading part: `crate::settings_panel` splits it there.
-pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + BREAK_ROW + THEME_ROW;
+pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + WEB_ROW + BREAK_ROW + THEME_ROW;
 /// GTK's Custom theme: import, the template and the guide, on two lines.
 const THEME_ROW: f64 = 80.0;
-/// GTK's "Break long equations onto lines", under Reading's other rows.
-const BREAK_ROW: f64 = 62.0;
-pub const READING_TOP: f64 = 230.0 + BREAK_ROW;
+/// Space below the thumbnail setting for web images and equations.
+const WEB_ROW: f64 = 110.0;
+const BREAK_ROW: f64 = 84.0;
+pub const READING_TOP: f64 = 230.0 + WEB_ROW + BREAK_ROW;
 
 impl Settings {
     pub fn new(mtm: MainThreadMarker, target: &AnyObject, scheme_action: Sel, accent_action: Sel, reading_changed: impl Fn() + 'static) -> Self {
@@ -301,7 +303,7 @@ impl Settings {
         note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
         note.setFrame(NSRect::new(NSPoint::new(24.0, 94.0), NSSize::new(width - 48.0, 20.0)));
         content.addSubview(&note as &NSView);
-        // The one remote request a note can make; the delegate saves it.
+        // Web previews.
         let web_previews = unsafe {
             NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Show YouTube thumbnails")), Some(target), Some(sel!(webPreviewsChosen:)), mtm)
         };
@@ -317,14 +319,27 @@ impl Settings {
         previews_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         previews_note.setFrame(NSRect::new(NSPoint::new(42.0, 12.0), NSSize::new(width - 66.0, 40.0)));
         content.addSubview(&previews_note as &NSView);
-        // Reading's rows move up for one more: breaking wide equations.
+        // Move the existing Reading rows up together.
         for view in content.subviews().iter() {
             let mut place = view.frame();
             if place.origin.y < 230.0 {
-                place.origin.y += BREAK_ROW;
+                place.origin.y += WEB_ROW + BREAK_ROW;
                 view.setFrame(place);
             }
         }
+        let web_images = unsafe {
+            NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Show web images")), Some(target), Some(sel!(webImagesChosen:)), mtm)
+        };
+        let help = NSString::from_str(&crate::i18n::tr("Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched."));
+        web_images.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+        web_images.setFrame(NSRect::new(NSPoint::new(22.0, BREAK_ROW + 82.0), NSSize::new(width - 44.0, 22.0)));
+        web_images.setAccessibilityHelp(Some(&help));
+        content.addSubview(&web_images as &NSView);
+        let description = NSTextField::wrappingLabelWithString(&help, mtm);
+        description.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
+        description.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+        description.setFrame(NSRect::new(NSPoint::new(42.0, BREAK_ROW), NSSize::new(width - 66.0, 78.0)));
+        content.addSubview(&description as &NSView);
         let breaks = unsafe {
             NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Break long equations onto lines")), Some(target), Some(sel!(breakEquationsChosen:)), mtm)
         };
@@ -346,7 +361,7 @@ impl Settings {
         crate::settings_writing::append(&window, mtm, target);
         // Tab and Shift+Tab walk every control, the swatches included.
         window.setAutorecalculatesKeyViewLoop(true);
-        Self { window, scheme, segments, fullscreen_segments, fullscreen, accent, swatches, font, width: slider, width_label, reading, web_previews, seed }
+        Self { window, scheme, segments, fullscreen_segments, fullscreen, accent, swatches, font, width: slider, width_label, reading, web_previews, web_images, seed }
     }
 
     /// Show the saved choices.
@@ -372,6 +387,7 @@ impl Settings {
         let _ = &self.reading;
         let previews = if crate::youtube::web_previews() { NSControlStateValueOn } else { NSControlStateValueOff };
         self.web_previews.setState(previews);
+        self.web_images.setState(if crate::web_images::enabled() { NSControlStateValueOn } else { NSControlStateValueOff });
     }
 
     /// Mark the saved theme colour and draw the swatches for `scheme`.

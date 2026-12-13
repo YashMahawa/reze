@@ -600,6 +600,15 @@ impl ReadingFont {
             |font, value| font.touchpad = crate::momentum::snap_percent(value),
             false,
         );
+        for (title, description, key, active) in [
+            (n_("Show YouTube thumbnails"), n_("YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched."), "LoadWebPreviews", crate::editing::web_previews()),
+            (n_("Show web images"), n_("Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched."), "LoadWebImages", crate::editing::web_images()),
+        ] {
+            layout.append(&crate::settings::switch_row(tr(title), Some(tr(description)), active, move |on| {
+                crate::editing::set_flag(key, on);
+                crate::assets::refresh_images();
+            }));
+        }
         reading.append(&layout);
         reading.append(&crate::zoom::controls());
         let draft = self.clone();
@@ -672,7 +681,6 @@ impl ReadingFont {
         for (title, description, key, active) in [
             (n_("Auto-pair brackets and quotes"), n_("Typing an opening bracket, quote, backtick or $ adds its partner; typing it over a selection wraps the selection."), "AutoPair", crate::editing::auto_pair()),
             (n_("YouTube links as cards"), n_("A pasted YouTube link becomes a thumbnail card that opens the video. Thumbnails are fetched from YouTube when shown and cached on this computer."), "YouTubeCards", crate::editing::youtube_cards()),
-            (n_("Show YouTube thumbnails"), n_("YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched."), "LoadWebPreviews", crate::editing::web_previews()),
             (n_("Sync scrolling in Split"), n_("The rendered side follows the source as you scroll either one."), "SplitScrollSync", crate::editing::split_scroll_sync()),
         ] {
             assistance.append(&crate::settings::switch_row(tr(title), Some(tr(description)), active, move |on| {

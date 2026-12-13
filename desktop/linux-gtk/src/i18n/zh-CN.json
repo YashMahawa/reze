@@ -1,4 +1,7 @@
 {
+ "Image could not be loaded": "无法加载图片",
+ "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "显示时会下载链接指向的网络图片，并缓存在本机上。关闭后只显示图片描述，不会下载任何内容。",
+ "Show web images": "显示网络图片",
  "Could not download the image {target}.": "无法下载图片 {target}。",
  "Find and replace": "查找和替换",
  "Replaced {count}": "已替换 {count} 处",

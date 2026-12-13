@@ -1,3 +1,6 @@
+#[path = "../../web_image_curl.rs"]
+mod web_image_curl;
+
 use crate::formulas::Picture;
 use resvg::{tiny_skia, usvg};
 use smd_document::{mermaid, Block, BlockKind, RunKind};
@@ -17,6 +20,8 @@ pub struct Source {
 #[derive(Default)]
 pub struct Media {
     pub images: HashMap<String, Picture>,
+    // The same URL can have different descriptions.
+    pub placeholders: HashMap<(usize, usize), Picture>,
     pub diagrams: HashMap<usize, Picture>,
 }
 
@@ -48,53 +53,74 @@ pub fn render(
                 rendered.diagrams.insert(index, diagram);
             }
         }
-        for target in block
-            .runs
-            .iter()
-            .filter(|run| run.kind == RunKind::Image)
-            .filter_map(|run| run.target.as_deref())
-        {
+        for (position, run) in block.runs.iter().enumerate().filter(|(_, run)| run.kind == RunKind::Image) {
             if remaining == 0 || obsolete() {
                 return rendered;
             }
+            let Some(target) = run.target.as_deref() else { continue };
             if rendered.images.contains_key(target) {
                 continue;
             }
-            if let Some((mime, bytes)) = asset(source, target) {
-                let picture = if mime == "image/svg+xml" {
-                    themed_svg(&bytes, colors, svg)
+            let Some(mut picture) = image(source, target, &run.text, colors, svg, 440.0) else { continue };
+            if picture.png.len() > remaining {
+                continue;
+            }
+            remaining -= picture.png.len();
+            if let Some(gif) = &picture.gif {
+                if gif.len() > remaining {
+                    picture.gif = None;
                 } else {
-                    raster_picture(&bytes, colors)
-                };
-                if let Some(mut picture) = picture.filter(|picture| picture.png.len() <= remaining)
-                {
-                    remaining -= picture.png.len();
-                    if mime == "image/gif" && bytes.len() <= remaining {
-                        remaining -= bytes.len();
-                        picture.gif = Some(bytes.into());
-                    }
-                    rendered.images.insert(target.to_owned(), picture);
+                    remaining -= gif.len();
                 }
+            }
+            if picture.placeholder {
+                rendered.placeholders.insert((index, position), picture);
+            } else {
+                rendered.images.insert(target.to_owned(), picture);
             }
         }
     }
     rendered
 }
 
-/// One picture by its Markdown target, as Read draws it (Live's inline
-/// pictures).
+/// The same renderer for a Read block and an inline Live picture.
 pub fn image(
     source: Option<&Source>,
     target: &str,
+    alt: &str,
     colors: &mermaid::Palette,
     svg: &mut Option<usvg::Options<'static>>,
+    card_width: f64,
 ) -> Option<Picture> {
-    let (mime, bytes) = asset(source, target)?;
-    if mime == "image/svg+xml" {
-        themed_svg(&bytes, colors, svg)
+    let url = smd_portable::web_image_url(target)
+        .filter(|_| smd_document::editing::youtube_thumbnail_id(target).is_none());
+    let (mime, bytes) = if let Some(url) = url {
+        let dir = smd_portable::web_image_dir()?;
+        match smd_portable::request_web_image(dir, &url, WEB_IMAGES.load(Ordering::Relaxed), start_web_image) {
+            smd_portable::WebImage::Cached(path) => local_asset(&path)?,
+            smd_portable::WebImage::Placeholder { failed } => {
+                let host = smd_portable::web_image_host(&url);
+                let label = if failed {
+                    format!("{} · {host}", crate::i18n::tr("Image could not be loaded"))
+                } else if alt.trim().is_empty() { host.to_owned() } else { alt.to_owned() };
+                let muted = format!("#{:06x}", MUTED.load(Ordering::Relaxed));
+                let card = smd_portable::web_image_card(&label, card_width, &colors.surface, &muted);
+                let mut picture = svg_picture(card.as_bytes(), svg)?;
+                picture.placeholder = true;
+                return Some(picture);
+            }
+        }
     } else {
-        raster_picture(&bytes, colors)
+        asset(source, target)?
+    };
+    if mime == "image/svg+xml" {
+        return themed_svg(&bytes, colors, svg);
     }
+    let mut picture = raster_picture(&bytes, colors)?;
+    if mime == "image/gif" {
+        picture.gif = Some(bytes.into());
+    }
+    Some(picture)
 }
 
 pub fn render_engine_visuals(
@@ -175,6 +201,10 @@ fn asset(source: Option<&Source>, target: &str) -> Option<(String, Vec<u8>)> {
         return youtube_thumbnail(id).map(|bytes| ("image/jpeg".to_owned(), bytes));
     }
     let local = crate::storage::local_picture(&source.path, target)?;
+    local_asset(&local)
+}
+
+fn local_asset(local: &Path) -> Option<(String, Vec<u8>)> {
     let mime = smd_portable::asset_mime(local.to_str()?)?.to_owned();
     let mut file = std::fs::File::open(local).ok()?;
     if !file.metadata().ok()?.is_file() {
@@ -186,6 +216,20 @@ fn asset(source: Option<&Source>, target: &str) -> Option<(String, Vec<u8>)> {
         .read_to_end(&mut bytes)
         .ok()?;
     (bytes.len() <= MAX_IMAGE).then_some((mime, bytes))
+}
+
+pub static MUTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x808080);
+pub static WEB_IMAGES: AtomicBool = AtomicBool::new(true);
+pub static WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub const WEB_READY: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 28;
+
+fn start_web_image(job: smd_portable::WebDownload) {
+    std::thread::spawn(move || {
+        job.run(web_image_curl::fetch);
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(WINDOW.load(Ordering::Relaxed) as _, WEB_READY, 0, 0);
+        }
+    });
 }
 
 /// Settings › Reading › Show YouTube thumbnails.
@@ -458,6 +502,7 @@ fn picture(png: Vec<u8>, dip_width: f32, dip_height: f32, max_width: f32) -> Opt
         png,
         size: [dip_width * scale, dip_height * scale, 0.0],
         gif: None,
+        placeholder: false,
     })
 }
 

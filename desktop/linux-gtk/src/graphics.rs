@@ -606,7 +606,7 @@ impl GraphicsPreview {
                     String::from(tr("Mermaid diagram")),
                 ),
                 Graphic::Picture(target, alt, _) => (
-                    Image::resolve_titled(&self.file, &self.format, &target, &alt),
+                    Image::shown(&self.file, &self.format, &target, &alt, f64::from(width.clamp(100, MAX_PICTURE_WIDTH))),
                     if alt.is_empty() {
                         String::from(tr("Image"))
                     } else {
@@ -717,7 +717,7 @@ impl GraphicsPreview {
                                     / f64::from(visual.intrinsic_height().max(1));
                                 // `<img width height>`: that size (CSS pixels at
                                 // the reading size), never wider than the column.
-                                let sized = size.and_then(|size| html_width(size, aspect));
+                                let sized = size.filter(|_| !matches!(source, Image::Placeholder(_))).and_then(|size| html_width(size, aspect));
                                 if let Some(wanted) = sized {
                                     cap = (wanted * preview.font_scale).max(8.0);
                                 }

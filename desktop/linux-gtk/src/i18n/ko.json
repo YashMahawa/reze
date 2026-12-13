@@ -1,4 +1,7 @@
 {
+ "Image could not be loaded": "이미지를 불러올 수 없습니다",
+ "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "웹에 연결된 이미지는 표시할 때 다운로드되어 이 컴퓨터에 캐시됩니다. 끄면 이미지 설명만 표시되고 아무것도 다운로드되지 않습니다.",
+ "Show web images": "웹 이미지 표시",
  "Could not download the image {target}.": "이미지 {target}을(를) 다운로드할 수 없습니다.",
  "Find and replace": "찾기 및 바꾸기",
  "Replaced {count}": "{count}개 바꿈",

@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 pub struct Picture {
     pub png: Vec<u8>,
+    #[cfg(windows)]
+    pub placeholder: bool,
     pub size: [f32; 3],
     #[cfg(windows)]
     pub gif: Option<Arc<[u8]>>,
@@ -233,6 +235,8 @@ fn rasterize(image: FormulaImage, color: u32) -> Option<Picture> {
         ],
         #[cfg(windows)]
         gif: None,
+        #[cfg(windows)]
+        placeholder: false,
     })
 }
 

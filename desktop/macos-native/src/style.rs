@@ -356,7 +356,7 @@ impl Writer<'_> {
                 // <img width>: at most that wide, times the reading scale.
                 let html = sizes.iter().find(|found| found.run == number).and_then(|found| found.width);
                 let room = html.map_or(room, |width| room.min(f64::from(width) * body() / (80.0 / 3.0)));
-                if let Some(picture) = card.or_else(|| run.target.as_deref().and_then(|target| self.picture(target, room))) {
+                if let Some(picture) = card.or_else(|| run.target.as_deref().and_then(|target| self.picture(target, &run.text, room))) {
                     // VoiceOver reads the alt text.
                     let alt = if run.text.trim().is_empty() { "Picture" } else { run.text.trim() };
                     append_attachment(&self.out, &labelled(&picture, alt), para);
@@ -382,10 +382,13 @@ impl Writer<'_> {
 
     /// A local picture as an attachment, shrunk to fit `room` (an SVG
     /// recoloured for the page, as GTK draws one).
-    fn picture(&self, target: &str, room: f64) -> Option<Retained<NSAttributedString>> {
+    fn picture(&self, target: &str, alt: &str, room: f64) -> Option<Retained<NSAttributedString>> {
         // A portable note's own pictures first, as GTK's `Image::resolve`.
         if let Some((path, stamp)) = crate::pictures::embedded(target) {
             return crate::pictures::picture_with(&path, stamp, self.page.ink.media, room, self.page.scale);
+        }
+        if let Some(url) = smd_portable::web_image_url(target) {
+            return crate::web_images::picture(&url, alt, room, self.page.ink, self.page.scale);
         }
         let path = crate::layout::picture_path(target, self.page.folder)?;
         crate::pictures::picture(&path, self.page.ink.media, room, self.page.scale)

@@ -265,6 +265,11 @@ impl Embeds {
         }
     }
 
+    pub fn invalidate_images(&mut self) {
+        // Sync asks reused block surfaces to draw their media again.
+        self.colors = None;
+    }
+
     pub unsafe fn clear(&mut self) {
         for embed in self.list.drain(..) {
             DestroyWindow(embed.hwnd);

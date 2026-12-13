@@ -1,4 +1,7 @@
 {
+ "Image could not be loaded": "Görsel yüklenemedi",
+ "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Web bağlantılarındaki görseller gösterildiğinde indirilir ve bu bilgisayarda önbelleğe alınır. Kapalıyken yalnızca açıklamaları görünür ve hiçbir şey indirilmez.",
+ "Show web images": "Web görsellerini göster",
  "Could not download the image {target}.": "{target} görseli indirilemedi.",
  "Find and replace": "Bul ve değiştir",
  "Replaced {count}": "{count} değiştirildi",
