@@ -111,6 +111,14 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # Packaged `super-md agent mcp ...` shares this lightweight entry point
     # without importing Qt; stdio remains reserved for MCP protocol traffic.
+    # The desktop apps and MCP configs say `<launcher> agent mcp ...`, as
+    # Linux's `reze agent`; the frozen Windows tools are already the agent.
+    if argv and argv[0] == "agent":
+        argv = argv[1:]
+    if argv and argv[0] == "runtime-status":
+        # Frozen with its own Python: always ready when it runs at all.
+        print("ready", flush=True)
+        return 0
     if argv and argv[0] == "install-skill":
         try:
             try:

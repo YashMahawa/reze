@@ -292,6 +292,12 @@ fn cloudflared_candidates() -> Vec<PathBuf> {
             paths.push(data.join("super-md/bin").join(name));
         }
     }
+    if cfg!(windows) {
+        // Where desktop/cloudflared_setup.py installs it on Windows.
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            paths.push(local.join("Super MD").join("bin").join(name));
+        }
+    }
     paths.push(get().data_dir.join("bin").join(name));
     paths
 }
@@ -407,7 +413,60 @@ fn spawn(mut command: Command, stdout: bool) -> std::io::Result<Child> {
             Ok(())
         });
     }
-    command.spawn()
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window flashes up for the CLI or cloudflared.
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    let child = command.spawn()?;
+    #[cfg(windows)]
+    windows_job::adopt(&child);
+    Ok(child)
+}
+
+/// Windows has no process groups or parent-death signal: every child goes
+/// into one job that closes with Reze, so the server and cloudflared (and
+/// anything they start) end with the app, even when it is killed.
+#[cfg(windows)]
+mod windows_job {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::System::JobObjects::*;
+
+    struct Job(isize);
+    // SAFETY: a job handle may be used from any thread.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    fn job() -> Option<isize> {
+        static JOB: OnceLock<Option<Job>> = OnceLock::new();
+        JOB.get_or_init(|| unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return None;
+            }
+            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                std::mem::size_of_val(&limits) as u32,
+            );
+            // Never closed: the job lives as long as Reze, and dies with it.
+            (ok != 0).then_some(Job(job as isize))
+        })
+        .as_ref()
+        .map(|job| job.0)
+    }
+
+    pub fn adopt(child: &std::process::Child) {
+        if let Some(job) = job() {
+            // SAFETY: both handles are valid; failure only loses the cleanup.
+            unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _) };
+        }
+    }
 }
 
 enum Waiting {

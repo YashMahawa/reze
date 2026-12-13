@@ -129,5 +129,18 @@ class AgentCLIWorkflowTests(unittest.TestCase):
         self.assertNotIn("Must stay out", combined)
 
 
+    def test_agent_prefix_and_runtime_status_as_the_linux_launcher(self):
+        """Desktop apps and MCP configs run `<tools> agent mcp ...`; the frozen
+        Windows tools take the same words, and report ready like reze."""
+        def run(*args):
+            return subprocess.run([self.python, str(self.cli), *args], capture_output=True, text=True, check=False)
+        status = run("agent", "runtime-status")
+        self.assertEqual((status.returncode, status.stdout.strip()), (0, "ready"), status.stderr)
+        self.assertEqual(run("runtime-status").stdout.strip(), "ready")
+        with_prefix = run("agent", "cloudflared", "--help")
+        self.assertEqual(with_prefix.returncode, 0, with_prefix.stderr)
+        self.assertIn("--install", with_prefix.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
