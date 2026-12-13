@@ -7,14 +7,18 @@
 # Installs the app with your system's package manager from Reze's
 # signed repositories on GitHub Pages (apt on Debian/Ubuntu, pacman on Arch
 # and derivatives, dnf on Fedora), or else as an AppImage in ~/.local (no
-# root needed). Either way Reze appears in the app launcher with its
-# icon and opens .smd files. Also installs the `reze` command and the
+# root needed). The packages use the system's GTK 4, so they need GTK 4.14
+# (Ubuntu 24.04, Debian 13, Fedora 40 or newer); on older systems (Ubuntu
+# 22.04, Debian 12, openSUSE Leap 15.6, RHEL 9…) the AppImage, which
+# carries its own GTK, is installed instead. Either way Reze appears in the app launcher with its
+# icon and opens .reze files. Also installs the `reze` command and the
 # MCP runtime, and can set up the Reze skill and MCP server in the AI
 # agents it finds (Claude Code, Claude Desktop, Codex, Antigravity, Gemini
 # CLI, Cursor). The app keeps those skills up to date.
 #
 # Options:
 #   --appimage        always install the AppImage, even if a package exists
+#   --check           say which build fits this system (package or AppImage)
 #   --agents          set up every detected agent without asking
 #   --no-agents       do not touch any agent
 #   --yes             answer yes to every question (agents included)
@@ -43,6 +47,8 @@ RPM_URL="$PAGES/rpm/fedora/x86_64"
 REPO_KEY="${SUPERMD_TEST_REPO_KEY:-7F2F4DE0749FCB6CF258F571E10363086D934BF4}"
 PACMAN_CONF=/etc/pacman.conf
 YUM_REPO=/etc/yum.repos.d/reze.repo
+# The checked repository key, kept locally so dnf never fetches it again.
+RPM_KEY=/etc/pki/rpm-gpg/RPM-GPG-KEY-reze
 APP_ID="dev.agichaos.Reze"
 # Before the rename to Reze: the old repository files and package, and the
 # per-user install's names, are cleaned up or migrated when found.
@@ -62,7 +68,7 @@ STATE="$DATA/reze/installer"
 APPIMAGE="$LIB/Reze.AppImage"
 OLD_LIB="$HOME/.local/lib/super-md"
 OLD_APPIMAGE="$OLD_LIB/Super-MD.AppImage"
-# .smd types this installer (or the AppImage) made Reze the default for.
+# .reze/.smd types this installer (or the AppImage) made Reze the default for.
 CLAIMED="$DATA/reze/desktop-claimed"
 # The line under the shebang of the launcher this installer writes (Super MD
 # installers wrote OLD_MARKER).
@@ -117,7 +123,8 @@ while [ $# -gt 0 ]; do
         --uninstall) action="uninstall" ;;
         --purge) purge=1 ;;
         --remove-user-install) action="remove-user-install" ;;
-        --help|-h) sed -n '2,32p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --check) action="check" ;;
+        --help|-h) sed -n '2,35p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown option: $1 (see --help)" ;;
     esac
     shift
@@ -176,6 +183,77 @@ exists() { # URL
     esac
 }
 
+# ── Which build fits this system ─────────────────────────────────────────
+
+# The deb, rpm and pacman packages use the system's GTK and are built on
+# Ubuntu 24.04: they need GTK 4.14 and glibc 2.39 (Ubuntu 24.04, Mint 22,
+# Pop!_OS 24.04, Debian 13, Fedora 40, Arch and newer). Older systems
+# (Ubuntu 22.04, Debian 12, openSUSE Leap 15.6, RHEL/Alma/Rocky 9, Fedora
+# 39) get the AppImage, which carries its own GTK and needs glibc 2.34.
+NEED_GTK=4.14.0
+NEED_GLIBC=2.39
+
+version_ge() { # A B: is dotted version A at least B?
+    awk -v a="$1" -v b="$2" 'BEGIN {
+        n = split(a, x, "."); m = split(b, y, "."); if (m > n) n = m
+        for (i = 1; i <= n; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+        exit 0 }'
+}
+
+# GTK 4's version: pkg-config, else the installed library's file name
+# (libgtk-4.so.1.1400.2 is 4.14.2), else what the package manager would
+# install. Empty when nothing says.
+system_gtk_version() {
+    if [ -n "${SUPERMD_TEST_GTK_VERSION+set}" ]; then printf '%s\n' "$SUPERMD_TEST_GTK_VERSION"; return 0; fi
+    if have pkg-config; then
+        found=$(pkg-config --modversion gtk4 2>/dev/null || true)
+        if [ -n "$found" ]; then printf '%s\n' "$found"; return 0; fi
+    fi
+    found=""
+    for file in "$SYSTEM_ROOT"/usr/lib/x86_64-linux-gnu/libgtk-4.so.1.* "$SYSTEM_ROOT"/usr/lib64/libgtk-4.so.1.* \
+        "$SYSTEM_ROOT"/usr/lib/libgtk-4.so.1.*; do
+        [ -f "$file" ] || continue
+        rest=${file##*.so.1.}
+        case "$rest" in [0-9]*.[0-9]*) ;; *) continue ;; esac
+        minor=${rest%%.*} micro=${rest#*.}
+        candidate="4.$((minor / 100)).${micro%%[!0-9]*}"
+        if [ -z "$found" ] || ! version_ge "$found" "$candidate"; then found=$candidate; fi
+    done
+    if [ -n "$found" ]; then printf '%s\n' "$found"; return 0; fi
+    [ -z "$SYSTEM_ROOT" ] || return 0
+    if have apt-cache; then
+        apt-cache policy libgtk-4-1 2>/dev/null | sed -n 's/^ *Candidate: *\([0-9]*:\)\{0,1\}\([0-9][0-9.]*\).*/\2/p' | head -n1
+    elif have dnf; then
+        dnf -q repoquery --latest-limit 1 --qf '%{version}\n' gtk4 2>/dev/null | grep -E '^[0-9]' | head -n1
+    elif have zypper; then
+        zypper -q --non-interactive info libgtk-4-1 2>/dev/null | sed -n 's/^Version *: *\([0-9][0-9.]*\).*/\1/p' | head -n1
+    elif have pacman; then
+        pacman -Si gtk4 2>/dev/null | sed -n 's/^Version *: *\([0-9]*:\)\{0,1\}\([0-9][0-9.]*\).*/\2/p' | head -n1
+    fi
+}
+
+system_glibc_version() {
+    if [ -n "${SUPERMD_TEST_GLIBC_VERSION+set}" ]; then printf '%s\n' "$SUPERMD_TEST_GLIBC_VERSION"; return 0; fi
+    getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc \([0-9][0-9.]*\).*/\1/p'
+}
+
+# Sets $fit to "package" when the system packages can run here,
+# "appimage" when they cannot, or "unknown" when GTK's version could not be
+# found (the package manager then decides: a failed install falls back to
+# the AppImage), and $fit_reason to why.
+check_system() {
+    gtk=$(system_gtk_version) glibc=$(system_glibc_version)
+    if [ -n "$gtk" ] && ! version_ge "$gtk" "$NEED_GTK"; then
+        fit=appimage fit_reason="GTK $gtk is older than $NEED_GTK"
+    elif [ -n "$glibc" ] && ! version_ge "$glibc" "$NEED_GLIBC"; then
+        fit=appimage fit_reason="glibc $glibc is older than $NEED_GLIBC"
+    elif [ -z "$gtk" ]; then
+        fit=unknown fit_reason="GTK 4's version is unknown"
+    else
+        fit=package fit_reason="GTK $gtk${glibc:+, glibc $glibc}"
+    fi
+}
+
 # ── Package-manager installs ─────────────────────────────────────────────
 
 # Download the repository key and check it is the one this script trusts.
@@ -190,9 +268,11 @@ fetch_repo_key() {
 
 install_apt() {
     exists "$APT_URL/dists/stable/InRelease" || return 1
+    # apt trusts exactly the key whose fingerprint was checked, never a
+    # keyring file downloaded beside it.
+    fetch_repo_key || return 1
     say "Adding the Reze apt repository"
-    workdir
-    get "$APT_URL/reze-archive-keyring.gpg" "$tmp/keyring.gpg"
+    GNUPGHOME="$tmp" gpg --batch --yes --dearmor -o "$tmp/keyring.gpg" "$tmp/reze.asc" || return 1
     as_root install -Dm644 "$tmp/keyring.gpg" /usr/share/keyrings/reze-archive-keyring.gpg
     # Reze's repository entry replaces Super MD's.
     as_root rm -f "$OLD_APT_SOURCES" "$OLD_APT_KEYRING"
@@ -258,14 +338,17 @@ install_dnf() {
     say "Adding the Reze dnf repository"
     # Reze's repository file replaces Super MD's.
     as_root rm -f "$OLD_YUM_REPO"
-    printf '[reze]\nname=Reze\nbaseurl=%s\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=%s\nmetadata_expire=6h\n' \
-        "$RPM_URL" "$PAGES/reze.asc" | as_root tee "$YUM_REPO" >/dev/null
+    # The checked key, from a local file: a gpgkey URL is fetched again by
+    # dnf at install time, without the fingerprint check.
+    as_root install -Dm644 "$tmp/reze.asc" "$RPM_KEY"
+    printf '[reze]\nname=Reze\nbaseurl=%s\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://%s\nmetadata_expire=6h\n' \
+        "$RPM_URL" "$RPM_KEY" | as_root tee "$YUM_REPO" >/dev/null
     # reze obsoletes the super-md package, which dnf replaces.
     as_root dnf -y install reze </dev/null || { remove_dnf_repo; return 1; }
 }
 
 remove_dnf_repo() {
-    as_root rm -f "$YUM_REPO" "$OLD_YUM_REPO"
+    as_root rm -f "$YUM_REPO" "$OLD_YUM_REPO" "$RPM_KEY"
     have rpm || return 0
     # rpm 6 keeps keys by fingerprint; older rpm as gpg-pubkey-<short id> packages.
     as_root rpmkeys --delete "$REPO_KEY" >/dev/null 2>&1 ||
@@ -368,7 +451,7 @@ EOF
     echo appimage > "$STATE/method"
 }
 
-# The desktop entry, icons and the .smd MIME type from inside the AppImage.
+# The desktop entry, icons and the .reze MIME type from inside the AppImage.
 integrate_desktop() {
     say "Adding Reze to your app launcher and file manager"
     (cd "$tmp" && APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --appimage-extract 'usr/share/*' >/dev/null 2>&1) ||
@@ -478,7 +561,7 @@ refresh_caches() {
 
 # ── File associations ────────────────────────────────────────────────────
 
-# .smd/.fmd open in Reze unless another app already claims them; for
+# .reze (and old .smd/.fmd) open in Reze unless another app already claims them; for
 # Markdown Reze is only offered under "Open with", so the current
 # default app (if any) is pinned before Reze's entry appears.
 pin_markdown_default() {
@@ -492,7 +575,7 @@ pin_markdown_default() {
 
 claim_smd_if_free() {
     have xdg-mime || return 0
-    for type in application/vnd.supermd.smd application/vnd.supermd.fmd; do
+    for type in application/vnd.reze application/vnd.supermd.smd application/vnd.supermd.fmd; do
         current=$(xdg-mime query default "$type" 2>/dev/null || true)
         if [ -z "$current" ]; then
             xdg-mime default "$APP_ID.desktop" "$type" 2>/dev/null && echo "$type" >> "$CLAIMED" || true
@@ -546,6 +629,15 @@ setup_agents() {
 do_install() {
     mkdir -p "$STATE"
     pin_markdown_default
+    fit=unknown fit_reason=""
+    if [ -z "$method" ]; then
+        check_system
+        if [ "$fit" = appimage ]; then
+            say "This system's libraries are too old for the Reze packages ($fit_reason)."
+            note "Installing the AppImage, which carries its own GTK."
+            method=appimage
+        fi
+    fi
     if [ -z "$method" ] && [ -z "$from" ] && can_root; then
         if have apt-get && install_apt; then method=apt
         elif have pacman && install_pacman; then method=pacman
@@ -558,6 +650,17 @@ do_install() {
         migrate_user_install
     else
         method=appimage
+        # A system package that cannot run here goes: one copy of Reze only.
+        if [ "$fit" = appimage ] && system_installed; then
+            if [ -n "$SYSTEM_ROOT" ]; then
+                say "Removing the system package of Reze, which cannot run here (test: skipped)"
+            elif can_root; then
+                say "Removing the system package of Reze, which cannot run here"
+                remove_packages ""
+            else
+                note "A system package of Reze is installed but cannot run here; the AppImage in ~/.local runs instead."
+            fi
+        fi
         if system_installed; then
             say "Reze is also installed system-wide by your package manager."
             if [ "$assume_yes" = 0 ] && ask "Keep only the system package (skip the AppImage, move any user copy aside)?"; then
@@ -582,40 +685,47 @@ do_install() {
     note "Uninstall: curl -fsSL $PAGES/install.sh | sh -s -- --uninstall"
 }
 
-do_uninstall() {
-    method=$(cat "$STATE/method" 2>/dev/null || echo "")
-    if [ -f "$CONFIG/reze/agent-integrations.json" ] || [ -f "$CONFIG/super-md/agent-integrations.json" ]; then
-        say "Removing Reze from your AI agents"
-        reze_command agent integrations uninstall >/dev/null 2>&1 || note "Could not reach the reze command; agent configs were left as they are."
-    fi
+# Remove the package (deb, rpm, pacman, AUR) and Reze's repository.
+remove_packages() { # METHOD (the installer's record; may be empty)
     # Repositories are removed even when this HOME has no record of them.
-    if [ "$method" = apt ] || [ -f /etc/apt/sources.list.d/reze.sources ] || [ -f "$OLD_APT_SOURCES" ]; then
+    if [ "$1" = apt ] || [ -f /etc/apt/sources.list.d/reze.sources ] || [ -f "$OLD_APT_SOURCES" ] ||
+        { have dpkg && dpkg -s reze >/dev/null 2>&1; }; then
         say "Removing the package and the Reze apt repository"
         for package in reze super-md; do
             if dpkg -s "$package" >/dev/null 2>&1; then as_root env DEBIAN_FRONTEND=noninteractive apt-get remove -y "$package" </dev/null || true; fi
         done
         remove_apt_repo || true
     fi
-    if [ "$method" = pacman ] || grep -qx -e '\[reze\]' -e '\[super-md\]' "$PACMAN_CONF" 2>/dev/null; then
+    if [ "$1" = pacman ] || grep -qx -e '\[reze\]' -e '\[super-md\]' "$PACMAN_CONF" 2>/dev/null; then
         say "Removing the package and the Reze pacman repository"
         for package in reze super-md; do
             if pacman -Q "$package" >/dev/null 2>&1; then as_root pacman -Rns --noconfirm "$package" </dev/null || true; fi
         done
         remove_pacman_repo || true
     fi
-    if [ "$method" = dnf ] || [ -f "$YUM_REPO" ] || [ -f "$OLD_YUM_REPO" ]; then
+    if [ "$1" = dnf ] || [ -f "$YUM_REPO" ] || [ -f "$OLD_YUM_REPO" ] ||
+        { have dnf && have rpm && rpm -q reze >/dev/null 2>&1; }; then
         say "Removing the package and the Reze dnf repository"
         for package in reze super-md; do
             if rpm -q "$package" >/dev/null 2>&1; then as_root dnf -y remove "$package" </dev/null || true; fi
         done
         remove_dnf_repo || true
     fi
-    if [ "$method" = aur ]; then
+    if [ "$1" = aur ]; then
         say "Removing the package"
         for package in reze-bin super-md-bin; do
             if pacman -Q "$package" >/dev/null 2>&1; then as_root pacman -R --noconfirm "$package" </dev/null || true; fi
         done
     fi
+}
+
+do_uninstall() {
+    method=$(cat "$STATE/method" 2>/dev/null || echo "")
+    if [ -f "$CONFIG/reze/agent-integrations.json" ] || [ -f "$CONFIG/super-md/agent-integrations.json" ]; then
+        say "Removing Reze from your AI agents"
+        reze_command agent integrations uninstall >/dev/null 2>&1 || note "Could not reach the reze command; agent configs were left as they are."
+    fi
+    remove_packages "$method"
     say "Removing the app files"
     for command in "$BIN/reze" "$BIN/super-md"; do
         if ours "$command"; then rm -f "$command"
@@ -631,7 +741,7 @@ do_uninstall() {
     rm -f "$DATA"/icons/hicolor/*/apps/$APP_ID.* "$DATA"/icons/hicolor/*/apps/$APP_ID-symbolic.svg \
         "$DATA"/icons/hicolor/*/apps/$OLD_APP_ID.*
     rmdir "$LIB" "$OLD_LIB" 2>/dev/null || true
-    # Forget Reze as the .smd default only where it was set by us.
+    # Forget Reze as the .reze/.smd default only where it was set by us.
     if [ -f "$CLAIMED" ] && [ -f "$CONFIG/mimeapps.list" ]; then
         while read -r type; do
             sed -i -e "/^$(printf '%s' "$type" | sed 's|[/.]|\\&|g')=$APP_ID\.desktop;\{0,1\}\$/d" \
@@ -651,6 +761,13 @@ do_uninstall() {
 
 case "$action" in
     uninstall) do_uninstall ;;
+    check)
+        check_system
+        case "$fit" in
+            package) echo "package: the system packages fit ($fit_reason)" ;;
+            appimage) echo "appimage: the AppImage with its own GTK fits ($fit_reason)" ;;
+            *) echo "unknown: $fit_reason; the installer tries the package, then the AppImage" ;;
+        esac ;;
     remove-user-install)
         if [ -z "$(user_install_files)" ]; then say "There is no user install of Reze in ~/.local."
         else
