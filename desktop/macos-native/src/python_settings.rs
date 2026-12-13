@@ -276,6 +276,7 @@ pub fn attach(window: &NSWindow) {
     scroll.setDrawsBackground(false);
     scroll.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     let document: Retained<Document> = unsafe { msg_send![Document::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(old.width, page_height))] };
+    crate::scroller::adopt(&scroll);
     scroll.setDocumentView(Some(&document));
     python.setView(Some(&scroll));
     let page: Retained<Page> = {
@@ -619,6 +620,7 @@ impl Page {
             y += toggle.frame().size.height + 4.0;
             if self.ivars().log_open.get() {
                 let scroll = NSTextView::scrollableTextView(mtm);
+                crate::scroller::adopt(&scroll);
                 scroll.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(width, 130.0)));
                 if let Some(view) = scroll.documentView().and_then(|view| view.downcast::<NSTextView>().ok()) {
                     view.setEditable(false);

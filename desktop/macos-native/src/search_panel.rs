@@ -443,6 +443,7 @@ impl Panel {
         let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), spots(frame.size).list);
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
+        crate::scroller::adopt(&scroll);
         scroll.setDocumentView(Some(&table));
         scroll.setDrawsBackground(false);
         table.sizeLastColumnToFit();
