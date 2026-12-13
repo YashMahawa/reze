@@ -173,10 +173,13 @@ jobs:
           cargo build --locked --release --manifest-path desktop/windows-native/Cargo.toml
           cargo build --locked --release --manifest-path smd-core/Cargo.toml --bin smd-engine
           # A clean Windows has no Visual C++ runtime: refuse binaries that need one.
-          foreach ($exe in 'target\release\supermd-windows.exe', 'target\release\smd-engine.exe') {
-            $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
-            if ($text -match '(?i)(vcruntime|msvcp)1\d\d[_a-z0-9]*\.dll') { throw "$exe needs $($Matches[0]); build with the static C runtime (.cargo/config.toml)" }
-          }
+          for exe in target/release/supermd-windows.exe target/release/smd-engine.exe; do
+            found=$(LC_ALL=C grep -aoiE '(vcruntime|msvcp)1[0-9]{2}[_a-z0-9]*\.dll' "$exe" | head -n 1 || true)
+            if [ -n "$found" ]; then
+              echo "::error::$exe needs $found; build with the static C runtime (.cargo/config.toml)"
+              exit 1
+            fi
+          done
       - name: Typeset maths and export a PDF with the packaged engine
         shell: pwsh
         run: |
