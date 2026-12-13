@@ -537,7 +537,7 @@
     <string name="quick_link_relay">Przekaźnik</string>
     <string name="quick_link_intro">Korzystaj z notatek otwartych tutaj z claude.ai, ChatGPT lub agenta na innym komputerze. Naciśnij Pobierz link: Reze otwiera na tym telefonie darmowy szybki tunel Cloudflare, bez konta i bez serwera Reze.</string>
     <string name="quick_link_downloading">Pobieranie narzędzia tunelu: %1$s z %2$s</string>
-    <string name="quick_link_first_use">Pierwszy link pobiera do Reze narzędzie tunelu Cloudflare (ok. 10 MB).</string>
+    <string name="quick_link_first_use">Pierwszy link pobiera do Reze narzędzie tunelu Cloudflare (ok. 30 MB).</string>
     <string name="quick_link_online_body">Agenci mają dostęp do otwartych tu notatek, dopóki nie naciśniesz Zatrzymaj lub nie zamkniesz Reze.</string>
     <string name="quick_link_paste">Wklej go jako własny konektor w claude.ai lub ChatGPT. Zawiera Twój token, więc zachowaj go w tajemnicy. Adres zmienia się przy każdym nowym linku.</string>
     <string name="quick_link_header_only">Sam link jest odrzucany: agenci muszą wysłać token dostępu w nagłówku (Authorization: Bearer).</string>

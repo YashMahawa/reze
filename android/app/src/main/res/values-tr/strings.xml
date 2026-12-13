@@ -531,7 +531,7 @@
     <string name="quick_link_relay">Aktarıcı</string>
     <string name="quick_link_intro">Burada açık notlara claude.ai, ChatGPT veya başka bir bilgisayardaki bir ajandan ulaşın. Bağlantı al’a dokunun: Reze bu telefonda hesap ve Reze sunucusu gerektirmeden ücretsiz bir Cloudflare hızlı tüneli açar.</string>
     <string name="quick_link_downloading">Tünel aracı indiriliyor: %1$s / %2$s</string>
-    <string name="quick_link_first_use">İlk bağlantı, Cloudflare’in tünel aracını (yaklaşık 10 MB) Reze’ye indirir.</string>
+    <string name="quick_link_first_use">İlk bağlantı, Cloudflare’in tünel aracını (yaklaşık 30 MB) Reze’ye indirir.</string>
     <string name="quick_link_online_body">Durdur’a basana veya Reze’yi kapatana kadar ajanlar burada açık notlara ulaşabilir.</string>
     <string name="quick_link_paste">claude.ai veya ChatGPT’de özel bağlayıcı olarak yapıştırın. Belirtecinizi içerdiği için gizli tutun. Adres, her bağlantı aldığınızda değişir.</string>
     <string name="quick_link_header_only">Yalnızca bu bağlantı reddedilir: ajanlar erişim belirtecini başlık olarak göndermelidir (Authorization: Bearer).</string>

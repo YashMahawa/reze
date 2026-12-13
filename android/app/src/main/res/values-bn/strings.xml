@@ -531,7 +531,7 @@
     <string name="quick_link_relay">রিলে</string>
     <string name="quick_link_intro">claude.ai, ChatGPT বা অন্য কম্পিউটারের এজেন্ট থেকে এখানে খোলা নোটে পৌঁছান। লিংক নিন চাপুন: Reze এই ফোনে Cloudflare-এর একটি বিনামূল্যের কুইক টানেল খোলে, কোনো অ্যাকাউন্ট বা Reze সার্ভার ছাড়াই।</string>
     <string name="quick_link_downloading">টানেল টুল ডাউনলোড হচ্ছে: %2$s-এর মধ্যে %1$s</string>
-    <string name="quick_link_first_use">প্রথম লিংকটি Reze-এ Cloudflare-এর টানেল টুল (প্রায় 10 MB) ডাউনলোড করে।</string>
+    <string name="quick_link_first_use">প্রথম লিংকটি Reze-এ Cloudflare-এর টানেল টুল (প্রায় 30 MB) ডাউনলোড করে।</string>
     <string name="quick_link_online_body">আপনি থামান চাপা বা Reze বন্ধ করা পর্যন্ত এজেন্টরা এখানে খোলা নোটে পৌঁছাতে পারবে।</string>
     <string name="quick_link_paste">claude.ai বা ChatGPT-তে কাস্টম কানেক্টর হিসেবে এটি পেস্ট করুন। এতে আপনার টোকেন আছে, তাই গোপন রাখুন। প্রতিবার লিংক নিলে ঠিকানা বদলে যায়।</string>
     <string name="quick_link_header_only">শুধু এই লিংকটি গ্রহণ করা হয় না: এজেন্টদের অ্যাক্সেস টোকেন হেডারে পাঠাতে হবে (Authorization: Bearer)।</string>

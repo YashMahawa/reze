@@ -528,7 +528,7 @@
     <string name="quick_link_relay">Chuyển tiếp</string>
     <string name="quick_link_intro">Truy cập các ghi chú đang mở ở đây từ claude.ai, ChatGPT hoặc một tác nhân trên máy tính khác. Nhấn Lấy liên kết: Reze mở một đường hầm nhanh miễn phí của Cloudflare trên điện thoại này, không cần tài khoản hay máy chủ Reze.</string>
     <string name="quick_link_downloading">Đang tải công cụ đường hầm: %1$s / %2$s</string>
-    <string name="quick_link_first_use">Liên kết đầu tiên sẽ tải công cụ đường hầm của Cloudflare (khoảng 10 MB) vào Reze.</string>
+    <string name="quick_link_first_use">Liên kết đầu tiên sẽ tải công cụ đường hầm của Cloudflare (khoảng 30 MB) vào Reze.</string>
     <string name="quick_link_online_body">Các tác nhân có thể truy cập ghi chú đang mở ở đây cho đến khi bạn nhấn Dừng hoặc đóng Reze.</string>
     <string name="quick_link_paste">Dán nó làm trình kết nối tùy chỉnh trong claude.ai hoặc ChatGPT. Liên kết chứa mã thông báo của bạn, nên hãy giữ kín. Địa chỉ thay đổi mỗi lần bạn lấy liên kết.</string>
     <string name="quick_link_header_only">Chỉ liên kết này sẽ bị từ chối: tác nhân phải gửi mã truy cập trong tiêu đề (Authorization: Bearer).</string>

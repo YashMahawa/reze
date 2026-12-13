@@ -528,7 +528,7 @@
     <string name="quick_link_relay">中继</string>
     <string name="quick_link_intro">从 claude.ai、ChatGPT 或另一台电脑上的智能体访问这里打开的笔记。点按“获取链接”：Reze 会在这部手机上打开一个免费的 Cloudflare 快速隧道，无需账户，也无需 Reze 服务器。</string>
     <string name="quick_link_downloading">正在下载隧道工具：%1$s / %2$s</string>
-    <string name="quick_link_first_use">首次获取链接时会将 Cloudflare 的隧道工具（约 10 MB）下载到 Reze 中。</string>
+    <string name="quick_link_first_use">首次获取链接时会将 Cloudflare 的隧道工具（约 30 MB）下载到 Reze 中。</string>
     <string name="quick_link_online_body">在你点按“停止”或关闭 Reze 之前，智能体都可以访问这里打开的笔记。</string>
     <string name="quick_link_paste">在 claude.ai 或 ChatGPT 中将其粘贴为自定义连接器。它包含你的令牌，请妥善保密。每次获取链接时地址都会改变。</string>
     <string name="quick_link_header_only">仅凭此链接会被拒绝：智能体必须在请求头中发送访问令牌（Authorization: Bearer）。</string>

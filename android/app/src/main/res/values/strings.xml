@@ -578,7 +578,7 @@
     <string name="quick_link_relay">Relay</string>
     <string name="quick_link_intro">Reach the notes open here from claude.ai, ChatGPT or an agent on another computer. Press Get a link: Reze opens a free Cloudflare quick tunnel on this phone, with no account and no Reze server.</string>
     <string name="quick_link_downloading">Downloading the tunnel tool: %1$s of %2$s</string>
-    <string name="quick_link_first_use">The first link downloads Cloudflare’s tunnel tool (about 10 MB) into Reze.</string>
+    <string name="quick_link_first_use">The first link downloads Cloudflare’s tunnel tool (about 30 MB) into Reze.</string>
     <string name="quick_link_online_body">Agents can reach the notes open here until you press Stop or close Reze.</string>
     <string name="quick_link_paste">Paste it as a custom connector in claude.ai or ChatGPT. It contains your token, so keep it private. The address changes each time you get a link.</string>
     <string name="quick_link_header_only">This link alone is refused: agents must send the access token as a header (Authorization: Bearer).</string>

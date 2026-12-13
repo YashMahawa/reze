@@ -537,7 +537,7 @@
     <string name="quick_link_relay">Ретранслятор</string>
     <string name="quick_link_intro">Відкривайте нотатки, відкриті тут, із claude.ai, ChatGPT або агента на іншому комп’ютері. Натисніть «Отримати посилання»: Reze відкриє на цьому телефоні безкоштовний швидкий тунель Cloudflare, без облікового запису й без сервера Reze.</string>
     <string name="quick_link_downloading">Завантаження інструмента тунелю: %1$s з %2$s</string>
-    <string name="quick_link_first_use">Перше посилання завантажить у Reze інструмент тунелю Cloudflare (близько 10 МБ).</string>
+    <string name="quick_link_first_use">Перше посилання завантажить у Reze інструмент тунелю Cloudflare (близько 30 МБ).</string>
     <string name="quick_link_online_body">Агенти можуть звертатися до відкритих тут нотаток, доки ви не натиснете «Зупинити» або не закриєте Reze.</string>
     <string name="quick_link_paste">Вставте його як власний конектор у claude.ai або ChatGPT. Воно містить ваш токен, тож тримайте його в таємниці. Адреса змінюється щоразу, коли ви отримуєте посилання.</string>
     <string name="quick_link_header_only">Саме посилання відхиляється: агенти мають надсилати токен доступу в заголовку (Authorization: Bearer).</string>

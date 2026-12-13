@@ -534,7 +534,7 @@
     <string name="quick_link_relay">Retransmissor</string>
     <string name="quick_link_intro">Acesse as notas abertas aqui pelo claude.ai, ChatGPT ou um agente em outro computador. Toque em Obter um link: o Reze abre um túnel rápido gratuito da Cloudflare neste celular, sem conta e sem servidor do Reze.</string>
     <string name="quick_link_downloading">Baixando a ferramenta de túnel: %1$s de %2$s</string>
-    <string name="quick_link_first_use">O primeiro link baixa a ferramenta de túnel da Cloudflare (cerca de 10 MB) no Reze.</string>
+    <string name="quick_link_first_use">O primeiro link baixa a ferramenta de túnel da Cloudflare (cerca de 30 MB) no Reze.</string>
     <string name="quick_link_online_body">Os agentes podem acessar as notas abertas aqui até você tocar em Parar ou fechar o Reze.</string>
     <string name="quick_link_paste">Cole-o como conector personalizado no claude.ai ou no ChatGPT. Ele contém seu token, então mantenha-o privado. O endereço muda sempre que você obtém um link.</string>
     <string name="quick_link_header_only">Este link sozinho é recusado: os agentes precisam enviar o token de acesso como cabeçalho (Authorization: Bearer).</string>

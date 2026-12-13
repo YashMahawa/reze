@@ -528,7 +528,7 @@
     <string name="quick_link_relay">リレー</string>
     <string name="quick_link_intro">claude.ai、ChatGPT、または別のコンピューターのエージェントから、ここで開いているノートにアクセスできます。「リンクを取得」を押すと、Reze がこのスマートフォンで Cloudflare の無料クイックトンネルを開きます。アカウントも Reze のサーバーも不要です。</string>
     <string name="quick_link_downloading">トンネルツールをダウンロード中: %1$s / %2$s</string>
-    <string name="quick_link_first_use">最初のリンクで Cloudflare のトンネルツール（約 10 MB）が Reze にダウンロードされます。</string>
+    <string name="quick_link_first_use">最初のリンクで Cloudflare のトンネルツール（約 30 MB）が Reze にダウンロードされます。</string>
     <string name="quick_link_online_body">「停止」を押すか Reze を閉じるまで、エージェントはここで開いているノートにアクセスできます。</string>
     <string name="quick_link_paste">claude.ai または ChatGPT にカスタムコネクタとして貼り付けてください。トークンを含むので公開しないでください。アドレスはリンクを取得するたびに変わります。</string>
     <string name="quick_link_header_only">このリンクだけでは拒否されます。エージェントはアクセストークンをヘッダー（Authorization: Bearer）で送る必要があります。</string>

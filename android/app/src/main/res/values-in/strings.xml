@@ -528,7 +528,7 @@
     <string name="quick_link_relay">Relai</string>
     <string name="quick_link_intro">Akses catatan yang terbuka di sini dari claude.ai, ChatGPT, atau agen di komputer lain. Tekan Dapatkan tautan: Reze membuka tunnel cepat Cloudflare gratis di ponsel ini, tanpa akun dan tanpa server Reze.</string>
     <string name="quick_link_downloading">Mengunduh alat tunnel: %1$s dari %2$s</string>
-    <string name="quick_link_first_use">Tautan pertama mengunduh alat tunnel Cloudflare (sekitar 10 MB) ke Reze.</string>
+    <string name="quick_link_first_use">Tautan pertama mengunduh alat tunnel Cloudflare (sekitar 30 MB) ke Reze.</string>
     <string name="quick_link_online_body">Agen dapat mengakses catatan yang terbuka di sini sampai Anda menekan Berhenti atau menutup Reze.</string>
     <string name="quick_link_paste">Tempelkan sebagai konektor kustom di claude.ai atau ChatGPT. Tautan ini berisi token Anda, jadi jaga kerahasiaannya. Alamatnya berubah setiap kali Anda mendapatkan tautan.</string>
     <string name="quick_link_header_only">Tautan ini saja ditolak: agen harus mengirim token akses sebagai header (Authorization: Bearer).</string>

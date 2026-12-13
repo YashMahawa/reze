@@ -543,7 +543,7 @@
     <string name="quick_link_relay">المُرحِّل</string>
     <string name="quick_link_intro">افتح الملاحظات المفتوحة هنا من claude.ai أو ChatGPT أو من وكيل على حاسوب آخر. اضغط «احصل على رابط»: يفتح Reze نفقًا سريعًا مجانيًا من Cloudflare على هذا الهاتف، بلا حساب وبلا خادم لـ Reze.</string>
     <string name="quick_link_downloading">جارٍ تنزيل أداة النفق: %1$s من %2$s</string>
-    <string name="quick_link_first_use">يُنزِّل أول رابط أداة النفق من Cloudflare (نحو 10 ميغابايت) داخل Reze.</string>
+    <string name="quick_link_first_use">يُنزِّل أول رابط أداة النفق من Cloudflare (نحو 30 ميغابايت) داخل Reze.</string>
     <string name="quick_link_online_body">يمكن للوكلاء الوصول إلى الملاحظات المفتوحة هنا حتى تضغط «إيقاف» أو تغلق Reze.</string>
     <string name="quick_link_paste">الصقه كموصّل مخصص في claude.ai أو ChatGPT. يحتوي على رمزك، فاحتفظ به خاصًا. يتغير العنوان في كل مرة تحصل فيها على رابط.</string>
     <string name="quick_link_header_only">يُرفض هذا الرابط وحده: يجب أن يرسل الوكلاء رمز الوصول في ترويسة (Authorization: Bearer).</string>

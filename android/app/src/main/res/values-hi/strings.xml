@@ -531,7 +531,7 @@
     <string name="quick_link_relay">रिले</string>
     <string name="quick_link_intro">claude.ai, ChatGPT या किसी दूसरे कंप्यूटर के एजेंट से यहाँ खुले नोट्स तक पहुँचें। लिंक पाएँ दबाएँ: Reze इस फ़ोन पर Cloudflare की मुफ़्त क्विक टनल खोलता है, बिना खाते और बिना Reze सर्वर के।</string>
     <string name="quick_link_downloading">टनल टूल डाउनलोड हो रहा है: %2$s में से %1$s</string>
-    <string name="quick_link_first_use">पहला लिंक Cloudflare का टनल टूल (लगभग 10 MB) Reze में डाउनलोड करता है।</string>
+    <string name="quick_link_first_use">पहला लिंक Cloudflare का टनल टूल (लगभग 30 MB) Reze में डाउनलोड करता है।</string>
     <string name="quick_link_online_body">जब तक आप रोकें नहीं दबाते या Reze बंद नहीं करते, एजेंट यहाँ खुले नोट्स तक पहुँच सकते हैं।</string>
     <string name="quick_link_paste">इसे claude.ai या ChatGPT में कस्टम कनेक्टर के रूप में पेस्ट करें। इसमें आपका टोकन है, इसलिए इसे निजी रखें। हर बार लिंक लेने पर पता बदल जाता है।</string>
     <string name="quick_link_header_only">सिर्फ़ यह लिंक अस्वीकार होता है: एजेंटों को एक्सेस टोकन हेडर में भेजना होगा (Authorization: Bearer)।</string>
