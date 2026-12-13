@@ -556,6 +556,7 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
         }
         theme_controls(&state.python, ink);
         crate::segments::set_radio_colors(&ink.accent, &ink.on_accent, &ink.muted);
+        crate::segments::color_adopted(&ink.accent, &ink.on_accent, &ink.tonal, &ink.text);
         redraw_radios(&state.python);
         TOGGLES.with(|toggles| {
             for toggle in toggles.borrow().iter() {
@@ -622,7 +623,7 @@ fn text(mtm: MainThreadMarker, view: &NSView, value: &str, x: f64, y: f64, width
     height
 }
 
-fn flipped_page(mtm: MainThreadMarker, height: f64) -> Retained<NSView> {
+pub(crate) fn flipped_page(mtm: MainThreadMarker, height: f64) -> Retained<NSView> {
     let page: Retained<Flipped> = unsafe { msg_send![Flipped::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, height))] };
     Retained::into_super(page)
 }
