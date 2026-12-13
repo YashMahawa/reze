@@ -255,7 +255,7 @@ thread_local! {
 }
 
 /// The panel's rounded shape, for the blur under it.
-fn mask(radius: f64) -> Retained<NSImage> {
+pub(crate) fn mask(radius: f64) -> Retained<NSImage> {
     let side = radius * 2.0 + 1.0;
     let draw = block2::RcBlock::new(move |rect: NSRect| -> Bool {
         NSColor::blackColor().setFill();

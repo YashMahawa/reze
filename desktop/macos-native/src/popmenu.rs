@@ -349,6 +349,8 @@ pub fn show(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, chos
     blur.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
     blur.setState(NSVisualEffectState::Active);
     blur.setWantsLayer(true);
+    // The blur itself is clipped by a mask image, not the layer's corners.
+    blur.setMaskImage(Some(&crate::settings_panel::mask(20.0)));
     let tint = NSView::initWithFrame(NSView::alloc(mtm), bounds);
     tint.setWantsLayer(true);
     for (view, fill) in [(&*blur as &NSView, None), (&*tint, Some(colors.surface.colorWithAlphaComponent(0.9)))] {
@@ -406,5 +408,7 @@ pub fn show(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, chos
     }
     unsafe { window.addChildWindow_ordered(&popup, objc2_app_kit::NSWindowOrderingMode::Above) };
     popup.makeKeyAndOrderFront(None);
+    // The shadow follows the rounded shape now that it is drawn.
+    popup.invalidateShadow();
     OPEN.with(|open| *open.borrow_mut() = Some(popup));
 }
