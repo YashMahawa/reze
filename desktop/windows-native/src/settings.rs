@@ -1263,6 +1263,15 @@ unsafe fn backdrop(owner: HWND) -> HWND {
     unsafe extern "system" fn paint(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> windows_sys::Win32::Foundation::LRESULT {
         match message {
             WM_ERASEBKGND => 1,
+            // A click on the backdrop neither activates it nor raises it
+            // over the sheet: raised, it hid the sheet while the sheet's
+            // modal loop kept the window disabled, so Reze looked frozen.
+            WM_MOUSEACTIVATE => MA_NOACTIVATEANDEAT as isize,
+            WM_WINDOWPOSCHANGING if lparam != 0 => {
+                let position = &mut *(lparam as *mut WINDOWPOS);
+                position.flags |= SWP_NOZORDER;
+                0
+            }
             WM_PAINT => {
                 let mut ps: PAINTSTRUCT = std::mem::zeroed();
                 let hdc = BeginPaint(hwnd, &mut ps);
