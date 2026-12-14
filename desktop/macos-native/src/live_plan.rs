@@ -184,6 +184,27 @@ pub fn merge(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     out
 }
 
+/// How much a line of `height` (its baseline `baseline` below its top)
+/// grows for the widgets it holds, as (above the baseline, below it); `None`
+/// when they fit. A block (`rise` none) sits at the line's foot, so the line
+/// grows above to its height; an inline formula needs its height less its
+/// `rise` above the baseline and its `rise` below, as GTK's line grows for
+/// a tall formula instead of letting it reach into the line above.
+pub fn line_growth(height: f64, baseline: f64, widgets: &[(f64, Option<f64>)]) -> Option<(f64, f64)> {
+    let (mut above, mut below) = (0.0_f64, 0.0_f64);
+    for &(size, rise) in widgets {
+        match rise {
+            None => above = above.max(size - height),
+            Some(rise) => {
+                above = above.max(size - rise - baseline);
+                below = below.max(rise - (height - baseline));
+            }
+        }
+    }
+    let (above, below) = (above.max(0.0).ceil(), below.max(0.0).ceil());
+    (above > 0.0 || below > 0.0).then_some((above, below))
+}
+
 /// Block indexes in drawing order: those meeting `visible` first, then
 /// the others by their distance from it.
 pub fn by_distance(blocks: &[Block], visible: &Range<usize>) -> Vec<usize> {
@@ -458,6 +479,18 @@ mod tests {
         let taller = Placed { height: 9.0, ..c };
         let d = Placed { start: 50, end: 55, height: 1.0 };
         assert_eq!(changed(&[a, b, c], &[a, b, taller, d]), vec![30..40, 50..55]);
+    }
+
+    #[test]
+    fn lines_grow_for_what_they_hold() {
+        // A block taller than its line: from the top.
+        assert_eq!(line_growth(30.0, 22.0, &[(80.0, None)]), Some((50.0, 0.0)));
+        assert_eq!(line_growth(30.0, 22.0, &[(20.0, None)]), None);
+        // An inline formula that fits the line's ascent and descent.
+        assert_eq!(line_growth(30.0, 22.0, &[(24.0, Some(5.0))]), None);
+        // One reaching above the line (a tall `\Omega`) and below it.
+        assert_eq!(line_growth(30.0, 22.0, &[(30.0, Some(4.0))]), Some((4.0, 0.0)));
+        assert_eq!(line_growth(30.0, 22.0, &[(20.0, Some(11.0))]), Some((0.0, 3.0)));
     }
 
     #[test]

@@ -246,7 +246,8 @@ define_class!(
             let first = layout.characterIndexForGlyphAtIndex(glyphs.location);
             let last = layout.characterIndexForGlyphAtIndex(glyphs.location + glyphs.length - 1);
             let from = hidden.partition_point(|block| block.start < first);
-            let Some(height) = hidden[from..].iter().take_while(|block| block.start <= last).map(|block| block.size.height).reduce(f64::max) else {
+            let held: Vec<(f64, Option<f64>)> = hidden[from..].iter().take_while(|block| block.start <= last).map(|block| (block.size.height, block.rise)).collect();
+            if held.is_empty() {
                 // A block's later lines fold away under its widget, as
                 // GTK's hidden text does, leaving no gap below it.
                 if holding(&hidden, first).is_some_and(|block| first > block.start) {
@@ -258,16 +259,17 @@ define_class!(
                     return Bool::YES;
                 }
                 return Bool::NO;
-            };
+            }
             unsafe {
                 let (rect, used, baseline) = (&mut *rect, &mut *used, &mut *baseline);
-                if rect.size.height >= height {
+                // An inline formula taller than the text (a callout title's
+                // `\Omega`) reached above its line and was cut off there.
+                let Some((above, below)) = crate::live_plan::line_growth(rect.size.height, *baseline, &held) else {
                     return Bool::NO;
-                }
-                let grow = height - rect.size.height;
-                rect.size.height = height;
-                used.size.height += grow;
-                *baseline += grow;
+                };
+                rect.size.height += above + below;
+                used.size.height += above + below;
+                *baseline += above;
             }
             Bool::YES
         }
@@ -447,6 +449,9 @@ fn inline_formula(tex: &str, page: &crate::style::Page, landed: u64) -> Option<D
 fn render(markdown: &str, page: &crate::style::Page, landed: u64) -> Option<Drawn> {
     let content = crate::style::read(markdown, page);
     let done = crate::pictures::take_slots().slots.is_empty();
+    if display_formula(markdown) {
+        tighten(&content);
+    }
     if content.length() == 0 {
         return None;
     }
@@ -458,6 +463,37 @@ fn render(markdown: &str, page: &crate::style::Page, landed: u64) -> Option<Draw
     });
     let image = NSImage::imageWithSize_flipped_drawingHandler(size, true, &handler);
     Some(Drawn { image, size, rise: None, width: page.width, done, landed })
+}
+
+/// Whether `markdown` is a display formula (`$$`, `\\[` or an environment).
+fn display_formula(markdown: &str) -> bool {
+    let trimmed = markdown.trim_start();
+    trimmed.starts_with("$$") || trimmed.starts_with("\\[") || trimmed.starts_with("\\begin{")
+}
+
+/// A display formula as GTK's Live shows it: Read's `.katex-display`
+/// margins and its closing line break off, so the widget is the formula
+/// alone (they left a tall empty band under it in a callout).
+fn tighten(content: &objc2_foundation::NSMutableAttributedString) {
+    use objc2_app_kit::{NSMutableParagraphStyle, NSParagraphStyle, NSParagraphStyleAttributeName};
+    use objc2_foundation::NSMutableCopying;
+    while content.length() > 0 && content.string().characterAtIndex(content.length() - 1) == u16::from(b'\n') {
+        content.deleteCharactersInRange(NSRange::new(content.length() - 1, 1));
+    }
+    let length = content.length();
+    let mut at = 0;
+    while at < length {
+        let mut range = NSRange::new(at, 0);
+        let found = unsafe { content.attribute_atIndex_effectiveRange(NSParagraphStyleAttributeName, at, &mut range) };
+        let end = (range.location + range.length).max(at + 1).min(length);
+        if let Some(style) = found.and_then(|object| object.downcast::<NSParagraphStyle>().ok()) {
+            let style: objc2::rc::Retained<NSMutableParagraphStyle> = style.mutableCopy();
+            style.setParagraphSpacing(0.0);
+            style.setParagraphSpacingBefore(0.0);
+            unsafe { content.addAttribute_value_range(NSParagraphStyleAttributeName, &style, NSRange::new(at, end - at)) };
+        }
+        at = end;
+    }
 }
 
 /// The characters `text` shows, a `margin` of screens above and below
