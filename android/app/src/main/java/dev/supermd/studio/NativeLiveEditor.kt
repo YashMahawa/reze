@@ -1214,9 +1214,10 @@ internal class NativeLiveEditor(
     /** A callout or quote card's padding: extra height on its first and last lines. */
     private class CardPad(val top: Int, val bottom: Int) : LineHeightSpan, LiveMark {
         override val key = "cp$top:$bottom"
+        private val natural = IntArray(2)
         override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
             val spanned = text as? android.text.Spanned ?: return
-            CardPadding.apply(start, end, spanned.getSpanStart(this), spanned.getSpanEnd(this), top, bottom, fm)
+            CardPadding.apply(start, end, spanned.getSpanStart(this), spanned.getSpanEnd(this), top, bottom, fm, natural)
         }
     }
 
@@ -1428,9 +1429,22 @@ internal fun fencedBlocks(text: CharSequence): List<IntRange> {
 
 /** How a card's padding grows its first and last lines (pure, for tests). */
 internal object CardPadding {
-    fun apply(lineStart: Int, lineEnd: Int, spanStart: Int, spanEnd: Int, top: Int, bottom: Int, fm: Paint.FontMetricsInt) {
+    /**
+     * [natural] keeps the first line's own ascent and top: the layout hands
+     * the next wrapped line of the same paragraph the metrics this one left,
+     * so without undoing it every wrapped line of the first paragraph got
+     * the top padding too.
+     */
+    fun apply(lineStart: Int, lineEnd: Int, spanStart: Int, spanEnd: Int, top: Int, bottom: Int, fm: Paint.FontMetricsInt,
+              natural: IntArray = IntArray(2)) {
         if (spanStart < 0 || spanEnd < spanStart) return
-        if (lineStart <= spanStart) { fm.ascent -= top; fm.top -= top }
+        if (lineStart <= spanStart) {
+            natural[0] = fm.ascent; natural[1] = fm.top
+            fm.ascent -= top; fm.top -= top
+        } else {
+            if (fm.ascent == natural[0] - top) fm.ascent = natural[0]
+            if (fm.top == natural[1] - top) fm.top = natural[1]
+        }
         if (lineEnd >= spanEnd) { fm.descent += bottom; fm.bottom += bottom }
     }
 }

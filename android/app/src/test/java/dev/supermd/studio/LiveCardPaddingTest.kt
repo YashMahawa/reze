@@ -26,6 +26,15 @@ class LiveCardPaddingTest {
         assertEquals(-36, fm.ascent); assertEquals(50, fm.descent); assertEquals(52, fm.bottom)
     }
 
+    @Test fun aWrappedLineUndoesTheTopPaddingItInherits() {
+        // The layout passes the next wrapped line the metrics the first line left.
+        val natural = IntArray(2)
+        val fm = metrics()
+        CardPadding.apply(lineStart = 100, lineEnd = 130, spanStart = 100, spanEnd = 200, top = 31, bottom = 40, fm = fm, natural = natural)
+        CardPadding.apply(lineStart = 130, lineEnd = 160, spanStart = 100, spanEnd = 200, top = 31, bottom = 40, fm = fm, natural = natural)
+        assertEquals(-36, fm.ascent); assertEquals(-40, fm.top)
+    }
+
     @Test fun middleLineIsUntouched() {
         val fm = metrics()
         CardPadding.apply(lineStart = 130, lineEnd = 170, spanStart = 100, spanEnd = 200, top = 31, bottom = 40, fm = fm)
