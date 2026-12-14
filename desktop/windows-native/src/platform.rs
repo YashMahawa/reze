@@ -176,9 +176,8 @@ const MODE_TIMER: usize = 6;
 const MODE_SECONDS: f32 = 0.32;
 /// The workspace sidebar sliding in.
 const SIDEBAR_TIMER: usize = 7;
-/// The sidebar toggle's icon change (open ↔ closed), a short pop.
+/// The sidebar toggle's icon sliding (open ↔ closed).
 const SIDEBAR_POP_TIMER: usize = 0x5b01;
-const SIDEBAR_POP_SECONDS: f32 = 0.24;
 const SIDEBAR_SECONDS: f32 = 0.26;
 const STUDY_CLASS: *const u16 = windows_sys::w!("SuperMD.Study");
 /// Source's status bar (GTK's): Markdown, Ln/Col, Typewriter, Wrap lines, UTF-8.
@@ -513,6 +512,8 @@ struct Window {
     mode_pop: Cell<Option<std::time::Instant>>,
     sidebar_slide: Cell<Option<std::time::Instant>>,
     sidebar_pop: Cell<Option<std::time::Instant>>,
+    /// Where the sidebar icon's slide began (0 closed, 1 open).
+    sidebar_icon_from: Cell<f64>,
     study_hover: Cell<usize>,
     tooltip: Cell<HWND>,
     buttons: RefCell<Vec<HWND>>,
@@ -1460,15 +1461,6 @@ impl Window {
                     _ => 22,
                 },
             );
-            // The toggle's icon pops in as it changes.
-            let size = match self.sidebar_pop.get().filter(|_| id == SIDEBAR) {
-                Some(start) => {
-                    let t = (start.elapsed().as_secs_f32() / SIDEBAR_POP_SECONDS).min(1.0);
-                    let eased = 1.0 - (1.0 - t).powi(3);
-                    ((size as f32) * (0.55 + 0.45 * eased)).round() as i32
-                }
-                None => size,
-            };
             let gap = self.scale(item.hwndItem, 6);
             let left = if label_with_icon {
                 let mut text_size = SIZE::default();
@@ -1483,12 +1475,13 @@ impl Window {
                 (rect.left + rect.right - size) / 2
             };
             let top = (rect.top + rect.bottom - size) / 2;
-            if self
-                .icons
-                .borrow_mut()
-                .draw(icon, item.hDC, left, top, size, ink, color)
-                .is_none()
-            {
+            let drawn = if id == SIDEBAR {
+                // The side pane slides in or out (`smd_document::sidebar_icon`).
+                crate::icons::draw_sidebar(item.hDC, left, top, size, ink, color, self.sidebar_icon_shown())
+            } else {
+                self.icons.borrow_mut().draw(icon, item.hDC, left, top, size, ink, color)
+            };
+            if drawn.is_none() {
                 return false;
             }
             rect.left = left + size + gap;
@@ -7678,7 +7671,7 @@ unsafe extern "system" fn window_proc(
         WM_TIMER if wparam == MODE_TIMER => window.pop_mode(hwnd),
         WM_TIMER if wparam == SIDEBAR_TIMER => window.sidebar_frame(hwnd),
         WM_TIMER if wparam == SIDEBAR_POP_TIMER => {
-            if window.sidebar_pop.get().is_none_or(|start| start.elapsed().as_secs_f32() >= SIDEBAR_POP_SECONDS) {
+            if window.sidebar_pop.get().is_none() || window.sidebar_icon_settled() {
                 window.sidebar_pop.set(None);
                 KillTimer(hwnd, SIDEBAR_POP_TIMER);
             }
@@ -8047,9 +8040,14 @@ unsafe extern "system" fn window_proc(
                 }
             }
             (SIDEBAR, 0) => {
+                // The icon slides from where it is now (a reversal mid-slide
+                // covers only what is left); Reduce motion switches at once.
+                window.sidebar_icon_from.set(window.sidebar_icon_shown());
                 if !window.session.borrow().preferences.reduce_motion {
                     window.sidebar_pop.set(Some(std::time::Instant::now()));
                     SetTimer(hwnd, SIDEBAR_POP_TIMER, 16, None);
+                } else {
+                    window.sidebar_pop.set(None);
                 }
                 window.sidebar_open.set(!window.sidebar_open.get());
                 if window.session.borrow().workspace.is_none() {
@@ -8501,6 +8499,7 @@ pub fn run() {
         mode_pop: Cell::new(None),
         sidebar_slide: Cell::new(None),
         sidebar_pop: Cell::new(None),
+        sidebar_icon_from: Cell::new(0.0),
         study_hover: Cell::new(0),
         tooltip: Cell::new(null_mut()),
         buttons: RefCell::new(Vec::new()),
@@ -9005,4 +9004,28 @@ fn fetch_youtube_title(hwnd: HWND, card: String) {
             }
         }
     });
+}
+
+/// The sidebar toggle's icon slide (`smd_document::sidebar_icon`).
+impl Window {
+    fn sidebar_icon_target(&self) -> f64 {
+        if self.sidebar_open.get() && self.session.borrow().workspace.is_some() { 1.0 } else { 0.0 }
+    }
+
+    /// How far open the icon's side pane shows now, 0 to 1.
+    fn sidebar_icon_shown(&self) -> f64 {
+        let to = self.sidebar_icon_target();
+        match self.sidebar_pop.get() {
+            Some(start) => {
+                smd_document::sidebar_icon::slide(self.sidebar_icon_from.get(), to, start.elapsed().as_secs_f64() * 1000.0).0
+            }
+            None => to,
+        }
+    }
+
+    fn sidebar_icon_settled(&self) -> bool {
+        self.sidebar_pop.get().is_none_or(|start| {
+            smd_document::sidebar_icon::slide(self.sidebar_icon_from.get(), self.sidebar_icon_target(), start.elapsed().as_secs_f64() * 1000.0).1
+        })
+    }
 }

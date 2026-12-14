@@ -205,6 +205,58 @@ impl Icons {
     }
 }
 
+/// The sidebar toggle's icon at `shown` (0 closed, 1 open), drawn from the
+/// shared geometry (`smd_document::sidebar_icon`, as GTK draws it) so the
+/// side pane can slide in mid-frame. `size` is in device pixels.
+pub unsafe fn draw_sidebar(hdc: HDC, left: i32, top: i32, size: i32, ink: u32, background: u32, shown: f64) -> Option<()> {
+    use smd_document::sidebar_icon::{geometry, pane};
+    let mut bitmap = tiny_skia::Pixmap::new(size.try_into().ok()?, size.try_into().ok()?)?;
+    let g = geometry(f64::from(size), 1.0);
+    let paint = {
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(0, 0, 0, 255);
+        paint.anti_alias = true;
+        paint
+    };
+    let rect = |x: f64, y: f64, w: f64, h: f64| tiny_skia::Rect::from_xywh(x as f32, y as f32, w as f32, h as f32);
+    // Frame: a rounded outer edge with a square hole.
+    let (x, y, w, h) = g.outer;
+    let (r, k) = (g.radius as f32, 0.552_284_8_f32 * g.radius as f32);
+    let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
+    let mut frame = tiny_skia::PathBuilder::new();
+    frame.move_to(x + r, y);
+    frame.line_to(x + w - r, y);
+    frame.cubic_to(x + w - r + k, y, x + w, y + r - k, x + w, y + r);
+    frame.line_to(x + w, y + h - r);
+    frame.cubic_to(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h);
+    frame.line_to(x + r, y + h);
+    frame.cubic_to(x + r - k, y + h, x, y + h - r + k, x, y + h - r);
+    frame.line_to(x, y + r);
+    frame.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
+    frame.close();
+    let (ix, iy, iw, ih) = g.inner;
+    frame.push_rect(rect(ix, iy, iw, ih)?);
+    bitmap.fill_path(&frame.finish()?, &paint, tiny_skia::FillRule::EvenOdd, tiny_skia::Transform::identity(), None);
+    let (divider, stroke) = g.divider;
+    bitmap.fill_rect(rect(divider, iy, stroke, ih)?, &paint, tiny_skia::Transform::identity(), None);
+    let (pane_x, pane_width) = pane(&g, shown);
+    if pane_width > 0.0 {
+        bitmap.fill_rect(rect(pane_x, iy, pane_width, ih)?, &paint, tiny_skia::Transform::identity(), None);
+    }
+    let mut glyph = Glyph { size, mask: bitmap.pixels().iter().map(|pixel| pixel.alpha()).collect(), colors: (u32::MAX, u32::MAX), pixels: Vec::new() };
+    glyph.pixels = vec![0; glyph.mask.len() * 4];
+    glyph.composite(ink, background);
+    let mut info = BITMAPINFO::default();
+    info.bmiHeader.biSize = std::mem::size_of_val(&info.bmiHeader) as u32;
+    info.bmiHeader.biWidth = size;
+    info.bmiHeader.biHeight = -size;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    let rows = StretchDIBits(hdc, left, top, size, size, 0, 0, size, size, glyph.pixels.as_ptr().cast(), &info, DIB_RGB_COLORS, SRCCOPY);
+    (rows != 0 && rows != -1).then_some(())
+}
+
 /// Resolve the shared SVG's path, shape and stroke commands at their
 /// original coordinates and pass their vector outlines to Direct2D.
 pub(crate) fn load_geometries(factory: &ID2D1Factory, svg: &str) -> Option<Vec<ID2D1PathGeometry>> {
