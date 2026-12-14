@@ -208,6 +208,9 @@ jobs:
           # Scrolling: to the top unmeasured, then 1,200 notches down at 10 ms
           # (Read covers the note in about 1,300). Live and Source edit in a
           # child window that takes the wheel and keys only once clicked.
+          # Check perf-live-scrolling.png: on the 2025 runner the synthesized
+          # wheel has not moved Live's Rich Edit (it stays at the top), so
+          # perf-live-scroll is only valid when that shot has moved.
           $notches = 1200
           foreach ($m in 'read', 'live') {
             try {
