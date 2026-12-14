@@ -691,7 +691,7 @@ impl Widgets {
             let width_only = colours(&ivars.cache_key.borrow()) == colours(look);
             let old = std::mem::take(&mut *ivars.cache.borrow_mut());
             let mut previous = ivars.previous.borrow_mut();
-            if previous.len() > 6000 {
+            if previous.len() > 2000 {
                 previous.clear();
             }
             let mut kept = HashMap::new();
@@ -805,6 +805,18 @@ impl Widgets {
                 let Some(drawn) = shown else { continue };
                 hidden.push(Hidden { start: block.start, end: block.end, size: drawn.at(page.width), image: drawn.image.clone(), rise: drawn.rise });
             }
+            drop(previous);
+            // An old look's drawing is only a stand-in: gone once the new one
+            // has landed, and the rest capped (a resized 60 KB note kept
+            // ~140 MB of stand-ins for good).
+            let mut previous = ivars.previous.borrow_mut();
+            previous.retain(|markdown, _| !matches!(cache.get(markdown), Some(Some(drawn)) if drawn.done));
+            let scale = page.scale;
+            let mut bytes = 0.0;
+            previous.retain(|_, drawn| {
+                bytes += drawn.as_ref().map_or(0.0, |d| d.size.width * d.size.height * scale * scale * 4.0);
+                bytes <= PREVIOUS_BYTES
+            });
         });
         drop(blocks);
         drop(draw_span);
@@ -1149,3 +1161,6 @@ impl TaskBoxes {
         }
     }
 }
+
+/// The most an old look's stand-in drawings may hold, decoded.
+const PREVIOUS_BYTES: f64 = 24.0 * 1024.0 * 1024.0;
