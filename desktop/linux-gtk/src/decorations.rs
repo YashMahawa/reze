@@ -29,6 +29,9 @@ pub(super) enum Kind {
     Bullet(u8),
     /// Read's task checkbox over its transparent `☐`/`☑`: checked or not.
     Task(bool),
+    /// Live's task box: checked, and whether it follows a number (over its
+    /// unpainted `[`) rather than a bullet (in the bullet's place).
+    LiveTask(bool, bool),
 }
 
 pub(super) struct Decoration {
@@ -167,6 +170,42 @@ fn draw_task(view: &gtk::TextView, snapshot: &gtk::Snapshot, at: &gtk::TextIter,
     let line = view.iter_location(&text_at);
     let baseline = f64::from(view.create_pango_layout(Some("x")).baseline()) / f64::from(pango::SCALE);
     let task = crate::task_box::TaskBox::new(em, f64::from(glyph.x()), f64::from(line.y()) + baseline);
+    paint_task(snapshot, task, checked);
+}
+
+/// Live's task box at `at`: over a numbered task's unpainted `[`, or, for a
+/// bullet task, hanging where the bullet would be before the text at `at`,
+/// on the text's baseline as `draw_bullet` sets it.
+pub(super) fn live_task_box(view: &gtk::TextView, at: &gtk::TextIter, ordered: bool) -> crate::task_box::TaskBox {
+    use gtk::pango;
+    let em = crate::fonts::ReadingFont::get().map_or(crate::fonts::DEFAULT_SIZE, |font| font.size());
+    let location = view.iter_location(at);
+    let text = view.create_pango_layout(Some("x"));
+    let baseline = f64::from(location.y()) + f64::from(text.baseline()) / f64::from(pango::SCALE);
+    let x = if ordered {
+        // Centred in the brackets' own width.
+        let mut end = *at;
+        end.forward_chars(3);
+        let right = view.iter_location(&end).x();
+        let width = f64::from(right - location.x());
+        f64::from(location.x()) + (width - crate::task_box::SIZE * em).max(0.0) / 2.0
+    } else {
+        // GTK misplaces an iter after invisible text: the margins say where
+        // the text starts (see `draw_bullet`).
+        let margins: i32 = at
+            .tags()
+            .iter()
+            .filter(|tag| tag.property::<bool>("left-margin-set"))
+            .map(gtk::TextTag::left_margin)
+            .sum();
+        f64::from(view.left_margin() + margins) - (crate::task_box::SIZE + crate::task_box::GAP) * em
+    };
+    crate::task_box::TaskBox::new(em, x, baseline)
+}
+
+/// Paints a task box: an outline in the muted ink, or the accent filled
+/// with an on-accent check mark.
+fn paint_task(snapshot: &gtk::Snapshot, task: crate::task_box::TaskBox, checked: bool) {
     // Whole pixels at 100 %, so the outline's edges stay crisp.
     let (x, y, side) = (task.x.round() as f32, task.y.round() as f32, task.size.round() as f32);
     let rect = graphene::Rect::new(x, y, side, side);
@@ -490,6 +529,13 @@ mod imp {
                             draw_bullet(view.upcast_ref(), snapshot, &from, depth);
                         }
                         Kind::Task(checked) => draw_task(view.upcast_ref(), snapshot, &from, checked),
+                        Kind::LiveTask(checked, ordered) => {
+                            // The caret's line shows its `[ ]`.
+                            if source_line.as_ref().is_some_and(|tag| from.has_tag(tag)) {
+                                continue;
+                            }
+                            paint_task(snapshot, live_task_box(view.upcast_ref(), &from, ordered), checked);
+                        }
                         Kind::Rule | Kind::HeadingRule(_) => {
                             if matches!(band.kind, Kind::Rule)
                                 && source_line.as_ref().is_some_and(|tag| from.has_tag(tag))

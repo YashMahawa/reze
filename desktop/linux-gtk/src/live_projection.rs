@@ -207,6 +207,24 @@ impl Projection {
         self.to_view(range.start)..self.to_view(range.end)
     }
 
+    /// Ticks or unticks the task box under the view's buffer point (x, y),
+    /// as one undoable edit of the note. False when there is none.
+    pub(super) fn tick_task_at(&self, x: i32, y: i32) -> bool {
+        let Some((at, checked)) = self.styling.task_at(x, y) else { return false };
+        let mark = self.to_source(at + 1);
+        let mut from = self.source.iter_at_offset(mark);
+        if !matches!(from.char(), ' ' | 'x' | 'X') {
+            return false;
+        }
+        let mut to = from;
+        to.forward_char();
+        self.source.begin_user_action();
+        self.source.delete(&mut from, &mut to);
+        self.source.insert(&mut from, if checked { " " } else { "x" });
+        self.source.end_user_action();
+        true
+    }
+
     pub(super) fn new(
         view: &gtk::TextView,
         source: &gtk::TextBuffer,

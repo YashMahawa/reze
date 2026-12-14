@@ -905,6 +905,14 @@ impl DocumentWindow {
         let weak = Rc::downgrade(&document);
         diagram_click.connect_pressed(move |gesture, presses, x, y| {
             if let Some(document) = weak.upgrade().filter(|document| !media_copy::on_button(&document.editor, x, y)) {
+                // A click on a task's box ticks it, as in Read.
+                if presses == 1 && document.mode.get() == Mode::Live {
+                    let (bx, by) = document.editor.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
+                    if document.projection.get().is_some_and(|projection| projection.tick_task_at(bx, by)) {
+                        gesture.set_state(gtk::EventSequenceState::Claimed);
+                        return;
+                    }
+                }
                 if let Some(projection) = document.projection.get() {
                     let control = gesture.current_event_state().contains(gdk::ModifierType::CONTROL_MASK);
                     if presses == 1 && document.mode.get() == Mode::Live {

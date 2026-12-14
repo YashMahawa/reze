@@ -622,8 +622,57 @@ fn decorate_quote(text: &str, offset: usize, spans: &mut Vec<LiveSpan>) {
         start += line.len();
     }
 }
+/// A task item's box in one source `line`: the bytes of its `[ ]` / `[x]`
+/// (after any indent, quote marks and a `-`/`*`/`+` or `1.`/`1)` marker) and
+/// whether it is ticked. Every platform's Live draws and ticks it.
+pub fn task_box(line: &str) -> Option<(Range<usize>, bool)> {
+    let bytes = line.as_bytes();
+    let mut at = 0;
+    let blank = |at: &mut usize| {
+        while *at < bytes.len() && matches!(bytes[*at], b' ' | b'\t') {
+            *at += 1;
+        }
+    };
+    blank(&mut at);
+    while at < bytes.len() && bytes[at] == b'>' {
+        at += 1;
+        blank(&mut at);
+    }
+    let digits = bytes[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+    if at < bytes.len() && matches!(bytes[at], b'-' | b'*' | b'+') {
+        at += 1;
+    } else if (1..=9).contains(&digits) && matches!(bytes.get(at + digits), Some(b'.' | b')')) {
+        at += digits + 1;
+    } else {
+        return None;
+    }
+    if !matches!(bytes.get(at), Some(b' ' | b'\t')) {
+        return None;
+    }
+    blank(&mut at);
+    let mark = *bytes.get(at + 1)?;
+    if bytes[at] != b'[' || !matches!(mark, b' ' | b'x' | b'X') || bytes.get(at + 2) != Some(&b']') {
+        return None;
+    }
+    if !matches!(bytes.get(at + 3), None | Some(b' ' | b'\t')) {
+        return None;
+    }
+    Some((at..at + 3, mark != b' '))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn task_boxes_follow_a_list_marker() {
+        assert_eq!(task_box("- [ ] write"), Some((2..5, false)));
+        assert_eq!(task_box("  * [x] done"), Some((4..7, true)));
+        assert_eq!(task_box("> 1. [X] quoted"), Some((5..8, true)));
+        assert_eq!(task_box("- [ ]"), Some((2..5, false)));
+        assert_eq!(task_box("[ ] not a list"), None);
+        assert_eq!(task_box("- [link](x)"), None);
+        assert_eq!(task_box("-[ ] tight"), None);
+    }
+
     use super::*;
 
     #[test]

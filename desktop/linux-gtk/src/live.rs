@@ -41,6 +41,14 @@ pub(super) struct LiveEditor {
     math_command: gtk::TextTag,
     link: gtk::TextTag,
     reveal: gtk::TextTag,
+    /// A bullet task's `[ ] `, hidden off the caret's line: its box hangs
+    /// where the bullet would be.
+    task_marks: gtk::TextTag,
+    /// A numbered task's `[ ]`, kept for its width but unpainted under its
+    /// box, except on the caret's line (see `task_inks`).
+    task_ink: gtk::TextTag,
+    /// The task boxes of the last layout, in characters.
+    tasks: RefCell<Vec<LiveTask>>,
     blank: gtk::TextTag,
     properties: gtk::TextTag,
     /// Space below a heading (by level) or a callout, carried as space
@@ -96,6 +104,7 @@ const TAG_STYLES: [LiveStyle; 20] = [
 /// merged ranges of each tag and the sorted items to compare with the last.
 struct Prepared {
     spans: Vec<smd_document::LiveSpan>,
+    tasks: Vec<LiveTask>,
     bands: Vec<LiveDecoration>,
     blocks: Vec<(Range<usize>, Vec<Range<usize>>)>,
     boundaries: Vec<usize>,
@@ -133,7 +142,8 @@ impl Prepared {
             })
             .collect();
         let syntax = syntax_ranges(text, &spans);
-        let mut prepared = Self { spans, bands, blocks, boundaries, offsets, by_style: Vec::new(), starts: Vec::new(), syntax, items: Vec::new() };
+        let tasks = if rich { live_tasks(text, &blocks) } else { Vec::new() };
+        let mut prepared = Self { spans, tasks, bands, blocks, boundaries, offsets, by_style: Vec::new(), starts: Vec::new(), syntax, items: Vec::new() };
         let mut by_style = vec![Vec::new(); TAG_STYLES.len()];
         for span in &prepared.spans {
             if let Some(index) = TAG_STYLES.iter().position(|style| *style == span.style) {
@@ -169,6 +179,8 @@ impl Prepared {
                 let range = band.range();
                 (band_key(band), prepared.offset_at(range.start), prepared.offset_at(range.end))
             }))
+            // A ticked box restyles its line.
+            .chain(prepared.tasks.iter().map(|task| (0x3_0000 | u32::from(task.checked), task.brackets.start, task.brackets.end)))
             .collect();
         items.sort_unstable_by_key(|&(key, start, end)| (start, end, key));
         prepared.by_style = by_style;
@@ -221,6 +233,10 @@ impl LiveEditor {
                 .name("live-source-line")
                 .invisible(false)
                 .build(),
+            task_marks: gtk::TextTag::builder().invisible(true).build(),
+            // Not alpha 0: GTK paints a fully transparent foreground in the default ink.
+            task_ink: gtk::TextTag::builder().foreground_rgba(&gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 0.002)).build(),
+            tasks: RefCell::new(Vec::new()),
             // An empty line's newline sets its height: a short one gives the
             // reader's paragraph margin instead of a whole blank line.
             blank: gtk::TextTag::builder().scale(0.45).build(),
@@ -240,7 +256,7 @@ impl LiveEditor {
             .tags()
             .map(|(_, tag)| tag)
             .into_iter()
-            .chain([&editor.reveal, &editor.code_block, &editor.code_fence])
+            .chain([&editor.task_marks, &editor.task_ink, &editor.reveal, &editor.code_block, &editor.code_fence])
         {
             editor.buffer.tag_table().add(tag);
         }
@@ -558,7 +574,7 @@ impl LiveEditor {
     fn apply_layout(&self, text: &str, prepared: Prepared, windowed: bool) {
         let total = self.buffer.char_count();
         let edited = self.edited.take();
-        let Prepared { spans, bands, blocks, boundaries, offsets, by_style, starts, syntax, items } = prepared;
+        let Prepared { spans, tasks, bands, blocks, boundaries, offsets, by_style, starts, syntax, items } = prepared;
         let previous = self.styled.replace(Some((items, total)));
         let window = match (windowed, previous) {
             (true, Some((old, old_total))) => {
@@ -580,6 +596,7 @@ impl LiveEditor {
         let Some(window) = window else { return };
         let offset_at = |byte| offsets[boundaries.binary_search(&byte).unwrap()];
         self.window.set(Some(window));
+        *self.tasks.borrow_mut() = tasks;
         self.restyle(text, &spans, bands, blocks, &by_style, &starts, syntax, &offset_at, window);
         self.window.set(None);
     }
@@ -603,6 +620,7 @@ impl LiveEditor {
         }
         if self.live.get() {
             self.sync_lists(text, spans, offset_at);
+            self.sync_tasks();
         }
         self.sync_hangs((!self.live.get()).then_some(text));
         for (tag, ranges) in self.syntax.iter().zip(syntax) {
@@ -620,10 +638,11 @@ impl LiveEditor {
         if self.live.get() {
             if let Some(view) = self.view.upgrade().and_downcast::<ReaderView>() {
                 let inside = |range: &Range<usize>| window.0 <= offset_at(range.start) && offset_at(range.end) <= window.1;
+                let tasks = self.tasks.borrow();
                 let decorations = bands
                     .into_iter()
                     .filter(|band| inside(band.range()))
-                    .map(|band| {
+                    .filter_map(|band| {
                         let (range, kind) = match band {
                             LiveDecoration::Rule(range) => (range, Kind::Rule),
                             LiveDecoration::HeadingRule(range) => (range, Kind::HeadingRule(-1.0)),
@@ -637,14 +656,27 @@ impl LiveEditor {
                                     Some(decorations::callout_icon(&kind)),
                                 ),
                             ),
-                            LiveDecoration::Bullet(range, depth) => (range, Kind::Bullet(depth)),
+                            LiveDecoration::Bullet(range, depth) => {
+                                // A task's box stands where its bullet would.
+                                let at = offset_at(range.start);
+                                if tasks.iter().any(|task| task.brackets.start == at) {
+                                    return None;
+                                }
+                                (range, Kind::Bullet(depth))
+                            }
                         };
-                        Decoration {
+                        Some(Decoration {
                             start: offset_at(range.start),
                             end: offset_at(range.end),
                             kind,
-                        }
+                        })
                     })
+                    // Task boxes, at the text after a bullet task's hidden `[ ] `
+                    // or over a numbered task's unpainted `[`.
+                    .chain(tasks.iter().filter(|task| window.0 <= task.brackets.start && task.hide.end <= window.1).map(|task| {
+                        let at = if task.ordered { task.brackets.start } else { task.hide.end };
+                        Decoration { start: at, end: at, kind: Kind::LiveTask(task.checked, task.ordered) }
+                    }))
                     // The code card, on Read's code surface; the fence lines
                     // are its top and bottom padding.
                     .chain(block_ranges.iter().map(|range| Decoration {
@@ -853,6 +885,43 @@ impl LiveEditor {
         }
     }
 
+    /// Hide bullet tasks' `[ ] ` and unpaint numbered tasks' `[ ]` (but
+    /// on the caret's line, which shows its Markdown).
+    fn sync_tasks(&self) {
+        let tasks = self.tasks.borrow();
+        let marks: Vec<_> = tasks.iter().filter(|task| !task.ordered).map(|task| task.hide.clone()).collect();
+        self.update_tag(&self.task_marks, &marks);
+        let line = self.buffer.iter_at_mark(&self.line_start).offset()..self.buffer.iter_at_mark(&self.line_end).offset();
+        let inks: Vec<_> = tasks
+            .iter()
+            .filter(|task| task.ordered && !(line.start <= task.brackets.start && task.brackets.start < line.end))
+            .map(|task| task.brackets.clone())
+            .collect();
+        self.update_tag(&self.task_ink, &inks);
+    }
+
+    /// The task box under the view's buffer point (x, y), off the caret's
+    /// line: where its `[` is (in this buffer) and whether it is ticked.
+    pub(super) fn task_at(&self, x: i32, y: i32) -> Option<(i32, bool)> {
+        if !self.live.get() {
+            return None;
+        }
+        let view = self.view.upgrade()?;
+        // By line: a bullet task's box hangs in the margin, where no text is.
+        let (iter, _) = view.line_at_y(y);
+        let task = self.tasks.borrow().iter().find(|task| {
+            let at = self.buffer.iter_at_offset(task.brackets.start);
+            at.line() == iter.line() && !at.has_tag(&self.reveal)
+        }).cloned()?;
+        let anchor = self.buffer.iter_at_offset(if task.ordered { task.brackets.start } else { task.hide.end });
+        let shape = decorations::live_task_box(&view, &anchor, task.ordered);
+        let (x, y) = (f64::from(x), f64::from(y));
+        // A little slack around the box, as a quick click needs.
+        let slack = shape.size * 0.3;
+        let inside = x >= shape.x - slack && x <= shape.x + shape.size + slack && y >= shape.y - slack && y <= shape.y + shape.size + slack;
+        inside.then_some((task.brackets.start, task.checked))
+    }
+
     fn reveal_line(&self, mut cursor: gtk::TextIter) {
         cursor.set_line_offset(0);
         let mut line_end = cursor;
@@ -873,7 +942,55 @@ impl LiveEditor {
         self.buffer.move_mark(&self.line_start, &cursor);
         self.buffer.move_mark(&self.line_end, &line_end);
         self.buffer.apply_tag(&self.reveal, &cursor, &line_end);
+        // A numbered task's brackets show on the caret's line only.
+        if self.live.get() {
+            let (old, new) = (old_start.offset()..old_end.offset(), cursor.offset()..line_end.offset());
+            self.buffer.remove_tag(&self.task_ink, &cursor, &line_end);
+            let total = self.buffer.char_count();
+            for task in self.tasks.borrow().iter().filter(|task| task.ordered) {
+                let at = task.brackets.start;
+                if old.contains(&at) && !new.contains(&at) && task.brackets.end <= total {
+                    self.buffer.apply_tag(
+                        &self.task_ink,
+                        &self.buffer.iter_at_offset(at),
+                        &self.buffer.iter_at_offset(task.brackets.end),
+                    );
+                }
+            }
+        }
     }
+}
+
+/// A task item's box in Live, in characters.
+#[derive(Clone, Debug, PartialEq)]
+struct LiveTask {
+    /// Its `[ ]` / `[x]`.
+    brackets: Range<i32>,
+    /// The brackets and the space after them.
+    hide: Range<i32>,
+    checked: bool,
+    /// After a number (`1. [ ]`): the box sits between the number and the
+    /// text; after a bullet it takes the bullet's place.
+    ordered: bool,
+}
+
+/// Every task item's box in `text`, outside fenced code (`blocks`).
+fn live_tasks(text: &str, blocks: &[(Range<usize>, Vec<Range<usize>>)]) -> Vec<LiveTask> {
+    let mut tasks = Vec::new();
+    let (mut byte, mut chars) = (0usize, 0i32);
+    for line in text.split('\n') {
+        if line.contains('[') && !blocks.iter().any(|(block, _)| block.start <= byte && byte < block.end) {
+            if let Some((range, checked)) = smd_document::task_box(line) {
+                let start = chars + line[..range.start].chars().count() as i32;
+                let spaced = matches!(line.as_bytes().get(range.end), Some(b' ' | b'\t'));
+                let ordered = line[..range.start].trim_start_matches([' ', '\t', '>']).starts_with(|c: char| c.is_ascii_digit());
+                tasks.push(LiveTask { brackets: start..start + 3, hide: start..start + 3 + i32::from(spaced), checked, ordered });
+            }
+        }
+        chars += line.chars().count() as i32 + 1;
+        byte += line.len() + 1;
+    }
+    tasks
 }
 
 /// Fenced code coloured by its language, as Read colours it: character

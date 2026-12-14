@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 mod live;
 pub use live::{
+    task_box,
     live_elements, live_elements_html, live_layout, live_spans, LiveDecoration, LiveElement, LiveSpan, LiveStyle,
 };
 #[cfg(feature = "mermaid")]

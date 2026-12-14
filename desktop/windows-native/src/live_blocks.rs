@@ -187,12 +187,7 @@ pub fn estimate(kind: Kind, lines: usize, em: f32) -> f32 {
 /// A task item's box in `line`: the bytes of `[ ]` or `[x]`, and whether it
 /// is ticked.
 pub fn task_box(line: &str) -> Option<(Range<usize>, bool)> {
-    static TASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let task = TASK.get_or_init(|| {
-        regex::Regex::new(r"^[ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(\[[ xX]\])(?:[ \t]|$)").unwrap()
-    });
-    let found = task.captures(line)?.get(1)?;
-    Some((found.range(), &line[found.start() + 1..found.start() + 2] != " "))
+    smd_document::task_box(line)
 }
 
 /// The box's middle character after a click: a tick or a space.
