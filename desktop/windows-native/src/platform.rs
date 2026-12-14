@@ -1061,11 +1061,15 @@ impl Window {
             ((width - column.max(self.scale(parent, 240))) / 2).max(self.scale(parent, 8))
         }
         .min((width - 1).max(0) / 2);
-        rect.left = side;
-        rect.right -= side;
-        rect.top = self
-            .scale(parent, if code { 24 } else { 22 })
-            .min(rect.bottom);
+        // Rich Edit scales the format rectangle's insets by its own zoom
+        // (EM_SETZOOM), so they are given unzoomed: the text then starts
+        // just past the gutter at every zoom, not under it below 100%.
+        let zoom = self.zoom.get().max(1) as i32;
+        let unzoom = |value: i32| value * 100 / zoom;
+        let top_inset = self.scale(parent, if code { 24 } else { 22 }).min(rect.bottom);
+        rect.left = unzoom(side);
+        rect.right -= unzoom(side);
+        rect.top = unzoom(top_inset);
         SendMessageW(source, EM_SETRECTNP, 0, (&rect as *const RECT) as isize);
         ShowWindow(
             self.source.get(),
@@ -5609,6 +5613,8 @@ impl Window {
             self.session.borrow_mut().zoom = Some(next);
             self.apply_zoom();
             let parent = GetParent(self.reader.get());
+            // The text's insets are kept in step with the zoom (see layout).
+            self.layout(parent);
             for id in [ZOOM_RESET, ZOOM_SLIDER] {
                 InvalidateRect(GetDlgItem(parent, id as i32), null(), 0);
             }
