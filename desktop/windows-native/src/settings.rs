@@ -1067,9 +1067,10 @@ unsafe fn position(hwnd: HWND) {
         if !(NAV..NAV + PAGES.len() as i32).contains(&id) && id != CLOSE {
             match placed.controls.iter().find(|(control, _)| *control == id) {
                 Some((_, r)) if r.top >= HEADER - 2 && r.bottom <= layout.height => {
-                    // Edits sit inside a painted field; combos drop their list below.
+                    // Text fields fill the painted well inside its outline (the
+                    // whole well takes the click); combos drop their list below.
                     let (x, y, w, h) = if is_edit(id) {
-                        (r.left + 12, r.top + (r.bottom - r.top - 20) / 2, r.right - r.left - 24, 20)
+                        (r.left + 12, r.top + 2, r.right - r.left - 24, r.bottom - r.top - 4)
                     } else {
                         (r.left, r.top, r.right - r.left, r.bottom - r.top)
                     };
@@ -1606,7 +1607,7 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     let seed = current
         .seed
         .map_or_else(String::new, |value| format!("#{value:06X}"));
-    let field = add(SEED, windows_sys::w!("EDIT"), &seed, ES_AUTOHSCROLL as u32);
+    let field = add(SEED, crate::text_field::class_name(), &seed, ES_AUTOHSCROLL as u32);
     SendMessageW(field, EM_LIMITTEXT, 7, 0);
     SendMessageW(field, 0x1501, 0, windows_sys::w!("#RRGGBB") as isize);
     slider(hwnd, READING, current.reading.text as i32);
@@ -1673,7 +1674,7 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     button(THEME_GUIDE_BUTTON, "Theme authoring guide…");
     button(PY_INSTALL, "Install Python");
     button(PY_REMOVE_OWN, "Remove Reze's Python");
-    let spec = add(PY_SPEC, windows_sys::w!("EDIT"), "", ES_AUTOHSCROLL as u32);
+    let spec = add(PY_SPEC, crate::text_field::class_name(), "", ES_AUTOHSCROLL as u32);
     SendMessageW(spec, EM_LIMITTEXT, 120, 0);
     SendMessageW(
         spec,
@@ -1710,6 +1711,11 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
         return 0;
     };
     let style = &state.style.get();
+    // Drawn text fields tint their selection with the accent.
+    if message == crate::text_field::accent_message() {
+        SetWindowLongPtrW(hwnd, 0 /* DWLP_MSGRESULT */, (style.accent as isize) | (1 << 32));
+        return 1;
+    }
     match message {
         WM_SIZE => position(hwnd),
         WM_ERASEBKGND => return 1,

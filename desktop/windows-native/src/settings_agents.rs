@@ -100,9 +100,9 @@ pub(super) unsafe fn install(hwnd: HWND, add: &dyn Fn(i32, *const u16, &str, u32
     SetWindowLongPtrW(progress, GWL_STYLE, GetWindowLongPtrW(progress, GWL_STYLE) & !(WS_TABSTOP as isize));
     button(QUICK, "Quick tunnel");
     button(NAMED, "Named tunnel");
-    let host = add(HOST, windows_sys::w!("EDIT"), &cloud_mcp::hostname(), ES_AUTOHSCROLL as u32);
+    let host = add(HOST, crate::text_field::class_name(), &cloud_mcp::hostname(), ES_AUTOHSCROLL as u32);
     SendMessageW(host, 0x1501, 0, wide(tr("Public hostname, e.g. notes.example.com")).as_ptr() as isize);
-    let token = add(TUNNEL_TOKEN, windows_sys::w!("EDIT"), "", (ES_AUTOHSCROLL | ES_PASSWORD) as u32);
+    let token = add(TUNNEL_TOKEN, crate::text_field::class_name(), "", (ES_AUTOHSCROLL | ES_PASSWORD) as u32);
     token_cue(token);
     button(TOKEN_SHOW, "Show");
     button(TOKEN_COPY, "Copy");

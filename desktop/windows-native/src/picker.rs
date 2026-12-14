@@ -412,9 +412,9 @@ unsafe extern "system" fn dialog_proc(
                 ES_AUTOHSCROLL as u32,
                 // Borderless, inside the rounded well WM_PAINT draws.
                 pad + scale(14),
-                pad + scale(9),
+                pad + scale(2),
                 rect.right - 2 * pad - scale(28),
-                scale(20),
+                scale(34),
             ),
             (
                 RESULTS,
@@ -450,9 +450,11 @@ unsafe extern "system" fn dialog_proc(
                 scale(32),
             ),
         ] {
+            // The query is Reze's drawn field, not a stock EDIT.
+            let class_name = if class == "EDIT" { None } else { Some(wide(class)) };
             let control = CreateWindowExW(
                 ex_style,
-                wide(class).as_ptr(),
+                class_name.as_ref().map_or_else(crate::text_field::class_name, |name| name.as_ptr()),
                 wide(text).as_ptr(),
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | style,
                 x,
@@ -535,7 +537,11 @@ unsafe extern "system" fn dialog_proc(
         let well = RECT { left: pad, top: pad, right: client.right - pad, bottom: pad + scale(38) };
         let theme = &model.theme;
         let focused = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() == GetDlgItem(dialog, QUERY);
-        let outline = crate::platform::mix(theme.background, theme.text, if focused { 70 } else { 22 });
+        // GTK's focused entry: an accent outline (the owner's accent).
+        let outline = match crate::text_field::accent_for(dialog) {
+            Some(accent) if focused => accent,
+            _ => crate::platform::mix(theme.background, theme.text, if focused { 70 } else { 22 }),
+        };
         if let Some(canvas) = &model.chrome {
             let _ = canvas.paint(dc, client, theme.background, |canvas| {
                 canvas.rounded(well, scale(19) as f32, theme.control, Some(outline));

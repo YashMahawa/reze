@@ -116,6 +116,102 @@ jobs:
           $report | ConvertTo-Json | Tee-Object probe\report.json
           "| Measure | Value |`n|---|---|" + ($report.GetEnumerator() | ForEach-Object { "`n| $($_.Key) | $($_.Value) |" }) >> $env:GITHUB_STEP_SUMMARY
           Stop-Process -Id $process.Id -Force
+      - name: Drawn text fields (opt-in, shots matching "fields")
+        # Reze's own text field (no stock EDIT) in the quick switcher, the
+        # find and replace bar, Settings' custom colour and AI agents, light
+        # and dark: typed text, caret, placeholder and a selection.
+        if: contains(inputs.shots, 'fields')
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @'
+          using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+          public static class Fields {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            delegate bool Each(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, Each f, IntPtr l);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr extra);
+            // Visible RezeField windows of the process, top to bottom.
+            public static List<RECT> Find(uint pid) {
+              var found = new List<RECT>();
+              EnumWindows((top, _) => {
+                uint owner; GetWindowThreadProcessId(top, out owner);
+                if (owner == pid && IsWindowVisible(top)) EnumChildWindows(top, (child, __) => {
+                  var name = new StringBuilder(64); GetClassName(child, name, 64);
+                  RECT r; if (name.ToString() == "RezeField" && IsWindowVisible(child) && GetWindowRect(child, out r) && r.Right > r.Left) found.Add(r);
+                  return true; }, IntPtr.Zero);
+                return true; }, IntPtr.Zero);
+              found.Sort((a, b) => a.Top.CompareTo(b.Top));
+              return found;
+            }
+            public static void Click(RECT r) { SetCursorPos((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+          }
+          '@
+          New-Item -ItemType Directory -Force probe | Out-Null
+          $app = Resolve-Path target\release\Reze.exe -ErrorAction SilentlyContinue
+          if (-not $app) { $app = Get-ChildItem target\release\*.exe | Where-Object Name -notlike 'smd-engine*' | Select-Object -First 1 -ExpandProperty FullName }
+          Get-Process | Where-Object { $_.Path -eq "$app" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          $note = Resolve-Path "${{ inputs.note }}"
+          $p = Start-Process -FilePath $app -ArgumentList "`"$note`"" -PassThru
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          while ($p.MainWindowHandle -eq 0 -and $clock.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 20; $p.Refresh() }
+          Start-Sleep -Seconds 5
+          $shell = New-Object -ComObject WScript.Shell
+          function Shot($name) {
+            $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bitmap = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
+            $graphics = [Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CopyFromScreen($bounds.Location, [Drawing.Point]::Empty, $bounds.Size)
+            $bitmap.Save("probe\$name.png"); $graphics.Dispose(); $bitmap.Dispose()
+          }
+          function Keys($k, $ms = 400) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds $ms }
+          function Front { $null = $shell.AppActivate($p.Id); Start-Sleep -Milliseconds 300 }
+          function Command($words) { Front; Keys '^p' 700; Keys ">$words" 500; Keys '{ENTER}' 1500 }
+          function Field($index, $name, $text) {
+            $all = [Fields]::Find($p.Id)
+            "$name`: $($all.Count) drawn field(s)"
+            if ($all.Count -le $index) { Shot "$name-nofield"; return }
+            [Fields]::Click($all[$index]); Start-Sleep -Milliseconds 400
+            Shot "$name-empty"
+            Keys $text 600; Shot $name
+            Keys '+{LEFT}+{LEFT}+{LEFT}' 400; Shot "$name-selected"
+          }
+          foreach ($theme in 'light', 'dark') {
+            try {
+              Command "$theme theme"
+              # Quick switcher: placeholder, typed query, selection.
+              Front; Keys '^p' 900; Shot "fields-switcher-empty-$theme"
+              Keys 'physics' 700; Shot "fields-switcher-$theme"
+              Keys '+{HOME}' 400; Shot "fields-switcher-selected-$theme"
+              Keys '{ESC}' 600
+              # Find and replace in Source.
+              Command 'source mode'
+              Front; Keys '^h' 900; Keys 'energy' 700
+              $all = [Fields]::Find($p.Id)
+              if ($all.Count -ge 2) { [Fields]::Click($all[1]); Start-Sleep -Milliseconds 300; Keys 'power{LEFT}{LEFT}' 500 }
+              Shot "fields-find-$theme"
+              Keys '{ESC}' 600
+              Command 'read mode'
+              # Settings › Appearance › custom colour.
+              Command 'custom seed colour'
+              Field 0 "fields-seed-$theme" '#2E7D5'
+              Keys '{ESC}' 800
+              # Settings › AI agents (host and token show once a tunnel is chosen).
+              Command 'ai agents'
+              Shot "fields-agents-$theme"
+              Field 0 "fields-agents-host-$theme" 'notes.example.org'
+              Keys '{ESC}' 800
+            } catch { "::warning::fields-$theme`: $_" }
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
       - name: Performance on a 60 KB note (opt-in, shots matching "perf")
         # Measured from outside, as a person pays it: Reze's own CPU time
         # (TotalProcessorTime, less its idle rate) while typing 100 characters

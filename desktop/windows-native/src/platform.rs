@@ -582,7 +582,7 @@ impl Window {
         }
         let field = CreateWindowExW(
             0,
-            windows_sys::w!("EDIT"),
+            crate::text_field::class_name(),
             null(),
             WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL as u32,
             0,
@@ -607,7 +607,7 @@ impl Window {
         SendMessageW(field, EM_LIMITTEXT, 0, 0);
         let replace = CreateWindowExW(
             0,
-            windows_sys::w!("EDIT"),
+            crate::text_field::class_name(),
             null(),
             WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL as u32,
             0,
@@ -867,14 +867,14 @@ impl Window {
             ShowWindow(button, if shown { SW_SHOWNA } else { SW_HIDE });
         }
         let field_rect = RECT { left: card.left + pad, top: row, right: x - gap, bottom: row + size };
-        let text_height = s(20);
+        // The drawn field fills its well inside the outline.
         let place = |control: HWND, rect: RECT, shown: bool| {
             MoveWindow(
                 control,
                 rect.left + s(14),
-                rect.top + (size - text_height) / 2,
+                rect.top + s(2),
                 (rect.right - rect.left - s(28)).max(0),
-                text_height,
+                (size - s(4)).max(0),
                 1,
             );
             ShowWindow(control, if shown { SW_SHOWNA } else { SW_HIDE });
@@ -7759,12 +7759,9 @@ unsafe extern "system" fn window_proc(
             let font = chrome_font(hwnd);
             if !font.is_null() {
                 SendMessageW(window.source.get(), WM_SETFONT, font as usize, 1);
-                SendMessageW(
-                    GetDlgItem(hwnd, FIND_ENTRY as i32),
-                    WM_SETFONT,
-                    font as usize,
-                    1,
-                );
+                for field in [FIND_ENTRY, REPLACE_ENTRY] {
+                    SendMessageW(GetDlgItem(hwnd, field as i32), WM_SETFONT, font as usize, 1);
+                }
                 sidebar::theme(window.tree.get(), window.sidebar_colors(), font);
                 DeleteObject(window.font.replace(font));
                 window.style_editor(window.mode.get());
@@ -7929,6 +7926,9 @@ unsafe extern "system" fn window_proc(
             if matches!(window.mode.get(), Mode::Read | Mode::Split) {
                 window.render();
             }
+        }
+        message if message == crate::text_field::accent_message() => {
+            return (window.colors().accent as isize) | (1 << 32);
         }
         WM_CTLCOLOREDIT
             if lparam as HWND == GetDlgItem(hwnd, FIND_ENTRY as i32)

@@ -100,6 +100,8 @@ pub(crate) use smd_document::syntax;
 mod spelling;
 #[cfg(windows)]
 mod link_tip;
+#[cfg(any(windows, test))]
+mod text_field;
 #[cfg(windows)]
 mod tips;
 #[cfg(windows)]
