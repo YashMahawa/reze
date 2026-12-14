@@ -191,6 +191,8 @@ jobs:
               Front; Keys '^p' 900; Shot "fields-switcher-empty-$theme"
               Keys 'physics' 700; Shot "fields-switcher-$theme"
               Keys '+{HOME}' 400; Shot "fields-switcher-selected-$theme"
+              # The field's drawn right-click menu, from the keyboard.
+              Keys '+{F10}' 700; Shot "fields-switcher-menu-$theme"; Keys '{ESC}' 300
               Keys '{ESC}' 600
               # Find and replace in Source.
               Command 'source mode'
