@@ -632,7 +632,8 @@ impl Projection {
                     continue;
                 }
                 let room_px = position(edit, text_start).x - position(edit, line.start).x;
-                let room = room_px * 1440 / dpi;
+                // Measured on screen, at the editor's zoom.
+                let room = twips_for(room_px, dpi, zoom(edit));
                 let key = list_key(&marker);
                 let known = ROOMS.with(|rooms| rooms.borrow().get(&(em, key.clone())).copied());
                 if known.is_none_or(|known| (known - room).abs() > 15) {
@@ -772,8 +773,7 @@ impl Projection {
         }
         let mut client = RECT::default();
         GetClientRect(edit, &mut client);
-        let mut page = RECT::default();
-        SendMessageW(edit, EM_GETRECT, 0, (&mut page as *mut RECT) as isize);
+        let page = drawn_rect(edit);
         let first = character_at(edit, page.left, client.top);
         let last = character_at(edit, page.right, client.bottom).saturating_add(1);
         let visible = |at: i32| first <= at && at <= last;
@@ -915,10 +915,7 @@ impl Projection {
             if let Some(doc) = document(edit) {
                 // The room kept for each is in the text's units, which the
                 // editor's own zoom (EM_SETZOOM) scales: the picture follows it.
-                let (mut numerator, mut denominator) = (0i32, 0i32);
-                SendMessageW(edit, WM_USER + 224, (&mut numerator as *mut i32) as usize, (&mut denominator as *mut i32) as isize);
-                let zoom = if numerator > 0 && denominator > 0 { numerator as f32 / denominator as f32 } else { 1.0 };
-                let scale = dpi as f32 / 96.0 * zoom;
+                let scale = dpi as f32 / 96.0 * zoom(edit);
                 for item in drawn {
                     let (Some(left), Some(base)) = (point(&doc, item.kept[0]), point(&doc, item.kept[1])) else {
                         continue;
@@ -988,10 +985,11 @@ unsafe fn collapse(edit: HWND, block: &Shown, dpi: i32) {
     hide.Base.dwEffects = CFE_HIDDEN;
     let ends = block.line_ends();
     let plan = crate::live_blocks::plan(block.lines.len(), block.at_end);
+    let zoom = zoom(edit);
     for ((start, end), kind) in block.lines.iter().zip(&ends).zip(plan) {
         apply(edit, &(*start..*end), hide);
         let twips = match kind {
-            crate::live_blocks::Line::Reserved => block.height * 1440 / dpi,
+            crate::live_blocks::Line::Reserved => twips_for(block.height, dpi, zoom),
             crate::live_blocks::Line::Hairline => (HAIRLINE_TWIPS * 96 / dpi).max(1),
             crate::live_blocks::Line::Normal => continue,
         };
@@ -999,11 +997,41 @@ unsafe fn collapse(edit: HWND, block: &Shown, dpi: i32) {
     }
 }
 
+/// Rich Edit's zoom (EM_SETZOOM) as a factor: 1.0 when unset.
+pub unsafe fn zoom(edit: HWND) -> f32 {
+    let (mut numerator, mut denominator) = (0i32, 0i32);
+    SendMessageW(edit, WM_USER + 224, (&mut numerator as *mut i32) as usize, (&mut denominator as *mut i32) as isize);
+    if numerator > 0 && denominator > 0 { numerator as f32 / denominator as f32 } else { 1.0 }
+}
+
+/// Pixels on screen as twips Rich Edit will draw that tall at its zoom.
+fn twips_for(px: i32, dpi: i32, zoom: f32) -> i32 {
+    (px as f32 * 1440.0 / dpi as f32 / zoom).round() as i32
+}
+
+/// The text's rectangle as drawn: EM_GETRECT gives the insets as set, and
+/// Rich Edit draws them scaled by its zoom.
+pub unsafe fn drawn_rect(edit: HWND) -> RECT {
+    let mut rect = RECT::default();
+    SendMessageW(edit, EM_GETRECT, 0, (&mut rect as *mut RECT) as isize);
+    let zoom = zoom(edit);
+    if (zoom - 1.0).abs() > 0.001 {
+        let mut client = RECT::default();
+        GetClientRect(edit, &mut client);
+        let inset = |value: i32| (value as f32 * zoom).round() as i32;
+        rect.left = inset(rect.left);
+        rect.top = inset(rect.top);
+        rect.right = client.right - inset(client.right - rect.right);
+    }
+    rect
+}
+
 /// A rendered block's first line, made `height` pixels tall.
 pub unsafe fn reserve(edit: HWND, block: &Shown) {
     let dpi = GetDpiForWindow(edit).max(96) as i32;
     let at = block.lines[0];
-    batch(edit, || paragraph(edit, &(at..at), exact(block.height * 1440 / dpi)));
+    let twips = twips_for(block.height, dpi, zoom(edit));
+    batch(edit, || paragraph(edit, &(at..at), exact(twips)));
 }
 
 fn exact(twips: i32) -> PARAFORMAT2 {

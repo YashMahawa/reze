@@ -12,7 +12,7 @@ use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Gdi::{InvalidateRect, RedrawWindow, RDW_UPDATENOW},
     UI::{
-        Controls::{EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_GETRECT, EM_LINEINDEX},
+        Controls::{EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_LINEINDEX},
         HiDpi::GetDpiForWindow,
         WindowsAndMessaging::{
             DestroyWindow, GetClientRect, SendMessageW, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER,
@@ -42,6 +42,8 @@ pub struct Embeds {
     colors: Option<Colors>,
     /// Heights Read gave blocks, so one scrolled back to keeps its room.
     heights: HashMap<String, i32>,
+    /// The editor's zoom in percent (0 = 100): the blocks are drawn at it.
+    zoom: usize,
 }
 
 impl Embeds {
@@ -107,6 +109,9 @@ impl Embeds {
                     }
                     read_surface::embed(hwnd);
                     read_surface::reading(hwnd, reading, reduce_motion);
+                    if self.zoom != 0 && self.zoom != 100 {
+                        read_surface::zoom(hwnd, self.zoom, false);
+                    }
                     let positions = StepPositions::new();
                     read_surface::request(hwnd, preview(&block.markdown, &positions), Default::default());
                     self.list.push(Embed {
@@ -169,8 +174,7 @@ impl Embeds {
     /// ordinary line below it (see `live_blocks::plan`).
     pub unsafe fn place(&mut self, edit: HWND, blocks: &[&Shown]) {
         let dpi = GetDpiForWindow(edit).max(96) as i32;
-        let mut page = RECT::default();
-        SendMessageW(edit, EM_GETRECT, 0, (&mut page as *mut RECT) as isize);
+        let page = crate::live::drawn_rect(edit);
         let mut client = RECT::default();
         GetClientRect(edit, &mut client);
         let margin = (read_surface::EMBED_MARGIN * dpi as f32 / 96.0).round() as i32;
@@ -279,6 +283,19 @@ impl Embeds {
     pub unsafe fn refresh(&mut self, hwnd: HWND, preview: &dyn Fn(&str, &StepPositions) -> Preview) {
         if let Some(embed) = self.get(hwnd) {
             read_surface::request(hwnd, preview(&embed.markdown, &embed.positions), Default::default());
+        }
+    }
+
+    /// Draw every block at the editor's zoom. Remembered heights were for
+    /// the old one; each block reports its new height as it draws.
+    pub unsafe fn set_zoom(&mut self, percent: usize) {
+        if self.zoom == percent {
+            return;
+        }
+        self.zoom = percent;
+        self.heights.clear();
+        for embed in &self.list {
+            read_surface::zoom(embed.hwnd, percent, false);
         }
     }
 

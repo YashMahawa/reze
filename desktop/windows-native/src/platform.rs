@@ -285,7 +285,6 @@ const LIVE_SCROLL_TIMER: usize = 3;
 const TM_MULTILEVELUNDO: usize = 8;
 const SCF_ALL: usize = 4;
 const EM_EXLINEFROMCHAR: u32 = WM_USER + 54;
-const EM_GETRECT: u32 = 0x00B2;
 /// RichEdit's EM_POSFROMCHAR: a POINTL out, the character in.
 const EM_POSFROMCHAR_PT: u32 = 0x00D6;
 const EM_SETZOOM: u32 = WM_USER + 225;
@@ -5627,6 +5626,10 @@ impl Window {
             let anchor = visible_character(source);
             SendMessageW(source, EM_SETZOOM, self.zoom.get(), 100);
             restore_character(source, anchor);
+            // Live's rendered blocks are drawn at the editor's zoom too.
+            if let Ok(mut embeds) = self.live_embeds.try_borrow_mut() {
+                embeds.set_zoom(self.zoom.get());
+            }
             // The overlay (pictures, formulas, boxes) is drawn over the text,
             // so the whole editor repaints, not only what Rich Edit moved.
             InvalidateRect(source, null(), 1);
@@ -7105,19 +7108,7 @@ unsafe fn editor_selection(edit: HWND) -> (usize, usize) {
 /// by its zoom (see `layout`), and EM_GETRECT returns them as given, so the
 /// gutter would otherwise paint over the first column below 100%.
 unsafe fn editor_rect(edit: HWND) -> RECT {
-    let mut rect = RECT::default();
-    SendMessageW(edit, EM_GETRECT, 0, &mut rect as *mut RECT as isize);
-    let (mut numerator, mut denominator) = (0i32, 0i32);
-    SendMessageW(edit, EM_SETZOOM - 1, (&mut numerator as *mut i32) as usize, (&mut denominator as *mut i32) as isize);
-    if numerator > 0 && denominator > 0 && numerator != denominator {
-        let mut client = RECT::default();
-        GetClientRect(edit, &mut client);
-        let inset = |value: i32| (value as i64 * numerator as i64 / denominator as i64) as i32;
-        rect.left = inset(rect.left);
-        rect.top = inset(rect.top);
-        rect.right = client.right - inset(client.right - rect.right);
-    }
-    rect
+    crate::live::drawn_rect(edit)
 }
 
 const FOLD_COLUMN: i32 = 22;
