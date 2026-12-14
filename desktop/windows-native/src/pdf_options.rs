@@ -7,7 +7,12 @@ use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
-    UI::{Controls::{DRAWITEMSTRUCT, ODS_FOCUS}, HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+    UI::{
+        Controls::{DRAWITEMSTRUCT, ODS_FOCUS},
+        HiDpi::GetDpiForWindow,
+        Input::KeyboardAndMouse::{GetCapture, GetFocus, ReleaseCapture, SetCapture, SetFocus},
+        WindowsAndMessaging::*,
+    },
 };
 
 const PAPER: i32 = 1801;
@@ -29,9 +34,8 @@ struct State {
     /// drawn controls rather than Win32's combo box and checkbox.
     paper: usize,
     numbers: bool,
-    /// GTK's entry fill, and its brush for the fields.
+    /// GTK's entry fill, for the value chips.
     field: u32,
-    field_brush: HBRUSH,
     /// Export (accent) and Cancel (surface) pills, as Reze's prompts.
     pills: [(u32, u32); 2],
     brush: HBRUSH,
@@ -51,7 +55,6 @@ pub unsafe fn ask(owner: HWND, saved: Option<&Value>, background: u32, text: u32
         paper: SIZES.iter().position(|(code, _)| *code == current).unwrap_or(0),
         numbers: options["pageNumbers"].as_bool().unwrap_or(true),
         field,
-        field_brush: CreateSolidBrush(field),
         options,
         background,
         text,
@@ -61,14 +64,175 @@ pub unsafe fn ask(owner: HWND, saved: Option<&Value>, background: u32, text: u32
     };
     let result = picker::dialog(owner, crate::i18n::tr("PDF options"), (250, 196), 0, Some(proc_), (&mut state as *mut State) as isize);
     DeleteObject(state.brush);
-    DeleteObject(state.field_brush);
     (result == IDOK as isize).then_some(state.options)
 }
 
-unsafe fn field(dialog: HWND, id: i32) -> String {
-    let mut buffer = [0u16; 32];
-    let length = GetWindowTextW(GetDlgItem(dialog, id), buffer.as_mut_ptr(), 32).max(0) as usize;
-    String::from_utf16_lossy(&buffer[..length])
+/// A slider's range in hundredths: lowest, highest, step (GTK's sheet).
+fn range(id: i32) -> (i32, i32, i32) {
+    match id {
+        MARGIN => (400, 6000, 100),
+        SIZE => (500, 2400, 50),
+        _ => (90, 220, 5),
+    }
+}
+
+/// A slider's value, as the options keep it.
+unsafe fn value(dialog: HWND, id: i32) -> f64 {
+    GetWindowLongPtrW(GetDlgItem(dialog, id), GWLP_USERDATA) as f64 / 100.0
+}
+
+/// The chip after a slider: its value and unit, as GTK's.
+fn chip_text(id: i32, value: f64) -> String {
+    match id {
+        MARGIN => format!("{value:.0} mm"),
+        SIZE => format!("{value} pt"),
+        _ => format!("{value:.2}×"),
+    }
+}
+
+/// Where a slider's value chip sits: just after the slider.
+unsafe fn chip_rect(dialog: HWND, id: i32) -> windows_sys::Win32::Foundation::RECT {
+    let mut rect = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
+    GetWindowRect(GetDlgItem(dialog, id), &mut rect);
+    MapWindowPoints(std::ptr::null_mut(), dialog, (&mut rect as *mut windows_sys::Win32::Foundation::RECT).cast(), 2);
+    let dpi = GetDpiForWindow(dialog).max(96) as i32;
+    let middle = (rect.top + rect.bottom) / 2;
+    windows_sys::Win32::Foundation::RECT {
+        left: rect.right + 8 * dpi / 96,
+        top: middle - 15 * dpi / 96,
+        right: rect.right + 84 * dpi / 96,
+        bottom: middle + 15 * dpi / 96,
+    }
+}
+
+unsafe fn slider_set(hwnd: HWND, value: i32) {
+    let (low, high, step) = range(GetDlgCtrlID(hwnd));
+    let value = (low + ((value - low) as f32 / step as f32).round() as i32 * step).clamp(low, high);
+    if GetWindowLongPtrW(hwnd, GWLP_USERDATA) != value as isize {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, value as isize);
+        InvalidateRect(hwnd, null(), 0);
+        let dialog = GetParent(hwnd);
+        let chip = chip_rect(dialog, GetDlgCtrlID(hwnd));
+        InvalidateRect(dialog, &chip, 0);
+    }
+}
+
+unsafe fn slider_at(hwnd: HWND, x: i32) -> i32 {
+    let mut area = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
+    GetClientRect(hwnd, &mut area);
+    let pad = 6 * GetDpiForWindow(hwnd).max(96) as i32 / 96;
+    let (low, high, _) = range(GetDlgCtrlID(hwnd));
+    let fraction = (x - pad) as f32 / (area.right - 2 * pad).max(1) as f32;
+    low + (fraction.clamp(0.0, 1.0) * (high - low) as f32).round() as i32
+}
+
+/// GTK's slider, as Settings › Reading's: a thick accent track, a bar
+/// handle, arrows and Home/End.
+unsafe extern "system" fn slider_proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> isize {
+    let x = (l & 0xffff) as i16 as i32;
+    match message {
+        WM_GETDLGCODE => return DLGC_WANTARROWS as isize,
+        WM_LBUTTONDOWN => {
+            SetFocus(hwnd);
+            SetCapture(hwnd);
+            slider_set(hwnd, slider_at(hwnd, x));
+            return 0;
+        }
+        WM_MOUSEMOVE if GetCapture() == hwnd => {
+            slider_set(hwnd, slider_at(hwnd, x));
+            return 0;
+        }
+        WM_LBUTTONUP if GetCapture() == hwnd => {
+            ReleaseCapture();
+            return 0;
+        }
+        WM_KEYDOWN => {
+            let (low, high, step) = range(GetDlgCtrlID(hwnd));
+            let value = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as i32;
+            let next = match w as u16 {
+                0x25 | 0x28 => value - step,
+                0x27 | 0x26 => value + step,
+                0x24 => low,
+                0x23 => high,
+                _ => return DefWindowProcW(hwnd, message, w, l),
+            };
+            slider_set(hwnd, next);
+            return 0;
+        }
+        WM_SETFOCUS | WM_KILLFOCUS => {
+            InvalidateRect(hwnd, null(), 0);
+        }
+        WM_ERASEBKGND => return 1,
+        WM_PAINT => {
+            let mut paint = PAINTSTRUCT::default();
+            let dc = BeginPaint(hwnd, &mut paint);
+            if let Some(state) = (GetWindowLongPtrW(GetParent(hwnd), GWLP_USERDATA) as *const State).as_ref() {
+                let mut area = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
+                GetClientRect(hwnd, &mut area);
+                let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+                let px = |value: i32| value * dpi / 96;
+                let (low, high, _) = range(GetDlgCtrlID(hwnd));
+                let value = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as i32;
+                let pad = px(6);
+                let span = (area.right - 2 * pad).max(1);
+                let at = pad + span * (value - low) / (high - low).max(1);
+                let middle = area.bottom / 2;
+                let track = px(14) / 2;
+                let gap = px(6);
+                let accent = state.pills[0].0;
+                let focus = GetFocus() == hwnd;
+                if let Some(canvas) = &state.canvas {
+                    let _ = canvas.paint(dc, area, state.background, |canvas| {
+                        use windows_sys::Win32::Foundation::RECT;
+                        if at - gap > pad {
+                            canvas.pill(RECT { left: pad, top: middle - track, right: at - gap, bottom: middle + track }, accent, None);
+                        }
+                        if at + gap < area.right - pad {
+                            canvas.pill(
+                                RECT { left: at + gap, top: middle - track, right: area.right - pad, bottom: middle + track },
+                                crate::platform::mix(state.background, state.text, 12),
+                                None,
+                            );
+                        }
+                        let half = px(2);
+                        canvas.pill(
+                            RECT { left: at - half, top: middle - px(15), right: at + half, bottom: middle + px(15) },
+                            if focus { state.text } else { accent },
+                            None,
+                        );
+                    });
+                }
+            }
+            EndPaint(hwnd, &paint);
+            return 0;
+        }
+        _ => {}
+    }
+    DefWindowProcW(hwnd, message, w, l)
+}
+
+unsafe fn slider(dialog: HWND, id: i32, value: f64, x: i32, y: i32, w: i32, h: i32) -> HWND {
+    static CLASS: std::sync::Once = std::sync::Once::new();
+    let instance = GetModuleHandleW(null());
+    CLASS.call_once(|| {
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(slider_proc),
+            hInstance: instance,
+            lpszClassName: windows_sys::w!("RezePdfSlider"),
+            hCursor: LoadCursorW(std::ptr::null_mut(), IDC_HAND),
+            ..std::mem::zeroed()
+        };
+        RegisterClassW(&class);
+    });
+    let control = CreateWindowExW(
+        0, windows_sys::w!("RezePdfSlider"), null(), WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+        x, y, w, h, dialog, id as isize as HMENU, instance, null(),
+    );
+    let (low, high, step) = range(id);
+    let hundredths = (value * 100.0).round() as i32;
+    let snapped = (low + ((hundredths - low) as f32 / step as f32).round() as i32 * step).clamp(low, high);
+    SetWindowLongPtrW(control, GWLP_USERDATA, snapped as isize);
+    control
 }
 
 unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> isize {
@@ -92,7 +256,7 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
             let o = &state.options;
             // GTK's sheet: no Win32 caption; the title is painted inside.
             picker::sheet_frame(dialog, scale(410), scale(374));
-            let rows: [(&str, i32); 4] = [("Paper", PAPER), ("Margins (mm)", MARGIN), ("Text size (pt)", SIZE), ("Line spacing", SPACING)];
+            let rows: [(&str, i32); 4] = [("Paper", PAPER), ("Margins", MARGIN), ("Text size", SIZE), ("Line spacing", SPACING)];
             for (row, (label, id)) in rows.iter().enumerate() {
                 let y = 72 + row as i32 * 46;
                 add("STATIC", label, -1, 0, 24, y + 6, 170, 24);
@@ -105,8 +269,8 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
                         SIZE => o["fontSize"].as_f64().unwrap_or(10.5),
                         _ => o["lineHeight"].as_f64().unwrap_or(1.5),
                     };
-                    // Borderless, inside the rounded well WM_PAINT draws.
-                    add("EDIT", &format!("{value}"), *id, WS_TABSTOP | ES_AUTOHSCROLL as u32, 216, y + 6, 96, 22);
+                    // GTK's drawn slider; its value chip is painted after it.
+                    slider(dialog, *id, value, scale(196), scale(y - 2), scale(106), scale(36));
                 }
             }
             // GTK's switch row: the title, the switch at the row's end.
@@ -116,29 +280,14 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
             add("BUTTON", "Export PDF…", IDOK, BS_OWNERDRAW as u32 | WS_TABSTOP, 246, 314, 140, 36);
             1
         }
-        WM_CTLCOLOREDIT if !state.is_null() => {
-            let state = &*state;
-            SetBkColor(wparam as HDC, state.field);
-            SetTextColor(wparam as HDC, state.text);
-            state.field_brush as isize
-        }
-        // GTK's entries: each field sits in a rounded, lightly filled well.
+        // GTK's value chips: each slider's value in a rounded, filled well.
         WM_PAINT if !state.is_null() => {
             let state = &*state;
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(dialog, &mut paint);
             let mut client = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
             GetClientRect(dialog, &mut client);
-            let wells: Vec<_> = [MARGIN, SIZE, SPACING]
-                .iter()
-                .map(|id| {
-                    let mut rect = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
-                    GetWindowRect(GetDlgItem(dialog, *id), &mut rect);
-                    MapWindowPoints(std::ptr::null_mut(), dialog, (&mut rect as *mut windows_sys::Win32::Foundation::RECT).cast(), 2);
-                    let pad = (rect.bottom - rect.top) / 2;
-                    windows_sys::Win32::Foundation::RECT { left: rect.left - pad, top: rect.top - pad * 2 / 3, right: rect.right + pad, bottom: rect.bottom + pad * 2 / 3 }
-                })
-                .collect();
+            let wells: Vec<_> = [MARGIN, SIZE, SPACING].iter().map(|id| (*id, chip_rect(dialog, *id))).collect();
             if let Some(canvas) = &state.canvas {
                 let radius = 12.0 * GetDpiForWindow(dialog).max(96) as f32 / 96.0;
                 let edge = crate::platform::mix(state.background, state.text, 16);
@@ -146,7 +295,7 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
                 let _ = canvas.paint(dc, client, state.background, |canvas| {
                     // The hairline the rounded window region would cut off.
                     canvas.rounded(windows_sys::Win32::Foundation::RECT { right: client.right - 1, bottom: client.bottom - 1, ..client }, sheet, state.background, Some(edge));
-                    for well in &wells {
+                    for (_, well) in &wells {
                         canvas.rounded(*well, radius, state.field, None);
                     }
                 });
@@ -164,6 +313,11 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
             let title = wide("PDF options");
             let mut at = windows_sys::Win32::Foundation::RECT { left: 24 * dpi / 96, top: 22 * dpi / 96, right: client.right, bottom: 56 * dpi / 96 };
             DrawTextW(dc, title.as_ptr(), title.len() as i32 - 1, &mut at, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(dc, crate::platform::ui_font(dialog) as HGDIOBJ);
+            for (id, mut well) in wells {
+                let label = wide(&chip_text(id, value(dialog, id)));
+                DrawTextW(dc, label.as_ptr(), label.len() as i32 - 1, &mut well, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
             SelectObject(dc, old);
             DeleteObject(heading as HGDIOBJ);
             EndPaint(dialog, &paint);
@@ -257,15 +411,12 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             IDOK if !state.is_null() => {
                 let state = &mut *state;
-                let number = |id: i32, low: f64, high: f64, fallback: f64| {
-                    field(dialog, id).trim().replace(',', ".").parse::<f64>().map_or(fallback, |value| value.clamp(low, high))
-                };
                 let paper = state.paper.min(SIZES.len() - 1);
                 state.options = json!({
                     "pageSize": SIZES[paper].0,
-                    "margin": number(MARGIN, 4.0, 60.0, 14.0),
-                    "fontSize": (number(SIZE, 5.0, 24.0, 10.5) * 2.0).round() / 2.0,
-                    "lineHeight": number(SPACING, 0.9, 2.2, 1.5),
+                    "margin": value(dialog, MARGIN),
+                    "fontSize": value(dialog, SIZE),
+                    "lineHeight": value(dialog, SPACING),
                     "pageNumbers": state.numbers,
                 });
                 EndDialog(dialog, IDOK as isize);
