@@ -84,6 +84,8 @@ mod segments;
 mod pairs;
 #[cfg(target_os = "macos")]
 mod slash;
+#[cfg(any(target_os = "macos", test))]
+mod caret_query;
 #[cfg(target_os = "macos")]
 mod positions;
 #[cfg(target_os = "macos")]

@@ -91,6 +91,9 @@ pub struct PopupIvars {
     return_to: RefCell<Option<Retained<objc2_app_kit::NSResponder>>>,
     rows: RefCell<Vec<Retained<Row>>>,
     closing: Cell<bool>,
+    /// A caret menu (`/`, `[[`): it never takes the keyboard, so typing
+    /// stays in the text and filters it; the text view drives its keys.
+    keyless: bool,
 }
 
 define_class!(
@@ -104,7 +107,7 @@ define_class!(
     impl Popup {
         #[unsafe(method(canBecomeKeyWindow))]
         fn can_become_key(&self) -> bool {
-            true
+            !self.ivars().keyless
         }
 
         #[unsafe(method(resignKeyWindow))]
@@ -293,13 +296,64 @@ impl Row {
 /// usable row highlighted when `first` (as GTK opens the `/` menu);
 /// `chosen` gets the chosen entry's index.
 pub fn show(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, chosen: impl Fn(usize) + 'static) {
+    open(host, below, entries, first, false, chosen);
+}
+
+/// A caret menu (GTK's `/` and `[[` popovers): like `show`, first row
+/// highlighted, but the keyboard stays in `host`, which forwards the arrow
+/// keys, Return and Escape with `caret_key`.
+pub fn show_at_caret(host: &NSView, below: NSRect, entries: Vec<Entry>, chosen: impl Fn(usize) + 'static) {
+    open(host, below, entries, true, true, chosen);
+}
+
+/// The open caret menu, if any.
+fn caret_menu() -> Option<Retained<Popup>> {
+    OPEN.with(|open| open.borrow().as_ref().filter(|popup| popup.ivars().keyless).cloned())
+}
+
+/// Whether a caret menu is open.
+pub fn caret_open() -> bool {
+    caret_menu().is_some()
+}
+
+/// A key the text view got while a caret menu is open.
+pub enum CaretKey {
+    Up,
+    Down,
+    Choose,
+}
+
+/// Apply `key` to the open caret menu: `true` when the menu used it.
+pub fn caret_key(key: CaretKey) -> bool {
+    let Some(popup) = caret_menu() else { return false };
+    match key {
+        CaretKey::Up => popup.step(-1),
+        CaretKey::Down => popup.step(1),
+        CaretKey::Choose => match popup.ivars().selected.get() {
+            Some(index) => popup.dismiss(Some(index)),
+            None => {
+                popup.dismiss(None);
+                return false;
+            }
+        },
+    }
+    true
+}
+
+/// Close the caret menu, if one is open.
+pub fn close_caret() {
+    if let Some(popup) = caret_menu() {
+        popup.dismiss(None);
+    }
+}
+
+fn open(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, keyless: bool, chosen: impl Fn(usize) + 'static) {
     let mtm = MainThreadMarker::from(host);
     let Some(window) = host.window() else { return };
-    OPEN.with(|open| {
-        if let Some(previous) = open.borrow_mut().take() {
-            previous.dismiss(None);
-        }
-    });
+    // Out of the cell first: dismissing clears it too.
+    if let Some(previous) = OPEN.with(|open| open.borrow_mut().take()) {
+        previous.dismiss(None);
+    }
     let colors = colors();
     let font = crate::chrome::manrope(TEXT, 500.0);
     let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe { NSDictionary::from_slices(&[NSFontAttributeName], &[&*font as &AnyObject]) };
@@ -326,9 +380,10 @@ pub fn show(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, chos
         entries,
         chosen: RefCell::new(Some(Box::new(chosen))),
         selected: Cell::new(None),
-        return_to: RefCell::new(window.firstResponder()),
+        return_to: RefCell::new(if keyless { None } else { window.firstResponder() }),
         rows: RefCell::new(Vec::new()),
         closing: Cell::new(false),
+        keyless,
     };
     let popup: Retained<Popup> = unsafe {
         msg_send![super(Popup::alloc(mtm).set_ivars(ivars)), initWithContentRect: frame, styleMask: NSWindowStyleMask::Borderless, backing: NSBackingStoreType::Buffered, defer: false]
@@ -414,6 +469,10 @@ pub fn show(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, chos
         popup.step(1);
     }
     unsafe { window.addChildWindow_ordered(&popup, objc2_app_kit::NSWindowOrderingMode::Above) };
-    popup.makeKeyAndOrderFront(None);
+    if keyless {
+        popup.orderFront(None);
+    } else {
+        popup.makeKeyAndOrderFront(None);
+    }
     OPEN.with(|open| *open.borrow_mut() = Some(popup));
 }

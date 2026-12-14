@@ -496,6 +496,7 @@ define_class!(
         #[unsafe(method(textViewDidChangeSelection:))]
         fn text_view_did_change_selection(&self, _notification: &NSNotification) {
             let _span = crate::perf::span("selection");
+            crate::slash::caret_moved();
             if let Some(gutter) = self.ivars().gutter.get() {
                 gutter.caret_moved();
             }
@@ -534,7 +535,8 @@ define_class!(
         /// Backspace between an empty pair deletes both.
         #[unsafe(method(textView:doCommandBySelector:))]
         fn do_command(&self, view: &NSTextView, selector: objc2::runtime::Sel) -> bool {
-            selector == sel!(deleteBackward:) && crate::pairs::backspace(view)
+            // The `/` and `[[` menus take the arrows, Return, Tab and Escape.
+            crate::slash::command(selector) || selector == sel!(deleteBackward:) && crate::pairs::backspace(view)
         }
 
         /// A right-click opens GTK's menu, suggestions first on a misspelling.
