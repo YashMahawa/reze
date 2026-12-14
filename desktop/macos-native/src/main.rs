@@ -13,6 +13,7 @@ mod agent_clients;
 mod context;
 #[cfg(target_os = "macos")]
 mod dialog;
+mod export_sheet;
 mod repair_sheet;
 mod shortcuts;
 mod pdf_sheet;

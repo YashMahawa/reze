@@ -96,6 +96,8 @@ pub struct State {
     drafts_due: Cell<bool>,
     /// The last PDF options, offered again next time.
     pdf: RefCell<serde_json::Value>,
+    /// The Export sheet's last format.
+    export_tab: Cell<usize>,
     exporting: Cell<bool>,
     /// Every open note; the one on screen lives in the fields above.
     tabs: RefCell<crate::tabs::Tabs>,
@@ -345,7 +347,9 @@ define_class!(
                     } else if kind == "repair" {
                         crate::app::services::repair_latex(&this);
                     } else {
-                        let _ = this.ask_pdf_options();
+                        // The Export sheet on PDF, or on Markdown (`export-md`).
+                        let start = if kind == "export-md" { 2 } else { 0 };
+                        let _ = crate::export_sheet::choose(&this.ivars().pdf.borrow().clone(), &this.ink().1, start);
                     }
                 });
                 unsafe { objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(1.5, false, &block) };
@@ -1038,8 +1042,7 @@ define_class!(
 
         #[unsafe(method(exportPDF:))]
         fn export_pdf(&self, _sender: Option<&AnyObject>) {
-            let Some(options) = self.ask_pdf_options() else { return };
-            self.export(crate::export::Format::Pdf { options });
+            self.export_sheet(0);
         }
 
         #[unsafe(method(exportObsidian:))]
@@ -1980,61 +1983,22 @@ impl Delegate {
     }
 
     /// Paper, margins, text size, line spacing and page numbers, as GTK's sheet.
-    fn ask_pdf_options(&self) -> Option<String> {
-        use objc2_app_kit::{NSButton, NSPopUpButton, NSTextField};
-        let mtm = self.mtm();
+    /// GTK's Export sheet, starting on format `start` (0 PDF, 1 Portable,
+    /// 2 Markdown, 3 ZIP); then the chosen export.
+    fn export_sheet(&self, start: usize) {
         let saved = self.ivars().pdf.borrow().clone();
-        let number = |key: &str, default: f64| saved[key].as_f64().unwrap_or(default);
-        let ink = self.ink().1;
-        unsafe {
-            let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 214.0)));
-            let row = |index: f64, label: &str| {
-                let text = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr(label)), mtm);
-                text.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
-                text.setTextColor(Some(&ink.text));
-                text.setFrame(NSRect::new(NSPoint::new(0.0, 178.0 - index * 44.0), NSSize::new(130.0, 22.0)));
-                view.addSubview(&text);
-                NSRect::new(NSPoint::new(140.0, 174.0 - index * 44.0), NSSize::new(260.0, 30.0))
-            };
-            let paper = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), row(0.0, "Paper"), false);
-            paper.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-            let current = saved["pageSize"].as_str().unwrap_or("a4");
-            for (index, (code, name)) in crate::export::SIZES.iter().enumerate() {
-                paper.addItemWithTitle(&NSString::from_str(name));
-                if *code == current {
-                    paper.selectItemAtIndex(index as isize);
-                }
+        let Some((chosen, options)) = crate::export_sheet::choose(&saved, &self.ink().1, start) else { return };
+        self.ivars().export_tab.set(chosen);
+        let format = match (chosen, options) {
+            (0, Some(options)) => {
+                *self.ivars().pdf.borrow_mut() = options.clone();
+                crate::export::Format::Pdf { options: options.to_string() }
             }
-            view.addSubview(&paper);
-            // GTK's sliders, each with its value chip.
-            let sliders = crate::pdf_sheet::Sliders::new(mtm);
-            use crate::pdf_sheet::Kind;
-            sliders.add(&view, row(1.0, "Margins"), Kind::Margin, number("margin", 14.0), &ink, "Margins");
-            sliders.add(&view, row(2.0, "Text size"), Kind::Size, number("fontSize", 10.5), &ink, "Text size");
-            sliders.add(&view, row(3.0, "Line spacing"), Kind::Spacing, number("lineHeight", 1.5), &ink, "Line spacing");
-            let numbers = NSButton::checkboxWithTitle_target_action(&NSString::from_str("Page numbers"), None, None, mtm);
-            numbers.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
-            numbers.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 32.0)));
-            numbers.setState(if saved["pageNumbers"].as_bool().unwrap_or(true) { 1 } else { 0 });
-            view.addSubview(&numbers);
-            // GTK's controls: a dropdown pill, field wells, a switch row.
-            crate::settings_panel::as_switch(&numbers);
-            crate::settings_panel::theme(&view, &self.ink().1);
-
-            if crate::dialog::ask("PDF options", None, Some(&view), &["Export PDF…", "Cancel"], 1) != 0 {
-                return None;
-            }
-            let index = paper.indexOfSelectedItem().clamp(0, crate::export::SIZES.len() as isize - 1) as usize;
-            let options = serde_json::json!({
-                "pageSize": crate::export::SIZES[index].0,
-                "margin": sliders.value(0).unwrap_or(14.0),
-                "fontSize": sliders.value(1).unwrap_or(10.5),
-                "lineHeight": sliders.value(2).unwrap_or(1.5),
-                "pageNumbers": numbers.state() == 1,
-            });
-            *self.ivars().pdf.borrow_mut() = options.clone();
-            Some(options.to_string())
-        }
+            (1, _) => crate::export::Format::Portable,
+            (2, _) => crate::export::Format::Markdown,
+            _ => crate::export::Format::Obsidian,
+        };
+        self.export(format);
     }
 
     /// Save first, ask where, then run the engine off the main thread.
@@ -3212,7 +3176,7 @@ impl Delegate {
             Command::Share => self.share(at),
             Command::Repair => crate::app::services::repair_latex(self),
             Command::More => self.more_menu(at),
-            Command::Export => self.export_menu(at),
+            Command::Export => self.export_sheet(self.ivars().export_tab.get()),
             Command::Settings => self.open_settings(),
             Command::Tab(index) => self.switch_to(index),
             Command::CloseTab(index) => {
@@ -3265,15 +3229,6 @@ impl Delegate {
             let (Some(app), Some(Some(action))) = (app.load(), actions.get(index)) else { return };
             let _: *mut AnyObject = unsafe { msg_send![&*app, performSelector: *action, withObject: std::ptr::null::<AnyObject>()] };
         });
-    }
-
-    fn export_menu(&self, at: NSRect) {
-        self.chrome_menu(at, &[
-            ("PDF…", Some(sel!(exportPDF:))),
-            ("Obsidian (ZIP)…", Some(sel!(exportObsidian:))),
-            ("Reze note (.reze)…", Some(sel!(exportPortable:))),
-            ("Markdown…", Some(sel!(exportMarkdown:))),
-        ]);
     }
 
     /// Less frequent note actions, and the note's counts (GTK's ⋮ menu).

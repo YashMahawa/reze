@@ -14,6 +14,7 @@ pub enum Kind {
     Margin,
     Size,
     Spacing,
+    Paragraph,
 }
 
 impl Kind {
@@ -22,6 +23,7 @@ impl Kind {
             Self::Margin => (4.0, 60.0, 1.0),
             Self::Size => (5.0, 24.0, 0.5),
             Self::Spacing => (0.9, 2.2, 0.05),
+            Self::Paragraph => (0.0, 3.0, 0.05),
         }
     }
 
@@ -30,6 +32,7 @@ impl Kind {
             Self::Margin => format!("{value:.0} mm"),
             Self::Size => format!("{value} pt"),
             Self::Spacing => format!("{value:.2}×"),
+            Self::Paragraph => format!("{value:.2} em"),
         }
     }
 

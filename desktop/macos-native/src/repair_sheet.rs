@@ -100,7 +100,7 @@ pub(crate) fn retitle(button: &NSButton, title: &str) {
 }
 
 /// The dialog's default (Return) button.
-fn primary(view: &NSView) -> Option<Retained<NSButton>> {
+pub(crate) fn primary(view: &NSView) -> Option<Retained<NSButton>> {
     for child in view.subviews().iter() {
         if let Some(button) = child.downcast_ref::<NSButton>() {
             if button.keyEquivalent().to_string() == "\r" {

@@ -434,6 +434,7 @@ jobs:
           # Reze's drawn dialogs (no NSAlert): PDF options, unsaved changes.
           shot dialog-pdf read '{"scheme":"light"}' --dialog pdf
           shot dialog-pdf-dark read '{"scheme":"dark","accent":"fuchsia"}' --dialog pdf
+          shot dialog-export-md read '{"scheme":"light"}' --dialog export-md
           shot dialog-unsaved-dark live '{"scheme":"dark"}' --dialog unsaved
           # GTK's Fix LaTeX review over the shared repairs.
           shot dialog-repair source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/latex-repair.md" --dialog repair

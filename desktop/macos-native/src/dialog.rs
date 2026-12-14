@@ -9,7 +9,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBackingStoreType, NSButton,
+    NSAppearance, NSAppearanceCustomization, NSAutoresizingMaskOptions, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBackingStoreType, NSButton,
     NSColor, NSFont, NSFontAttributeName, NSPanel, NSTextField, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
     NSVisualEffectState, NSVisualEffectView, NSWindowStyleMask,
 };
@@ -189,6 +189,10 @@ pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons:
     blur.setMaterial(NSVisualEffectMaterial::HUDWindow);
     blur.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
     blur.setState(NSVisualEffectState::Active);
+    // The sheet may resize (the Export formats): the card follows it, the
+    // title keeps to the top and the accessory takes the change.
+    let fill = NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable;
+    blur.setAutoresizingMask(fill);
     holder.addSubview(&blur);
     let tint = NSView::initWithFrame(NSView::alloc(mtm), bounds);
     tint.setWantsLayer(true);
@@ -197,14 +201,19 @@ pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons:
         let fill: *const std::ffi::c_void = unsafe { msg_send![&*fill, CGColor] };
         let _: () = unsafe { msg_send![&*layer, setBackgroundColor: fill] };
     }
+    tint.setAutoresizingMask(fill);
     holder.addSubview(&tint);
 
     let mut top = height - PAD;
     top -= title_height;
-    holder.addSubview(&label(mtm, &crate::i18n::tr(title), &title_font, &c.text, NSRect::new(NSPoint::new(PAD, top), NSSize::new(inner, title_height))));
+    let heading = label(mtm, &crate::i18n::tr(title), &title_font, &c.text, NSRect::new(NSPoint::new(PAD, top), NSSize::new(inner, title_height)));
+    heading.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
+    holder.addSubview(&heading);
     if let Some(body) = body {
         top -= 8.0 + body_height;
-        holder.addSubview(&label(mtm, &crate::i18n::tr(body), &body_font, &c.muted, NSRect::new(NSPoint::new(PAD, top), NSSize::new(inner, body_height))));
+        let text = label(mtm, &crate::i18n::tr(body), &body_font, &c.muted, NSRect::new(NSPoint::new(PAD, top), NSSize::new(inner, body_height)));
+        text.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
+        holder.addSubview(&text);
     }
     if let Some(view) = accessory {
         top -= 16.0 + accessory_height;
