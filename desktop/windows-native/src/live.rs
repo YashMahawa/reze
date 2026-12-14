@@ -1084,9 +1084,9 @@ fn text_at(text: &str, offsets: &[i32], range: Range<i32>) -> String {
     text.get(start.min(text.len())..end.min(text.len())).unwrap_or("").to_owned()
 }
 
-/// Source's line pitch: Rich Edit's single mono line is about 1.27 em, GTK's
-/// Source 1.4× (audit B10: 19 px against 21 at 100%).
-const SOURCE_TWENTIETHS: i32 = 22;
+/// Source's line pitch: Rich Edit's single mono line is about 1.27 em; GTK's
+/// Source is Pango's 1.3 em plus 0.3 em above (1.6 em), so 1.25 lines.
+const SOURCE_TWENTIETHS: i32 = 25;
 
 /// Live's reset: `twentieths` of a line apart, as GTK's spacing.
 fn spaced_paragraph(twentieths: i32) -> PARAFORMAT2 {

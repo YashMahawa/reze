@@ -4793,6 +4793,10 @@ impl Window {
                 .normalized()
                 .size,
         );
+        if mode != Mode::Live {
+            // Twips to pixels: 15 a pixel.
+            SOURCE_PX.store((format.height / 15).max(1) as u32, std::sync::atomic::Ordering::Relaxed);
+        }
         let populating = self.populating.replace(true);
         // A mode's look is not an edit: Ctrl+Z must never undo it.
         let document = self.text_document();
@@ -6242,10 +6246,12 @@ impl CharFormat {
             size: std::mem::size_of::<Self>() as u32,
             mask: CFM_COLOR | CFM_FACE | CFM_SIZE,
             effects: 0,
+            // Source is GTK's code editor: monospace at 0.8 of the reading
+            // size (15 twips a pixel), so it follows Text size as Live does.
             height: if mode == Mode::Live {
                 (reading_size * 15) as i32
             } else {
-                216
+                (reading_size * 12) as i32
             },
             offset: 0,
             color,
@@ -7212,11 +7218,15 @@ unsafe fn editor_bar_drag(window: &Window, hwnd: HWND, y: i32) {
     invalidate_editor_bar(hwnd);
 }
 
-/// The numbers' font: 15 px, as GTK's gutter (no text in Reze is smaller);
-/// the caret's line is semibold.
+/// Source's text size in 96-dpi pixels (set with its format).
+static SOURCE_PX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(24);
+
+/// The numbers' font: GTK's gutter, the editor's monospace at 0.92 of its
+/// size, never under 15 px; the caret's line is semibold.
 unsafe fn gutter_font(hwnd: HWND, weight: i32) -> HFONT {
+    let px = (SOURCE_PX.load(std::sync::atomic::Ordering::Relaxed) as f32 * 0.92).round().max(15.0) as u32;
     CreateFontW(
-        -((15 * GetDpiForWindow(hwnd).max(96) / 96) as i32),
+        -((px * GetDpiForWindow(hwnd).max(96) / 96) as i32),
         0,
         0,
         0,
@@ -7229,7 +7239,7 @@ unsafe fn gutter_font(hwnd: HWND, weight: i32) -> HFONT {
         0,
         CLEARTYPE_NATURAL_QUALITY as u32,
         0,
-        wide(crate::fonts::CHROME).as_ptr(),
+        windows_sys::w!("JetBrains Mono"),
     )
 }
 
