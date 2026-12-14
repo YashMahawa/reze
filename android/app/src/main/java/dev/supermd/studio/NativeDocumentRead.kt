@@ -326,6 +326,8 @@ internal data class ReadContext(
     val breakEquations: Boolean = false,
     /** Opens or closes `<details>` section N. */
     val toggleDetails: (Int) -> Unit = {},
+    /** Ticks or unticks the task whose block starts at this source offset (UTF-16); null when Read cannot edit. */
+    val toggleTask: ((Int) -> Unit)? = null,
 )
 
 @Composable
@@ -357,6 +359,7 @@ internal fun NativeDocumentRead(
     linkedReadingOffset: Int? = null,
     onReadingOffsetChanged: (Int) -> Unit = {},
     onSourceTap: ((Int) -> Unit)? = null,
+    onToggleTask: ((Int) -> Unit)? = null,
     zoom: Float = 1f,
     centerLock: Boolean = true,
     imageAppearance: String = "auto",
@@ -451,10 +454,13 @@ internal fun NativeDocumentRead(
     }
     val palette = MaterialTheme.colorScheme
     val openLink by rememberUpdatedState(onLink)
-    val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance) {
+    val tickTask by rememberUpdatedState(onToggleTask)
+    val ticks = onToggleTask != null
+    val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance, ticks) {
         ReadContext(size, lineHeight, dark, palette.onSurface, palette.primary, { openLink(it) }, openAsset, runPython, openViewer, peekLink, presentSteps, motion,
             query.trim(), Color(0xFFF6C945).copy(alpha = if (dark) .45f else .6f), imageAppearance, svgAppearance, palette.surface,
-            toggleDetails = { number -> toggledDetails = if (number in toggledDetails) toggledDetails - number else toggledDetails + number })
+            toggleDetails = { number -> toggledDetails = if (number in toggledDetails) toggledDetails - number else toggledDetails + number },
+            toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null)
     }
     val selection = androidx.compose.foundation.text.selection.TextSelectionColors(palette.primary, palette.primary.copy(alpha = if (dark) .34f else .26f))
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) { SelectionContainer { ZoomablePage(zoom, onZoom, list, chromeHeight, centerLock) { androidx.compose.runtime.CompositionLocalProvider(LocalFormulaSharpness provides formulaSharpness(zoom)) {
@@ -568,10 +574,35 @@ private fun ReadBlock(block: NativeReadBlock, context: ReadContext) {
                     val text = if (checked) context.copy(ink = muted) else context
                     val boxBaseline = with(LocalDensity.current) { TaskBoxGeometry.baselineFromTop(context.size).dp.roundToPx() }
                     Row(Modifier.padding(start = ((depth - 1) * step).dp, bottom = bottom)) {
+                        // A tap on the box ticks it in the note, as on the desktops.
+                        val tick = context.toggleTask?.takeIf { block.source >= 0 }
                         TaskBox(checked, marker, context.size, muted, context.accent, palette.onPrimary,
-                            Modifier.alignBy { boxBaseline })
+                            Modifier.alignBy { boxBaseline }.then(if (tick == null) Modifier else Modifier.clickable(
+                                role = androidx.compose.ui.semantics.Role.Checkbox, onClickLabel = block.plainText) { tick(block.source) }))
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (checked) muted else androidx.compose.material3.LocalContentColor.current) {
                             Segments(rest, text, Modifier.weight(1f).alignBy(androidx.compose.ui.layout.FirstBaseline))
+                        }
+                    }
+                    return
+                }
+                // An ordered task (`1. [ ] …`): its number, then a drawn box, as GTK.
+                val head = rest.runs.firstOrNull()?.text.orEmpty()
+                if (marker.length > 1 && (head.startsWith("☐ ") || head.startsWith("☑ "))) {
+                    val checked = head.startsWith("☑")
+                    val muted = palette.onSurfaceVariant
+                    val text = if (checked) context.copy(ink = muted) else context
+                    val body = rest.copy(runs = listOf(rest.runs.first().copy(text = head.substring(2))) + rest.runs.drop(1))
+                    val boxBaseline = with(LocalDensity.current) { TaskBoxGeometry.baselineFromTop(context.size).dp.roundToPx() }
+                    val tick = context.toggleTask?.takeIf { block.source >= 0 }
+                    Row(Modifier.padding(start = ((depth - 1) * step).dp, bottom = bottom)) {
+                        Text(marker, Modifier.widthIn(min = step.dp).padding(end = (context.size * 0.3f).dp).alignBy(androidx.compose.ui.layout.FirstBaseline),
+                            fontSize = context.size.sp, lineHeight = (context.size * context.lineHeight).sp, color = context.ink,
+                            style = LocalTextStyle.current.copy(lineHeightStyle = GROWING_LINES, fontFeatureSettings = "tnum"))
+                        TaskBox(checked, if (checked) "☑" else "☐", context.size, muted, context.accent, palette.onPrimary,
+                            Modifier.alignBy { boxBaseline }.then(if (tick == null) Modifier else Modifier.clickable(
+                                role = androidx.compose.ui.semantics.Role.Checkbox, onClickLabel = block.plainText) { tick(block.source) }))
+                        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (checked) muted else androidx.compose.material3.LocalContentColor.current) {
+                            Segments(body, text, Modifier.weight(1f).alignBy(androidx.compose.ui.layout.FirstBaseline))
                         }
                     }
                     return

@@ -1579,6 +1579,18 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 editor.followReadingOffset(offset)
                                 editor.setSelection(offset.coerceIn(0, editor.text?.length ?: 0))
                             } } else null,
+                            onToggleTask = { offset ->
+                                // Only a [ ]/[x] swap (the shared core's toggle): a line that is
+                                // not a task is never changed.
+                                val content = state.active.content
+                                if (offset in 0..content.length) {
+                                    val start = if (offset == 0) 0 else content.lastIndexOf('\n', offset - 1) + 1
+                                    val end = content.indexOf('\n', offset).let { if (it < 0) content.length else it }
+                                    val line = content.substring(start, end)
+                                    MarkdownEditing.task(line)?.takeIf { it != line && it.length == line.length }
+                                        ?.let { model.edit(state.active.id, content.replaceRange(start, end, it)) }
+                                }
+                            },
                             onReadingOffsetChanged = { offset ->
                                 readingOffsets.putInt(state.active.id, offset)
                                 if (split) editorFollowOffset = offset
