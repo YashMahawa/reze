@@ -144,6 +144,7 @@ jobs:
             [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, UIntPtr w, IntPtr l, uint flags, uint timeout, out UIntPtr result);
             public static bool Ping(IntPtr h, uint ms) { UIntPtr r; return SendMessageTimeout(h, 0, UIntPtr.Zero, IntPtr.Zero, 2, ms, out r) != IntPtr.Zero; }
             public static void Wheel(int notches) { mouse_event(0x0800, 0, 0, notches * 120, UIntPtr.Zero); }
+            public static void Click() { mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); }
           }
           '@
           New-Item -ItemType Directory -Force probe | Out-Null
@@ -204,15 +205,18 @@ jobs:
           "idle CPU: $([math]::Round($idle, 2)) ms/s"
           Shot 'perf-open'
           try { Report 'perf-open' ([ordered]@{ windowShownMs = $shownMs; settledMs = $settleMs; idleCpuMsPerS = [math]::Round($idle, 2) }) } catch { "::warning::perf-open: $_" }
-          # Scrolling: to the top unmeasured, then 400 notches down at 15 ms.
-          $notches = 400
+          # Scrolling: to the top unmeasured, then 1,200 notches down at 10 ms
+          # (Read covers the note in about 1,300). Live and Source edit in a
+          # child window that takes the wheel and keys only once clicked.
+          $notches = 1200
           foreach ($m in 'read', 'live') {
             try {
               Mode "$m mode"; Front; Aim
+              if ($m -ne 'read') { [Probe]::Click(); Start-Sleep -Milliseconds 300 }
               for ($i = 0; $i -lt 150; $i++) { [Probe]::Wheel(8); Start-Sleep -Milliseconds 5 }
               $null = Settle 30
               $t = [Diagnostics.Stopwatch]::StartNew(); $a = Cpu
-              for ($i = 0; $i -lt $notches; $i++) { [Probe]::Wheel(-1); Start-Sleep -Milliseconds 15 }
+              for ($i = 0; $i -lt $notches; $i++) { [Probe]::Wheel(-1); Start-Sleep -Milliseconds 10 }
               $sent = $t.Elapsed.TotalMilliseconds
               $null = Settle 60
               $wall = $t.Elapsed.TotalMilliseconds
@@ -227,7 +231,7 @@ jobs:
           $text = ('the quick brown fox jumps over the lazy dog ' * 3).Substring(0, 100)
           foreach ($m in 'live', 'source') {
             try {
-              Mode "$m mode"; Front
+              Mode "$m mode"; Front; Aim; [Probe]::Click(); Start-Sleep -Milliseconds 300
               [Windows.Forms.SendKeys]::SendWait('^{END}'); Start-Sleep -Milliseconds 300
               [Windows.Forms.SendKeys]::SendWait('{ENTER}{ENTER}'); $null = Settle 30
               $walls = New-Object System.Collections.Generic.List[double]
