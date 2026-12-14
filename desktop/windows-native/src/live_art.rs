@@ -86,6 +86,23 @@ impl LiveArt {
             .into_iter()
             .filter(|art| !self.pictures.contains_key(art) && self.pending.insert(art.clone()))
             .collect();
+        self.make(fresh, window, origin, palette);
+    }
+
+    /// Draw the pictures again for a zoom that needs more pixels: each
+    /// keeps showing until its sharper copy replaces it.
+    pub fn sharpen(&mut self, window: HWND, origin: Option<media::Source>, palette: smd_document::mermaid::Palette) {
+        let again: Vec<Art> = self
+            .pictures
+            .iter()
+            .filter(|(art, picture)| matches!(art, Art::Image(..)) && picture.is_some())
+            .map(|(art, _)| art.clone())
+            .filter(|art| self.pending.insert(art.clone()))
+            .collect();
+        self.make(again, window, origin, palette);
+    }
+
+    fn make(&mut self, fresh: Vec<Art>, window: HWND, origin: Option<media::Source>, palette: smd_document::mermaid::Palette) {
         if fresh.is_empty() {
             return;
         }
@@ -136,6 +153,13 @@ impl LiveArt {
                 continue;
             }
             self.pending.remove(&art);
+            // A sharper copy: drop the bitmaps drawn from the old one.
+            if self.pictures.contains_key(&art) {
+                self.bitmaps.retain(|(drawn, _, _), _| drawn != &art);
+                if picture.is_none() {
+                    continue;
+                }
+            }
             self.pictures.insert(art, picture.map(Arc::new));
             news = true;
         }

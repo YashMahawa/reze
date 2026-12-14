@@ -488,6 +488,18 @@ fn adapt_pixels(data: &mut [u8], mode: u8, dark: bool, vector: bool, paper: [u8;
     }
 }
 
+/// Device pixels per point SVG pictures and diagrams are drawn at, in
+/// hundredths: 2x until a zoom needs more (Read and Live raise it).
+pub static PICTURE_DENSITY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(200);
+
+/// The zoom now shows `needed` device pixels per point: raise the SVG
+/// density to it (half steps, 2x to 4x). True when it went up, so the
+/// pictures already drawn are drawn again, sharper.
+pub fn want_density(needed: f32) -> bool {
+    let target = (((needed * 2.0).ceil() / 2.0).clamp(2.0, 4.0) * 100.0) as u32;
+    PICTURE_DENSITY.fetch_max(target, Ordering::Relaxed) < target
+}
+
 fn svg_picture(bytes: &[u8], options: &mut Option<usvg::Options<'static>>) -> Option<Picture> {
     let options = options.get_or_insert_with(|| {
         let mut options = usvg::Options::default();
@@ -513,7 +525,10 @@ fn svg_picture(bytes: &[u8], options: &mut Option<usvg::Options<'static>>) -> Op
     let tree = usvg::Tree::from_data(bytes, options).ok()?;
     let width = tree.size().width();
     let height = tree.size().height();
-    let density = 2.0_f32.min(2400.0 / width.max(height));
+    // Sharper for a zoom, with a larger bound on the longest edge then.
+    let wanted = PICTURE_DENSITY.load(Ordering::Relaxed) as f32 / 100.0;
+    let edge = if wanted > 2.0 { 4096.0 } else { 2400.0 };
+    let density = wanted.min(edge / width.max(height));
     let size = tree.size().scale_by(density)?.to_int_size();
     let mut bitmap = tiny_skia::Pixmap::new(size.width(), size.height())?;
     resvg::render(

@@ -3626,7 +3626,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
             let target = (density * 100.0) as u32;
             let current = crate::formulas::DENSITY.load(Ordering::Relaxed);
             crate::formulas::DENSITY.store(target, Ordering::Relaxed);
-            if target > current {
+            let pictures = crate::media::want_density(surface.zoom * surface.dpi / 96.0);
+            if target > current || pictures {
                 // Sharper copies replace the blurry ones in place.
                 surface.pictures.clear();
                 surface.bitmaps.clear();
