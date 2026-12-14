@@ -65,7 +65,7 @@ unsafe fn check_updates(hwnd: HWND) {
     windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(button, 0);
     let owner = hwnd as usize;
     std::thread::spawn(move || {
-        let answer = crate::update::fetch().and_then(|list| crate::update::newer(&list, env!("CARGO_PKG_VERSION")));
+        let answer = crate::update::fetch().and_then(|list| crate::update::newer(&list, env!("CARGO_PKG_VERSION"), "-windows-x64"));
         let message = Box::into_raw(Box::new(answer));
         // Settings may have closed meanwhile; then the answer is dropped.
         if PostMessageW(owner as HWND, UPDATE_EVENT, 0, message as isize) == 0 {

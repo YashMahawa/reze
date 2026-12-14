@@ -3,6 +3,7 @@
 pub mod agent_bridge;
 pub mod cloud_mcp;
 pub mod platform;
+pub mod update;
 mod private;
 
 /// Where every app's Report a bug opens: a new issue on GitHub.

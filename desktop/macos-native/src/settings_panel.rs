@@ -271,10 +271,66 @@ define_class!(
             }
         }
 
-        /// Updates › Check for updates: the releases page.
+        /// Updates › Check for updates: ask GitHub (with macOS's curl) for
+        /// a newer Mac release; nothing is downloaded.
+        #[unsafe(method(checkUpdates:))]
+        fn check_updates(&self, _sender: Option<&AnyObject>) {
+            let say = |text: &str| UPDATE.with(|slot| {
+                if let Some((_, status)) = slot.borrow().as_ref() {
+                    status.setStringValue(&NSString::from_str(&crate::i18n::tr(text)));
+                }
+            });
+            UPDATE.with(|slot| {
+                if let Some((button, _)) = slot.borrow().as_ref() {
+                    button.setEnabled(false);
+                    crate::repair_sheet::retitle(button, &crate::i18n::tr("Checking…"));
+                }
+            });
+            say("Asking GitHub for the latest release…");
+            let answer = std::sync::Arc::new(std::sync::Mutex::new(None::<Result<Option<(String, String)>, String>>));
+            let slot = answer.clone();
+            std::thread::spawn(move || {
+                let reply = std::process::Command::new("/usr/bin/curl")
+                    .args(["--silent", "--fail", "--location", "--proto", "=https", "--max-time", "30", "--max-filesize", "4000000"])
+                    .args(["--header", "Accept: application/vnd.github+json", "--user-agent", "Reze-updater", "--", reze_services::update::RELEASES_API])
+                    .stdin(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .output();
+                let result = match reply {
+                    Ok(output) if output.status.success() => serde_json::from_slice::<serde_json::Value>(&output.stdout)
+                        .map_err(|_| "The update service sent an unreadable reply.".to_owned())
+                        .and_then(|list| reze_services::update::newer(&list, env!("CARGO_PKG_VERSION"), "-macos")),
+                    _ => Err("Could not reach the update service. Check your connection and try again.".to_owned()),
+                };
+                *slot.lock().unwrap() = Some(result);
+            });
+            let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+                let Some(result) = answer.lock().unwrap().take() else { return };
+                unsafe { timer.as_ref().invalidate() };
+                let message = match result {
+                    Ok(Some((latest, page))) => {
+                        RELEASE_PAGE.with(|slot| *slot.borrow_mut() = Some(page));
+                        crate::i18n::tr("Reze {latest} is available.").replace("{latest}", &latest)
+                    }
+                    Ok(None) => crate::i18n::tr("You have the latest version ({version}).").replace("{version}", env!("CARGO_PKG_VERSION")),
+                    Err(reason) => crate::i18n::tr(&reason),
+                };
+                UPDATE.with(|slot| {
+                    if let Some((button, status)) = slot.borrow().as_ref() {
+                        button.setEnabled(true);
+                        crate::repair_sheet::retitle(button, &crate::i18n::tr("Check for updates"));
+                        status.setStringValue(&NSString::from_str(&message));
+                    }
+                });
+            });
+            unsafe { objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.2, true, &block) };
+        }
+
+        /// Updates › Open latest release on GitHub (the newer one, once found).
         #[unsafe(method(openReleases:))]
         fn open_releases(&self, _sender: Option<&AnyObject>) {
-            let link = NSString::from_str("https://github.com/YashMahawa/reze/releases");
+            let found = RELEASE_PAGE.with(|slot| slot.borrow().clone()).filter(|page| page.starts_with("https://github.com/"));
+            let link = NSString::from_str(found.as_deref().unwrap_or(reze_services::update::RELEASES_PAGE));
             if let Some(url) = objc2_foundation::NSURL::URLWithString(&link) {
                 objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url);
             }
@@ -302,6 +358,10 @@ thread_local! {
     static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
     /// Storage's size line, refreshed after Clear cache.
     static STORAGE_LABEL: RefCell<Option<Retained<NSTextField>>> = const { RefCell::new(None) };
+    /// Updates › Check for updates and its status line.
+    static UPDATE: RefCell<Option<(Retained<NSButton>, Retained<NSTextField>)>> = const { RefCell::new(None) };
+    /// The newer release's page, once a check found one.
+    static RELEASE_PAGE: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The palette's switches over the stock ones.
     static TOGGLES: RefCell<Vec<Retained<crate::segments::Toggle>>> = const { RefCell::new(Vec::new()) };
     /// The drawn sliders over the stock ones.
@@ -771,21 +831,39 @@ fn about_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
     page
 }
 
+/// GTK's Updates: the version and what a check does, Check for updates
+/// (asks GitHub, downloads nothing) and Open latest release on GitHub.
 fn updates_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
-    let page = flipped_page(mtm, 150.0);
+    let page = flipped_page(mtm, 190.0);
     let mut y = 16.0;
-    y += text(mtm, &page, &format!("You have Reze {}.", env!("CARGO_PKG_VERSION")), 24.0, y, 520.0, 15.0, true, false) + 6.0;
-    y += text(mtm, &page, "Download a newer build from the releases page; your notes and settings stay as they are.", 24.0, y, 520.0, 15.0, false, true) + 14.0;
-    button(mtm, &page, "Check for updates", target, objc2::sel!(openReleases:), y);
+    let about = crate::i18n::tr("Reze {version} (native macOS). Checking asks GitHub for the latest published release; nothing is downloaded or installed.")
+        .replace("{version}", env!("CARGO_PKG_VERSION"));
+    y += text(mtm, &page, &about, 24.0, y, 540.0, 15.0, false, false) + 6.0;
+    y += text(mtm, &page, "This copy is not managed by a package manager. Download new versions from the release page.", 24.0, y, 540.0, 15.0, false, true) + 14.0;
+    let check = button(mtm, &page, "Check for updates", target, objc2::sel!(checkUpdates:), y);
+    let x = 20.0 + check.frame().size.width + 8.0;
+    button_at(mtm, &page, "Open latest release on GitHub", target, objc2::sel!(openReleases:), x, y);
+    y += 32.0 + 12.0;
+    let status = NSTextField::wrappingLabelWithString(&NSString::from_str(""), mtm);
+    status.setFont(Some(&NSFont::systemFontOfSize((15.0 * crate::theme::interface_scale()).round())));
+    status.setFrame(NSRect::new(NSPoint::new(24.0, y), NSSize::new(540.0, 44.0)));
+    page.addSubview(&status);
+    UPDATE.with(|slot| *slot.borrow_mut() = Some((check, status)));
     page
 }
 
-fn button(mtm: MainThreadMarker, page: &NSView, title: &str, target: &Closer, action: objc2::runtime::Sel, y: f64) {
+fn button(mtm: MainThreadMarker, page: &NSView, title: &str, target: &Closer, action: objc2::runtime::Sel, y: f64) -> Retained<NSButton> {
+    button_at(mtm, page, title, target, action, 20.0, y)
+}
+
+/// A pill button at (`x`, `y`) in a flipped page.
+fn button_at(mtm: MainThreadMarker, page: &NSView, title: &str, target: &Closer, action: objc2::runtime::Sel, x: f64, y: f64) -> Retained<NSButton> {
     let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&crate::i18n::tr(title)), Some(target), Some(action), mtm) };
     button.setFont(Some(&NSFont::systemFontOfSize(15.0)));
     let width = button.fittingSize().width + 24.0;
-    button.setFrame(NSRect::new(NSPoint::new(20.0, y), NSSize::new(width, 32.0)));
+    button.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(width, 32.0)));
     page.addSubview(&button);
+    button
 }
 
 /// GTK's and Windows' Language: the system's, or one of the catalogs.
