@@ -1,7 +1,8 @@
 //! Settings > Storage and Settings > Updates, as in the Qt app.
 //!
-//! Storage is a bounded, read-only inventory of the folders this edition
-//! owns; only regenerable caches can be cleared. Updates checks the latest
+//! Storage shows what the picture caches take with a Clear cache button,
+//! and on request a bounded, read-only breakdown of the folders this
+//! edition owns; only regenerable caches can be cleared. Updates checks the latest
 //! published release and opens its page; it never downloads or installs.
 
 use gtk::prelude::*;
@@ -52,6 +53,11 @@ fn categories() -> Vec<Category> {
             label: n_("AI agent sessions"),
             class: Class::Protected,
             paths: vec![glib::user_data_dir().join("SuperMD/super-md/qt-studio/agent-sessions")],
+        },
+        Category {
+            label: n_("Cached previews and thumbnails"),
+            class: Class::Clearable,
+            paths: preview_caches(),
         },
         Category {
             label: n_("Background artwork cache"),
@@ -116,28 +122,70 @@ fn clear(paths: &[PathBuf]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The caches behind "Cached previews and thumbnails": pictures linked
+/// from the web and YouTube thumbnails, all fetched again when needed.
+fn preview_caches() -> Vec<PathBuf> {
+    vec![crate::remote::cache_dir("web-images"), crate::remote::cache_dir("youtube")]
+}
+
+fn cache_line(bytes: u64) -> String {
+    trf!("Cached previews and thumbnails: {size}", size = format_bytes(bytes))
+}
+
+/// Settings › Storage, as on macOS: how much the picture caches take, a
+/// Clear cache button, and an optional breakdown of everything Reze keeps.
 pub(super) fn storage_page() -> gtk::Widget {
     let section = crate::settings::section();
     section.append(&crate::settings::heading(tr("App storage")));
+    let size = gtk::Label::builder().label(tr("Measuring…")).xalign(0.0).wrap(true).css_classes(["settings-strong"]).build();
+    section.append(&size);
     section.append(&crate::settings::note(tr(
-        "Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared.",
+        "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.",
     )));
-    let inspect = gtk::Button::with_label(tr("Inspect app storage"));
-    inspect.add_css_class("pill");
-    inspect.set_halign(gtk::Align::Start);
-    section.append(&inspect);
-    let status = crate::settings::note(tr("No inventory has been run."));
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let clear_cache = gtk::Button::with_label(tr("Clear cache"));
+    clear_cache.add_css_class("pill");
+    let details = gtk::ToggleButton::with_label(tr("Show details"));
+    details.add_css_class("pill");
+    buttons.append(&clear_cache);
+    buttons.append(&details);
+    section.append(&buttons);
+    let status = crate::settings::note("");
+    status.set_visible(false);
     section.append(&status);
     let list = crate::settings::card();
     list.set_visible(false);
     section.append(&list);
+
+    // The size line, measured off the main thread.
+    let measure_size: Rc<dyn Fn()> = {
+        let (size, clear_cache) = (size.downgrade(), clear_cache.downgrade());
+        Rc::new(move || {
+            let (size, clear_cache) = (size.clone(), clear_cache.clone());
+            glib::spawn_future_local(async move {
+                let bytes = gio::spawn_blocking(|| {
+                    let mut budget = MAX_ENTRIES;
+                    measure(&preview_caches(), &mut budget).0
+                })
+                .await
+                .unwrap_or(0);
+                if let Some(size) = size.upgrade() {
+                    size.set_label(&cache_line(bytes));
+                }
+                if let Some(button) = clear_cache.upgrade() {
+                    button.set_sensitive(bytes > 0);
+                }
+            });
+        })
+    };
+    measure_size();
+
+    // The breakdown: every folder Reze keeps, which are kept and which
+    // can be cleared.
     let list_ref = list.clone();
     let status_ref = status.clone();
-    let rerun: Rc<std::cell::RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
-    let again = rerun.clone();
     let scan: Rc<dyn Fn()> = Rc::new(move || {
-        let (list, status, again) = (list_ref.clone(), status_ref.clone(), again.clone());
-        status.set_label(tr("Scanning app-owned storage…"));
+        let (list, status) = (list_ref.clone(), status_ref.clone());
         glib::spawn_future_local(async move {
             let report = gio::spawn_blocking(|| {
                 let mut budget = MAX_ENTRIES;
@@ -150,18 +198,18 @@ pub(super) fn storage_page() -> gtk::Widget {
                         (category, bytes, files)
                     })
                     .collect();
-                (rows, complete, MAX_ENTRIES - budget)
+                (rows, complete)
             })
             .await;
-            let Ok((rows, complete, scanned)) = report else {
-                status.set_label(tr("The inventory could not be completed."));
+            let Ok((rows, complete)) = report else {
+                status.set_label(tr("Could not measure Reze's storage."));
+                status.set_visible(true);
                 return;
             };
-            status.set_label(&if complete {
-                trf!("Inventory complete · {scanned} entries checked", scanned = scanned)
-            } else {
-                tr("Partial inventory · some entries could not be checked or the scan was bounded").to_owned()
-            });
+            if !complete {
+                status.set_label(tr("Some folders could not be measured fully."));
+            }
+            status.set_visible(!complete);
             while let Some(child) = list.first_child() {
                 list.remove(&child);
             }
@@ -173,6 +221,7 @@ pub(super) fn storage_page() -> gtk::Widget {
                         .label(tr(category.label))
                         .xalign(0.0)
                         .hexpand(true)
+                        .wrap(true)
                         .css_classes(["settings-strong"])
                         .build(),
                 );
@@ -184,38 +233,36 @@ pub(super) fn storage_page() -> gtk::Widget {
                 let size = crate::settings::note(&format!("{} · {count}", format_bytes(bytes)));
                 size.set_wrap(false);
                 row.append(&size);
-                if category.class == Class::Clearable {
-                    let button = gtk::Button::with_label(tr("Clear"));
-                    button.add_css_class("pill");
-                    button.set_sensitive(files > 0);
-                    let paths = category.paths.clone();
-                    let armed = std::cell::Cell::new(false);
-                    let (status, again) = (status.clone(), again.clone());
-                    button.connect_clicked(move |button| {
-                        // A second press confirms, as Qt's confirmation does.
-                        if !armed.replace(true) {
-                            button.set_label(tr("Confirm clear"));
-                            return;
-                        }
-                        match clear(&paths) {
-                            Ok(()) => {
-                                status.set_label(tr("Cleared. The cache is rebuilt when needed."));
-                                if let Some(scan) = again.borrow().clone() {
-                                    scan();
-                                }
-                            }
-                            Err(error) => status.set_label(&trf!("Could not clear it: {error}", error = error)),
-                        }
-                    });
-                    row.append(&button);
-                }
                 list.append(&row);
             }
             list.set_visible(true);
         });
     });
-    *rerun.borrow_mut() = Some(scan.clone());
-    inspect.connect_clicked(move |_| scan());
+
+    let (refresh_size, rescan, list_shown) = (measure_size.clone(), scan.clone(), list.downgrade());
+    let status_ref = status.clone();
+    clear_cache.connect_clicked(move |_| {
+        let mut paths = preview_caches();
+        paths.push(crate::app_dirs::cache().join("native-gtk-artwork"));
+        match clear(&paths) {
+            Ok(()) => status_ref.set_label(tr("Cleared. The cache is rebuilt when needed.")),
+            Err(error) => status_ref.set_label(&trf!("Could not clear it: {error}", error = error)),
+        }
+        status_ref.set_visible(true);
+        refresh_size();
+        if list_shown.upgrade().is_some_and(|list| list.is_visible()) {
+            rescan();
+        }
+    });
+    let list_ref = list.downgrade();
+    details.connect_toggled(move |button| {
+        button.set_label(if button.is_active() { tr("Hide details") } else { tr("Show details") });
+        if button.is_active() {
+            scan();
+        } else if let Some(list) = list_ref.upgrade() {
+            list.set_visible(false);
+        }
+    });
     section.upcast()
 }
 
