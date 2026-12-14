@@ -3654,6 +3654,37 @@ impl Window {
         );
     }
 
+    /// Read's task box clicked: tick or untick that task in the note, as
+    /// typing `x` between its brackets would (undoable, saved as any edit).
+    unsafe fn tick_task(&self, block: usize) {
+        let Some(utf16) = read_surface::block_source(self.reader.get(), block) else { return };
+        if !self.load_editor() {
+            return;
+        }
+        let text = self.source_text();
+        let at = editor::utf16_to_char(&text, utf16);
+        let edit = editor::per_line(&text, at, at, editing::toggle_task);
+        // Only a tick: a line that is not a task is never made into one.
+        let before: String = text.chars().skip(edit.start).take(edit.end - edit.start).collect();
+        if before.chars().count() != edit.text.chars().count() || before == edit.text {
+            return;
+        }
+        let caret = self.selection(&text);
+        // The page stays where it is while the note renders again.
+        self.document.borrow_mut().reader_anchor = read_surface::anchor(self.reader.get());
+        self.apply_edit(&text, edit);
+        let after = self.source_text();
+        SendMessageW(
+            self.source.get(),
+            EM_SETSEL,
+            editor::char_to_utf16(&after, caret.0),
+            editor::char_to_utf16(&after, caret.1) as isize,
+        );
+        if self.mode.get() == Mode::Read {
+            self.render();
+        }
+    }
+
     /// Keep an image with the note and return its Markdown target: inside a
     /// portable note, beside a saved one, or, for a note not saved yet, in
     /// the new-note folder (where Save starts), moving with it on first save.
@@ -7849,6 +7880,7 @@ unsafe extern "system" fn window_proc(
             }
         }
         read_surface::READER_SOURCE => window.split_click(wparam),
+        read_surface::READER_TASK => window.tick_task(wparam),
         READER_MEDIA => window.view_media(hwnd, wparam),
         read_surface::TABLE_TOOL => window.table_tool(hwnd, wparam as HWND, lparam),
         READER_STEP => window.step_action(hwnd, wparam, lparam),

@@ -57,6 +57,8 @@ pub const READER_SCROLLED: u32 = WM_APP + 70;
 pub const READER_INPUT: u32 = WM_APP + 71;
 /// A plain click on block `wparam`: Split puts the source caret there.
 pub const READER_SOURCE: u32 = WM_APP + 72;
+/// A click on task `wparam`'s box: the note ticks or unticks it.
+pub const READER_TASK: u32 = WM_APP + 73;
 pub const EMBED_HEIGHT: u32 = WM_APP + 60;
 pub const EMBED_CLICK: u32 = WM_APP + 61;
 /// A table's hover tool was pressed: `wparam` the surface, `lparam`
@@ -2402,6 +2404,22 @@ impl Surface {
     /// A press on a code header: `Some(true)` for copy, `Some(false)` for
     /// the rest of the row, which folds or unfolds the block.
     /// Whether a page point is on a Python cell's Run pill.
+    /// Whether (x, y) is on block `index`'s task box (with a little room
+    /// around it, as a finger or a quick click lands).
+    fn task_at(&self, index: usize, x: f32, y: f32) -> bool {
+        let Some(task) = self.tiles.get(&index).and_then(|tile| tile.task.as_ref()) else {
+            return false;
+        };
+        let (left, width) = self.column();
+        let overflow = self.tiles.get(&index).map_or(0.0, |tile| self.block_width(tile, left, width).1);
+        let horizontal = self.horizontal.get(&self.group(index)).copied().unwrap_or(0.0).min(overflow);
+        let (lx, ly) = (x - left + horizontal, y + self.scroll - self.offsets[index]);
+        let box_ = task.geometry;
+        let room = box_.size * 0.3;
+        (box_.left - room..box_.left + box_.size + room).contains(&lx)
+            && (box_.top - room..box_.top + box_.size + room).contains(&ly)
+    }
+
     fn run_at(&self, index: usize, x: f32, y: f32) -> bool {
         let Some(header) = self.tiles.get(&index).and_then(|tile| tile.code.as_ref()) else {
             return false;
@@ -3342,6 +3360,12 @@ pub unsafe fn split_view(hwnd: HWND) -> Option<(f32, f32, usize, Vec<(usize, usi
     Some((surface.scroll, surface.max_scroll(), surface.block_at(surface.scroll), surface.source_blocks.clone()))
 }
 
+/// Where block `index` starts in the note's source (UTF-16), when known.
+pub unsafe fn block_source(hwnd: HWND, index: usize) -> Option<usize> {
+    let surface = state(hwnd)?.try_borrow().ok()?;
+    surface.source_blocks.iter().find(|(_, block)| *block == index).map(|(offset, _)| *offset)
+}
+
 /// Where block `index` starts on the page.
 pub unsafe fn block_top(hwnd: HWND, index: usize) -> Option<f32> {
     state(hwnd)?.try_borrow().ok()?.offsets.get(index).copied()
@@ -3860,6 +3884,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                     surface.select_wide(index);
                     if let Some(delta) = arrow {
                         surface.horizontal(delta);
+                    } else if !surface.embedded && surface.task_at(index, x, y) {
+                        PostMessageW(GetParent(hwnd), READER_TASK, index, 0);
+                        return 0;
                     } else if !surface.embedded && surface.run_at(index, x, y) {
                         PostMessageW(GetParent(hwnd), crate::platform::READER_RUN, index, 0);
                     } else if let Some(number) = surface.summary_at(index, x, y) {
