@@ -63,7 +63,7 @@ fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
 }
 
 fn pill_font() -> Retained<NSFont> {
-    manrope(15.0, 650.0)
+    crate::chrome::ui_font(15.0, 650.0)
 }
 
 fn spots(width: f64, height: f64, contents: bool) -> Spots {
@@ -435,14 +435,14 @@ define_class!(
                     };
                     let color = if state.level >= 3 && !selected { ink.muted.clone() } else { color };
                     let x = 10.0 + 14.0 * f64::from(state.level - 1);
-                    draw_text(&state.label, &manrope(size, weight), &color, x, middle, bounds.size.width - x - 8.0);
+                    draw_text(&state.label, &crate::chrome::ui_font(size, weight), &color, x, middle, bounds.size.width - x - 8.0);
                     return;
                 }
                 let tint = if selected { ink.accent.clone() } else { ink.muted.clone() };
                 if let Some(image) = icon(if state.folder { "FolderOpen" } else { "File" }, &tint, 18.0, scale) {
                     image.drawInRect(rect(10.0, middle - 9.0, 18.0, 18.0));
                 }
-                let font = manrope(15.0, if selected { 650.0 } else { 400.0 });
+                let font = crate::chrome::ui_font(15.0, if selected { 650.0 } else { 400.0 });
                 draw_text(&state.label, &font, &color, 36.0, middle, bounds.size.width - 44.0);
             });
         }
@@ -631,7 +631,7 @@ impl Pane {
             NSBezierPath::fillRect(bounds);
             ink.line.setFill();
             NSBezierPath::fillRect(rect(size.width - 1.0, 0.0, 1.0, size.height));
-            draw_text("Your files", &manrope(19.0, 660.0), &ink.text, 15.0, 30.0, size.width - 30.0);
+            draw_text("Your files", &crate::chrome::ui_font(19.0, 660.0), &ink.text, 15.0, 30.0, size.width - 30.0);
             for (r, label, on, spot) in [(at.folder_pill, "Folder", !contents, Spot::Folder), (at.contents_pill, "Contents", contents, Spot::Contents)] {
                 let color = if on {
                     round(r, 22.0, &ink.accent);
@@ -650,7 +650,7 @@ impl Pane {
                 round(at.up, 10.0, &fill);
                 chevron_up(at.up, &ink.text);
                 let name = ivars.folder.borrow();
-                draw_text(&name, &manrope(19.0, 700.0), &ink.text, 50.0, at.up.origin.y + 16.0, size.width - 64.0);
+                draw_text(&name, &crate::chrome::ui_font(19.0, 700.0), &ink.text, 50.0, at.up.origin.y + 16.0, size.width - 64.0);
                 round(at.filter, 20.0, &ink.paper);
                 outline(at.filter, 20.0, &ink.line);
                 if let Some(image) = icon("FolderSearch", &ink.muted, 20.0, scale) {
@@ -661,11 +661,11 @@ impl Pane {
                 if let Some(image) = icon("FolderSearch", &ink.on_tonal, 20.0, scale) {
                     image.drawInRect(rect(at.search.origin.x + 18.0, at.search.origin.y + 10.0, 20.0, 20.0));
                 }
-                draw_text("Search across notes", &manrope(15.0, 500.0), &ink.on_tonal, at.search.origin.x + 48.0, at.search.origin.y + 20.0, at.search.size.width - 56.0);
+                draw_text("Search across notes", &crate::chrome::ui_font(15.0, 500.0), &ink.on_tonal, at.search.origin.x + 48.0, at.search.origin.y + 20.0, at.search.size.width - 56.0);
             }
             let fill = if hover == Some(Spot::NewWindow) { mix(&ink.tonal, &ink.on_tonal, 0.08) } else { ink.tonal.clone() };
             round(at.new_window, 20.0, &fill);
-            let font = manrope(15.0, 500.0);
+            let font = crate::chrome::ui_font(15.0, 500.0);
             let text = width("New window", &font);
             let r = at.new_window;
             draw_text("New window", &font, &ink.on_tonal, r.origin.x + (r.size.width - text) / 2.0, r.origin.y + 20.0, r.size.width);
@@ -741,7 +741,7 @@ impl Sidebar {
         filter.setBordered(false);
         filter.setDrawsBackground(false);
         filter.setFocusRingType(objc2_app_kit::NSFocusRingType::None);
-        filter.setFont(Some(&manrope(15.0, 400.0)));
+        filter.setFont(Some(&crate::chrome::ui_font(15.0, 400.0)));
         filter.setPlaceholderString(Some(ns_string!("Filter this folder")));
         objc2_app_kit::NSAccessibility::setAccessibilityLabel(&*filter, Some(ns_string!("Filter this folder")));
         unsafe { filter.setDelegate(Some(ProtocolObject::from_ref(&*tree))) };

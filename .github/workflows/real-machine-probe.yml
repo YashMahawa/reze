@@ -569,6 +569,8 @@ jobs:
           # The interface in German: Settings, its Language section.
           REZE_PROBE_SETTINGS=language shot settings-language-de read '{"scheme":"light","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           REZE_PROBE_SETTINGS=ai shot settings-agents read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
+          REZE_PROBE_SETTINGS=accessibility shot settings-access-largest read '{"scheme":"light","interfaceScale":1.5}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
+          shot dialog-pdf-largest read '{"scheme":"light","interfaceScale":1.5}' --dialog pdf
           REZE_PROBE_SETTINGS=ai shot settings-agents-dark-de read '{"scheme":"dark","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           REZE_PROBE_CLOUD=1 REZE_PROBE_SETTINGS=ai shot settings-agents-cloud read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings
           REZE_PROBE_CLOUD=1 REZE_PROBE_SETTINGS=ai shot settings-agents-cloud-dark-de read '{"scheme":"dark","language":"de"}' "$PWD/desktop/macos-native/probe/accessibility.md" --settings

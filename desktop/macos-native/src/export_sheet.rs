@@ -136,7 +136,7 @@ impl Sheet {
 
 fn label(mtm: MainThreadMarker, parent: &NSView, text: &str, y: f64, color: &NSColor) {
     let field = NSTextField::labelWithString(&NSString::from_str(&tr(text)), mtm);
-    field.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
+    field.setFont(Some(&crate::chrome::ui_font(15.0, 500.0)));
     field.setTextColor(Some(color));
     let height = field.fittingSize().height.ceil();
     field.setFrame(NSRect::new(NSPoint::new(0.0, y + (ROW - height) / 2.0), NSSize::new(LABEL - 8.0, height)));
@@ -149,7 +149,7 @@ fn control(y: f64, height: f64) -> NSRect {
 
 fn switch(mtm: MainThreadMarker, parent: &NSView, title: &str, on: bool, y: f64) -> Retained<NSButton> {
     let button = unsafe { NSButton::checkboxWithTitle_target_action(&NSString::from_str(&tr(title)), None, None, mtm) };
-    button.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
+    button.setFont(Some(&crate::chrome::ui_font(15.0, 500.0)));
     button.setFrame(NSRect::new(NSPoint::new(0.0, y + 6.0), NSSize::new(WIDTH, 32.0)));
     button.setState(if on { 1 } else { 0 });
     parent.addSubview(&button);
@@ -210,7 +210,7 @@ pub fn choose(saved: &serde_json::Value, ink: &crate::style::Ink, start: usize) 
 
     let longest = TABS.iter().map(|tab| tr(tab.1)).max_by_key(|text| text.len()).unwrap_or_default();
     let detail = NSTextField::wrappingLabelWithString(&NSString::from_str(&longest), mtm);
-    detail.setFont(Some(&crate::chrome::manrope(15.0, 400.0)));
+    detail.setFont(Some(&crate::chrome::ui_font(15.0, 400.0)));
     detail.setTextColor(Some(&ink.muted));
     detail.setPreferredMaxLayoutWidth(WIDTH);
     let detail_height = detail.fittingSize().height.ceil();

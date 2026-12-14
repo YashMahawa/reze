@@ -215,6 +215,22 @@ define_class!(
             }
         }
 
+        /// Accessibility › Interface text size: menus, dialogs and bars
+        /// redraw at once; open Settings pages take it when reopened.
+        #[unsafe(method(interfaceSize:))]
+        fn interface_size(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            let index = sender.indexOfSelectedItem().clamp(0, 3) as usize;
+            if let Err(error) = crate::theme::set_interface_scale(crate::theme::TEXT_SCALES[index].0) {
+                eprintln!("Could not save the interface text size: {error}");
+            }
+            let app = objc2_app_kit::NSApplication::sharedApplication(self.mtm());
+            for window in app.windows().iter() {
+                if let Some(content) = window.contentView() {
+                    redraw_all(&content);
+                }
+            }
+        }
+
         /// Keyboard shortcuts: record the chip's action.
         #[unsafe(method(recordShortcut:))]
         fn record_shortcut(&self, sender: &NSButton) {
@@ -676,6 +692,7 @@ pub fn close() {
 /// A label for the built-in pages, `size` pt, at (`x`, `y`) in a flipped view.
 fn text(mtm: MainThreadMarker, view: &NSView, value: &str, x: f64, y: f64, width: f64, size: f64, bold: bool, muted: bool) -> f64 {
     let label = NSTextField::wrappingLabelWithString(&NSString::from_str(&crate::i18n::tr(value)), mtm);
+    let size = (size * crate::theme::interface_scale()).round();
     let font = if bold { NSFont::boldSystemFontOfSize(size) } else { NSFont::systemFontOfSize(size) };
     label.setFont(Some(&font));
     if muted {
@@ -802,8 +819,28 @@ fn language_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
 }
 
 fn accessibility_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
-    let page = flipped_page(mtm, 390.0);
+    let page = flipped_page(mtm, 500.0);
     let mut y = 16.0;
+    // GTK's Interface text size: a full-width segmented group.
+    y += text(mtm, &page, "Interface text size", 24.0, y, 540.0, 15.0, false, false) + 10.0;
+    let popup = objc2_app_kit::NSPopUpButton::new(mtm);
+    for (_, name) in crate::theme::TEXT_SCALES {
+        popup.addItemWithTitle(&NSString::from_str(&crate::i18n::tr(name)));
+    }
+    unsafe {
+        popup.setTarget(Some(target));
+        popup.setAction(Some(objc2::sel!(interfaceSize:)));
+    }
+    let current = crate::theme::interface_scale();
+    let chosen = crate::theme::TEXT_SCALES.iter().position(|(scale, _)| (scale - current).abs() < 0.01).unwrap_or(0);
+    popup.selectItemAtIndex(chosen as isize);
+    let sizes = crate::segments::Segments::with_labels(mtm, NSPoint::new(24.0, y), &popup, target, crate::theme::TEXT_SCALES.iter().map(|(_, name)| *name).collect(), "Interface text size");
+    sizes.stretch(540.0);
+    sizes.set_chosen(chosen);
+    crate::segments::adopt(&sizes);
+    page.addSubview(&sizes);
+    y += crate::segments::Segments::HEIGHT + 10.0;
+    y += text(mtm, &page, "Menus, buttons and settings grow with this. Note text follows Reading › Text size.", 24.0, y, 540.0, 15.0, false, true) + 22.0;
     // GTK's Reduce motion: Expressive motion's other side, in step with it.
     let reduce = unsafe {
         NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Reduce motion")), Some(target), Some(objc2::sel!(reduceMotion:)), mtm)

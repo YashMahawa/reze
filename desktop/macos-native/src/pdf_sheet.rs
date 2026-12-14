@@ -97,7 +97,7 @@ impl Sliders {
             let _: () = unsafe { msg_send![&*layer, setCornerRadius: 12.0_f64] };
         }
         let chip = NSTextField::labelWithString(&NSString::from_str(&kind.chip(kind.snap(value))), mtm);
-        chip.setFont(Some(&crate::chrome::manrope(15.0, 600.0)));
+        chip.setFont(Some(&crate::chrome::ui_font(15.0, 600.0)));
         chip.setTextColor(Some(&ink.text));
         chip.setAlignment(NSTextAlignment::Center);
         let height = chip.fittingSize().height.ceil();

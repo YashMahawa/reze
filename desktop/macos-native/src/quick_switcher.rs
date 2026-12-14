@@ -219,7 +219,7 @@ define_class!(
                 } else {
                     String::new()
                 };
-                let small = manrope(13.0, 600.0);
+                let small = crate::chrome::ui_font(13.0, 600.0);
                 let mut right = bounds.size.width - 10.0;
                 if !badge.is_empty() {
                     let span = width(&badge, &small).ceil() + 20.0;
@@ -232,8 +232,8 @@ define_class!(
                 }
                 // The name, its matched letters bold; the folder under it.
                 let x = 48.0;
-                let regular = manrope(15.0, 500.0);
-                let bold = manrope(15.0, 800.0);
+                let regular = crate::chrome::ui_font(15.0, 500.0);
+                let bold = crate::chrome::ui_font(15.0, 800.0);
                 let name_middle = if command { bounds.size.height / 2.0 } else { bounds.size.height / 2.0 - 9.0 };
                 let mut at = x;
                 for (piece, strong) in pieces(&item.name, letters) {
@@ -244,7 +244,7 @@ define_class!(
                 }
                 if !command {
                     let folder = if item.parent.is_empty() { crate::i18n::tr("Workspace folder") } else { item.parent.clone() };
-                    draw_text(&folder, &manrope(13.0, 400.0), &ink.muted, x, bounds.size.height / 2.0 + 11.0, right - x);
+                    draw_text(&folder, &crate::chrome::ui_font(13.0, 400.0), &ink.muted, x, bounds.size.height / 2.0 + 11.0, right - x);
                 }
             });
         }
@@ -418,7 +418,7 @@ impl Panel {
         field.setBordered(false);
         field.setDrawsBackground(false);
         field.setFocusRingType(objc2_app_kit::NSFocusRingType::None);
-        field.setFont(Some(&manrope(16.0, 400.0)));
+        field.setFont(Some(&crate::chrome::ui_font(16.0, 400.0)));
         field.setPlaceholderString(Some(&NSString::from_str(&crate::i18n::tr("Go to note… (> for commands)"))));
         field.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Note name"))));
         unsafe { field.setDelegate(Some(ProtocolObject::from_ref(&*this))) };
@@ -596,7 +596,7 @@ impl Panel {
             round(at.card, 28.0, &ink.frame);
             outline(at.card, 28.0, &ink.line);
             let title = crate::i18n::tr("Quick switcher");
-            let title_font = manrope(19.0, 700.0);
+            let title_font = crate::chrome::ui_font(19.0, 700.0);
             let title_width = width(&title, &title_font);
             draw_text(&title, &title_font, &ink.text, at.card.origin.x + (at.card.size.width - title_width) / 2.0, at.card.origin.y + 28.0, at.card.size.width);
             if let Some(image) = icon("X", &ink.text, 20.0, scale) {
@@ -607,10 +607,10 @@ impl Panel {
             if let Some(image) = icon("File", &ink.muted, 18.0, scale) {
                 image.drawInRect(rect(at.field.origin.x + 14.0, at.field.origin.y + 11.0, 18.0, 18.0));
             }
-            draw_text(&status, &manrope(15.0, 400.0), &ink.muted, at.field.origin.x, at.status, at.card.size.width - 36.0);
+            draw_text(&status, &crate::chrome::ui_font(15.0, 400.0), &ink.muted, at.field.origin.x, at.status, at.card.size.width - 36.0);
             round(at.list, 14.0, &mix(&ink.paper, &ink.frame, 0.5));
             let hint = crate::i18n::tr("↑↓ choose · Return opens · ⇧⌘F searches inside notes");
-            draw_text(&hint, &manrope(13.0, 400.0), &ink.muted, at.field.origin.x, at.hint, at.card.size.width - 36.0);
+            draw_text(&hint, &crate::chrome::ui_font(13.0, 400.0), &ink.muted, at.field.origin.x, at.hint, at.card.size.width - 36.0);
         });
     }
 }

@@ -233,7 +233,7 @@ define_class!(
                 NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 12.0, 12.0).fill();
             }
             let ink = if entry.enabled { colors.text.clone() } else { colors.text.colorWithAlphaComponent(0.4) };
-            let font = crate::chrome::manrope(TEXT, 500.0);
+            let font = crate::chrome::ui_font(TEXT, 500.0);
             let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
                 NSDictionary::from_slices(&[NSFontAttributeName, NSForegroundColorAttributeName], &[&*font as &AnyObject, &*ink as &AnyObject])
             };
@@ -355,7 +355,7 @@ fn open(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, keyless:
         previous.dismiss(None);
     }
     let colors = colors();
-    let font = crate::chrome::manrope(TEXT, 500.0);
+    let font = crate::chrome::ui_font(TEXT, 500.0);
     let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe { NSDictionary::from_slices(&[NSFontAttributeName], &[&*font as &AnyObject]) };
     let widest = entries
         .iter()

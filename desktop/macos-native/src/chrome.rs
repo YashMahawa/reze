@@ -104,6 +104,12 @@ pub fn manrope(size: f64, weight: f64) -> Retained<NSFont> {
     weighted(manrope_name(), size, weight).unwrap_or_else(fallback)
 }
 
+/// Manrope for the interface (menus, dialogs, bars): `size` grown by
+/// Accessibility › Interface text size.
+pub fn ui_font(size: f64, weight: f64) -> Retained<NSFont> {
+    manrope((size * crate::theme::interface_scale()).round(), weight)
+}
+
 /// JetBrains Mono at `size` points and `weight`, else the system's mono.
 pub fn mono(size: f64, weight: f64) -> Retained<NSFont> {
     let fallback = || NSFont::monospacedSystemFontOfSize_weight(size, ((weight - 400.0) / 500.0).clamp(-0.8, 0.8));

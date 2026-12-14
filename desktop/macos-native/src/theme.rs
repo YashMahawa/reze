@@ -124,6 +124,31 @@ pub fn expressive() -> bool {
     })
 }
 
+/// Accessibility › Interface text size, as GTK's: Default, Large,
+/// Larger, Largest.
+pub const TEXT_SCALES: [(f64, &str); 4] = [(1.0, "Default"), (1.15, "Large"), (1.3, "Larger"), (1.5, "Largest")];
+
+thread_local! {
+    static INTERFACE: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+/// How much the interface text grows (menus, dialogs, bars, Settings);
+/// the note's text follows Reading › Text size instead.
+pub fn interface_scale() -> f64 {
+    INTERFACE.with(|cell| {
+        cell.get().unwrap_or_else(|| {
+            let scale = load()["interfaceScale"].as_f64().filter(|scale| TEXT_SCALES.iter().any(|(known, _)| (known - scale).abs() < 0.01)).unwrap_or(1.0);
+            cell.set(Some(scale));
+            scale
+        })
+    })
+}
+
+pub fn set_interface_scale(scale: f64) -> std::io::Result<Value> {
+    INTERFACE.with(|cell| cell.set(Some(scale)));
+    save("interfaceScale", serde_json::json!(scale))
+}
+
 thread_local! {
     /// Strong focus rings (GTK's `strongFocus`), read once.
     static STRONG: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };

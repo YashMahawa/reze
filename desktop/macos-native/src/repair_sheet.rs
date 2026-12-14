@@ -137,8 +137,8 @@ pub fn choose(source: &str, repairs: &[Repair], ink: &crate::style::Ink) -> Opti
     let target = Target::alloc(mtm).set_ivars(State { switches: RefCell::new(Vec::new()), count: RefCell::new(None), originals: RefCell::new(Vec::new()) });
     let target: Retained<Target> = unsafe { msg_send![super(target), init] };
     let anyone: &AnyObject = &target;
-    let body = crate::chrome::manrope(15.0, 500.0);
-    let strong = crate::chrome::manrope(15.0, 700.0);
+    let body = crate::chrome::ui_font(15.0, 500.0);
+    let strong = crate::chrome::ui_font(15.0, 700.0);
     let code_font = NSFont::monospacedSystemFontOfSize_weight(15.0, 0.0);
     let inner = WIDTH - 40.0;
 

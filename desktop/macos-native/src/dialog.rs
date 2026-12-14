@@ -142,8 +142,8 @@ pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons:
     let c = colors();
     let width = accessory.map_or(WIDTH, |view| WIDTH.max(view.frame().size.width + PAD * 2.0));
     let inner = width - PAD * 2.0;
-    let title_font = crate::chrome::manrope(19.0, 650.0);
-    let body_font = crate::chrome::manrope(15.0, 400.0);
+    let title_font = crate::chrome::ui_font(19.0, 650.0);
+    let body_font = crate::chrome::ui_font(15.0, 400.0);
     let title_height = text_height(&crate::i18n::tr(title), &title_font, inner);
     let body_height = body.map_or(0.0, |body| text_height(&crate::i18n::tr(body), &body_font, inner));
     let accessory_height = accessory.map_or(0.0, |view| view.frame().size.height);
@@ -225,7 +225,7 @@ pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons:
     let target: Retained<Target> = unsafe { msg_send![Target::alloc(mtm), init] };
     let mut right = width - PAD;
     let attributes: Retained<NSDictionary<NSString, AnyObject>> =
-        unsafe { NSDictionary::from_slices(&[NSFontAttributeName], &[&*crate::chrome::manrope(15.0, 600.0) as &AnyObject]) };
+        unsafe { NSDictionary::from_slices(&[NSFontAttributeName], &[&*crate::chrome::ui_font(15.0, 600.0) as &AnyObject]) };
     for (index, title) in buttons.iter().enumerate() {
         let title = crate::i18n::tr(title);
         let text = unsafe { NSString::from_str(&title).sizeWithAttributes(Some(&attributes)) }.width;

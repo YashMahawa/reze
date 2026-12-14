@@ -98,7 +98,7 @@ fn inside(r: NSRect, p: NSPoint) -> bool {
 }
 
 fn pill_font() -> Retained<objc2_app_kit::NSFont> {
-    manrope(15.0, 500.0)
+    crate::chrome::ui_font(15.0, 500.0)
 }
 
 pub struct State {
@@ -207,7 +207,7 @@ fn field(mtm: MainThreadMarker, placeholder: &str, bar: &Bar) -> Retained<NSText
     field.setBordered(false);
     field.setDrawsBackground(false);
     field.setFocusRingType(objc2_app_kit::NSFocusRingType::None);
-    field.setFont(Some(&manrope(16.0, 400.0)));
+    field.setFont(Some(&crate::chrome::ui_font(16.0, 400.0)));
     field.setPlaceholderString(Some(&NSString::from_str(placeholder)));
     unsafe { field.setDelegate(Some(ProtocolObject::from_ref(bar))) };
     field.cell().inspect(|cell| cell.setScrollable(true));
@@ -410,7 +410,7 @@ impl Bar {
             buttons.push((part, rect(right, y, ROW, ROW)));
             right -= GAP;
         }
-        let status_w = if self.ivars().status.borrow().is_empty() { 0.0 } else { (width(&self.ivars().status.borrow(), &manrope(15.0, 500.0)).ceil() + 20.0).max(60.0) };
+        let status_w = if self.ivars().status.borrow().is_empty() { 0.0 } else { (width(&self.ivars().status.borrow(), &crate::chrome::ui_font(15.0, 500.0)).ceil() + 20.0).max(60.0) };
         let status = rect(right - status_w, y, status_w, ROW);
         let field = rect(x + PAD, y, (status.origin.x - GAP - x - PAD).max(120.0), ROW);
         let mut replace = None;
@@ -712,7 +712,7 @@ impl Bar {
         }
         let status = self.ivars().status.borrow().clone();
         if !status.is_empty() {
-            let font = manrope(15.0, if self.ivars().loose.get() { 650.0 } else { 500.0 });
+            let font = crate::chrome::ui_font(15.0, if self.ivars().loose.get() { 650.0 } else { 500.0 });
             let middle = at.status.origin.y + ROW / 2.0;
             if self.ivars().loose.get() {
                 let blue = NSColor::colorWithSRGBRed_green_blue_alpha(169.0 / 255.0, 201.0 / 255.0, 239.0 / 255.0, 1.0);

@@ -63,7 +63,7 @@ struct Spots {
 }
 
 fn pill_font() -> Retained<NSFont> {
-    manrope(15.0, 500.0)
+    crate::chrome::ui_font(15.0, 500.0)
 }
 
 /// How tall the card is: only the field and its hint before anything is
@@ -245,16 +245,16 @@ define_class!(
             let state = self.ivars();
             with_ink(|ink| match &state.line {
                 Line::Note { name, count } => {
-                    let shown = draw_text(name, &manrope(15.0, 700.0), &ink.text, 14.0, middle, bounds.size.width - 120.0);
+                    let shown = draw_text(name, &crate::chrome::ui_font(15.0, 700.0), &ink.text, 14.0, middle, bounds.size.width - 120.0);
                     let tail = if *count == 1 { "1 match".to_owned() } else { format!("{count} matches") };
-                    draw_text(&tail, &manrope(15.0, 400.0), &ink.muted, 14.0 + shown + 8.0, middle, 160.0);
+                    draw_text(&tail, &crate::chrome::ui_font(15.0, 400.0), &ink.muted, 14.0 + shown + 8.0, middle, 160.0);
                 }
                 Line::Hit(hit) => {
                     let number = if hit.line == 0 { "name".to_owned() } else { hit.line.to_string() };
-                    draw_text(&number, &manrope(15.0, 400.0), &ink.muted, 14.0, middle, 40.0);
+                    draw_text(&number, &crate::chrome::ui_font(15.0, 400.0), &ink.muted, 14.0, middle, 40.0);
                     // The words in bold among the snippet.
-                    let regular = manrope(15.0, 400.0);
-                    let bold = manrope(15.0, 700.0);
+                    let regular = crate::chrome::ui_font(15.0, 400.0);
+                    let bold = crate::chrome::ui_font(15.0, 700.0);
                     let mut x = 52.0;
                     let limit = bounds.size.width - 8.0;
                     for (piece, strong) in pieces(&hit.snippet, &state.words, state.case) {
@@ -467,7 +467,7 @@ impl Panel {
         field.setBordered(false);
         field.setDrawsBackground(false);
         field.setFocusRingType(objc2_app_kit::NSFocusRingType::None);
-        field.setFont(Some(&manrope(16.0, 400.0)));
+        field.setFont(Some(&crate::chrome::ui_font(16.0, 400.0)));
         field.setPlaceholderString(Some(ns_string!("Search across notes")));
         unsafe { field.setDelegate(Some(ProtocolObject::from_ref(&*this))) };
         this.addSubview(&field);
@@ -590,7 +590,7 @@ impl Panel {
             round(at.card, 28.0, &ink.frame);
             outline(at.card, 28.0, &ink.line);
             let title = "Search across notes";
-            let title_font = manrope(19.0, 700.0);
+            let title_font = crate::chrome::ui_font(19.0, 700.0);
             let title_width = width(title, &title_font);
             draw_text(title, &title_font, &ink.text, at.card.origin.x + (at.card.size.width - title_width) / 2.0, at.card.origin.y + 28.0, at.card.size.width);
             if let Some(image) = icon("X", &ink.text, 20.0, scale) {
@@ -615,7 +615,7 @@ impl Panel {
                 (_, Some(count)) => format!("{count} matches"),
                 (_, None) => "Type to search the notes in this folder".to_owned(),
             };
-            draw_text(&status, &manrope(16.0, 400.0), &ink.text, at.field.origin.x, at.status, at.card.size.width - 36.0);
+            draw_text(&status, &crate::chrome::ui_font(16.0, 400.0), &ink.text, at.field.origin.x, at.status, at.card.size.width - 36.0);
             match self.fill_kind() {
                 Fill::List => round(at.list, 14.0, &mix(&ink.paper, &ink.frame, 0.5)),
                 Fill::Hint => {}
@@ -628,7 +628,7 @@ impl Panel {
                         image.drawInRect(rect(x - 20.0, middle - 42.0, 40.0, 40.0));
                     }
                     let line = crate::i18n::tr("No notes contain “{query}”").replace("{query}", words.trim());
-                    let font = manrope(16.0, 500.0);
+                    let font = crate::chrome::ui_font(16.0, 500.0);
                     let span = width(&line, &font).min(at.list.size.width);
                     draw_text(&line, &font, &ink.muted, x - span / 2.0, middle + 20.0, at.list.size.width);
                 }
