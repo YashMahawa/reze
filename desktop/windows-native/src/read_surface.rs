@@ -1722,17 +1722,30 @@ impl Surface {
                 let width: f32 = columns.iter().sum();
                 let row_top = tile.lines.first().map_or(y, |line| y + line.y - 12.0);
                 let height = y + tile.body_bottom - row_top;
-                if block.table_header {
-                    target.FillRectangle(&bounds(start, row_top, width, height), &surface);
-                    target.FillRectangle(&bounds(start, row_top, width, 1.0), &border);
+                // Android's table card: rounded 16 px at its first and last
+                // rows, the header on surfaceContainerHigh, the body on
+                // surfaceContainerLow, rows divided, no column lines.
+                let rows = self.table_at[index].map_or(index..index + 1, |slot| self.tables[slot].rows.clone());
+                let (first, last) = (index == rows.start, index + 1 == rows.end);
+                let radius = 16.0;
+                let row = bounds(start, row_top, width, height);
+                let above = if first { 0.0 } else { radius };
+                let below = if last { 0.0 } else { radius };
+                accent.SetColor(&ink(if block.table_header { self.colors.surface } else { self.colors.card_surface }));
+                target.PushAxisAlignedClip(&row, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                target.FillRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: bounds(start, row_top - above, width, height + above + below),
+                        radiusX: radius,
+                        radiusY: radius,
+                    },
+                    &accent,
+                );
+                target.PopAxisAlignedClip();
+                if !last {
+                    target.FillRectangle(&bounds(start, row_top + height - 1.0, width, 1.0), &border);
                 }
-                let mut edge = start;
-                target.FillRectangle(&bounds(edge, row_top, 1.0, height), &border);
-                for column in columns {
-                    edge += column;
-                    target.FillRectangle(&bounds(edge - 1.0, row_top, 1.0, height), &border);
-                }
-                target.FillRectangle(&bounds(start, row_top + height - 1.0, width, 1.0), &border);
+                accent.SetColor(&ink(self.colors.accent));
             }
             let step = self.step_controls.get(&index);
             if let Some(step) = step {
