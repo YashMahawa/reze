@@ -421,6 +421,8 @@ jobs:
             config="$RUNNER_TEMP/reze-config-$name"
             mkdir -p "$config"; printf '%s' "$settings" > "$config/native-gtk-theme.json"
             env $([ -z "${REZE_PERF:-}" ] && echo REZE_WIDGET_LOG=1) REZE_CONFIG_DIR="$config" "$app" "$note" --mode "$mode" "$@" 2> "probe/$name.log" & pid=$!
+            # SAMPLE_SECS: a CPU sample of the whole session, for where time goes.
+            if [ -n "${SAMPLE_SECS:-}" ]; then sample "$pid" "$SAMPLE_SECS" 1 -mayDie -file "probe/$name-cpu.txt" > /dev/null 2>&1 & fi
             # A long note may take minutes to show (SHOWN_WAIT, seconds).
             for i in $(seq 1 $(( ${SHOWN_WAIT:-30} * 20 ))); do grep -q 'reze-probe shown-ms' "probe/$name.log" && break; sleep 0.05; done
             shown=$(sed -n 's/.*shown-ms=\([0-9]*\).*/\1/p' "probe/$name.log" | head -1)
@@ -456,6 +458,7 @@ jobs:
           export REZE_PERF=1 SHOWN_WAIT=240
           SHOT_UNTIL='reze-perf done' SHOT_WAIT=240 shot perf60 read '{"scheme":"light"}' "$long/long60.md" --perf
           SHOT_UNTIL='reze-perf done' SHOT_WAIT=300 shot perf read '{"scheme":"light"}' "$long/long.md" --perf
+          SAMPLE_SECS=90 SHOT_UNTIL='reze-perf done' SHOT_WAIT=300 shot perf-cpu read '{"scheme":"light"}' "$long/long.md" --perf
           unset REZE_PERF
           SHOT_WAIT=12 shot perf-read read '{"scheme":"light"}' "$long/long.md" --scroll 0.5
           shot perf-live live '{"scheme":"light"}' "$long/long.md" --scroll 0.5
