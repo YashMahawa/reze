@@ -78,6 +78,12 @@ const EDIT_COPY_TEX: usize = 251;
 const EDIT_COPY_TABLE: usize = 252;
 const EDIT_GOOGLE: usize = 253;
 const EDIT_ASSISTANT: usize = 254;
+/// Ctrl+Shift+PageUp / PageDown: move the current tab, as GTK.
+const MOVE_TAB_LEFT: usize = 257;
+/// A table tool's Copy menu.
+const TABLE_COPY_MARKDOWN: usize = 259;
+const TABLE_COPY_IMAGE: usize = 260;
+const MOVE_TAB_RIGHT: usize = 258;
 const TAB_STRIP: usize = 109;
 const TAB_CLASS: *const u16 = windows_sys::w!("SuperMD.Tabs");
 const LIGHT: usize = 112;
@@ -4681,6 +4687,44 @@ impl Window {
     }
 
     /// A click on a rendered block brings its Markdown back, caret first.
+    /// A table's hover tool: Edit shows its source (Live); Copy offers GTK's
+    /// Copy as Markdown and Copy as image.
+    unsafe fn table_tool(&self, owner: HWND, surface: HWND, packed: isize) {
+        let (slot, tool) = ((packed >> 2) as usize, packed & 3);
+        if tool == read_surface::TABLE_EDIT {
+            self.embed_click(surface);
+            return;
+        }
+        let Some(anchor) = read_surface::tool_rect(surface, slot, tool) else {
+            return;
+        };
+        let colors = self.colors();
+        let items = [
+            menu::Item::new(TABLE_COPY_MARKDOWN, crate::i18n::tr("Copy as Markdown")).icon(Icon::Table),
+            menu::Item::new(TABLE_COPY_IMAGE, crate::i18n::tr("Copy as image")).icon(Icon::Image),
+        ];
+        let action = menu::show(
+            owner,
+            anchor,
+            &items,
+            menu::Style { background: colors.surface, selected: colors.tabs, ink: colors.text, font: self.font.get() },
+        );
+        let copied = match action {
+            TABLE_COPY_MARKDOWN => read_surface::table_markdown(surface, slot)
+                .is_some_and(|text| crate::clipboard::write_text(owner, &text)),
+            TABLE_COPY_IMAGE => {
+                read_surface::hide_tools(surface, true);
+                let png = read_surface::table_rect(surface, slot).and_then(|rect| capture_region(surface, rect));
+                read_surface::hide_tools(surface, false);
+                png.is_some_and(|png| crate::clipboard::write_image(owner, &png, None))
+            }
+            _ => false,
+        };
+        if copied && surface == self.reader.get() {
+            read_surface::toast(surface, "Copied");
+        }
+    }
+
     unsafe fn embed_click(&self, hwnd: HWND) {
         let Some((first, ..)) = self.live_embeds.borrow().get(hwnd).and_then(|embed| embed.block) else {
             return;
@@ -6084,6 +6128,53 @@ fn base64_encode(data: &[u8]) -> String {
     out
 }
 
+/// `rect` (screen pixels) of what `hwnd` shows, as a PNG.
+unsafe fn capture_region(hwnd: HWND, rect: RECT) -> Option<Vec<u8>> {
+    let mut client = RECT::default();
+    GetClientRect(hwnd, &mut client);
+    let (w, h) = (client.right.max(1), client.bottom.max(1));
+    let screen = GetDC(hwnd);
+    let memory = CreateCompatibleDC(screen);
+    let mut info = BITMAPINFO::default();
+    info.bmiHeader.biSize = std::mem::size_of_val(&info.bmiHeader) as u32;
+    info.bmiHeader.biWidth = w;
+    info.bmiHeader.biHeight = -h;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    let mut bits = null_mut();
+    let bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+    if bitmap.is_null() || bits.is_null() {
+        DeleteDC(memory);
+        ReleaseDC(hwnd, screen);
+        return None;
+    }
+    let previous = SelectObject(memory, bitmap);
+    if windows_sys::Win32::Storage::Xps::PrintWindow(hwnd, memory, 3) == 0 {
+        BitBlt(memory, 0, 0, w, h, screen, 0, 0, SRCCOPY);
+    }
+    let mut origin = POINT::default();
+    ClientToScreen(hwnd, &mut origin);
+    let (left, top) = ((rect.left - origin.x).clamp(0, w), (rect.top - origin.y).clamp(0, h));
+    let (right, bottom) = ((rect.right - origin.x).clamp(left, w), (rect.bottom - origin.y).clamp(top, h));
+    let pixels = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
+    let mut rgb = Vec::with_capacity(((right - left) * (bottom - top) * 3) as usize);
+    for row in top..bottom {
+        let line = &pixels[((row * w + left) * 4) as usize..((row * w + right) * 4) as usize];
+        for pixel in line.chunks_exact(4) {
+            rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+        }
+    }
+    SelectObject(memory, previous);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(hwnd, screen);
+    let image = image::RgbImage::from_raw((right - left) as u32, (bottom - top) as u32, rgb)?;
+    let mut data = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut data), image::ImageFormat::Png).ok()?;
+    Some(data)
+}
+
 /// What the window shows, as an image no wider than `width`, for agents.
 unsafe fn capture_view(hwnd: HWND, width: u32, jpeg: bool) -> Result<(Vec<u8>, u32, u32), String> {
     let mut client = RECT::default();
@@ -7007,6 +7098,10 @@ unsafe extern "system" fn edit_proc(
             window.embed_click(wparam as HWND);
             return 0;
         }
+        read_surface::TABLE_TOOL => {
+            window.table_tool(GetParent(hwnd), wparam as HWND, lparam);
+            return 0;
+        }
         read_surface::EMBED_STEP => {
             window.embed_step(GetParent(hwnd), wparam as HWND, lparam);
             return 0;
@@ -7480,6 +7575,7 @@ unsafe extern "system" fn window_proc(
         }
         read_surface::READER_SOURCE => window.split_click(wparam),
         READER_MEDIA => window.view_media(hwnd, wparam),
+        read_surface::TABLE_TOOL => window.table_tool(hwnd, wparam as HWND, lparam),
         READER_STEP => window.step_action(hwnd, wparam, lparam),
         READER_RUN => window.run_cell(hwnd, wparam),
         crate::media::WEB_READY => {
@@ -7733,6 +7829,17 @@ unsafe extern "system" fn window_proc(
             (REOPEN_TAB, 0) => window.reopen_closed(hwnd),
             (INSERT_MEDIA, 0) => window.insert_media(hwnd),
             (NEW_TAB, 0) => window.new_tab(hwnd),
+            (command @ (MOVE_TAB_LEFT | MOVE_TAB_RIGHT), 0) => {
+                // The others keep their order; only the current tab's place changes.
+                let count = window.inactive.borrow().len() + 1;
+                let at = window.active.get();
+                let to = if command == MOVE_TAB_LEFT { at.checked_sub(1) } else { (at + 1 < count).then_some(at + 1) };
+                if let Some(to) = to {
+                    window.active.set(to);
+                    window.refresh_tabs(hwnd);
+                    let _ = window.persist();
+                }
+            }
             (command @ (NEXT_TAB | PREVIOUS_TAB), 0) => {
                 let count = window.inactive.borrow().len() + 1;
                 let step = if command == NEXT_TAB { 1 } else { count - 1 };
@@ -8294,6 +8401,8 @@ pub fn run() {
                 let command = match (event.wParam, shift) {
                     (9, false) | (0x22, false) => NEXT_TAB,
                     (9, true) | (0x21, false) => PREVIOUS_TAB,
+                    (0x21, true) => MOVE_TAB_LEFT,
+                    (0x22, true) => MOVE_TAB_RIGHT,
                     (79, false) => OPEN,
                     (70, true) => SEARCH_FOLDER,
                     (70, false) => FIND,

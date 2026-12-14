@@ -59,6 +59,16 @@ pub const READER_INPUT: u32 = WM_APP + 71;
 pub const READER_SOURCE: u32 = WM_APP + 72;
 pub const EMBED_HEIGHT: u32 = WM_APP + 60;
 pub const EMBED_CLICK: u32 = WM_APP + 61;
+/// A table's hover tool was pressed: `wparam` the surface, `lparam`
+/// `slot << 2 | tool` (`TABLE_COPY`, `TABLE_EDIT`). Posted to the parent.
+pub const TABLE_TOOL: u32 = WM_APP + 64;
+pub const TABLE_COPY: isize = 0;
+pub const TABLE_EDIT: isize = 1;
+/// GTK's table tools: a round button at a table's top right (beside it
+/// when there is room), Copy, and in Live Edit below it.
+const TOOL_RADIUS: f32 = 17.0;
+const TABLE_COPY_ICON: &str = include_str!("../../icons/ContentCopy.svg");
+const TABLE_EDIT_ICON: &str = include_str!("../../icons/EditNote.svg");
 pub const EMBED_STEP: u32 = WM_APP + 62;
 pub const EMBED_MEDIA: u32 = WM_APP + 63;
 /// Room an embedded surface keeps at each side, for the step cards' and
@@ -261,6 +271,12 @@ struct Surface {
     callout_icons: HashMap<&'static str, Vec<ID2D1PathGeometry>>,
     table_at: Vec<Option<usize>>,
     tables: Vec<Table>,
+    /// The table under the pointer, whose tools are shown.
+    table_hover: Option<usize>,
+    /// Tools left out of the picture while a table is copied as an image.
+    tools_hidden: bool,
+    /// The last press on a Live table (time, table), for double-click to edit.
+    table_press: Option<(u32, usize)>,
     horizontal: HashMap<usize, f32>,
     active_wide: Option<usize>,
     highlight: Range<usize>,
@@ -344,6 +360,9 @@ impl Surface {
             callout_icons: HashMap::new(),
             table_at: Vec::new(),
             tables: Vec::new(),
+            table_hover: None,
+            tools_hidden: false,
+            table_press: None,
             horizontal: HashMap::new(),
             active_wide: None,
             highlight: 0..0,
@@ -2051,6 +2070,43 @@ impl Surface {
             }
             target.PopAxisAlignedClip();
         }
+        // The hovered table's tools, over everything but the focus ring.
+        if let Some(slot) = self.table_hover.filter(|_| !self.tools_hidden) {
+            for icon in [TABLE_COPY_ICON, TABLE_EDIT_ICON] {
+                if !self.callout_icons.contains_key(icon) {
+                    if let Some(paths) = crate::icons::load_geometries(&self.factory, icon) {
+                        self.callout_icons.insert(icon, paths);
+                    }
+                }
+            }
+            for (tool, cx, cy) in self.table_tools(slot) {
+                let centre = Vector2 { X: cx, Y: cy - self.scroll };
+                let disc = D2D1_ELLIPSE { point: centre, radiusX: TOOL_RADIUS, radiusY: TOOL_RADIUS };
+                target.FillEllipse(&disc, &surface);
+                accent.SetColor(&D2D1_COLOR_F { a: 0.16, ..ink(self.colors.accent) });
+                target.FillEllipse(&disc, &accent);
+                accent.SetColor(&D2D1_COLOR_F { a: 0.3, ..ink(self.colors.accent) });
+                target.DrawEllipse(&disc, &accent, 1.0, None);
+                accent.SetColor(&ink(self.colors.accent));
+                let icon = if tool == TABLE_COPY { TABLE_COPY_ICON } else { TABLE_EDIT_ICON };
+                if let Some(paths) = self.callout_icons.get(icon) {
+                    let mut transform = Matrix3x2::default();
+                    target.GetTransform(&mut transform);
+                    let glyph = 18.0 / 24.0;
+                    target.SetTransform(&Matrix3x2 {
+                        M11: transform.M11 * glyph,
+                        M22: transform.M22 * glyph,
+                        M31: transform.M31 + (cx - 9.0) * transform.M11,
+                        M32: transform.M32 + (cy - self.scroll - 9.0) * transform.M22,
+                        ..Default::default()
+                    });
+                    for path in paths {
+                        target.FillGeometry(path, &accent, None::<&ID2D1Brush>);
+                    }
+                    target.SetTransform(&transform);
+                }
+            }
+        }
         // The keyboard focus ring around the focused control (Tab).
         if self.focus.is_some() && GetFocus() == hwnd {
             let strong = crate::chrome::STRONG_FOCUS.load(std::sync::atomic::Ordering::Relaxed);
@@ -2261,6 +2317,24 @@ impl Surface {
 
     /// What can be copied at a page point: the picture or formula under it,
     /// the table or code block it is in.
+    /// The table or code of block `index` (no pictures), as Copy offers them.
+    fn copyables_of(&self, index: usize) -> Vec<Copyable> {
+        let mut found = Vec::new();
+        if let Some(table) = self.table_at.get(index).copied().flatten().map(|slot| &self.tables[slot]) {
+            let mut rows: Vec<String> = table
+                .rows
+                .clone()
+                .map(|row| crate::read_layout::row_markdown(&self.blocks[row]))
+                .collect();
+            if self.blocks[table.rows.start].table_header && !rows.is_empty() {
+                let columns = rows[0].matches(" | ").count() + 1;
+                rows.insert(1, format!("|{}", "---|".repeat(columns)));
+            }
+            found.push(Copyable::Table(rows.join("\n")));
+        }
+        found
+    }
+
     fn copyables(&self, x: f32, y: f32) -> Vec<Copyable> {
         let mut found = Vec::new();
         let index = self.block_at((y + self.scroll).max(0.0));
@@ -2297,18 +2371,7 @@ impl Surface {
                 }
             }
         }
-        if let Some(table) = self.table_at[index].map(|slot| &self.tables[slot]) {
-            let mut rows: Vec<String> = table
-                .rows
-                .clone()
-                .map(|row| crate::read_layout::row_markdown(&self.blocks[row]))
-                .collect();
-            if self.blocks[table.rows.start].table_header && !rows.is_empty() {
-                let columns = rows[0].matches(" | ").count() + 1;
-                rows.insert(1, format!("|{}", "---|".repeat(columns)));
-            }
-            found.push(Copyable::Table(rows.join("\n")));
-        }
+        found.extend(self.copyables_of(index));
         if let Some(header) = &tile.code {
             found.push(Copyable::Code(header.source.clone()));
         }
@@ -2502,6 +2565,62 @@ impl Surface {
             );
         }
         Some(String::from_utf16_lossy(&units))
+    }
+
+    /// A laid-out table's frame in content coordinates: x, top, width, bottom.
+    fn table_box(&self, slot: usize) -> Option<(f32, f32, f32, f32)> {
+        let table = self.tables.get(slot)?;
+        let columns = table.columns.as_deref()?;
+        let (first, last) = (table.rows.start, table.rows.end.checked_sub(1)?);
+        let line = self.tiles.get(&first)?.lines.first()?;
+        let end = self.tiles.get(&last)?;
+        let (left, _) = self.column();
+        let shift = self.horizontal.get(&first).copied().unwrap_or(0.0);
+        let x = left + line.x - 12.0 - shift;
+        let top = self.offsets[first] + line.y - 12.0;
+        Some((x, top, columns.iter().sum(), self.offsets[last] + end.body_bottom))
+    }
+
+    /// The tools of table `slot`: (tool, centre x, centre y in content coordinates).
+    fn table_tools(&self, slot: usize) -> Vec<(isize, f32, f32)> {
+        let Some((x, top, width, _)) = self.table_box(slot) else {
+            return Vec::new();
+        };
+        let (left, column) = self.column();
+        let room = left + column + if self.embedded { EMBED_MARGIN } else { 0.0 };
+        let right = x + width;
+        let r = TOOL_RADIUS;
+        // A narrow table keeps its tools in the gutter beside it, as GTK's.
+        let (cx, cy) = if right + 8.0 + 2.0 * r <= room {
+            (right + 8.0 + r, top + r)
+        } else {
+            (right.min(left + column) - 8.0 - r, top + 8.0 + r)
+        };
+        let mut tools = vec![(TABLE_COPY, cx, cy)];
+        if self.embedded {
+            tools.push((TABLE_EDIT, cx, cy + 2.0 * r + 6.0));
+        }
+        tools
+    }
+
+    /// The table (and its tools' gutter) under a page point.
+    fn table_under(&self, x: f32, y: f32) -> Option<usize> {
+        let content = y + self.scroll;
+        let index = self.block_at(content.max(0.0));
+        let slot = self.table_at.get(index).copied().flatten()?;
+        let (left, width, ..) = self.table_box(slot)?;
+        let reach = self.table_tools(slot).iter().map(|tool| tool.1 + TOOL_RADIUS).fold(left + width, f32::max);
+        (left..=reach).contains(&x).then_some(slot)
+    }
+
+    /// The hovered table's tool under a page point.
+    fn tool_at(&self, x: f32, y: f32) -> Option<(usize, isize)> {
+        let slot = self.table_hover?;
+        let content = y + self.scroll;
+        self.table_tools(slot)
+            .into_iter()
+            .find(|(_, cx, cy)| (x - cx).powi(2) + (content - cy).powi(2) <= TOOL_RADIUS * TOOL_RADIUS)
+            .map(|(tool, ..)| (slot, tool))
     }
 
     fn group(&self, index: usize) -> usize {
@@ -2868,6 +2987,73 @@ pub unsafe fn copyables(hwnd: HWND, screen: POINT) -> Vec<Copyable> {
     let scale = 96.0 / surface.dpi;
     let (x, y) = surface.page_point(point.x as f32 * scale, point.y as f32 * scale);
     surface.copyables(x, y)
+}
+
+/// Table `slot`'s Markdown, as Copy table gives it.
+pub unsafe fn table_markdown(hwnd: HWND, slot: usize) -> Option<String> {
+    let state = state(hwnd)?;
+    let surface = state.borrow();
+    let start = surface.tables.get(slot)?.rows.start;
+    surface.copyables_of(start).into_iter().find_map(|copyable| match copyable {
+        Copyable::Table(text) => Some(text),
+        _ => None,
+    })
+}
+
+/// Table `slot`'s frame on screen (the visible part), in screen pixels.
+pub unsafe fn table_rect(hwnd: HWND, slot: usize) -> Option<RECT> {
+    let state = state(hwnd)?;
+    let surface = state.borrow();
+    let (x, top, width, bottom) = surface.table_box(slot)?;
+    let scale = surface.dpi / 96.0;
+    let origin = (surface.view_x_origin(), surface.view_y_origin());
+    let to_px = |page_x: f32, page_y: f32| {
+        (
+            ((page_x * surface.zoom + origin.0) * scale).round() as i32,
+            (((page_y - surface.scroll) * surface.zoom + origin.1) * scale).round() as i32,
+        )
+    };
+    let (left, top) = to_px(x, top);
+    let (right, bottom) = to_px(x + width, bottom);
+    let mut client = RECT::default();
+    GetClientRect(hwnd, &mut client);
+    let mut rect = RECT {
+        left: left.max(0),
+        top: top.max(0),
+        right: right.min(client.right),
+        bottom: bottom.min(client.bottom),
+    };
+    if rect.right <= rect.left || rect.bottom <= rect.top {
+        return None;
+    }
+    ClientToScreen(hwnd, (&mut rect as *mut RECT).cast());
+    ClientToScreen(hwnd, (&mut rect.right as *mut i32).cast());
+    Some(rect)
+}
+
+/// The tool's place on screen, for its menu.
+pub unsafe fn tool_rect(hwnd: HWND, slot: usize, tool: isize) -> Option<RECT> {
+    let state = state(hwnd)?;
+    let surface = state.borrow();
+    let (_, cx, cy) = surface.table_tools(slot).into_iter().find(|found| found.0 == tool)?;
+    let scale = surface.dpi / 96.0;
+    let x = ((cx * surface.zoom + surface.view_x_origin()) * scale).round() as i32;
+    let y = (((cy - surface.scroll) * surface.zoom + surface.view_y_origin()) * scale).round() as i32;
+    let r = (TOOL_RADIUS * surface.zoom * scale).round() as i32;
+    let mut point = POINT { x: x - r, y: y + r };
+    ClientToScreen(hwnd, &mut point);
+    Some(RECT { left: point.x, top: point.y, right: point.x + 2 * r, bottom: point.y })
+}
+
+/// Leave the table tools out of what is drawn (for a picture of a table).
+pub unsafe fn hide_tools(hwnd: HWND, hidden: bool) {
+    if let Some(state) = state(hwnd) {
+        state.borrow_mut().tools_hidden = hidden;
+        InvalidateRect(hwnd, null(), 0);
+        if hidden {
+            UpdateWindow(hwnd);
+        }
+    }
 }
 
 pub fn is_diagram(block: &Block) -> bool {
@@ -3479,6 +3665,18 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 }
             } else {
                 let (px, py) = surface.page_point(x, y);
+                let table = surface.table_under(px, py);
+                if table != surface.table_hover {
+                    surface.table_hover = table;
+                    let mut track = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    TrackMouseEvent(&mut track);
+                    InvalidateRect(hwnd, null(), 0);
+                }
                 let link = surface.link_at(px, py);
                 if link != surface.hovered_link {
                     surface.hovered_link = link;
@@ -3513,6 +3711,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
         }
         WM_MOUSELEAVE => {
             let mut surface = state.borrow_mut();
+            if surface.table_hover.take().is_some() {
+                InvalidateRect(hwnd, null(), 0);
+            }
             if surface.hovered_link.take().is_some() {
                 surface.show_link_tip(hwnd);
             }
@@ -3627,6 +3828,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                         }
                     }
                     let (x, y) = surface.page_point(x, y);
+                    if let Some((slot, tool)) = surface.tool_at(x, y) {
+                        PostMessageW(GetParent(hwnd), TABLE_TOOL, hwnd as usize, (slot as isize) << 2 | tool);
+                        return 0;
+                    }
                     let index = surface.block_at(scroll + y);
                     let arrow = (surface.active_wide == Some(surface.group(index)))
                         .then(|| surface.arrow_hit(index, x, y))
@@ -3685,6 +3890,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                     } else if let Some(media) = surface
                         .media_at(index, x, y)
                         .filter(|_| surface.link_at(x, y).is_none())
+                        // Shift+click edits a rendered picture's source, as GTK.
+                        .filter(|_| !(surface.embedded && crate::platform::modifiers() == crate::editor::Modifiers::Shift))
                     {
                         if surface.embedded {
                             PostMessageW(GetParent(hwnd), EMBED_MEDIA, hwnd as usize, media as isize);
@@ -3693,6 +3900,19 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                         }
                         return 0;
                     } else if surface.embedded {
+                        // A table, as GTK's, takes a double-click (or its Edit
+                        // tool, or Shift+click) to show its source.
+                        if let Some(table) = surface.table_at.get(index).copied().flatten() {
+                            let now = GetMessageTime() as u32;
+                            let double = surface
+                                .table_press
+                                .is_some_and(|(at, last)| last == table && now.wrapping_sub(at) <= windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime());
+                            surface.table_press = Some((now, table));
+                            if !double && crate::platform::modifiers() != crate::editor::Modifiers::Shift {
+                                return 0;
+                            }
+                            surface.table_press = None;
+                        }
                         // Anywhere else edits the block, unless Ctrl+click
                         // is about to follow a link (on button up).
                         if crate::platform::modifiers() != crate::editor::Modifiers::Ctrl || surface.link_at(x, y).is_none() {
