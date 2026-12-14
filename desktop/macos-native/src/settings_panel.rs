@@ -637,6 +637,28 @@ fn text(mtm: MainThreadMarker, view: &NSView, value: &str, x: f64, y: f64, width
     height
 }
 
+/// A link (`title`, opening `url`) at (`x`, `y`) in a flipped view; its width.
+fn link(mtm: MainThreadMarker, view: &NSView, title: &str, url: &str, x: f64, y: f64) -> f64 {
+    let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
+    let font = NSFont::systemFontOfSize(15.0);
+    let attributes: Retained<objc2_foundation::NSDictionary<NSString, AnyObject>> = unsafe {
+        objc2_foundation::NSDictionary::from_slices(
+            &[objc2_app_kit::NSLinkAttributeName, objc2_app_kit::NSFontAttributeName],
+            &[&*NSString::from_str(url) as &AnyObject, &*font as &AnyObject],
+        )
+    };
+    let styled = unsafe { objc2_foundation::NSAttributedString::new_with_attributes(&NSString::from_str(title), &attributes) };
+    // A selectable label with its attributes kept opens the link on a click.
+    label.setSelectable(true);
+    label.setAllowsEditingTextAttributes(true);
+    label.setAttributedStringValue(&styled);
+    label.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityLinkRole }));
+    let size = label.fittingSize();
+    label.setFrame(NSRect::new(NSPoint::new(x, y), size));
+    view.addSubview(&label);
+    size.width.ceil()
+}
+
 pub(crate) fn flipped_page(mtm: MainThreadMarker, height: f64) -> Retained<NSView> {
     let page: Retained<Flipped> = unsafe { msg_send![Flipped::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, height))] };
     Retained::into_super(page)
@@ -679,7 +701,11 @@ fn about_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
     y += text(mtm, &page, "Reze", 24.0, y, 520.0, 26.0, true, false) + 4.0;
     y += text(mtm, &page, &format!("Version {}", env!("CARGO_PKG_VERSION")), 24.0, y, 520.0, 15.0, false, true) + 14.0;
     y += text(mtm, &page, "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.", 24.0, y, 520.0, 15.0, false, false) + 14.0;
-    y += text(mtm, &page, "reze.agichaos.dev  ·  github.com/YashMahawa/reze", 24.0, y, 520.0, 15.0, false, true) + 14.0;
+    // The site and the source, as links (GTK's README links the same site).
+    let website = link(mtm, &page, "reze.vexlor.dev", reze_services::WEBSITE_URL, 24.0, y);
+    text(mtm, &page, "·", 24.0 + website + 8.0, y, 12.0, 15.0, false, true);
+    link(mtm, &page, "github.com/YashMahawa/reze", reze_services::SOURCE_URL, 24.0 + website + 24.0, y);
+    y += 20.0 + 14.0;
     button(mtm, &page, "Report a bug", target, objc2::sel!(reportBug:), y);
     page
 }

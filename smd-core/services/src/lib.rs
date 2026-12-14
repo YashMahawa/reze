@@ -7,3 +7,7 @@ mod private;
 
 /// Where every app's Report a bug opens: a new issue on GitHub.
 pub const REPORT_BUG_URL: &str = "https://github.com/YashMahawa/reze/issues/new";
+/// The website, as the README and About pages link it.
+pub const WEBSITE_URL: &str = "https://reze.vexlor.dev";
+/// The source code.
+pub const SOURCE_URL: &str = "https://github.com/YashMahawa/reze";
