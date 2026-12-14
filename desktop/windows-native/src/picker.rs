@@ -199,37 +199,6 @@ pub unsafe fn sheet_frame(dialog: HWND, width: i32, height: i32) {
     }
 }
 
-/// GTK's sheet on an existing dialog at its current size, with a hairline
-/// `edge` (COLORREF) painted round it.
-pub unsafe fn adopt_sheet(dialog: HWND, edge: u32) {
-    let mut rect = RECT::default();
-    GetClientRect(dialog, &mut rect);
-    sheet_frame(dialog, rect.right, rect.bottom);
-    SetWindowSubclass(dialog, Some(sheet_proc), 9, edge as usize);
-}
-
-unsafe extern "system" fn sheet_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, edge: usize) -> LRESULT {
-    if msg == WM_NCDESTROY {
-        RemoveWindowSubclass(hwnd, Some(sheet_proc), id);
-    }
-    let result = DefSubclassProc(hwnd, msg, wparam, lparam);
-    if msg == WM_PAINT {
-        let mut rect = RECT::default();
-        GetClientRect(hwnd, &mut rect);
-        let dc = GetDC(hwnd);
-        let pen = CreatePen(PS_SOLID, 1, edge as u32);
-        let old_pen = SelectObject(dc, pen as HGDIOBJ);
-        let old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        let radius = sheet_radius(hwnd) * 2;
-        RoundRect(dc, 0, 0, rect.right, rect.bottom, radius, radius);
-        SelectObject(dc, old_brush);
-        SelectObject(dc, old_pen);
-        DeleteObject(pen as HGDIOBJ);
-        ReleaseDC(hwnd, dc);
-    }
-    result
-}
-
 /// The sheet's corner radius in physical pixels.
 pub unsafe fn sheet_radius(dialog: HWND) -> i32 {
     28 * GetDpiForWindow(dialog).max(96) as i32 / 96

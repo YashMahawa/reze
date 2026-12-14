@@ -4,7 +4,7 @@ use crate::{
     export::{self, Format},
     find,
     icons::{Icon, Icons},
-    live, media, menu, picker, presenter, prompt, read_surface, reader, seed,
+    live, media, menu, picker, presenter, read_surface, reader, seed,
     session::{Mode, Session, Theme},
     settings, sidebar,
     storage::{self, OpenNote},
@@ -3276,7 +3276,7 @@ impl Window {
             hwnd,
             &text,
             &changes,
-            prompt::Style {
+            crate::repair::Style {
                 background: colors.canvas,
                 surface: colors.surface,
                 text: colors.text,
@@ -5914,26 +5914,19 @@ pub(crate) fn wide(text: &str) -> Vec<u16> {
 }
 
 unsafe fn message(parent: HWND, text: &str, style: u32) -> i32 {
+    // Reze's own sheet, sized to its text (notice.rs), as every dialog.
     let text = crate::i18n::tr(text);
-    let window = (GetWindowLongPtrW(parent, GWLP_USERDATA) as *const Window).as_ref();
-    let colors = window.map_or_else(
-        || palette_from(accents::roles(accents::SYSTEM, None, None, false)),
-        Window::colors,
-    );
-    let font = window.map_or(null_mut(), |window| window.font.get());
-    prompt::show(
-        parent,
-        text,
-        style & 0x0f == MB_YESNO,
-        prompt::Style {
-            background: colors.canvas,
-            surface: colors.surface,
-            text: colors.text,
-            accent: colors.accent,
-            on_accent: colors.on_accent,
-            font,
-        },
-    )
+    if style & 0x0f == MB_YESNO {
+        let buttons = [crate::i18n::tr("No"), crate::i18n::tr("Yes")];
+        let default = if style & 0xf00 == MB_DEFBUTTON2 { 0 } else { 1 };
+        match crate::notice::ask_default(parent, &text, &[&buttons[0], &buttons[1]], default) {
+            Some(1) => IDYES,
+            _ => IDNO,
+        }
+    } else {
+        crate::notice::tell(parent, &text);
+        IDOK
+    }
 }
 
 const MEDIA_FILTER: &str = "Images\0*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg;*.bmp;*.avif\0All files\0*.*\0\0";

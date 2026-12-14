@@ -1,4 +1,15 @@
-use crate::{chrome::Canvas, picker, prompt::Style};
+use crate::{chrome::Canvas, picker};
+use windows_sys::Win32::Graphics::Gdi::HFONT;
+
+/// The repair sheet's colours (COLORREF) and font.
+pub struct Style {
+    pub background: u32,
+    pub surface: u32,
+    pub text: u32,
+    pub accent: u32,
+    pub on_accent: u32,
+    pub font: HFONT,
+}
 use smd_document::repair::Repair;
 use std::{
     cell::{Cell, RefCell},

@@ -7,7 +7,7 @@ use std::ptr::null;
 use std::sync::Mutex;
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, RECT, WPARAM},
-    Graphics::{Dwm::*, Gdi::*},
+    Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         Controls::{DRAWITEMSTRUCT, ODS_FOCUS},
@@ -36,6 +36,8 @@ const WIDTH: i32 = 440;
 struct Model<'a> {
     text: &'a str,
     buttons: &'a [&'a str],
+    /// The button Enter presses (focused first).
+    default: usize,
     colors: Colors,
     chrome: Canvas,
     brush: Cell<HBRUSH>,
@@ -56,6 +58,12 @@ pub unsafe fn tell(owner: HWND, text: &str) {
 
 /// Ask with the given buttons, the last one primary; `None` when dismissed.
 pub unsafe fn ask(owner: HWND, text: &str, buttons: &[&str]) -> Option<usize> {
+    ask_default(owner, text, buttons, buttons.len().saturating_sub(1))
+}
+
+/// As `ask`, with Enter on button `default` (a question whose primary
+/// answer discards something keeps the safe one under Enter).
+pub unsafe fn ask_default(owner: HWND, text: &str, buttons: &[&str], default: usize) -> Option<usize> {
     let colors = COLORS.lock().ok().and_then(|colors| *colors).unwrap_or(Colors {
         background: 0x00f8f3fb,
         text: 0x001c1b1f,
@@ -67,6 +75,7 @@ pub unsafe fn ask(owner: HWND, text: &str, buttons: &[&str]) -> Option<usize> {
     let model = Model {
         text,
         buttons,
+        default: default.min(buttons.len().saturating_sub(1)),
         colors,
         chrome: Canvas::default(),
         brush: Cell::new(CreateSolidBrush(colors.background)),
@@ -103,26 +112,11 @@ unsafe fn install(hwnd: HWND, model: &Model) {
     let text = text_rect(hwnd, model);
     let width = scale(hwnd, WIDTH);
     let height = text.bottom + scale(hwnd, 26 + 40 + 22);
-    let owner = GetWindow(hwnd, GW_OWNER);
-    let mut frame = RECT::default();
-    if owner.is_null() || GetWindowRect(owner, &mut frame) == 0 {
-        frame = RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) };
-    }
-    SetWindowPos(
-        hwnd,
-        std::ptr::null_mut(),
-        (frame.left + frame.right - width) / 2,
-        (frame.top + frame.bottom - height) / 2,
-        width,
-        height,
-        SWP_NOZORDER,
-    );
-    let corners = DWMWCP_ROUND;
-    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&corners as *const i32).cast(), 4);
-    let edge = mix(model.colors.background, model.colors.text, 16);
-    DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, (&edge as *const u32).cast(), 4);
+    // GTK's sheet: centred on the window, rounded by its region (DWM's
+    // corners are not drawn everywhere, a VM's included); the edge is painted.
+    crate::picker::sheet_frame(hwnd, width, height);
     let mut right = width - scale(hwnd, 20);
-    let mut last: HWND = std::ptr::null_mut();
+    let mut focus: HWND = std::ptr::null_mut();
     for (index, title) in model.buttons.iter().enumerate().rev() {
         let dc = GetDC(hwnd);
         let old = SelectObject(dc, model.colors.font as HFONT);
@@ -148,11 +142,11 @@ unsafe fn install(hwnd: HWND, model: &Model) {
         );
         SendMessageW(button, WM_SETFONT, model.colors.font as usize, 1);
         right -= scale(hwnd, 8);
-        if last.is_null() {
-            last = button;
+        if index == model.default {
+            focus = button;
         }
     }
-    SetFocus(last);
+    SetFocus(focus);
 }
 
 fn mix(a: u32, b: u32, percent: u32) -> u32 {
@@ -188,6 +182,13 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
             let mut text = text_rect(hwnd, model);
             DrawTextW(dc, wide(model.text).as_ptr(), -1, &mut text, DT_WORDBREAK | DT_NOPREFIX);
             SelectObject(dc, old);
+            let pen = CreatePen(PS_SOLID, 1, mix(colors.background, colors.text, 16));
+            let (old_pen, old_brush) = (SelectObject(dc, pen as HGDIOBJ), SelectObject(dc, GetStockObject(NULL_BRUSH)));
+            let radius = crate::picker::sheet_radius(hwnd) * 2;
+            RoundRect(dc, 0, 0, area.right, area.bottom, radius, radius);
+            SelectObject(dc, old_brush);
+            SelectObject(dc, old_pen);
+            DeleteObject(pen as HGDIOBJ);
             EndPaint(hwnd, &paint);
             return 1;
         }

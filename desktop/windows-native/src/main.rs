@@ -56,7 +56,6 @@ mod presenter;
 #[cfg(any(windows, test))]
 mod projection;
 #[cfg(windows)]
-mod prompt;
 #[cfg(any(windows, test))]
 mod python;
 #[cfg(windows)]
