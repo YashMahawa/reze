@@ -532,6 +532,12 @@ struct Window {
     /// Startup is reopening the last session's tabs: they load without
     /// being shown (one activation at the end), as GTK restores them.
     restoring: Cell<bool>,
+    /// A tab being dragged (pressed in the strip): where the press began,
+    /// and whether it has moved far enough to count as a drag.
+    tab_drag: Cell<Option<(POINT, bool)>>,
+    /// The first tab the strip shows; kept still while a tab is dragged, so
+    /// the strip does not scroll under the pointer.
+    tab_first: Cell<usize>,
     font: Cell<HFONT>,
 }
 
@@ -1125,15 +1131,23 @@ impl Window {
                 *width = (*width).min(cap);
             }
         }
-        let mut first = 0;
+        // The strip keeps its place, as a browser's: it scrolls only to
+        // bring the active tab whole into view, or to fill space at its end
+        // (never while a tab is dragged, which would move tabs under it).
         let active = self.active.get();
-        if let Some(through_active) = widths.get(..=active) {
-            let mut occupied: i32 = through_active.iter().map(|width| width + gap).sum();
-            while first < active && occupied > limit {
-                occupied -= widths[first] + gap;
+        let mut first = self.tab_first.get().min(active).min(widths.len().saturating_sub(1));
+        let span = |range: std::ops::Range<usize>| widths[range].iter().map(|width| width + gap).sum::<i32>();
+        if active < widths.len() {
+            while first < active && span(first..active + 1) > limit {
                 first += 1;
             }
+            if self.tab_drag.get().is_none() {
+                while first > 0 && span(first - 1..widths.len()) <= limit {
+                    first -= 1;
+                }
+            }
         }
+        self.tab_first.set(first);
         let mut x = 0;
         let mut tabs = Vec::new();
         for (index, nominal) in widths.into_iter().enumerate().skip(first) {
@@ -2766,6 +2780,15 @@ impl Window {
         self.active.set(inactive.len());
         drop(inactive);
         self.activate(parent);
+    }
+
+    /// Whether a dragged tab at `point` (strip coordinates) is far enough
+    /// from the strip to become a window of its own.
+    unsafe fn tab_outside(&self, strip: HWND, point: POINT) -> bool {
+        let mut rect: RECT = std::mem::zeroed();
+        GetClientRect(strip, &mut rect);
+        let margin = self.scale(strip, 48);
+        point.y < rect.top - margin || point.y > rect.bottom + margin
     }
 
     /// A tab's menu, as GTK's: move it to a window of its own, or close it.
@@ -6220,9 +6243,56 @@ unsafe extern "system" fn tabs_proc(
                     window.close_tab_at(parent, *index);
                 } else {
                     window.select(parent, *index);
+                    // Dragged along the strip it moves; dropped away from
+                    // the window's tabs it becomes a window, as GTK's.
+                    window.tab_drag.set(Some((point, false)));
+                    SetCapture(hwnd);
                 }
             } else if msg == WM_LBUTTONDOWN && PtInRect(&plus, point) != 0 {
                 window.new_tab(parent);
+            }
+        }
+        WM_MOUSEMOVE => {
+            let Some((start, dragging)) = window.tab_drag.get() else { return 0 };
+            let point = POINT {
+                x: lparam as i16 as i32,
+                y: (lparam >> 16) as i16 as i32,
+            };
+            let threshold = window.scale(hwnd, 8);
+            if !dragging && (point.x - start.x).abs() < threshold && (point.y - start.y).abs() < threshold {
+                return 0;
+            }
+            window.tab_drag.set(Some((start, true)));
+            let (tabs, _) = window.tab_rects(hwnd);
+            let active = window.active.get();
+            // Over another tab (at any height): the dragged tab takes its place.
+            let over = tabs.iter().find(|(_, rect)| point.x >= rect.left && point.x < rect.right);
+            if let Some((index, _)) = over.filter(|(index, _)| *index != active) {
+                window.active.set(*index);
+                window.refresh_tabs(parent);
+            }
+            SetCursor(LoadCursorW(null_mut(), if window.tab_outside(hwnd, point) { IDC_SIZEALL } else { IDC_ARROW }));
+        }
+        WM_LBUTTONUP => {
+            let Some((_, dragging)) = window.tab_drag.take() else { return 0 };
+            ReleaseCapture();
+            let point = POINT {
+                x: lparam as i16 as i32,
+                y: (lparam >> 16) as i16 as i32,
+            };
+            InvalidateRect(hwnd, null(), 0);
+            if dragging {
+                let count = window.inactive.borrow().len() + 1;
+                if count > 1 && window.tab_outside(hwnd, point) {
+                    window.move_to_window(parent, window.active.get());
+                } else {
+                    let _ = window.persist();
+                }
+            }
+        }
+        WM_CAPTURECHANGED => {
+            if window.tab_drag.take().is_some_and(|(_, dragging)| dragging) {
+                let _ = window.persist();
             }
         }
         WM_RBUTTONUP => {
@@ -8371,6 +8441,8 @@ pub fn run() {
         document: RefCell::new(Document { mode: Mode::Live, ..Default::default() }),
         populating: Cell::new(false),
         restoring: Cell::new(false),
+        tab_drag: Cell::new(None),
+        tab_first: Cell::new(0),
         font: Cell::new(null_mut()),
         palette: Cell::new(palette_from(accents::roles(
             accents::SYSTEM,
