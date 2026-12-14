@@ -285,7 +285,7 @@ fn newer(release: &serde_json::Value, current: &str) -> Result<Option<String>, S
 
 fn open_releases(widget: &impl IsA<gtk::Widget>) {
     let window = widget.root().and_downcast::<gtk::Window>();
-    gtk::UriLauncher::new(RELEASES).launch(window.as_ref(), gio::Cancellable::NONE, |_| {});
+    crate::link_open::open_uri(window.as_ref(), RELEASES, |_| {});
 }
 
 pub(super) fn updates_page() -> gtk::Widget {

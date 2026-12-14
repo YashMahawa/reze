@@ -25,6 +25,7 @@ mod formula_job;
 mod formula_texture;
 mod graphics;
 mod link_preview;
+mod link_open;
 mod links;
 mod media_copy;
 mod memory;
@@ -2280,15 +2281,11 @@ impl DocumentWindow {
         match links::Destination::parse(href) {
             Some(links::Destination::External(uri)) => {
                 let target = Rc::downgrade(self);
-                gtk::UriLauncher::new(&uri).launch(
-                    Some(&host.window),
-                    gio::Cancellable::NONE,
-                    move |result| {
-                        if let (Err(error), Some(document)) = (result, target.upgrade()) {
-                            document.notify(&trf!("Could not open link. {error}", error = error));
-                        }
-                    },
-                );
+                link_open::open_uri(Some(host.window.upcast_ref()), &uri, move |result| {
+                    if let (Err(error), Some(document)) = (result, target.upgrade()) {
+                        document.notify(&trf!("Could not open link. {error}", error = error));
+                    }
+                });
             }
             Some(links::Destination::Heading(heading)) => self.reveal_linked_heading(heading),
             Some(links::Destination::Note { relative, heading }) => {

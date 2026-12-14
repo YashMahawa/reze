@@ -319,7 +319,7 @@ fn popup(view: &gtk::TextView, target: &Target, x: f64, y: f64) {
 
 fn launch(view: &gtk::TextView, url: &str) {
     let window = view.root().and_downcast::<gtk::Window>();
-    gtk::UriLauncher::new(url).launch(window.as_ref(), gio::Cancellable::NONE, |_| {});
+    crate::link_open::open_uri(window.as_ref(), url, |_| {});
 }
 
 fn notify(view: &gtk::TextView, message: &str) {

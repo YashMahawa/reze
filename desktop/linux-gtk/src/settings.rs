@@ -113,7 +113,7 @@ fn about() -> gtk::Box {
     report.set_halign(gtk::Align::Start);
     report.connect_clicked(|button| {
         let window = button.root().and_downcast::<gtk::Window>();
-        gtk::UriLauncher::new(reze_services::REPORT_BUG_URL).launch(window.as_ref(), gtk::gio::Cancellable::NONE, |_| {});
+        crate::link_open::open_uri(window.as_ref(), reze_services::REPORT_BUG_URL, |_| {});
     });
     section.append(&report);
     section
