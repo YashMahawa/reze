@@ -134,7 +134,7 @@
     <string name="your_files">ملفاتك</string>
     <string name="open_note">فتح ملاحظة</string>
     <string name="open_folder">فتح مجلد</string>
-    <string name="no_vault">بلا خزنة. بلا بيانات وصفية مخفية.</string>
+    <string name="no_vault">تبقى الملاحظات ملفات عادية في مجلداتك.</string>
     <string name="recent_notes">الملاحظات الأخيرة</string>
     <string name="clear_unpinned">مسح غير المثبّتة</string>
     <string name="navigate_up">الانتقال للأعلى</string>

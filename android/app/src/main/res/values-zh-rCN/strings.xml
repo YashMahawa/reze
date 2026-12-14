@@ -129,7 +129,7 @@
     <string name="your_files">您的文件</string>
     <string name="open_note">打开笔记</string>
     <string name="open_folder">打开文件夹</string>
-    <string name="no_vault">无需库。没有隐藏的元数据。</string>
+    <string name="no_vault">笔记始终是你文件夹中的普通文件。</string>
     <string name="recent_notes">最近的笔记</string>
     <string name="clear_unpinned">清除未固定的笔记</string>
     <string name="navigate_up">返回上一级</string>

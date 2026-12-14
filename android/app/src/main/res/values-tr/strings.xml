@@ -130,7 +130,7 @@
     <string name="your_files">Dosyalarınız</string>
     <string name="open_note">Not aç</string>
     <string name="open_folder">Klasör aç</string>
-    <string name="no_vault">Kasa yok. Gizli meta veri yok.</string>
+    <string name="no_vault">Notlar, klasörlerinizde düz dosyalar olarak kalır.</string>
     <string name="recent_notes">Son notlar</string>
     <string name="clear_unpinned">Sabitlenmemişleri temizle</string>
     <string name="navigate_up">Yukarı git</string>

@@ -129,7 +129,7 @@
     <string name="your_files">내 파일</string>
     <string name="open_note">노트 열기</string>
     <string name="open_folder">폴더 열기</string>
-    <string name="no_vault">보관함 없음. 숨겨진 메타데이터 없음.</string>
+    <string name="no_vault">노트는 폴더 안의 일반 파일로 남습니다.</string>
     <string name="recent_notes">최근 노트</string>
     <string name="clear_unpinned">고정되지 않은 항목 지우기</string>
     <string name="navigate_up">상위 폴더로</string>

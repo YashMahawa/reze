@@ -129,7 +129,7 @@
     <string name="your_files">ファイル</string>
     <string name="open_note">ノートを開く</string>
     <string name="open_folder">フォルダを開く</string>
-    <string name="no_vault">保管庫なし。隠しメタデータなし。</string>
+    <string name="no_vault">ノートはフォルダー内のプレーンなファイルのままです。</string>
     <string name="recent_notes">最近のノート</string>
     <string name="clear_unpinned">固定していないものを消去</string>
     <string name="navigate_up">上の階層へ</string>

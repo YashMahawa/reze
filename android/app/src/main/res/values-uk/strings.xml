@@ -132,7 +132,7 @@
     <string name="your_files">Ваші файли</string>
     <string name="open_note">Відкрити нотатку</string>
     <string name="open_folder">Відкрити папку</string>
-    <string name="no_vault">Без сховища. Без прихованих метаданих.</string>
+    <string name="no_vault">Нотатки залишаються звичайними файлами у ваших папках.</string>
     <string name="recent_notes">Нещодавні нотатки</string>
     <string name="clear_unpinned">Прибрати незакріплені</string>
     <string name="navigate_up">На рівень вище</string>

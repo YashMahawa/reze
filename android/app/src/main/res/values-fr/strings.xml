@@ -131,7 +131,7 @@
     <string name="your_files">Vos fichiers</string>
     <string name="open_note">Ouvrir une note</string>
     <string name="open_folder">Ouvrir un dossier</string>
-    <string name="no_vault">Pas de coffre. Pas de métadonnées cachées.</string>
+    <string name="no_vault">Les notes restent de simples fichiers dans vos dossiers.</string>
     <string name="recent_notes">Notes récentes</string>
     <string name="clear_unpinned">Effacer les non épinglées</string>
     <string name="navigate_up">Remonter</string>

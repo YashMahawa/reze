@@ -132,7 +132,7 @@
     <string name="your_files">Ваши файлы</string>
     <string name="open_note">Открыть заметку</string>
     <string name="open_folder">Открыть папку</string>
-    <string name="no_vault">Без хранилища. Без скрытых метаданных.</string>
+    <string name="no_vault">Заметки остаются обычными файлами в ваших папках.</string>
     <string name="recent_notes">Недавние заметки</string>
     <string name="clear_unpinned">Убрать незакреплённые</string>
     <string name="navigate_up">На уровень выше</string>

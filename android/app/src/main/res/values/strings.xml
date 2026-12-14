@@ -148,7 +148,7 @@
     <string name="your_files">Your files</string>
     <string name="open_note">Open note</string>
     <string name="open_folder">Open folder</string>
-    <string name="no_vault">No vault. No hidden metadata.</string>
+    <string name="no_vault">Notes stay plain files in your folders.</string>
     <string name="recent_notes">Recent notes</string>
     <string name="clear_unpinned">Clear unpinned</string>
     <string name="navigate_up">Navigate up</string>

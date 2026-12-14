@@ -131,7 +131,7 @@
     <string name="your_files">Tus archivos</string>
     <string name="open_note">Abrir nota</string>
     <string name="open_folder">Abrir carpeta</string>
-    <string name="no_vault">Sin bóveda. Sin metadatos ocultos.</string>
+    <string name="no_vault">Las notas siguen siendo archivos normales en tus carpetas.</string>
     <string name="recent_notes">Notas recientes</string>
     <string name="clear_unpinned">Borrar no fijadas</string>
     <string name="navigate_up">Subir un nivel</string>

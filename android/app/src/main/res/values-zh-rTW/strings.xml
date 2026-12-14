@@ -129,7 +129,7 @@
     <string name="your_files">你的檔案</string>
     <string name="open_note">開啟筆記</string>
     <string name="open_folder">開啟資料夾</string>
-    <string name="no_vault">不需要資料庫。沒有隱藏的中繼資料。</string>
+    <string name="no_vault">筆記始終是你資料夾中的一般檔案。</string>
     <string name="recent_notes">最近的筆記</string>
     <string name="clear_unpinned">清除未釘選的筆記</string>
     <string name="navigate_up">回到上一層</string>

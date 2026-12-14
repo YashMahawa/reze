@@ -129,7 +129,7 @@
     <string name="your_files">Tệp của bạn</string>
     <string name="open_note">Mở ghi chú</string>
     <string name="open_folder">Mở thư mục</string>
-    <string name="no_vault">Không kho lưu trữ. Không siêu dữ liệu ẩn.</string>
+    <string name="no_vault">Ghi chú vẫn là các tệp thường trong thư mục của bạn.</string>
     <string name="recent_notes">Ghi chú gần đây</string>
     <string name="clear_unpinned">Xóa mục chưa ghim</string>
     <string name="navigate_up">Lên trên</string>

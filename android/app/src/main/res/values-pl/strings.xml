@@ -132,7 +132,7 @@
     <string name="your_files">Twoje pliki</string>
     <string name="open_note">Otwórz notatkę</string>
     <string name="open_folder">Otwórz folder</string>
-    <string name="no_vault">Bez sejfu. Bez ukrytych metadanych.</string>
+    <string name="no_vault">Notatki pozostają zwykłymi plikami w Twoich folderach.</string>
     <string name="recent_notes">Ostatnie notatki</string>
     <string name="clear_unpinned">Wyczyść nieprzypięte</string>
     <string name="navigate_up">Poziom wyżej</string>

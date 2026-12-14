@@ -130,7 +130,7 @@
     <string name="your_files">Je bestanden</string>
     <string name="open_note">Notitie openen</string>
     <string name="open_folder">Map openen</string>
-    <string name="no_vault">Geen kluis. Geen verborgen metadata.</string>
+    <string name="no_vault">Notities blijven gewone bestanden in je mappen.</string>
     <string name="recent_notes">Recente notities</string>
     <string name="clear_unpinned">Niet-vastgezette wissen</string>
     <string name="navigate_up">Omhoog</string>

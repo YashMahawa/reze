@@ -130,7 +130,7 @@
     <string name="your_files">आपकी फ़ाइलें</string>
     <string name="open_note">नोट खोलें</string>
     <string name="open_folder">फ़ोल्डर खोलें</string>
-    <string name="no_vault">कोई वॉल्ट नहीं। कोई छिपा मेटाडेटा नहीं।</string>
+    <string name="no_vault">नोट्स आपके फ़ोल्डरों में सामान्य फ़ाइलें ही रहते हैं।</string>
     <string name="recent_notes">हाल के नोट्स</string>
     <string name="clear_unpinned">बिना पिन वाले हटाएँ</string>
     <string name="navigate_up">ऊपर जाएँ</string>

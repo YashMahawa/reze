@@ -131,7 +131,7 @@
     <string name="your_files">I tuoi file</string>
     <string name="open_note">Apri nota</string>
     <string name="open_folder">Apri cartella</string>
-    <string name="no_vault">Nessun archivio. Nessun metadato nascosto.</string>
+    <string name="no_vault">Le note restano semplici file nelle tue cartelle.</string>
     <string name="recent_notes">Note recenti</string>
     <string name="clear_unpinned">Cancella non fissate</string>
     <string name="navigate_up">Livello superiore</string>

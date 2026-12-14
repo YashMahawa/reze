@@ -129,7 +129,7 @@
     <string name="your_files">File Anda</string>
     <string name="open_note">Buka catatan</string>
     <string name="open_folder">Buka folder</string>
-    <string name="no_vault">Tanpa vault. Tanpa metadata tersembunyi.</string>
+    <string name="no_vault">Catatan tetap berupa file biasa di folder Anda.</string>
     <string name="recent_notes">Catatan terbaru</string>
     <string name="clear_unpinned">Hapus yang tidak disematkan</string>
     <string name="navigate_up">Naik</string>

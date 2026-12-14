@@ -130,7 +130,7 @@
     <string name="your_files">Deine Dateien</string>
     <string name="open_note">Notiz öffnen</string>
     <string name="open_folder">Ordner öffnen</string>
-    <string name="no_vault">Kein Vault. Keine versteckten Metadaten.</string>
+    <string name="no_vault">Notizen bleiben normale Dateien in deinen Ordnern.</string>
     <string name="recent_notes">Zuletzt verwendete Notizen</string>
     <string name="clear_unpinned">Nicht angeheftete entfernen</string>
     <string name="navigate_up">Nach oben</string>

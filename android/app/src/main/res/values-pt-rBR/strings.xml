@@ -131,7 +131,7 @@
     <string name="your_files">Seus arquivos</string>
     <string name="open_note">Abrir nota</string>
     <string name="open_folder">Abrir pasta</string>
-    <string name="no_vault">Sem cofre. Sem metadados ocultos.</string>
+    <string name="no_vault">As notas continuam sendo arquivos comuns nas suas pastas.</string>
     <string name="recent_notes">Notas recentes</string>
     <string name="clear_unpinned">Limpar não fixadas</string>
     <string name="navigate_up">Subir um nível</string>

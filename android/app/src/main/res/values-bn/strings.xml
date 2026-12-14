@@ -130,7 +130,7 @@
     <string name="your_files">আপনার ফাইল</string>
     <string name="open_note">নোট খুলুন</string>
     <string name="open_folder">ফোল্ডার খুলুন</string>
-    <string name="no_vault">কোনো ভল্ট নেই। কোনো লুকোনো মেটাডেটা নেই।</string>
+    <string name="no_vault">নোটগুলো আপনার ফোল্ডারে সাধারণ ফাইল হিসেবেই থাকে।</string>
     <string name="recent_notes">সাম্প্রতিক নোট</string>
     <string name="clear_unpinned">পিন না করা নোট মুছুন</string>
     <string name="navigate_up">উপরে যান</string>
