@@ -156,7 +156,8 @@ fn control(y: f64, height: f64) -> NSRect {
 
 fn switch(mtm: MainThreadMarker, parent: &NSView, title: &str, on: bool, y: f64) -> Retained<NSButton> {
     let button = unsafe { NSButton::checkboxWithTitle_target_action(&NSString::from_str(&tr(title)), None, None, mtm) };
-    button.setFont(Some(&crate::chrome::ui_font(15.0, 500.0)));
+    // as_switch grows its title with Interface text size.
+    button.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
     button.setFrame(NSRect::new(NSPoint::new(0.0, y + 6.0), NSSize::new(width(), 32.0)));
     button.setState(if on { 1 } else { 0 });
     parent.addSubview(&button);
