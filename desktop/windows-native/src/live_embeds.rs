@@ -12,7 +12,7 @@ use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Gdi::{InvalidateRect, RedrawWindow, RDW_UPDATENOW},
     UI::{
-        Controls::EM_GETRECT,
+        Controls::{EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_GETRECT, EM_LINEINDEX},
         HiDpi::GetDpiForWindow,
         WindowsAndMessaging::{
             DestroyWindow, GetClientRect, SendMessageW, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER,
@@ -176,10 +176,27 @@ impl Embeds {
         let margin = (read_surface::EMBED_MARGIN * dpi as f32 / 96.0).round() as i32;
         let left = (page.left - margin).max(client.left);
         let right = (page.right + margin).min(client.right);
+        // Only blocks near the view are placed: each place asks Rich Edit
+        // for positions, and a long note's hundreds of blocks cost every key
+        // and wheel notch that. The rest are hidden until they come near.
+        let first = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0) as i32;
+        let count = SendMessageW(edit, EM_GETLINECOUNT, 0, 0) as i32;
+        let lines_shown = ((client.bottom - client.top) * 96 / dpi / 12).max(1);
+        let index = |line: i32| SendMessageW(edit, EM_LINEINDEX, line.clamp(0, count.max(1) - 1) as usize, 0) as i32;
+        let from = index(first - NEAR_LINES);
+        let to = if first + lines_shown + NEAR_LINES >= count { i32::MAX } else { index(first + lines_shown + NEAR_LINES) };
+        let near = |block: &Shown| block.end >= from && block.lines.first().is_some_and(|start| *start <= to);
+        for embed in self.list.iter_mut().filter(|embed| embed.shown) {
+            let far = embed.block.and_then(|(start, ..)| blocks.iter().find(|block| block.lines.first() == Some(&start))).is_some_and(|block| !near(block));
+            if far {
+                ShowWindow(embed.hwnd, SW_HIDE);
+                embed.shown = false;
+            }
+        }
         // Bottom-up: a block straight after another measures from its top.
         let mut below: Option<(i32, i32)> = None;
         let mut tops = Vec::with_capacity(blocks.len());
-        for block in blocks.iter().rev() {
+        for block in blocks.iter().rev().filter(|block| near(block)) {
             let ends = block.line_ends();
             let lines = block.lines.len();
             let plan = crate::live_blocks::plan(lines, block.at_end);
@@ -276,3 +293,6 @@ impl Embeds {
         }
     }
 }
+
+/// Display lines above and below the view whose blocks are placed.
+const NEAR_LINES: i32 = 80;
