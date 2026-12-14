@@ -39,6 +39,7 @@ internal open class NativeSourceEditor(
         background = null
         gravity = Gravity.TOP or Gravity.START
         setHorizontallyScrolling(false)
+        setEditableFactory(QuietShiftText.Factory)
         // High-quality breaking and hyphenation made a 200 KB note take over a
         // second to lay out; simple breaking reads the same for prose.
         // Same value (0) as LineBreaker.BREAK_STRATEGY_SIMPLE, which needs API 29.
