@@ -1,6 +1,7 @@
 //! The performance probe (`--perf`, with `REZE_PERF` set): on the open
 //! note, re-render Read, resize, switch to Live, move the caret, type, resize
-//! Live, open Split and type there, back to Read. Each phase prints
+//! Live, open Split and type there, back to Read, scroll Read, Source
+//! and type there, Live and scroll it, back to Read. Each phase prints
 //! `reze-perf phase=<name> action-ms=<the action's own time>
 //! stall-ms=<the longest the main thread did not answer> <spans>`, the spans
 //! being the handlers that ran (`crate::perf`), so the numbers before and
@@ -66,6 +67,12 @@ impl Delegate {
             ("to-split", Box::new(|this: &Delegate| this.set_mode(Mode::Split as u8))),
             ("split-type", Box::new(|this: &Delegate| this.perf_type(0.3, 10))),
             ("to-read", Box::new(|this: &Delegate| this.set_mode(Mode::Read as u8))),
+            ("read-scroll", Box::new(|this: &Delegate| this.perf_scroll(40))),
+            ("to-source", Box::new(|this: &Delegate| this.set_mode(Mode::Source as u8))),
+            ("source-type", Box::new(|this: &Delegate| this.perf_type(0.5, 30))),
+            ("source-to-live", Box::new(|this: &Delegate| this.set_mode(Mode::Live as u8))),
+            ("live-scroll", Box::new(|this: &Delegate| this.perf_scroll(40))),
+            ("live-to-read", Box::new(|this: &Delegate| this.set_mode(Mode::Read as u8))),
         ];
         STEPS.with(|all| *all.borrow_mut() = steps.into_iter().rev().collect());
         let _ = crate::perf::take_summary();
@@ -102,6 +109,21 @@ impl Delegate {
             frame.size.width += step;
             let _span = crate::perf::span("resize");
             window.setFrame_display(frame, true);
+        }
+    }
+
+    /// Scroll down a third of the view `steps` times, drawing each step
+    /// (`scroll-frame`: one scrolled frame's cost).
+    fn perf_scroll(&self, steps: usize) {
+        let (Some(view), Some(window)) = (self.ivars().scroll.get(), self.ivars().window.get()) else { return };
+        let clip = view.contentView();
+        let step = (clip.bounds().size.height / 3.0).round();
+        for _ in 0..steps {
+            let _span = crate::perf::span("scroll-frame");
+            let y = clip.bounds().origin.y + step;
+            clip.scrollToPoint(objc2_foundation::NSPoint::new(0.0, y));
+            view.reflectScrolledClipView(&clip);
+            window.displayIfNeeded();
         }
     }
 

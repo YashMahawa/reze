@@ -115,6 +115,11 @@ pub struct State {
     /// Read's and Split's placeholders waiting for pictures (`fill.rs`),
     /// and whether one needs the view rendered again when all have landed.
     read_cache: RefCell<crate::read_patch::Cache>,
+    /// Read's text and cache while another mode shows (`keep_read`):
+    /// coming back patches what changed instead of writing the whole note
+    /// again (a 60 KB note's Live to Read was 250 ms, mostly that).
+    read_kept: RefCell<Option<(Retained<objc2_foundation::NSAttributedString>, crate::read_patch::Cache, Option<PathBuf>)>>,
+    read_restored: Cell<bool>,
     split_cache: RefCell<crate::read_patch::Cache>,
     read_slots: RefCell<crate::pictures::Slots>,
     split_slots: RefCell<crate::pictures::Slots>,
@@ -1419,7 +1424,13 @@ impl Delegate {
             return;
         }
         let source = matches!(self.mode(), Mode::Source | Mode::Split);
+        if self.mode() == Mode::Read {
+            self.keep_read();
+        }
         self.ivars().mode.set(mode);
+        if self.mode() == Mode::Read {
+            self.restore_read();
+        }
         // The render below lays the note out at the new width, so the
         // sidebar's refit must not render it first: switching to Read drew
         // the whole note twice (2 x 130 ms on a 60 KB note).
@@ -1610,7 +1621,36 @@ impl Delegate {
 
     /// Fill the text view for the current mode, from the top.
     fn show(&self) {
+        self.ivars().read_kept.take();
         self.render(false);
+    }
+
+    /// Leaving Read: keep its text and the cache describing it.
+    fn keep_read(&self) {
+        let Some(storage) = self.ivars().text.get().and_then(|text| unsafe { text.textStorage() }) else { return };
+        let cache = self.ivars().read_cache.take();
+        if cache.layout.is_none() || cache.length != storage.length() {
+            return;
+        }
+        let base: &objc2_foundation::NSAttributedString = &storage;
+        let kept = objc2_foundation::NSAttributedString::initWithAttributedString(objc2_foundation::NSAttributedString::alloc(), base);
+        *self.ivars().read_kept.borrow_mut() = Some((kept, cache, self.ivars().path.borrow().clone()));
+    }
+
+    /// Back in Read: the kept text goes back in, for the render to patch.
+    fn restore_read(&self) {
+        let Some((kept, cache, path)) = self.ivars().read_kept.take() else { return };
+        let Some(text) = self.ivars().text.get() else { return };
+        let Some(storage) = (unsafe { text.textStorage() }) else { return };
+        if path != *self.ivars().path.borrow() || cache.length != kept.length() {
+            return;
+        }
+        let _span = crate::perf::span("render-restore");
+        self.ivars().applying.set(true);
+        storage.setAttributedString(&kept);
+        self.ivars().applying.set(false);
+        *self.ivars().read_cache.borrow_mut() = cache;
+        self.ivars().read_restored.set(true);
     }
 
     /// Source and Split number their lines when the setting is on.
@@ -1681,7 +1721,8 @@ impl Delegate {
         let mode = self.mode();
         let (_, ink) = self.ink();
         let mut changes = style::Changes::default();
-        if !keep || mode != Mode::Read {
+        let restored = self.ivars().read_restored.replace(false);
+        if (!keep && !restored) || mode != Mode::Read {
             self.ivars().read_cache.take();
         }
         if !keep || mode != Mode::Split {
