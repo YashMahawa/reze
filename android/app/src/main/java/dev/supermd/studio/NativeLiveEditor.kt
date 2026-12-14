@@ -259,6 +259,12 @@ internal class NativeLiveEditor(
         val fences = if (sourceMode) emptyList() else fencesFor(layout, source)
         fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) { codes += fence.first; cards += fence } }
         if (cards != calloutCards || plain != plainCards || codes != codeCards) { calloutCards = cards; plainCards = plain; codeCards = codes; invalidate() }
+        // Read's padding inside a callout or quote card: room above its title
+        // and below its last line, so the text does not sit on the card's edge.
+        cards.forEach { card ->
+            if (card.first in codes) return@forEach
+            want(CardPad(cardPadTop(density), cardPadBottom(density, textSize)), card.first, card.last + 1)
+        }
         val inCard = { start: Int -> cards.any { start in it } }
         val inFence = { start: Int -> fences.any { start in it } }
         fences.forEach { fence ->
@@ -1205,6 +1211,15 @@ internal class NativeLiveEditor(
         }
     }
 
+    /** A callout or quote card's padding: extra height on its first and last lines. */
+    private class CardPad(val top: Int, val bottom: Int) : LineHeightSpan, LiveMark {
+        override val key = "cp$top:$bottom"
+        override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
+            val spanned = text as? android.text.Spanned ?: return
+            CardPadding.apply(start, end, spanned.getSpanStart(this), spanned.getSpanEnd(this), top, bottom, fm)
+        }
+    }
+
     /** Empty lines between blocks are half height, as the reader's margins. */
     private class Blank : LineHeightSpan, LiveMark {
         override val key = "b"
@@ -1307,6 +1322,9 @@ internal class NativeLiveEditor(
         /** How far a callout card reaches past the text column, and its text's inset (dp). */
         const val CARD_OUT = 10f
         const val CARD_INSET = 8f
+        /** Read's callout padding (12 dp above the title, 14 dp plus 0.3 em below). */
+        fun cardPadTop(density: Float): Int = (12 * density).toInt()
+        fun cardPadBottom(density: Float, textSize: Float): Int = (14 * density + 0.3f * textSize).toInt()
         val SOURCE_STYLES = setOf("heading", "bold", "italic", "strike", "code", "math", "link", "calloutTitle")
         // Measuring calls style spans constantly; create each face once.
         var BOLD: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); private set
@@ -1406,4 +1424,13 @@ internal fun fencedBlocks(text: CharSequence): List<IntRange> {
         lineStart = end + 1
     }
     return out
+}
+
+/** How a card's padding grows its first and last lines (pure, for tests). */
+internal object CardPadding {
+    fun apply(lineStart: Int, lineEnd: Int, spanStart: Int, spanEnd: Int, top: Int, bottom: Int, fm: Paint.FontMetricsInt) {
+        if (spanStart < 0 || spanEnd < spanStart) return
+        if (lineStart <= spanStart) { fm.ascent -= top; fm.top -= top }
+        if (lineEnd >= spanEnd) { fm.descent += bottom; fm.bottom += bottom }
+    }
 }
