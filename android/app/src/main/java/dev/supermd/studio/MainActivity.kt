@@ -574,10 +574,10 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
     LaunchedEffect(state.active.id, state.mode, settings) { if (!state.fullscreen) readingChromeVisible = true; scrollHidden = false }
     LaunchedEffect(state.fullscreen) { readingChromeVisible = !state.fullscreen }
     // Fullscreen reveals the toolbar over the page on a tap or a swipe down from the
-    // top edge and hides it 2.2 s later (as the Linux study bar), or on scroll.
+    // top edge and hides it 4 s later (as the Linux study bar), or on scroll.
     var chromeRevealTick by remember { mutableStateOf(0) }
     LaunchedEffect(chromeRevealTick, state.fullscreen) {
-        if (state.fullscreen && readingChromeVisible && chromeRevealTick > 0) { kotlinx.coroutines.delay(2200); if (!menu) readingChromeVisible = false }
+        if (state.fullscreen && readingChromeVisible && chromeRevealTick > 0) { kotlinx.coroutines.delay(4000); if (!menu) readingChromeVisible = false }
     }
     var chromeHeight by remember { mutableIntStateOf(0) }
     // Every mode is native: Read is Compose over the shared Rust model, Live
@@ -1407,10 +1407,12 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             }
                             if (!change.pressed) { up = change; break }
                         }
-                        // A plain tap on the page (not a link, formula or picture) reveals the toolbar.
-                        // Links, buttons and pictures consume the up; the down may be
-                        // taken by text selection or a double-tap watcher, so it is ignored.
-                        if (!moved && up != null && !up.isConsumed) { readingChromeVisible = true; chromeRevealTick++ }
+                        // A short, still tap anywhere on the page reveals the toolbar. Not
+                        // gated on who took the tap: Read's text selection consumes every
+                        // plain tap, which left full screen with no way back to the toolbar.
+                        // A link or picture opens its own view over the page anyway.
+                        val quick = up != null && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+                        if (!moved && quick) { readingChromeVisible = true; chromeRevealTick++ }
                     }
                 } else Modifier.pointerInput(Unit) {
                     // Watches drags without taking them: reading down hides the
