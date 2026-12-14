@@ -312,7 +312,10 @@ impl Cloud {
             // title vanishes on a dark pill. The handler checks again.
             copy.setAccessibilityEnabled(online && !url_only);
             crate::settings_panel::restyle(copy);
-            copy.setToolTip(Some(&NSString::from_str(&if url_only {
+            // A faded button says why it can't copy yet (audit B6).
+            copy.setToolTip(Some(&NSString::from_str(&if !online {
+                tr("Get a link first: the configuration holds its address")
+            } else if url_only {
                 tr("Turn on “Put the access token in the link” for claude.ai and Claude Desktop")
             } else {
                 tr("Copy {what}").replace("{what}", &tr("the {agent} configuration").replace("{agent}", client.name()))

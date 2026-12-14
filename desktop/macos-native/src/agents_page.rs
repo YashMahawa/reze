@@ -216,6 +216,8 @@ pub fn build(mtm: MainThreadMarker, page: &NSView) {
     page.addSubview(&switch);
     crate::segments::adopt(&switch);
     let width = page.frame().size.width;
+    // GTK's full-width segmented group, not two small pills (audit B6).
+    switch.stretch(width - 2.0 * X);
     let local = crate::settings_panel::flipped_page(mtm, 100.0);
     local.setFrame(NSRect::new(NSPoint::new(0.0, TOP), NSSize::new(width, 100.0)));
     page.addSubview(&local);
