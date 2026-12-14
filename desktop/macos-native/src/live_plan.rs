@@ -274,9 +274,12 @@ pub fn marks(source: &str) -> Vec<Mark> {
     let mut found: Vec<(Range<usize>, u8)> = Vec::new();
     let task_lines: std::collections::HashSet<usize> = {
         let mut lines = std::collections::HashSet::new();
-        let mut byte = 0;
+        let (mut byte, mut fenced) = (0, false);
         for line in source.split_inclusive('\n') {
-            if line.contains('[') && smd_document::task_box(line.trim_end_matches(['\n', '\r'])).is_some() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                fenced = !fenced;
+            } else if !fenced && line.contains('[') && smd_document::task_box(line.trim_end_matches(['\n', '\r'])).is_some() {
                 lines.insert(byte);
             }
             byte += line.len();
