@@ -82,6 +82,10 @@ internal class NativeLiveEditor(
     private var plainCards: Set<Int> = emptySet()
     /** Which of [calloutCards] are fenced code: the surface, no edge or bar. */
     private var codeCards: Set<Int> = emptySet()
+    /** [fencedBlocks] of the text [parsed] came from: scanned once per parse, not per restyle. */
+    private var fenceCache: Pair<Parsed, List<IntRange>>? = null
+    private fun fencesFor(layout: Parsed, source: String): List<IntRange> =
+        fenceCache?.takeIf { it.first === layout }?.second ?: fencedBlocks(source).also { fenceCache = layout to it }
     /** The text range currently styled: the screen and a margin either side. */
     private var window = 0 until 0
 
@@ -208,20 +212,23 @@ internal class NativeLiveEditor(
     private fun restyle(force: Boolean = false) {
         val layout = parsed ?: return
         val editable: CharSequence = incoming ?: text ?: return
-        val caret = selectionStart.coerceIn(0, editable.length)
-        val line = editable.lastIndexOf('\n', caret - 1) + 1 to editable.indexOf('\n', caret).let { if (it < 0) editable.length else it }
+        // Searches below read a String: indexOf and startsWith on the Editable
+        // go a character at a time through its gap buffer (most of a pass).
+        val source = editable.toString()
+        val caret = selectionStart.coerceIn(0, source.length)
+        val line = source.lastIndexOf('\n', caret - 1) + 1 to source.indexOf('\n', caret).let { if (it < 0) source.length else it }
         if (!force && line == caretLine) return
         caretLine = line
-        val visible = visibleRange() ?: (0 until minOf(editable.length, MARGIN))
-        window = maxOf(0, visible.first - MARGIN) until minOf(editable.length, visible.last + MARGIN)
+        val visible = visibleRange() ?: (0 until minOf(source.length, MARGIN))
+        window = maxOf(0, visible.first - MARGIN) until minOf(source.length, visible.last + MARGIN)
         // Later passes only diff the window, so caret moves and edits touch a
         // few hundred spans at most.
         // A fresh note is styled only around the screen too: styling a long
         // note whole took a third of a second on the main thread; the rest is
         // styled as scrolling nears it.
-        val region = if (fresh) 0..editable.length.coerceAtMost(window.last) else window
-        val near = { start: Int, end: Int -> end > window.first && start < window.last && end <= editable.length }
-        val valid = { start: Int, end: Int -> end > region.first && start < region.last && end <= editable.length }
+        val region = if (fresh) 0..source.length.coerceAtMost(window.last) else window
+        val near = { start: Int, end: Int -> end > window.first && start < window.last && end <= source.length }
+        val valid = { start: Int, end: Int -> end > region.first && start < region.last && end <= source.length }
         val onCaretLine = { start: Int, end: Int -> sourceMode || (end >= line.first && start <= line.second) }
         val wanted = HashMap<String, Triple<Any, Int, Int>>()
         fun want(span: LiveMark, start: Int, end: Int) { wanted[span.key + "@$start:$end"] = Triple(span, start, end) }
@@ -245,7 +252,7 @@ internal class NativeLiveEditor(
         }
         // Fenced code is one card too, as GTK's Live and Read draw it.
         val codes = HashSet<Int>()
-        val fences = if (sourceMode) emptyList() else fencedBlocks(editable)
+        val fences = if (sourceMode) emptyList() else fencesFor(layout, source)
         fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) { codes += fence.first; cards += fence } }
         if (cards != calloutCards || plain != plainCards || codes != codeCards) { calloutCards = cards; plainCards = plain; codeCards = codes; invalidate() }
         val inCard = { start: Int -> cards.any { start in it } }
@@ -255,10 +262,10 @@ internal class NativeLiveEditor(
             want(Indent(0, (CARD_INSET * density).toInt(), look), fence.first, fence.last + 1)
             // Read's colours for the code inside (keywords, strings, numbers, comments).
             if (!near(fence.first, fence.last + 1)) return@forEach
-            val opening = editable.indexOf('\n', fence.first).let { if (it < 0 || it > fence.last) return@forEach else it }
-            val closing = editable.lastIndexOf('\n', fence.last).coerceAtLeast(opening)
-            val language = editable.subSequence(fence.first, opening).toString().trim().trimStart('`', '~').trim().substringBefore(' ').substringBefore('{')
-            codeTokens(editable.subSequence(opening + 1, closing), language).forEach { (kind, start, end) ->
+            val opening = source.indexOf('\n', fence.first).let { if (it < 0 || it > fence.last) return@forEach else it }
+            val closing = source.lastIndexOf('\n', fence.last).coerceAtLeast(opening)
+            val language = source.subSequence(fence.first, opening).toString().trim().trimStart('`', '~').trim().substringBefore(' ').substringBefore('{')
+            codeTokens(source.subSequence(opening + 1, closing), language).forEach { (kind, start, end) ->
                 want(CodeToken(kind, look), opening + 1 + start, opening + 1 + end)
             }
         }
@@ -271,7 +278,7 @@ internal class NativeLiveEditor(
             when (item.kind) {
                 // A task's box stands where its bullet would, so no bullet is drawn for it.
                 "list" -> {
-                    val task = taskAfterMarker(editable, item.start)
+                    val task = taskAfterMarker(source, item.start)
                     val margin = (item.a * 22 * density).toInt()
                     // A bullet task's box is centred where its bullet would be, as in Read.
                     val boxed = task >= 0 && item.b == 0 && !onCaretLine(item.start, item.start)
@@ -279,9 +286,9 @@ internal class NativeLiveEditor(
                         bullet = item.b == 0 && task < 0), item.start, item.end)
                     // A numbered task keeps its number; its brackets become the box.
                     if (task >= 0 && item.b != 0 && !onCaretLine(item.start, item.start)) {
-                        val checked = editable[task + 1] != ' '
+                        val checked = source[task + 1] != ' '
                         want(TaskMark(checked, look), task, task + 4)
-                        val lineEnd = editable.indexOf('\n', task + 4).let { if (it < 0) editable.length else it }
+                        val lineEnd = source.indexOf('\n', task + 4).let { if (it < 0) source.length else it }
                         if (checked && lineEnd > task + 4) want(Faint(look.faint), task + 4, lineEnd)
                     }
                 }
@@ -294,8 +301,8 @@ internal class NativeLiveEditor(
                 "properties" -> {
                     if (onCaretLine(item.start, item.end)) want(Style("code", 1, look), item.start, item.end)
                     else {
-                        val headerEnd = editable.indexOf('\n', item.start).coerceIn(item.start, item.end)
-                        val footerStart = editable.lastIndexOf('\n', item.end - 1) + 1
+                        val headerEnd = source.indexOf('\n', item.start).coerceIn(item.start, item.end)
+                        val footerStart = source.lastIndexOf('\n', item.end - 1) + 1
                         if (headerEnd > item.start && footerStart > headerEnd) {
                             want(PropertiesTitle(context.getString(R.string.note_properties), look), item.start, headerEnd)
                             want(Style("properties", 0, look), headerEnd, footerStart)
@@ -311,10 +318,10 @@ internal class NativeLiveEditor(
             }
         }
         layout.elements.forEach { element ->
-            // Tables stay editable source, set in monospace so columns line up.
+            // Tables stay source source, set in monospace so columns line up.
             if (element.kind == "table" && valid(element.start, element.end)) want(Style("code", 1, look), element.start, element.end)
             if (!near(element.start, element.end) || onCaretLine(element.start, element.end)) return@forEach
-            val firstBreak = editable.indexOf('\n', element.start).let { if (it < 0 || it > element.end) element.end else it }
+            val firstBreak = source.indexOf('\n', element.start).let { if (it < 0 || it > element.end) element.end else it }
             val stepDeck = element.steps
             if (stepDeck != null) {
                 val title = stepDeck.title.ifBlank { context.getString(R.string.steps_title) }
@@ -328,7 +335,7 @@ internal class NativeLiveEditor(
             // Later lines of a multi-line element fold away under the picture.
             var cursor = firstBreak + 1
             while (cursor < element.end) {
-                val next = editable.indexOf('\n', cursor).let { if (it < 0 || it > element.end) element.end else it }
+                val next = source.indexOf('\n', cursor).let { if (it < 0 || it > element.end) element.end else it }
                 if (next > cursor) want(Hidden(fold = true), cursor, next)
                 cursor = next + 1
             }
@@ -338,18 +345,18 @@ internal class NativeLiveEditor(
             if (sourceMode) { if (valid(item.start, item.end)) want(Faint(look.faint), item.start, item.end) }
             else if (valid(item.start, item.end) && !onCaretLine(item.start, item.end) && drawnRanges.none { item.start in it }) {
                 // A callout's `[!NOTE]` shows as its icon, as in Read and on GTK.
-                if (editable.startsWith("[!", item.start) && editable.indexOf(']', item.start).let { it in item.start until item.end })
+                if (source.startsWith("[!", item.start) && source.indexOf(']', item.start).let { it in item.start until item.end })
                     want(CalloutIcon(look.accent), item.start, item.end)
                 else {
                     want(Hidden(), item.start, item.end)
                     // `- [ ] `: the box is drawn over its brackets, as GTK and Read show it;
                     // a done item's text reads muted.
-                    if (TASK_BRACKETS.any { editable.startsWith(it, item.end) }) {
-                        val checked = editable[item.end + 1] != ' '
-                        val end = minOf(item.end + 4, editable.length)
+                    if (TASK_BRACKETS.any { source.startsWith(it, item.end) }) {
+                        val checked = source[item.end + 1] != ' '
+                        val end = minOf(item.end + 4, source.length)
                         want(TaskMark(checked, look), item.end, end)
                         if (checked) {
-                            val lineEnd = editable.indexOf('\n', end).let { if (it < 0) editable.length else it }
+                            val lineEnd = source.indexOf('\n', end).let { if (it < 0) source.length else it }
                             if (lineEnd > end) want(Faint(look.faint), end, lineEnd)
                         }
                     }
@@ -360,7 +367,7 @@ internal class NativeLiveEditor(
         // on a copy and laid out once; later passes change only what differs.
         // Plain text only: copying the Editable would bring the editor's own
         // layout watchers along and re-lay it out for every span again.
-        val target = if (fresh) android.text.SpannableStringBuilder(editable.toString()) else text ?: return
+        val target = if (fresh) android.text.SpannableStringBuilder(source) else text ?: return
         // Never restyle the word the keyboard is still composing: changing
         // spans across it makes some IMEs restart or commit the composition.
         val composeStart = if (fresh) -1 else android.view.inputmethod.BaseInputConnection.getComposingSpanStart(target)
