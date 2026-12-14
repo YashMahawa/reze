@@ -184,6 +184,19 @@ thread_local! {
 }
 
 /// The bar made for `text`, if any.
+/// While the bar is open the page starts below its card, so the bar hides
+/// no line (audit A12): a top content inset, the view moved down to match,
+/// and both taken back on close (the same text stays in view).
+fn make_room(scroll: &NSScrollView, covered: f64, open: bool) {
+    let clip = scroll.contentView();
+    let visible = clip.documentVisibleRect();
+    scroll.setAutomaticallyAdjustsContentInsets(false);
+    scroll.setContentInsets(objc2_foundation::NSEdgeInsets { top: if open { covered } else { 0.0 }, left: 0.0, bottom: 0.0, right: 0.0 });
+    let y = if open { visible.origin.y - covered } else { (visible.origin.y + covered).max(0.0) };
+    clip.scrollToPoint(NSPoint::new(visible.origin.x, y.round()));
+    scroll.reflectScrolledClipView(&clip);
+}
+
 fn bar_for(text: &NSTextView) -> Option<Retained<Bar>> {
     BARS.with(|bars| bars.borrow().iter().find(|bar| bar.ivars().text.get().is_some_and(|mine| std::ptr::eq(&**mine, text))).cloned())
 }
@@ -245,6 +258,7 @@ pub fn act(scroll: &NSScrollView, text: &Retained<NSTextView>, ink: Ink, action:
         scroll.addSubview(&bar);
         bar.ivars().anchor.set(text.selectedRange().location);
         bar.ivars().active.set(None);
+        make_room(scroll, bar.covered(scroll), true);
     }
     let editable = text.isEditable();
     let (find, with) = (bar.ivars().find.get().unwrap(), bar.ivars().with.get().unwrap());
@@ -655,8 +669,17 @@ impl Bar {
         }
     }
 
+    /// How far down the card reaches over the page, in its points.
+    fn covered(&self, scroll: &NSScrollView) -> f64 {
+        let card = self.spots().card;
+        (card.origin.y + card.size.height + 8.0) / scroll.magnification().max(0.1)
+    }
+
     fn close(&self) {
         let Some(text) = self.ivars().text.get() else { return };
+        if let Some(scroll) = text.enclosingScrollView() {
+            make_room(&scroll, self.covered(&scroll), false);
+        }
         self.clear(text);
         self.removeFromSuperview();
         if let Some(window) = text.window() {
