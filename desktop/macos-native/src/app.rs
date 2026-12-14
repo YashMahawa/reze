@@ -2814,6 +2814,20 @@ impl Delegate {
             self.render(true);
             return;
         }
+        if let Some(key) = target.strip_prefix(style::CODE_FOLD_LINK).and_then(|n| n.parse().ok()) {
+            style::toggle_code(key);
+            self.invalidate_read(|block| block.kind == smd_document::BlockKind::Code);
+            self.render(true);
+            return;
+        }
+        if let Some(key) = target.strip_prefix(style::CODE_COPY_LINK).and_then(|n| n.parse::<u64>().ok()) {
+            if let Some(code) = style::code_source(key) {
+                let board = objc2_app_kit::NSPasteboard::generalPasteboard();
+                board.clearContents();
+                board.setString_forType(&NSString::from_str(&code), unsafe { objc2_app_kit::NSPasteboardTypeString });
+            }
+            return;
+        }
         if let Some(at) = target.strip_prefix(style::TASK_LINK).and_then(|n| n.parse().ok()) {
             services::tick_task(self, at);
             return;

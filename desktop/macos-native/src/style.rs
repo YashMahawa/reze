@@ -568,12 +568,23 @@ impl Writer<'_> {
             None => in_block(style, frame),
         };
         let language = block.language.trim();
-        if !language.is_empty() {
-            let label = paragraph(0.0, 6.0, 0.0, 1.0);
+        // GTK's header on every block: the fold caret in a tonal circle, the
+        // language chip, the line count, and Copy at the right end.
+        let key = code_key(language, code);
+        CODE_SOURCES.with(|sources| sources.borrow_mut().insert(key, code.to_owned()));
+        let folded = CODE_FOLDED.with(|folded| folded.borrow().contains(&key));
+        {
+            let label = paragraph(0.0, if folded { 0.0 } else { 6.0 }, 0.0, 1.0);
             in_block(&label, frame.clone());
-            if crate::cells::is_cell(language) {
-                crate::cells::tabs(&label, self.code_width(indent));
+            crate::cells::tabs(&label, self.code_width(indent));
+            let size = (body() * 1.25).round();
+            if let Some(caret) = code_icon(&caret_svg(size, folded, &ink.accent), self.page.scale, size) {
+                let start = self.out.length();
+                append_attachment(&self.out, &caret, &label);
+                let range = objc2_foundation::NSRange::new(start, self.out.length() - start);
+                code_link(&self.out, range, &format!("{CODE_FOLD_LINK}{key}"), &crate::i18n::tr(if folded { "Expand code" } else { "Collapse code" }));
             }
+            append(&self.out, "\u{2002}", &Look { font: font(body() * 0.8, false, false, false), color: ink.muted.clone(), paragraph: label.clone(), strike: false, shade: None });
             // GTK's language chip: the name in bold mono, accent on a
             // tonal accent fill.
             let look = Look {
@@ -586,6 +597,7 @@ impl Writer<'_> {
             // Reze's own fences by their Reze names (`smd-chart` → `reze-chart`), as GTK.
             let name = language.to_lowercase();
             let name = name.strip_prefix("smd-").map_or(name.clone(), |rest| format!("reze-{rest}"));
+            let name = if language.is_empty() { crate::i18n::tr("code") } else { name };
             match language_chip(&name, &look.font, &ink.accent) {
                 Some(chip) => {
                     let start = self.out.length();
@@ -595,11 +607,24 @@ impl Writer<'_> {
                 }
                 None => append(&self.out, &format!("\u{2009}{name}\u{2009}"), &look),
             }
-            // A Python cell's play button at the line's end (`crate::cells`).
+            let lines = code.lines().count().max(1);
+            let count = if lines == 1 { crate::i18n::tr("1 line") } else { crate::i18n::tr("{count} lines").replace("{count}", &lines.to_string()) };
+            append(&self.out, &format!("\u{2002}{count}"), &Look { font: font(body() * 0.8, false, false, false), color: ink.muted.clone(), paragraph: look.paragraph.clone(), strike: false, shade: None });
+            // A Python cell's play button at the line's end (`crate::cells`);
+            // any other block's Copy.
             if crate::cells::is_cell(language) {
                 crate::cells::button(&self.out, &look.paragraph, code, self.page.folder, ink, self.page.scale, self.code_width(indent));
+            } else if let Some(copy) = code_icon(&copy_svg(size, &ink.text), self.page.scale, size) {
+                append(&self.out, "\t", &Look { font: font(body() * 0.8, false, false, false), color: ink.muted.clone(), paragraph: look.paragraph.clone(), strike: false, shade: None });
+                let start = self.out.length();
+                append_attachment(&self.out, &copy, &look.paragraph);
+                let range = objc2_foundation::NSRange::new(start, self.out.length() - start);
+                code_link(&self.out, range, &format!("{CODE_COPY_LINK}{key}"), &crate::i18n::tr("Copy code"));
             }
             append(&self.out, "\n", &look);
+        }
+        if folded {
+            return;
         }
         let para = paragraph(0.0, 0.0, 0.0, 1.25);
         in_block(&para, frame);
@@ -1605,6 +1630,84 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
         eprintln!("reze-perf read-kinds {} length={}", line.join(" "), writer.out.length());
     }
     writer.out
+}
+
+/// A code block's fold caret and Copy button links: `reze-code-fold:<key>`.
+pub const CODE_FOLD_LINK: &str = "reze-code-fold:";
+pub const CODE_COPY_LINK: &str = "reze-code-copy:";
+
+thread_local! {
+    /// Code blocks the reader folded, by `code_key`.
+    static CODE_FOLDED: std::cell::RefCell<std::collections::HashSet<u64>> = Default::default();
+    /// Each drawn code block's text, for its Copy button.
+    static CODE_SOURCES: std::cell::RefCell<std::collections::HashMap<u64, String>> = Default::default();
+}
+
+fn code_key(language: &str, code: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (language, code).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Fold an open code block or open a folded one.
+pub fn toggle_code(key: u64) {
+    CODE_FOLDED.with(|folded| {
+        let mut folded = folded.borrow_mut();
+        if !folded.remove(&key) {
+            folded.insert(key);
+        }
+    });
+}
+
+/// A drawn code block's text, for Copy.
+pub fn code_source(key: u64) -> Option<String> {
+    CODE_SOURCES.with(|sources| sources.borrow().get(&key).cloned())
+}
+
+/// The fold caret centred in a tonal accent circle: down when open, right
+/// when folded (GTK's well).
+fn caret_svg(size: f64, folded: bool, accent: &NSColor) -> String {
+    let accent = callout_hex(accent);
+    let (a, b, c) = if folded {
+        ((0.43, 0.34), (0.59, 0.5), (0.43, 0.66))
+    } else {
+        ((0.34, 0.42), (0.5, 0.58), (0.66, 0.42))
+    };
+    let point = |(x, y): (f64, f64)| format!("{:.2} {:.2}", x * size, y * size);
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}"><circle cx="{half}" cy="{half}" r="{half}" fill="{accent}" fill-opacity="0.14"/><path d="M{} L{} L{}" fill="none" stroke="{accent}" stroke-width="{stroke:.2}" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+        point(a), point(b), point(c), half = size / 2.0, stroke = size * 0.09
+    )
+}
+
+/// Copy: two rounded sheets in a tonal circle, as GTK's copy button.
+fn copy_svg(size: f64, ink: &NSColor) -> String {
+    let ink = callout_hex(ink);
+    let s = size;
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{s}" height="{s}" viewBox="0 0 {s} {s}"><circle cx="{h}" cy="{h}" r="{h}" fill="{ink}" fill-opacity="0.08"/><rect x="{x1:.2}" y="{y1:.2}" width="{w:.2}" height="{w:.2}" rx="{r:.2}" fill="none" stroke="{ink}" stroke-width="{t:.2}"/><path d="M{x0:.2} {y2:.2} V{y0:.2} H{x2:.2}" fill="none" stroke="{ink}" stroke-width="{t:.2}" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+        h = s / 2.0, x1 = s * 0.4, y1 = s * 0.4, w = s * 0.3, r = s * 0.05, t = s * 0.07,
+        x0 = s * 0.3, y0 = s * 0.3, x2 = s * 0.56, y2 = s * 0.56
+    )
+}
+
+/// A header icon as a text attachment, centred on the label's line.
+fn code_icon(svg: &str, scale: f64, size: f64) -> Option<Retained<NSAttributedString>> {
+    let (image, (width, height)) = crate::figures::svg_image(svg, scale, |_| (size, size))?;
+    image.setSize(NSSize::new(width, height));
+    let attachment = NSTextAttachment::new();
+    attachment.setImage(Some(&image));
+    attachment.setBounds(NSRect::new(NSPoint::new(0.0, -0.3 * size), NSSize::new(width, height)));
+    Some(NSAttributedString::attributedStringWithAttachment(&attachment))
+}
+
+fn code_link(out: &NSMutableAttributedString, range: objc2_foundation::NSRange, target: &str, tip: &str) {
+    unsafe {
+        out.addAttribute_value_range(objc2_app_kit::NSLinkAttributeName, &NSString::from_str(target), range);
+        out.addAttribute_value_range(objc2_app_kit::NSCursorAttributeName, &objc2_app_kit::NSCursor::pointingHandCursor(), range);
+        out.addAttribute_value_range(objc2_app_kit::NSToolTipAttributeName, &NSString::from_str(tip), range);
+    }
 }
 
 /// The link a foldable callout's title carries: `reze-callout:<n>`.
