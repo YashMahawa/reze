@@ -1813,20 +1813,7 @@ pub fn live_from(text: &str, fence: Option<&str>, ink: &Ink) -> Retained<NSMutab
     out
 }
 
-/// A callout's first line, `> [!kind] Title`: its kind and the bytes of
-/// `trimmed` before the title.
-pub fn callout_header(trimmed: &str) -> Option<(String, usize)> {
-    let after = trimmed.strip_prefix('>')?;
-    let body = after.trim_start_matches([' ', '\t']);
-    let (kind, _) = body.strip_prefix("[!")?.split_once(']')?;
-    if kind.is_empty() || kind.len() > 24 || !kind.bytes().all(|byte| byte.is_ascii_alphabetic() || byte == b'-') {
-        return None;
-    }
-    let mut at = trimmed.len() - body.len() + 2 + kind.len() + 1;
-    at += trimmed[at..].len() - trimmed[at..].trim_start_matches(['+', '-']).len();
-    at += trimmed[at..].len() - trimmed[at..].trim_start_matches([' ', '\t']).len();
-    Some((kind.to_ascii_lowercase(), at))
-}
+pub use crate::live_plan::callout_header;
 
 /// One line of a callout in Live: in the callout's panel, as Read draws it;
 /// its `>` marks faint (hidden off the caret's line), the title in the

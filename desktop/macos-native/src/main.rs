@@ -9,10 +9,15 @@ use reze_services::{agent_bridge, cloud_mcp};
 #[cfg(any(target_os = "macos", all(test, unix)))]
 #[allow(dead_code)] // Settings page entry points.
 mod agent_clients;
+#[cfg(target_os = "macos")]
 mod context;
+#[cfg(target_os = "macos")]
 mod dialog;
+#[cfg(target_os = "macos")]
 mod popmenu;
+#[cfg(target_os = "macos")]
 mod progress;
+#[cfg(target_os = "macos")]
 mod scroller;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod chrome_layout;

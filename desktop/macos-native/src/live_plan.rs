@@ -331,7 +331,7 @@ pub fn marks(source: &str) -> Vec<Mark> {
     for line in &callouts {
         let Some(text) = source.get(line.clone()) else { continue };
         let trimmed = text.trim_start();
-        if let Some((_, title)) = crate::style::callout_header(trimmed) {
+        if let Some((_, title)) = callout_header(trimmed) {
             let lead = line.start + text.len() - trimmed.len();
             let open = lead + 1 + (trimmed[1..].len() - trimmed[1..].trim_start_matches([' ', '\t']).len());
             if lead + title > open {
@@ -403,6 +403,21 @@ pub fn marks_in(marks: &[Mark], range: &Range<usize>) -> bool {
 pub fn marks_changed(old: &[Mark], new: &[Mark]) -> Vec<Range<usize>> {
     let as_placed = |marks: &[Mark]| -> Vec<Placed> { marks.iter().map(|mark| Placed { start: mark.start, end: mark.end, height: f64::from(u8::from(mark.bullet)) }).collect() };
     changed(&as_placed(old), &as_placed(new))
+}
+
+/// A callout's first line, `> [!kind] Title`: its kind and the bytes of
+/// `trimmed` before the title.
+pub fn callout_header(trimmed: &str) -> Option<(String, usize)> {
+    let after = trimmed.strip_prefix('>')?;
+    let body = after.trim_start_matches([' ', '\t']);
+    let (kind, _) = body.strip_prefix("[!")?.split_once(']')?;
+    if kind.is_empty() || kind.len() > 24 || !kind.bytes().all(|byte| byte.is_ascii_alphabetic() || byte == b'-') {
+        return None;
+    }
+    let mut at = trimmed.len() - body.len() + 2 + kind.len() + 1;
+    at += trimmed[at..].len() - trimmed[at..].trim_start_matches(['+', '-']).len();
+    at += trimmed[at..].len() - trimmed[at..].trim_start_matches([' ', '\t']).len();
+    Some((kind.to_ascii_lowercase(), at))
 }
 
 #[cfg(test)]
@@ -514,8 +529,8 @@ mod tests {
         for syntax in ["## ", "**", "*", "[", "](https://x.example)", "`"] {
             assert!(hidden.iter().any(|text| text == syntax), "{syntax} in {hidden:?}");
         }
-        // A quote's marker stays (Live draws no quote bar yet).
-        assert!(!hidden.iter().any(|text| text.contains('>')), "{hidden:?}");
+        // A quote's marker hides: Live draws the quote bar in its place.
+        assert!(hidden.iter().any(|text| text == "> "), "{hidden:?}");
         let bullets: Vec<String> = marks.iter().filter(|mark| mark.bullet).map(text).collect();
         assert_eq!(bullets, vec!["-", "-"]);
         assert!(mark_at(&marks, 0).is_some());
