@@ -390,10 +390,20 @@ internal class NativeLiveEditor(
         }
         if (fresh || target !is android.text.Spannable) apply()
         else {
-            var low = Int.MAX_VALUE; var high = -1
-            stale.forEach { low = minOf(low, target.getSpanStart(it)); high = maxOf(high, target.getSpanEnd(it)) }
-            adding.forEach { low = minOf(low, it.second); high = maxOf(high, it.third) }
-            batchedSpans(target, low, high, apply)
+            // The changed stretches, merged where close: each re-lays out on
+            // its own, so a dozen spans spread over the window no longer
+            // re-lay out all the text between the first and the last.
+            val changed = ArrayList<IntRange>(stale.size + adding.size)
+            stale.forEach { changed += target.getSpanStart(it)..target.getSpanEnd(it) }
+            adding.forEach { changed += it.second..it.third }
+            changed.sortBy { it.first }
+            val clusters = ArrayList<IntRange>()
+            for (range in changed) {
+                val last = clusters.lastOrNull()
+                if (last != null && range.first <= last.last + CLUSTER_GAP) clusters[clusters.size - 1] = last.first..maxOf(last.last, range.last)
+                else clusters += range
+            }
+            batchedSpans(target, clusters, apply)
         }
         if (fresh) { fresh = false; incoming = null; setQuietly(target) }
     }
@@ -656,23 +666,27 @@ internal class NativeLiveEditor(
      * marker removal reflows [low]..[high] once (sora-editor's lesson: never
      * redo the same line's layout per style).
      */
-    private fun batchedSpans(target: android.text.Spannable, low: Int, high: Int, apply: () -> Unit) {
+    private fun batchedSpans(target: android.text.Spannable, ranges: List<IntRange>, apply: () -> Unit) {
         val watchers = target.getSpans(0, target.length, android.text.SpanWatcher::class.java).filter {
             val name = it.javaClass.name
             name.startsWith("android.text.DynamicLayout") || name.startsWith("android.widget.TextView")
         }
-        if (watchers.isEmpty() || high <= low) return apply()
+        val spans = ranges.filter { it.last > it.first }
+        if (watchers.isEmpty() || spans.isEmpty()) return apply()
         val saved = watchers.map { arrayOf(it, target.getSpanStart(it), target.getSpanEnd(it), target.getSpanFlags(it)) }
         val heightBefore = layout?.height ?: 0
         watchers.forEach(target::removeSpan)
-        val marker = Reflow()
+        val markers = spans.map { Reflow() to it }
         try {
             apply()
-            target.setSpan(marker, low.coerceIn(0, target.length), high.coerceIn(0, target.length), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            markers.forEach { (marker, range) ->
+                target.setSpan(marker, range.first.coerceIn(0, target.length), range.last.coerceIn(0, target.length), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         } finally {
             for (entry in saved) target.setSpan(entry[0], entry[1] as Int, entry[2] as Int, entry[3] as Int)
         }
-        target.removeSpan(marker)
+        // Each removal re-lays out just its stretch.
+        markers.forEach { (marker, _) -> target.removeSpan(marker) }
         invalidate()
         if ((layout?.height ?: 0) != heightBefore) requestLayout()
     }
@@ -1241,6 +1255,8 @@ internal class NativeLiveEditor(
         }
         /** Characters with pictures beyond each edge of the screen. */
         const val MARGIN = 6_000
+        /** Changes closer than this re-lay out together (one paragraph or so). */
+        const val CLUSTER_GAP = 400
         /** What Source colours; the rest (indents, rules, pictures) belongs to Live. */
         /** How far a callout card reaches past the text column, and its text's inset (dp). */
         const val CARD_OUT = 10f
