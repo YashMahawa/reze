@@ -1226,9 +1226,10 @@ fn format_span(kind: LiveStyle, accent: u32, em: u32, quiet: u32) -> Option<CHAR
         LiveStyle::Code | LiveStyle::Math | LiveStyle::MathCommand => {
             face(&mut style, "JetBrains Mono")
         }
-        // As GTK's Live: the accent, no underline (Source keeps one).
+        // The accent, underlined, as Read and every platform's Live.
         LiveStyle::Link => {
-            style.Base.dwMask = CFM_COLOR;
+            style.Base.dwMask = CFM_UNDERLINE | CFM_COLOR;
+            style.Base.dwEffects = CFE_UNDERLINE;
             style.Base.crTextColor = COLORREF(accent);
         }
         LiveStyle::Blank => size(&mut style, 140),
