@@ -47,6 +47,8 @@ pub(super) struct LiveEditor {
     /// A numbered task's `[ ]`, kept for its width but unpainted under its
     /// box, except on the caret's line (see `task_inks`).
     task_ink: gtk::TextTag,
+    /// A ticked task's text, muted as Read mutes it.
+    task_done: gtk::TextTag,
     /// The task boxes of the last layout, in characters.
     tasks: RefCell<Vec<LiveTask>>,
     blank: gtk::TextTag,
@@ -236,6 +238,7 @@ impl LiveEditor {
             task_marks: gtk::TextTag::builder().invisible(true).build(),
             // Not alpha 0: GTK paints a fully transparent foreground in the default ink.
             task_ink: gtk::TextTag::builder().foreground_rgba(&gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 0.002)).build(),
+            task_done: gtk::TextTag::new(None),
             tasks: RefCell::new(Vec::new()),
             // An empty line's newline sets its height: a short one gives the
             // reader's paragraph margin instead of a whole blank line.
@@ -256,7 +259,7 @@ impl LiveEditor {
             .tags()
             .map(|(_, tag)| tag)
             .into_iter()
-            .chain([&editor.task_marks, &editor.task_ink, &editor.reveal, &editor.code_block, &editor.code_fence])
+            .chain([&editor.task_marks, &editor.task_ink, &editor.task_done, &editor.reveal, &editor.code_block, &editor.code_fence])
         {
             editor.buffer.tag_table().add(tag);
         }
@@ -464,6 +467,7 @@ impl LiveEditor {
             tag.set_foreground_rgba((!live).then_some(&heading));
         }
         self.callout_title.set_foreground_rgba(Some(&accent));
+        self.task_done.set_foreground_rgba(Some(&crate::appearance::Skin::role("muted")));
         for (kind, tag) in self.title_kinds.borrow().iter() {
             tag.set_foreground_rgba(Some(&decorations::callout_color(kind)));
         }
@@ -898,6 +902,8 @@ impl LiveEditor {
             .map(|task| task.brackets.clone())
             .collect();
         self.update_tag(&self.task_ink, &inks);
+        let done: Vec<_> = tasks.iter().filter(|task| task.checked && task.hide.end < task.line_end).map(|task| task.hide.end..task.line_end).collect();
+        self.update_tag(&self.task_done, &done);
     }
 
     /// The task box under the view's buffer point (x, y), off the caret's
@@ -968,6 +974,8 @@ struct LiveTask {
     brackets: Range<i32>,
     /// The brackets and the space after them.
     hide: Range<i32>,
+    /// Where its line ends.
+    line_end: i32,
     checked: bool,
     /// After a number (`1. [ ]`): the box sits between the number and the
     /// text; after a bullet it takes the bullet's place.
@@ -984,7 +992,8 @@ fn live_tasks(text: &str, blocks: &[(Range<usize>, Vec<Range<usize>>)]) -> Vec<L
                 let start = chars + line[..range.start].chars().count() as i32;
                 let spaced = matches!(line.as_bytes().get(range.end), Some(b' ' | b'\t'));
                 let ordered = line[..range.start].trim_start_matches([' ', '\t', '>']).starts_with(|c: char| c.is_ascii_digit());
-                tasks.push(LiveTask { brackets: start..start + 3, hide: start..start + 3 + i32::from(spaced), checked, ordered });
+                let line_end = chars + line.chars().count() as i32;
+                tasks.push(LiveTask { brackets: start..start + 3, hide: start..start + 3 + i32::from(spaced), line_end, checked, ordered });
             }
         }
         chars += line.chars().count() as i32 + 1;
