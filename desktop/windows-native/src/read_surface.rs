@@ -2113,13 +2113,8 @@ impl Surface {
                     &accent,
                 );
                 accent.SetColor(&ink(self.colors.accent));
-                let center = self.arrow_y(index, tile);
-                if horizontal > 0.0 {
-                    arrow(&target, &text, &surface, left + 10.0, center, -1.0);
-                }
-                if horizontal < overflow {
-                    arrow(&target, &text, &surface, left + width - 10.0, center, 1.0);
-                }
+                // No arrows over the block: the edge fade shows there is more
+                // (the user's choice, as on Linux and Android).
             }
             target.PopAxisAlignedClip();
         }
@@ -2700,33 +2695,7 @@ impl Surface {
             .map_or(index, |table| self.tables[table].rows.start)
     }
 
-    fn arrow_y(&self, index: usize, tile: &Tile) -> f32 {
-        let top = self.offsets[index] - self.scroll;
-        let bottom = (top + tile.body_bottom).min(self.view_height());
-        ((top.max(0.0) + bottom) * 0.5).clamp(12.0, self.view_height().max(24.0) - 12.0)
-    }
 
-    fn arrow_hit(&self, index: usize, x: f32, y: f32) -> Option<f32> {
-        let tile = self.tiles.get(&index)?;
-        let (left, width) = self.column();
-        let (width, overflow) = self.block_width(tile, left, width);
-        if overflow <= 0.0 || (self.arrow_y(index, tile) - y).abs() > 10.0 {
-            return None;
-        }
-        let position = self
-            .horizontal
-            .get(&self.group(index))
-            .copied()
-            .unwrap_or(0.0)
-            .min(overflow);
-        if position > 0.0 && (left..=left + 20.0).contains(&x) {
-            Some(-width * 0.7)
-        } else if position < overflow && (left + width - 20.0..=left + width).contains(&x) {
-            Some(width * 0.7)
-        } else {
-            None
-        }
-    }
 
     fn select_wide(&mut self, index: usize) -> bool {
         let (left, width) = self.column();
@@ -3908,13 +3877,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                         return 0;
                     }
                     let index = surface.block_at(scroll + y);
-                    let arrow = (surface.active_wide == Some(surface.group(index)))
-                        .then(|| surface.arrow_hit(index, x, y))
-                        .flatten();
                     surface.select_wide(index);
-                    if let Some(delta) = arrow {
-                        surface.horizontal(delta);
-                    } else if !surface.embedded && surface.task_at(index, x, y) {
+                    if !surface.embedded && surface.task_at(index, x, y) {
                         PostMessageW(GetParent(hwnd), READER_TASK, index, 0);
                         return 0;
                     } else if !surface.embedded && surface.run_at(index, x, y) {
