@@ -78,6 +78,8 @@ internal class NativeLiveEditor(
     private var parsed: Parsed? = null
     /** Live callouts' source ranges, drawn as cards in [onDraw]. */
     private var calloutCards: List<IntRange> = emptyList()
+    /** Which of [calloutCards] are plain quotes: Read's quiet card, in the muted ink. */
+    private var plainCards: Set<Int> = emptySet()
     /** The text range currently styled: the screen and a margin either side. */
     private var window = 0 until 0
 
@@ -228,17 +230,18 @@ internal class NativeLiveEditor(
         // Drawn in onDraw, a little wider than the text column, so its text
         // has room on both sides (a span can only indent the leading side).
         val cards = ArrayList<IntRange>()
+        val plain = HashSet<Int>()
         if (!sourceMode) {
-            val bands = layout.styles.filter { it.kind == "callout" }.sortedBy { it.start }
-            var first = -1; var last = -1
-            fun card() { if (first >= 0 && valid(first, last)) cards += first until last }
+            val bands = layout.styles.filter { it.kind == "callout" || it.kind == "quoteCard" }.sortedBy { it.start }
+            var first = -1; var last = -1; var quiet = false
+            fun card() { if (first >= 0 && valid(first, last)) { if (quiet) plain += first; cards += first until last } }
             bands.forEach { band ->
-                if (first >= 0 && band.start <= last + 1) last = maxOf(last, band.end)
-                else { card(); first = band.start; last = band.end }
+                if (first >= 0 && band.start <= last + 1 && (band.kind == "quoteCard") == quiet) last = maxOf(last, band.end)
+                else { card(); first = band.start; last = band.end; quiet = band.kind == "quoteCard" }
             }
             card()
         }
-        if (cards != calloutCards) { calloutCards = cards; invalidate() }
+        if (cards != calloutCards || plain != plainCards) { calloutCards = cards; plainCards = plain; invalidate() }
         val inCard = { start: Int -> cards.any { start in it } }
         layout.styles.forEach { item ->
             if (!valid(item.start, item.end)) return@forEach
@@ -268,7 +271,7 @@ internal class NativeLiveEditor(
                 "calloutEdge" -> Unit
                 "blank" -> want(Blank(), item.start, item.end)
                 "rule" -> if (!onCaretLine(item.start, item.end)) { want(Rule(look), item.start, item.end); drawnRanges += item.start until item.end }
-                "callout" -> Unit
+                "callout", "quoteCard" -> Unit
                 "properties" -> {
                     if (onCaretLine(item.start, item.end)) want(Style("code", 1, look), item.start, item.end)
                     else {
@@ -501,7 +504,7 @@ internal class NativeLiveEditor(
         val length = text?.length ?: return
         val density = resources.displayMetrics.density
         val out = minOf(CARD_OUT * density, (minOf(totalPaddingLeft, totalPaddingRight) - 4 * density).coerceAtLeast(0f))
-        val radius = 12 * density
+        val radius = 14 * density
         val left = scrollX + totalPaddingLeft - out
         val right = scrollX + width - totalPaddingRight + out
         val viewTop = scrollY; val viewBottom = scrollY + height
@@ -514,16 +517,20 @@ internal class NativeLiveEditor(
             val bottom = totalPaddingTop + layout.getLineBottom(last) - density
             if (bottom < viewTop || top > viewBottom) return@forEach
             val rect = android.graphics.RectF(left, top, right, bottom)
-            val path = android.graphics.Path().apply {
-                addRoundRect(rect, floatArrayOf(0f, 0f, radius, radius, radius, radius, 0f, 0f), android.graphics.Path.Direction.CW)
-            }
-            cardPaint.style = Paint.Style.FILL; cardPaint.color = look.tint
+            // Read's card: rounded all round, a hairline, the bar inset 12 dp.
+            val path = android.graphics.Path().apply { addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW) }
+            val quiet = card.first in plainCards
+            val ink = if (quiet) look.faint else look.accent
+            cardPaint.style = Paint.Style.FILL
+            if (quiet) { cardPaint.color = (ink and 0x00ffffff) or (0x0d shl 24) } else cardPaint.color = look.tint
             canvas.drawPath(path, cardPaint)
             cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = density
-            cardPaint.color = (look.accent and 0x00ffffff) or (0x59 shl 24)
+            cardPaint.color = (ink and 0x00ffffff) or ((if (quiet) 0x4d else 0x59) shl 24)
             canvas.drawPath(path, cardPaint)
-            cardPaint.style = Paint.Style.FILL; cardPaint.color = look.accent
-            canvas.drawRect(left, top, left + 4 * density, bottom, cardPaint)
+            cardPaint.style = Paint.Style.FILL
+            cardPaint.color = if (quiet) (ink and 0x00ffffff) or (0x80 shl 24) else ink
+            val inset = 12 * density
+            if (bottom - top > 2 * inset) canvas.drawRoundRect(left, top + inset, left + 4 * density, bottom - inset, 2 * density, 2 * density, cardPaint)
         }
         cardPaint.color = previous
     }
@@ -1185,7 +1192,7 @@ internal class NativeLiveEditor(
                 }
             }
             items("spans") { if (it.kind == "marker") markers += it else styles += it }
-            items("decorations") { if (it.kind == "rule" || it.kind == "callout") styles += it }
+            items("decorations") { if (it.kind == "rule" || it.kind == "callout" || it.kind == "quoteCard") styles += it }
             val list = layout.getJSONArray("elements")
             val elements = List(list.length()) { val item = list.getJSONArray(it); Element(item.getInt(0), item.getInt(1), item.getString(2), item) }
             return Parsed(styles, markers, elements)

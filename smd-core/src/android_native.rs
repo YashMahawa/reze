@@ -100,7 +100,7 @@ pub fn live_json(source: &str) -> String {
             LiveDecoration::Rule(_) => json!([start, end, "rule", ""]),
             LiveDecoration::HeadingRule(_) => json!([start, end, "headingRule", ""]),
             LiveDecoration::Callout(_, kind) => json!([start, end, "callout", kind]),
-            LiveDecoration::Quote(_) => json!([start, end, "quote", ""]),
+            LiveDecoration::Quote(_) => json!([start, end, "quoteCard", ""]),
             LiveDecoration::Bullet(_, depth) => json!([start, end, "bullet", depth.to_string()]),
         }
     }).collect();

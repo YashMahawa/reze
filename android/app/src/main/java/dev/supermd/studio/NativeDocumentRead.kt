@@ -1326,7 +1326,10 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
                     if (open && rest.isNotEmpty()) ReadBlock(block.copy(runs = rest), context)
                 } else if (open) {
                     if (index > 0) ReadGap(ReadItem.Single(item.blocks[index - 1]), ReadItem.Single(block), context.size)
-                    ReadBlock(block, context)
+                    // Each deeper level of a nested quote steps in again (20 dp, as the desktops).
+                    val nested = block.quoteDepth - 1
+                    if (nested > 0) Box(Modifier.padding(start = (20 * nested.coerceAtMost(8)).dp)) { ReadBlock(block, context) }
+                    else ReadBlock(block, context)
                 }
             }
         }
