@@ -695,8 +695,9 @@ impl ChromeView {
         let (x, width, at) = self.ivars().pill_from.get()?;
         let (tx, tw) = self.pill_target()?;
         let elapsed = at.elapsed().as_secs_f64();
-        let p = smd_document::motion::spring(elapsed);
-        Some(((x + (tx - x) * p, width + (tw - width) * p), elapsed >= smd_document::motion::SPRING_SECONDS))
+        let expressive = crate::theme::expressive();
+        let p = smd_document::motion::progress(elapsed, expressive);
+        Some(((x + (tx - x) * p, width + (tw - width) * p), smd_document::motion::settled(elapsed, expressive)))
     }
 
     /// Run a 60 Hz redraw until `settled` says the motion landed.

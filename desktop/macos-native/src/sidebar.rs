@@ -851,13 +851,14 @@ impl Sidebar {
         frame.origin.x = -width;
         pane.setFrame(frame);
         let start = std::time::Instant::now();
+        let expressive = crate::theme::expressive();
         let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
             let elapsed = start.elapsed().as_secs_f64();
             let mut frame = pane.frame();
             // Its overshoot would open a gap at the window edge: stop at 0.
-            frame.origin.x = ((smd_document::motion::spring(elapsed) - 1.0) * width).round().min(0.0);
+            frame.origin.x = ((smd_document::motion::progress(elapsed, expressive) - 1.0) * width).round().min(0.0);
             pane.setFrame(frame);
-            if elapsed >= smd_document::motion::SPRING_SECONDS {
+            if smd_document::motion::settled(elapsed, expressive) {
                 unsafe { timer.as_ref() }.invalidate();
             }
         });

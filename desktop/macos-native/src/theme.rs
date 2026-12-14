@@ -108,6 +108,28 @@ pub fn load() -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
+thread_local! {
+    /// Expressive motion (GTK's `motion`), read once: animations ask every frame.
+    static EXPRESSIVE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether Expressive motion is on (springs), as GTK's Settings › Appearance.
+pub fn expressive() -> bool {
+    EXPRESSIVE.with(|cell| {
+        cell.get().unwrap_or_else(|| {
+            let on = load()["motion"].as_bool().unwrap_or(true);
+            cell.set(Some(on));
+            on
+        })
+    })
+}
+
+/// Save Expressive motion on or off.
+pub fn set_expressive(on: bool) -> std::io::Result<Value> {
+    EXPRESSIVE.with(|cell| cell.set(Some(on)));
+    save("motion", Value::Bool(on))
+}
+
 /// Change one key, keeping everything else the GTK app wrote.
 pub fn save(key: &str, next: Value) -> std::io::Result<Value> {
     let mut value = load();

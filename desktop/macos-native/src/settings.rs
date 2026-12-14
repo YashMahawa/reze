@@ -30,6 +30,8 @@ pub struct Settings {
     /// Reading › Show YouTube thumbnails.
     pub web_previews: Retained<NSButton>,
     pub web_images: Retained<NSButton>,
+    /// Appearance › Expressive motion.
+    pub motion: Retained<NSButton>,
     /// Appearance › Custom colour: a #RRGGBB seed for the whole palette.
     pub seed: Retained<NSTextField>,
 }
@@ -146,7 +148,7 @@ fn row_label(mtm: MainThreadMarker, title: &str, y: f64) -> Retained<NSTextField
 
 /// The General page's height before Writing is added above it, and the
 /// top of its Reading part: `crate::settings_panel` splits it there.
-pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + WEB_ROW + BREAK_ROW + THEME_ROW + STACKED;
+pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + WEB_ROW + BREAK_ROW + THEME_ROW + STACKED + MOTION_ROW;
 /// GTK's theme rows put the title above a full-width group: their extra height.
 const STACKED: f64 = 60.0;
 /// GTK's Custom theme: import, the template and the guide, on two lines.
@@ -154,6 +156,8 @@ const THEME_ROW: f64 = 80.0;
 /// Space below the thumbnail setting for web images and equations.
 const WEB_ROW: f64 = 110.0;
 const BREAK_ROW: f64 = 84.0;
+/// GTK's Expressive motion row (a switch and its note) above Reading.
+const MOTION_ROW: f64 = 70.0;
 pub const READING_TOP: f64 = 230.0 + WEB_ROW + BREAK_ROW;
 
 impl Settings {
@@ -369,7 +373,22 @@ impl Settings {
         crate::settings_writing::append(&window, mtm, target);
         // Tab and Shift+Tab walk every control, the swatches included.
         window.setAutorecalculatesKeyViewLoop(true);
-        Self { window, scheme, segments, fullscreen_segments, fullscreen, accent, swatches, font, width: slider, width_label, reading, web_previews, web_images, seed }
+        // GTK's Expressive motion, the last Appearance row (above Reading).
+        let motion = unsafe {
+            NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Expressive motion")), Some(target), Some(sel!(motionChosen:)), mtm)
+        };
+        let motion_help = NSString::from_str(&crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."));
+        motion.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+        motion.setFrame(NSRect::new(NSPoint::new(22.0, READING_TOP + 38.0), NSSize::new(width - 44.0, 22.0)));
+        motion.setAccessibilityHelp(Some(&motion_help));
+        crate::settings_panel::as_switch(&motion);
+        content.addSubview(&motion as &NSView);
+        let motion_note = NSTextField::wrappingLabelWithString(&motion_help, mtm);
+        motion_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
+        motion_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+        motion_note.setFrame(NSRect::new(NSPoint::new(24.0, READING_TOP + 12.0), NSSize::new(width - 112.0, 22.0)));
+        content.addSubview(&motion_note as &NSView);
+        Self { window, scheme, segments, fullscreen_segments, fullscreen, accent, swatches, font, width: slider, width_label, reading, web_previews, web_images, motion, seed }
     }
 
     /// Show the saved choices.
@@ -396,6 +415,7 @@ impl Settings {
         let previews = if crate::youtube::web_previews() { NSControlStateValueOn } else { NSControlStateValueOff };
         self.web_previews.setState(previews);
         self.web_images.setState(if crate::web_images::enabled() { NSControlStateValueOn } else { NSControlStateValueOff });
+        self.motion.setState(if value["motion"].as_bool().unwrap_or(true) { NSControlStateValueOn } else { NSControlStateValueOff });
         crate::settings_panel::refresh_dropdowns();
     }
 

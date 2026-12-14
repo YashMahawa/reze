@@ -762,6 +762,15 @@ define_class!(
             }
         }
 
+        #[unsafe(method(motionChosen:))]
+        fn motion_chosen(&self, sender: &objc2_app_kit::NSButton) {
+            let on = sender.state() == objc2_app_kit::NSControlStateValueOn;
+            match crate::theme::set_expressive(on) {
+                Ok(saved) => *self.ivars().appearance.borrow_mut() = saved,
+                Err(error) => eprintln!("Could not save motion: {error}"),
+            }
+        }
+
         #[unsafe(method(webImagesChosen:))]
         fn web_images_chosen(&self, sender: &objc2_app_kit::NSButton) {
             let on = sender.state() == objc2_app_kit::NSControlStateValueOn;
