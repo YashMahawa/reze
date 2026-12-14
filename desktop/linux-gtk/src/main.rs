@@ -54,6 +54,7 @@ mod step_cards;
 mod step_layout;
 mod step_track;
 mod settings;
+mod sidebar_icon;
 mod svg_theme;
 mod choice;
 mod context_menu;
@@ -230,23 +231,15 @@ impl DocumentWindow {
         let open = chrome::labeled_action("smd-file-symbolic", tr("Open note"));
         let save = chrome::action_button("smd-save-symbolic", tr("Save note"));
         let folders = gtk::ToggleButton::builder()
-            .icon_name("smd-sidebar-symbolic")
             .tooltip_text(tr("Workspace folders"))
             .build();
         folders.update_property(&[gtk::accessible::Property::Label(tr("Workspace folders"))]);
         folders.add_css_class("header-action");
+        folders.add_css_class("image-button");
         folders.add_css_class("sidebar-toggle");
         crate::glass::install(&folders);
-        // Open or closed shows in the icon (a filled panel or an outline,
-        // with a short turn between them), not in an accent fill.
-        let show_state = |button: &gtk::ToggleButton| {
-            let open = button.is_active();
-            button.set_icon_name(if open { "smd-sidebar-symbolic" } else { "smd-sidebar-closed-symbolic" });
-            button.remove_css_class(if open { "closed" } else { "open" });
-            button.add_css_class(if open { "open" } else { "closed" });
-        };
-        show_state(&folders);
-        folders.connect_toggled(show_state);
+        // Open or closed shows in the icon: its side pane slides in or out.
+        crate::sidebar_icon::install(&folders);
         let open_folder = chrome::action_button("smd-folder-symbolic", tr("Open folder"));
         header.start.append(&folders);
         let undo = chrome::action_button("smd-undo-symbolic", tr("Undo"));

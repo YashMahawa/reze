@@ -1504,11 +1504,7 @@ button.python-chip.installed image { color: @smd_accent; -gtk-icon-size: 16px; }
 .outline-chevron:hover { background: alpha(@smd_text, .09); }
 .outline-guide { min-width: 2px; min-height: 18px; margin-right: 4px; border-radius: 1px; background: alpha(@smd_text, .18); }
 
-/* The sidebar toggle shows open or closed in its icon, with a short turn,
-   instead of an accent fill. */
+/* The sidebar toggle shows open or closed in its icon (its side pane slides
+   in or out, see sidebar_icon.rs) instead of an accent fill. */
 .supermd-window button.header-action.sidebar-toggle:checked { background: transparent; color: @smd_text; }
 .supermd-window button.header-action.sidebar-toggle:checked:hover { background: @smd_surface_high; }
-@keyframes sidebar-opening { from { -gtk-icon-transform: scale(.55) rotate(-90deg); opacity: .3; } to { -gtk-icon-transform: none; opacity: 1; } }
-@keyframes sidebar-closing { from { -gtk-icon-transform: scale(.55) rotate(90deg); opacity: .3; } to { -gtk-icon-transform: none; opacity: 1; } }
-button.sidebar-toggle.open image { animation: sidebar-opening 240ms cubic-bezier(.2, .9, .3, 1.25); }
-button.sidebar-toggle.closed image { animation: sidebar-closing 240ms cubic-bezier(.2, .9, .3, 1.25); }
