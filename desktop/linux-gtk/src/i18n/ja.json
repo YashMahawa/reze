@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "ここに一致する名前はありません。「ノート全体を検索」はすべてのノートの中身を検索します。",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "一致するノート名はありません。Ctrl+Shift+F でノートの中身を検索します。",
  "No recently closed notes.": "最近閉じたノートはありません。",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "安全な修正は見つかりませんでした。あいまいな文章や未対応の TeX コマンドは手動で確認してください。",
  "No suggestions": "候補なし",
  "Normalize LaTeX delimiters": "LaTeX の区切りを正規化",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "見つかりません。ワンライナーのインストーラーかパッケージで Reze をインストールすると reze コマンドが使えます。",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "ライブ、ソース、閲覧の各表示モード、数式、図表、Python セルに対応したネイティブの Markdown ノートアプリです。Web エンジンは使用しません。",
  "Package to install": "インストールするパッケージ",
  "Line numbers in Source": "ソースの行番号",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "ソースと分割表示ですべての行に番号を付けます。見出しとフェンスブロックの折りたたみ矢印はどちらの場合も表示されます。"
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "ソースと分割表示ですべての行に番号を付けます。見出しとフェンスブロックの折りたたみ矢印はどちらの場合も表示されます。",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "修正するものはありません。このノートの数式と Markdown は問題ありません。"
 }

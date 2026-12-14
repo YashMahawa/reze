@@ -64,9 +64,60 @@ fn code_label(text: &str) -> gtk::Label {
         .build()
 }
 
+/// What the toolbar's Fix LaTeX button says while it is greyed out.
+fn nothing_to_fix() -> &'static str {
+    tr("Nothing to fix: the formulas and Markdown in this note look fine.")
+}
+
+/// Keep the toolbar's Fix LaTeX button in step with the note: greyed out,
+/// with a tooltip saying why, while there is nothing to repair. Checked
+/// off the main thread, a moment after typing stops.
+pub(super) fn watch_button(button: &gtk::Button, source: &gtk::TextBuffer) {
+    const SETTLE: std::time::Duration = std::time::Duration::from_millis(900);
+    let pending: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+    let generation: Rc<std::cell::Cell<u64>> = Rc::default();
+    let check = {
+        let (button, source) = (button.downgrade(), source.downgrade());
+        let (pending, generation) = (pending.clone(), generation.clone());
+        move || {
+            pending.take();
+            let (Some(source), Some(_)) = (source.upgrade(), button.upgrade()) else { return };
+            let text = source.text(&source.start_iter(), &source.end_iter(), false).to_string();
+            let ticket = generation.get().wrapping_add(1);
+            generation.set(ticket);
+            let (button, generation) = (button.clone(), generation.clone());
+            glib::spawn_future_local(async move {
+                let found = gtk::gio::spawn_blocking(move || !suggest_repairs(&text).is_empty()).await.unwrap_or(true);
+                if generation.get() != ticket {
+                    return;
+                }
+                if let Some(button) = button.upgrade() {
+                    button.set_sensitive(found);
+                    crate::glass::tip(&button, if found { tr("Fix LaTeX") } else { nothing_to_fix() });
+                }
+            });
+        }
+    };
+    let schedule: Rc<dyn Fn()> = Rc::new(move || {
+        if let Some(source) = pending.take() {
+            source.remove();
+        }
+        let check = check.clone();
+        pending.replace(Some(glib::timeout_add_local_once(SETTLE, check)));
+    });
+    schedule();
+    source.connect_changed(move |_| schedule());
+}
+
 pub(super) fn present(document: &Rc<DocumentWindow>, root: &gtk::Overlay) {
     let text = document.source_text();
     let repairs = Rc::new(suggest_repairs(&text));
+    // Nothing to review (from the command palette or a narrow window's
+    // menu, which stay available): say so instead of an empty sheet.
+    if repairs.is_empty() {
+        document.notify_text(nothing_to_fix());
+        return;
+    }
     let chosen = Rc::new(RefCell::new(vec![true; repairs.len()]));
     let body = gtk::Box::new(gtk::Orientation::Vertical, 14);
     body.add_css_class("repair-panel");
@@ -74,11 +125,7 @@ pub(super) fn present(document: &Rc<DocumentWindow>, root: &gtk::Overlay) {
     body.append(&count);
     body.append(
         &gtk::Label::builder()
-            .label(if repairs.is_empty() {
-                tr("No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.")
-            } else {
-                tr("Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected.")
-            })
+            .label(tr("Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected."))
             .xalign(0.0)
             .wrap(true)
             .css_classes(["repair-intro"])
@@ -140,7 +187,7 @@ pub(super) fn present(document: &Rc<DocumentWindow>, root: &gtk::Overlay) {
         checks.borrow_mut().push(check);
         list.append(&item);
     }
-    if !repairs.is_empty() {
+    {
         let selection = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         for (label, on) in [(tr("Select all"), true), (tr("Select none"), false)] {
             let button = gtk::Button::with_label(label);

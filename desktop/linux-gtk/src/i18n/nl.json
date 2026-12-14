@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "Geen namen komen overeen. Zoeken in notities kijkt in elke notitie.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "Geen notitienaam komt overeen. Ctrl+Shift+F zoekt in notities.",
  "No recently closed notes.": "Geen recent gesloten notities.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "Geen veilige correcties gevonden. Dubbelzinnige tekst of niet-ondersteunde TeX-opdrachten moeten handmatig worden nagekeken.",
  "No suggestions": "Geen suggesties",
  "Normalize LaTeX delimiters": "LaTeX-scheidingstekens normaliseren",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "Niet gevonden. Installeer Reze met het installatiescript van één regel of een pakket om de opdracht reze te krijgen.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Een native app voor Markdown-notities met de weergaven Live, Bron en Lezen, vergelijkingen, diagrammen en Python-cellen, zonder webengine.",
  "Package to install": "Te installeren pakket",
  "Line numbers in Source": "Regelnummers in Bron",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Nummer elke regel in Bron en Gesplitst. De vouwpijlen voor koppen en afgebakende blokken blijven in beide gevallen."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Nummer elke regel in Bron en Gesplitst. De vouwpijlen voor koppen en afgebakende blokken blijven in beide gevallen.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Niets te herstellen: de formules en Markdown in deze notitie zien er goed uit."
 }

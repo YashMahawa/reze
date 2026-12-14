@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "여기에 일치하는 이름이 없습니다. ‘노트 전체 검색’은 모든 노트의 내용을 찾습니다.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "일치하는 노트 이름이 없습니다. Ctrl+Shift+F로 노트 내용을 검색합니다.",
  "No recently closed notes.": "최근에 닫은 노트가 없습니다.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "안전한 수정을 찾지 못했습니다. 모호한 문장이나 지원되지 않는 TeX 명령은 직접 검토해야 합니다.",
  "No suggestions": "제안 없음",
  "Normalize LaTeX delimiters": "LaTeX 구분자 정규화",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "찾을 수 없습니다. 한 줄 설치 프로그램이나 패키지로 Reze를 설치하면 reze 명령을 쓸 수 있습니다.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "웹 엔진 없이 라이브, 소스, 읽기 보기와 수식, 다이어그램, Python 셀을 지원하는 네이티브 Markdown 노트 앱입니다.",
  "Package to install": "설치할 패키지",
  "Line numbers in Source": "소스의 줄 번호",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "소스와 분할 보기에서 모든 줄에 번호를 붙입니다. 제목과 펜스 블록의 접기 화살표는 어느 경우에나 표시됩니다."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "소스와 분할 보기에서 모든 줄에 번호를 붙입니다. 제목과 펜스 블록의 접기 화살표는 어느 경우에나 표시됩니다.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "고칠 것이 없습니다. 이 노트의 수식과 Markdown은 정상입니다."
 }

@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "यहाँ कोई नाम मेल नहीं खाता। नोट्स में खोज हर नोट के अंदर देखती है।",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "किसी नोट का नाम मेल नहीं खाता। Ctrl+Shift+F नोट्स के अंदर खोजता है।",
  "No recently closed notes.": "हाल में बंद किया कोई नोट नहीं।",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "कोई सुरक्षित सुधार नहीं मिला। अस्पष्ट गद्य या असमर्थित TeX कमांड की मैन्युअल समीक्षा ज़रूरी है।",
  "No suggestions": "कोई सुझाव नहीं",
  "Normalize LaTeX delimiters": "LaTeX सीमांकक सामान्य करें",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "नहीं मिला। reze कमांड पाने के लिए Reze को एक-पंक्ति इंस्टॉलर या पैकेज से इंस्टॉल करें।",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Markdown में नोट लिखने के लिए नेटिव ऐप। इसमें बिना वेब इंजन के लाइव, स्रोत और पढ़ें व्यू, समीकरण, आरेख और Python सेल की सुविधा है।",
  "Package to install": "इंस्टॉल किया जाने वाला पैकेज",
  "Line numbers in Source": "स्रोत में पंक्ति संख्या",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "स्रोत और विभाजित दृश्य में हर पंक्ति पर संख्या दिखाएँ। शीर्षकों और फ़ेंस्ड ब्लॉकों के फ़ोल्ड तीर दोनों स्थितियों में रहते हैं।"
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "स्रोत और विभाजित दृश्य में हर पंक्ति पर संख्या दिखाएँ। शीर्षकों और फ़ेंस्ड ब्लॉकों के फ़ोल्ड तीर दोनों स्थितियों में रहते हैं।",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "ठीक करने को कुछ नहीं: इस नोट के सूत्र और Markdown सही दिखते हैं।"
 }

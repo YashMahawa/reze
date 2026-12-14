@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "এখানে কোনো নাম মেলে না। নোট জুড়ে অনুসন্ধান প্রতিটি নোটের ভেতরে খোঁজে।",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "কোনো নোটের নাম মেলে না। Ctrl+Shift+F নোটের ভেতরে খোঁজে।",
  "No recently closed notes.": "সম্প্রতি বন্ধ করা কোনো নোট নেই।",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "কোনো নিরাপদ সংশোধন পাওয়া যায়নি। অস্পষ্ট লেখা বা অসমর্থিত TeX কমান্ড হাতে পর্যালোচনা করতে হবে।",
  "No suggestions": "কোনো পরামর্শ নেই",
  "Normalize LaTeX delimiters": "LaTeX সীমানা স্বাভাবিক করুন",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "পাওয়া যায়নি। reze কমান্ড পেতে এক-লাইনের ইনস্টলার বা প্যাকেজ দিয়ে Reze ইনস্টল করুন।",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Markdown নোটের জন্য নেটিভ অ্যাপ। ওয়েব ইঞ্জিন ছাড়াই লাইভ, সোর্স ও পড়ুন ভিউ, সমীকরণ, ডায়াগ্রাম এবং Python সেল ব্যবহার করা যায়।",
  "Package to install": "যে প্যাকেজ ইনস্টল করা হবে",
  "Line numbers in Source": "সোর্সে লাইন নম্বর",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "সোর্স ও বিভক্ত দৃশ্যে প্রতিটি লাইনে নম্বর দিন। শিরোনাম ও ফেন্সড ব্লকের ভাঁজ-তীর যেকোনো অবস্থায় থাকে।"
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "সোর্স ও বিভক্ত দৃশ্যে প্রতিটি লাইনে নম্বর দিন। শিরোনাম ও ফেন্সড ব্লকের ভাঁজ-তীর যেকোনো অবস্থায় থাকে।",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "ঠিক করার কিছু নেই: এই নোটের সূত্র ও Markdown ঠিক আছে।"
 }

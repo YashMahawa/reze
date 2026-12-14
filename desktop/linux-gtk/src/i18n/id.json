@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "Tidak ada nama yang cocok di sini. Pencarian di semua catatan melihat isi setiap catatan.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "Tidak ada nama catatan yang cocok. Ctrl+Shift+F mencari di dalam catatan.",
  "No recently closed notes.": "Tidak ada catatan yang baru ditutup.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "Tidak ditemukan perbaikan yang aman. Teks yang ambigu atau perintah TeX yang tidak didukung perlu ditinjau manual.",
  "No suggestions": "Tidak ada saran",
  "Normalize LaTeX delimiters": "Normalkan pembatas LaTeX",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "Tidak ditemukan. Pasang Reze dengan penginstal satu baris atau paket untuk mendapatkan perintah reze.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Aplikasi catatan Markdown native dengan tampilan Langsung, Sumber, dan Baca, persamaan, diagram, dan sel Python, tanpa mesin web.",
  "Package to install": "Paket yang akan diinstal",
  "Line numbers in Source": "Nomor baris di Sumber",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Beri nomor setiap baris di Sumber dan Terbagi. Panah lipat untuk judul dan blok berpagar tetap ada."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Beri nomor setiap baris di Sumber dan Terbagi. Panah lipat untuk judul dan blok berpagar tetap ada.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Tidak ada yang perlu diperbaiki: rumus dan Markdown di catatan ini terlihat baik."
 }

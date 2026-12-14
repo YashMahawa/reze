@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "لا توجد أسماء مطابقة هنا. البحث عبر الملاحظات يبحث داخل كل ملاحظة.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "لا يطابق أي اسم ملاحظة. يبحث Ctrl+Shift+F داخل الملاحظات.",
  "No recently closed notes.": "لا توجد ملاحظات مغلقة مؤخرًا.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "لم يُعثر على إصلاحات آمنة. النصوص الملتبسة وأوامر TeX غير المدعومة تحتاج إلى مراجعة يدوية.",
  "No suggestions": "لا اقتراحات",
  "Normalize LaTeX delimiters": "توحيد محدِّدات LaTeX",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "غير موجود. ثبّت Reze بأداة التثبيت ذات السطر الواحد أو بحزمة للحصول على الأمر reze.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "تطبيق أصلي لتدوين الملاحظات بتنسيق Markdown يدعم أوضاع «مباشر» و«المصدر» و«قراءة» والمعادلات والمخططات وخلايا Python، دون محرّك ويب.",
  "Package to install": "الحزمة المراد تثبيتها",
  "Line numbers in Source": "أرقام الأسطر في المصدر",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "رقّم كل سطر في المصدر والعرض مقسوم. تبقى أسهم الطي للعناوين والكتل المسوّرة في كل الأحوال."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "رقّم كل سطر في المصدر والعرض مقسوم. تبقى أسهم الطي للعناوين والكتل المسوّرة في كل الأحوال.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "لا شيء لإصلاحه: الصيغ وMarkdown في هذه الملاحظة تبدو سليمة."
 }

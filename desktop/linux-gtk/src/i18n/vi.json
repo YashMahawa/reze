@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "Không có tên nào khớp ở đây. Tìm trong mọi ghi chú sẽ tìm bên trong từng ghi chú.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "Không có tên ghi chú nào khớp. Ctrl+Shift+F tìm bên trong ghi chú.",
  "No recently closed notes.": "Không có ghi chú nào vừa đóng.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "Không tìm thấy sửa lỗi an toàn. Văn bản mơ hồ hoặc lệnh TeX không được hỗ trợ cần xem xét thủ công.",
  "No suggestions": "Không có gợi ý",
  "Normalize LaTeX delimiters": "Chuẩn hóa dấu phân cách LaTeX",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "Không tìm thấy. Cài Reze bằng trình cài đặt một dòng hoặc một gói để có lệnh reze.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Ứng dụng ghi chú Markdown gốc với các chế độ Trực tiếp, Nguồn và Đọc, hỗ trợ phương trình, sơ đồ và ô Python mà không dùng công cụ web.",
  "Package to install": "Gói cần cài đặt",
  "Line numbers in Source": "Số dòng trong Nguồn",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Đánh số mọi dòng trong Nguồn và Chia đôi. Mũi tên thu gọn tiêu đề và khối rào luôn được giữ lại."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Đánh số mọi dòng trong Nguồn và Chia đôi. Mũi tên thu gọn tiêu đề và khối rào luôn được giữ lại.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Không có gì cần sửa: công thức và Markdown trong ghi chú này đều ổn."
 }

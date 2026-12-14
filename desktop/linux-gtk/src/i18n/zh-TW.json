@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "這裡沒有相符的名稱。「跨筆記搜尋」會搜尋每則筆記的內容。",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "沒有相符的筆記名稱。Ctrl+Shift+F 可搜尋筆記內容。",
  "No recently closed notes.": "沒有最近關閉的筆記。",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "找不到安全的修正。語意不明的文字或不支援的 TeX 指令需要手動檢查。",
  "No suggestions": "沒有建議",
  "Normalize LaTeX delimiters": "統一 LaTeX 分隔符",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "找不到。請用單行安裝程式或套件安裝 Reze，以取得 reze 指令。",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "原生 Markdown 筆記 App，支援即時、原始碼和閱讀檢視模式，以及公式、圖表和 Python 儲存格，無需網頁引擎。",
  "Package to install": "要安裝的套件",
  "Line numbers in Source": "原始碼中的行號",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "在原始碼和分割畫面中為每一行編號。標題和圍欄區塊的摺疊箭頭始終保留。"
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "在原始碼和分割畫面中為每一行編號。標題和圍欄區塊的摺疊箭頭始終保留。",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "無需修復：此筆記中的公式和 Markdown 沒有問題。"
 }

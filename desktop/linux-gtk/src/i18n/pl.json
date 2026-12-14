@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "Żadna nazwa tu nie pasuje. Wyszukiwanie w notatkach przeszukuje treść każdej notatki.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "Żadna nazwa notatki nie pasuje. Ctrl+Shift+F szuka w treści notatek.",
  "No recently closed notes.": "Brak ostatnio zamkniętych notatek.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "Nie znaleziono bezpiecznych poprawek. Niejednoznaczny tekst lub nieobsługiwane polecenia TeX wymagają ręcznego sprawdzenia.",
  "No suggestions": "Brak podpowiedzi",
  "Normalize LaTeX delimiters": "Ujednolić ograniczniki LaTeX",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "Nie znaleziono. Zainstaluj Reze jednowierszowym instalatorem lub pakietem, aby mieć polecenie reze.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Natywna aplikacja do notatek w formacie Markdown z widokami Live, Źródło i Czytanie, równaniami, diagramami i komórkami Python, bez silnika przeglądarki.",
  "Package to install": "Pakiet do zainstalowania",
  "Line numbers in Source": "Numery wierszy w Źródle",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Numeruj każdy wiersz w widokach Źródło i Podział. Strzałki zwijania nagłówków i bloków kodu zostają w obu przypadkach."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Numeruj każdy wiersz w widokach Źródło i Podział. Strzałki zwijania nagłówków i bloków kodu zostają w obu przypadkach.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Nie ma nic do naprawy: wzory i Markdown w tej notatce wyglądają dobrze."
 }

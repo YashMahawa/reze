@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "Здесь нет подходящих имён. Поиск по заметкам ищет внутри каждой заметки.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "Нет подходящих названий. Ctrl+Shift+F ищет внутри заметок.",
  "No recently closed notes.": "Нет недавно закрытых заметок.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "Безопасных исправлений не найдено. Неоднозначный текст или неподдерживаемые команды TeX нужно проверить вручную.",
  "No suggestions": "Нет вариантов",
  "Normalize LaTeX delimiters": "Унифицировать разделители LaTeX",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "Не найдено. Установите Reze однострочным установщиком или пакетом, чтобы получить команду reze.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Нативное приложение для заметок в формате Markdown с режимами Live, «Исходник» и «Чтение», формулами, диаграммами и ячейками Python, без браузерного движка.",
  "Package to install": "Пакет для установки",
  "Line numbers in Source": "Номера строк в исходнике",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Нумеровать каждую строку в режимах «Исходник» и «Разделение». Стрелки сворачивания заголовков и блоков кода остаются в любом случае."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Нумеровать каждую строку в режимах «Исходник» и «Разделение». Стрелки сворачивания заголовков и блоков кода остаются в любом случае.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Исправлять нечего: формулы и Markdown в этой заметке в порядке."
 }

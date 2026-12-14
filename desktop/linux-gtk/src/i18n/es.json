@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "Ningún nombre coincide. Buscar en las notas revisa el contenido de cada nota.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "Ningún nombre de nota coincide. Ctrl+Mayús+F busca dentro de las notas.",
  "No recently closed notes.": "No hay notas cerradas recientemente.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "No se encontraron correcciones seguras. El texto ambiguo o los comandos TeX no admitidos requieren revisión manual.",
  "No suggestions": "Sin sugerencias",
  "Normalize LaTeX delimiters": "Normalizar delimitadores LaTeX",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "No encontrado. Instala Reze con el instalador de una línea o un paquete para obtener el comando reze.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Una app nativa de notas en Markdown con vistas Live, Código y Lectura, ecuaciones, diagramas y celdas de Python, sin motor web.",
  "Package to install": "Paquete que se instalará",
  "Line numbers in Source": "Números de línea en Código",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Numera cada línea en Código y Dividido. Las flechas para plegar títulos y bloques delimitados se mantienen en cualquier caso."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Numera cada línea en Código y Dividido. Las flechas para plegar títulos y bloques delimitados se mantienen en cualquier caso.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Nada que corregir: las fórmulas y el Markdown de esta nota están bien."
 }

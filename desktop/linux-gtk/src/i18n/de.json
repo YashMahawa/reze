@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "Hier passt kein Name. Die Suche in allen Notizen durchsucht jeden Notizinhalt.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "Kein Notizname passt. Strg+Umschalt+F sucht in Notizen.",
  "No recently closed notes.": "Keine kürzlich geschlossenen Notizen.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "Keine sicheren Korrekturen gefunden. Mehrdeutiger Text oder nicht unterstützte TeX-Befehle müssen von Hand geprüft werden.",
  "No suggestions": "Keine Vorschläge",
  "Normalize LaTeX delimiters": "LaTeX-Begrenzer vereinheitlichen",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "Nicht gefunden. Installiere Reze mit dem Einzeiler-Installer oder einem Paket, um den Befehl reze zu erhalten.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Eine native App für Markdown-Notizen mit den Ansichten „Live“, „Quelltext“ und „Lesen“, Gleichungen, Diagrammen und Python-Zellen, ganz ohne Web-Engine.",
  "Package to install": "Zu installierendes Paket",
  "Line numbers in Source": "Zeilennummern in Quelltext",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Jede Zeile in Quelltext und Geteilt nummerieren. Die Falt-Pfeile für Überschriften und Codeblöcke bleiben in jedem Fall."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Jede Zeile in Quelltext und Geteilt nummerieren. Die Falt-Pfeile für Überschriften und Codeblöcke bleiben in jedem Fall.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Nichts zu beheben: Formeln und Markdown in dieser Notiz sehen gut aus."
 }

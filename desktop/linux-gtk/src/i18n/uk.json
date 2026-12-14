@@ -370,7 +370,6 @@
  "No names here match. Search across notes looks inside every note.": "Тут немає відповідних назв. Пошук у нотатках шукає всередині кожної нотатки.",
  "No note name matches. Ctrl+Shift+F searches inside notes.": "Немає відповідних назв нотаток. Ctrl+Shift+F шукає всередині нотаток.",
  "No recently closed notes.": "Немає нещодавно закритих нотаток.",
- "No safe repairs found. Ambiguous prose or unsupported TeX commands need manual review.": "Безпечних виправлень не знайдено. Неоднозначний текст або непідтримувані команди TeX потребують ручної перевірки.",
  "No suggestions": "Немає варіантів",
  "Normalize LaTeX delimiters": "Уніфікувати роздільники LaTeX",
  "Not found. Install Reze with the one-line installer or a package to get the reze command.": "Не знайдено. Установіть Reze однорядковим інсталятором або пакетом, щоб отримати команду reze.",
@@ -786,5 +785,6 @@
  "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.": "Нативна програма для нотаток у форматі Markdown з режимами Live, «Код» і «Читання», формулами, діаграмами й комірками Python, без рушія браузера.",
  "Package to install": "Пакунок для встановлення",
  "Line numbers in Source": "Номери рядків у режимі «Код»",
- "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Нумерувати кожен рядок у режимах «Код» і «Поділ». Стрілки згортання заголовків і блоків коду залишаються в будь-якому разі."
+ "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Нумерувати кожен рядок у режимах «Код» і «Поділ». Стрілки згортання заголовків і блоків коду залишаються в будь-якому разі.",
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Нічого виправляти: формули й Markdown у цій нотатці в порядку."
 }
