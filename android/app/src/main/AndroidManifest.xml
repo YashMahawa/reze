@@ -17,6 +17,9 @@
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="content" /><data android:mimeType="image/gif" /><data android:mimeType="image/webp" /></intent-filter>
             <!-- Pictures shared from other apps land at the caret of the open note. -->
             <intent-filter><action android:name="android.intent.action.SEND" /><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="image/*" /></intent-filter>
+            <!-- Pop-up, free-form and one-third split windows down to Android's
+                 multi-window minimum; the layout adapts at every width. -->
+            <layout android:minWidth="220dp" android:minHeight="220dp" android:defaultWidth="480dp" android:defaultHeight="720dp" />
         </activity>
     </application>
 </manifest>

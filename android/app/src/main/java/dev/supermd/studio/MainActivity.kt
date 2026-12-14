@@ -1102,10 +1102,24 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
     }
     // After an export: open the file, or show where it went (GTK's "Show in folder").
     state.exported?.let { done -> ExportedDialog(done, onDismiss = model::dismissExported) }
-    val immersive = (state.fullscreen || !readingChromeVisible || state.readerOverlay) && !settings
-    LaunchedEffect(immersive, dark, viewer == null, stepPresentation == null) {
-        if (viewer != null || stepPresentation != null) return@LaunchedEffect
-        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark; systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; if (immersive) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars()) }
+    // Read hides the status bar with its panels when a scroll tucks them away.
+    val immersive = (state.fullscreen || !readingChromeVisible || state.readerOverlay ||
+        (scrollHidden && state.mode == "reader" && !menu)) && !settings
+    val applyBars = rememberUpdatedState {
+        if (viewer == null && stepPresentation == null) {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark; systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; if (immersive) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars()) }
+        }
+    }
+    LaunchedEffect(immersive, dark, viewer == null, stepPresentation == null) { applyBars.value() }
+    // The system brings the bars back after a share sheet, a file picker,
+    // the keyboard, the shade or a trip to another app, and the effect above
+    // only ran when the mode changed: hide them again whenever the window
+    // gets its focus back, so fullscreen stays fullscreen.
+    DisposableEffect(activity) {
+        val observer = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (focused) applyBars.value() }
+        val tree = activity.window.decorView.viewTreeObserver
+        tree.addOnWindowFocusChangeListener(observer)
+        onDispose { if (tree.isAlive) tree.removeOnWindowFocusChangeListener(observer) else activity.window.decorView.viewTreeObserver.removeOnWindowFocusChangeListener(observer) }
     }
     BackHandler(contentsShown || state.fullscreen || drawer.isOpen || state.readerOverlay) {
         if (contentsShown) {
@@ -1282,7 +1296,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     // With the toolbar slid away the status bar keeps a solid band, so the
                     // page never runs under the clock and icons.
                     if (!state.fullscreen) Box(Modifier.fillMaxWidth().zIndex(1f)
-                        .windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility).background(palette.surfaceContainerLow))
+                        .windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.captionBar)).background(palette.surfaceContainerLow))
                     Column(Modifier.fillMaxWidth().zIndex(2f).onSizeChanged {chromeHeight=it.height}
                         .graphicsLayer {translationY=-size.height*(1f-chromeReveal);alpha=chromeReveal}
                         .then(if(chromeShown) Modifier else Modifier.clearAndSetSemantics {})
@@ -2401,7 +2415,8 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
     // A slim bar: on a phone the open notes are a menu on the title, not a row.
     TopAppBar(
         expandedHeight = 52.dp,
-        windowInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+        // A pop-up or free-form window's caption bar takes the status bar's place.
+        windowInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.captionBar).union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         title = {
             Column(
@@ -2514,6 +2529,8 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
 ) {
     val palette = MaterialTheme.colorScheme
     val modes = if (wide || splitRoom) listOf("live", "editor", "reader", "split") else listOf("live", "editor", "reader")
+    // Under 300 dp the words no longer fit beside the two actions.
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 300
     // A compact segmented row; Contents lives in the drawer, as on Linux.
     Row(Modifier.fillMaxWidth().padding(start = if (wide) 24.dp else 12.dp, end = if (wide) 24.dp else 4.dp, top = 2.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         // Material 3 Expressive connected button group: the chosen mode is a filled pill.
@@ -2527,8 +2544,13 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                     contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton },
                 ) {
-                    Text(
-                        stringResource(when (mode) { "editor" -> R.string.mode_source; "reader" -> R.string.mode_read; "split" -> R.string.mode_split; else -> R.string.mode_live }),
+                    val label = stringResource(when (mode) { "editor" -> R.string.mode_source; "reader" -> R.string.mode_read; "split" -> R.string.mode_split; else -> R.string.mode_live })
+                    // A pop-up or one-third window: the modes' icons, not "L…" "S…".
+                    if (compact) Icon(
+                        when (mode) { "editor" -> Icons.Rounded.Code; "reader" -> Icons.AutoMirrored.Rounded.MenuBook; "split" -> Icons.Rounded.VerticalSplit; else -> Icons.Rounded.EditNote },
+                        contentDescription = label,
+                    ) else Text(
+                        label,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
