@@ -547,6 +547,22 @@ define_class!(
             None
         }
 
+        /// A click on an attachment (Read's task box) follows its link:
+        /// AppKit sends attachments here, never to `clickedOnLink`.
+        #[unsafe(method(textView:clickedOnCell:inRect:atIndex:))]
+        fn clicked_on_cell(&self, view: &NSTextView, _cell: &AnyObject, _rect: objc2_foundation::NSRect, index: usize) {
+            let Some(storage) = (unsafe { view.textStorage() }) else { return };
+            if index >= storage.length() {
+                return;
+            }
+            let link = unsafe { storage.attribute_atIndex_effectiveRange(objc2_app_kit::NSLinkAttributeName, index, std::ptr::null_mut()) };
+            if let Some(target) = link.and_then(|link| link.downcast::<NSString>().ok()).map(|link| link.to_string()) {
+                if target.starts_with(style::TASK_LINK) {
+                    self.follow_link(&target);
+                }
+            }
+        }
+
         #[unsafe(method(textView:clickedOnLink:atIndex:))]
         fn clicked_on_link(&self, _view: &NSTextView, link: &AnyObject, _index: usize) -> objc2::runtime::Bool {
             let target = if let Some(text) = link.downcast_ref::<NSString>() {
