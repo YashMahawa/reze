@@ -55,7 +55,6 @@ mod platform;
 mod presenter;
 #[cfg(any(windows, test))]
 mod projection;
-#[cfg(windows)]
 #[cfg(any(windows, test))]
 mod python;
 #[cfg(windows)]
