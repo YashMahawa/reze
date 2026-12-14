@@ -461,6 +461,27 @@ impl Surface {
         (self.offsets.last().copied().unwrap_or(0.0) + 32.0 - self.view_height()).max(0.0)
     }
 
+    /// Read's block spacing. In one of Live's surfaces, a callout or the
+    /// properties card starts at the surface's top edge: the margin Read
+    /// keeps above it (where the block before it is) goes below it instead,
+    /// so the card sits on its line with Live's gap after it, as GTK's.
+    fn layout_spacing(&self, reading: Reading) -> Vec<read_layout::Spacing> {
+        let mut spacing = read_layout::spacing(&self.blocks, &self.decorations, reading);
+        if self.embedded {
+            if let Some(first) = spacing.first_mut() {
+                let inset = first.callout_inset;
+                if inset > 0.0 {
+                    first.above = (first.above - inset).max(0.0);
+                    first.callout_inset = 0.0;
+                    if let Some(last) = spacing.last_mut() {
+                        last.owed = last.owed.max(inset);
+                    }
+                }
+            }
+        }
+        spacing
+    }
+
     fn view_height(&self) -> f32 {
         self.viewport[1] / self.zoom
     }
@@ -769,8 +790,7 @@ impl Surface {
                 }
             }
         }
-        self.spacing =
-            read_layout::spacing(&self.blocks, &self.decorations, self.typography.reading);
+        self.spacing = self.layout_spacing(self.typography.reading);
         self.folding = crate::projection::details_folding(&self.blocks, &self.details_toggled);
         self.update_highlight();
         self.selection = None;
@@ -1196,7 +1216,7 @@ impl Surface {
                     .normalized();
                 if reading != self.typography.reading {
                     self.typography.reading = reading;
-                    self.spacing = read_layout::spacing(&self.blocks, &self.decorations, reading);
+                    self.spacing = self.layout_spacing(reading);
                 }
                 self.target = None;
                 self.gpu = None;
