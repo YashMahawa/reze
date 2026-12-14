@@ -118,7 +118,7 @@ pub struct State {
     /// Read's text and cache while another mode shows (`keep_read`):
     /// coming back patches what changed instead of writing the whole note
     /// again (a 60 KB note's Live to Read was 250 ms, mostly that).
-    read_kept: RefCell<Option<(Retained<objc2_foundation::NSAttributedString>, crate::read_patch::Cache, Option<PathBuf>)>>,
+    read_kept: RefCell<Option<(Retained<objc2_app_kit::NSTextStorage>, crate::read_patch::Cache, Option<PathBuf>)>>,
     read_restored: Cell<bool>,
     split_cache: RefCell<crate::read_patch::Cache>,
     read_slots: RefCell<crate::pictures::Slots>,
@@ -1625,30 +1625,51 @@ impl Delegate {
         self.render(false);
     }
 
-    /// Leaving Read: keep its text and the cache describing it.
+    /// Leaving Read: keep its text storage itself and the cache describing
+    /// it; the other modes get a copy to write over. Handing the storage
+    /// back on return skips re-processing the whole note's attributes.
     fn keep_read(&self) {
-        let Some(storage) = self.ivars().text.get().and_then(|text| unsafe { text.textStorage() }) else { return };
+        let Some(text) = self.ivars().text.get() else { return };
+        let (Some(storage), Some(layout)) = (unsafe { text.textStorage() }, unsafe { text.layoutManager() }) else { return };
         let cache = self.ivars().read_cache.take();
         if cache.layout.is_none() || cache.length != storage.length() {
             return;
         }
         let base: &objc2_foundation::NSAttributedString = &storage;
-        let kept = objc2_foundation::NSAttributedString::initWithAttributedString(objc2_foundation::NSAttributedString::alloc(), base);
-        *self.ivars().read_kept.borrow_mut() = Some((kept, cache, self.ivars().path.borrow().clone()));
+        let fresh: Retained<objc2_app_kit::NSTextStorage> =
+            unsafe { msg_send![objc2_app_kit::NSTextStorage::alloc(), initWithAttributedString: base] };
+        self.swap_storage(text, &layout, &storage, &fresh);
+        *self.ivars().read_kept.borrow_mut() = Some((storage, cache, self.ivars().path.borrow().clone()));
+    }
+
+    /// Puts `incoming` under the text view in place of `outgoing`, its
+    /// delegate (the line-number gutter's) moving with it.
+    fn swap_storage(
+        &self, text: &NSTextView, layout: &objc2_app_kit::NSLayoutManager,
+        outgoing: &objc2_app_kit::NSTextStorage, incoming: &objc2_app_kit::NSTextStorage,
+    ) {
+        let delegate = unsafe { outgoing.delegate() };
+        unsafe { outgoing.setDelegate(None) };
+        unsafe { incoming.setDelegate(delegate.as_deref()) };
+        let selection = text.selectedRange();
+        self.ivars().applying.set(true);
+        unsafe { layout.replaceTextStorage(incoming) };
+        self.ivars().applying.set(false);
+        let length = incoming.length();
+        let start = selection.location.min(length);
+        text.setSelectedRange(objc2_foundation::NSRange::new(start, selection.length.min(length - start)));
     }
 
     /// Back in Read: the kept text goes back in, for the render to patch.
     fn restore_read(&self) {
         let Some((kept, cache, path)) = self.ivars().read_kept.take() else { return };
         let Some(text) = self.ivars().text.get() else { return };
-        let Some(storage) = (unsafe { text.textStorage() }) else { return };
+        let (Some(storage), Some(layout)) = (unsafe { text.textStorage() }, unsafe { text.layoutManager() }) else { return };
         if path != *self.ivars().path.borrow() || cache.length != kept.length() {
             return;
         }
         let _span = crate::perf::span("render-restore");
-        self.ivars().applying.set(true);
-        storage.setAttributedString(&kept);
-        self.ivars().applying.set(false);
+        self.swap_storage(text, &layout, &storage, &kept);
         *self.ivars().read_cache.borrow_mut() = cache;
         self.ivars().read_restored.set(true);
     }
