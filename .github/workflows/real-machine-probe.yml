@@ -435,6 +435,9 @@ jobs:
           shot dialog-pdf read '{"scheme":"light"}' --dialog pdf
           shot dialog-pdf-dark read '{"scheme":"dark","accent":"fuchsia"}' --dialog pdf
           shot dialog-unsaved-dark live '{"scheme":"dark"}' --dialog unsaved
+          # GTK's Fix LaTeX review over the shared repairs.
+          shot dialog-repair source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/latex-repair.md" --dialog repair
+          shot dialog-repair-dark live '{"scheme":"dark","accent":"fuchsia"}' "$PWD/desktop/macos-native/probe/latex-repair.md" --dialog repair
           # Windows: a second window, a tab dragged in its strip, a tab
           # dragged out into a window of its own, one moved between windows.
           shot windows-two read '{"scheme":"light"}' --new-window "$PWD/desktop/macos-native/probe/spelling.md"

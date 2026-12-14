@@ -342,6 +342,8 @@ define_class!(
                     if kind == "unsaved" {
                         this.ivars().dirty.set(true);
                         let _ = this.confirm_current();
+                    } else if kind == "repair" {
+                        crate::app::services::repair_latex(&this);
                     } else {
                         let _ = this.ask_pdf_options();
                     }
