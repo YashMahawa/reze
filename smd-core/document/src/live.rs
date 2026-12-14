@@ -140,7 +140,8 @@ fn live_elements_with(source: &str, mut html: impl FnMut(Range<usize>)) -> Vec<(
                         continue;
                     }
                     let source = match language {
-                        "svg" | "mermaid" => element_text(&mut events, TagEnd::CodeBlock),
+                        "svg" => crate::repair_svg(&element_text(&mut events, TagEnd::CodeBlock)).into_owned(),
+                        "mermaid" => element_text(&mut events, TagEnd::CodeBlock),
                         #[cfg(feature = "visuals")]
                         kind if crate::visual::is_visual(kind) => {
                             let body = element_text(&mut events, TagEnd::CodeBlock);

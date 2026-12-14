@@ -1135,6 +1135,7 @@ fn parse_presentation(source: &str, callouts: bool, html: bool) -> Vec<Block> {
     }
     reader.flush();
     reader.finish_html();
+    repair_svg_blocks(&mut reader.output);
     if callouts {
         number_equations(&mut reader.output);
         youtube_cards(&mut reader.output);
@@ -1767,5 +1768,53 @@ mod table_source_tests {
         );
         let text: String = blocks[0].runs.iter().map(|run| run.text.as_str()).collect();
         assert_eq!(text, "Visit https://example.com/a_b. Or www.reze.dev, (see https://e.org/x) and https://code.example too.");
+    }
+}
+
+/// Chat apps that copy an SVG as Markdown turn the URLs in it into links,
+/// `xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"`, and
+/// SVG parsers then reject the whole picture. This puts each such link back
+/// to its plain URL (only where the text and the target agree).
+pub fn repair_svg(svg: &str) -> std::borrow::Cow<'_, str> {
+    if !svg.contains("](") {
+        return std::borrow::Cow::Borrowed(svg);
+    }
+    static LINK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let link = LINK.get_or_init(|| {
+        regex::Regex::new(r"\[((?:https?|mailto|urn):[^\]\[\s]*)\]\(<?((?:https?|mailto|urn):[^()\s<>]*)>?\)").unwrap()
+    });
+    link.replace_all(svg, |found: &regex::Captures| {
+        if found[1] == found[2] { found[1].to_owned() } else { found[0].to_owned() }
+    })
+}
+
+/// SVG fences, repaired as [`repair_svg`] does, so every reader draws them.
+fn repair_svg_blocks(blocks: &mut [Block]) {
+    for block in blocks.iter_mut().filter(|block| block.kind == BlockKind::Code && block.language.eq_ignore_ascii_case("svg")) {
+        for run in &mut block.runs {
+            if let std::borrow::Cow::Owned(fixed) = repair_svg(&run.text) {
+                run.text = fixed;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod svg_repair_tests {
+    use super::*;
+
+    #[test]
+    fn linked_urls_in_an_svg_become_plain_again() {
+        let pasted = r#"<svg xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" xmlns:xlink="[http://www.w3.org/1999/xlink](http://www.w3.org/1999/xlink)"><text>[a](b)</text></svg>"#;
+        assert_eq!(
+            repair_svg(pasted),
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><text>[a](b)</text></svg>"#
+        );
+        assert!(matches!(repair_svg("<svg/>"), std::borrow::Cow::Borrowed(_)));
+        // A link whose text differs from its target is left alone.
+        assert_eq!(repair_svg("[http://a](http://b)"), "[http://a](http://b)");
+        let blocks = rich_presentation(&format!("```svg\n{pasted}\n```\n"));
+        let body: String = blocks[0].runs.iter().map(|run| run.text.as_str()).collect();
+        assert!(body.contains(r#"xmlns="http://www.w3.org/2000/svg""#), "{body}");
     }
 }
