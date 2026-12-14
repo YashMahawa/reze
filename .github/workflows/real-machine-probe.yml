@@ -289,6 +289,9 @@ jobs:
           shot live-inline live '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/properties.md" --caret 'The card above'
           shot link-heading read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/properties.md" --click 'link:#watch'
           shot link-note read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/properties.md" --click link:diagrams.md
+          # A click on Read's first task box ticks it in the note; Live draws the boxes too.
+          shot task-tick read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/tasks.md" --click 'link:reze-task:*'
+          shot tasks-live live '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/tasks.md"
           shot props-html read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/properties.md" --scroll 0.5
           # A narrower window: pictures, figures and decks fit the new width.
           shot read-narrow read '{"scheme":"light"}' --resize 620

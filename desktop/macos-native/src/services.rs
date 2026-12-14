@@ -76,6 +76,28 @@ struct Tab {
     window: String,
 }
 
+/// Ticks or unticks the task item whose line holds source byte `at` in
+/// `owner`'s open note (a click on Read's box), as one undoable edit. Only a
+/// `[ ]`/`[x]` swap: any other line is left alone.
+pub(crate) fn tick_task(owner: &Delegate, at: usize) {
+    let current = owner.ivars().tabs.borrow().current;
+    let Some(tab) = tabs().into_iter().find(|tab| std::ptr::eq(&*tab.owner, owner) && tab.index == current) else { return };
+    let source = tab.note().source;
+    let mut at = at.min(source.len());
+    while !source.is_char_boundary(at) {
+        at -= 1;
+    }
+    let start = source[..at].rfind('\n').map_or(0, |newline| newline + 1);
+    let end = source[at..].find('\n').map_or(source.len(), |newline| at + newline);
+    let line = &source[start..end];
+    let toggled = smd_document::editing::toggle_task(line);
+    if toggled == line || toggled.len() != line.len() {
+        return;
+    }
+    let next = format!("{}{}{}", &source[..start], toggled, &source[end..]);
+    let _ = tab.replace_source(&source, &next);
+}
+
 fn tabs() -> Vec<Tab> {
     let mut result = Vec::new();
     for owner in windows::all() {

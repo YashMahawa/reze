@@ -497,7 +497,7 @@ impl Writer<'_> {
         let task = body.first().filter(|_| block.list_depth > 0).and_then(|first| task_at(&first.text));
         let (mut para, mut quiet, owned) = (para, quote_depth > 0, Vec::new());
         let owned = if let Some((at, checked)) = task {
-            para = self.task_marker(&body[0].text[..at], checked, size, &para);
+            para = self.task_marker(&body[0].text[..at], checked, size, &para, block.source_start);
             quiet |= checked;
             let mut first = body[0].clone();
             first.text.drain(..at + "☐ ".len());
@@ -1000,14 +1000,19 @@ impl Writer<'_> {
     /// A task item's marker (an ordered item's number, the box, the glyph
     /// kept invisibly for copying and search, an en space), returning the
     /// item's paragraph style with wrapped lines hanging under its text.
-    fn task_marker(&mut self, number: &str, checked: bool, size: f64, para: &Retained<NSMutableParagraphStyle>) -> Retained<NSMutableParagraphStyle> {
+    fn task_marker(&mut self, number: &str, checked: bool, size: f64, para: &Retained<NSMutableParagraphStyle>, source: Option<usize>) -> Retained<NSMutableParagraphStyle> {
         use objc2_app_kit::NSAttributedStringNSStringDrawing;
         let ink = self.page.ink;
         let hung = objc2_foundation::NSMutableCopying::mutableCopy(&**para);
         let look = Look { font: font(size, false, false, false), color: ink.text.clone(), paragraph: hung.clone(), strike: false, shade: None };
         let marker = NSMutableAttributedString::new();
         append(&marker, number, &look);
+        let boxed = marker.length();
         append_attachment(&marker, &task_attachment(checked, size, ink), &hung);
+        // A click on the box ticks it in the note (`TASK_LINK` + the item's source byte).
+        if let Some(source) = source {
+            link(&marker, boxed, &format!("{TASK_LINK}{source}"));
+        }
         let hidden = Look { font: font(size * 0.01, false, false, false), color: NSColor::clearColor(), paragraph: hung.clone(), strike: false, shade: None };
         append(&marker, if checked { "☑" } else { "☐" }, &hidden);
         // The en space, kerned so the gap is exactly `task_box::GAP` em
@@ -1544,6 +1549,8 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
 
 /// The link a foldable callout's title carries: `reze-callout:<n>`.
 pub const CALLOUT_LINK: &str = "reze-callout:";
+/// A task box's link: its item's source byte follows.
+pub const TASK_LINK: &str = "reze-task:";
 
 thread_local! {
     /// Callouts the reader toggled from their written fold, by number.

@@ -2740,6 +2740,10 @@ impl Delegate {
             self.render(true);
             return;
         }
+        if let Some(at) = target.strip_prefix(style::TASK_LINK).and_then(|n| n.parse().ok()) {
+            services::tick_task(self, at);
+            return;
+        }
         if let Some(fragment) = target.strip_prefix('#') {
             self.show_anchor(&percent_decode(fragment));
             return;
@@ -3133,7 +3137,11 @@ impl Delegate {
         while at < length {
             let mut span = objc2_foundation::NSRange::new(0, 0);
             let value = unsafe { storage.attribute_atIndex_effectiveRange(objc2_app_kit::NSLinkAttributeName, at, &mut span) };
-            if value.and_then(|value| value.downcast::<NSString>().ok()).is_some_and(|link| link.to_string() == target) {
+            if value.and_then(|value| value.downcast::<NSString>().ok()).is_some_and(|link| {
+                // `prefix*` clicks the first link starting with `prefix`.
+                let link = link.to_string();
+                link == target || target.strip_suffix('*').is_some_and(|prefix| link.starts_with(prefix))
+            }) {
                 found = Some(span);
                 break;
             }
