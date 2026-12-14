@@ -678,7 +678,14 @@ impl GraphicsPreview {
                         PictureTarget::Fresh(start, end, link, size) => {
                             processed_fresh = true;
                             if let Some((rendered, (source, look), title, elapsed)) = picture {
-                                let mut cap = if matches!(source, Image::YouTube { .. }) { 560.0 } else { f64::INFINITY };
+                                // A YouTube card: 16:9, as wide as the column up
+                                // to the shared cap, which follows the text size.
+                                let mut cap = if matches!(source, Image::YouTube { .. }) {
+                                    let zoom = crate::assets::reading_zoom(preview.font_scale * crate::fonts::DEFAULT_SIZE);
+                                    smd_document::editing::youtube_card_size(f64::INFINITY, zoom).0
+                                } else {
+                                    f64::INFINITY
+                                };
                                 let visual = match rendered {
                                     Rendered::Raster(texture, full) => {
                                         let picture = FormulaTexture::picture(texture);

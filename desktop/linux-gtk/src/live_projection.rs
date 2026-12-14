@@ -1217,6 +1217,7 @@ impl Projection {
             .collect();
         let version = self.palette_version.get();
         let font_scale = self.size.get() / crate::fonts::DEFAULT_SIZE;
+        let card_zoom = crate::assets::reading_zoom(self.size.get());
         let sizes: HashMap<_, _> = {
             let known = self.html_sizes.borrow();
             input.iter().filter_map(|(element, _)| known.get(element).map(|size| (element.clone(), *size))).collect()
@@ -1246,8 +1247,9 @@ impl Projection {
                             let (width, height) = if placeholder {
                                 (width, 180.0)
                             } else if matches!(media.source, Image::YouTube { .. }) {
-                                // A card keeps a video's usual size.
-                                (width.min(if element.display() { 560.0 } else { 260.0 }), 360.0)
+                                // A card is 16:9, as wide as the column up to
+                                // the shared cap (which follows the text size).
+                                smd_document::editing::youtube_card_size(width, if element.display() { card_zoom } else { 260.0 / smd_document::editing::YOUTUBE_CARD_MAX_WIDTH })
                             } else if element.display() {
                                 (width, 950.0)
                             } else {

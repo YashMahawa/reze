@@ -729,6 +729,98 @@ pub fn youtube_thumbnail_id(target: &str) -> Option<&str> {
     (id.len() == 11).then_some(id)
 }
 
+/// The thumbnails a card tries, best first: 1280×720 (missing for some
+/// videos), then 640×480 and 480×360, both 4:3 with the 16:9 picture
+/// letterboxed. Notes keep storing [`youtube_thumbnail`]; the apps draw the
+/// best of these instead.
+pub fn youtube_thumbnail_candidates(id: &str) -> [String; 3] {
+    ["maxresdefault", "sddefault", "hqdefault"].map(|size| format!("https://i.ytimg.com/vi/{id}/{size}.jpg"))
+}
+
+/// The narrowest thumbnail a card accepts. For a size it does not have,
+/// YouTube may answer 200 OK with a 120×90 grey placeholder.
+pub const YOUTUBE_THUMBNAIL_MIN_WIDTH: u32 = 320;
+
+/// The cache file of a video's best thumbnail (named apart from the old
+/// 480×360 `<id>.jpg`, so those are fetched again at the better size).
+pub fn youtube_thumbnail_file(id: &str) -> String {
+    format!("{id}.hd.jpg")
+}
+
+/// A JPEG's width and height, read from its frame header.
+pub fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if !bytes.starts_with(&[0xff, 0xd8]) {
+        return None;
+    }
+    let mut at = 2;
+    while at + 4 <= bytes.len() {
+        if bytes[at] != 0xff {
+            return None;
+        }
+        let marker = bytes[at + 1];
+        if marker == 0xff {
+            at += 1;
+            continue;
+        }
+        if marker == 0x01 || (0xd0..=0xd7).contains(&marker) {
+            at += 2;
+            continue;
+        }
+        let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        // Start of frame (baseline, progressive, ...), not DHT/JPG/DAC.
+        if matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
+            let frame = bytes.get(at + 4..at + 9)?;
+            let height = u32::from(u16::from_be_bytes([frame[1], frame[2]]));
+            let width = u32::from(u16::from_be_bytes([frame[3], frame[4]]));
+            return (width > 0 && height > 0).then_some((width, height));
+        }
+        if length < 2 {
+            return None;
+        }
+        at += 2 + length;
+    }
+    None
+}
+
+/// Whether downloaded bytes are a real thumbnail: a JPEG at least
+/// [`YOUTUBE_THUMBNAIL_MIN_WIDTH`] wide, not YouTube's grey placeholder.
+pub fn youtube_thumbnail_usable(bytes: &[u8]) -> bool {
+    jpeg_size(bytes).is_some_and(|(width, _)| width >= YOUTUBE_THUMBNAIL_MIN_WIDTH)
+}
+
+/// The best thumbnail `fetch` can get: each candidate in turn, the first
+/// usable one wins. `fetch` returns a body for a 200 reply.
+pub fn youtube_best_thumbnail(id: &str, mut fetch: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+    youtube_thumbnail_candidates(id)
+        .iter()
+        .find_map(|url| fetch(url).filter(|bytes| youtube_thumbnail_usable(bytes)))
+}
+
+/// The 16:9 part of a `width`×`height` thumbnail, centred, as (x, y,
+/// width, height): the 4:3 sizes lose their letterbox bars, a 16:9 one is
+/// kept whole.
+pub fn youtube_thumbnail_crop(width: u32, height: u32) -> (u32, u32, u32, u32) {
+    let (w, h) = (u64::from(width), u64::from(height));
+    if w * 9 >= h * 16 {
+        let cropped = ((h * 16 / 9) as u32).clamp(1, width.max(1));
+        ((width - cropped) / 2, 0, cropped, height)
+    } else {
+        let cropped = ((w * 9 / 16) as u32).clamp(1, height.max(1));
+        (0, (height - cropped) / 2, width, cropped)
+    }
+}
+
+/// A YouTube card's widest, in reading pixels at 100% zoom; it grows with
+/// the zoom like other pictures and never passes the column.
+pub const YOUTUBE_CARD_MAX_WIDTH: f64 = 760.0;
+
+/// A card's size for a reading column `column` wide at `zoom` (1.0 = 100%):
+/// 16:9, as wide as the column up to [`YOUTUBE_CARD_MAX_WIDTH`].
+pub fn youtube_card_size(column: f64, zoom: f64) -> (f64, f64) {
+    let width = column.min(YOUTUBE_CARD_MAX_WIDTH * zoom.max(0.1)).max(1.0);
+    (width, width * 9.0 / 16.0)
+}
+
 /// Portable Markdown for a YouTube card: a thumbnail image that links to
 /// the video, as GitHub and Obsidian render it.
 pub fn youtube_markdown(url: &str, title: &str) -> Option<String> {
@@ -1436,6 +1528,48 @@ mod tests {
         }
         assert_eq!(youtube_thumbnail_id("https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg"), Some("dQw4w9WgXcQ"));
         assert_eq!(youtube_markdown("https://youtu.be/dQw4w9WgXcQ", "A [live] set").unwrap(), "[![A \\[live\\] set](https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg)](https://youtu.be/dQw4w9WgXcQ)");
+    }
+
+    /// A JPEG's start: SOI, an APP0 segment, a DQT stub, then the frame header.
+    fn jpeg(width: u16, height: u16) -> Vec<u8> {
+        let mut bytes = vec![0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x4a, 0x46, 0xff, 0xdb, 0x00, 0x03, 0x00];
+        bytes.extend([0xff, 0xc2, 0x00, 0x11, 0x08]);
+        bytes.extend(height.to_be_bytes());
+        bytes.extend(width.to_be_bytes());
+        bytes.extend([0x03, 0x01, 0x22, 0x00]);
+        bytes
+    }
+
+    #[test]
+    fn youtube_cards_take_the_best_thumbnail_without_bars() {
+        let candidates = youtube_thumbnail_candidates("dQw4w9WgXcQ");
+        assert_eq!(candidates[0], "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg");
+        assert!(candidates[2].ends_with("/hqdefault.jpg"));
+        assert_eq!(jpeg_size(&jpeg(1280, 720)), Some((1280, 720)));
+        assert_eq!(jpeg_size(b"<html>"), None);
+        assert_eq!(jpeg_size(&[0xff, 0xd8, 0xff, 0xe0]), None);
+        // The grey 120×90 "no such size" picture counts as missing.
+        assert!(!youtube_thumbnail_usable(&jpeg(120, 90)));
+        assert!(youtube_thumbnail_usable(&jpeg(640, 480)));
+        // maxres is missing (a 404, or the placeholder): sd wins; hq is never asked.
+        let mut asked = Vec::new();
+        let best = youtube_best_thumbnail("dQw4w9WgXcQ", |url| {
+            asked.push(url.to_owned());
+            if url.contains("maxres") { Some(jpeg(120, 90)) } else { Some(jpeg(640, 480)) }
+        });
+        assert_eq!(best, Some(jpeg(640, 480)));
+        assert_eq!(asked.len(), 2);
+        assert_eq!(youtube_best_thumbnail("dQw4w9WgXcQ", |_| None), None);
+        // 4:3 loses its letterbox bars; 16:9 stays whole; tall keeps the middle.
+        assert_eq!(youtube_thumbnail_crop(480, 360), (0, 45, 480, 270));
+        assert_eq!(youtube_thumbnail_crop(640, 480), (0, 60, 640, 360));
+        assert_eq!(youtube_thumbnail_crop(1280, 720), (0, 0, 1280, 720));
+        assert_eq!(youtube_thumbnail_crop(2000, 720), (360, 0, 1280, 720));
+        // As wide as the column up to the cap, which grows with the zoom.
+        assert_eq!(youtube_card_size(1500.0, 1.0), (760.0, 427.5));
+        assert_eq!(youtube_card_size(1500.0, 1.5), (1140.0, 641.25));
+        assert_eq!(youtube_card_size(400.0, 1.0), (400.0, 225.0));
+        assert_eq!(youtube_thumbnail_file("dQw4w9WgXcQ"), "dQw4w9WgXcQ.hd.jpg");
     }
 
     #[test]

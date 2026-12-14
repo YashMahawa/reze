@@ -488,15 +488,16 @@ fn diagram_like(data: &[u8], width: usize, height: usize, stride: usize) -> bool
     (grey as f64) < 0.066 * (columns * rows) as f64
 }
 
-/// A video's thumbnail from the disk cache (`~/.cache/super-md/youtube`),
+/// A video's best thumbnail (1280×720 when YouTube has it, else 640×480,
+/// else 480×360) from the disk cache (`~/.cache/super-md/youtube`),
 /// downloading it once when missing. Runs on a worker thread; offline, a
 /// failure is remembered for a minute so later renders do not wait again.
 fn thumbnail(id: &str) -> Option<Vec<u8>> {
     use std::{collections::HashMap, sync::Mutex, time::Instant};
     static FAILED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
     let folder = crate::remote::cache_dir("youtube");
-    let path = folder.join(format!("{id}.jpg"));
-    if let Some(bytes) = read_image(&path) {
+    let path = folder.join(smd_document::editing::youtube_thumbnail_file(id));
+    if let Some(bytes) = read_image(&path).filter(|bytes| smd_document::editing::youtube_thumbnail_usable(bytes)) {
         return Some(bytes);
     }
     if FAILED
@@ -508,8 +509,7 @@ fn thumbnail(id: &str) -> Option<Vec<u8>> {
     {
         return None;
     }
-    let url = smd_document::editing::youtube_thumbnail(id);
-    let Some(bytes) = crate::remote::get(&url, 2_000_000).filter(|bytes| bytes.starts_with(&[0xff, 0xd8])) else {
+    let Some(bytes) = smd_document::editing::youtube_best_thumbnail(id, |url| crate::remote::get(url, 2_000_000)) else {
         if let Ok(mut failed) = FAILED.lock() {
             failed.get_or_insert_with(HashMap::new).insert(id.to_owned(), Instant::now());
         }
@@ -519,8 +519,18 @@ fn thumbnail(id: &str) -> Option<Vec<u8>> {
     let partial = path.with_extension("part");
     if std::fs::write(&partial, &bytes).is_ok() {
         let _ = std::fs::rename(&partial, &path);
+        // The 480×360 copy older versions kept.
+        let _ = std::fs::remove_file(folder.join(format!("{id}.jpg")));
     }
     Some(bytes)
+}
+
+/// How much larger than this screen's 100% the reading text is set (Text
+/// size): a YouTube card's widest grows with it, as the text does. The
+/// view's zoom magnifies on top, as it does every picture.
+pub(super) fn reading_zoom(font_size: f64) -> f64 {
+    let base = gtk::gdk::Display::default().map_or(crate::fonts::DEFAULT_SIZE, |display| crate::fonts::screen_base(&display));
+    (font_size / base).clamp(0.25, 4.0)
 }
 
 pub(super) fn refresh_images() {
@@ -541,7 +551,8 @@ fn escape_xml(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// The card as SVG: the thumbnail cropped to 16:9 with rounded corners, a
+/// The card as SVG: the thumbnail cropped to 16:9 (a 4:3 one loses its
+/// letterbox bars) with rounded corners, a
 /// shade under the title and YouTube's play badge; without a thumbnail,
 /// a dark placeholder that says it is offline (or that web previews are off).
 fn youtube_card(id: &str, title: &str, jpeg: Option<&[u8]>, previews: bool) -> String {
@@ -555,10 +566,14 @@ fn youtube_card(id: &str, title: &str, jpeg: Option<&[u8]>, previews: bool) -> S
     };
     let title = escape_xml(if title.trim().is_empty() || title == "YouTube video" { "YouTube" } else { title.trim() });
     let picture = match jpeg {
-        Some(bytes) => format!(
-            r#"<image x="0" y="0" width="{width}" height="{height}" preserveAspectRatio="xMidYMid slice" href="data:image/jpeg;base64,{}"/>"#,
-            base64::engine::general_purpose::STANDARD.encode(bytes)
-        ),
+        Some(bytes) => {
+            let (w, h) = smd_document::editing::jpeg_size(bytes).unwrap_or((480, 360));
+            let (x, y, cw, ch) = smd_document::editing::youtube_thumbnail_crop(w, h);
+            format!(
+                r#"<svg width="{width}" height="{height}" viewBox="{x} {y} {cw} {ch}" preserveAspectRatio="xMidYMid slice"><image width="{w}" height="{h}" href="data:image/jpeg;base64,{}"/></svg>"#,
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            )
+        }
         None => format!(
             r##"<rect width="{width}" height="{height}" fill="#1f2229"/><text x="24" y="{}" font-family="Manrope, sans-serif" font-size="17" fill="#aab0bd">{}</text>"##,
             height - 22.0,

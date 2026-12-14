@@ -365,6 +365,12 @@ mod tests {
     fn fetches_a_thumbnail_a_title_and_a_release() {
         let jpeg = get(&smd_document::editing::youtube_thumbnail("dQw4w9WgXcQ"), 2_000_000).expect("thumbnail");
         assert!(jpeg.starts_with(&[0xff, 0xd8]));
+        // The best size: 1280×720 for this one; the first video has no
+        // maxres (404), so it falls back to 480×360.
+        let best = smd_document::editing::youtube_best_thumbnail("dQw4w9WgXcQ", |url| get(url, 2_000_000)).expect("best");
+        assert_eq!(smd_document::editing::jpeg_size(&best), Some((1280, 720)));
+        let old = smd_document::editing::youtube_best_thumbnail("jNQXAC9IVRw", |url| get(url, 2_000_000)).expect("fallback");
+        assert!(smd_document::editing::youtube_thumbnail_usable(&old));
         let json = get("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ", 64 * 1024).expect("oEmbed");
         let title = serde_json::from_slice::<serde_json::Value>(&json).unwrap()["title"].as_str().unwrap().to_owned();
         assert!(!title.is_empty());
