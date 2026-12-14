@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -64,6 +65,9 @@ internal class NoteDestination(private val mime: String, private val preferred: 
     Text(stringResource(R.string.themed_pdf_description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** Room below the export sheet's last option, so it clears the pinned button's edge and the fade. */
+internal val EXPORT_BODY_END_PADDING = 32.dp
+
 internal fun exportPrimaryActionLabel(format: String, sharing: Boolean): Int = when {
     sharing -> R.string.prepare_share
     format == "md" -> R.string.export_markdown
@@ -80,7 +84,11 @@ internal fun exportPrimaryActionLabel(format: String, sharing: Boolean): Int = w
     val directSaveCopy = stringResource(if (noteLocation.isBlank()) R.string.saves_to_downloads else R.string.saves_to_folder)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+            // The body scrolls above the pinned button: it ends with room to
+            // spare (B16, the last switch was cut by the button's edge), and
+            // its bottom edge fades while more lies below.
+            val body = rememberScrollState()
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().testTag("export-body").bottomFade(body).verticalScroll(body).padding(start = 24.dp, end = 24.dp, bottom = EXPORT_BODY_END_PADDING)) {
                 Text(stringResource(if (sharing) R.string.share_your_note else R.string.export_your_note), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                 val formats = listOf("pdf" to stringResource(R.string.format_pdf), "md" to stringResource(R.string.format_markdown), "smd" to stringResource(R.string.format_smd), "mdzip" to stringResource(R.string.format_zip))
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {

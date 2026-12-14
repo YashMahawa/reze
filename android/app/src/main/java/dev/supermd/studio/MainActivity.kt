@@ -3247,7 +3247,9 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
 
 @Composable internal fun Choice(label: String, value: String, choices: List<Pair<String,String>>, change: (String) -> Unit) {
     Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+    // A long row (Paper: A3 to Executive) scrolls sideways, its cut edge faded.
+    val scroll = rememberScrollState()
+    Row(Modifier.sidewaysFade(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         choices.forEachIndexed { index, (key, name) ->
             ToggleButton(checked = value == key, onCheckedChange = { change(key) }, shapes = connectedShapes(index, choices.lastIndex), colors = connectedColors(),
                 modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton }) { Text(name, maxLines = 1) }

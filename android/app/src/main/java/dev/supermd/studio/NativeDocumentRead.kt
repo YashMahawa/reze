@@ -1715,6 +1715,21 @@ internal fun Modifier.sidewaysFade(state: androidx.compose.foundation.ScrollStat
         }
 
 /**
+ * Fades the bottom edge of a scrolling sheet body while more lies below,
+ * so the last rows read as scrollable rather than hidden under a pinned bar.
+ */
+internal fun Modifier.bottomFade(state: androidx.compose.foundation.ScrollState): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (state.value >= state.maxValue) return@drawWithContent
+            val edge = minOf(32.dp.toPx(), size.height / 4)
+            drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - edge, size.height),
+                topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - edge), size = androidx.compose.ui.geometry.Size(size.width, edge),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }
+
+/**
  * A picture recoloured for the theme, as on the desktop apps:
  * - auto: neutral ink and paper (greys, white, black) take the theme's ink and
  *   paper; coloured parts keep their hue, so charts stay readable.

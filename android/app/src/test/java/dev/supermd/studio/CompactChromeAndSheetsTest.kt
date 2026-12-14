@@ -58,6 +58,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
@@ -517,6 +519,29 @@ class CompactChromeAndSheetsTest {
         assertTrue("Recent note card must remain visible with >= 48dp height in landscape", recentNode.fetchSemanticsNode().heightDp() >= 16f)
         recentNode.performClick()
         assertEquals("content://recent/em", openedRecent?.uri)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h420dp-xxhdpi")
+    fun exportSheetLastOptionClearsThePinnedButton() {
+        // B16: scrolled to the end, the PDF body's last rows sit clear above the pinned button.
+        composeRule.setContent {
+            MaterialTheme {
+                Surface(Modifier.width(360.dp).height(360.dp)) {
+                    ExportSettings(raw = "{\"pageSize\":\"a4\",\"pageNumbers\":true}", onChange = {}, export = {})
+                }
+            }
+        }
+        composeRule.onNode(hasText("Page numbers")).performScrollTo()
+        composeRule.onNodeWithTag("export-body").performTouchInput { repeat(4) { swipeUp() } }
+        composeRule.waitForIdle()
+        val density = composeRule.density.density
+        val button = composeRule.onNode(hasText("Choose destination & export") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        val pageNumbers = composeRule.onNode(hasText("Page numbers")).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Page numbers must not run under the pinned button", pageNumbers.bottom <= button.top)
+        // The body's last line ends with its end padding to spare above the button.
+        val last = composeRule.onNode(hasText("Off uses plain paper", substring = true)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Last line needs room above the button (${last.bottom} vs ${button.top})", last.bottom <= button.top - 24f * density)
     }
 
     @Test
