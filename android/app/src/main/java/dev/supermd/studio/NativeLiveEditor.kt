@@ -2,6 +2,7 @@ package dev.supermd.studio
 
 import dev.agichaos.reze.R
 
+import androidx.compose.ui.graphics.toArgb
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -78,6 +79,15 @@ internal class NativeLiveEditor(
     private var parsed: Parsed? = null
     /** Live callouts' source ranges, drawn as cards in [onDraw]. */
     private var calloutCards: List<IntRange> = emptyList()
+    /** A typed callout's colour (tip, warning…) by its card's start; the accent otherwise. */
+    private var cardAccents: Map<Int, Int> = emptyMap()
+
+    /** [look] with the accent of the callout card holding [at]. */
+    private fun calloutLook(at: Int): LiveLook {
+        val card = calloutCards.firstOrNull { at in it } ?: return look
+        val colour = cardAccents[card.first] ?: return look
+        return look.copy(accent = colour, tint = (colour and 0x00ffffff) or (0x14 shl 24))
+    }
     /** Which of [calloutCards] are plain quotes: Read's quiet card, in the muted ink. */
     private var plainCards: Set<Int> = emptySet()
     /** Which of [calloutCards] are fenced code: the surface, no edge or bar. */
@@ -129,6 +139,7 @@ internal class NativeLiveEditor(
 
     // The rest of a long note has arrived: style what is now on screen.
     override fun onLoaded() { if (ready && parsed != null) restyle(force = true) }
+    override fun endExtra(): Int = if (sourceMode) 0 else (CARD_END_EXTRA * resources.displayMetrics.density).toInt()
 
     /** Lays the note out off the main thread, then styles what is near the screen. */
     private fun schedule(wait: Long) {
@@ -256,8 +267,22 @@ internal class NativeLiveEditor(
         }
         // Fenced code is one card too, as GTK's Live and Read draw it.
         val codes = HashSet<Int>()
+        // A step deck's card is drawn here with the other cards; its span
+        // draws what is inside it.
         val fences = if (sourceMode) emptyList() else fencesFor(layout, source)
         fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) { codes += fence.first; cards += fence } }
+        // Each callout in its type's colour, as Read and the desktops draw it.
+        val accents = HashMap<Int, Int>()
+        cards.forEach { card ->
+            if (card.first in plain || card.first in codes) return@forEach
+            val lineEnd = source.indexOf('\n', card.first).let { if (it < 0) source.length else it }
+            val marker = source.indexOf("[!", card.first).takeIf { it in card.first until lineEnd } ?: return@forEach
+            val close = source.indexOf(']', marker).takeIf { it in marker until lineEnd } ?: return@forEach
+            val kind = source.substring(marker + 2, close).lowercase()
+            val colour = calloutColor(kind, look.dark, androidx.compose.ui.graphics.Color(look.accent)).toArgb()
+            if (colour != look.accent) accents[card.first] = colour
+        }
+        if (accents != cardAccents) { cardAccents = accents; invalidate() }
         if (cards != calloutCards || plain != plainCards || codes != codeCards) { calloutCards = cards; plainCards = plain; codeCards = codes; invalidate() }
         // Read's padding inside a callout or quote card: room above its title
         // and below its last line, so the text does not sit on the card's edge.
@@ -324,7 +349,7 @@ internal class NativeLiveEditor(
                 }
                 // Inside a code card the card is the background, not each line.
                 "code" -> want(Style("code", if (inFence(item.start)) 1 else item.a, look), item.start, item.end)
-                else -> want(Style(item.kind, item.a, look), item.start, item.end)
+                else -> want(Style(item.kind, item.a, if (item.kind == "calloutTitle") calloutLook(item.start) else look), item.start, item.end)
             }
         }
         layout.elements.forEach { element ->
@@ -335,7 +360,9 @@ internal class NativeLiveEditor(
             val stepDeck = element.steps
             if (stepDeck != null) {
                 val title = stepDeck.title.ifBlank { context.getString(R.string.steps_title) }
-                want(StepPreview(title, context.getString(R.string.step_counter, 1, stepDeck.steps.size), column, look), element.start, firstBreak)
+                val first = stepDeck.steps.first()
+                want(StepPreview(title, context.getString(R.string.step_counter, 1, stepDeck.steps.size),
+                    context.getString(R.string.step_label, 1).uppercase(), first.label, typeface, column, look), element.start, firstBreak)
             } else {
                 if (element.kind == "steps") return@forEach
                 val drawn = Pictures.cached(pictureKey(element)) ?: return@forEach
@@ -356,7 +383,7 @@ internal class NativeLiveEditor(
             else if (valid(item.start, item.end) && !onCaretLine(item.start, item.end) && drawnRanges.none { item.start in it }) {
                 // A callout's `[!NOTE]` shows as its icon, as in Read and on GTK.
                 if (source.startsWith("[!", item.start) && source.indexOf(']', item.start).let { it in item.start until item.end })
-                    want(CalloutIcon(look.accent), item.start, item.end)
+                    want(CalloutIcon(calloutLook(item.start).accent), item.start, item.end)
                 else {
                     want(Hidden(), item.start, item.end)
                     // `- [ ] `: the box is drawn over its brackets, as GTK and Read show it;
@@ -561,10 +588,13 @@ internal class NativeLiveEditor(
         if (calloutCards.isEmpty()) return
         val length = text?.length ?: return
         val density = resources.displayMetrics.density
-        val out = minOf(CARD_OUT * density, (minOf(totalPaddingLeft, totalPaddingRight) - 4 * density).coerceAtLeast(0f))
+        // The card's edges stay CARD_OUT from the page's; on the right the
+        // text sits CARD_END_EXTRA further in, Read's 16 dp inside the card.
+        val outLeft = minOf(CARD_OUT * density, (totalPaddingLeft - 4 * density).coerceAtLeast(0f))
+        val outRight = minOf((CARD_OUT + CARD_END_EXTRA) * density, (totalPaddingRight - 4 * density).coerceAtLeast(0f))
         val radius = 14 * density
-        val left = scrollX + totalPaddingLeft - out
-        val right = scrollX + width - totalPaddingRight + out
+        val left = scrollX + totalPaddingLeft - outLeft
+        val right = scrollX + width - totalPaddingRight + outRight
         val viewTop = scrollY; val viewBottom = scrollY + height
         val previous = cardPaint.color
         calloutCards.forEach { card ->
@@ -587,9 +617,11 @@ internal class NativeLiveEditor(
                 return@forEach
             }
             val quiet = card.first in plainCards
-            val ink = if (quiet) look.faint else look.accent
+            val typed = cardAccents[card.first]
+            val ink = if (quiet) look.faint else typed ?: look.accent
             cardPaint.style = Paint.Style.FILL
-            if (quiet) { cardPaint.color = (ink and 0x00ffffff) or (0x0d shl 24) } else cardPaint.color = look.tint
+            if (quiet) { cardPaint.color = (ink and 0x00ffffff) or (0x0d shl 24) }
+            else cardPaint.color = if (typed != null) (typed and 0x00ffffff) or (0x14 shl 24) else look.tint
             canvas.drawPath(path, cardPaint)
             cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = density
             cardPaint.color = (ink and 0x00ffffff) or ((if (quiet) 0x4d else 0x59) shl 24)
@@ -1009,29 +1041,60 @@ internal class NativeLiveEditor(
         }
     }
 
-    private class StepPreview(val title: String, val counter: String, val width: Int, val look: LiveLook) :
-        ReplacementSpan(), LiveMark {
-        override val key = "step:$title:$counter:$width:$look"
+    /**
+     * A step deck while the caret is elsewhere: Read's card in the body
+     * face (the fence's monospace paint is not used): the deck's title and
+     * its counter pill, the first step's kicker and its title.
+     */
+    private class StepPreview(val title: String, val counter: String, val kicker: String, val step: String,
+        val face: Typeface?, val width: Int, val look: LiveLook) : ReplacementSpan(), LiveMark {
+        override val key = "step:$title:$counter:$kicker:$step:$width:${look.hashCode()}"
 
         override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
-            val height = (paint.textSize * 2.8f).toInt()
+            val height = (paint.textSize * 4.6f).toInt()
             fm?.apply { ascent = -height; top = ascent; descent = 0; bottom = 0 }
             return width
         }
 
         override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float,
             top: Int, y: Int, bottom: Int, paint: Paint) {
-            val drawing = TextPaint(paint)
-            val inset = drawing.textSize * 0.65f
-            drawing.color = look.surface
-            canvas.drawRoundRect(x, top.toFloat(), x + width, bottom.toFloat(), inset, inset, drawing)
-            drawing.color = look.ink
-            val fitted = android.text.TextUtils.ellipsize(title, drawing, (width - 2 * inset).coerceAtLeast(0f),
-                android.text.TextUtils.TruncateAt.END)
-            canvas.drawText(fitted.toString(), x + inset, top + drawing.textSize * 1.15f, drawing)
+            val em = paint.textSize
+            val drawing = TextPaint(paint).apply { typeface = face ?: Typeface.DEFAULT; isAntiAlias = true; letterSpacing = 0f }
+            // The card itself is drawn with the other cards (the code card's
+            // place); this is its contents, in the text column.
+            val pad = 0f
+            // x is past the fence's inset; the column ends at [width].
+            val card = android.graphics.RectF(x, top.toFloat() + em * 0.1f, width.toFloat(), bottom.toFloat())
+            drawing.style = Paint.Style.FILL
+            // Heading row: the deck's title, the counter pill at the right.
+            drawing.textSize = em * 0.82f
+            drawing.typeface = Faces.styled(face ?: Typeface.DEFAULT, Typeface.BOLD)
+            val pillText = counter
+            val pillWidth = drawing.measureText(pillText) + em * 1.1f
+            val pillHeight = em * 1.5f
+            val rowMiddle = card.top + pad + pillHeight / 2
+            val pill = android.graphics.RectF(card.right - pad - pillWidth, rowMiddle - pillHeight / 2, card.right - pad, rowMiddle + pillHeight / 2)
+            drawing.color = (look.accent and 0x00ffffff) or (0x24 shl 24)
+            canvas.drawRoundRect(pill, pillHeight / 2, pillHeight / 2, drawing)
             drawing.color = look.accent
-            drawing.textSize *= 0.82f
-            canvas.drawText(counter, x + inset, top + paint.textSize * 2.15f, drawing)
+            val baseline = rowMiddle - (drawing.descent() + drawing.ascent()) / 2
+            canvas.drawText(pillText, pill.left + em * 0.55f, baseline, drawing)
+            drawing.color = look.faint
+            val room = (pill.left - card.left - 2 * pad).coerceAtLeast(0f)
+            canvas.drawText(android.text.TextUtils.ellipsize(title, drawing, room, android.text.TextUtils.TruncateAt.END).toString(),
+                card.left + pad, baseline, drawing)
+            // The first step: its kicker in the accent, then its title.
+            drawing.color = look.accent
+            drawing.textSize = em * 0.78f
+            drawing.letterSpacing = 0.14f
+            val kickerLine = rowMiddle + pillHeight / 2 + em * 1.25f
+            canvas.drawText(kicker, card.left + pad, kickerLine, drawing)
+            drawing.letterSpacing = 0f
+            drawing.color = look.ink
+            drawing.textSize = em * 1.2f
+            val inner = (card.width() - 2 * pad).coerceAtLeast(0f)
+            canvas.drawText(android.text.TextUtils.ellipsize(step, drawing, inner, android.text.TextUtils.TruncateAt.END).toString(),
+                card.left + pad, kickerLine + em * 1.55f, drawing)
         }
     }
 
@@ -1329,6 +1392,7 @@ internal class NativeLiveEditor(
         /** What Source colours; the rest (indents, rules, pictures) belongs to Live. */
         /** How far a callout card reaches past the text column, and its text's inset (dp). */
         const val CARD_OUT = 10f
+        const val CARD_END_EXTRA = 6f
         const val CARD_INSET = 8f
         /** Read's callout padding (12 dp above the title, 14 dp plus 0.3 em below). */
         fun cardPadTop(density: Float): Int = (12 * density).toInt()

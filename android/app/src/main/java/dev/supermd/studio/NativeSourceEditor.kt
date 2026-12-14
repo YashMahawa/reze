@@ -504,12 +504,13 @@ internal open class NativeSourceEditor(
         val extra = (size * minOf(lineSpacing, maxLeading) - paint.fontSpacing).coerceAtLeast(0f)
         if (lineSpacingExtra != extra || lineSpacingMultiplier != 1f) setLineSpacing(extra, 1f)
         val start = gutter + lineGutter()
-        if (paddingTop != top || paddingStart != start) {
+        val end = gutter + endExtra()
+        if (paddingTop != top || paddingStart != start || paddingEnd != end) {
             // TextView clips its text at the top padding once scrolled, so the
             // inset follows the toolbar: when the toolbar hides, the page uses
             // that space. Scrolling by the change keeps the text where it was.
             val moved = top - paddingTop
-            setPaddingRelative(start, top, gutter, gutter)
+            setPaddingRelative(start, top, end, gutter)
             if (scrollY > 0 && moved != 0) scrollTo(scrollX, (scrollY + moved).coerceAtLeast(0))
         }
         if (!unpublished && !TextUtils.equals(loading ?: text, content)) bindText(content)
@@ -528,6 +529,9 @@ internal open class NativeSourceEditor(
         lift = value
         if (scrollY > 0) scrollTo(scrollX, (scrollY - moved).coerceAtLeast(0))
     }
+
+    /** Extra end padding: Live's cards keep Read's 16 dp inside their right edge. */
+    protected open fun endExtra(): Int = 0
 
     /** Extra start padding for a line-number gutter (Source only). */
     protected open fun lineGutter(): Int = 0

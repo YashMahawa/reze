@@ -2479,7 +2479,9 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
             // A narrow window (a third of a split, a pop-up window) keeps room
             // for the note's name: Save and Export move into the More menu.
             val narrowBar = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < TOP_BAR_NARROW_DP
-            StudyIcon(stringResource(R.string.find_in_note), R.drawable.symbol_search, enabled = readerReady, action = onFind)
+            // A pop-up window (under 260 dp) moves Find there too.
+            val tinyBar = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 260
+            if (!tinyBar) StudyIcon(stringResource(R.string.find_in_note), R.drawable.symbol_search, enabled = readerReady, action = onFind)
             if (!narrowBar) {
                 IconButton(onClick = onSave, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_save), stringResource(R.string.save_note)) }
                 IconButton(onClick = onExport, enabled = exportReady && !busy, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_export), stringResource(R.string.export)) }
@@ -2493,6 +2495,8 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                 // split) the menu scrolls instead of sliding up under the caption bar.
                 val menuMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 120).coerceAtLeast(160).dp
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }, modifier = Modifier.heightIn(max = menuMax)) {
+                    if (tinyBar) DropdownMenuItem(text = { Text(stringResource(R.string.find_in_note)) }, enabled = readerReady,
+                        onClick = { onMenuExpandedChange(false); onFind() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_search), null) })
                     if (narrowBar) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.save_note)) }, onClick = { onMenuExpandedChange(false); onSave() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_save), null) })
                         DropdownMenuItem(text = { Text(stringResource(R.string.export)) }, enabled = exportReady && !busy, onClick = { onMenuExpandedChange(false); onExport() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_export), null) })
