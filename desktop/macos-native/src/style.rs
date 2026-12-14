@@ -386,6 +386,11 @@ impl Writer<'_> {
             append(&self.out, &run.text, &look);
             if let Some(target) = run.target.as_deref().filter(|_| run.kind != RunKind::Image) {
                 link(&self.out, start, target);
+                // Underlined, as Read on every other platform (a formula is not).
+                let end = self.out.length();
+                if run.kind != RunKind::Math && end > start {
+                    unsafe { self.out.addAttribute_value_range(objc2_app_kit::NSUnderlineStyleAttributeName, &NSNumber::new_i32(1), objc2_foundation::NSRange::new(start, end - start)) };
+                }
             }
             if script {
                 let rise = if run.marks & SUP != 0 { 0.4 * size } else { -0.2 * size };
