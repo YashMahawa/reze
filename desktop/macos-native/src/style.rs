@@ -1141,6 +1141,21 @@ fn callout_panel(accent: &NSColor, indent: f64) -> Retained<NSTextBlock> {
     panel
 }
 
+/// A plain quote's card, as Android's and GTK's: the callout card in the
+/// muted tone, quieter (5% wash, 30% hairline, 50% bar), no icon.
+fn quote_panel(muted: &NSColor, indent: f64) -> Retained<NSTextBlock> {
+    let holder = NSTextTable::new();
+    holder.setNumberOfColumns(1);
+    holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
+    holder.setValue_type_forDimension(100.0, NSTextBlockValueType::PercentageValueType, NSTextBlockDimension::Width);
+    let cell = RoundedCell::with_icon(&holder, &muted.colorWithAlphaComponent(0.05), 14.0, Some(muted.colorWithAlphaComponent(0.3)), Some(muted.colorWithAlphaComponent(0.5)), None);
+    pad(&cell, CALLOUT_PAD.0, CALLOUT_PAD.1);
+    margin(&cell, indent, 6.0, 18.0);
+    let panel: Retained<NSTextBlock> = Retained::into_super(Retained::into_super(cell));
+    margin(&panel, indent, 0.6 * body(), 1.55 * body());
+    panel
+}
+
 /// A callout's card; Live's carries its icon (`callout_icon_image`).
 fn callout_card(accent: &NSColor, indent: f64, icon: Option<(Retained<objc2_app_kit::NSImage>, f64)>) -> Retained<NSTextBlock> {
     let holder = NSTextTable::new();
@@ -1402,6 +1417,7 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
     let mut index = 0;
     let mut headings = 0;
     let mut callouts = 0;
+    let mut plain_quote = false;
     // The front matter as GTK's properties card, above the note.
     let front = crate::properties::parse(source);
     if let Some(p) = pass.as_deref_mut().filter(|p| p.previous.is_some() && !(p.resized && front.is_some())) {
@@ -1458,6 +1474,16 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
         let block_index = index;
         let block = &blocks[index];
         let begin = writer.out.length();
+        // Runs of plain quotes sit in a quiet card of their own.
+        if plain_quote && (block.quote_depth == 0 || block.callout_start.is_some()) {
+            writer.callout = None;
+            plain_quote = false;
+        }
+        if block.callout_start.is_none() && block.quote_depth > 0 && writer.callout.is_none() {
+            let muted = page.ink.muted.clone();
+            writer.callout = Some((quote_panel(&muted, 22.0 * f64::from(block.list_depth)), muted));
+            plain_quote = true;
+        }
         if let Some(kind) = block.callout_start.as_deref() {
             let accent = callout_accent(kind, page.ink);
             let indent = 22.0 * f64::from(block.list_depth);
