@@ -15,6 +15,7 @@ mod context;
 mod dialog;
 mod repair_sheet;
 mod shortcuts;
+mod pdf_sheet;
 #[cfg(target_os = "macos")]
 mod popmenu;
 #[cfg(target_os = "macos")]

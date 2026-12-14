@@ -370,9 +370,6 @@ impl Settings {
         let _ = reading.ivars().font.set(font.clone());
         let _ = reading.ivars().width.set(slider.clone());
         let _ = reading.ivars().label.set(width_label.clone());
-        crate::settings_writing::append(&window, mtm, target);
-        // Tab and Shift+Tab walk every control, the swatches included.
-        window.setAutorecalculatesKeyViewLoop(true);
         // GTK's Expressive motion, the last Appearance row (above Reading).
         let motion = unsafe {
             NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Expressive motion")), Some(target), Some(sel!(motionChosen:)), mtm)
@@ -389,6 +386,9 @@ impl Settings {
         motion_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         motion_note.setFrame(NSRect::new(NSPoint::new(24.0, READING_TOP + 12.0), NSSize::new(width - 112.0, 22.0)));
         content.addSubview(&motion_note as &NSView);
+        crate::settings_writing::append(&window, mtm, target);
+        // Tab and Shift+Tab walk every control, the swatches included.
+        window.setAutorecalculatesKeyViewLoop(true);
         Self { window, scheme, segments, fullscreen_segments, fullscreen, accent, swatches, font, width: slider, width_label, reading, web_previews, web_images, motion, seed }
     }
 

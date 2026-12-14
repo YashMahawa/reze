@@ -1985,15 +1985,16 @@ impl Delegate {
         let mtm = self.mtm();
         let saved = self.ivars().pdf.borrow().clone();
         let number = |key: &str, default: f64| saved[key].as_f64().unwrap_or(default);
+        let ink = self.ink().1;
         unsafe {
-            let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(330.0, 214.0)));
+            let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 214.0)));
             let row = |index: f64, label: &str| {
-                let text = NSTextField::labelWithString(&NSString::from_str(label), mtm);
+                let text = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr(label)), mtm);
                 text.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
-                text.setTextColor(Some(&self.ink().1.text));
+                text.setTextColor(Some(&ink.text));
                 text.setFrame(NSRect::new(NSPoint::new(0.0, 178.0 - index * 44.0), NSSize::new(130.0, 22.0)));
                 view.addSubview(&text);
-                NSRect::new(NSPoint::new(140.0, 174.0 - index * 44.0), NSSize::new(180.0, 30.0))
+                NSRect::new(NSPoint::new(140.0, 174.0 - index * 44.0), NSSize::new(260.0, 30.0))
             };
             let paper = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), row(0.0, "Paper"), false);
             paper.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
@@ -2005,18 +2006,12 @@ impl Delegate {
                 }
             }
             view.addSubview(&paper);
-            let field = |index: f64, label: &str, value: f64| {
-                let field = NSTextField::textFieldWithString(&NSString::from_str(&format!("{value}")), mtm);
-                field.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
-                let mut frame = row(index, label);
-                frame.size.width = 80.0;
-                field.setFrame(frame);
-                view.addSubview(&field);
-                field
-            };
-            let margin = field(1.0, "Margins (mm)", number("margin", 14.0));
-            let size = field(2.0, "Text size (pt)", number("fontSize", 10.5));
-            let spacing = field(3.0, "Line spacing", number("lineHeight", 1.5));
+            // GTK's sliders, each with its value chip.
+            let sliders = crate::pdf_sheet::Sliders::new(mtm);
+            use crate::pdf_sheet::Kind;
+            sliders.add(&view, row(1.0, "Margins"), Kind::Margin, number("margin", 14.0), &ink, "Margins");
+            sliders.add(&view, row(2.0, "Text size"), Kind::Size, number("fontSize", 10.5), &ink, "Text size");
+            sliders.add(&view, row(3.0, "Line spacing"), Kind::Spacing, number("lineHeight", 1.5), &ink, "Line spacing");
             let numbers = NSButton::checkboxWithTitle_target_action(&NSString::from_str("Page numbers"), None, None, mtm);
             numbers.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
             numbers.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(330.0, 32.0)));
@@ -2029,16 +2024,12 @@ impl Delegate {
             if crate::dialog::ask("PDF options", None, Some(&view), &["Export PDF…", "Cancel"], 1) != 0 {
                 return None;
             }
-            let read = |field: &NSTextField, low: f64, high: f64, default: f64| {
-                field.stringValue().to_string().trim().replace(',', ".").parse::<f64>().ok()
-                    .filter(|value| value.is_finite()).map_or(default, |value| value.clamp(low, high))
-            };
             let index = paper.indexOfSelectedItem().clamp(0, crate::export::SIZES.len() as isize - 1) as usize;
             let options = serde_json::json!({
                 "pageSize": crate::export::SIZES[index].0,
-                "margin": read(&margin, 4.0, 60.0, 14.0),
-                "fontSize": (read(&size, 5.0, 24.0, 10.5) * 2.0).round() / 2.0,
-                "lineHeight": read(&spacing, 0.9, 2.2, 1.5),
+                "margin": sliders.value(0).unwrap_or(14.0),
+                "fontSize": sliders.value(1).unwrap_or(10.5),
+                "lineHeight": sliders.value(2).unwrap_or(1.5),
                 "pageNumbers": numbers.state() == 1,
             });
             *self.ivars().pdf.borrow_mut() = options.clone();
