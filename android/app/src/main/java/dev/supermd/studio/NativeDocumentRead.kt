@@ -474,7 +474,9 @@ internal fun NativeDocumentRead(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = side, end = side, top = chromeHeight + 18.dp, bottom = 64.dp),
         ) {
-            items(items.size, key = { "${readItemOffset(items[it])}:$it" }, contentType = { items[it]::class }) { index ->
+            // Content types by block kind, so a scrolled-off heading's slot is
+            // reused for a heading, not rebuilt as a code card.
+            items(items.size, key = { "${readItemOffset(items[it])}:$it" }, contentType = { readContentType(items[it]) }) { index ->
                 // Front matter shows as a properties card above the first block (indices stay jump targets).
                 Column(if (onSourceTap == null) Modifier else Modifier.pointerInput(index) {
                     // Split: a plain tap (not a link, button or selection) shows the
@@ -525,6 +527,12 @@ internal fun ReadExcerpt(markdown: String, modifier: Modifier = Modifier) {
 
 internal fun itemIndexForOffset(items: List<ReadItem>, offset: Int): Int =
     items.indexOfLast { readItemOffset(it) in 0..offset }.coerceAtLeast(0)
+
+private fun readContentType(item: ReadItem): Any = when (item) {
+    is ReadItem.Single -> item.block.kind + if (item.block.listDepth > 0) "/list" else ""
+    is ReadItem.Table -> "table"
+    is ReadItem.Quote -> if (item.callout != null) "callout" else "quote"
+}
 
 internal fun readItemOffset(item: ReadItem): Int = when (item) {
     is ReadItem.Single -> item.block.source
@@ -711,6 +719,9 @@ private fun Paragraph(
     val drawn = readFormulas(maths, pxPerPt, context.ink.toArgb())
     // The widest a formula may be: the window less page margins and a list indent.
     val columnPx = with(density) { (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 88.dp).toPx() }
+    // Built once per paragraph and look, not on every recomposition (scrolling,
+    // formulas arriving and zoom recompose items that did not change).
+    val built = remember(runs, drawn, context, size, keepFormulasWhole, density, columnPx) {
     val inline = HashMap<String, InlineTextContent>()
     // Compose sizes a paragraph's minimum line height from its first line only,
     // so a tall formula on a later line would paint over the line above. The
@@ -768,6 +779,9 @@ private fun Paragraph(
             }
         }
     }
+    Triple(text, inline, tallestSlot)
+    }
+    val (text, inline, tallestSlot) = built
     // A long press on a link shows its preview card instead of selecting text.
     var laidOut by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     val peek = context.peekLink?.takeIf { runs.any { it.target != null } }?.let { show ->
