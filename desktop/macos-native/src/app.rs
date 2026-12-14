@@ -1051,6 +1051,11 @@ define_class!(
         fn export_portable(&self, _sender: Option<&AnyObject>) {
             self.export(crate::export::Format::Portable);
         }
+
+        #[unsafe(method(exportMarkdown:))]
+        fn export_markdown(&self, _sender: Option<&AnyObject>) {
+            self.export(crate::export::Format::Markdown);
+        }
     }
 );
 
@@ -1266,6 +1271,7 @@ impl Delegate {
                 item("Export PDF…", Some(sel!(exportPDF:)), "e"),
                 item("Export Obsidian ZIP…", Some(sel!(exportObsidian:)), ""),
                 item("Export Reze…", Some(sel!(exportPortable:)), ""),
+                item("Export Markdown…", Some(sel!(exportMarkdown:)), ""),
             ],
         );
         submenu(
@@ -3275,6 +3281,7 @@ impl Delegate {
             ("PDF…", Some(sel!(exportPDF:))),
             ("Obsidian (ZIP)…", Some(sel!(exportObsidian:))),
             ("Reze note (.reze)…", Some(sel!(exportPortable:))),
+            ("Markdown…", Some(sel!(exportMarkdown:))),
         ]);
     }
 

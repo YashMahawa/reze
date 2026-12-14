@@ -8,6 +8,8 @@ pub enum Format {
     Pdf { options: String },
     Obsidian,
     Portable,
+    /// GTK's Markdown: the note as .md with its pictures in assets/ beside it.
+    Markdown,
 }
 
 impl Format {
@@ -16,6 +18,7 @@ impl Format {
             Self::Pdf { .. } => "pdf",
             Self::Obsidian => "zip",
             Self::Portable => "reze",
+            Self::Markdown => "md",
         }
     }
 }
@@ -27,8 +30,57 @@ pub fn engine() -> Option<PathBuf> {
         .filter(|path| path.is_file())
 }
 
+/// Markdown: the engine packs the note (taking in its linked pictures) and
+/// unpacks it into a hidden folder; the .md and its assets then move beside
+/// `output`. An existing different picture of the same name is not replaced.
+fn markdown(source: &Path, output: &Path) -> anyhow::Result<()> {
+    let folder = output.parent().unwrap_or(Path::new("."));
+    let packed = folder.join(format!(".reze-export-{}.reze", std::process::id()));
+    let unpacked = folder.join(format!(".reze-export-{}", std::process::id()));
+    let result = (|| {
+        run(source, &packed, &Format::Portable)?;
+        let engine = engine().ok_or_else(|| anyhow::anyhow!("The shared engine is missing from Reze.app."))?;
+        let done = Command::new(engine).arg("unpack").arg(&packed).arg(&unpacked).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output()?;
+        if !done.status.success() {
+            let message = String::from_utf8_lossy(&done.stderr);
+            anyhow::bail!("{}", message.lines().last().unwrap_or("The export failed."));
+        }
+        let note = std::fs::read_dir(&unpacked)?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|ext| ext == "md"))
+            .ok_or_else(|| anyhow::anyhow!("The export failed."))?;
+        let assets = unpacked.join("assets");
+        if assets.is_dir() {
+            let target = folder.join("assets");
+            if target.symlink_metadata().is_ok_and(|meta| !meta.is_dir()) {
+                anyhow::bail!("The assets path must be a folder.");
+            }
+            std::fs::create_dir_all(&target)?;
+            for entry in std::fs::read_dir(&assets)?.filter_map(Result::ok) {
+                let into = target.join(entry.file_name());
+                if into.exists() {
+                    if std::fs::read(&into)? != std::fs::read(entry.path())? {
+                        anyhow::bail!("assets/{} already exists; choose another folder.", entry.file_name().to_string_lossy());
+                    }
+                    continue;
+                }
+                std::fs::rename(entry.path(), &into)?;
+            }
+        }
+        std::fs::rename(&note, output)?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&packed);
+    let _ = std::fs::remove_dir_all(&unpacked);
+    result
+}
+
 /// Run the engine into a temporary file beside `output`, then move it into place.
 pub fn run(source: &Path, output: &Path, format: &Format) -> anyhow::Result<()> {
+    if matches!(format, Format::Markdown) {
+        return markdown(source, output);
+    }
     let engine = engine().ok_or_else(|| anyhow::anyhow!("The shared engine is missing from Reze.app."))?;
     let folder = output.parent().unwrap_or(Path::new("."));
     let staging = folder.join(format!(".reze-export-{}.{}", std::process::id(), format.extension()));
@@ -43,6 +95,7 @@ pub fn run(source: &Path, output: &Path, format: &Format) -> anyhow::Result<()> 
         Format::Portable => {
             command.arg("pack").arg(source).arg(&staging);
         }
+        Format::Markdown => unreachable!("handled above"),
     }
     let result = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output()?;
     if !result.status.success() {
