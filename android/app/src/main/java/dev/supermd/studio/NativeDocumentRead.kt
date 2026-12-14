@@ -1,5 +1,6 @@
 package dev.supermd.studio
 
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -1378,7 +1379,7 @@ internal fun calloutColor(kind: String, dark: Boolean, primary: Color): Color = 
     else -> primary
 }
 
-private fun calloutIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
+internal fun calloutIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
     "tip", "hint" -> Icons.Outlined.Lightbulb
     "warning", "caution", "attention" -> Icons.Outlined.WarningAmber
     "error", "danger", "failure", "fail", "missing", "bug" -> Icons.Outlined.ErrorOutline
@@ -1389,6 +1390,26 @@ private fun calloutIcon(kind: String): androidx.compose.ui.graphics.vector.Image
     "quote", "cite" -> Icons.Outlined.FormatQuote
     "abstract", "summary", "tldr" -> Icons.Outlined.Summarize
     else -> Icons.Outlined.Info
+}
+
+private val calloutIconPaths = HashMap<androidx.compose.ui.graphics.vector.ImageVector, android.graphics.Path>()
+
+/** [calloutIcon] as one Android path in its 24-unit viewport, for Live's canvas drawing. */
+internal fun calloutIconPath(kind: String): android.graphics.Path = calloutIcon(kind).let { icon ->
+    synchronized(calloutIconPaths) {
+        calloutIconPaths.getOrPut(icon) {
+            val out = android.graphics.Path()
+            fun walk(group: androidx.compose.ui.graphics.vector.VectorGroup) {
+                for (node in group) when (node) {
+                    is androidx.compose.ui.graphics.vector.VectorPath ->
+                        out.addPath(androidx.compose.ui.graphics.vector.PathParser().addPathNodes(node.pathData).toPath().asAndroidPath())
+                    is androidx.compose.ui.graphics.vector.VectorGroup -> walk(node)
+                }
+            }
+            walk(icon.root)
+            out
+        }
+    }
 }
 
 private fun List<NativeReadRun>.takeTitle(length: Int): List<NativeReadRun> {
