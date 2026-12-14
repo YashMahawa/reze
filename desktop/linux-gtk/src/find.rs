@@ -113,10 +113,10 @@ pub(super) fn bar(
         let [case, word, pattern] = options
             .each_ref()
             .map(|button| button.upgrade().is_some_and(|button| button.is_active()));
-        // Replace edits the Markdown, so it is offered where the Markdown is.
+        // Replace edits the Markdown: the toggle shows in every mode, and its
+        // row where the Markdown is (turning it on elsewhere opens Source).
         let source = is_source(&view);
         if let Some(switch) = replace_switch.upgrade() {
-            switch.set_visible(source);
             if let Some(line) = replace_row.upgrade() {
                 line.set_visible(source && switch.is_active());
             }
@@ -164,6 +164,20 @@ pub(super) fn bar(
         let update = search.clone();
         button.connect_toggled(move |_| update(Movement::Update));
     }
+    // Replace from Read or Live: switch to Source, then show the row there.
+    let group = actions.downgrade();
+    let shown = active.clone();
+    let update = search.clone();
+    replace_toggle.connect_toggled(move |toggle| {
+        if !toggle.is_active() || shown().is_some_and(|view| is_source(&view)) {
+            return;
+        }
+        if let Some(group) = group.upgrade() {
+            group.activate_action("mode-source", None);
+        }
+        let update = update.clone();
+        glib::idle_add_local_once(move || update(Movement::Update));
+    });
     for (id, toggle) in [("find-word", &word), ("find-regex", &pattern)] {
         let action = gio::SimpleAction::new(id, None);
         let toggle = toggle.downgrade();
