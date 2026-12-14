@@ -28,6 +28,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Colours and sizes Live draws with. */
+/** `[ ] ` / `[x] ` / `[X] ` right after a list marker. */
+private val TASK_BRACKETS = listOf("[ ] ", "[x] ", "[X] ")
+
+/** Where a task's `[` follows the list marker of the line at [start], or -1. */
+private fun taskAfterMarker(text: CharSequence, start: Int): Int {
+    var i = start
+    while (i < text.length && (text[i] == ' ' || text[i] == '\t' || text[i] == '>')) i++
+    if (i < text.length && text[i] in "-*+") i++
+    else { while (i < text.length && text[i].isDigit()) i++; if (i < text.length && (text[i] == '.' || text[i] == ')')) i++ else return -1 }
+    if (i >= text.length || text[i] != ' ') return -1
+    i++
+    return if (TASK_BRACKETS.any { text.startsWith(it, i) }) i else -1
+}
+
 internal data class LiveLook(val ink: Int, val faint: Int, val accent: Int, val surface: Int, val tint: Int, val dark: Boolean,
     val paper: Int = 0xffffffff.toInt(), val imageMode: String = "auto", val svgMode: String = "auto") {
     /** A picture as Settings › Images & diagrams asks, as Read shows it. */
@@ -233,7 +247,22 @@ internal class NativeLiveEditor(
                 return@forEach
             }
             when (item.kind) {
-                "list" -> want(Indent(item.a, (item.a * 22 * density).toInt(), look, bullet = item.b == 0), item.start, item.end)
+                // A task's box stands where its bullet would, so no bullet is drawn for it.
+                "list" -> {
+                    val task = taskAfterMarker(editable, item.start)
+                    val margin = (item.a * 22 * density).toInt()
+                    // A bullet task's box is centred where its bullet would be, as in Read.
+                    val boxed = task >= 0 && item.b == 0 && !onCaretLine(item.start, item.start)
+                    want(Indent(item.a, if (boxed) maxOf(0, margin - (0.55f * textSize + TaskBoxGeometry.size(textSize) / 2).toInt()) else margin, look,
+                        bullet = item.b == 0 && task < 0), item.start, item.end)
+                    // A numbered task keeps its number; its brackets become the box.
+                    if (task >= 0 && item.b != 0 && !onCaretLine(item.start, item.start)) {
+                        val checked = editable[task + 1] != ' '
+                        want(TaskMark(checked, look), task, task + 4)
+                        val lineEnd = editable.indexOf('\n', task + 4).let { if (it < 0) editable.length else it }
+                        if (checked && lineEnd > task + 4) want(Faint(look.faint), task + 4, lineEnd)
+                    }
+                }
                 "quote" -> if (inCard(item.start)) want(Indent(0, (CARD_INSET * density).toInt(), look), item.start, item.end)
                     else want(Indent(0, (18 * density).toInt(), look, bar = true), item.start, item.end)
                 "calloutEdge" -> Unit
@@ -287,7 +316,20 @@ internal class NativeLiveEditor(
                 // A callout's `[!NOTE]` shows as its icon, as in Read and on GTK.
                 if (editable.startsWith("[!", item.start) && editable.indexOf(']', item.start).let { it in item.start until item.end })
                     want(CalloutIcon(look.accent), item.start, item.end)
-                else want(Hidden(), item.start, item.end)
+                else {
+                    want(Hidden(), item.start, item.end)
+                    // `- [ ] `: the box is drawn over its brackets, as GTK and Read show it;
+                    // a done item's text reads muted.
+                    if (TASK_BRACKETS.any { editable.startsWith(it, item.end) }) {
+                        val checked = editable[item.end + 1] != ' '
+                        val end = minOf(item.end + 4, editable.length)
+                        want(TaskMark(checked, look), item.end, end)
+                        if (checked) {
+                            val lineEnd = editable.indexOf('\n', end).let { if (it < 0) editable.length else it }
+                            if (lineEnd > end) want(Faint(look.faint), end, lineEnd)
+                        }
+                    }
+                }
             }
         }
         // Each span change re-lays its paragraph out, so a fresh note is styled
@@ -639,6 +681,8 @@ internal class NativeLiveEditor(
                         startEditing(event.x, event.y, select = !sourceMode)
                         return true
                     }
+                    // A tap on a task's box ticks it, as in Read.
+                    if (tickTaskAt(event.x, event.y)) { lastTap = 0L; return true }
                     lastTap = event.eventTime; lastTapX = event.x; lastTapY = event.y
                     // One tap opens a picture or deck, once no second tap follows;
                     // a tap on plain text tells the page (full screen shows its toolbar).
@@ -659,6 +703,21 @@ internal class NativeLiveEditor(
     private var pendingOpen = Runnable {}
 
     /** Whether a tap at a point lands on a picture, card or deck that opens. */
+    /** Swaps the `[ ]`/`[x]` of the task box under (x, y); false when there is none. */
+    private fun tickTaskAt(x: Float, y: Float): Boolean {
+        val content = text as? android.text.Editable ?: return false
+        val offset = offsetAt(x, y).takeIf { it >= 0 } ?: return false
+        val box = content.getSpans(maxOf(0, offset - 4), minOf(content.length, offset + 4), TaskMark::class.java).firstOrNull() ?: return false
+        val start = content.getSpanStart(box)
+        val layout = layout ?: return false
+        val left = layout.getPrimaryHorizontal(start) + totalPaddingLeft - scrollX
+        val right = left + TaskBoxGeometry.column(paint.textSize)
+        if (x < left - 8 * resources.displayMetrics.density || x > right) return false
+        if (start + 1 >= content.length || content[start] != '[') return false
+        content.replace(start + 1, start + 2, if (box.checked) " " else "x")
+        return true
+    }
+
     private fun opensOnTap(x: Float, y: Float): Boolean {
         val content = text ?: return false
         val offset = offsetAt(x, y).takeIf { it >= 0 } ?: return false
@@ -867,6 +926,42 @@ internal class NativeLiveEditor(
 
     /** One class for character styles keeps the span count low. */
     /** Markdown marks in Source: shown, in the theme's faint ink. */
+    /** A task's `[ ] ` drawn as the shared box (TaskBoxGeometry): hollow, or filled with a check. */
+    private class TaskMark(val checked: Boolean, val look: LiveLook) : ReplacementSpan(), LiveMark {
+        override val key = "tk$checked${look.hashCode()}"
+        override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
+            kotlin.math.ceil(TaskBoxGeometry.column(paint.textSize)).toInt()
+        override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+            val em = paint.textSize
+            val g = TaskBoxGeometry
+            val size = g.size(em); val radius = g.radius(em)
+            val middle = y - g.CENTRE * em
+            val box = android.graphics.RectF(x, middle - size / 2, x + size, middle + size / 2)
+            val color = paint.color; val style = paint.style; val stroke = paint.strokeWidth; val cap = paint.strokeCap; val join = paint.strokeJoin
+            val aa = paint.isAntiAlias
+            paint.isAntiAlias = true
+            if (checked) {
+                paint.style = Paint.Style.FILL; paint.color = look.accent
+                c.drawRoundRect(box, radius, radius, paint)
+                paint.style = Paint.Style.STROKE; paint.color = look.paper; paint.strokeWidth = g.checkStroke(em)
+                paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
+                val k = g.CHECK
+                val path = android.graphics.Path().apply {
+                    moveTo(box.left + k[0] * size, box.top + k[1] * size)
+                    lineTo(box.left + k[2] * size, box.top + k[3] * size)
+                    lineTo(box.left + k[4] * size, box.top + k[5] * size)
+                }
+                c.drawPath(path, paint)
+            } else {
+                val border = g.border(em)
+                paint.style = Paint.Style.STROKE; paint.color = look.faint; paint.strokeWidth = border
+                box.inset(border / 2, border / 2)
+                c.drawRoundRect(box, radius, radius, paint)
+            }
+            paint.color = color; paint.style = style; paint.strokeWidth = stroke; paint.strokeCap = cap; paint.strokeJoin = join; paint.isAntiAlias = aa
+        }
+    }
+
     private class Faint(val color: Int) : android.text.style.CharacterStyle(), LiveMark {
         override val key = "f$color"
         override fun updateDrawState(paint: TextPaint) { paint.color = color }
