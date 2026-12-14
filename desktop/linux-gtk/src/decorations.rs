@@ -822,13 +822,17 @@ fn code_header(language: &str, lines: usize, source: &str, cell: Option<(gtk::Bo
     // The disclosure caret sits in a small tonal circle, as M3 list items do.
     let chevron = gtk::Image::from_icon_name("smd-caret-down-symbolic");
     chevron.add_css_class("code-chevron");
+    // A vertical box centres the caret on both axes: a horizontal one
+    // ignores its child's halign and left the caret off-centre in the well.
     let well = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
         .css_classes(["code-chevron-well"])
         .valign(gtk::Align::Center)
         .halign(gtk::Align::Center)
         .build();
     chevron.set_halign(gtk::Align::Center);
     chevron.set_valign(gtk::Align::Center);
+    chevron.set_vexpand(true);
     well.append(&chevron);
     row.append(&well);
     // Reze's own fences show by their Reze names (`smd-tree` → `reze-tree`).

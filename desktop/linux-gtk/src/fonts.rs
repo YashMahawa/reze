@@ -13,9 +13,19 @@ const DEFAULT_FAMILY: &str = "Manrope";
 /// The bundled Manrope file: beside the executable when installed, else the
 /// source tree's copy.
 pub(crate) fn bundled_manrope() -> PathBuf {
-    crate::app_dirs::installed("Manrope.ttf")
+    bundled("Manrope.ttf")
+}
+
+/// The bundled JetBrains Mono, which Windows and macOS embed too: without it
+/// code fell back to the system's mono face (Noto Sans Mono's arrows sit low).
+pub(crate) fn bundled_mono() -> PathBuf {
+    bundled("JetBrainsMono.ttf")
+}
+
+fn bundled(name: &str) -> PathBuf {
+    crate::app_dirs::installed(name)
         .filter(|path| path.is_file())
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../smd-core/fonts/Manrope.ttf"))
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../smd-core/fonts").join(name))
 }
 
 /// Imported library fonts, for renderers outside Pango (SVG diagrams).
@@ -24,11 +34,13 @@ pub(crate) fn library_paths() -> Vec<PathBuf> {
 }
 
 pub(super) fn register_bundled() {
-    let font = bundled_manrope();
-    if font.is_file() {
+    for font in [bundled_manrope(), bundled_mono()] {
+        if !font.is_file() {
+            continue;
+        }
         if let Some(map) = gtk::Label::new(None).pango_context().font_map() {
             if let Err(error) = add_font_file(&map, &font) {
-                eprintln!("Could not register the bundled Manrope font: {error}");
+                eprintln!("Could not register the bundled font {}: {error}", font.display());
             }
         }
     }

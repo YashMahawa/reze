@@ -166,6 +166,7 @@ def stage(out: Path, kind: str, gtk: Path, engine: Path, exec_name: str = "reze"
         shutil.copy2(FILES / name, lib / name)
         (lib / name).chmod(0o755)
     shutil.copyfile(ROOT / "smd-core/fonts/Manrope.ttf", lib / "Manrope.ttf")
+    shutil.copyfile(ROOT / "smd-core/fonts/JetBrainsMono.ttf", lib / "JetBrainsMono.ttf")
     (lib / "VERSION").write_text(ver + "\n")
     (lib / "install-kind").write_text(kind + "\n")
 

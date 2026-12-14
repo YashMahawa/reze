@@ -729,6 +729,16 @@ impl Deck {
         self.root.clone().upcast()
     }
 
+    /// Put a button in the heading row, after the step counter and before
+    /// the present button (Live's Edit step Markdown), centred on the row.
+    pub(super) fn add_action(&self, button: &gtk::Button) {
+        if let Some(heading) = self.progress.parent().and_downcast::<gtk::Box>() {
+            button.add_css_class("step-cards-present");
+            button.set_valign(gtk::Align::Center);
+            heading.insert_child_after(button, Some(&self.progress));
+        }
+    }
+
     fn connect(self: &Rc<Self>, present: &gtk::Button) {
         let weak = Rc::downgrade(self);
         self.previous.connect_clicked(move |_| {
