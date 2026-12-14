@@ -1793,7 +1793,58 @@ pub fn source(text: &str, ink: &Ink) -> Retained<NSMutableAttributedString> {
     // And no ligatures from fallback faces either.
     let none = NSNumber::new_i32(0);
     unsafe { out.addAttribute_value_range(objc2_app_kit::NSLigatureAttributeName, &none, objc2_foundation::NSRange::new(0, out.length())) };
+    colour_source(&out, text, ink, body() * 0.8);
     out
+}
+
+/// Source's syntax colours, as GTK's and Windows' Source (the shared Live
+/// spans): headings and callout titles bold in the accent, bold, italic and
+/// struck text, maths in the accent and links underlined in it; never
+/// another face or size, so the text keeps the editor's grid.
+fn colour_source(out: &NSMutableAttributedString, text: &str, ink: &Ink, size: f64) {
+    use objc2_app_kit::{NSFontAttributeName, NSForegroundColorAttributeName, NSStrikethroughStyleAttributeName, NSUnderlineStyleAttributeName};
+    let spans = smd_document::live_spans(text);
+    if spans.is_empty() || out.length() != text.encode_utf16().count() {
+        return;
+    }
+    // UTF-16 offsets of every byte boundary, built once.
+    let mut units = vec![0usize; text.len() + 1];
+    let mut unit = 0;
+    for (byte, c) in text.char_indices() {
+        units[byte] = unit;
+        unit += c.len_utf16();
+    }
+    units[text.len()] = unit;
+    let bold = crate::chrome::mono_plain(size, 700.0);
+    let manager = objc2_app_kit::NSFontManager::sharedFontManager(objc2::MainThreadMarker::new().expect("main thread"));
+    let italic = manager.convertFont_toHaveTrait(&crate::chrome::mono_plain(size, 400.0), objc2_app_kit::NSFontTraitMask::ItalicFontMask);
+    let single = NSNumber::new_isize(1);
+    for span in &spans {
+        let (start, end) = (span.bytes.start.min(text.len()), span.bytes.end.min(text.len()));
+        if start >= end || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+            continue;
+        }
+        let range = objc2_foundation::NSRange::new(units[start], units[end] - units[start]);
+        unsafe {
+            match span.style {
+                smd_document::LiveStyle::Heading(_) | smd_document::LiveStyle::CalloutTitle => {
+                    out.addAttribute_value_range(NSFontAttributeName, &bold, range);
+                    out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.accent, range);
+                }
+                smd_document::LiveStyle::Bold => out.addAttribute_value_range(NSFontAttributeName, &bold, range),
+                smd_document::LiveStyle::Italic => out.addAttribute_value_range(NSFontAttributeName, &italic, range),
+                smd_document::LiveStyle::Strike => out.addAttribute_value_range(NSStrikethroughStyleAttributeName, &single, range),
+                smd_document::LiveStyle::Math | smd_document::LiveStyle::MathCommand => {
+                    out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.accent, range)
+                }
+                smd_document::LiveStyle::Link => {
+                    out.addAttribute_value_range(NSUnderlineStyleAttributeName, &single, range);
+                    out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.accent, range);
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Live mode: the Markdown stays editable; headings, emphasis and code take
