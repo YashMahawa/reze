@@ -1144,6 +1144,13 @@ fn callout_panel(accent: &NSColor, indent: f64) -> Retained<NSTextBlock> {
 /// A plain quote's card, as Android's and GTK's: the callout card in the
 /// muted tone, quieter (5% wash, 30% hairline, 50% bar), no icon.
 fn quote_panel(muted: &NSColor, indent: f64) -> Retained<NSTextBlock> {
+    let panel = quote_card(muted, indent);
+    margin(&panel, indent, 0.6 * body(), 1.55 * body());
+    panel
+}
+
+/// The quiet card itself (Read's panel and Live's lines).
+fn quote_card(muted: &NSColor, indent: f64) -> Retained<NSTextBlock> {
     let holder = NSTextTable::new();
     holder.setNumberOfColumns(1);
     holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
@@ -1151,9 +1158,7 @@ fn quote_panel(muted: &NSColor, indent: f64) -> Retained<NSTextBlock> {
     let cell = RoundedCell::with_icon(&holder, &muted.colorWithAlphaComponent(0.05), 14.0, Some(muted.colorWithAlphaComponent(0.3)), Some(muted.colorWithAlphaComponent(0.5)), None);
     pad(&cell, CALLOUT_PAD.0, CALLOUT_PAD.1);
     margin(&cell, indent, 6.0, 18.0);
-    let panel: Retained<NSTextBlock> = Retained::into_super(Retained::into_super(cell));
-    margin(&panel, indent, 0.6 * body(), 1.55 * body());
-    panel
+    Retained::into_super(Retained::into_super(cell))
 }
 
 /// A callout's card; Live's carries its icon (`callout_icon_image`).
@@ -1709,6 +1714,9 @@ pub fn live_from(text: &str, fenced: bool, ink: &Ink) -> Retained<NSMutableAttri
             if let Some((kind, _)) = callout_header(trimmed) {
                 let accent = callout_accent(&kind, ink);
                 callout = Some((callout_card(&accent, 0.0, callout_icon_image(&kind, ink, 2.0)), accent));
+            } else if !fenced {
+                // A plain quote: Read's quiet card, as GTK's and Windows' Live.
+                callout = Some((quote_card(&ink.muted, 0.0), ink.muted.clone()));
             }
         }
         if let Some((panel, accent)) = &callout {

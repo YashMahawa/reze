@@ -660,6 +660,10 @@ impl LiveEditor {
                                     Some(decorations::callout_icon(&kind)),
                                 ),
                             ),
+                            // A plain quote: Read's quiet card, reaching a little past its text.
+                            LiveDecoration::Quote(range) => {
+                                (range, Kind::Callout(crate::appearance::Skin::role("muted"), -8.0, -8.0, None))
+                            }
                             LiveDecoration::Bullet(range, depth) => {
                                 // A task's box stands where its bullet would.
                                 let at = offset_at(range.start);
@@ -1060,6 +1064,7 @@ fn band_key(band: &LiveDecoration) -> u32 {
         LiveDecoration::Rule(_) => 0x2_0000,
         LiveDecoration::HeadingRule(_) => 0x2_0001,
         LiveDecoration::Bullet(_, depth) => 0x2_0100 | u32::from(*depth),
+        LiveDecoration::Quote(_) => 0x2_0200,
         LiveDecoration::Callout(_, kind) => {
             0x3_0000 | (kind.bytes().fold(0u32, |hash, byte| hash.wrapping_mul(31).wrapping_add(u32::from(byte))) & 0xffff)
         }

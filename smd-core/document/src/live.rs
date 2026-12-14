@@ -38,6 +38,9 @@ pub enum LiveDecoration {
     Rule(Range<usize>),
     HeadingRule(Range<usize>),
     Callout(Range<usize>, String),
+    /// A plain (non-callout) top-level quote: drawn as the callout card in
+    /// the muted tone with no icon, as Read draws it.
+    Quote(Range<usize>),
     /// A bullet before the item text starting at this (empty) range, by
     /// nesting depth.
     Bullet(Range<usize>, u8),
@@ -46,7 +49,7 @@ pub enum LiveDecoration {
 impl LiveDecoration {
     pub fn range(&self) -> &Range<usize> {
         match self {
-            Self::Rule(range) | Self::HeadingRule(range) | Self::Callout(range, _) | Self::Bullet(range, _) => range,
+            Self::Rule(range) | Self::HeadingRule(range) | Self::Callout(range, _) | Self::Quote(range) | Self::Bullet(range, _) => range,
         }
     }
 }
@@ -298,6 +301,8 @@ pub fn live_layout(source: &str, rich: bool) -> (Vec<LiveSpan>, Vec<LiveDecorati
                     decorate_quote(text, range.start, &mut spans);
                     if let Some(kind) = crate::callout_kind(text) {
                         decorations.push(LiveDecoration::Callout(line_range, kind));
+                    } else {
+                        decorations.push(LiveDecoration::Quote(line_range));
                     }
                 }
                 quotes += 1;

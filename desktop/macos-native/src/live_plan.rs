@@ -266,7 +266,7 @@ pub fn marks(source: &str) -> Vec<Mark> {
     let callouts: Vec<Range<usize>> = decorations
         .iter()
         .filter_map(|decoration| match decoration {
-            LiveDecoration::Callout(range, _) => Some(range.clone()),
+            LiveDecoration::Callout(range, _) | LiveDecoration::Quote(range) => Some(range.clone()),
             _ => None,
         })
         .collect();

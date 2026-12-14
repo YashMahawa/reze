@@ -175,6 +175,8 @@ impl Projection {
                 LiveDecoration::Callout(range, kind) => callouts.push((range.clone(), kind.clone())),
                 LiveDecoration::Rule(range) => rule_bytes.push(range.clone()),
                 LiveDecoration::HeadingRule(range) => heading_bytes.push(range.clone()),
+                // Drawn from the quote spans (`quotes`), as a card.
+                LiveDecoration::Quote(_) => {}
             }
         }
         let offsets = edited_offsets(text);
@@ -805,21 +807,28 @@ impl Projection {
             let rect = RECT { left: page.left, top, right: page.right, bottom };
             round_card(dc, rect, client, 12 * dpi / 96, self.ink.canvas, self.ink.surface, blend(self.ink.text, self.ink.canvas, 12));
         }
-        // GTK's quote bar, in the room the quote's indent leaves.
+        // A plain quote: Read's quiet card (the muted tone at 5%, a 30%
+        // hairline, a 50% bar inset 12 px), reaching a little past its text.
         for quote in self.quotes.iter().filter(|quote| quote.start <= last && quote.end >= first) {
-            let top = line_height(quote.start).0;
+            let reach = 6 * dpi / 96;
+            let top = line_height(quote.start).0 - reach;
             let (last_top, last_height) = line_height((quote.end - 1).max(quote.start));
-            let width = (3 * dpi / 96).max(2);
-            let x = page.left + 4 * dpi / 96;
-            let brush = CreateSolidBrush(blend(self.ink.accent, self.ink.canvas, 70));
-            let pen = CreatePen(PS_NULL, 0, 0);
-            let old_brush = SelectObject(dc, brush as _);
-            let old_pen = SelectObject(dc, pen as _);
-            RoundRect(dc, x, top, x + width + 1, last_top + last_height + 1, width, width);
-            SelectObject(dc, old_brush);
-            SelectObject(dc, old_pen);
-            DeleteObject(brush as _);
-            DeleteObject(pen as _);
+            let bottom = last_top + last_height + reach;
+            let rect = RECT { left: page.left, top, right: page.right, bottom };
+            round_card(dc, rect, client, 14 * dpi / 96, self.ink.canvas, blend(self.ink.text, self.ink.canvas, 4), blend(self.ink.text, self.ink.canvas, 22));
+            let inset = 12 * dpi / 96;
+            if bottom - top > 2 * inset {
+                let width = (4 * dpi / 96).max(2);
+                let brush = CreateSolidBrush(blend(self.ink.text, self.ink.canvas, 36));
+                let pen = CreatePen(PS_NULL, 0, 0);
+                let old_brush = SelectObject(dc, brush as _);
+                let old_pen = SelectObject(dc, pen as _);
+                RoundRect(dc, page.left, top + inset, page.left + width + 1, bottom - inset + 1, width, width);
+                SelectObject(dc, old_brush);
+                SelectObject(dc, old_pen);
+                DeleteObject(brush as _);
+                DeleteObject(pen as _);
+            }
         }
         ShowCaret(edit);
         for rule in self.rules.iter().filter(|rule| visible(rule.end) && !overlaps(&(rule.start..rule.end + 1), &self.line)) {
