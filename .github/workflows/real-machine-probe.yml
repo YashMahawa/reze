@@ -16,7 +16,7 @@ on:
         default: both
         type: string
       shots:
-        description: macOS only, a regular expression of the shot names to take (default all)
+        description: a regular expression of the shot names to take (macOS, default all); on Windows one matching perf adds the performance step
         default: ''
         type: string
 
@@ -116,7 +116,146 @@ jobs:
           $report | ConvertTo-Json | Tee-Object probe\report.json
           "| Measure | Value |`n|---|---|" + ($report.GetEnumerator() | ForEach-Object { "`n| $($_.Key) | $($_.Value) |" }) >> $env:GITHUB_STEP_SUMMARY
           Stop-Process -Id $process.Id -Force
+      - name: Performance on a 60 KB note (opt-in, shots matching "perf")
+        # Measured from outside, as a person pays it: Reze's own CPU time
+        # (TotalProcessorTime, less its idle rate) while typing 100 characters
+        # in Live and in Source and while wheel-scrolling the whole note in
+        # Read and Live, plus memory after opening, after scrolling and in
+        # Split. The note is the macOS/GTK one (make_long.py, 60 KB, about
+        # 350 formulas). One `reze-perf windows ...` line and one report.jsonl
+        # line per measurement; a measurement that fails only warns.
+        if: contains(inputs.shots, 'perf')
+        continue-on-error: true
+        timeout-minutes: 25
+        shell: pwsh
+        env:
+          SHOTS: ${{ inputs.shots }}
+        run: |
+          if (-not ('perf' -match $env:SHOTS)) { "shots '$env:SHOTS' does not match perf"; exit 0 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @'
+          using System; using System.Runtime.InteropServices;
+          public static class Probe {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr extra);
+            [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, UIntPtr w, IntPtr l, uint flags, uint timeout, out UIntPtr result);
+            public static bool Ping(IntPtr h, uint ms) { UIntPtr r; return SendMessageTimeout(h, 0, UIntPtr.Zero, IntPtr.Zero, 2, ms, out r) != IntPtr.Zero; }
+            public static void Wheel(int notches) { mouse_event(0x0800, 0, 0, notches * 120, UIntPtr.Zero); }
+          }
+          '@
+          New-Item -ItemType Directory -Force probe | Out-Null
+          $long = Join-Path $env:RUNNER_TEMP 'long'
+          New-Item -ItemType Directory -Force "$long\images" | Out-Null
+          Copy-Item desktop\macos-native\probe\images\* "$long\images\"
+          python desktop/macos-native/probe/make_long.py "$long\long60.md" 60000
+          $app = Resolve-Path target\release\Reze.exe -ErrorAction SilentlyContinue
+          if (-not $app) { $app = Get-ChildItem target\release\*.exe | Where-Object Name -notlike 'smd-engine*' | Select-Object -First 1 -ExpandProperty FullName }
+          Get-Process | Where-Object { $_.Path -eq "$app" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath $app -ArgumentList "`"$long\long60.md`"" -PassThru
+          while ($p.MainWindowHandle -eq 0 -and $clock.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 20; $p.Refresh() }
+          $shownMs = [math]::Round($clock.Elapsed.TotalMilliseconds)
+          $hwnd = $p.MainWindowHandle
+          $shell = New-Object -ComObject WScript.Shell
+          function Cpu { $p.Refresh(); $p.TotalProcessorTime.TotalMilliseconds }
+          # Until the app uses under 5% of a core over 400 ms (or $max seconds).
+          function Settle($max = 30) {
+            $t = [Diagnostics.Stopwatch]::StartNew()
+            while ($t.Elapsed.TotalSeconds -lt $max) { $a = Cpu; Start-Sleep -Milliseconds 400; if ((Cpu) - $a -lt 20) { break } }
+            [math]::Round($t.Elapsed.TotalMilliseconds)
+          }
+          function Memory {
+            $p.Refresh()
+            [ordered]@{ rssMB = [math]::Round($p.WorkingSet64 / 1MB, 1); peakRssMB = [math]::Round($p.PeakWorkingSet64 / 1MB, 1); privateMB = [math]::Round($p.PrivateMemorySize64 / 1MB, 1) }
+          }
+          function Report($mode, $fields) {
+            $row = [ordered]@{ mode = $mode }
+            foreach ($k in $fields.Keys) { $row[$k] = $fields[$k] }
+            foreach ($k in (Memory).GetEnumerator()) { if (-not $row.Contains($k.Key)) { $row[$k.Key] = $k.Value } }
+            "reze-perf windows " + (($row.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ')
+            ($row | ConvertTo-Json -Compress) | Add-Content probe\report.jsonl
+            $script:rows += , $row
+          }
+          function Shot($name) {
+            $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bitmap = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
+            $graphics = [Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CopyFromScreen($bounds.Location, [Drawing.Point]::Empty, $bounds.Size)
+            $bitmap.Save("probe\$name.png"); $graphics.Dispose(); $bitmap.Dispose()
+          }
+          function Front { $null = $shell.AppActivate($p.Id); [void][Probe]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 300 }
+          function Mode($words) {
+            Front
+            [Windows.Forms.SendKeys]::SendWait('^p'); Start-Sleep -Milliseconds 700
+            [Windows.Forms.SendKeys]::SendWait(">$words"); Start-Sleep -Milliseconds 500
+            [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 500
+            $null = Settle 60
+          }
+          # The pointer over the page (right of the sidebar, mid height).
+          function Aim { $r = New-Object Probe+RECT; [void][Probe]::GetWindowRect($hwnd, [ref]$r); [void][Probe]::SetCursorPos([int]($r.Left + ($r.Right - $r.Left) * 0.6), [int](($r.Top + $r.Bottom) / 2)) }
+          # The idle rate (CPU ms per second) to take off each measurement.
+          function IdleRate { $a = Cpu; Start-Sleep -Seconds 3; ((Cpu) - $a) / 3 }
+          $rows = @()
+          $settleMs = Settle 120
+          $idle = IdleRate
+          "idle CPU: $([math]::Round($idle, 2)) ms/s"
+          Shot 'perf-open'
+          try { Report 'perf-open' ([ordered]@{ windowShownMs = $shownMs; settledMs = $settleMs; idleCpuMsPerS = [math]::Round($idle, 2) }) } catch { "::warning::perf-open: $_" }
+          # Scrolling: to the top unmeasured, then 400 notches down at 15 ms.
+          $notches = 400
+          foreach ($m in 'read', 'live') {
+            try {
+              Mode "$m mode"; Front; Aim
+              for ($i = 0; $i -lt 150; $i++) { [Probe]::Wheel(8); Start-Sleep -Milliseconds 5 }
+              $null = Settle 30
+              $t = [Diagnostics.Stopwatch]::StartNew(); $a = Cpu
+              for ($i = 0; $i -lt $notches; $i++) { [Probe]::Wheel(-1); Start-Sleep -Milliseconds 15 }
+              $sent = $t.Elapsed.TotalMilliseconds
+              $null = Settle 60
+              $wall = $t.Elapsed.TotalMilliseconds
+              $cpu = (Cpu) - $a - $idle * $wall / 1000
+              Shot "perf-$m-scrolled"
+              Report "perf-$m-scroll" ([ordered]@{ notches = $notches; cpuMs = [math]::Round($cpu); cpuMsPerNotch = [math]::Round($cpu / $notches, 2); wallMs = [math]::Round($wall); sendMs = [math]::Round($sent) })
+            } catch { "::warning::perf-$m-scroll: $_" }
+          }
+          try { Report 'perf-after-scroll' ([ordered]@{}) } catch { "::warning::perf-after-scroll: $_" }
+          # Typing: 100 characters at the end of the note, one every 40 ms;
+          # wall is each key's send plus the window answering a WM_NULL.
+          $text = ('the quick brown fox jumps over the lazy dog ' * 3).Substring(0, 100)
+          foreach ($m in 'live', 'source') {
+            try {
+              Mode "$m mode"; Front
+              [Windows.Forms.SendKeys]::SendWait('^{END}'); Start-Sleep -Milliseconds 300
+              [Windows.Forms.SendKeys]::SendWait('{ENTER}{ENTER}'); $null = Settle 30
+              $walls = New-Object System.Collections.Generic.List[double]
+              $t = [Diagnostics.Stopwatch]::StartNew(); $a = Cpu
+              foreach ($c in $text.ToCharArray()) {
+                $k = [Diagnostics.Stopwatch]::StartNew()
+                [Windows.Forms.SendKeys]::SendWait([string]$c)
+                $null = [Probe]::Ping($hwnd, 5000)
+                $walls.Add($k.Elapsed.TotalMilliseconds)
+                $rest = 40 - $k.Elapsed.TotalMilliseconds; if ($rest -gt 0) { Start-Sleep -Milliseconds ([int]$rest) }
+              }
+              $null = Settle 30
+              $wall = $t.Elapsed.TotalMilliseconds
+              $cpu = (Cpu) - $a - $idle * $wall / 1000
+              $sorted = $walls | Sort-Object
+              Shot "perf-$m-typed"
+              Report "perf-$m-type" ([ordered]@{ chars = $text.Length; cpuMsPerChar = [math]::Round($cpu / $text.Length, 2); wallMsPerChar = [math]::Round(($walls | Measure-Object -Average).Average, 2); wallMsP95 = [math]::Round($sorted[[int]($sorted.Count * 0.95) - 1], 2); wallMsMax = [math]::Round($sorted[-1], 2); totalMs = [math]::Round($wall) })
+            } catch { "::warning::perf-$m-type: $_" }
+          }
+          try { Mode 'split mode'; Start-Sleep -Seconds 2; $null = Settle 30; Shot 'perf-split'; Report 'perf-split' ([ordered]@{}) } catch { "::warning::perf-split: $_" }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if ($rows.Count) {
+            $keys = 'mode', 'cpuMsPerChar', 'wallMsPerChar', 'cpuMsPerNotch', 'rssMB', 'peakRssMB', 'privateMB'
+            "`n### Windows performance (60 KB note)`n`n| " + ($keys -join ' | ') + " |`n|" + ('---|' * $keys.Count) >> $env:GITHUB_STEP_SUMMARY
+            foreach ($r in $rows) { "| " + (($keys | ForEach-Object { $r[$_] }) -join ' | ') + " |" >> $env:GITHUB_STEP_SUMMARY }
+          }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: windows-probe
           path: probe/
