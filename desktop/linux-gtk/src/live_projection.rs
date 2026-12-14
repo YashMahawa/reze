@@ -22,6 +22,33 @@ use std::{
 /// never typesets again; past it, what was seen longest ago goes first.
 const BUDGET: u32 = 12 * 1024 * 1024;
 const MEDIA_BUDGET: u32 = 16 * 1024 * 1024;
+/// Pictures follow the zoom up to this many device pixels per logical one.
+const DENSITY_CAP: f64 = 8.0;
+/// No one picture's zoomed bitmap takes more than this.
+const PICTURE_BYTES: f64 = 12.0 * 1024.0 * 1024.0;
+
+/// Bitmaps that follow the zoom (a GIF's frames and the drawn cards don't).
+fn dense(source: &Image) -> bool {
+    !source.is_gif() && !matches!(source, Image::YouTube { .. } | Image::Placeholder(_))
+}
+
+/// The density to decode a `width` x `height` picture at: the zoom's, held
+/// under one picture's share of memory and what is left of the budget.
+fn density_for(wanted: f64, width: f64, height: f64, budget: u32) -> f64 {
+    let room = PICTURE_BYTES.min(f64::from(budget)) / (4.0 * width.max(1.0) * height.max(1.0));
+    wanted.min(room.sqrt()).max(1.0)
+}
+
+/// Pixels per logical pixel of a bitmap decoded for a `width` x `height`
+/// box at `density`: a file smaller than that keeps its natural size.
+fn scale_of(texture: &gtk::gdk::Texture, width: f64, height: f64, density: f64) -> f64 {
+    if density <= 1.0 {
+        return 1.0;
+    }
+    let (pixels, tall) = (f64::from(texture.width().max(1)), f64::from(texture.height().max(1)));
+    let fit = width.min(height * pixels / tall);
+    pixels / pixels.min(fit).max(1.0)
+}
 const MAX_BATCH: usize = 24;
 const FIND_MARKS: [&str; 2] = ["live-find-start", "live-find-end"];
 type Elements = Vec<(Range<i32>, LiveElement)>;
@@ -94,6 +121,8 @@ pub(super) struct Projection {
     /// Bumped on every refresh; off-screen entries least recently near
     /// the viewport are evicted first.
     generation: Cell<u64>,
+    /// A zoom's redecode of pictures is running (see `sharpen`).
+    sharpening: Cell<bool>,
     stats: RefCell<CacheStats>,
     /// Paper the cache was drawn for: it survives mode switches, not themes.
     cached_paper: Cell<Option<gdk::RGBA>>,
@@ -248,6 +277,7 @@ impl Projection {
             placements: RefCell::new(Vec::new()),
             cached: RefCell::new(HashMap::new()),
             generation: Cell::new(0),
+            sharpening: Cell::new(false),
             stats: RefCell::new(CacheStats::default()),
             rise_tags: RefCell::new(HashMap::new()),
             display,
@@ -276,7 +306,92 @@ impl Projection {
             size: Cell::new(crate::fonts::DEFAULT_SIZE),
         });
         projection.connect(view);
+        // Bitmaps are decoded again for a new zoom once it rests, off the
+        // main thread, and swapped in place: no relayout, no stutter.
+        let weak = Rc::downgrade(&projection);
+        let settle: Rc<Cell<Option<glib::SourceId>>> = Rc::default();
+        crate::formula_texture::on_density_change(move || {
+            if weak.strong_count() == 0 {
+                return false;
+            }
+            if let Some(timer) = settle.take() {
+                timer.remove();
+            }
+            let weak = weak.clone();
+            let slot = settle.clone();
+            settle.set(Some(glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+                slot.take();
+                if let Some(editor) = weak.upgrade() {
+                    editor.sharpen();
+                }
+            })));
+            true
+        });
         projection
+    }
+
+    /// Redecode the pictures near the viewport whose bitmaps are coarser
+    /// than the zoom now needs, then swap each in place.
+    fn sharpen(self: &Rc<Self>) {
+        if !self.active.get() || self.sharpening.replace(true) {
+            return;
+        }
+        let target = crate::formula_texture::device_density().min(DENSITY_CAP);
+        let generation = self.generation.get();
+        let mut budget = MEDIA_BUDGET;
+        let jobs: Vec<_> = self
+            .cached
+            .borrow()
+            .values()
+            .filter_map(Option::as_ref)
+            .filter(|visual| visual.seen.get() + 1 >= generation && !visual.glyph.is_vector())
+            .filter(|visual| visual.glyph.density() + 0.05 < target)
+            .filter_map(|visual| {
+                let media = visual.media.as_ref().filter(|media| dense(&media.source))?;
+                let width = f64::from(visual.glyph.intrinsic_width().max(1));
+                let height = f64::from(visual.glyph.intrinsic_height().max(1));
+                let density = density_for(target, width, height, budget);
+                if density <= visual.glyph.density() + 0.05 {
+                    return None;
+                }
+                budget = budget.saturating_sub((width * height * density * density * 4.0) as u32);
+                Some((visual.glyph.clone(), media.source.clone(), media.look, width, height, density))
+            })
+            .collect();
+        if jobs.is_empty() {
+            self.sharpening.set(false);
+            return;
+        }
+        let glyphs: Vec<_> = jobs.iter().map(|job| job.0.downgrade()).collect();
+        let work: Vec<_> = jobs.into_iter().map(|(_, source, look, width, height, density)| (source, look, width, height, density)).collect();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let output = gio::spawn_blocking(move || {
+                work.into_iter()
+                    .map(|(source, look, width, height, density)| {
+                        source
+                            .themed(width * density, height * density, MEDIA_BUDGET, look)
+                            .map(|texture| {
+                                let full = f64::from(texture.width()) + 1.0 < width * density;
+                                (texture, full)
+                            })
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .unwrap_or_default();
+            for (glyph, result) in glyphs.into_iter().zip(output) {
+                if let (Some(glyph), Some((texture, full))) = (glyph.upgrade(), result) {
+                    glyph.set_bitmap(texture);
+                    if full {
+                        glyph.mark_full();
+                    }
+                }
+            }
+            if let Some(editor) = weak.upgrade() {
+                editor.sharpening.set(false);
+            }
+        });
     }
 
     fn connect(self: &Rc<Self>, view: &gtk::TextView) {
@@ -1173,6 +1288,7 @@ impl Projection {
             return;
         }
         let mut budget = MEDIA_BUDGET.saturating_sub(self.bytes(true));
+        let density = crate::formula_texture::device_density().min(DENSITY_CAP);
         let width =
             f64::from((view.width() - view.left_margin() - view.right_margin()).clamp(100, 1700));
         let make_media = |source: Image, title| {
@@ -1290,11 +1406,15 @@ impl Projection {
                                 Some((None, Some(h))) => (width, (f64::from(h) * font_scale).clamp(8.0, height)),
                                 _ => (width, height),
                             };
-                            let texture = media.source.themed(width, height, budget, media.look)?;
+                            // Decoded for the zoom's density, as Read does, so a
+                            // zoomed page shows the file's own detail.
+                            let density = if dense(&media.source) { density_for(density, width, height, budget) } else { 1.0 };
+                            let texture = media.source.themed(width * density, height * density, budget, media.look)?;
                             budget = budget.saturating_sub(
                                 texture.width() as u32 * texture.height() as u32 * 4,
                             );
-                            Some((LiveRender::Raster(texture), media))
+                            let scale = scale_of(&texture, width, height, density);
+                            Some((LiveRender::Raster(texture, scale), media))
                         });
                         (element, result)
                     })
@@ -1309,8 +1429,8 @@ impl Projection {
                         let visual = media.map(|(rendered, media)| Visual {
                             glyph: {
                                 let glyph = match rendered {
-                                    LiveRender::Raster(texture) => {
-                                        let picture = FormulaTexture::picture(texture);
+                                    LiveRender::Raster(texture, scale) => {
+                                        let picture = FormulaTexture::picture_at(texture, scale);
                                         if media.source.is_gif() {
                                             picture.animate(media.source.clone());
                                         }
@@ -1555,14 +1675,11 @@ impl Projection {
         widget.add_css_class("live-table");
         widget.add_css_class("live-steps");
         widget.set_child(Some(&deck.widget()));
+        // In the card's own heading row, beside the counter and the present
+        // button: an overlay at a fixed offset floated off that row.
         let edit = crate::chrome::action_button("smd-code-symbolic", tr("Edit step Markdown"));
-        edit.add_css_class("icon-button");
         edit.add_css_class("table-edit");
-        edit.set_halign(gtk::Align::End);
-        edit.set_valign(gtk::Align::Start);
-        edit.set_margin_top(6);
-        edit.set_margin_end(56);
-        widget.add_overlay(&edit);
+        deck.add_action(&edit);
         let mark = self.replace_range(source, element, |start| {
             let anchor = self.buffer.create_child_anchor(start);
             view.add_child_at_anchor(&widget, &anchor);
@@ -2002,7 +2119,8 @@ mod tests {
 }
 
 enum LiveRender {
-    Raster(gtk::gdk::Texture),
+    /// A bitmap and its pixels per logical pixel.
+    Raster(gtk::gdk::Texture, f64),
     Vector(resvg::usvg::Tree, (f64, f64)),
 }
 

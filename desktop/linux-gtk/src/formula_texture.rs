@@ -156,8 +156,14 @@ impl FormulaTexture {
     }
 
     pub(super) fn picture(texture: gdk::Texture) -> Self {
+        Self::picture_at(texture, 1.0)
+    }
+
+    /// A picture whose bitmap holds `scale` pixels per logical pixel, so a
+    /// zoomed page draws it sharp instead of stretching a 1x copy.
+    pub(super) fn picture_at(texture: gdk::Texture, scale: f64) -> Self {
         use gtk::subclass::prelude::ObjectSubclassIsExt;
-        let picture = Self::new(texture, 1.0);
+        let picture = Self::new(texture, scale.max(1.0));
         picture.imp().adaptive.set(true);
         picture
     }
