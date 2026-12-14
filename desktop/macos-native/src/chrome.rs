@@ -275,6 +275,8 @@ struct Painter<'a> {
     scale: f64,
     /// How far open the sidebar toggle's side pane shows, 0 to 1.
     shown: f64,
+    /// The mode pill is sliding: `paint` draws it, not each selected mode.
+    pill_moving: bool,
 }
 
 impl Painter<'_> {
@@ -394,7 +396,9 @@ impl Painter<'_> {
             }
             Part::Mode { label, selected, enabled } => {
                 let color = if *selected {
-                    round(r, 18.0, &ink.accent);
+                    if !self.pill_moving {
+                        round(r, 18.0, &ink.accent);
+                    }
                     ink.on_accent.clone()
                 } else {
                     if hover && *enabled {
@@ -455,6 +459,8 @@ pub struct State {
     /// showed then: the icon's slide.
     turned: Cell<Option<std::time::Instant>>,
     turned_from: Cell<f64>,
+    /// The mode pill's slide, as GTK's: where it left (x, width) and when.
+    pill_from: Cell<Option<(f64, f64, std::time::Instant)>>,
     ink: RefCell<Option<Ink>>,
     handler: OnceCell<Handler>,
     /// The slider follows the pointer while it is held.
@@ -676,6 +682,38 @@ impl ChromeView {
         self.sidebar_slide().is_none_or(|(_, done)| done)
     }
 
+    /// The selected mode's pill (x, width) as laid out now.
+    fn pill_target(&self) -> Option<(f64, f64)> {
+        self.ivars().items.borrow().iter().find_map(|item| match item.part {
+            Part::Mode { selected: true, .. } => Some((item.rect.x, item.rect.width)),
+            _ => None,
+        })
+    }
+
+    /// Where the sliding mode pill is now (x, width), and whether it landed.
+    fn pill_now(&self) -> Option<((f64, f64), bool)> {
+        let (x, width, at) = self.ivars().pill_from.get()?;
+        let (tx, tw) = self.pill_target()?;
+        let elapsed = at.elapsed().as_secs_f64();
+        let p = smd_document::motion::spring(elapsed);
+        Some(((x + (tx - x) * p, width + (tw - width) * p), elapsed >= smd_document::motion::SPRING_SECONDS))
+    }
+
+    /// Run a 60 Hz redraw until `settled` says the motion landed.
+    fn animate(&self, settled: fn(&Self) -> bool) {
+        let view = self.retain();
+        let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+            view.setNeedsDisplay(true);
+            if settled(&view) {
+                unsafe { timer.as_ref() }.invalidate();
+            }
+        });
+        unsafe {
+            let timer = objc2_foundation::NSTimer::timerWithTimeInterval_repeats_block(1.0 / 60.0, true, &block);
+            objc2_foundation::NSRunLoop::mainRunLoop().addTimer_forMode(&timer, objc2_foundation::NSRunLoopCommonModes);
+        }
+    }
+
     pub fn set_strip(&self, strip: Strip) {
         if *self.ivars().strip.borrow() == strip {
             return;
@@ -683,22 +721,20 @@ impl ChromeView {
         let turned = self.ivars().strip.borrow().sidebar != strip.sidebar;
         // A reversal mid-slide starts from where the pane shows now.
         let from = self.sidebar_shown();
+        // The mode pill slides from where it shows now (mid-slide too).
+        let switched = self.ivars().strip.borrow().mode != strip.mode;
+        let pill = self.pill_now().map(|(at, _)| at).or_else(|| self.pill_target());
         self.ivars().strip.replace(strip);
         self.relayout();
+        let reduced = objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+        if let (true, false, Some((x, width))) = (switched, reduced, pill) {
+            self.ivars().pill_from.set(Some((x, width, std::time::Instant::now())));
+            self.animate(|view| view.pill_now().is_none_or(|(_, done)| done));
+        }
         if turned {
             self.ivars().turned_from.set(from);
             self.ivars().turned.set(Some(std::time::Instant::now()));
-            let view = self.retain();
-            let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
-                view.setNeedsDisplay(true);
-                if view.sidebar_settled() {
-                    unsafe { timer.as_ref() }.invalidate();
-                }
-            });
-            unsafe {
-                let timer = objc2_foundation::NSTimer::timerWithTimeInterval_repeats_block(1.0 / 60.0, true, &block);
-                objc2_foundation::NSRunLoop::mainRunLoop().addTimer_forMode(&timer, objc2_foundation::NSRunLoopCommonModes);
-            }
+            self.animate(Self::sidebar_settled);
         }
     }
 
@@ -742,7 +778,12 @@ impl ChromeView {
         // macOS's Reduce motion: the icon changes at once.
         let reduced = objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
         let shown = if reduced { self.sidebar_target() } else { self.sidebar_shown() };
-        let painter = Painter { ink, scale, shown };
+        // GTK's mode pill: one accent pill springing to the chosen mode.
+        let pill = self.pill_now().filter(|(_, done)| !done).map(|(at, _)| at);
+        if let (Some((x, width)), Some(item)) = (pill, self.ivars().items.borrow().iter().find(|item| matches!(item.part, Part::Mode { selected: true, .. }))) {
+            round(NSRect::new(NSPoint::new(x, item.rect.y), NSSize::new(width, item.rect.height)), 18.0, &ink.accent);
+        }
+        let painter = Painter { ink, scale, shown, pill_moving: pill.is_some() };
         let hover = self.ivars().hover.get();
         for (index, item) in self.ivars().items.borrow().iter().enumerate() {
             painter.item(item, hover == Some(index));

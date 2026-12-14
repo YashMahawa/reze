@@ -954,6 +954,7 @@ define_class!(
             let hidden = !self.ivars().sidebar_hidden.get();
             self.ivars().sidebar_hidden.set(hidden);
             self.layout_sidebar();
+            self.slide_sidebar(hidden);
             self.sync_chrome();
             if let Some(item) = sender {
                 item.setTitle(if hidden { ns_string!("Show Sidebar") } else { ns_string!("Hide Sidebar") });
@@ -2252,6 +2253,13 @@ impl Delegate {
         }
     }
 
+    /// Slide the sidebar in when it was just shown.
+    fn slide_sidebar(&self, hidden: bool) {
+        if let (false, Some(sidebar)) = (hidden, self.ivars().sidebar.get()) {
+            sidebar.slide_in();
+        }
+    }
+
     fn layout_sidebar(&self) {
         let (Some(sidebar), Some(scroll), Some(window)) = (self.ivars().sidebar.get(), self.ivars().scroll.get(), self.ivars().window.get()) else { return };
         let Some(content) = window.contentView() else { return };
@@ -3040,6 +3048,7 @@ impl Delegate {
                 let hidden = !self.ivars().sidebar_hidden.get();
                 self.ivars().sidebar_hidden.set(hidden);
                 self.layout_sidebar();
+                self.slide_sidebar(hidden);
             }
             Command::OpenFolder => unsafe { msg_send![self, openFolder: None::<&AnyObject>] },
             Command::OpenNote => unsafe { msg_send![self, openDocument: None::<&AnyObject>] },

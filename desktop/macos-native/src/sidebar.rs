@@ -838,6 +838,36 @@ impl Sidebar {
     }
 }
 
+impl Sidebar {
+    /// GTK's drawer: the pane springs in from the window's edge (the note
+    /// settles at once), unless Reduce motion is on.
+    pub fn slide_in(&self) {
+        if objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() {
+            return;
+        }
+        let pane = self.pane.clone();
+        let mut frame = pane.frame();
+        let width = frame.size.width;
+        frame.origin.x = -width;
+        pane.setFrame(frame);
+        let start = std::time::Instant::now();
+        let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+            let elapsed = start.elapsed().as_secs_f64();
+            let mut frame = pane.frame();
+            // Its overshoot would open a gap at the window edge: stop at 0.
+            frame.origin.x = ((smd_document::motion::spring(elapsed) - 1.0) * width).round().min(0.0);
+            pane.setFrame(frame);
+            if elapsed >= smd_document::motion::SPRING_SECONDS {
+                unsafe { timer.as_ref() }.invalidate();
+            }
+        });
+        unsafe {
+            let timer = objc2_foundation::NSTimer::timerWithTimeInterval_repeats_block(1.0 / 60.0, true, &block);
+            objc2_foundation::NSRunLoop::mainRunLoop().addTimer_forMode(&timer, objc2_foundation::NSRunLoopCommonModes);
+        }
+    }
+}
+
 fn show_folder(pane: &Pane, tree: &Tree, view: &NSOutlineView, root: PathBuf, current: Option<PathBuf>) {
     *tree.ivars().root.borrow_mut() = Some(root.clone());
     *pane.ivars().folder.borrow_mut() = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| root.to_string_lossy().into_owned());
