@@ -857,7 +857,7 @@ impl Window {
                 };
             let button = GetDlgItem(parent, id as i32);
             if shown {
-                let wide = if id == FIND_STATUS { s(72) } else { size };
+                let wide = if id == FIND_STATUS { s(92) } else { size };
                 x -= wide;
                 MoveWindow(button, x, row, wide, size, 1);
                 // A toggle's state can change without it moving.
