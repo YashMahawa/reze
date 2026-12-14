@@ -24,7 +24,7 @@ pub struct Item {
     pub label: String,
     pub checked: bool,
     pub icon: Option<Icon>,
-    pub shortcut: Option<&'static str>,
+    pub shortcut: Option<std::borrow::Cow<'static, str>>,
     pub enabled: bool,
     /// A thin rule above this item starts a new group.
     pub group: bool,
@@ -49,8 +49,10 @@ impl Item {
         self
     }
 
-    pub fn shortcut(mut self, keys: &'static str) -> Self {
-        self.shortcut = Some(keys);
+    pub fn shortcut(mut self, keys: impl Into<std::borrow::Cow<'static, str>>) -> Self {
+        let keys = keys.into();
+        // A disabled shortcut shows no keys.
+        self.shortcut = (!keys.is_empty()).then_some(keys);
         self
     }
 
@@ -180,7 +182,7 @@ pub unsafe fn show_at(
         .unwrap_or(0);
     let keys = items
         .iter()
-        .filter_map(|item| item.shortcut)
+        .filter_map(|item| item.shortcut.as_deref())
         .map(|keys| text_width(screen, keys))
         .max()
         .map_or(0, |width| width + model.px(32));
@@ -445,7 +447,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 let trailing = if item.checked {
                     Some("\u{2713}")
                 } else {
-                    item.shortcut
+                    item.shortcut.as_deref()
                 };
                 if let Some(trailing) = trailing {
                     let text: Vec<_> = trailing.encode_utf16().collect();

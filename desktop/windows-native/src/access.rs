@@ -405,7 +405,7 @@ pub fn tab_strip(view: TabView, labels: [&str; 3]) -> Model {
         items.push(tab);
         items.push(button);
     }
-    items.push(Element::new(NEW_TAB, Role::Button, new_tab).at(view.plus).shortcut("Ctrl+N"));
+    items.push(Element::new(NEW_TAB, Role::Button, new_tab).at(view.plus).shortcut(crate::shortcuts::hint("new_note")));
     Model { root: Element::new(0, Role::Tab, strip).focus(true, view.focused), items }
 }
 

@@ -277,22 +277,6 @@ const SWITCHES: [&str; 15] = [
     "Line numbers in Source",
     "Show web images",
 ];
-const SHORTCUTS: [(&str, &str); 14] = [
-    ("Open note", "Ctrl+O"),
-    ("Save note", "Ctrl+S"),
-    ("Find in note", "Ctrl+F"),
-    ("Find and replace", "Ctrl+H"),
-    ("Match whole word", "Alt+W"),
-    ("Regular expression", "Alt+R"),
-    ("Quick switcher", "Ctrl+P"),
-    ("Search across notes", "Ctrl+Shift+F"),
-    ("New window", "Ctrl+Shift+N"),
-    ("New tab", "Ctrl+N"),
-    ("Close tab", "Ctrl+W"),
-    ("Reopen closed tab", "Ctrl+Shift+T"),
-    ("Reset content zoom", "Ctrl+0"),
-    ("Settings", "Ctrl+,"),
-];
 
 #[derive(Clone, Copy)]
 pub struct Values {
@@ -499,6 +483,92 @@ const P_ABOUT: usize = 10;
 /// The navigation column and the fixed header above the scrolling page,
 /// in 96-DPI pixels.
 const NAV_WIDTH: i32 = 248;
+/// Keyboard shortcuts: one key chip per action, then Reset.
+const SHORTCUT_KEY: i32 = 1900;
+const SHORTCUT_RESET: i32 = 1899;
+
+fn is_shortcut(id: i32) -> bool {
+    (SHORTCUT_KEY..SHORTCUT_KEY + reze_services::shortcuts::SHORTCUTS.len() as i32).contains(&id)
+}
+
+thread_local! {
+    /// The key chip waiting for a combination (0: none).
+    static RECORDING: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+}
+
+/// A key chip's caption: its keys, or the prompt while it records.
+unsafe fn shortcut_caption(hwnd: HWND, id: i32) {
+    let shortcut = &reze_services::shortcuts::SHORTCUTS[(id - SHORTCUT_KEY) as usize];
+    let text = if RECORDING.with(|r| r.get()) == id {
+        crate::i18n::tr("Press keys…").to_owned()
+    } else {
+        let label = crate::shortcuts::with(|bindings| bindings.label(shortcut.id));
+        if label == "Disabled" { crate::i18n::tr("Disabled").to_owned() } else { label }
+    };
+    let chip = GetDlgItem(hwnd, id);
+    SetWindowTextW(chip, wide(&text).as_ptr());
+    InvalidateRect(chip, null(), 0);
+}
+
+unsafe fn record(hwnd: HWND, id: i32) {
+    let previous = RECORDING.with(|r| r.replace(id));
+    if previous != 0 && previous != id {
+        shortcut_caption(hwnd, previous);
+    }
+    if id != 0 {
+        shortcut_caption(hwnd, id);
+    }
+}
+
+/// A key chip: while it records, every key comes here (not to the dialog).
+unsafe extern "system" fn chip_proc(chip: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> isize {
+    let id = windows_sys::Win32::UI::WindowsAndMessaging::GetDlgCtrlID(chip);
+    let recording = RECORDING.with(|r| r.get()) == id;
+    let dialog = GetParent(chip);
+    match msg {
+        WM_GETDLGCODE if recording => return windows_sys::Win32::UI::WindowsAndMessaging::DLGC_WANTALLKEYS as isize,
+        WM_KEYDOWN | WM_SYSKEYDOWN if recording => {
+            // Modifiers alone wait for the key.
+            if matches!(w, 0x10..=0x12 | 0x5b | 0x5c | 0xa0..=0xa5) {
+                return 0;
+            }
+            let down = |key: u16| windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(key as i32) < 0;
+            let (ctrl, alt, shift) = (down(0x11), down(0x12), down(0x10));
+            let shortcut = reze_services::shortcuts::SHORTCUTS[(id - SHORTCUT_KEY) as usize].id;
+            if !ctrl && !alt && !shift && w == 0x1b {
+                record(dialog, 0);
+                shortcut_caption(dialog, id);
+                return 0;
+            }
+            if !ctrl && !alt && !shift && w == 0x08 {
+                crate::shortcuts::change(|bindings| bindings.set(shortcut, None));
+                record(dialog, 0);
+                shortcut_caption(dialog, id);
+                return 0;
+            }
+            let Some(combo) = crate::shortcuts::pressed(w, ctrl, alt, shift).filter(|combo| combo.usable()) else {
+                // GTK's rule: a key with Ctrl or Alt, or a function key.
+                SetWindowTextW(chip, wide(crate::i18n::tr("Use Ctrl, Alt or a function key.")).as_ptr());
+                InvalidateRect(chip, null(), 0);
+                return 0;
+            };
+            let taken = crate::shortcuts::change(|bindings| bindings.set(shortcut, Some(combo)));
+            record(dialog, 0);
+            shortcut_caption(dialog, id);
+            if let Some(other) = taken.and_then(|other| reze_services::shortcuts::SHORTCUTS.iter().position(|s| s.id == other)) {
+                shortcut_caption(dialog, SHORTCUT_KEY + other as i32);
+            }
+            return 0;
+        }
+        WM_CHAR | WM_SYSCHAR if recording => return 0,
+        WM_KILLFOCUS if recording => {
+            record(dialog, 0);
+            shortcut_caption(dialog, id);
+        }
+        _ => {}
+    }
+    windows_sys::Win32::UI::Shell::DefSubclassProc(chip, msg, w, l)
+}
 const HEADER: i32 = 64;
 const SWITCH_WIDTH: i32 = 56;
 
@@ -782,18 +852,18 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
         }
         P_AGENTS => agents::model(state),
         P_SHORTCUTS => (
-            String::new(),
-            vec![Group {
-                heading: "",
-                rows: SHORTCUTS
-                    .iter()
-                    .map(|(label, keys)| {
-                        let mut row = Row::new(label, "");
-                        row.value = (*keys).to_owned();
-                        row
-                    })
-                    .collect(),
-            }],
+            crate::i18n::tr("Click a shortcut, then press the new keys. Esc cancels; Backspace turns it off.").to_owned(),
+            vec![
+                Group {
+                    heading: "",
+                    rows: reze_services::shortcuts::SHORTCUTS
+                        .iter()
+                        .enumerate()
+                        .map(|(index, shortcut)| Row::new(shortcut.label, "").right(SHORTCUT_KEY + index as i32, 230))
+                        .collect(),
+                },
+                Group { heading: "", rows: vec![Row::new("Restore every shortcut", "").right(SHORTCUT_RESET, 200)] },
+            ],
         ),
         _ => (
             String::new(),
@@ -1694,6 +1764,12 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     button(RELEASES, "Open latest release on GitHub");
     button(REPORT_BUG, "Report a bug");
     button(STORAGE_SCAN, "Inspect app storage");
+    for index in 0..reze_services::shortcuts::SHORTCUTS.len() as i32 {
+        let chip = button(SHORTCUT_KEY + index, "");
+        windows_sys::Win32::UI::Shell::SetWindowSubclass(chip, Some(chip_proc), 9, 0);
+        shortcut_caption(hwnd, SHORTCUT_KEY + index);
+    }
+    button(SHORTCUT_RESET, "Reset to defaults");
     agents::install(hwnd, &|id, class, title, style| add(id, class, title, style));
     a11y::install(hwnd);
     position(hwnd);
@@ -1807,6 +1883,7 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
                 STUDY..=1607 => OPTIONS[(id - STUDY) as usize].0 == values.fullscreen,
                 TEXT_SIZE..=1753 => (id - TEXT_SIZE) as u8 == values.preferences.interface_size.min(3),
                 _ if agents::owns(id) => agents::selected(state, id).unwrap_or(false),
+                _ if is_shortcut(id) => RECORDING.with(|r| r.get()) == id,
                 _ => navigation && (id - NAV) as usize == state.page.get(),
             };
             let segment = segment_group(id);
@@ -1817,7 +1894,7 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
                 (true, true) => (style.secondary, style.on_secondary),
                 (true, false) => (style.background, style.text),
                 (false, true) => (style.accent, style.on_accent),
-                _ if segment.is_some() || choice => (field_color(style), style.text),
+                _ if segment.is_some() || choice || is_shortcut(id) => (field_color(style), style.text),
                 _ if id == PY_FIX => (style.accent, style.on_accent),
                 _ => (style.secondary, style.on_secondary),
             };
@@ -1939,6 +2016,20 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
             SetDlgItemTextW(hwnd, UPDATES, wide(tr("Check for updates")).as_ptr());
             windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(GetDlgItem(hwnd, UPDATES), 1);
             position(hwnd);
+            return 1;
+        }
+        WM_COMMAND if is_shortcut((w & 0xffff) as i32) && (w >> 16) == 0 => {
+            let id = (w & 0xffff) as i32;
+            SetFocus(GetDlgItem(hwnd, id));
+            record(hwnd, id);
+            return 1;
+        }
+        WM_COMMAND if (w & 0xffff) as i32 == SHORTCUT_RESET && (w >> 16) == 0 => {
+            crate::shortcuts::change(|bindings| bindings.reset());
+            record(hwnd, 0);
+            for index in 0..reze_services::shortcuts::SHORTCUTS.len() as i32 {
+                shortcut_caption(hwnd, SHORTCUT_KEY + index);
+            }
             return 1;
         }
         WM_COMMAND if (w & 0xffff) as i32 == RELEASES && (w >> 16) == 0 => {

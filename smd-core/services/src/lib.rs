@@ -3,6 +3,7 @@
 pub mod agent_bridge;
 pub mod cloud_mcp;
 pub mod platform;
+pub mod shortcuts;
 pub mod update;
 mod private;
 

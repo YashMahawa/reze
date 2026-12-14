@@ -2624,6 +2624,77 @@ impl Window {
         self.activate(parent);
     }
 
+    /// Runs a shortcut's action; false when it does not apply here (the
+    /// key then goes on to the focused control).
+    unsafe fn run_shortcut(&self, hwnd: HWND, action: &str, target: HWND, repeat: bool) -> bool {
+        // Held keys repeat only what makes sense to repeat.
+        let repeats = matches!(
+            action,
+            "next_tab" | "previous_tab" | "move_tab_left" | "move_tab_right" | "zoom_in" | "zoom_out" | "find_next" | "find_previous"
+        );
+        if repeat && !repeats {
+            return true;
+        }
+        let command = match action {
+            "new_window" => NEW_WINDOW,
+            "new_note" => NEW_TAB,
+            "open" => OPEN,
+            "save" => SAVE,
+            "save_as" => SAVE_AS,
+            "redo" => REDO,
+            "find" => FIND,
+            "replace" => REPLACE_OPEN,
+            "find-word" | "find-regex" if !self.find_active.get() => return false,
+            "find-word" => FIND_WORD,
+            "find-regex" => FIND_REGEX,
+            "find_next" | "find_previous" => {
+                if self.find_active.get() {
+                    self.update_find(hwnd, if action == "find_next" { 1 } else { -1 });
+                } else {
+                    self.open_find(hwnd);
+                }
+                return true;
+            }
+            "quick_switcher" => COMMANDS,
+            "search_folder" => SEARCH_FOLDER,
+            "close_tab" => CLOSE_TAB,
+            "next_tab" => NEXT_TAB,
+            "previous_tab" => PREVIOUS_TAB,
+            "move_tab_left" => MOVE_TAB_LEFT,
+            "move_tab_right" => MOVE_TAB_RIGHT,
+            "reopen_tab" => REOPEN_TAB,
+            "close_window" => CLOSE_WINDOW,
+            "settings" => SETTINGS,
+            "fullscreen" => {
+                self.toggle_fullscreen(hwnd);
+                return true;
+            }
+            "zoom_in" => ZOOM_IN,
+            "zoom_out" => ZOOM_OUT,
+            "zoom_reset" => ZOOM_RESET,
+            "typewriter_scroll" => STATUS_TYPEWRITER,
+            "mode_live" => LIVE,
+            "mode_editor" => SOURCE,
+            "mode_reader" => READ,
+            "mode_split" => SPLIT,
+            _ => {
+                let Some(number) = action.strip_prefix("tab_").and_then(|n| n.parse::<usize>().ok()) else { return false };
+                // In the editor Ctrl+1–6 make headings: the editor keeps them.
+                if target == self.source.get() {
+                    return false;
+                }
+                let count = self.inactive.borrow().len() + 1;
+                let wanted = if number == 9 { count - 1 } else { number - 1 };
+                if wanted < count {
+                    self.select(hwnd, wanted);
+                }
+                return true;
+            }
+        };
+        SendMessageW(hwnd, WM_COMMAND, command, 0);
+        true
+    }
+
     unsafe fn open_find(&self, parent: HWND) {
         let opening = !self.find_active.get();
         self.find_active.set(true);
@@ -2813,7 +2884,7 @@ impl Window {
         use crate::i18n::tr;
         let items = vec![
             menu::Item::new(TAB_TO_WINDOW, tr("Move to new window")).icon(Icon::OpenNote).enabled(count > 1),
-            menu::Item::new(TAB_CLOSE, tr("Close tab")).icon(Icon::Close).shortcut("Ctrl+W").group(),
+            menu::Item::new(TAB_CLOSE, tr("Close tab")).icon(Icon::Close).shortcut(crate::shortcuts::hint("close_tab")).group(),
         ];
         let colors = self.colors();
         let action = menu::show(
@@ -3514,7 +3585,7 @@ impl Window {
                 .collect();
             let first = items.len();
             let reopen = Item::new(REOPEN_TAB, "Reopen closed tab")
-                .shortcut("Ctrl+Shift+T")
+                .shortcut(crate::shortcuts::hint("reopen_tab"))
                 .enabled(!self.closed.borrow().is_empty());
             items.extend([
                 (INSERT_MEDIA, "Insert image or file…"),
@@ -4103,7 +4174,7 @@ impl Window {
         }
         section(&mut items, vec![
             menu::Item::new(UNDO, tr("Undo")).icon(Icon::Undo).shortcut("Ctrl+Z"),
-            menu::Item::new(REDO, tr("Redo")).icon(Icon::Redo).shortcut("Ctrl+Y"),
+            menu::Item::new(REDO, tr("Redo")).icon(Icon::Redo).shortcut(crate::shortcuts::hint("redo")),
         ]);
         let has_selection = start != end;
         section(&mut items, vec![
@@ -4121,7 +4192,7 @@ impl Window {
         }
         section(&mut items, vec![
             menu::Item::new(INSERT_MEDIA, tr("Insert image or file…")).icon(Icon::Image),
-            menu::Item::new(FIND, tr("Find in note")).icon(Icon::Find).shortcut("Ctrl+F"),
+            menu::Item::new(FIND, tr("Find in note")).icon(Icon::Find).shortcut(crate::shortcuts::hint("find")),
         ]);
         let mut anchor = client;
         ClientToScreen(source, &mut anchor);
@@ -5779,7 +5850,7 @@ impl Window {
                 .shortcut("Ctrl+A"),
             menu::Item::new(FIND, "Find in note")
                 .icon(Icon::Find)
-                .shortcut("Ctrl+F"),
+                .shortcut(crate::shortcuts::hint("find")),
             menu::Item::new(VIEW_MEDIA, "View media…")
                 .icon(Icon::Image)
                 .enabled(has_media),
@@ -8794,7 +8865,7 @@ pub fn run() {
             let shift = matches!(mods, Modifiers::Shift | Modifiers::CtrlShift);
             let typing = matches!(mods, Modifiers::Plain | Modifiers::Shift);
             if event.message == WM_KEYDOWN && mods == Modifiers::Plain
-                && (event.wParam == 0x7a || event.wParam == 27 && window.fullscreen.get().is_some())
+                && event.wParam == 27 && window.fullscreen.get().is_some()
             {
                 if event.lParam & (1 << 30) == 0 {
                     window.toggle_fullscreen(hwnd);
@@ -8811,7 +8882,7 @@ pub fn run() {
                     SendMessageW(field, EM_SETSEL, 0, -1);
                     continue;
                 }
-                if typing && (event.wParam == 0x72 || (event.hwnd == field && event.wParam == 13)) {
+                if typing && event.hwnd == field && event.wParam == 13 {
                     let movement = if shift {
                         -1
                     } else {
@@ -8821,73 +8892,26 @@ pub fn run() {
                     continue;
                 }
             }
-            // Alt+W, Alt+R: whole word and regular expression, as VS Code.
-            if event.message == WM_SYSKEYDOWN && mods == Modifiers::Alt && window.find_active.get() && matches!(event.wParam, 0x57 | 0x52) {
-                SendMessageW(hwnd, WM_COMMAND, if event.wParam == 0x57 { FIND_WORD } else { FIND_REGEX }, 0);
-                continue;
-            }
-            // GTK's Ctrl+Alt+1–4 (Live, Source, Read, Split) and Ctrl+Alt+T
-            // (typewriter). Right Alt is AltGr, which types characters
-            // (², ³, {) on many layouts: only the left Alt counts.
-            if event.message == WM_KEYDOWN
-                && GetKeyState(VK_CONTROL as i32) < 0
-                && GetKeyState(VK_LMENU as i32) < 0
-                && GetKeyState(VK_RMENU as i32) >= 0
-                && !shift
-            {
-                let command = match event.wParam {
-                    0x31 => LIVE,
-                    0x32 => SOURCE,
-                    0x33 => READ,
-                    0x34 => SPLIT,
-                    0x54 => STATUS_TYPEWRITER,
-                    _ => 0,
-                };
-                if command != 0 {
-                    SendMessageW(hwnd, WM_COMMAND, command, 0);
-                    continue;
+            // Settings › Keyboard shortcuts: GTK's actions and defaults,
+            // as the person set them (`reze_services::shortcuts`).
+            if matches!(event.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+                let down = |key| GetKeyState(key as i32) < 0;
+                let (ctrl_down, alt_down, shift_down) = (down(VK_CONTROL), down(VK_MENU), down(VK_SHIFT));
+                // Right Alt is AltGr, which types characters (², ³, {) on
+                // many layouts: Ctrl+Alt counts only with the left Alt.
+                let altgr = ctrl_down && down(VK_RMENU) && !down(VK_LMENU);
+                let action = (!altgr)
+                    .then(|| crate::shortcuts::action(event.wParam, ctrl_down, alt_down, shift_down))
+                    .flatten();
+                if let Some(action) = action {
+                    let repeat = event.lParam & (1 << 30) != 0;
+                    if window.run_shortcut(hwnd, action, event.hwnd, repeat) {
+                        continue;
+                    }
                 }
-            }
-            // Ctrl+1–9 picks a tab (9 the last), as GTK, outside the editor,
-            // where Ctrl+1–6 make headings.
-            if event.message == WM_KEYDOWN && mods == Modifiers::Ctrl && matches!(event.wParam, 0x31..=0x39)
-                && event.hwnd != window.source.get()
-            {
-                let count = window.inactive.borrow().len() + 1;
-                let wanted = if event.wParam == 0x39 { count - 1 } else { event.wParam - 0x31 };
-                if wanted < count {
-                    window.select(hwnd, wanted);
-                }
-                continue;
-            }
-            if event.message == WM_KEYDOWN && ctrl {
-                let command = match (event.wParam, shift) {
-                    (9, false) | (0x22, false) => NEXT_TAB,
-                    (9, true) | (0x21, false) => PREVIOUS_TAB,
-                    (0x21, true) => MOVE_TAB_LEFT,
-                    (0x22, true) => MOVE_TAB_RIGHT,
-                    (79, false) => OPEN,
-                    (70, true) => SEARCH_FOLDER,
-                    (70, false) => FIND,
-                    (72, false) => REPLACE_OPEN,
-                    (78, true) => NEW_WINDOW,
-                    (78, false) => NEW_TAB,
-                    (80, false) => COMMANDS,
-                    (83, true) => SAVE_AS,
-                    (83, false) => SAVE,
-                    (87, true) => CLOSE_WINDOW,
-                    (87, false) => CLOSE_TAB,
-                    (84, true) => REOPEN_TAB,
-                    (89, false) | (90, true) => REDO,
-                    (90, false) => UNDO,
-                    (0xbc, false) => SETTINGS,
-                    (0xbb, false) | (0xbb, true) | (0x6b, false) => ZOOM_IN,
-                    (0xbd | 0x6d, false) => ZOOM_OUT,
-                    (0x30 | 0x60, false) => ZOOM_RESET,
-                    _ => 0,
-                };
-                if command != 0 {
-                    SendMessageW(hwnd, WM_COMMAND, command, 0);
+                // Undo stays the editor's own key, as on every desktop.
+                if event.message == WM_KEYDOWN && ctrl && event.wParam == 90 {
+                    SendMessageW(hwnd, WM_COMMAND, if shift { REDO } else { UNDO }, 0);
                     continue;
                 }
             }

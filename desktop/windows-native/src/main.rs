@@ -53,6 +53,8 @@ mod notice;
 mod platform;
 #[cfg(windows)]
 mod presenter;
+#[cfg(windows)]
+mod shortcuts;
 #[cfg(any(windows, test))]
 mod projection;
 #[cfg(any(windows, test))]
