@@ -1172,6 +1172,18 @@ fn quote_card(muted: &NSColor, indent: f64) -> Retained<NSTextBlock> {
     Retained::into_super(Retained::into_super(cell))
 }
 
+/// Live's code card: Read's rounded code surface around a fenced block.
+fn live_code_card(ink: &Ink) -> Retained<NSTextBlock> {
+    let holder = NSTextTable::new();
+    holder.setNumberOfColumns(1);
+    holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
+    holder.setValue_type_forDimension(100.0, NSTextBlockValueType::PercentageValueType, NSTextBlockDimension::Width);
+    let cell = RoundedCell::new(&holder, &ink.code, CODE_RADIUS);
+    pad(&cell, CODE_PAD.0, CODE_PAD.1);
+    margin(&cell, 0.0, 4.0, 12.0);
+    Retained::into_super(Retained::into_super(cell))
+}
+
 /// A callout's card; Live's carries its icon (`callout_icon_image`).
 fn callout_card(accent: &NSColor, indent: f64, icon: Option<(Retained<objc2_app_kit::NSImage>, f64)>) -> Retained<NSTextBlock> {
     let holder = NSTextTable::new();
@@ -1718,6 +1730,9 @@ pub fn live_from(text: &str, fence: Option<&str>, ink: &Ink) -> Retained<NSMutab
     let ink_text = ink.text.clone();
     let mut fenced = fence.is_some();
     let mut language = fence.unwrap_or("").to_owned();
+    // The open code block's card (GTK's and Android's Live): one block for
+    // its fence lines and code.
+    let mut code_panel: Option<Retained<NSTextBlock>> = fence.map(|_| live_code_card(ink));
     // The callout the lines sit in (GTK's Live card): Read's panel, its accent.
     let mut callout: Option<(Retained<NSTextBlock>, Retained<NSColor>)> = None;
     for line in text.split_inclusive('\n') {
@@ -1741,13 +1756,25 @@ pub fn live_from(text: &str, fence: Option<&str>, ink: &Ink) -> Retained<NSMutab
             fenced = !fenced;
             if fenced {
                 language = fence_language(trimmed);
+                code_panel = Some(live_code_card(ink));
             }
-            append(&out, line, &Look { font: font(body(), false, false, true), color: faint.clone(), paragraph: paragraph(0.0, 0.0, 0.0, 1.3), strike: false, shade: None });
+            let para = paragraph(0.0, 0.0, 0.0, 1.3);
+            if let Some(panel) = &code_panel {
+                in_block(&para, panel.clone());
+            }
+            if !fenced {
+                code_panel = None;
+            }
+            append(&out, line, &Look { font: font(body(), false, false, true), color: faint.clone(), paragraph: para, strike: false, shade: None });
             continue;
         }
         if fenced {
             let start = out.length();
-            append(&out, line, &Look { font: font(body(), false, false, true), color: ink_text.clone(), paragraph: paragraph(0.0, 0.0, 0.0, 1.3), strike: false, shade: Some(ink.code.clone()) });
+            let para = paragraph(0.0, 0.0, 0.0, 1.3);
+            if let Some(panel) = &code_panel {
+                in_block(&para, panel.clone());
+            }
+            append(&out, line, &Look { font: font(body(), false, false, true), color: ink_text.clone(), paragraph: para, strike: false, shade: None });
             colour_code(&out, start, line, &language, ink, body());
             continue;
         }

@@ -1759,6 +1759,42 @@ impl Delegate {
         while end < source.len() && quoted(&source[end..]) {
             end = source[end..].find('\n').map_or(source.len(), |at| end + at + 1);
         }
+        // So does a code block: its lines are one card.
+        {
+            let fence = |line: &str| {
+                let line = line.trim_start();
+                line.starts_with("```") || line.starts_with("~~~")
+            };
+            let mut open = None;
+            let mut at = 0;
+            for line in source[..start].split_inclusive('\n') {
+                if fence(line) {
+                    open = if open.is_some() { None } else { Some(at) };
+                }
+                at += line.len();
+            }
+            if let Some(open) = open {
+                start = open;
+                // On to the end of the closing fence line (or the note).
+                let mut inside = true;
+                let mut at = end.min(source.len());
+                // `end` may already be past the close; otherwise find it.
+                let mut scan = start;
+                for line in source[start..].split_inclusive('\n') {
+                    let next = scan + line.len();
+                    if scan > start && fence(line) {
+                        inside = false;
+                        at = at.max(next);
+                        break;
+                    }
+                    scan = next;
+                }
+                if inside {
+                    at = source.len();
+                }
+                end = at;
+            }
+        }
         let (_, ink) = self.ink();
         // The code block the restyle starts inside, by its language.
         let fence = {
