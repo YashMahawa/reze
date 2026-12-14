@@ -1803,7 +1803,9 @@ pub fn source(text: &str, ink: &Ink) -> Retained<NSMutableAttributedString> {
 /// another face or size, so the text keeps the editor's grid.
 fn colour_source(out: &NSMutableAttributedString, text: &str, ink: &Ink, size: f64) {
     use objc2_app_kit::{NSFontAttributeName, NSForegroundColorAttributeName, NSStrikethroughStyleAttributeName, NSUnderlineStyleAttributeName};
-    let spans = smd_document::live_spans(text);
+    // The rich layout marks callout titles too; markers go on last, faint.
+    let mut spans = smd_document::live_layout(text, true).0;
+    spans.sort_by_key(|span| span.style == smd_document::LiveStyle::Marker);
     if spans.is_empty() || out.length() != text.encode_utf16().count() {
         return;
     }
@@ -1819,6 +1821,7 @@ fn colour_source(out: &NSMutableAttributedString, text: &str, ink: &Ink, size: f
     let manager = objc2_app_kit::NSFontManager::sharedFontManager(objc2::MainThreadMarker::new().expect("main thread"));
     let italic = manager.convertFont_toHaveTrait(&crate::chrome::mono_plain(size, 400.0), objc2_app_kit::NSFontTraitMask::ItalicFontMask);
     let single = NSNumber::new_isize(1);
+    let regular = crate::chrome::mono_plain(size, 400.0);
     for span in &spans {
         let (start, end) = (span.bytes.start.min(text.len()), span.bytes.end.min(text.len()));
         if start >= end || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
@@ -1830,6 +1833,11 @@ fn colour_source(out: &NSMutableAttributedString, text: &str, ink: &Ink, size: f
                 smd_document::LiveStyle::Heading(_) | smd_document::LiveStyle::CalloutTitle => {
                     out.addAttribute_value_range(NSFontAttributeName, &bold, range);
                     out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.accent, range);
+                }
+                // `#`, `**`, `[!NOTE]`: quiet, as GTK's Source.
+                smd_document::LiveStyle::Marker => {
+                    out.addAttribute_value_range(NSFontAttributeName, &regular, range);
+                    out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.faint, range);
                 }
                 smd_document::LiveStyle::Bold => out.addAttribute_value_range(NSFontAttributeName, &bold, range),
                 smd_document::LiveStyle::Italic => out.addAttribute_value_range(NSFontAttributeName, &italic, range),
