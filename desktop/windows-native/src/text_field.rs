@@ -926,8 +926,6 @@ mod win {
             _ => DefWindowProcW(hwnd, message, w, l),
         }
     }
-
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 }
 
 #[cfg(test)]
