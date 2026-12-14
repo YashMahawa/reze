@@ -51,7 +51,7 @@ define_class!(
                 Some((a, b, c, d)) => (a.clone(), b.clone(), c.clone(), d.clone()),
                 None => fallback,
             };
-            let font = NSFont::systemFontOfSize_weight(15.0, unsafe { objc2_app_kit::NSFontWeightSemibold });
+            let font = NSFont::systemFontOfSize_weight((15.0 * crate::theme::interface_scale()).round(), unsafe { objc2_app_kit::NSFontWeightSemibold });
             let cells = self.cells();
             let grouped = self.ivars().span.get() > 0.0;
             let last = cells.len().saturating_sub(1);
@@ -103,7 +103,7 @@ define_class!(
 
 impl Segments {
     fn widths_of(labels: &[&str]) -> Vec<f64> {
-        let font = NSFont::systemFontOfSize_weight(15.0, unsafe { objc2_app_kit::NSFontWeightSemibold });
+        let font = NSFont::systemFontOfSize_weight((15.0 * crate::theme::interface_scale()).round(), unsafe { objc2_app_kit::NSFontWeightSemibold });
         labels
             .iter()
             .map(|name| {
@@ -795,7 +795,7 @@ define_class!(
             tonal.setFill();
             NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(b, 12.0, 12.0).fill();
             let ink = if enabled { text.clone() } else { text.colorWithAlphaComponent(0.45) };
-            let font = NSFont::systemFontOfSize(15.0);
+            let font = NSFont::systemFontOfSize((15.0 * crate::theme::interface_scale()).round());
             let title = control.titleOfSelectedItem().unwrap_or_else(|| NSString::from_str(""));
             let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
                 NSDictionary::from_slices(&[NSFontAttributeName, NSForegroundColorAttributeName], &[&*font as &AnyObject, &*ink as &AnyObject])

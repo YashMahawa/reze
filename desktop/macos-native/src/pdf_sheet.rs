@@ -76,7 +76,7 @@ impl Sliders {
     pub fn add(&self, view: &NSView, frame: NSRect, kind: Kind, value: f64, ink: &crate::style::Ink, label: &str) {
         let mtm = self.mtm();
         let (low, high, _) = kind.range();
-        let chip_width = 76.0;
+        let chip_width = (76.0 * crate::theme::interface_scale()).round();
         let slider = unsafe {
             NSSlider::sliderWithValue_minValue_maxValue_target_action(kind.snap(value), low, high, Some(self), Some(sel!(moved:)), mtm)
         };

@@ -12,9 +12,16 @@ use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 use crate::i18n::tr;
 use crate::pdf_sheet::{Kind, Sliders};
 
-const WIDTH: f64 = 440.0;
 const ROW: f64 = 44.0;
-const LABEL: f64 = 150.0;
+
+/// The sheet's width and its label column, wider with Interface text size.
+fn width() -> f64 {
+    440.0 + (crate::theme::interface_scale() - 1.0) * 320.0
+}
+
+fn label_width() -> f64 {
+    (150.0 * crate::theme::interface_scale()).round()
+}
 
 /// Each format: its pill, what it makes, and the sheet's button.
 pub const TABS: [(&str, &str, &str); 4] = [
@@ -128,7 +135,7 @@ impl Sheet {
                 window.setFrame_display_animate(frame, true, crate::theme::expressive());
             }
             Some(_) => {}
-            None => root.setFrameSize(NSSize::new(WIDTH, height)),
+            None => root.setFrameSize(NSSize::new(width(), height)),
         }
         self.retitle();
     }
@@ -139,18 +146,18 @@ fn label(mtm: MainThreadMarker, parent: &NSView, text: &str, y: f64, color: &NSC
     field.setFont(Some(&crate::chrome::ui_font(15.0, 500.0)));
     field.setTextColor(Some(color));
     let height = field.fittingSize().height.ceil();
-    field.setFrame(NSRect::new(NSPoint::new(0.0, y + (ROW - height) / 2.0), NSSize::new(LABEL - 8.0, height)));
+    field.setFrame(NSRect::new(NSPoint::new(0.0, y + (ROW - height) / 2.0), NSSize::new(label_width() - 8.0, height)));
     parent.addSubview(&field);
 }
 
 fn control(y: f64, height: f64) -> NSRect {
-    NSRect::new(NSPoint::new(LABEL, y + (ROW - height) / 2.0), NSSize::new(WIDTH - LABEL, height))
+    NSRect::new(NSPoint::new(label_width(), y + (ROW - height) / 2.0), NSSize::new(width() - label_width(), height))
 }
 
 fn switch(mtm: MainThreadMarker, parent: &NSView, title: &str, on: bool, y: f64) -> Retained<NSButton> {
     let button = unsafe { NSButton::checkboxWithTitle_target_action(&NSString::from_str(&tr(title)), None, None, mtm) };
     button.setFont(Some(&crate::chrome::ui_font(15.0, 500.0)));
-    button.setFrame(NSRect::new(NSPoint::new(0.0, y + 6.0), NSSize::new(WIDTH, 32.0)));
+    button.setFrame(NSRect::new(NSPoint::new(0.0, y + 6.0), NSSize::new(width(), 32.0)));
     button.setState(if on { 1 } else { 0 });
     parent.addSubview(&button);
     crate::settings_panel::as_switch(&button);
@@ -186,7 +193,7 @@ pub fn choose(saved: &serde_json::Value, ink: &crate::style::Ink, start: usize) 
     };
     let root: Retained<Root> = {
         let this = Root::alloc(mtm).set_ivars(RootIvars { sheet: Weak::from_retained(&sheet) });
-        unsafe { msg_send![super(this), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, 100.0))] }
+        unsafe { msg_send![super(this), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width(), 100.0))] }
     };
     let root: Retained<NSView> = Retained::into_super(root);
     // Grow with the dialog: its top follows the title, its bottom the buttons.
@@ -203,7 +210,7 @@ pub fn choose(saved: &serde_json::Value, ink: &crate::style::Ink, start: usize) 
     }
     popup.selectItemAtIndex(start.min(3) as isize);
     let formats = crate::segments::Segments::with_labels(mtm, NSPoint::new(0.0, 0.0), &popup, &sheet, TABS.iter().map(|tab| tab.0).collect(), "Format");
-    formats.stretch(WIDTH);
+    formats.stretch(width());
     formats.set_chosen(start.min(3));
     formats.set_colors(&ink.accent, &ink.on_accent, &ink.tonal, &ink.on_tonal);
     root.addSubview(&formats);
@@ -212,15 +219,15 @@ pub fn choose(saved: &serde_json::Value, ink: &crate::style::Ink, start: usize) 
     let detail = NSTextField::wrappingLabelWithString(&NSString::from_str(&longest), mtm);
     detail.setFont(Some(&crate::chrome::ui_font(15.0, 400.0)));
     detail.setTextColor(Some(&ink.muted));
-    detail.setPreferredMaxLayoutWidth(WIDTH);
+    detail.setPreferredMaxLayoutWidth(width());
     let detail_height = detail.fittingSize().height.ceil();
     let top = crate::segments::Segments::HEIGHT + 14.0;
-    detail.setFrame(NSRect::new(NSPoint::new(0.0, top), NSSize::new(WIDTH, detail_height)));
+    detail.setFrame(NSRect::new(NSPoint::new(0.0, top), NSSize::new(width(), detail_height)));
     root.addSubview(&detail);
 
     // PDF: page size, font, the sliders, page numbers and the Material page.
     let pdf = crate::settings_panel::flipped_page(mtm, ROW * 8.0);
-    pdf.setFrame(NSRect::new(NSPoint::new(0.0, top + detail_height + 16.0), NSSize::new(WIDTH, ROW * 8.0)));
+    pdf.setFrame(NSRect::new(NSPoint::new(0.0, top + detail_height + 16.0), NSSize::new(width(), ROW * 8.0)));
     root.addSubview(&pdf);
     let paper = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), control(0.0, 32.0), false);
     paper.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));

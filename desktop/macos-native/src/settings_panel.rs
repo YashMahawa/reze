@@ -946,7 +946,7 @@ pub(crate) fn pill(button: &NSButton, fill: &NSColor, ink: &NSColor) {
         let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
         let _: () = unsafe { msg_send![&*layer, setCornerRadius: height / 2.0] };
     }
-    let font = crate::chrome::manrope(15.0, 600.0);
+    let font = crate::chrome::ui_font(15.0, 600.0);
     let attributes: Retained<objc2_foundation::NSDictionary<NSString, objc2::runtime::AnyObject>> = unsafe {
         objc2_foundation::NSDictionary::from_slices(
             &[NSFontAttributeName, NSForegroundColorAttributeName],
@@ -1006,7 +1006,9 @@ fn switch_row(button: &NSButton) {
     let Some(parent) = (unsafe { button.superview() }) else { return };
     let frame = button.frame();
     let title = NSTextField::labelWithString(&button.title(), mtm);
-    title.setFont(button.font().as_deref());
+    // Grown by Interface text size, as the rest of the interface.
+    let scale = crate::theme::interface_scale();
+    title.setFont(button.font().map(|font| NSFont::fontWithDescriptor_size(&font.fontDescriptor(), (font.pointSize() * scale).round()).unwrap_or(font)).as_deref());
     // Centred on the switch, whatever the row's height.
     let height = title.fittingSize().height.ceil();
     let y = frame.origin.y + ((frame.size.height - height) / 2.0).max(0.0);
