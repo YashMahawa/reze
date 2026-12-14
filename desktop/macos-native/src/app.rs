@@ -56,6 +56,8 @@ pub struct State {
     appearance: RefCell<Value>,
     /// The text width Read last laid pictures out for.
     laid_width: Cell<f64>,
+    /// Set while a mode switch lays the window out: its own render follows.
+    refit_paused: Cell<bool>,
     /// The header, tab pills and mode bar (`crate::chrome`).
     chrome: OnceCell<Retained<crate::chrome::ChromeView>>,
     /// Split's reader pane, and the count of edits it is behind.
@@ -1363,7 +1365,12 @@ impl Delegate {
         }
         let source = matches!(self.mode(), Mode::Source | Mode::Split);
         self.ivars().mode.set(mode);
+        // The render below lays the note out at the new width, so the
+        // sidebar's refit must not render it first: switching to Read drew
+        // the whole note twice (2 x 130 ms on a 60 KB note).
+        self.ivars().refit_paused.set(true);
         self.layout_sidebar();
+        self.ivars().refit_paused.set(false);
         // Source and Split share the same selection, scroll position and folds.
         self.render(source && matches!(self.mode(), Mode::Source | Mode::Split));
     }
@@ -1538,7 +1545,7 @@ impl Delegate {
     /// changed.
     fn refit(&self) {
         let fitted = ["![", "```", "~~~"].iter().any(|mark| self.ivars().source.borrow().contains(mark));
-        if self.mode() != Mode::Read || !fitted {
+        if self.mode() != Mode::Read || !fitted || self.ivars().refit_paused.get() {
             return;
         }
         if (self.text_width() - self.ivars().laid_width.get()).abs() >= 1.0 {
