@@ -2014,7 +2014,7 @@ impl Delegate {
             sliders.add(&view, row(3.0, "Line spacing"), Kind::Spacing, number("lineHeight", 1.5), &ink, "Line spacing");
             let numbers = NSButton::checkboxWithTitle_target_action(&NSString::from_str("Page numbers"), None, None, mtm);
             numbers.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
-            numbers.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(330.0, 32.0)));
+            numbers.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 32.0)));
             numbers.setState(if saved["pageNumbers"].as_bool().unwrap_or(true) { 1 } else { 0 });
             view.addSubview(&numbers);
             // GTK's controls: a dropdown pill, field wells, a switch row.

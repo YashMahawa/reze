@@ -352,6 +352,9 @@ fn blur(mtm: MainThreadMarker, material: NSVisualEffectMaterial) -> Retained<NSV
     view
 }
 
+/// Marks the General page's views that end the Appearance page.
+pub(crate) const APPEARANCE_TAIL: &str = "reze.appearance-tail";
+
 /// Split the General tab's controls into Appearance, Reading and Writing
 /// pages by where `crate::settings` and `crate::settings_writing` put them.
 fn general_pages(mtm: MainThreadMarker, holder: &NSView) -> Vec<Retained<NSView>> {
@@ -361,10 +364,26 @@ fn general_pages(mtm: MainThreadMarker, holder: &NSView) -> Vec<Retained<NSView>
     let writing_top = crate::settings_writing::HEIGHT + lift;
     let reading_top = writing_top + crate::settings::READING_TOP;
     let mut groups: [Vec<Retained<NSView>>; 3] = Default::default();
+    let mut tail = Vec::new();
     for view in holder.subviews().iter() {
+        use objc2_app_kit::NSUserInterfaceItemIdentification;
+        if view.identifier().is_some_and(|id| id.to_string() == APPEARANCE_TAIL) {
+            tail.push(view.clone());
+            continue;
+        }
         let y = view.frame().origin.y;
         let group = if y >= reading_top { 0 } else if y >= writing_top { 1 } else { 2 };
         groups[group].push(view.clone());
+    }
+    // Appearance's last rows go under its lowest control, in their order.
+    if let Some(low) = groups[0].iter().map(|view| view.frame().origin.y).reduce(f64::min) {
+        let top = tail.iter().map(|view| view.frame().origin.y + view.frame().size.height).fold(f64::MIN, f64::max);
+        for view in tail {
+            let mut frame = view.frame();
+            frame.origin.y = low - 12.0 - (top - frame.origin.y);
+            view.setFrame(frame);
+            groups[0].push(view);
+        }
     }
     groups
         .into_iter()

@@ -386,6 +386,10 @@ impl Settings {
         motion_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         motion_note.setFrame(NSRect::new(NSPoint::new(24.0, READING_TOP + 12.0), NSSize::new(width - 112.0, 22.0)));
         content.addSubview(&motion_note as &NSView);
+        // Filed under Appearance whatever its height on the General page.
+        for view in [&*motion as &NSView, &*motion_note as &NSView] {
+            objc2_app_kit::NSUserInterfaceItemIdentification::setIdentifier(view, Some(&NSString::from_str(crate::settings_panel::APPEARANCE_TAIL)));
+        }
         crate::settings_writing::append(&window, mtm, target);
         // Tab and Shift+Tab walk every control, the swatches included.
         window.setAutorecalculatesKeyViewLoop(true);
