@@ -2489,7 +2489,10 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
             }
             Box {
                 IconButton(onClick = { onMenuExpandedChange(true) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }) {
+                // Capped below the bar, so in a short window (a pop-up, a third of a
+                // split) the menu scrolls instead of sliding up under the caption bar.
+                val menuMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 120).coerceAtLeast(160).dp
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }, modifier = Modifier.heightIn(max = menuMax)) {
                     if (narrowBar) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.save_note)) }, onClick = { onMenuExpandedChange(false); onSave() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_save), null) })
                         DropdownMenuItem(text = { Text(stringResource(R.string.export)) }, enabled = exportReady && !busy, onClick = { onMenuExpandedChange(false); onExport() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_export), null) })
