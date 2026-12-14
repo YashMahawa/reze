@@ -70,6 +70,8 @@ pub struct Ink {
     pub line: Retained<NSColor>,
     /// Table headers: the raised surface.
     pub raised: Retained<NSColor>,
+    /// Table bodies: the low surface (Android's and GTK's table card).
+    pub low: Retained<NSColor>,
     /// Code blocks and inline code.
     pub code: Retained<NSColor>,
     /// The page figures are recoloured for.
@@ -107,6 +109,7 @@ impl Ink {
             on_container: pick("on-primary-container", NSColor::textColor),
             line: pick("outline", NSColor::separatorColor),
             raised: role("surface-high").map(color).unwrap_or_else(|| NSColor::textColor().colorWithAlphaComponent(0.07)),
+            low: role("surface-low").map(color).unwrap_or_else(|| NSColor::textColor().colorWithAlphaComponent(0.03)),
             code: crate::theme::code_background(value, scheme)
                 .map(color)
                 .unwrap_or_else(|| NSColor::textColor().colorWithAlphaComponent(0.055)),
@@ -817,17 +820,18 @@ impl Writer<'_> {
         for (index, (row, line)) in rows.iter().zip(pieces).enumerate() {
             let header = row.table_header;
             for (column, piece) in line.into_iter().enumerate() {
-                let cell = NSTextTableBlock::initWithTable_startingRow_rowSpan_startingColumn_columnSpan(
-                    NSTextTableBlock::alloc(),
-                    &table,
-                    index as isize,
-                    1,
-                    column as isize,
-                    1,
-                );
+                // Android's table card: rounded 16 pt at the table's outer
+                // corners, header raised, body on the low surface, rows
+                // divided, no column lines.
+                let sides = CardSides {
+                    top: index == 0,
+                    bottom: index + 1 == rows.len(),
+                    left: column == 0,
+                    right: column + 1 == columns,
+                };
+                let fill = if header { ink.raised.clone() } else { ink.low.clone() };
+                let cell = CardCell::new(&table, index, column, fill, (!sides.bottom).then(|| ink.line.clone()), sides);
                 cell.setWidth_type_forLayer(1.0, NSTextBlockValueType::AbsoluteValueType, NSTextBlockLayer::Border);
-                cell.setBorderColor(Some(&ink.line));
-                cell.setBackgroundColor(Some(if header { &ink.raised } else { &ink.paper }));
                 pad(&cell, CELL_PAD.0, CELL_PAD.1);
                 // Centred in its row, as GTK's grid centres each cell.
                 cell.setVerticalAlignment(objc2_app_kit::NSTextBlockVerticalAlignment::MiddleAlignment);
@@ -838,7 +842,7 @@ impl Writer<'_> {
                 let top = if index == 0 { 4.0 } else { 0.0 };
                 margin(&cell, if column == 0 { indent } else { 0.0 }, top, 0.0);
                 let para = paragraph(0.0, 0.0, 0.0, 1.25);
-                in_block(&para, objc2::rc::Retained::into_super(cell));
+                in_block(&para, objc2::rc::Retained::into_super(objc2::rc::Retained::into_super(cell)));
                 let length = piece.length();
                 if length > 0 {
                     unsafe { piece.addAttribute_value_range(NSParagraphStyleAttributeName, &para, objc2_foundation::NSRange::new(0, length)) };
@@ -1757,6 +1761,7 @@ pub fn live_from(text: &str, fenced: bool, ink: &Ink) -> Retained<NSMutableAttri
             unsafe { out.addAttribute_value_range(objc2_app_kit::NSLigatureAttributeName, &NSNumber::new_i32(0), range) };
         }
     }
+    live_links(&out, text, ink);
     out
 }
 
@@ -1812,6 +1817,30 @@ pub fn callout_icon_image(kind: &str, ink: &Ink, scale: f64) -> Option<(Retained
         .map(|fill| fill.replace_all(callout_icon(kind), format!("fill=\"{hex}\"").as_str()).into_owned())
         .unwrap_or_else(|_| callout_icon(kind).to_string());
     crate::pictures::icon(&svg, size, scale).map(|image| (image, size))
+}
+
+/// Links in the accent, underlined, as Read and every other Live draw
+/// them (the shared layout finds them; their marks hide in `live_plan`).
+fn live_links(out: &NSMutableAttributedString, text: &str, ink: &Ink) {
+    if !text.contains("](") && !text.contains('<') {
+        return;
+    }
+    if out.length() != text.encode_utf16().count() {
+        return;
+    }
+    let (spans, _) = smd_document::live_layout(text, true);
+    let utf16 = |byte: usize| text.get(..byte).map_or(0, |head| head.encode_utf16().count());
+    for span in spans.iter().filter(|span| span.style == smd_document::LiveStyle::Link) {
+        let (start, end) = (utf16(span.bytes.start), utf16(span.bytes.end));
+        if end <= start {
+            continue;
+        }
+        let range = objc2_foundation::NSRange::new(start, end - start);
+        unsafe {
+            out.addAttribute_value_range(objc2_app_kit::NSForegroundColorAttributeName, &ink.accent, range);
+            out.addAttribute_value_range(objc2_app_kit::NSUnderlineStyleAttributeName, &NSNumber::new_i32(1), range);
+        }
+    }
 }
 
 /// `**bold**`, `*italic*`, `` `code` `` and `$math$` inside one line.
@@ -1996,6 +2025,71 @@ objc2::define_class!(
         }
     }
 );
+
+#[derive(Clone, Copy)]
+pub struct CardSides {
+    top: bool,
+    bottom: bool,
+    left: bool,
+    right: bool,
+}
+
+pub struct CardIvars {
+    fill: Retained<NSColor>,
+    divider: Option<Retained<NSColor>>,
+    sides: CardSides,
+}
+
+objc2::define_class!(
+    /// One cell of a table card: the card's rounded corners only where the
+    /// cell is at the table's edge, a hairline under every row but the last.
+    #[unsafe(super(NSTextTableBlock, NSTextBlock, objc2_foundation::NSObject))]
+    #[ivars = CardIvars]
+    pub struct CardCell;
+
+    impl CardCell {
+        #[unsafe(method(drawBackgroundWithFrame:inView:characterRange:layoutManager:))]
+        fn draw_card(&self, frame: NSRect, _view: &objc2_app_kit::NSView, _range: objc2_foundation::NSRange, _layout: &AnyObject) {
+            use objc2::DefinedClass;
+            use objc2_app_kit::{NSBezierPath, NSGraphicsContext, NSTextBlockLayer};
+            use objc2_foundation::{NSPoint, NSRectEdge, NSSize};
+            let margin = |edge| self.widthForLayer_edge(NSTextBlockLayer::Margin, edge);
+            let (left, right) = (margin(NSRectEdge::MinX), margin(NSRectEdge::MaxX));
+            let (top, bottom) = (margin(NSRectEdge::MinY), margin(NSRectEdge::MaxY));
+            let r = NSRect::new(
+                NSPoint::new(frame.origin.x + left, frame.origin.y + top),
+                NSSize::new((frame.size.width - left - right).max(0.0), (frame.size.height - top - bottom).max(0.0)),
+            );
+            let ivars = self.ivars();
+            let sides = ivars.sides;
+            let radius = 16.0;
+            // Stretch the rounded shape past every side that is not the
+            // table's edge, and cut it back to the cell: only outer corners round.
+            let (grow_left, grow_right) = (if sides.left { 0.0 } else { radius }, if sides.right { 0.0 } else { radius });
+            let (grow_up, grow_down) = (if sides.top { 0.0 } else { radius }, if sides.bottom { 0.0 } else { radius });
+            let shape = NSRect::new(
+                NSPoint::new(r.origin.x - grow_left, r.origin.y - grow_up),
+                NSSize::new(r.size.width + grow_left + grow_right, r.size.height + grow_up + grow_down),
+            );
+            NSGraphicsContext::saveGraphicsState_class();
+            NSBezierPath::clipRect(r);
+            ivars.fill.setFill();
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(shape, radius, radius).fill();
+            NSGraphicsContext::restoreGraphicsState_class();
+            if let Some(divider) = &ivars.divider {
+                divider.setFill();
+                NSBezierPath::fillRect(NSRect::new(NSPoint::new(r.origin.x, r.origin.y + r.size.height - 1.0), NSSize::new(r.size.width, 1.0)));
+            }
+        }
+    }
+);
+
+impl CardCell {
+    fn new(table: &NSTextTable, row: usize, column: usize, fill: Retained<NSColor>, divider: Option<Retained<NSColor>>, sides: CardSides) -> Retained<Self> {
+        let made = Self::alloc().set_ivars(CardIvars { fill, divider, sides });
+        unsafe { objc2::msg_send![super(made), initWithTable: table, startingRow: row as isize, rowSpan: 1isize, startingColumn: column as isize, columnSpan: 1isize] }
+    }
+}
 
 impl RoundedCell {
     fn new(table: &NSTextTable, fill: &NSColor, radius: f64) -> Retained<Self> {
