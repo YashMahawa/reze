@@ -28,6 +28,16 @@ struct Model<'a> {
     workspace: Option<&'a Workspace<'a>>,
 }
 
+/// Whether sheets fade in (Expressive motion on, Reduce motion off); the
+/// main window keeps it current.
+pub static FADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The fade's frame timer, and when the fade started.
+const FADE_TIMER: usize = 0x7A01;
+thread_local! {
+    static FADE_START: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
 /// The band above the query that holds the sheet's title.
 const TITLE_BAND: i32 = 62;
 
@@ -405,6 +415,14 @@ unsafe extern "system" fn dialog_proc(
         let scale = |value: i32| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
         // GTK's sheet: no Win32 caption; the title is drawn (WM_PAINT).
         sheet_frame(dialog, scale(560), scale(500));
+        // GTK's sheet fades in on the shared curve (at once with less motion).
+        if FADE.load(std::sync::atomic::Ordering::Relaxed) {
+            let ex = GetWindowLongW(dialog, GWL_EXSTYLE) as u32;
+            SetWindowLongW(dialog, GWL_EXSTYLE, (ex | WS_EX_LAYERED) as i32);
+            SetLayeredWindowAttributes(dialog, 0, 0, LWA_ALPHA);
+            FADE_START.with(|start| start.set(Some(std::time::Instant::now())));
+            SetTimer(dialog, FADE_TIMER, 8, None);
+        }
         let mut rect = Default::default();
         GetClientRect(dialog, &mut rect);
         let pad = scale(20);
@@ -536,6 +554,17 @@ unsafe extern "system" fn dialog_proc(
     }
     // GTK's search entry: a rounded, filled well; its outline darkens while
     // it has the caret (audit B11).
+    if msg == WM_TIMER && wparam == FADE_TIMER {
+        let elapsed = FADE_START.with(|start| start.get()).map_or(1.0, |start| start.elapsed().as_secs_f64());
+        let done = smd_document::motion::settled(elapsed, false);
+        let alpha = if done { 255.0 } else { smd_document::motion::progress(elapsed, false).clamp(0.0, 1.0) * 255.0 };
+        SetLayeredWindowAttributes(dialog, 0, alpha.round() as u8, LWA_ALPHA);
+        if done {
+            KillTimer(dialog, FADE_TIMER);
+            FADE_START.with(|start| start.set(None));
+        }
+        return 1;
+    }
     if msg == WM_PAINT {
         let mut paint = std::mem::zeroed::<PAINTSTRUCT>();
         let dc = BeginPaint(dialog, &mut paint);

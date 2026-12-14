@@ -175,6 +175,11 @@ const STUDY_SLIDE_TIMER: usize = 5;
 const MODE_TIMER: usize = 6;
 /// The workspace sidebar sliding in.
 const SIDEBAR_TIMER: usize = 7;
+/// The find card dropping into its band.
+const FIND_TIMER: usize = 8;
+/// How far the find card drops as it opens, in 96-dpi pixels; it stays
+/// inside its band, where the card is painted.
+const FIND_DROP: i32 = 10;
 /// The sidebar toggle's icon sliding (open ↔ closed).
 const SIDEBAR_POP_TIMER: usize = 0x5b01;
 const STUDY_CLASS: *const u16 = windows_sys::w!("SuperMD.Study");
@@ -495,6 +500,8 @@ struct Window {
     replace_shown: Cell<bool>,
     /// The find card, its band and its two fields, for painting.
     find_rects: Cell<[RECT; 4]>,
+    /// The find card's drop: when it started and how far up it is now.
+    find_reveal: Cell<Option<(std::time::Instant, i32)>>,
     fullscreen: Cell<Option<WINDOWPLACEMENT>>,
     /// The toolbar button under the pointer.
     hovered: Cell<usize>,
@@ -898,6 +905,10 @@ impl Window {
         } else {
             [RECT::default(); 4]
         });
+        // Layout put the card at rest: a drop under way continues from there.
+        if let Some((start, _)) = self.find_reveal.get() {
+            self.find_reveal.set(Some((start, 0)));
+        }
         InvalidateRect(parent, &band_rect, 1);
         let chrome_visibility = if fullscreen { SW_HIDE } else { SW_SHOWNA };
         MoveWindow(
@@ -1891,6 +1902,7 @@ impl Window {
             }
         }
         let colors = self.colors();
+        self.expressive(); // Publishes the motion setting for the sheet.
         let Some(hit) = picker::search(parent, &notes, colors.canvas, colors.text) else { return };
         if self.find_active.get() {
             self.close_find(parent);
@@ -1957,6 +1969,7 @@ impl Window {
             .chain(PALETTE_COMMANDS.iter().map(|entry| entry.1))
             .collect();
         let colors = self.colors();
+        self.expressive(); // Publishes the motion setting for the sheet.
         if let Some(selected) =
             picker::quick_switcher(parent, &labels, notes.len(), colors.canvas, colors.text)
         {
@@ -2612,8 +2625,15 @@ impl Window {
     }
 
     unsafe fn open_find(&self, parent: HWND) {
+        let opening = !self.find_active.get();
         self.find_active.set(true);
         self.layout(parent);
+        // GTK's revealer: the card drops in on the shared curve.
+        if opening && self.expressive() {
+            self.find_reveal.set(Some((std::time::Instant::now(), 0)));
+            self.find_frame(parent);
+            SetTimer(parent, FIND_TIMER, 8, None);
+        }
         let field = GetDlgItem(parent, FIND_ENTRY as i32);
         SetFocus(field);
         SendMessageW(field, EM_SETSEL, 0, -1);
@@ -2622,6 +2642,8 @@ impl Window {
 
     unsafe fn close_find(&self, parent: HWND) {
         self.find_active.set(false);
+        self.find_reveal.set(None);
+        KillTimer(parent, FIND_TIMER);
         read_surface::show_match(self.reader.get(), None, Vec::new());
         self.wash_source(&[], None);
         self.layout(parent);
@@ -5485,7 +5507,10 @@ impl Window {
 
     fn expressive(&self) -> bool {
         let prefs = self.session.borrow().preferences;
-        prefs.expressive_motion && !prefs.reduce_motion
+        let on = prefs.expressive_motion && !prefs.reduce_motion;
+        // Dialogs (the quick switcher) read it from here.
+        crate::picker::FADE.store(on, std::sync::atomic::Ordering::Relaxed);
+        on
     }
 
     /// How far the mode pill has grown, 0..1 (past 1 briefly with
@@ -5526,6 +5551,45 @@ impl Window {
         if done {
             // The drawer's panel and line are the window's own paint.
             RedrawWindow(hwnd, null(), null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        }
+    }
+
+    /// One frame of the find card's drop: its controls and painted card
+    /// move together, to the place layout gave them when it lands.
+    unsafe fn find_frame(&self, parent: HWND) {
+        let Some((start, applied)) = self.find_reveal.get() else {
+            KillTimer(parent, FIND_TIMER);
+            return;
+        };
+        let done = self.landed(start, true) || !self.find_active.get();
+        let drop = self.scale(parent, FIND_DROP);
+        let offset = if done { 0 } else { ((self.motion(start, true) - 1.0) * drop as f32).round() as i32 };
+        let delta = offset - applied;
+        if delta != 0 {
+            let ids = FIND_ACTIONS.iter().chain(REPLACE_ACTIONS).map(|&(id, _)| id).chain([FIND_ENTRY, REPLACE_ENTRY]);
+            for id in ids {
+                let control = GetDlgItem(parent, id as i32);
+                let mut rect = RECT::default();
+                GetWindowRect(control, &mut rect);
+                let mut origin = POINT { x: rect.left, y: rect.top };
+                ScreenToClient(parent, &mut origin);
+                SetWindowPos(control, null_mut(), origin.x, origin.y + delta, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            let [band, mut card, mut field, mut replace] = self.find_rects.get();
+            for rect in [&mut card, &mut field, &mut replace] {
+                if rect.bottom > rect.top {
+                    rect.top += delta;
+                    rect.bottom += delta;
+                }
+            }
+            self.find_rects.set([band, card, field, replace]);
+            InvalidateRect(parent, &band, 0);
+        }
+        if done {
+            KillTimer(parent, FIND_TIMER);
+            self.find_reveal.set(None);
+        } else {
+            self.find_reveal.set(Some((start, offset)));
         }
     }
 
@@ -7698,6 +7762,7 @@ unsafe extern "system" fn window_proc(
         WM_TIMER if wparam == STUDY_SLIDE_TIMER => window.slide_study(hwnd),
         WM_TIMER if wparam == MODE_TIMER => window.pop_mode(hwnd),
         WM_TIMER if wparam == SIDEBAR_TIMER => window.sidebar_frame(hwnd),
+        WM_TIMER if wparam == FIND_TIMER => window.find_frame(hwnd),
         WM_TIMER if wparam == SIDEBAR_POP_TIMER => {
             if window.sidebar_pop.get().is_none() || window.sidebar_icon_settled() {
                 window.sidebar_pop.set(None);
@@ -8516,6 +8581,7 @@ pub fn run() {
         find_background: Cell::new(null_mut()),
         replace_shown: Cell::new(false),
         find_rects: Cell::new([RECT::default(); 4]),
+        find_reveal: Cell::new(None),
         fullscreen: Cell::new(None),
         hovered: Cell::new(0),
         study: Cell::new(null_mut()),
