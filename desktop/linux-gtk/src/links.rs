@@ -244,6 +244,11 @@ pub(super) fn tag_range(
         table.add(&tag);
         tag
     });
+    // Links in the accent, as Android's Read and every Live draw them (not a
+    // summary, which reads as its text). Set on each use: the theme may change.
+    if !href.starts_with(crate::DETAILS_LINK) {
+        tag.set_foreground_rgba(Some(&crate::appearance::Skin::role("primary")));
+    }
     buffer.apply_tag(&tag, from, to);
 }
 

@@ -122,7 +122,7 @@
 }
 .supermd-window .tab-menu button:focus-visible { outline-color: @smd_accent; }
 .supermd-window entry:focus-within { outline-color: @smd_accent; }
-.native-table { background: @smd_line; padding: 1px; }
+.native-table { background: alpha(@smd_line, 0.8); padding: 0; border-radius: 16px; }
 .native-table-scroll.table-match { outline: 2px solid @smd_accent; }
 .native-table .table-cell.cell-match { background: alpha(@smd_accent, 0.32); box-shadow: inset 0 0 0 2px @smd_accent; }
 .live-table .table-edit {
@@ -132,7 +132,7 @@
   transition: opacity 140ms ease-out;
 }
 .live-table:hover .table-edit, .live-table:focus-within .table-edit { opacity: 1; }
-.table-cell { background: @smd_background; color: @smd_text; padding: 9px 12px; }
+.table-cell { background: @smd_surface; color: @smd_text; padding: 9px 12px; }
 .table-cell.table-header { background: @smd_surface_high; font-weight: 650; }
 .table-content, .table-content text { background: transparent; color: @smd_text; }
 .supermd-window switch {

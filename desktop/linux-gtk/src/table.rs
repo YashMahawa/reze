@@ -76,7 +76,9 @@ impl Model {
         let html = crate::media_copy::table_html(&self.rows);
         let grid = gtk::Grid::new();
         grid.add_css_class("native-table");
-        grid.set_column_spacing(1);
+        // Android's table card: rounded and clipped, rows divided, no column lines.
+        grid.set_overflow(gtk::Overflow::Hidden);
+        grid.set_column_spacing(0);
         grid.set_row_spacing(1);
         let (_, column_count) = self.logical_size();
         let mut columns = Vec::with_capacity(column_count);
