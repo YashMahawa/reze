@@ -28,7 +28,10 @@ pub fn geometry(size: f64, scale: f64) -> Geometry {
     let unit = size / 22.0;
     let snap = |value: f64| (value * unit * scale).round() / scale;
     let (left, top, right, bottom) = (snap(2.0), snap(3.0), snap(20.0), snap(19.0));
-    let stroke = snap(2.0).max(1.0 / scale);
+    // As heavy as the Material Symbols (weight 500) beside it: about 2.15
+    // of 22 units. Only the outer edges snap; a whole-pixel stroke would
+    // read thinner or heavier than their soft-edged strokes at 1x.
+    let stroke = (2.15 * unit).max(1.0 / scale);
     Geometry {
         outer: (left, top, right - left, bottom - top),
         radius: snap(3.5),
@@ -86,7 +89,7 @@ mod tests {
     fn still_icon_sits_on_whole_device_pixels() {
         for scale in [1.0, 1.25, 2.0] {
             let g = geometry(22.0, scale);
-            for value in [g.outer.0, g.outer.1, g.outer.2, g.outer.3, g.inner.0, g.inner.1, g.inner.2, g.inner.3, g.divider.0, g.divider.1] {
+            for value in [g.outer.0, g.outer.1, g.outer.2, g.outer.3, g.divider.0] {
                 assert!(((value * scale).round() - value * scale).abs() < 1e-9, "{value} at {scale}x");
             }
         }
