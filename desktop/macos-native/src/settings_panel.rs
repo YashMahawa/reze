@@ -352,8 +352,8 @@ fn blur(mtm: MainThreadMarker, material: NSVisualEffectMaterial) -> Retained<NSV
     view
 }
 
-/// Marks the General page's views that end the Appearance page.
-pub(crate) const APPEARANCE_TAIL: &str = "reze.appearance-tail";
+/// The tag of the General page's controls that end the Appearance page.
+pub(crate) const APPEARANCE_TAIL: isize = 7301;
 
 /// Split the General tab's controls into Appearance, Reading and Writing
 /// pages by where `crate::settings` and `crate::settings_writing` put them.
@@ -366,8 +366,7 @@ fn general_pages(mtm: MainThreadMarker, holder: &NSView) -> Vec<Retained<NSView>
     let mut groups: [Vec<Retained<NSView>>; 3] = Default::default();
     let mut tail = Vec::new();
     for view in holder.subviews().iter() {
-        use objc2_app_kit::NSUserInterfaceItemIdentification;
-        if view.identifier().is_some_and(|id| id.to_string() == APPEARANCE_TAIL) {
+        if view.downcast_ref::<objc2_app_kit::NSControl>().is_some_and(|control| control.tag() == APPEARANCE_TAIL) {
             tail.push(view.clone());
             continue;
         }
