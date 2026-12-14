@@ -590,7 +590,11 @@ impl Typography {
         // so wrapped lines line up with the item's text, not the bullet.
         let hang = (1.5 * em).round();
         let indent =
-            (f32::from(block.list_depth.min(8)) * hang + if quoted { 23.0 } else { 0.0 }) * zoom;
+            (f32::from(block.list_depth.min(8)) * hang
+                + if quoted { 23.0 } else { 0.0 }
+                // Each deeper level of a nested quote steps in again, as GTK's.
+                + 20.0 * f32::from(block.quote_depth.saturating_sub(1).min(8)))
+                * zoom;
         let table = columns.is_some();
         let code = block.kind == BlockKind::Code;
         let padding = if code {

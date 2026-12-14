@@ -715,6 +715,8 @@ impl Surface {
         self.callouts.clear();
         self.source_blocks = anchors;
         let mut callout = None;
+        // Whether the open group is a plain quote (Android's quiet card).
+        let mut plain = false;
         let mut index = 0;
         while index < self.blocks.len() {
             let block = &self.blocks[index];
@@ -748,7 +750,13 @@ impl Surface {
                         &mut self.tables[table].picture_widths,
                     );
                 }
-                if block.callout_start.is_some() {
+                let quoted = block.quote_depth > 0;
+                if plain && (!quoted || block.callout_start.is_some()) {
+                    callout = None;
+                    plain = false;
+                }
+                if block.callout_start.is_some() || (quoted && callout.is_none()) {
+                    plain = block.callout_start.is_none();
                     callout = Some(self.callouts.len());
                     self.callouts.push(position..position + 1);
                 }
@@ -756,7 +764,7 @@ impl Surface {
                 if let Some(slot) = callout {
                     self.callouts[slot].end = position + 1;
                 }
-                if block.callout_end {
+                if block.callout_end && !plain {
                     callout = None;
                 }
             }
@@ -1367,12 +1375,18 @@ impl Surface {
                     let start = self.offsets[group.start] - self.scroll
                         + self.spacing[group.start].callout_inset;
                     let end = self.offsets[group.end] - self.scroll;
-                    if let Some(kind) = self.blocks[group.start].callout_start.as_deref() {
-                        let callout_ink = crate::callout::accent(
-                            kind,
-                            canvas.r + canvas.g + canvas.b > 1.5,
-                            ink(self.colors.accent),
-                        );
+                    {
+                        let kind = self.blocks[group.start].callout_start.as_deref();
+                        // A plain quote: the on-surface-variant tone, quieter.
+                        let plain = kind.is_none();
+                        let callout_ink = match kind {
+                            Some(kind) => crate::callout::accent(
+                                kind,
+                                canvas.r + canvas.g + canvas.b > 1.5,
+                                ink(self.colors.accent),
+                            ),
+                            None => ink(self.colors.muted),
+                        };
                         let shape = D2D1_ROUNDED_RECT {
                             rect: bounds(
                                 left + 0.5,
@@ -1389,12 +1403,12 @@ impl Surface {
                         });
                         target.FillRoundedRectangle(&shape, &accent);
                         accent.SetColor(&D2D1_COLOR_F {
-                            a: 0.08,
+                            a: if plain { 0.05 } else { 0.08 },
                             ..callout_ink
                         });
                         target.FillRoundedRectangle(&shape, &accent);
                         accent.SetColor(&D2D1_COLOR_F {
-                            a: 0.36,
+                            a: if plain { 0.3 } else { 0.36 },
                             ..callout_ink
                         });
                         target.DrawRoundedRectangle(
@@ -1403,7 +1417,10 @@ impl Surface {
                             1.0,
                             None::<&ID2D1StrokeStyle>,
                         );
-                        accent.SetColor(&callout_ink);
+                        accent.SetColor(&D2D1_COLOR_F {
+                            a: if plain { 0.5 } else { 1.0 },
+                            ..callout_ink
+                        });
                         let bar = bounds(left, start + 12.0, 4.0, (end - start - 24.0).max(1.0));
                         target.FillRoundedRectangle(
                             &D2D1_ROUNDED_RECT {
