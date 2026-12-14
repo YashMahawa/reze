@@ -441,7 +441,10 @@ fn layout(state: &Panel, bounds: NSSize) {
     for view in state.root.subviews().iter().take(2) {
         view.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), bounds));
     }
-    let size = NSSize::new((bounds.width - 64.0).clamp(560.0, 1040.0).min(bounds.width), (bounds.height - 64.0).clamp(420.0, 720.0).min(bounds.height));
+    // GTK's panel: as tall as its section list, not the window; a longer
+    // page scrolls in its card (audit C3).
+    let fit = 80.0 + ICONS.len() as f64 * (ROW + 4.0) + 16.0;
+    let size = NSSize::new((bounds.width - 64.0).clamp(560.0, 1040.0).min(bounds.width), (bounds.height - 64.0).clamp(420.0, fit).min(bounds.height));
     state.panel.setFrame(NSRect::new(NSPoint::new(((bounds.width - size.width) / 2.0).round(), ((bounds.height - size.height) / 2.0).round()), size));
     state.tint.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
     state.nav.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(NAV, size.height)));
