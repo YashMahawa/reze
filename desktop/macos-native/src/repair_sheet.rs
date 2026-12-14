@@ -87,7 +87,7 @@ impl Target {
 }
 
 /// A button's title, keeping its drawn font and colour.
-fn retitle(button: &NSButton, title: &str) {
+pub(crate) fn retitle(button: &NSButton, title: &str) {
     let current = button.attributedTitle();
     let next = NSMutableAttributedString::from_attributed_nsstring(&current);
     let length = current.length();

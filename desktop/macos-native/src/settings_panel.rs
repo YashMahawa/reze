@@ -202,6 +202,17 @@ define_class!(
             }
         }
 
+        /// Keyboard shortcuts: record the chip's action.
+        #[unsafe(method(recordShortcut:))]
+        fn record_shortcut(&self, sender: &NSButton) {
+            crate::shortcuts::record(sender);
+        }
+
+        #[unsafe(method(resetShortcuts:))]
+        fn reset_shortcuts(&self, _sender: Option<&AnyObject>) {
+            crate::shortcuts::reset();
+        }
+
         #[unsafe(method(openAccessibility:))]
         fn open_accessibility(&self, _sender: Option<&AnyObject>) {
             let link = NSString::from_str("x-apple.systempreferences:com.apple.preference.universalaccess");
@@ -433,7 +444,7 @@ fn build(mtm: MainThreadMarker, settings: &NSWindow) -> Option<Panel> {
         crate::agents_page::build(mtm, &page);
         page
     });
-    pages.push(shortcuts_page(mtm));
+    pages.push(shortcuts_page(mtm, &closer));
     pages.push(about_page(mtm, &closer));
     let close = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str("✕"), Some(&closer), Some(sel!(close:)), mtm) };
     close.setBordered(false);
@@ -673,36 +684,27 @@ pub(crate) fn flipped_page(mtm: MainThreadMarker, height: f64) -> Retained<NSVie
     Retained::into_super(page)
 }
 
-/// The app's keys, as its menus answer them (GTK's and Windows' list).
-const SHORTCUTS: [(&str, &str); 18] = [
-    ("Open note", "⌘O"),
-    ("Save note", "⌘S"),
-    ("New tab", "⌘T"),
-    ("New window", "⌘N"),
-    ("Close tab", "⌘W"),
-    ("Reopen closed tab", "⇧⌘T"),
-    ("Quick switcher", "⌘P"),
-    ("Export PDF", "⌘E"),
-    ("Find in note", "⌘F"),
-    ("Find and replace", "⌥⌘F"),
-    ("Find next", "⌘G"),
-    ("Match whole word", "⌥⌘W"),
-    ("Regular expression", "⌥⌘R"),
-    ("Live", "⌘1"),
-    ("Source", "⌘2"),
-    ("Read", "⌘3"),
-    ("Hide sidebar", "⌃⌘S"),
-    ("Settings", "⌘,"),
-];
-
-fn shortcuts_page(mtm: MainThreadMarker) -> Retained<NSView> {
-    let page = flipped_page(mtm, 60.0 + SHORTCUTS.len() as f64 * 34.0);
+/// GTK's Keyboard shortcuts: each action with a key chip that records a
+/// new combination, and Reset shortcuts to defaults.
+fn shortcuts_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
+    let actions = crate::shortcuts::ACTIONS;
+    let page = flipped_page(mtm, 112.0 + actions.len() as f64 * 40.0);
     text(mtm, &page, "Keyboard shortcuts", 24.0, 16.0, 400.0, 15.0, true, false);
-    for (row, (title, keys)) in SHORTCUTS.iter().enumerate() {
-        let y = 52.0 + row as f64 * 34.0;
-        text(mtm, &page, title, 24.0, y, 300.0, 15.0, false, false);
-        text(mtm, &page, keys, 340.0, y, 160.0, 15.0, true, true);
+    text(mtm, &page, "Click a shortcut, then press the new keys. Backspace turns it off.", 24.0, 42.0, 560.0, 15.0, false, true);
+    for (row, (_, title)) in actions.iter().enumerate() {
+        let y = 78.0 + row as f64 * 40.0;
+        text(mtm, &page, title, 24.0, y + 6.0, 330.0, 15.0, false, false);
+        let chip = unsafe {
+            NSButton::buttonWithTitle_target_action(&NSString::from_str(&crate::shortcuts::chip_title(row)), Some(target), Some(objc2::sel!(recordShortcut:)), mtm)
+        };
+        chip.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(15.0, 0.0)));
+        chip.setTag(row as isize);
+        chip.setFrame(NSRect::new(NSPoint::new(360.0, y), NSSize::new(250.0, 32.0)));
+        chip.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr(title))));
+        page.addSubview(&chip);
+        crate::shortcuts::watch_chip(&chip);
     }
+    button(mtm, &page, "Reset shortcuts to defaults", target, objc2::sel!(resetShortcuts:), 86.0 + actions.len() as f64 * 40.0);
     page
 }
 

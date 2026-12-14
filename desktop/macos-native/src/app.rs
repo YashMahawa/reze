@@ -1214,13 +1214,18 @@ impl Delegate {
 
     fn build_menu(&self, mtm: MainThreadMarker) {
         let bar = NSMenu::new(mtm);
-        let item = |title: &str, action: Option<Sel>, key: &str| unsafe {
-            NSMenuItem::initWithTitle_action_keyEquivalent(
-                NSMenuItem::alloc(mtm),
-                &NSString::from_str(&crate::i18n::tr(title)),
-                action,
-                &NSString::from_str(key),
-            )
+        let item = |title: &str, action: Option<Sel>, key: &str| {
+            let made = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &NSString::from_str(&crate::i18n::tr(title)),
+                    action,
+                    &NSString::from_str(key),
+                )
+            };
+            // The English title names it for Keyboard shortcuts.
+            objc2_app_kit::NSUserInterfaceItemIdentification::setIdentifier(&*made, Some(&NSString::from_str(title)));
+            made
         };
         let submenu = |title: &str, items: Vec<Retained<NSMenuItem>>| {
             let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(&crate::i18n::tr(title)));
@@ -1321,6 +1326,7 @@ impl Delegate {
         if let Some(menu) = bar.itemWithTitle(ns_string!("Edit")).and_then(|edit| edit.submenu()) {
             crate::find_bar::tag_menu(&menu);
         }
+        crate::shortcuts::apply(&bar);
         NSApplication::sharedApplication(mtm).setMainMenu(Some(&bar));
         self.rebuild_recent();
     }
