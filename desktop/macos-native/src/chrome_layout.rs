@@ -43,6 +43,8 @@ pub enum Command {
     Undo,
     Redo,
     Find,
+    /// GTK's Fix LaTeX: review the shared repairs for this note.
+    Repair,
     Share,
     More,
     Export,
@@ -174,6 +176,7 @@ pub fn layout(width: f64, inset: f64, strip: &Strip, measure: &dyn Fn(&str) -> f
     back(&mut items, &mut right, BUTTON.0, BUTTON.1, Part::Icon { icon: "More", on: false }, Command::More);
     if !narrow {
         back(&mut items, &mut right, BUTTON.0, BUTTON.1, Part::Icon { icon: "ShareNetwork", on: false }, Command::Share);
+        back(&mut items, &mut right, BUTTON.0, BUTTON.1, Part::Icon { icon: "MathOperations", on: false }, Command::Repair);
     }
     back(&mut items, &mut right, BUTTON.0, BUTTON.1, Part::Icon { icon: "MagnifyingGlass", on: false }, Command::Find);
     // A window too narrow for both sides keeps the right side whole.
@@ -286,6 +289,7 @@ fn command_label(command: Command) -> &'static str {
         Command::Redo => "Redo",
         Command::Find => "Find in note",
         Command::Share => "Share",
+        Command::Repair => "Fix LaTeX",
         Command::More => "More options",
         Command::Export => "Export",
         Command::Settings => "Settings",
@@ -407,7 +411,7 @@ mod tests {
         let commands: Vec<Command> = items.iter().filter(|item| item.rect.y < HEADER).filter_map(|item| item.command).collect();
         assert_eq!(
             commands,
-            [Command::Sidebar, Command::OpenFolder, Command::OpenNote, Command::Save, Command::Undo, Command::Redo, Command::Settings, Command::Export, Command::More, Command::Share, Command::Find]
+            [Command::Sidebar, Command::OpenFolder, Command::OpenNote, Command::Save, Command::Undo, Command::Redo, Command::Settings, Command::Export, Command::More, Command::Share, Command::Repair, Command::Find]
         );
         let settings = items.iter().find(|item| item.command == Some(Command::Settings)).unwrap();
         assert_eq!(settings.rect.x + settings.rect.width, 1100.0 - 12.0);

@@ -98,6 +98,27 @@ pub(crate) fn tick_task(owner: &Delegate, at: usize) {
     let _ = tab.replace_source(&source, &next);
 }
 
+/// GTK's Fix LaTeX: the shared repairs for the current note, reviewed in
+/// the sheet; the chosen ones land as one undoable edit.
+pub(crate) fn repair_latex(owner: &Delegate) {
+    let current = owner.ivars().tabs.borrow().current;
+    let Some(tab) = tabs().into_iter().find(|tab| std::ptr::eq(&*tab.owner, owner) && tab.index == current) else { return };
+    let source = tab.note().source;
+    let repairs = smd_document::repair::suggest_repairs(&source);
+    if repairs.is_empty() {
+        crate::dialog::tell("Nothing to fix: the formulas and Markdown in this note look fine.", None);
+        return;
+    }
+    let Some(chosen) = crate::repair_sheet::choose(&source, &repairs, &owner.ink().1) else { return };
+    // The note may have changed behind the sheet (an agent, a reload).
+    if tab.note().source != source {
+        crate::dialog::tell("The note changed. Open the review again to see current repairs.", None);
+        return;
+    }
+    let next = smd_document::repair::apply_repairs(&source, &chosen);
+    let _ = tab.replace_source(&source, &next);
+}
+
 fn tabs() -> Vec<Tab> {
     let mut result = Vec::new();
     for owner in windows::all() {

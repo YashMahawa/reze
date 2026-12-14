@@ -3205,6 +3205,7 @@ impl Delegate {
             }
             Command::Find => self.find(crate::find_bar::Action::Open),
             Command::Share => self.share(at),
+            Command::Repair => crate::app::services::repair_latex(self),
             Command::More => self.more_menu(at),
             Command::Export => self.export_menu(at),
             Command::Settings => self.open_settings(),

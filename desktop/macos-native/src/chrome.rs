@@ -207,7 +207,7 @@ macro_rules! icons {
 }
 
 const ICONS: &[(&str, &str)] = icons![
-    "SidebarSimple", "SidebarClosed", "FolderOpen", "File", "FloppyDisk", "Undo", "Redo", "MagnifyingGlass", "ShareNetwork", "More",
+    "SidebarSimple", "SidebarClosed", "FolderOpen", "File", "FloppyDisk", "Undo", "Redo", "MagnifyingGlass", "ShareNetwork", "MathOperations", "More",
     "Export", "GearSix", "Fullscreen", "Lock", "LockOpen", "X", "Plus", "FolderSearch", "CaretDown", "MatchCase",
     "Code", "FindNext", "FindPrevious", "FindReplace", "WholeWord", "Regex",
     // Settings' sections, as GTK's and Windows'.
