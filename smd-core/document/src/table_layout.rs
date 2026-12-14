@@ -3,9 +3,10 @@
 //!
 //! Each app measures its columns in its own font (padding included) and
 //! asks for widths. Short columns keep their words whole, prose wraps to a
-//! few lines before anything squeezes further, the leftover room is shared
-//! instead of going to the last column, and only a table whose columns
-//! cannot fit even at their least width scrolls sideways.
+//! few lines before anything squeezes further, and only a table whose
+//! columns cannot fit even at their least width scrolls sideways. A table
+//! that fits keeps its natural width (GTK's: it never stretches across a
+//! wide page); one that has to wrap shares what room is left fairly.
 
 /// One column as measured by the app, in the app's own units (px, dp…).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,10 +36,14 @@ pub fn table_column_widths(columns: &[ColumnMeasure], room: f32, em: f32) -> (Ve
     let floor: Vec<f32> = most.iter().zip(&least).map(|(&m, &l)| (m / 4.0 + 2.0 * em).clamp(l, m)).collect();
     let preferred: Vec<f32> = most.iter().zip(&floor).map(|(&m, &f)| m.min(40.0 * em).max(f)).collect();
     let sum = |v: &[f32]| v.iter().sum::<f32>();
+    // Each column's wish: its longest cell on one line, up to 42.5 em
+    // (GTK's 680 px at 16 px). Wishes that fit are the widths.
+    let wish: Vec<f32> = most.iter().zip(&least).map(|(&m, &l)| m.min(42.5 * em).max(l)).collect();
+    if wish.iter().sum::<f32>() <= room {
+        return (wish, false);
+    }
 
-    let mut widths = if sum(&most) <= room {
-        most.clone()
-    } else if sum(&floor) <= room {
+    let mut widths: Vec<f32> = if sum(&floor) <= room {
         let span = sum(&preferred) - sum(&floor);
         let r = if span > 0.0 { ((room - sum(&floor)) / span).min(1.0) } else { 1.0 };
         floor.iter().zip(&preferred).map(|(&f, &p)| f + (p - f) * r).collect()
@@ -81,10 +86,17 @@ mod tests {
     }
 
     #[test]
-    fn a_table_that_fits_shares_the_spare_room_by_width() {
+    fn a_table_that_fits_keeps_its_natural_width() {
         let (w, scroll) = table_column_widths(&[column(40.0, 100.0), column(40.0, 300.0)], 800.0, 16.0);
         assert!(!scroll);
-        assert!((w[0] - 200.0).abs() < 0.01 && (w[1] - 600.0).abs() < 0.01, "{w:?}");
+        assert_eq!(w, vec![100.0, 300.0]);
+    }
+
+    #[test]
+    fn a_long_prose_column_wraps_at_its_cap_on_a_wide_page() {
+        let (w, scroll) = table_column_widths(&[column(40.0, 100.0), column(60.0, 2000.0)], 1600.0, 16.0);
+        assert!(!scroll);
+        assert_eq!(w, vec![100.0, 680.0]);
     }
 
     #[test]

@@ -1172,7 +1172,9 @@ impl Surface {
         self.prepare();
         self.fit_slide();
         if self.embedded && !self.loading {
-            let height = (self.offsets.last().copied().unwrap_or(0.0) * dpi / 96.0).ceil() as i32;
+            // The last block's margin below, as Live leaves it after the block.
+            let owed = self.spacing.last().map_or(0.0, |spacing| spacing.owed);
+            let height = ((self.offsets.last().copied().unwrap_or(0.0) + owed) * dpi / 96.0).ceil() as i32;
             if height != self.reported {
                 self.reported = height;
                 PostMessageW(GetParent(hwnd), EMBED_HEIGHT, hwnd as usize, height as isize);

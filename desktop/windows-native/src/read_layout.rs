@@ -1101,6 +1101,9 @@ pub struct Spacing {
     pub above: f32,
     pub below: f32,
     pub callout_inset: f32,
+    /// The margin this block leaves for whatever follows it (collapsed into
+    /// the next block's `above`); an embed with nothing after adds it.
+    pub owed: f32,
 }
 
 pub fn spacing(blocks: &[Block], callouts: &[Option<usize>], reading: Reading) -> Vec<Spacing> {
@@ -1180,6 +1183,8 @@ pub fn spacing(blocks: &[Block], callouts: &[Option<usize>], reading: Reading) -
             };
             let below = if properties { 14.0 } else if closes { 14.0 + 0.3 * em } else { 0.0 };
             previous_margin = if closes { callout_margin } else { bottom };
+            // A callout's own `below` already closes it.
+            let owed = if closes || properties { 0.0 } else { bottom };
             previous_kind = Some(block.kind);
             previous_list = list;
             previous_callout = callout;
@@ -1187,6 +1192,7 @@ pub fn spacing(blocks: &[Block], callouts: &[Option<usize>], reading: Reading) -
                 above: above.round(),
                 below: below.round(),
                 callout_inset: callout_inset.round(),
+                owed: owed.round(),
             }
         })
         .collect()
