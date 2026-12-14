@@ -47,21 +47,36 @@ private class CellMath(val drawn: Drawn) : ReplacementSpan() {
     }
 }
 
+private val cellInline = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\$([^$\n]+)\$""")
+
+/** A cell's text as Read shows it: **bold**, `code` and typeset formulas. */
 private fun cellText(cell: String, maths: Map<String, Drawn>): CharSequence {
-    val clean = cell.replace("**", "").replace("`", "")
-    if ('$' !in clean || maths.isEmpty()) return clean
+    if ('*' !in cell && '`' !in cell && '$' !in cell) return cell
     val out = SpannableStringBuilder()
     var last = 0
-    inlineMath.findAll(clean).forEach { match ->
-        out.append(clean, last, match.range.first)
-        val drawn = maths[match.groupValues[1]]
-        if (drawn == null) out.append(match.value) else {
-            out.append('\uFFFC')
-            out.setSpan(CellMath(drawn), out.length - 1, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    cellInline.findAll(cell).forEach { match ->
+        out.append(cell, last, match.range.first)
+        val start = out.length
+        when {
+            match.groups[1] != null -> {
+                out.append(cellText(match.groupValues[1], maths))
+                out.setSpan(android.text.style.StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            match.groups[2] != null -> {
+                out.append(match.groupValues[2])
+                out.setSpan(android.text.style.TypefaceSpan("monospace"), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            else -> {
+                val drawn = maths[match.groupValues[3]]
+                if (drawn == null) out.append(match.value) else {
+                    out.append('\uFFFC')
+                    out.setSpan(CellMath(drawn), out.length - 1, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
         }
         last = match.range.last + 1
     }
-    return out.append(clean, last, clean.length)
+    return out.append(cell, last, cell.length)
 }
 
 private val delimiter = Regex("""^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$""")
@@ -122,8 +137,15 @@ internal fun drawTable(source: String, width: Int, textSize: Float, look: LiveLo
     if (total.toLong() * height * 4 > 16L shl 20) return null
     val bitmap = Bitmap.createBitmap(total, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val line = Paint().apply { color = look.faint; strokeWidth = maxOf(1f, density) }
+    // Read's table card: rounded 16 dp, the header on the surface, the body
+    // a lighter wash of it, rows divided, no column lines.
+    val radius = 16 * density
+    val card = android.graphics.Path().apply { addRoundRect(android.graphics.RectF(0f, 0f, total.toFloat(), height.toFloat()), radius, radius, android.graphics.Path.Direction.CW) }
+    canvas.save()
+    canvas.clipPath(card)
+    canvas.drawColor((look.surface and 0x00ffffff) or (0x66 shl 24))
     canvas.drawRect(0f, 0f, total.toFloat(), heights[0].toFloat(), Paint().apply { color = look.surface })
+    val line = Paint().apply { color = (look.faint and 0x00ffffff) or (0x40 shl 24); strokeWidth = maxOf(1f, density) }
     var y = 0f
     layouts.forEachIndexed { row, cells ->
         var x = 0f
@@ -131,18 +153,15 @@ internal fun drawTable(source: String, width: Int, textSize: Float, look: LiveLo
             val left = if (rtl) total - x - widths[column] else x
             canvas.save()
             canvas.clipRect(left, y, left + widths[column], y + heights[row])
-            canvas.translate(left + pad, y + pad)
+            // Centred in its row, as Read's cells.
+            canvas.translate(left + pad, y + (heights[row] - layout.height) / 2f)
             layout.draw(canvas)
             canvas.restore()
             x += widths[column]
-            val edge = if (rtl) total - x else x
-            canvas.drawLine(edge, y, edge, y + heights[row], line)
         }
         y += heights[row]
-        canvas.drawLine(0f, y, total.toFloat(), y, line)
+        if (row < layouts.size - 1) canvas.drawLine(0f, y, total.toFloat(), y, line)
     }
-    canvas.drawLine(0f, 0f, total.toFloat(), 0f, line)
-    canvas.drawLine(0f, 0f, 0f, height.toFloat(), line)
-    canvas.drawLine(total - 1f, 0f, total - 1f, height.toFloat(), line)
+    canvas.restore()
     return Drawn(bitmap, 0f)
 }
