@@ -114,6 +114,9 @@ pub fn image(
     if mime == "image/svg+xml" {
         return themed_svg(&bytes, colors, svg);
     }
+    if smd_document::editing::youtube_thumbnail_id(target).is_some() {
+        return youtube_card(&bytes);
+    }
     let mut picture = raster_picture(&bytes, colors)?;
     if mime == "image/gif" {
         picture.gif = Some(bytes.into());
@@ -240,12 +243,75 @@ pub static WEB_PREVIEWS: AtomicBool = AtomicBool::new(true);
 fn youtube_placeholder(id: &str) -> String {
     let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
     let note = crate::i18n::tr("Thumbnails off").replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let (width, height) = smd_document::editing::youtube_card_size(f64::INFINITY, 1.0);
     format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" rx="18" fill="#1f2229"/><text x="24" y="44" font-family="Manrope, sans-serif" font-size="24" font-weight="700" fill="#ffffff">YouTube</text><text x="24" y="338" font-family="Manrope, sans-serif" font-size="17" fill="#aab0bd">{note} · youtu.be/{id}</text><g transform="translate(320 180)"><rect x="-34" y="-24" width="68" height="48" rx="13" fill="#ff0033"/><path d="M-9 -12 L13 0 L-9 12 Z" fill="#ffffff"/></g></svg>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 640 360"><rect width="640" height="360" rx="18" fill="#1f2229"/><text x="24" y="44" font-family="Manrope, sans-serif" font-size="24" font-weight="700" fill="#ffffff">YouTube</text><text x="24" y="338" font-family="Manrope, sans-serif" font-size="17" fill="#aab0bd">{note} · youtu.be/{id}</text><g transform="translate(320 180)"><rect x="-34" y="-24" width="68" height="48" rx="13" fill="#ff0033"/><path d="M-9 -12 L13 0 L-9 12 Z" fill="#ffffff"/></g></svg>"##
     )
 }
 
-/// A YouTube card's thumbnail, as GTK fetches it: from the disk cache
+/// A YouTube card: the thumbnail cropped to 16:9 (a 4:3 one loses its
+/// letterbox bars) with rounded corners and YouTube's play badge in the
+/// middle, as wide as every app draws the card (Read fits it to the column
+/// and the zoom). Never recoloured by the picture appearance setting.
+fn youtube_card(bytes: &[u8]) -> Option<Picture> {
+    let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?;
+    let (x, y, w, h) = smd_document::editing::youtube_thumbnail_crop(decoded.width(), decoded.height());
+    let mut pixels = decoded.crop_imm(x, y, w, h).to_rgba8();
+    youtube_badge(&mut pixels);
+    let mut png = Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(pixels).write_to(&mut png, image::ImageFormat::Png).ok()?;
+    let (width, height) = smd_document::editing::youtube_card_size(f64::INFINITY, 1.0);
+    Some(Picture { png: png.into_inner(), size: [width as f32, height as f32, 0.0], gif: None, placeholder: false })
+}
+
+/// GTK's card shapes on a 640×360 grid, scaled to the picture: corners
+/// rounded at 18, a red 68×48 badge (radius 13) with a white triangle,
+/// each edge smoothed by 4×4 samples per pixel.
+fn youtube_badge(pixels: &mut image::RgbaImage) {
+    let (width, height) = (pixels.width() as f32, pixels.height() as f32);
+    let unit = width / 640.0;
+    let inside_rounded = |px: f32, py: f32, left: f32, top: f32, right: f32, bottom: f32, radius: f32| {
+        let cx = px.clamp(left + radius, right - radius);
+        let cy = py.clamp(top + radius, bottom - radius);
+        px >= left && px <= right && py >= top && py <= bottom && (px - cx).powi(2) + (py - cy).powi(2) <= radius * radius
+    };
+    let (mx, my) = (width / 2.0, height / 2.0);
+    let badge = (mx - 34.0 * unit, my - 24.0 * unit, mx + 34.0 * unit, my + 24.0 * unit);
+    let triangle = |px: f32, py: f32| {
+        // (-9,-12), (13,0), (-9,12) around the middle.
+        let (x, y) = ((px - mx) / unit, (py - my) / unit);
+        x >= -9.0 && y.abs() <= 12.0 * (13.0 - x) / 22.0
+    };
+    let corner = 18.0 * unit;
+    for py in 0..pixels.height() {
+        for px in 0..pixels.width() {
+            let (fx, fy) = (px as f32, py as f32);
+            let near_corner = (fx < corner || fx > width - corner - 1.0) && (fy < corner || fy > height - corner - 1.0);
+            let near_badge = fx >= badge.0 - 1.0 && fx <= badge.2 + 1.0 && fy >= badge.1 - 1.0 && fy <= badge.3 + 1.0;
+            if !near_corner && !near_badge {
+                continue;
+            }
+            let (mut card, mut red, mut white) = (0u32, 0u32, 0u32);
+            for sample in 0..16 {
+                let sx = fx + (sample % 4) as f32 * 0.25 + 0.125;
+                let sy = fy + (sample / 4) as f32 * 0.25 + 0.125;
+                card += u32::from(inside_rounded(sx, sy, 0.0, 0.0, width, height, corner));
+                if inside_rounded(sx, sy, badge.0, badge.1, badge.2, badge.3, 13.0 * unit) {
+                    if triangle(sx, sy) { white += 1 } else { red += 1 }
+                }
+            }
+            let pixel = pixels.get_pixel_mut(px, py);
+            for (channel, red_value) in [0xffu32, 0x00, 0x33].into_iter().enumerate() {
+                let base = u32::from(pixel[channel]);
+                pixel[channel] = ((base * (16 - red - white) + red_value * red + 0xff * white) / 16) as u8;
+            }
+            pixel[3] = (u32::from(pixel[3]) * card / 16) as u8;
+        }
+    }
+}
+
+/// A YouTube card's best thumbnail (1280×720 when YouTube has it, else
+/// 640×480, else 480×360), as GTK fetches it: from the disk cache
 /// (%LOCALAPPDATA%\\Reze\\cache\\youtube), else downloaded once with the
 /// curl.exe Windows ships. Runs on the render worker; a failure is
 /// remembered for a minute so later renders offline do not wait again.
@@ -262,9 +328,9 @@ fn youtube_thumbnail(id: &str) -> Option<Vec<u8>> {
         .join("Reze")
         .join("cache")
         .join("youtube");
-    let path = folder.join(format!("{id}.jpg"));
+    let path = folder.join(smd_document::editing::youtube_thumbnail_file(id));
     if let Ok(bytes) = std::fs::read(&path) {
-        if bytes.starts_with(&[0xff, 0xd8]) {
+        if smd_document::editing::youtube_thumbnail_usable(&bytes) {
             return Some(bytes);
         }
     }
@@ -278,22 +344,26 @@ fn youtube_thumbnail(id: &str) -> Option<Vec<u8>> {
         return None;
     }
     let curl = crate::system::system_tool("curl.exe")?;
-    let url = smd_document::editing::youtube_thumbnail(id);
-    let mut command = std::process::Command::new(curl);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let output = command
-        .args(["--silent", "--fail", "--location", "--proto", "=https", "--connect-timeout", "4", "--max-time", "10"])
-        .args(["--max-filesize", "2000000", "--", &url])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()
-        .filter(|output| output.status.success() && output.stdout.starts_with(&[0xff, 0xd8]));
-    let Some(output) = output else {
+    // --fail: a missing size (404) is no body; a 200 placeholder is caught
+    // by the shared size check.
+    let get = |url: &str| {
+        let mut command = std::process::Command::new(&curl);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        command
+            .args(["--silent", "--fail", "--location", "--proto", "=https", "--connect-timeout", "4", "--max-time", "10"])
+            .args(["--max-filesize", "2000000", "--", url])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| output.stdout)
+    };
+    let Some(output) = smd_document::editing::youtube_best_thumbnail(id, get) else {
         if let Ok(mut failed) = FAILED.lock() {
             failed.get_or_insert_with(HashMap::new).insert(id.to_owned(), Instant::now());
         }
@@ -301,10 +371,12 @@ fn youtube_thumbnail(id: &str) -> Option<Vec<u8>> {
     };
     let _ = std::fs::create_dir_all(&folder);
     let partial = path.with_extension("part");
-    if std::fs::write(&partial, &output.stdout).is_ok() {
+    if std::fs::write(&partial, &output).is_ok() {
         let _ = std::fs::rename(&partial, &path);
+        // The 480×360 copy older versions kept.
+        let _ = std::fs::remove_file(folder.join(format!("{id}.jpg")));
     }
-    Some(output.stdout)
+    Some(output)
 }
 
 fn themed_svg(
@@ -523,5 +595,32 @@ mod tests {
         WEB_PREVIEWS.store(true, Ordering::Relaxed);
         assert_eq!(mime, "image/svg+xml");
         assert!(String::from_utf8(bytes).unwrap().contains("youtu.be/dQw4w9WgXcQ"));
+    }
+
+    #[test]
+    fn youtube_cards_crop_letterbox_bars_and_draw_the_badge() {
+        // A 480×360 thumbnail: black bars above and below a grey picture.
+        let mut thumbnail = image::RgbImage::from_pixel(480, 360, image::Rgb([0, 0, 0]));
+        for y in 45..315 {
+            for x in 0..480 {
+                thumbnail.put_pixel(x, y, image::Rgb([90, 90, 90]));
+            }
+        }
+        let mut jpeg = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(thumbnail).write_to(&mut jpeg, image::ImageFormat::Jpeg).unwrap();
+        let card = youtube_card(&jpeg.into_inner()).unwrap();
+        assert_eq!(card.size, [760.0, 427.5, 0.0]);
+        let drawn = image::load_from_memory(&card.png).unwrap().to_rgba8();
+        assert_eq!((drawn.width(), drawn.height()), (480, 270));
+        // No bar left: the top and bottom rows (inside the corners) are grey.
+        for (x, y) in [(240, 1), (240, 268)] {
+            assert!(drawn.get_pixel(x, y)[0] > 60, "bar at {x},{y}");
+        }
+        // Rounded corners; the red badge with its white triangle in the middle.
+        assert_eq!(drawn.get_pixel(0, 0)[3], 0);
+        let red = drawn.get_pixel(240 - 18, 135);
+        assert!(red[0] > 200 && red[1] < 40, "{red:?}");
+        let white = drawn.get_pixel(240, 135);
+        assert!(white[0] > 220 && white[1] > 220 && white[2] > 220, "{white:?}");
     }
 }
