@@ -83,6 +83,8 @@ const MOVE_TAB_LEFT: usize = 257;
 /// A table tool's Copy menu.
 const TABLE_COPY_MARKDOWN: usize = 259;
 const TABLE_COPY_IMAGE: usize = 260;
+const TAB_TO_WINDOW: usize = 268;
+const TAB_CLOSE: usize = 269;
 const SPELL_ADD: usize = 261;
 const SPELL_IGNORE: usize = 262;
 /// Spelling suggestions 0–4 in the editor's menu.
@@ -2764,6 +2766,45 @@ impl Window {
         self.active.set(inactive.len());
         drop(inactive);
         self.activate(parent);
+    }
+
+    /// A tab's menu, as GTK's: move it to a window of its own, or close it.
+    unsafe fn tab_menu(&self, parent: HWND, index: usize, count: usize, at: POINT) {
+        use crate::i18n::tr;
+        let items = vec![
+            menu::Item::new(TAB_TO_WINDOW, tr("Move to new window")).icon(Icon::OpenNote).enabled(count > 1),
+            menu::Item::new(TAB_CLOSE, tr("Close tab")).icon(Icon::Close).shortcut("Ctrl+W").group(),
+        ];
+        let colors = self.colors();
+        let action = menu::show(
+            parent,
+            RECT { left: at.x, top: at.y, right: at.x, bottom: at.y },
+            &items,
+            menu::Style { background: colors.surface, selected: colors.tabs, ink: colors.text, font: self.font.get() },
+        );
+        match action {
+            TAB_TO_WINDOW => self.move_to_window(parent, index),
+            TAB_CLOSE => self.close_tab_at(parent, index),
+            _ => {}
+        }
+    }
+
+    /// The tab at `index` goes to a new Reze window (its own process, as
+    /// New window), saved first so the new window opens its edits.
+    unsafe fn move_to_window(&self, parent: HWND, index: usize) {
+        self.select(parent, index);
+        if self.document.borrow().dirty {
+            self.save(parent, false);
+        }
+        let (path, dirty) = {
+            let document = self.document.borrow();
+            (document.path().map(Path::to_owned), document.dirty)
+        };
+        let Some(path) = path.filter(|_| !dirty) else { return };
+        let Ok(exe) = std::env::current_exe() else { return };
+        if std::process::Command::new(exe).arg("--new-window").arg(&path).spawn().is_ok() {
+            self.close_tab(parent);
+        }
     }
 
     unsafe fn close_tab_at(&self, parent: HWND, requested: usize) {
@@ -6182,6 +6223,18 @@ unsafe extern "system" fn tabs_proc(
                 }
             } else if msg == WM_LBUTTONDOWN && PtInRect(&plus, point) != 0 {
                 window.new_tab(parent);
+            }
+        }
+        WM_RBUTTONUP => {
+            let point = POINT {
+                x: lparam as i16 as i32,
+                y: (lparam >> 16) as i16 as i32,
+            };
+            let (tabs, _) = window.tab_rects(hwnd);
+            if let Some((index, _)) = tabs.iter().find(|(_, rect)| PtInRect(rect, point) != 0) {
+                let mut screen = point;
+                ClientToScreen(hwnd, &mut screen);
+                window.tab_menu(parent, *index, tabs.len(), screen);
             }
         }
         _ => return DefWindowProcW(hwnd, msg, wparam, lparam),
