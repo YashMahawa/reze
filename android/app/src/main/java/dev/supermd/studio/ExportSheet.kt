@@ -68,6 +68,9 @@ internal class NoteDestination(private val mime: String, private val preferred: 
 /** Room below the export sheet's last option, so it clears the pinned button's edge and the fade. */
 internal val EXPORT_BODY_END_PADDING = 32.dp
 
+/** Below this width the export sheet stacks its formats one per row. */
+internal val EXPORT_NARROW_WIDTH = 320.dp
+
 internal fun exportPrimaryActionLabel(format: String, sharing: Boolean): Int = when {
     sharing -> R.string.prepare_share
     format == "md" -> R.string.export_markdown
@@ -82,17 +85,21 @@ internal fun exportPrimaryActionLabel(format: String, sharing: Boolean): Int = w
     var options by remember(raw) { mutableStateOf(JSONObject(raw)) }
     fun update(key: String, value: Any) { options = JSONObject(options.toString()).put(key, value); onChange(options.toString()) }
     val directSaveCopy = stringResource(if (noteLocation.isBlank()) R.string.saves_to_downloads else R.string.saves_to_folder)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        // A pop-up window or a third of a split: one format per row (no words
+        // broken mid-way), slimmer margins and a button without its icon.
+        val narrow = maxWidth < EXPORT_NARROW_WIDTH
+        val side = if (narrow) 16.dp else 24.dp
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
             // The body scrolls above the pinned button: it ends with room to
             // spare (B16, the last switch was cut by the button's edge), and
             // its bottom edge fades while more lies below.
             val body = rememberScrollState()
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().testTag("export-body").bottomFade(body).verticalScroll(body).padding(start = 24.dp, end = 24.dp, bottom = EXPORT_BODY_END_PADDING)) {
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().testTag("export-body").bottomFade(body).verticalScroll(body).padding(start = side, end = side, bottom = EXPORT_BODY_END_PADDING)) {
                 Text(stringResource(if (sharing) R.string.share_your_note else R.string.export_your_note), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                 val formats = listOf("pdf" to stringResource(R.string.format_pdf), "md" to stringResource(R.string.format_markdown), "smd" to stringResource(R.string.format_smd), "mdzip" to stringResource(R.string.format_zip))
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                    formats.chunked(2).forEach { row ->
+                    formats.chunked(if (narrow) 1 else 2).forEach { row ->
                         Row(Modifier.fillMaxWidth()) {
                             row.forEach { (key, label) ->
                                 FilterChip(selected = format == key, onClick = { format = key }, label = { Text(label) },
@@ -123,9 +130,10 @@ internal fun exportPrimaryActionLabel(format: String, sharing: Boolean): Int = w
                     Text(stringResource(R.string.export_smd_description), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
                 }
             }
-            Button(onClick = { export(outputFormat) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp).heightIn(min = 48.dp)) {
-                Icon(painterResource(if (sharing) R.drawable.symbol_share else R.drawable.symbol_export), null)
-                Text(stringResource(exportPrimaryActionLabel(outputFormat, sharing)), Modifier.padding(start = 8.dp))
+            Button(onClick = { export(outputFormat) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().padding(horizontal = side, vertical = 16.dp).heightIn(min = 48.dp)) {
+                if (!narrow) Icon(painterResource(if (sharing) R.drawable.symbol_share else R.drawable.symbol_export), null)
+                Text(stringResource(exportPrimaryActionLabel(outputFormat, sharing)), Modifier.padding(start = if (narrow) 0.dp else 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }

@@ -1292,7 +1292,9 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         val page: @Composable () -> Unit = {
             // Measure chrome even when hidden, but place it in a separate layer.
             // Its visibility must never resize/recreate the editor underneath.
-            Box(Modifier.fillMaxSize().imePadding().clipToBounds()) {
+            // A side navigation bar (landscape, three-button) keeps the toolbar's
+            // last buttons and the page out from under it.
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)).imePadding().clipToBounds()) {
                     // With the toolbar slid away the status bar keeps a solid band, so the
                     // page never runs under the clock and icons.
                     if (!state.fullscreen) Box(Modifier.fillMaxWidth().zIndex(1f)
@@ -2474,15 +2476,25 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
             if (onShowConflict != null) IconButton(onClick = onShowConflict, modifier = Modifier.size(48.dp)) {
                 Icon(painterResource(R.drawable.symbol_warning), stringResource(R.string.show_conflict_notice), tint = palette.error)
             }
+            // A narrow window (a third of a split, a pop-up window) keeps room
+            // for the note's name: Save and Export move into the More menu.
+            val narrowBar = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < TOP_BAR_NARROW_DP
             StudyIcon(stringResource(R.string.find_in_note), R.drawable.symbol_search, enabled = readerReady, action = onFind)
-            IconButton(onClick = onSave, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_save), stringResource(R.string.save_note)) }
-            IconButton(onClick = onExport, enabled = exportReady && !busy, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_export), stringResource(R.string.export)) }
+            if (!narrowBar) {
+                IconButton(onClick = onSave, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_save), stringResource(R.string.save_note)) }
+                IconButton(onClick = onExport, enabled = exportReady && !busy, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_export), stringResource(R.string.export)) }
+            }
             if (fullscreen || (wide && actualMode != "reader")) {
                 FullscreenAndCenterLockActions(fullscreen = fullscreen, centerLock = centerLock, onToggleFullscreen = onToggleFullscreen, onToggleCenterLock = onToggleCenterLock)
             }
             Box {
                 IconButton(onClick = { onMenuExpandedChange(true) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }) {
+                    if (narrowBar) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.save_note)) }, onClick = { onMenuExpandedChange(false); onSave() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_save), null) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.export)) }, enabled = exportReady && !busy, onClick = { onMenuExpandedChange(false); onExport() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_export), null) })
+                        HorizontalDivider()
+                    }
                     DropdownMenuItem(text = { Text(stringResource(R.string.command_palette)) },
                         onClick = { onMenuExpandedChange(false); onCommandPalette() },
                         leadingIcon = { Icon(painterResource(R.drawable.symbol_command), null) })
@@ -2512,6 +2524,9 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
         }
     )
 }
+
+/** Below this window width the top bar moves Save and Export into the More menu. */
+internal const val TOP_BAR_NARROW_DP = 360
 
 @Composable internal fun StudioModeBar(
     wide: Boolean,

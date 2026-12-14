@@ -1566,7 +1566,24 @@ internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current
     LaunchedEffect(Unit) { focus.requestFocus() }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-        Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 6.dp, shadowElevation = 6.dp) { Column {
+        Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 6.dp, shadowElevation = 6.dp) { androidx.compose.foundation.layout.BoxWithConstraints { val barWidth = maxWidth; Column {
+            // Narrow windows keep the field wide: below [FIND_BAR_COMPACT_WIDTH]
+            // (most phones) options and replace move to a second row; below
+            // [FIND_BAR_NARROW_WIDTH] (a third of a split, a pop-up window) the step arrows go too.
+            val compact = barWidth < FIND_BAR_COMPACT_WIDTH
+            val narrow = barWidth < FIND_BAR_NARROW_WIDTH
+            @Composable fun tools() {
+                FindOptionsButton()
+                // Read cannot edit in place: its Replace button opens Source with the replace row.
+                if (onReplace != null || onOpenReplace != null) IconButton({ if (onReplace != null) replacing = !replacing else onOpenReplace?.invoke() }) {
+                    Icon(Icons.Outlined.FindReplace, stringResource(R.string.find_and_replace),
+                        tint = if (replacing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            @Composable fun steps() {
+                IconButton({ onStep(-1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.find_previous)) }
+                IconButton({ onStep(1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.find_next)) }
+            }
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 androidx.compose.foundation.text.BasicTextField(query, onQuery, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 16.dp).focusRequester(focus),
@@ -1577,14 +1594,8 @@ internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current
                     decorationBox = { field -> Box { if (query.isEmpty()) Text(stringResource(R.string.find_in_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp); field() } })
                 if (query.isNotBlank()) Text(if (total == 0) stringResource(R.string.find_none) else stringResource(R.string.find_count, current, total),
                     color = if (total == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                FindOptionsButton()
-                // Read cannot edit in place: its Replace button opens Source with the replace row.
-                if (onReplace != null || onOpenReplace != null) IconButton({ if (onReplace != null) replacing = !replacing else onOpenReplace?.invoke() }) {
-                    Icon(Icons.Outlined.FindReplace, stringResource(R.string.find_and_replace),
-                        tint = if (replacing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton({ onStep(-1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.find_previous)) }
-                IconButton({ onStep(1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.find_next)) }
+                if (!compact) tools()
+                if (!narrow) steps()
                 IconButton(onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
             }
             if (replacing && onReplace != null) {
@@ -1597,13 +1608,34 @@ internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (total > 0) onReplace(replacement) }),
                         decorationBox = { field -> Box { if (replacement.isEmpty()) Text(stringResource(R.string.replace_with), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp); field() } })
+                    if (!compact) {
+                        TextButton({ onReplace(replacement) }, enabled = total > 0) { Text(stringResource(R.string.replace), maxLines = 1) }
+                        TextButton({ onReplaceAll?.invoke(replacement) }, enabled = total > 0 && onReplaceAll != null) { Text(stringResource(R.string.replace_all), maxLines = 1) }
+                    }
+                }
+            }
+            // Compact: one row under the fields holds the tools, the step
+            // arrows when narrow, and Replace / Replace all while replacing.
+            if (compact) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                tools()
+                if (narrow) steps()
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                if (replacing && onReplace != null && !narrow) {
                     TextButton({ onReplace(replacement) }, enabled = total > 0) { Text(stringResource(R.string.replace), maxLines = 1) }
                     TextButton({ onReplaceAll?.invoke(replacement) }, enabled = total > 0 && onReplaceAll != null) { Text(stringResource(R.string.replace_all), maxLines = 1) }
                 }
             }
-        } }
+            if (narrow && replacing && onReplace != null) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End) {
+                TextButton({ onReplace(replacement) }, enabled = total > 0) { Text(stringResource(R.string.replace), maxLines = 1) }
+                TextButton({ onReplaceAll?.invoke(replacement) }, enabled = total > 0 && onReplaceAll != null) { Text(stringResource(R.string.replace_all), maxLines = 1) }
+            }
+        } } }
     }
 }
+
+/** Below these widths the find bar's buttons take a second row, so the field stays usable. */
+internal val FIND_BAR_COMPACT_WIDTH = 440.dp
+internal val FIND_BAR_NARROW_WIDTH = 300.dp
 
 /** Match case, whole word and regular expression, as on the desktop find bars. */
 @Composable
