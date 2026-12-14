@@ -250,7 +250,18 @@ internal class NativeLiveEditor(
         if (cards != calloutCards || plain != plainCards || codes != codeCards) { calloutCards = cards; plainCards = plain; codeCards = codes; invalidate() }
         val inCard = { start: Int -> cards.any { start in it } }
         val inFence = { start: Int -> fences.any { start in it } }
-        fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) want(Indent(0, (CARD_INSET * density).toInt(), look), fence.first, fence.last + 1) }
+        fences.forEach { fence ->
+            if (!valid(fence.first, fence.last + 1)) return@forEach
+            want(Indent(0, (CARD_INSET * density).toInt(), look), fence.first, fence.last + 1)
+            // Read's colours for the code inside (keywords, strings, numbers, comments).
+            if (!near(fence.first, fence.last + 1)) return@forEach
+            val opening = editable.indexOf('\n', fence.first).let { if (it < 0 || it > fence.last) return@forEach else it }
+            val closing = editable.lastIndexOf('\n', fence.last).coerceAtLeast(opening)
+            val language = editable.subSequence(fence.first, opening).toString().trim().trimStart('`', '~').trim().substringBefore(' ').substringBefore('{')
+            codeTokens(editable.subSequence(opening + 1, closing), language).forEach { (kind, start, end) ->
+                want(CodeToken(kind, look), opening + 1 + start, opening + 1 + end)
+            }
+        }
         layout.styles.forEach { item ->
             if (!valid(item.start, item.end)) return@forEach
             if (sourceMode) {
@@ -1010,6 +1021,19 @@ internal class NativeLiveEditor(
                 "code" -> if (level == 0) paint.bgColor = look.surface
             }
             if (kind == "calloutTitle") paint.color = look.accent
+        }
+    }
+
+    /** Read's code colours on Live's fenced code. Colour only, so it never re-lays out. */
+    private class CodeToken(val kind: Int, val look: LiveLook) : android.text.style.CharacterStyle(), LiveMark {
+        override val key = "k$kind${look.hashCode()}"
+        override fun updateDrawState(paint: TextPaint) {
+            when (kind) {
+                TOKEN_COMMENT -> { paint.color = look.faint; paint.textSkewX = -0.2f }
+                TOKEN_STRING -> paint.color = if (look.dark) 0xFF8BD5A0.toInt() else 0xFF1E7A3C.toInt()
+                TOKEN_NUMBER -> paint.color = if (look.dark) 0xFFF2B866.toInt() else 0xFFA0570B.toInt()
+                else -> { paint.color = look.accent; paint.isFakeBoldText = true }
+            }
         }
     }
 

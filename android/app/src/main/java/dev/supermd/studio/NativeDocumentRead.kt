@@ -1168,27 +1168,52 @@ private val CODE_KEYWORDS = ("and as assert async await break case catch class c
     "typeof use val var void when where while with yield").split(' ').toSet()
 private val CODE_TOKENS = Regex("""(#[^\n]*|//[^\n]*|/\*[\s\S]*?\*/|--[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`]*`)|\b(\d[\d_.xXa-fA-F]*)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b""")
 
+/** Token kinds [codeTokens] finds. */
+internal const val TOKEN_COMMENT = 0
+internal const val TOKEN_STRING = 1
+internal const val TOKEN_NUMBER = 2
+internal const val TOKEN_KEYWORD = 3
+
+/**
+ * A small, language-agnostic highlighter's tokens: (kind, start, end) for
+ * comments, strings, numbers and keywords. Read and Live colour code alike.
+ */
+internal fun codeTokens(code: CharSequence, language: String): List<Triple<Int, Int, Int>> {
+    val lang = language.lowercase(Locale.ROOT)
+    if (code.length > 60_000 || lang in setOf("", "text", "txt", "plain", "markdown", "md")) return emptyList()
+    // '#' starts a comment only in languages that use it, and '--' only in SQL/Lua/Haskell.
+    val hashComments = lang in setOf("python", "py", "sh", "bash", "zsh", "shell", "ruby", "rb", "r", "yaml", "yml", "toml", "perl", "make", "makefile", "dockerfile", "nix", "conf", "ini")
+    val dashComments = lang in setOf("sql", "lua", "haskell", "hs")
+    val out = ArrayList<Triple<Int, Int, Int>>()
+    CODE_TOKENS.findAll(code).forEach { match ->
+        val (comment, string, number, word) = match.destructured
+        val kind = when {
+            comment.isNotEmpty() -> when {
+                comment.startsWith("#") && !hashComments -> -1
+                comment.startsWith("--") && !dashComments -> -1
+                else -> TOKEN_COMMENT
+            }
+            string.isNotEmpty() -> TOKEN_STRING
+            number.isNotEmpty() -> TOKEN_NUMBER
+            word in CODE_KEYWORDS -> TOKEN_KEYWORD
+            else -> -1
+        }
+        if (kind >= 0) out += Triple(kind, match.range.first, match.range.last + 1)
+    }
+    return out
+}
+
 /** A small, language-agnostic highlighter: comments, strings, numbers, keywords. */
 internal fun highlightCode(code: String, language: String, colours: CodeColours): androidx.compose.ui.text.AnnotatedString = buildAnnotatedString {
     append(code)
-    if (code.length > 60_000 || language in setOf("", "text", "txt", "plain", "markdown", "md")) return@buildAnnotatedString
-    // '#' starts a comment only in languages that use it, and '--' only in SQL/Lua/Haskell.
-    val hashComments = language in setOf("python", "py", "sh", "bash", "zsh", "shell", "ruby", "rb", "r", "yaml", "yml", "toml", "perl", "make", "makefile", "dockerfile", "nix", "conf", "ini")
-    val dashComments = language in setOf("sql", "lua", "haskell", "hs")
-    CODE_TOKENS.findAll(code).forEach { match ->
-        val (comment, string, number, word) = match.destructured
-        val style = when {
-            comment.isNotEmpty() -> when {
-                comment.startsWith("#") && !hashComments -> null
-                comment.startsWith("--") && !dashComments -> null
-                else -> SpanStyle(color = colours.comment, fontStyle = FontStyle.Italic)
-            }
-            string.isNotEmpty() -> SpanStyle(color = colours.string)
-            number.isNotEmpty() -> SpanStyle(color = colours.number)
-            word in CODE_KEYWORDS -> SpanStyle(color = colours.keyword, fontWeight = FontWeight.SemiBold)
-            else -> null
+    codeTokens(code, language).forEach { (kind, start, end) ->
+        val style = when (kind) {
+            TOKEN_COMMENT -> SpanStyle(color = colours.comment, fontStyle = FontStyle.Italic)
+            TOKEN_STRING -> SpanStyle(color = colours.string)
+            TOKEN_NUMBER -> SpanStyle(color = colours.number)
+            else -> SpanStyle(color = colours.keyword, fontWeight = FontWeight.SemiBold)
         }
-        if (style != null) addStyle(style, match.range.first, match.range.last + 1)
+        addStyle(style, start, end)
     }
 }
 
