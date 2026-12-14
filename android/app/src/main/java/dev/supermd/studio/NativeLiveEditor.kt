@@ -122,7 +122,7 @@ internal class NativeLiveEditor(
         schedule(0)
     }
 
-    override fun onTextEdited() { indexDirty = true; editPending = true; schedule(90) }
+    override fun onTextEdited() { indexDirty = true; editPending = true; applyGeneration++; schedule(90) }
 
     /** An edit has not been parsed yet (see [onSelectionChanged]). */
     private var editPending = false
@@ -194,7 +194,7 @@ internal class NativeLiveEditor(
         // Restyle before the screen reaches the edge of the styled range.
         if (visible.first - window.first < MARGIN / 3 && window.first > 0 ||
             window.last - visible.last < MARGIN / 3 && window.last < (text?.length ?: 0) - 1) {
-            restyle(force = true)
+            restyle(force = true, scrolling = true)
             if (sourceMode) return
             val owner = findViewTreeLifecycleOwner() ?: return
             picturesJob?.cancel()
@@ -209,7 +209,11 @@ internal class NativeLiveEditor(
      * syntax and pictures. The caret's line shows its Markdown, so moving the
      * caret or scrolling changes only the few spans that differ.
      */
-    private fun restyle(force: Boolean = false) {
+    /** Bumped by every restyle and edit: spreading chunks of an older pass stop. */
+    private var applyGeneration = 0
+
+    private fun restyle(force: Boolean = false, scrolling: Boolean = false) {
+        applyGeneration++
         val layout = parsed ?: return
         val editable: CharSequence = incoming ?: text ?: return
         // Searches below read a String: indexOf and startsWith on the Editable
@@ -390,20 +394,30 @@ internal class NativeLiveEditor(
         }
         if (fresh || target !is android.text.Spannable) apply()
         else {
-            // The changed stretches, merged where close: each re-lays out on
-            // its own, so a dozen spans spread over the window no longer
-            // re-lay out all the text between the first and the last.
-            val changed = ArrayList<IntRange>(stale.size + adding.size)
-            stale.forEach { changed += target.getSpanStart(it)..target.getSpanEnd(it) }
-            adding.forEach { changed += it.second..it.third }
-            changed.sortBy { it.first }
-            val clusters = ArrayList<IntRange>()
-            for (range in changed) {
-                val last = clusters.lastOrNull()
-                if (last != null && range.first <= last.last + CLUSTER_GAP) clusters[clusters.size - 1] = last.first..maxOf(last.last, range.last)
-                else clusters += range
+            // Changes as (span, start, end, adding): stale ones at where they are now.
+            val changes = ArrayList<Change>(stale.size + adding.size)
+            stale.forEach { changes += Change(it, target.getSpanStart(it), target.getSpanEnd(it), false) }
+            adding.forEach { (span, start, end) -> changes += Change(span, start, end, true) }
+            if (!scrolling || changes.size <= SCROLL_CHUNK) applyChanges(target, changes)
+            else {
+                // Scrolling neared the styled edge: the new stretch is still off
+                // screen, so it is styled over a few frames, nearest first,
+                // instead of one long frame mid-fling.
+                val shown = visibleRange() ?: 0..0
+                val middle = (shown.first + shown.last) / 2
+                val chunks = changes.sortedBy { kotlin.math.abs(it.start - middle) }.chunked(SCROLL_CHUNK)
+                applyChanges(target, chunks[0])
+                val generation = applyGeneration
+                var next = 1
+                postOnAnimation(object : Runnable {
+                    override fun run() {
+                        val now = text as? android.text.Spannable ?: return
+                        if (generation != applyGeneration || now !== target || next >= chunks.size) return
+                        applyChanges(now, chunks[next++])
+                        if (next < chunks.size) postOnAnimation(this)
+                    }
+                })
             }
-            batchedSpans(target, clusters, apply)
         }
         if (fresh) { fresh = false; incoming = null; setQuietly(target) }
     }
@@ -670,6 +684,32 @@ internal class NativeLiveEditor(
      * marker removal reflows [low]..[high] once (sora-editor's lesson: never
      * redo the same line's layout per style).
      */
+    private class Change(val span: Any, val start: Int, val end: Int, val adding: Boolean)
+
+    /**
+     * Applies span changes with their stretches merged where close: each
+     * re-lays out on its own, so a dozen spans spread over the window no
+     * longer re-lay out all the text between the first and the last.
+     */
+    private fun applyChanges(target: android.text.Spannable, changes: List<Change>) {
+        if (changes.isEmpty()) return
+        val length = target.length
+        val ranges = changes.map { it.start..it.end }.sortedBy { it.first }
+        val clusters = ArrayList<IntRange>()
+        for (range in ranges) {
+            val last = clusters.lastOrNull()
+            if (last != null && range.first <= last.last + CLUSTER_GAP) clusters[clusters.size - 1] = last.first..maxOf(last.last, range.last)
+            else clusters += range
+        }
+        // Removals first, then additions in start order (SpannableStringBuilder
+        // sorts on insert; unsorted adds cost quadratic time).
+        val adds = changes.filter { it.adding && it.start >= 0 && it.end <= length && it.start <= it.end }.sortedBy { it.start }
+        batchedSpans(target, clusters) {
+            changes.forEach { if (!it.adding) target.removeSpan(it.span) }
+            adds.forEach { target.setSpan(it.span, it.start, it.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        }
+    }
+
     private fun batchedSpans(target: android.text.Spannable, ranges: List<IntRange>, apply: () -> Unit) {
         val watchers = target.getSpans(0, target.length, android.text.SpanWatcher::class.java).filter {
             val name = it.javaClass.name
@@ -1261,6 +1301,8 @@ internal class NativeLiveEditor(
         const val MARGIN = 6_000
         /** Changes closer than this re-lay out together (one paragraph or so). */
         const val CLUSTER_GAP = 400
+        /** Span changes applied per frame while a scroll styles a new stretch. */
+        const val SCROLL_CHUNK = 60
         /** What Source colours; the rest (indents, rules, pictures) belongs to Live. */
         /** How far a callout card reaches past the text column, and its text's inset (dp). */
         const val CARD_OUT = 10f
