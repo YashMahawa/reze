@@ -965,7 +965,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         suspend fun load(at: Int): Drawn? {
             var isSvg = vector != null
             val plain = runCatching {
-                if (vector != null) Pictures.vector(vector, mermaid != null, context.dark, at)
+                if (vector != null) Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at)
                 else context.openAsset(source)?.let { asset ->
                     raster = !asset.mime.contains("svg")
                     PictureSizes.markRaster(source, raster)
@@ -1031,7 +1031,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
                         return runCatching { ViewerContent.Still(adaptPicture(still.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb())) }.getOrDefault(content)
                     }
                     withContext(Dispatchers.Default) {
-                        if (vector != null) adapt(Pictures.viewerVector(vector, mermaid != null, context.dark, maxSide)?.let { ViewerContent.Still(it.bitmap) }, true)
+                        if (vector != null) adapt(Pictures.viewerVector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), maxSide)?.let { ViewerContent.Still(it.bitmap) }, true)
                         else context.openAsset(source)?.let { asset -> adapt(decodeViewerContent(asset.open, asset.mime, maxSide), asset.mime.contains("svg")) }
                     }
                 })
@@ -1784,6 +1784,14 @@ internal fun Modifier.bottomFade(state: androidx.compose.foundation.ScrollState)
  * - invert-dark: inverted in dark themes only.
  * - contrast: unchanged (the frame adds the backing).
  */
+/**
+ * Whether a diagram is drawn in its dark palette. A Mermaid diagram that the
+ * theme appearance will recolour is drawn light first, as an SVG picture is:
+ * recolouring a dark drawing turned its labels into the paper colour.
+ */
+internal fun vectorDark(mermaid: Boolean, dark: Boolean, svgMode: String): Boolean =
+    dark && (!mermaid || svgMode == "original" || svgMode == "contrast")
+
 internal fun adaptPicture(source: android.graphics.Bitmap, mode: String, dark: Boolean, paper: Int, ink: Int): android.graphics.Bitmap {
     if (mode == "contrast" || mode == "original" || (mode == "invert-dark" && !dark)) return source
     val w = source.width; val h = source.height

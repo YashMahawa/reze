@@ -916,7 +916,7 @@ internal class NativeLiveEditor(
         val look = look
         open(if (element.kind == "diagram") ViewerRequest(context.getString(R.string.viewer_diagram)) { maxSide ->
             val mermaid = element.data.getBoolean(4)
-            Pictures.viewerVector(source, mermaid, dark, maxSide)?.let { ViewerContent.Still(withContext(Dispatchers.Default) { look.adapt(it.bitmap, true) }) }
+            Pictures.viewerVector(source, mermaid, vectorDark(mermaid, dark, look.svgMode), maxSide)?.let { ViewerContent.Still(withContext(Dispatchers.Default) { look.adapt(it.bitmap, true) }) }
         } else ViewerRequest(source.substringAfterLast('/')) { maxSide ->
             openAsset(source)?.let { asset ->
                 when (val content = decodeViewerContent(asset.open, asset.mime, maxSide)) {
@@ -996,7 +996,7 @@ internal class NativeLiveEditor(
                     val maths = tex.zip(Pictures.formulas(tex.map { it to false }, pxPerPt, look.ink)).mapNotNull { (t, d) -> d?.let { t to it } }.toMap()
                     drawTable(source, column, textSize, look, density, maths)
                 }
-                else if (element.kind == "diagram") Pictures.vector(element.data.getString(3), element.data.getBoolean(4), look.dark, column)
+                else if (element.kind == "diagram") Pictures.vector(element.data.getString(3), element.data.getBoolean(4), vectorDark(element.data.getBoolean(4), look.dark, look.svgMode), column)
                     ?.let { Drawn(look.adapt(it.bitmap, true), it.baseline) }
                 else if (element.kind == "image" && YouTubeThumbnails.thumbnailId(element.data.getString(3)) != null) {
                     // A YouTube card, as Read draws it: 16:9 up to the shared cap, the best thumbnail, a play badge.
