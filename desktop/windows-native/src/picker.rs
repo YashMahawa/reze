@@ -17,6 +17,8 @@ const QUERY: i32 = 1001;
 const RESULTS: i32 = 1002;
 
 struct Model<'a> {
+    /// Drawn as the sheet's heading (there is no Win32 caption).
+    title: &'a str,
     choices: &'a [&'a str],
     initial: &'a str,
     command_start: Option<usize>,
@@ -25,6 +27,9 @@ struct Model<'a> {
     visible: RefCell<Vec<usize>>,
     workspace: Option<&'a Workspace<'a>>,
 }
+
+/// The band above the query that holds the sheet's title.
+const TITLE_BAND: i32 = 62;
 
 struct Workspace<'a> {
     notes: &'a [(String, String)],
@@ -118,6 +123,7 @@ unsafe fn choose_model(
     workspace: Option<&Workspace<'_>>,
 ) -> Option<usize> {
     let model = Model {
+        title,
         choices,
         initial,
         command_start,
@@ -396,12 +402,15 @@ unsafe extern "system" fn dialog_proc(
     if msg == WM_INITDIALOG {
         let model = &*(lparam as *const Model<'_>);
         SetWindowLongPtrW(dialog, GWLP_USERDATA, lparam);
+        let scale = |value: i32| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
+        // GTK's sheet: no Win32 caption; the title is drawn (WM_PAINT).
+        sheet_frame(dialog, scale(560), scale(500));
         let mut rect = Default::default();
         GetClientRect(dialog, &mut rect);
-        let scale = |value: i32| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
-        let pad = scale(12);
-        let button_width = scale(84);
-        let bottom = rect.bottom - scale(44);
+        let pad = scale(20);
+        let top = scale(TITLE_BAND);
+        let button_width = scale(96);
+        let bottom = rect.bottom - scale(56);
         let instance = GetModuleHandleW(null());
         for (id, class, text, ex_style, style, x, y, width, height) in [
             (
@@ -412,7 +421,7 @@ unsafe extern "system" fn dialog_proc(
                 ES_AUTOHSCROLL as u32,
                 // Borderless, inside the rounded well WM_PAINT draws.
                 pad + scale(14),
-                pad + scale(2),
+                top + scale(2),
                 rect.right - 2 * pad - scale(28),
                 scale(34),
             ),
@@ -423,9 +432,9 @@ unsafe extern "system" fn dialog_proc(
                 0,
                 (LBS_NOTIFY | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED) as u32,
                 pad,
-                scale(53),
+                top + scale(48),
                 rect.right - 2 * pad,
-                (bottom - scale(60)).max(1),
+                (bottom - top - scale(60)).max(1),
             ),
             (
                 IDOK,
@@ -433,10 +442,10 @@ unsafe extern "system" fn dialog_proc(
                 "Select",
                 0,
                 BS_OWNERDRAW as u32,
-                rect.right - 2 * (button_width + pad),
+                rect.right - 2 * button_width - pad - scale(8),
                 bottom,
                 button_width,
-                scale(32),
+                scale(36),
             ),
             (
                 IDCANCEL,
@@ -447,7 +456,7 @@ unsafe extern "system" fn dialog_proc(
                 rect.right - button_width - pad,
                 bottom,
                 button_width,
-                scale(32),
+                scale(36),
             ),
         ] {
             // The query is Reze's drawn field, not a stock EDIT.
@@ -533,8 +542,9 @@ unsafe extern "system" fn dialog_proc(
         let mut client = Default::default();
         GetClientRect(dialog, &mut client);
         let scale = |value: i32| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
-        let pad = scale(12);
-        let well = RECT { left: pad, top: pad, right: client.right - pad, bottom: pad + scale(38) };
+        let pad = scale(20);
+        let top = scale(TITLE_BAND);
+        let well = RECT { left: pad, top, right: client.right - pad, bottom: top + scale(38) };
         let theme = &model.theme;
         let focused = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() == GetDlgItem(dialog, QUERY);
         // GTK's focused entry: an accent outline (the owner's accent).
@@ -543,10 +553,28 @@ unsafe extern "system" fn dialog_proc(
             _ => crate::platform::mix(theme.background, theme.text, if focused { 70 } else { 22 }),
         };
         if let Some(canvas) = &model.chrome {
+            let edge = crate::platform::mix(theme.background, theme.text, 16);
+            let sheet = sheet_radius(dialog) as f32;
             let _ = canvas.paint(dc, client, theme.background, |canvas| {
+                // The hairline the rounded window region would cut off.
+                canvas.rounded(RECT { right: client.right - 1, bottom: client.bottom - 1, ..client }, sheet, theme.background, Some(edge));
                 canvas.rounded(well, scale(19) as f32, theme.control, Some(outline));
             });
         }
+        // The title, as GTK's sheet heading (19 px, semibold).
+        let mut face = std::mem::zeroed::<LOGFONTW>();
+        GetObjectW(crate::platform::ui_font(dialog) as HGDIOBJ, std::mem::size_of::<LOGFONTW>() as i32, (&mut face as *mut LOGFONTW).cast());
+        face.lfHeight = -scale(19);
+        face.lfWeight = 600;
+        let heading = CreateFontIndirectW(&face);
+        let old = SelectObject(dc, heading as HGDIOBJ);
+        SetBkMode(dc, TRANSPARENT as i32);
+        SetTextColor(dc, theme.text);
+        let title = wide(crate::i18n::tr(model.title));
+        let mut at = RECT { left: scale(24), top: scale(18), right: client.right - scale(24), bottom: top - scale(6) };
+        DrawTextW(dc, title.as_ptr(), title.len() as i32 - 1, &mut at, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(dc, old);
+        DeleteObject(heading as HGDIOBJ);
         EndPaint(dialog, &paint);
         return 1;
     }

@@ -290,7 +290,7 @@ mod win {
             HiDpi::GetDpiForWindow,
             Input::{
                 Ime::{ImmGetContext, ImmReleaseContext, ImmSetCompositionFontW, ImmSetCompositionWindow, CFS_POINT, COMPOSITIONFORM},
-                KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_MENU, VK_SHIFT},
+                KeyboardAndMouse::{GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_MENU, VK_SHIFT},
             },
             WindowsAndMessaging::*,
         },
@@ -712,6 +712,51 @@ mod win {
             WM_PASTE => {
                 let did = paste(hwnd, &mut cell.borrow_mut());
                 changed(hwnd, cell, did);
+                0
+            }
+            // GTK's entry menu, drawn as Reze's other menus (no stock one).
+            WM_CONTEXTMENU => {
+                let Some(colors) = crate::notice::COLORS.lock().ok().and_then(|colors| *colors) else { return 0 };
+                if GetFocus() != hwnd {
+                    SetFocus(hwnd);
+                }
+                let mut point = POINT { x: l as i16 as i32, y: (l >> 16) as i16 as i32 };
+                if l == -1 {
+                    // From the keyboard (Shift+F10, the menu key): under the field.
+                    let mut rect = RECT::default();
+                    GetWindowRect(hwnd, &mut rect);
+                    point = POINT { x: rect.left, y: rect.bottom };
+                }
+                let (has_selection, has_text, can_undo) = {
+                    let state = cell.borrow();
+                    (!state.model.selected().is_empty(), !state.model.text.is_empty(), state.model.can_undo())
+                };
+                let secret = password(hwnd);
+                let pasteable = windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable(13) != 0;
+                let tr = crate::i18n::tr;
+                let items = [
+                    crate::menu::Item::new(1, tr("Undo")).shortcut("Ctrl+Z").enabled(can_undo),
+                    crate::menu::Item::new(2, tr("Cut")).shortcut("Ctrl+X").enabled(has_selection && !secret).group(),
+                    crate::menu::Item::new(3, tr("Copy")).shortcut("Ctrl+C").enabled(has_selection && !secret),
+                    crate::menu::Item::new(4, tr("Paste")).shortcut("Ctrl+V").enabled(pasteable),
+                    crate::menu::Item::new(5, tr("Delete")).enabled(has_selection),
+                    crate::menu::Item::new(6, tr("Select all")).shortcut("Ctrl+A").enabled(has_text).group(),
+                ];
+                let anchor = RECT { left: point.x, top: point.y, right: point.x, bottom: point.y };
+                let style = crate::menu::Style { background: colors.background, selected: colors.button, ink: colors.text, font: colors.font as HFONT };
+                let message = match crate::menu::show(hwnd, anchor, &items, style) {
+                    1 => EM_UNDO,
+                    2 => WM_CUT,
+                    3 => WM_COPY,
+                    4 => WM_PASTE,
+                    5 => WM_CLEAR,
+                    6 => {
+                        SendMessageW(hwnd, EM_SETSEL, 0, -1);
+                        return 0;
+                    }
+                    _ => return 0,
+                };
+                SendMessageW(hwnd, message, 0, 0);
                 0
             }
             // As EDIT: chars and arrows come here; Tab, Enter and Escape go
