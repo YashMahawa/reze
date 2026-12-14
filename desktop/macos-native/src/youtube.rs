@@ -1,7 +1,8 @@
 //! YouTube cards in Read, as GTK draws them: the video's thumbnail with
 //! rounded corners, its title over a dark fade along the top and the red
-//! play button in the middle. Thumbnails come from img.youtube.com once,
-//! fetched with the system's curl off the main thread, and are kept in
+//! play button in the middle. The best thumbnail YouTube has (1280×720,
+//! else 640×480, else 480×360; the shared rules in smd_document) comes
+//! once, fetched with the system's curl off the main thread, and is kept in
 //! ~/Library/Caches/Reze/youtube; offline, the card says so. With
 //! Settings › Show YouTube thumbnails off, nothing is fetched and the card is a
 //! placeholder that says previews are off.
@@ -18,7 +19,7 @@ use objc2_foundation::{NSAttributedString, NSData, NSPoint, NSRect, NSSize};
 
 use crate::chrome::{draw_text, manrope};
 
-/// GTK's card: 640 by 360, an 18-point radius.
+/// GTK's card grid: 640 by 360, an 18-point radius, scaled to the card.
 const SIZE: (f64, f64) = (640.0, 360.0);
 
 /// Settings › Show YouTube thumbnails (saved as `web_previews`, on by default):
@@ -62,9 +63,9 @@ fn valid(id: &str) -> bool {
 /// The cached thumbnail's JPEG bytes, or `None` (and a fetch begins, which
 /// asks the app to lay the note out again when it lands).
 fn thumbnail(id: &str) -> Option<Vec<u8>> {
-    let path = folder()?.join(format!("{id}.jpg"));
+    let path = folder()?.join(smd_document::editing::youtube_thumbnail_file(id));
     if let Ok(bytes) = std::fs::read(&path) {
-        if bytes.starts_with(&[0xff, 0xd8]) {
+        if smd_document::editing::youtube_thumbnail_usable(&bytes) {
             return Some(bytes);
         }
     }
@@ -87,21 +88,28 @@ fn fetch(id: &str, path: PathBuf) {
     let done = std::sync::Arc::new(Mutex::new(None::<bool>));
     let signal = done.clone();
     std::thread::spawn(move || {
-        let url = smd_document::editing::youtube_thumbnail(&id);
-        let output = std::process::Command::new("/usr/bin/curl")
-            .args(["--silent", "--fail", "--location", "--proto", "=https", "--connect-timeout", "4", "--max-time", "10"])
-            .args(["--max-filesize", "2000000", "--", &url])
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()
-            .filter(|output| output.status.success() && output.stdout.starts_with(&[0xff, 0xd8]));
+        // --fail: a missing size (404) is no body; a 200 placeholder is
+        // caught by the shared size check.
+        let get = |url: &str| {
+            std::process::Command::new("/usr/bin/curl")
+                .args(["--silent", "--fail", "--location", "--proto", "=https", "--connect-timeout", "4", "--max-time", "10"])
+                .args(["--max-filesize", "2000000", "--", url])
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .map(|output| output.stdout)
+        };
+        let output = smd_document::editing::youtube_best_thumbnail(&id, get);
         let saved = output.is_some_and(|output| {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
+                // The 480×360 copy older versions kept.
+                let _ = std::fs::remove_file(parent.join(format!("{id}.jpg")));
             }
             let partial = path.with_extension("part");
-            std::fs::write(&partial, &output.stdout).is_ok() && std::fs::rename(&partial, &path).is_ok()
+            std::fs::write(&partial, &output).is_ok() && std::fs::rename(&partial, &path).is_ok()
         });
         if !saved {
             if let Ok(mut failed) = FAILED.lock() {
@@ -133,13 +141,15 @@ pub fn watch(done: std::sync::Arc<Mutex<Option<bool>>>) {
     }
 }
 
-/// The card for video `id` titled `title`, at most `room` wide.
+/// The card for video `id` titled `title`: 16:9, as wide as `room` up to
+/// the shared cap (the view's zoom magnifies it with the page).
 pub fn card(id: &str, title: &str, room: f64) -> Option<Retained<NSAttributedString>> {
     if !valid(id) {
         return None;
     }
-    let scale = (room / SIZE.0).min(1.0);
-    let (width, height) = ((SIZE.0 * scale).floor(), (SIZE.1 * scale).floor());
+    let (width, height) = smd_document::editing::youtube_card_size(room, 1.0);
+    let (width, height) = (width.floor(), height.floor());
+    let scale = width / SIZE.0;
     let title: String = if title.chars().count() > 44 { title.chars().take(43).collect::<String>().trim_end().to_owned() + "…" } else { title.to_owned() };
     let title = if title.trim().is_empty() || title == "YouTube video" { "YouTube".to_owned() } else { title.trim().to_owned() };
     let previews = web_previews();
@@ -153,13 +163,14 @@ pub fn card(id: &str, title: &str, room: f64) -> Option<Retained<NSAttributedStr
         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, radius, radius).addClip();
         match &picture {
             Some(image) => {
-                // Fill the card, cropping the 4:3 thumbnail's bars.
+                // Fill the card with the thumbnail's 16:9 part: a 4:3
+                // one loses its letterbox bars.
                 let size = image.size();
-                let fill = (width / size.width.max(1.0)).max(height / size.height.max(1.0));
-                let (w, h) = (size.width * fill, size.height * fill);
-                let at = NSRect::new(NSPoint::new((width - w) / 2.0, (height - h) / 2.0), NSSize::new(w, h));
+                let (x, y, w, h) = smd_document::editing::youtube_thumbnail_crop(size.width.max(1.0) as u32, size.height.max(1.0) as u32);
+                // AppKit's image space starts at the bottom; the crop is centred, so alike.
+                let from = NSRect::new(NSPoint::new(f64::from(x), f64::from(y)), NSSize::new(f64::from(w), f64::from(h)));
                 #[allow(unused_unsafe)]
-                unsafe { image.drawInRect_fromRect_operation_fraction_respectFlipped_hints(at, NSRect::ZERO, NSCompositingOperation::SourceOver, 1.0, true, None) };
+                unsafe { image.drawInRect_fromRect_operation_fraction_respectFlipped_hints(bounds, from, NSCompositingOperation::SourceOver, 1.0, true, None) };
             }
             None => {
                 NSColor::colorWithSRGBRed_green_blue_alpha(0x1f as f64 / 255.0, 0x22 as f64 / 255.0, 0x29 as f64 / 255.0, 1.0).setFill();
