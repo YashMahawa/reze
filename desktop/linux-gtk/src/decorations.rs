@@ -585,10 +585,14 @@ mod imp {
                             let height = ((bottom + last_height) as f32 - trim - top).max(1.0);
                             let area = graphene::Rect::new(x, top, width, height);
                             let shape = gsk::RoundedRect::from_rect(area, 14.0);
+                            // A plain quote (no icon) is quieter, as on Android.
+                            let plain = icon.is_none();
                             let mut fill = accent;
-                            fill.set_alpha(0.08);
+                            fill.set_alpha(if plain { 0.05 } else { 0.08 });
                             let mut edge = accent;
-                            edge.set_alpha(0.36);
+                            edge.set_alpha(if plain { 0.3 } else { 0.36 });
+                            let mut ink = accent;
+                            ink.set_alpha(if plain { 0.5 } else { 1.0 });
                             snapshot.push_rounded_clip(&shape);
                             snapshot.append_color(&crate::appearance::Skin::role("surface"), &area);
                             snapshot.append_color(&fill, &area);
@@ -599,7 +603,7 @@ mod imp {
                             let corner = graphene::Size::new(4.0, 4.0);
                             let none = graphene::Size::zero();
                             snapshot.push_rounded_clip(&gsk::RoundedRect::new(bar, none, corner, corner, none));
-                            snapshot.append_color(&accent, &bar);
+                            snapshot.append_color(&ink, &bar);
                             snapshot.pop();
                             if let Some(svg) = icon {
                                 let title = view.iter_location(&from);

@@ -2854,6 +2854,8 @@ fn preview_buffer_with(
         .left_margin(23)
         .right_margin(20)
         .build();
+    // Each deeper level of a nested quote steps in again.
+    let quote_nested = gtk::TextTag::builder().accumulative_margin(true).left_margin(20).build();
     let display_math = gtk::TextTag::builder()
         .name("display-graphic")
         .justification(gtk::Justification::Center)
@@ -2927,6 +2929,7 @@ fn preview_buffer_with(
         &math_source,
         &rule_line,
         &quote,
+        &quote_nested,
         &display_math,
         &widget_line,
         &callout_title,
@@ -2975,6 +2978,14 @@ fn preview_buffer_with(
     let mut graphics = Vec::new();
     let mut decorations = Vec::new();
     let mut active_callout: Option<(i32, gdk::RGBA, usize, &'static str)> = None;
+    // A plain quote's card, as Android's: its start and first flow.
+    let mut active_quote: Option<(i32, usize)> = None;
+    let close_quote = |active: &mut Option<(i32, usize)>, flows: &mut Vec<Flow>, decorations: &mut Vec<Decoration>, end: i32| {
+        if let Some((begin, first)) = active.take() {
+            reader_layout::close_callout(flows, first, em, decorations.len());
+            decorations.push(Decoration { start: begin, end, kind: Kind::Callout(crate::appearance::Skin::role("muted"), 0.0, 0.0, None) });
+        }
+    };
     let mut callout_titles = Vec::new();
     let mut outline = Vec::new();
     let mut offset = 0_i32;
@@ -3013,6 +3024,9 @@ fn preview_buffer_with(
         })
         .collect();
     while let Some((index, block)) = rows.next() {
+        if active_quote.is_some() && (block.quote_depth == 0 || block.callout_start.is_some() || index < hidden_until) {
+            close_quote(&mut active_quote, &mut flows, &mut decorations, offset.saturating_sub(1));
+        }
         let details = block.details.map(|details| {
             details_seen += 1;
             (details_seen - 1, details.open != toggled.contains(&(details_seen - 1)), details.body)
@@ -3051,6 +3065,9 @@ fn preview_buffer_with(
         let start_byte = text.len();
         if let Some(kind) = block.callout_start.as_deref() {
             active_callout = Some((start, decorations::callout_color(kind), flows.len(), decorations::callout_icon(kind)));
+        }
+        if block.quote_depth > 0 && active_callout.is_none() && active_quote.is_none() && index >= hidden_until {
+            active_quote = Some((start, flows.len()));
         }
         // A foldable callout: its title toggles it; folded, only the title
         // shows and the callout's other blocks are skipped (as `<details>`).
@@ -3431,6 +3448,9 @@ fn preview_buffer_with(
         if block.quote_depth > 0 {
             ranges.push(((quote).clone(), start, offset));
         }
+        if block.quote_depth > 1 {
+            ranges.push((quote_nested.clone(), start, offset));
+        }
         if let Some((begin, accent, first, icon)) = active_callout {
             if begin == start {
                 let end = start
@@ -3473,6 +3493,7 @@ fn preview_buffer_with(
         }
         flows.push(flow);
     }
+    close_quote(&mut active_quote, &mut flows, &mut decorations, offset.saturating_sub(1));
     buffer.set_text(&text);
     buffer.apply_tag(&body, &buffer.start_iter(), &buffer.end_iter());
     for (tag, start, end) in ranges {
