@@ -110,7 +110,7 @@
     <string name="welcome_title_2">Faites-en votre espace</string>
     <string name="welcome_title_3">Votre prochaine idée claire</string>
     <string name="step_of">%1$d sur %2$d</string>
-    <string name="welcome_body_1a">Un endroit calme pour les notes, les équations et les idées. Des fichiers ordinaires, sans coffre ni compte.</string>
+    <string name="welcome_body_1a">Un endroit calme pour les notes, les équations et les idées. Des fichiers ordinaires dans vos propres dossiers, sans compte.</string>
     <string name="welcome_body_1b">Écrivez en Direct, éditez précisément en Source, ou lisez tranquillement en Lecture. Les tablettes ont aussi Partagé.</string>
     <string name="welcome_body_3a">Découvrez équations, curseurs et diagrammes dans l\'exemple. Les PDF sont composés localement, y compris sur cet appareil.</string>
     <string name="welcome_body_3b">Python ne s\'exécute que lorsque vous appuyez sur Exécuter. N\'exécutez que du code de confiance.</string>

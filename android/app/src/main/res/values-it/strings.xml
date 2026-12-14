@@ -110,7 +110,7 @@
     <string name="welcome_title_2">Rendilo comodo</string>
     <string name="welcome_title_3">La tua prossima idea chiara</string>
     <string name="step_of">%1$d di %2$d</string>
-    <string name="welcome_body_1a">Un luogo tranquillo per note, equazioni e idee. File normali, nessun archivio, nessun account.</string>
+    <string name="welcome_body_1a">Un luogo tranquillo per note, equazioni e idee. File normali nelle tue cartelle, nessun account.</string>
     <string name="welcome_body_1b">Scrivi in Live, modifica con precisione in Sorgente o leggi con calma in Lettura. Sui tablet c\'è anche Diviso.</string>
     <string name="welcome_body_3a">Esplora equazioni, cursori e diagrammi nell\'esempio. I PDF sono composti in locale, anche su questo dispositivo.</string>
     <string name="welcome_body_3b">Python viene eseguito solo quando premi Esegui. Esegui solo codice di cui ti fidi.</string>

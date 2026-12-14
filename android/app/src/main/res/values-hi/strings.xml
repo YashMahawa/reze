@@ -109,7 +109,7 @@
     <string name="welcome_title_2">इसे अपने अनुसार बनाएँ</string>
     <string name="welcome_title_3">आपका अगला स्पष्ट विचार</string>
     <string name="step_of">%2$d में से %1$d</string>
-    <string name="welcome_body_1a">नोट्स, समीकरणों और विचारों के लिए एक शांत जगह। सामान्य फ़ाइलें, न वॉल्ट, न खाता।</string>
+    <string name="welcome_body_1a">नोट्स, समीकरणों और विचारों के लिए एक शांत जगह। आपके अपने फ़ोल्डरों में सामान्य फ़ाइलें, कोई खाता नहीं।</string>
     <string name="welcome_body_1b">लाइव में लिखें, सोर्स में सटीक बदलाव करें, या पढ़ें मोड में आराम से पढ़ें। टैबलेट पर स्प्लिट भी है।</string>
     <string name="welcome_body_3a">सैंपल में समीकरण, स्लाइडर और आरेख देखें। PDF इसी डिवाइस पर स्थानीय रूप से टाइपसेट होते हैं।</string>
     <string name="welcome_body_3b">Python तभी चलता है जब आप चलाएँ दबाते हैं। केवल भरोसेमंद कोड चलाएँ।</string>

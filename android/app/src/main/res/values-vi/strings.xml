@@ -108,7 +108,7 @@
     <string name="welcome_title_2">Tùy chỉnh theo ý bạn</string>
     <string name="welcome_title_3">Ý tưởng rõ ràng tiếp theo của bạn</string>
     <string name="step_of">%1$d / %2$d</string>
-    <string name="welcome_body_1a">Một không gian yên tĩnh cho ghi chú, phương trình và ý tưởng. Tệp thông thường, không kho lưu trữ, không tài khoản.</string>
+    <string name="welcome_body_1a">Một không gian yên tĩnh cho ghi chú, phương trình và ý tưởng. Tệp thông thường trong thư mục của bạn, không cần tài khoản.</string>
     <string name="welcome_body_1b">Viết ở chế độ Trực tiếp, chỉnh sửa chính xác ở Mã nguồn, hoặc đọc thư thái ở chế độ Đọc. Máy tính bảng còn có chế độ Chia đôi.</string>
     <string name="welcome_body_3a">Khám phá phương trình, thanh trượt và sơ đồ trong ví dụ. PDF được dàn trang cục bộ, kể cả trên thiết bị này.</string>
     <string name="welcome_body_3b">Python chỉ chạy khi bạn nhấn Chạy. Chỉ chạy mã bạn tin tưởng.</string>

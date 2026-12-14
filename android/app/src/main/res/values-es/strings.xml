@@ -110,7 +110,7 @@
     <string name="welcome_title_2">Ponlo a tu gusto</string>
     <string name="welcome_title_3">Tu próxima idea clara</string>
     <string name="step_of">%1$d de %2$d</string>
-    <string name="welcome_body_1a">Un lugar tranquilo para notas, ecuaciones e ideas. Archivos normales, sin bóveda ni cuenta.</string>
+    <string name="welcome_body_1a">Un lugar tranquilo para notas, ecuaciones e ideas. Archivos normales en tus propias carpetas, sin cuenta.</string>
     <string name="welcome_body_1b">Escribe en En vivo, edita con precisión en Código o lee con calma en Lectura. Las tabletas también tienen Dividido.</string>
     <string name="welcome_body_3a">Explora ecuaciones, controles deslizantes y diagramas en el ejemplo. Los PDF se componen localmente, también en este dispositivo.</string>
     <string name="welcome_body_3b">Python solo se ejecuta cuando pulsas Ejecutar. Ejecuta solo código de confianza.</string>

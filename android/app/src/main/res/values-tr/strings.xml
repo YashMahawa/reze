@@ -109,7 +109,7 @@
     <string name="welcome_title_2">Size göre ayarlayın</string>
     <string name="welcome_title_3">Bir sonraki net fikriniz</string>
     <string name="step_of">%1$d / %2$d</string>
-    <string name="welcome_body_1a">Notlar, denklemler ve fikirler için sakin bir alan. Düz dosyalar; kasa yok, hesap yok.</string>
+    <string name="welcome_body_1a">Notlar, denklemler ve fikirler için sakin bir alan. Kendi klasörlerinizde düz dosyalar; hesap yok.</string>
     <string name="welcome_body_1b">Canlı modda yazın, Kaynak modunda hassas düzenleyin ya da Okuma modunda rahatça okuyun. Tabletlerde Bölünmüş mod da var.</string>
     <string name="welcome_body_3a">Örnekteki denklemleri, kaydırıcıları ve diyagramları keşfedin. PDF\'ler yerel olarak dizilir, bu cihazda da.</string>
     <string name="welcome_body_3b">Python yalnızca Çalıştır\'a dokunduğunuzda çalışır. Yalnızca güvendiğiniz kodu çalıştırın.</string>

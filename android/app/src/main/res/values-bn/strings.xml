@@ -109,7 +109,7 @@
     <string name="welcome_title_2">নিজের মতো করে নিন</string>
     <string name="welcome_title_3">আপনার পরের স্পষ্ট ভাবনা</string>
     <string name="step_of">%2$d-এর মধ্যে %1$d</string>
-    <string name="welcome_body_1a">নোট, সমীকরণ ও ভাবনার জন্য এক শান্ত জায়গা। সাধারণ ফাইল, কোনো ভল্ট নেই, কোনো অ্যাকাউন্ট নেই।</string>
+    <string name="welcome_body_1a">নোট, সমীকরণ ও ভাবনার জন্য এক শান্ত জায়গা। আপনার নিজের ফোল্ডারে সাধারণ ফাইল, কোনো অ্যাকাউন্ট নেই।</string>
     <string name="welcome_body_1b">লাইভে লিখুন, সোর্সে নিখুঁতভাবে সম্পাদনা করুন, বা পড়ুন মোডে শান্তভাবে পড়ুন। ট্যাবলেটে বিভক্ত মোডও আছে।</string>
     <string name="welcome_body_3a">নমুনায় সমীকরণ, স্লাইডার ও ডায়াগ্রাম ঘুরে দেখুন। PDF স্থানীয়ভাবে তৈরি হয়, এই ডিভাইসেও।</string>
     <string name="welcome_body_3b">Python শুধু চালান-এ ট্যাপ করলেই চলে। শুধু বিশ্বাসযোগ্য কোড চালান।</string>

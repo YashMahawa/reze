@@ -108,7 +108,7 @@
     <string name="welcome_title_2">使いやすく整えましょう</string>
     <string name="welcome_title_3">次のひらめきを、すっきりと</string>
     <string name="step_of">%1$d / %2$d</string>
-    <string name="welcome_body_1a">ノート、数式、アイデアのための静かな場所。普通のファイルを使い、保管庫もアカウントも不要です。</string>
+    <string name="welcome_body_1a">ノート、数式、アイデアのための静かな場所。自分のフォルダーにある普通のファイルを使い、アカウントは不要です。</string>
     <string name="welcome_body_1b">ライブで書き、ソースで細かく編集し、閲覧で落ち着いて読めます。タブレットでは分割表示も使えます。</string>
     <string name="welcome_body_3a">サンプルで数式、スライダー、図を試してみましょう。PDF はこの端末上でもローカルに組版されます。</string>
     <string name="welcome_body_3b">Python は「実行」を押したときだけ動きます。信頼できるコードだけを実行してください。</string>

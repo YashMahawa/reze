@@ -111,7 +111,7 @@
     <string name="welcome_title_2">Dostosuj do siebie</string>
     <string name="welcome_title_3">Twoja następna jasna myśl</string>
     <string name="step_of">%1$d z %2$d</string>
-    <string name="welcome_body_1a">Spokojne miejsce na notatki, równania i pomysły. Zwykłe pliki, bez sejfu i bez konta.</string>
+    <string name="welcome_body_1a">Spokojne miejsce na notatki, równania i pomysły. Zwykłe pliki we własnych folderach, bez konta.</string>
     <string name="welcome_body_1b">Pisz w trybie Na żywo, precyzyjnie edytuj w Źródle albo spokojnie czytaj w trybie Czytanie. Na tabletach jest też Podział.</string>
     <string name="welcome_body_3a">Poznaj równania, suwaki i diagramy w przykładzie. Pliki PDF są składane lokalnie, także na tym urządzeniu.</string>
     <string name="welcome_body_3b">Python działa tylko po naciśnięciu Uruchom. Uruchamiaj tylko zaufany kod.</string>

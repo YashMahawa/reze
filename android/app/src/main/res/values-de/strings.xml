@@ -109,7 +109,7 @@
     <string name="welcome_title_2">Mach es dir bequem</string>
     <string name="welcome_title_3">Dein nächster klarer Gedanke</string>
     <string name="step_of">%1$d von %2$d</string>
-    <string name="welcome_body_1a">Ein ruhiger Ort für Notizen, Gleichungen und Ideen. Gewöhnliche Dateien, kein Vault, kein Konto.</string>
+    <string name="welcome_body_1a">Ein ruhiger Ort für Notizen, Gleichungen und Ideen. Gewöhnliche Dateien in deinen eigenen Ordnern, kein Konto.</string>
     <string name="welcome_body_1b">Schreibe in Live, bearbeite präzise im Quelltext oder lies entspannt im Lesemodus. Tablets bieten zusätzlich die geteilte Ansicht.</string>
     <string name="welcome_body_3a">Entdecke Gleichungen, Schieberegler und Diagramme im Beispiel. PDFs werden lokal gesetzt, auch auf diesem Gerät.</string>
     <string name="welcome_body_3b">Python läuft nur, wenn du auf „Ausführen“ tippst. Führe nur Code aus, dem du vertraust.</string>

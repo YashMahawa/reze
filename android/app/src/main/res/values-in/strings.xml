@@ -108,7 +108,7 @@
     <string name="welcome_title_2">Buat senyaman Anda</string>
     <string name="welcome_title_3">Ide jernih Anda berikutnya</string>
     <string name="step_of">%1$d dari %2$d</string>
-    <string name="welcome_body_1a">Ruang tenang untuk catatan, persamaan, dan ide. File biasa, tanpa vault, tanpa akun.</string>
+    <string name="welcome_body_1a">Ruang tenang untuk catatan, persamaan, dan ide. File biasa di folder Anda sendiri, tanpa akun.</string>
     <string name="welcome_body_1b">Tulis di mode Langsung, sunting dengan presisi di Sumber, atau baca dengan tenang di Baca. Di tablet juga tersedia mode Terbagi.</string>
     <string name="welcome_body_3a">Jelajahi persamaan, penggeser, dan diagram dalam contoh. PDF disusun secara lokal, termasuk di perangkat ini.</string>
     <string name="welcome_body_3b">Python hanya berjalan saat Anda mengetuk Jalankan. Jalankan hanya kode yang Anda percaya.</string>

@@ -113,7 +113,7 @@
     <string name="welcome_title_2">اجعله مريحًا لك</string>
     <string name="welcome_title_3">فكرتك الواضحة التالية</string>
     <string name="step_of">%1$d من %2$d</string>
-    <string name="welcome_body_1a">مكان هادئ للملاحظات والمعادلات والأفكار. ملفات عادية، بلا خزنة ولا حساب.</string>
+    <string name="welcome_body_1a">مكان هادئ للملاحظات والمعادلات والأفكار. ملفات عادية في مجلداتك، بلا حساب.</string>
     <string name="welcome_body_1b">اكتب في الوضع المباشر، وحرّر بدقة في المصدر، أو اقرأ بهدوء في وضع القراءة. وفي الأجهزة اللوحية يتوفر الوضع المقسّم أيضًا.</string>
     <string name="welcome_body_3a">استكشف المعادلات وأشرطة التمرير والمخططات في المثال. تُنضَّد ملفات PDF محليًا، بما في ذلك على هذا الجهاز.</string>
     <string name="welcome_body_3b">لا يعمل Python إلا عند الضغط على تشغيل. لا تشغّل إلا تعليمات برمجية تثق بها.</string>

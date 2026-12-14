@@ -110,7 +110,7 @@
     <string name="welcome_title_2">Deixe do seu jeito</string>
     <string name="welcome_title_3">Sua próxima ideia clara</string>
     <string name="step_of">%1$d de %2$d</string>
-    <string name="welcome_body_1a">Um lugar tranquilo para notas, equações e ideias. Arquivos comuns, sem cofre e sem conta.</string>
+    <string name="welcome_body_1a">Um lugar tranquilo para notas, equações e ideias. Arquivos comuns nas suas próprias pastas, sem conta.</string>
     <string name="welcome_body_1b">Escreva no modo Ao vivo, edite com precisão em Código ou leia com calma em Leitura. Tablets também têm o modo Dividido.</string>
     <string name="welcome_body_3a">Explore equações, controles deslizantes e diagramas no exemplo. Os PDFs são compostos localmente, inclusive neste aparelho.</string>
     <string name="welcome_body_3b">O Python só roda quando você toca em Executar. Execute apenas código confiável.</string>

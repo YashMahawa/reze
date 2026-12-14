@@ -108,7 +108,7 @@
     <string name="welcome_title_2">调整成您喜欢的样子</string>
     <string name="welcome_title_3">记下下一个清晰的想法</string>
     <string name="step_of">第 %1$d 步，共 %2$d 步</string>
-    <string name="welcome_body_1a">一个安静记录笔记、公式和想法的地方。使用普通文件，无需库，也无需账号。</string>
+    <string name="welcome_body_1a">一个安静记录笔记、公式和想法的地方。使用你自己文件夹里的普通文件，无需账号。</string>
     <string name="welcome_body_1b">在“实时”中写作，在“源码”中精确编辑，在“阅读”中安心阅读。平板还支持“分屏”。</string>
     <string name="welcome_body_3a">在示例中体验公式、滑块和图表。PDF 在本地排版，包括在这台设备上。</string>
     <string name="welcome_body_3b">只有点按“运行”时 Python 才会运行。请只运行您信任的代码。</string>

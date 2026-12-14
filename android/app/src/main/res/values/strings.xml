@@ -125,7 +125,7 @@
     <string name="welcome_title_2">Make it comfortable</string>
     <string name="welcome_title_3">Your next clear thought</string>
     <string name="step_of">%1$d of %2$d</string>
-    <string name="welcome_body_1a">A calm place for notes, equations and ideas. Ordinary files, no vault, no account.</string>
+    <string name="welcome_body_1a">A calm place for notes, equations and ideas. Plain files in your own folders, no account.</string>
     <string name="welcome_body_1b">Write in Live, edit precisely in Source, or settle into Read. Tablets also have Split.</string>
     <string name="welcome_body_3a">Explore equations, sliders and diagrams in the sample. PDFs are typeset locally, including on this device.</string>
     <string name="welcome_body_3b">Python runs only when you press Run. Only run code you trust.</string>
