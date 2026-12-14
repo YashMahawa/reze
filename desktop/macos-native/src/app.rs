@@ -619,6 +619,46 @@ define_class!(
             self.set_mode(Mode::Read as u8);
         }
 
+        #[unsafe(method(showSplit:))]
+        fn show_split(&self, _sender: Option<&AnyObject>) {
+            self.set_mode(Mode::Split as u8);
+        }
+
+        /// Find and Find and Replace for the switcher (the menu's items
+        /// carry the action in their tag).
+        #[unsafe(method(findInNote:))]
+        fn find_in_note(&self, _sender: Option<&AnyObject>) {
+            self.find(crate::find_bar::Action::Open);
+        }
+
+        #[unsafe(method(findReplace:))]
+        fn find_replace(&self, _sender: Option<&AnyObject>) {
+            self.find(crate::find_bar::Action::Replace);
+        }
+
+        /// GTK's zoom keys: 10% a step within the slider's range.
+        #[unsafe(method(zoomIn:))]
+        fn zoom_in(&self, _sender: Option<&AnyObject>) {
+            let zoom = (self.zoom() + 10.0).min(crate::chrome_layout::ZOOM_MAX);
+            self.chrome_command(crate::chrome_layout::Command::Zoom(zoom), NSRect::ZERO);
+        }
+
+        #[unsafe(method(zoomOut:))]
+        fn zoom_out(&self, _sender: Option<&AnyObject>) {
+            let zoom = (self.zoom() - 10.0).max(crate::chrome_layout::ZOOM_MIN);
+            self.chrome_command(crate::chrome_layout::Command::Zoom(zoom), NSRect::ZERO);
+        }
+
+        #[unsafe(method(zoomReset:))]
+        fn zoom_reset(&self, _sender: Option<&AnyObject>) {
+            self.chrome_command(crate::chrome_layout::Command::ZoomReset, NSRect::ZERO);
+        }
+
+        #[unsafe(method(studyFullscreen:))]
+        fn study_fullscreen(&self, _sender: Option<&AnyObject>) {
+            self.chrome_command(crate::chrome_layout::Command::Fullscreen, NSRect::ZERO);
+        }
+
         #[unsafe(method(spellReplace:))]
         fn spell_replace(&self, sender: &NSMenuItem) {
             let word = sender.representedObject().and_then(|word| word.downcast::<NSString>().ok());
@@ -1306,6 +1346,11 @@ impl Delegate {
                 item("Live", Some(sel!(showLive:)), "1"),
                 item("Source", Some(sel!(showSource:)), "2"),
                 item("Read", Some(sel!(showRead:)), "3"),
+                item("Split", Some(sel!(showSplit:)), "4"),
+                NSMenuItem::separatorItem(mtm),
+                item("Zoom In", Some(sel!(zoomIn:)), "+"),
+                item("Zoom Out", Some(sel!(zoomOut:)), "-"),
+                item("Actual Size", Some(sel!(zoomReset:)), "0"),
                 NSMenuItem::separatorItem(mtm),
                 sidebar_item,
                 {
