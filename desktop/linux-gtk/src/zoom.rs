@@ -201,20 +201,11 @@ impl Zoom {
                 surface.zoom_now_unfocused(initial);
             }
         }
-        for (name, factor) in [
-            ("zoom-in", 1.1),
-            ("zoom-out", 1.0 / 1.1),
-            ("zoom-reset", 0.0),
-        ] {
+        for (name, direction) in [("zoom-in", 1), ("zoom-out", -1), ("zoom-reset", 0)] {
             let action = gio::SimpleAction::new(name, None);
             let zoom = self.adjustment.clone();
             action.connect_activate(move |_, _| {
-                let value = if factor == 0.0 {
-                    DEFAULT
-                } else {
-                    (zoom.value() * factor).round()
-                };
-                zoom.set_value(value);
+                zoom.set_value(if direction == 0 { DEFAULT } else { step(zoom.value(), direction) });
             });
             actions.add_action(&action);
         }
@@ -327,6 +318,21 @@ fn center(gesture: &gtk::GestureZoom, surface: &zoom_surface::Surface) -> (f64, 
     })
 }
 
+/// The round values keyboard zoom (Ctrl+= and Ctrl+-) steps through, as a
+/// PDF viewer's zoom menu: never 121 % from two ×1.1 steps.
+const STEPS: [f64; 14] = [40.0, 50.0, 67.0, 75.0, 80.0, 90.0, 100.0, 110.0, 125.0, 150.0, 175.0, 200.0, 250.0, 300.0];
+
+/// The next round step above (`direction` 1) or below (-1) `current`; a
+/// value between steps (after a pinch) goes to the neighbouring step.
+fn step(current: f64, direction: i32) -> f64 {
+    let next = if direction > 0 {
+        STEPS.iter().copied().find(|value| *value > current + 0.5)
+    } else {
+        STEPS.iter().rev().copied().find(|value| *value < current - 0.5)
+    };
+    next.unwrap_or(current).clamp(MIN, MAX)
+}
+
 /// Wheel and pinch zoom settle on 100 % when they pass close to it, so
 /// "101 %" never sticks after zooming back.
 /// Leaving 100 % (small steps from it) is never held back.
@@ -355,6 +361,26 @@ mod tests {
     use super::*;
     use gtk::gdk;
     use std::io::Write;
+
+    #[test]
+    fn keyboard_zoom_steps_through_round_values() {
+        let mut value = 100.0;
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            value = step(value, 1);
+            seen.push(value);
+        }
+        assert_eq!(seen, [110.0, 125.0, 150.0, 175.0]);
+        for _ in 0..4 {
+            value = step(value, -1);
+        }
+        assert_eq!(value, 100.0);
+        assert_eq!(step(121.0, 1), 125.0);
+        assert_eq!(step(121.0, -1), 110.0);
+        assert_eq!(step(300.0, 1), 300.0);
+        assert_eq!(step(40.0, -1), 40.0);
+        assert_eq!(step(100.0, -1), 90.0);
+    }
 
     #[gtk::test]
     fn pinch_keeps_the_same_buffer_and_scale_after_release() {

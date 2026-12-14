@@ -44,6 +44,14 @@ mod imp {
         /// pictures and tables re-fit (see `Surface::settle`).
         pub(super) layout_scale: Cell<f64>,
         pub(super) settle: RefCell<Option<glib::SourceId>>,
+        /// With the centre lock on, the reader has scrolled sideways since
+        /// the last zoom: the page stays where they put it (so the line
+        /// starts of a page wider than the pane are reachable) until the
+        /// next zoom centres it again.
+        pub(super) panned: Cell<bool>,
+        /// Set while the allocation configures the sideways adjustment, so
+        /// only the reader's own moves count as `panned`.
+        pub(super) configuring: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -94,9 +102,11 @@ mod imp {
                 // magnified, or the pane narrowed) starts at its line starts.
                 let was_wide = horizontal.upper() > horizontal.page_size() + 0.5;
                 let pending = self.pending_left.take();
-                let value = if super::center_locked() {
+                let value = if super::center_locked() && !self.panned.get() {
                     // Locked: the scrollbar stays in the middle with the page.
                     ((space - f64::from(width)) / 2.0).max(0.0)
+                } else if super::center_locked() {
+                    horizontal.value()
                 } else {
                     pending.unwrap_or_else(|| {
                         if space > f64::from(width) && !was_wide {
@@ -107,6 +117,7 @@ mod imp {
                     })
                 }
                 .clamp(0.0, (space - f64::from(width)).max(0.0));
+                self.configuring.set(true);
                 horizontal.configure(
                     value,
                     0.0,
@@ -115,6 +126,7 @@ mod imp {
                     f64::from(width) * 0.9,
                     f64::from(width),
                 );
+                self.configuring.set(false);
             }
             let x = surface.translation(width, scale);
             crate::formula_texture::set_device_scale(scale * f64::from(surface.scale_factor()));
@@ -234,6 +246,9 @@ impl Surface {
         let target = surface.downgrade();
         horizontal.connect_value_changed(move |_| {
             if let Some(surface) = target.upgrade() {
+                if !surface.imp().configuring.get() && center_locked() {
+                    surface.imp().panned.set(true);
+                }
                 surface.queue_allocate();
             }
         });
@@ -385,9 +400,10 @@ impl Surface {
             return 0.0;
         }
         let (left, space, _) = self.layout(width, scale);
-        let pan = if center_locked() {
+        let pan = if center_locked() && !self.imp().panned.get() {
             // Locked, the page is magnified about the middle of the reading
-            // column: it stays centred however far it is zoomed.
+            // column: it stays centred however far it is zoomed, until the
+            // reader scrolls sideways to reach its edges.
             ((space - f64::from(width)) / 2.0).max(0.0)
         } else {
             self.pan().clamp(0.0, (space - f64::from(width)).max(0.0))
@@ -426,6 +442,8 @@ impl Surface {
         ));
         let point = anchor.unwrap_or_else(|| self.anchor_at(target));
         self.imp().scale.set(Some(scale));
+        // A zoom with the lock on centres the page again.
+        self.imp().panned.set(false);
         let (left, space, room) = self.layout(width, scale);
         let column = self.column(width).0;
         let mut pan = left - column * scale + point.0 * scale - target.0;
@@ -555,7 +573,10 @@ impl Surface {
                 scroll.set_value(top);
             }
         }
-        if dx != 0.0 && !center_locked() {
+        // Locked or not, a page wider than the pane scrolls sideways, so its
+        // line starts are never out of reach; locked, the next zoom centres
+        // it again.
+        if dx != 0.0 {
             if let Some(horizontal) = self.imp().horizontal.borrow().as_ref() {
                 horizontal.set_value(
                     (horizontal.value() + dx)
@@ -911,6 +932,38 @@ mod reflow_tests {
             let middle = (horizontal.upper() - horizontal.page_size()) / 2.0;
             assert!((horizontal.value() - middle).abs() < 1.0, "at {scale}: scrolled to {} of {middle}", horizontal.value());
         }
+        window.close();
+    }
+
+    /// Locked, a page magnified past the pane still scrolls sideways so its
+    /// line starts can be reached; the next zoom centres it again.
+    #[gtk::test]
+    fn a_locked_page_scrolls_to_its_line_starts() {
+        use gtk::prelude::*;
+        super::set_center_lock(true);
+        let view = crate::decorations::ReaderView::new();
+        view.set_left_margin(100);
+        view.set_right_margin(100);
+        let pane = gtk::ScrolledWindow::builder().child(&view).build();
+        let surface = Surface::new(&pane, &pane, &view);
+        let window = gtk::Window::builder().child(&surface).default_width(800).default_height(600).build();
+        window.present();
+        let settle = || for _ in 0..20 {
+            gtk::glib::MainContext::default().iteration(false);
+        };
+        surface.zoom_now(1.5, (100.0, 100.0), None);
+        settle();
+        let width = surface.width();
+        let column_left = |surface: &Surface| surface.translation(width, 1.5) + surface.column(width).0 * 1.5;
+        assert!(column_left(&surface) < 0.0, "a centred 150% column starts off the left edge");
+        surface.scroll_by(-10_000.0, 0.0);
+        settle();
+        assert!(column_left(&surface) >= 0.0, "scrolled left, the line starts are on screen: {}", column_left(&surface));
+        surface.zoom_now(1.5, (100.0, 100.0), None);
+        settle();
+        let (left, column) = surface.column(width);
+        let centre = surface.translation(width, 1.5) + (left + column / 2.0) * 1.5;
+        assert!((centre - f64::from(width) / 2.0).abs() < 2.0, "a new zoom centres the column again: {centre}");
         window.close();
     }
 }
