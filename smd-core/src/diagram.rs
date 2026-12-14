@@ -77,7 +77,9 @@ fn has_external_css_url(value: &str) -> bool {
 
 /// Validate self-contained SVG XML per src/svgImage.ts and ensure xmlns is present.
 pub fn validate_svg(source: &str) -> Result<String> {
-    let trimmed = source.trim();
+    // URLs a chat app turned into Markdown links, put back (smd_document::repair_svg).
+    let repaired = smd_document::repair_svg(source);
+    let trimmed = repaired.trim();
     let doc = Document::parse_with_options(
         trimmed,
         ParsingOptions { allow_dtd: true, ..Default::default() },
@@ -415,6 +417,13 @@ pub fn render_vector_block(lang: &str, code: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::validate_svg;
+
+    #[test]
+    fn svg_with_linked_urls_from_a_chat_still_draws() {
+        let pasted = r#"<svg xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" viewBox="0 0 10 10"><rect width="5" height="5"/></svg>"#;
+        let svg = validate_svg(pasted).expect("repaired SVG");
+        assert!(svg.contains(r#"xmlns="http://www.w3.org/2000/svg""#), "{svg}");
+    }
 
     #[test]
     fn bare_svg_root_gains_the_svg_namespace() {

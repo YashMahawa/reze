@@ -5,6 +5,8 @@
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 
+// Lets files shared with smd-core (visual.rs's diagram.rs) name this crate the same way.
+extern crate self as smd_document;
 mod live;
 pub use live::{
     task_box,
