@@ -363,6 +363,7 @@
  "No export folder": "कोई एक्सपोर्ट फ़ोल्डर नहीं",
  "No inventory has been run.": "अभी तक कोई सूची नहीं बनी।",
  "No matches": "कोई मिलान नहीं",
+ "No notes contain “{query}”": "किसी नोट में “{query}” नहीं है",
  "No matching blocks": "कोई मेल खाता तत्व नहीं",
  "No matching headings": "कोई मेल खाता शीर्षक नहीं",
  "No matching notes. Finish typing to link a new note.": "कोई मेल खाता नोट नहीं। नए नोट से लिंक करने के लिए टाइप करना पूरा करें।",

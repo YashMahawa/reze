@@ -363,6 +363,7 @@
  "No export folder": "Không có thư mục xuất",
  "No inventory has been run.": "Chưa chạy kiểm kê.",
  "No matches": "Không có kết quả",
+ "No notes contain “{query}”": "Không có ghi chú nào chứa “{query}”",
  "No matching blocks": "Không có mục phù hợp",
  "No matching headings": "Không có tiêu đề phù hợp",
  "No matching notes. Finish typing to link a new note.": "Không có ghi chú phù hợp. Gõ tiếp để liên kết tới ghi chú mới.",

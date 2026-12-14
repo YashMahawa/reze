@@ -66,9 +66,23 @@ fn pill_font() -> Retained<NSFont> {
     manrope(15.0, 500.0)
 }
 
-fn spots(size: NSSize) -> Spots {
+/// How tall the card is: only the field and its hint before anything is
+/// typed, the field and an empty state when nothing matched, else the list.
+#[derive(Clone, Copy, PartialEq)]
+enum Fill {
+    Hint,
+    Empty,
+    List,
+}
+
+fn spots(size: NSSize, fill: Fill) -> Spots {
     let w = (size.width - 80.0).clamp(320.0, 700.0);
-    let h = (size.height - 80.0).clamp(240.0, 500.0);
+    let h = match fill {
+        Fill::Hint => 150.0,
+        Fill::Empty => 300.0,
+        Fill::List => (size.height - 80.0).clamp(240.0, 500.0),
+    }
+    .min((size.height - 40.0).max(150.0));
     let card = rect(((size.width - w) / 2.0).round(), ((size.height - h) / 2.0).round(), w, h);
     let (x, y) = (card.origin.x, card.origin.y);
     let diagrams_w = width("Diagram source", &pill_font()).ceil() + 36.0;
@@ -335,7 +349,7 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             let point = self.convertPoint_fromView(event.locationInWindow(), None);
-            let at = spots(self.bounds().size);
+            let at = self.spots();
             if inside(at.close, point) || !inside(at.card, point) {
                 self.ask(Ask::Close);
             } else if inside(at.case, point) {
@@ -355,7 +369,7 @@ define_class!(
         fn accessibility_children(&self) -> Option<Retained<objc2_foundation::NSArray<AnyObject>>> {
             use crate::drawn_access::{element, Role};
             let base: Option<Retained<objc2_foundation::NSArray<AnyObject>>> = unsafe { msg_send![super(self), accessibilityChildren] };
-            let at = spots(self.bounds().size);
+            let at = self.spots();
             let case = self.ivars().list.get().is_some_and(|list| list.ivars().case.get());
             let weak = || objc2::rc::Weak::from(self);
             let (close, flip_case, flip_diagrams) = (weak(), weak(), weak());
@@ -440,7 +454,7 @@ impl Panel {
             table.setDataSource(Some(ProtocolObject::from_ref(&*list)));
             table.setDelegate(Some(ProtocolObject::from_ref(&*list)));
         }
-        let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), spots(frame.size).list);
+        let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), spots(frame.size, Fill::List).list);
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
         crate::scroller::adopt(&scroll);
@@ -488,13 +502,28 @@ impl Panel {
         self.setNeedsDisplay(true);
     }
 
+    /// The card's fill for what the search has found so far (kept while
+    /// a new search runs, so the card doesn't jump at each key).
+    fn fill_kind(&self) -> Fill {
+        match self.ivars().count.get() {
+            None => Fill::Hint,
+            Some(0) => Fill::Empty,
+            Some(_) => Fill::List,
+        }
+    }
+
+    fn spots(&self) -> Spots {
+        spots(self.bounds().size, self.fill_kind())
+    }
+
     fn place(&self) {
-        let at = spots(self.bounds().size);
+        let at = self.spots();
         if let Some(field) = self.ivars().field.get() {
             field.setFrame(rect(at.field.origin.x + 40.0, at.field.origin.y + 9.0, at.field.size.width - 52.0, 22.0));
         }
         if let Some(scroll) = self.ivars().scroll.get() {
             scroll.setFrame(at.list);
+            scroll.setHidden(self.fill_kind() != Fill::List);
         }
     }
 
@@ -545,12 +574,13 @@ impl Panel {
         if let Some(table) = self.ivars().table.get() {
             table.reloadData();
         }
+        self.place();
         self.setNeedsDisplay(true);
     }
 
     fn paint(&self) {
         let bounds = self.bounds();
-        let at = spots(bounds.size);
+        let at = self.spots();
         let scale = self.window().map_or(2.0, |window| window.backingScaleFactor());
         let ivars = self.ivars();
         let case = ivars.list.get().is_some_and(|list| list.ivars().case.get());
@@ -579,13 +609,30 @@ impl Panel {
             }
             let status = match (ivars.searching.get(), ivars.count.get()) {
                 (true, _) => "Searching…".to_owned(),
-                (_, Some(0)) => "No matches".to_owned(),
+                // The empty state below says it.
+                (_, Some(0)) => String::new(),
                 (_, Some(1)) => "1 match".to_owned(),
                 (_, Some(count)) => format!("{count} matches"),
                 (_, None) => "Type to search the notes in this folder".to_owned(),
             };
             draw_text(&status, &manrope(16.0, 400.0), &ink.text, at.field.origin.x, at.status, at.card.size.width - 36.0);
-            round(at.list, 14.0, &mix(&ink.paper, &ink.frame, 0.5));
+            match self.fill_kind() {
+                Fill::List => round(at.list, 14.0, &mix(&ink.paper, &ink.frame, 0.5)),
+                Fill::Hint => {}
+                Fill::Empty => {
+                    // Nothing found: an icon and the words, centred.
+                    let words = ivars.field.get().map(|field| field.stringValue().to_string()).unwrap_or_default();
+                    let middle = at.list.origin.y + at.list.size.height / 2.0;
+                    let x = at.list.origin.x + at.list.size.width / 2.0;
+                    if let Some(image) = icon("MagnifyingGlass", &ink.muted, 40.0, scale) {
+                        image.drawInRect(rect(x - 20.0, middle - 42.0, 40.0, 40.0));
+                    }
+                    let line = crate::i18n::tr("No notes contain “{query}”").replace("{query}", words.trim());
+                    let font = manrope(16.0, 500.0);
+                    let span = width(&line, &font).min(at.list.size.width);
+                    draw_text(&line, &font, &ink.muted, x - span / 2.0, middle + 20.0, at.list.size.width);
+                }
+            }
         });
     }
 }

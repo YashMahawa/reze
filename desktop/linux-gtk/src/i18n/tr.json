@@ -363,6 +363,7 @@
  "No export folder": "Dışa aktarım klasörü yok",
  "No inventory has been run.": "Henüz envanter çıkarılmadı.",
  "No matches": "Eşleşme yok",
+ "No notes contain “{query}”": "“{query}” içeren not yok",
  "No matching blocks": "Eşleşen öğe yok",
  "No matching headings": "Eşleşen başlık yok",
  "No matching notes. Finish typing to link a new note.": "Eşleşen not yok. Yeni bir nota bağlantı vermek için yazmayı bitirin.",

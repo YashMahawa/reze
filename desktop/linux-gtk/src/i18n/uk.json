@@ -363,6 +363,7 @@
  "No export folder": "Немає теки для експорту",
  "No inventory has been run.": "Перевірку ще не виконано.",
  "No matches": "Немає збігів",
+ "No notes contain “{query}”": "Немає нотаток, що містять «{query}»",
  "No matching blocks": "Немає відповідних елементів",
  "No matching headings": "Немає відповідних заголовків",
  "No matching notes. Finish typing to link a new note.": "Немає відповідних нотаток. Допишіть, щоб послатися на нову нотатку.",

@@ -363,6 +363,7 @@
  "No export folder": "エクスポート先フォルダーがありません",
  "No inventory has been run.": "まだ確認していません。",
  "No matches": "一致なし",
+ "No notes contain “{query}”": "「{query}」を含むノートはありません",
  "No matching blocks": "一致する項目はありません",
  "No matching headings": "一致する見出しはありません",
  "No matching notes. Finish typing to link a new note.": "一致するノートはありません。入力を続けると新しいノートへのリンクになります。",

@@ -363,6 +363,7 @@
  "No export folder": "没有导出文件夹",
  "No inventory has been run.": "尚未进行清点。",
  "No matches": "无匹配",
+ "No notes contain “{query}”": "没有笔记包含“{query}”",
  "No matching blocks": "没有匹配的项",
  "No matching headings": "没有匹配的标题",
  "No matching notes. Finish typing to link a new note.": "没有匹配的笔记。继续输入即可链接到新笔记。",

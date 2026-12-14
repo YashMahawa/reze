@@ -363,6 +363,7 @@
  "No export folder": "Нет папки для экспорта",
  "No inventory has been run.": "Проверка ещё не выполнялась.",
  "No matches": "Нет совпадений",
+ "No notes contain “{query}”": "Нет заметок, содержащих «{query}»",
  "No matching blocks": "Нет подходящих элементов",
  "No matching headings": "Нет подходящих заголовков",
  "No matching notes. Finish typing to link a new note.": "Нет подходящих заметок. Допечатайте, чтобы сослаться на новую заметку.",

@@ -363,6 +363,7 @@
  "No export folder": "لا يوجد مجلد تصدير",
  "No inventory has been run.": "لم يُجرَ أي جرد بعد.",
  "No matches": "لا تطابقات",
+ "No notes contain “{query}”": "لا توجد ملاحظات تحتوي على “{query}”",
  "No matching blocks": "لا توجد عناصر مطابقة",
  "No matching headings": "لا توجد عناوين مطابقة",
  "No matching notes. Finish typing to link a new note.": "لا توجد ملاحظات مطابقة. أكمل الكتابة لربط ملاحظة جديدة.",

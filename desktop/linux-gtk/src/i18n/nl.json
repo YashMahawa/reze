@@ -363,6 +363,7 @@
  "No export folder": "Geen exportmap",
  "No inventory has been run.": "Er is nog geen inventaris gemaakt.",
  "No matches": "Geen overeenkomsten",
+ "No notes contain “{query}”": "Geen notities bevatten ‘{query}’",
  "No matching blocks": "Geen overeenkomende elementen",
  "No matching headings": "Geen overeenkomende koppen",
  "No matching notes. Finish typing to link a new note.": "Geen overeenkomende notities. Typ verder om naar een nieuwe notitie te linken.",

@@ -363,6 +363,7 @@
  "No export folder": "沒有匯出資料夾",
  "No inventory has been run.": "尚未進行盤點。",
  "No matches": "沒有相符項目",
+ "No notes contain “{query}”": "沒有筆記包含「{query}」",
  "No matching blocks": "沒有符合的項目",
  "No matching headings": "沒有符合的標題",
  "No matching notes. Finish typing to link a new note.": "沒有符合的筆記。繼續輸入即可連結到新筆記。",

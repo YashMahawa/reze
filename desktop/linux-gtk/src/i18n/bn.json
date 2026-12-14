@@ -363,6 +363,7 @@
  "No export folder": "কোনো এক্সপোর্ট ফোল্ডার নেই",
  "No inventory has been run.": "এখনও কোনো তালিকা তৈরি হয়নি।",
  "No matches": "কোনো মিল নেই",
+ "No notes contain “{query}”": "কোনো নোটে “{query}” নেই",
  "No matching blocks": "কোনো মিল পাওয়া যায়নি",
  "No matching headings": "মিলে যাওয়া কোনো শিরোনাম নেই",
  "No matching notes. Finish typing to link a new note.": "মিলে যাওয়া কোনো নোট নেই। নতুন নোটের লিংক দিতে টাইপ শেষ করুন।",

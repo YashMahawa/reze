@@ -363,6 +363,7 @@
  "No export folder": "내보내기 폴더 없음",
  "No inventory has been run.": "아직 점검하지 않았습니다.",
  "No matches": "일치 항목 없음",
+ "No notes contain “{query}”": "“{query}”이(가) 포함된 노트가 없습니다",
  "No matching blocks": "일치하는 항목이 없습니다",
  "No matching headings": "일치하는 제목이 없습니다",
  "No matching notes. Finish typing to link a new note.": "일치하는 노트가 없습니다. 계속 입력하면 새 노트로 링크됩니다.",

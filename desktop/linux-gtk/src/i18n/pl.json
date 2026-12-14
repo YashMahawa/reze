@@ -363,6 +363,7 @@
  "No export folder": "Brak folderu eksportu",
  "No inventory has been run.": "Nie przeprowadzono jeszcze inwentaryzacji.",
  "No matches": "Brak wyników",
+ "No notes contain “{query}”": "Żadna notatka nie zawiera „{query}”",
  "No matching blocks": "Brak pasujących elementów",
  "No matching headings": "Brak pasujących nagłówków",
  "No matching notes. Finish typing to link a new note.": "Brak pasujących notatek. Dokończ pisanie, aby połączyć nową notatkę.",

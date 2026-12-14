@@ -363,6 +363,7 @@
  "No export folder": "Tidak ada folder ekspor",
  "No inventory has been run.": "Belum ada inventaris yang dijalankan.",
  "No matches": "Tidak ada kecocokan",
+ "No notes contain “{query}”": "Tidak ada catatan yang berisi “{query}”",
  "No matching blocks": "Tidak ada elemen yang cocok",
  "No matching headings": "Tidak ada judul yang cocok",
  "No matching notes. Finish typing to link a new note.": "Tidak ada catatan yang cocok. Selesaikan mengetik untuk menautkan catatan baru.",

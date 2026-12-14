@@ -363,6 +363,7 @@
  "No export folder": "Nessuna cartella di esportazione",
  "No inventory has been run.": "Nessun inventario eseguito.",
  "No matches": "Nessun risultato",
+ "No notes contain “{query}”": "Nessuna nota contiene “{query}”",
  "No matching blocks": "Nessun elemento corrispondente",
  "No matching headings": "Nessun titolo corrispondente",
  "No matching notes. Finish typing to link a new note.": "Nessuna nota corrispondente. Finisci di digitare per collegare una nuova nota.",
