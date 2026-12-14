@@ -224,7 +224,7 @@ jobs:
         # line per measurement; a measurement that fails only warns.
         if: contains(inputs.shots, 'perf')
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 40
         shell: pwsh
         env:
           SHOTS: ${{ inputs.shots }}
@@ -237,6 +237,7 @@ jobs:
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr extra);
             [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, UIntPtr w, IntPtr l, uint flags, uint timeout, out UIntPtr result);
@@ -250,11 +251,14 @@ jobs:
           New-Item -ItemType Directory -Force "$long\images" | Out-Null
           Copy-Item desktop\macos-native\probe\images\* "$long\images\"
           python desktop/macos-native/probe/make_long.py "$long\long60.md" 60000
+          python desktop/macos-native/probe/make_long.py "$long\small3k.md" 3000
+          $rows = New-Object System.Collections.ArrayList
+          function PerfRun($file, $tag, $notches) {
           $app = Resolve-Path target\release\Reze.exe -ErrorAction SilentlyContinue
           if (-not $app) { $app = Get-ChildItem target\release\*.exe | Where-Object Name -notlike 'smd-engine*' | Select-Object -First 1 -ExpandProperty FullName }
           Get-Process | Where-Object { $_.Path -eq "$app" } | Stop-Process -Force -ErrorAction SilentlyContinue
           $clock = [Diagnostics.Stopwatch]::StartNew()
-          $p = Start-Process -FilePath $app -ArgumentList "`"$long\long60.md`"" -PassThru
+          $p = Start-Process -FilePath $app -ArgumentList "`"$file`"" -PassThru
           while ($p.MainWindowHandle -eq 0 -and $clock.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 20; $p.Refresh() }
           $shownMs = [math]::Round($clock.Elapsed.TotalMilliseconds)
           $hwnd = $p.MainWindowHandle
@@ -271,19 +275,19 @@ jobs:
             [ordered]@{ rssMB = [math]::Round($p.WorkingSet64 / 1MB, 1); peakRssMB = [math]::Round($p.PeakWorkingSet64 / 1MB, 1); privateMB = [math]::Round($p.PrivateMemorySize64 / 1MB, 1) }
           }
           function Report($mode, $fields) {
-            $row = [ordered]@{ mode = $mode }
+            $row = [ordered]@{ mode = "$tag-$mode" }
             foreach ($k in $fields.Keys) { $row[$k] = $fields[$k] }
             foreach ($k in (Memory).GetEnumerator()) { if (-not $row.Contains($k.Key)) { $row[$k.Key] = $k.Value } }
             "reze-perf windows " + (($row.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ')
             ($row | ConvertTo-Json -Compress) | Add-Content probe\report.jsonl
-            $script:rows += , $row
+            [void]$rows.Add($row)
           }
           function Shot($name) {
             $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bitmap = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
             $graphics = [Drawing.Graphics]::FromImage($bitmap)
             $graphics.CopyFromScreen($bounds.Location, [Drawing.Point]::Empty, $bounds.Size)
-            $bitmap.Save("probe\$name.png"); $graphics.Dispose(); $bitmap.Dispose()
+            $bitmap.Save("probe\$tag-$name.png"); $graphics.Dispose(); $bitmap.Dispose()
           }
           function Front { $null = $shell.AppActivate($p.Id); [void][Probe]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 300 }
           function Mode($words) {
@@ -297,7 +301,6 @@ jobs:
           function Aim { $r = New-Object Probe+RECT; [void][Probe]::GetWindowRect($hwnd, [ref]$r); [void][Probe]::SetCursorPos([int]($r.Left + ($r.Right - $r.Left) * 0.6), [int](($r.Top + $r.Bottom) / 2)) }
           # The idle rate (CPU ms per second) to take off each measurement.
           function IdleRate { $a = Cpu; Start-Sleep -Seconds 3; ((Cpu) - $a) / 3 }
-          $rows = @()
           $settleMs = Settle 120
           $idle = IdleRate
           "idle CPU: $([math]::Round($idle, 2)) ms/s"
@@ -309,7 +312,6 @@ jobs:
           # Check perf-live-scrolling.png: on the 2025 runner the synthesized
           # wheel has not moved Live's Rich Edit (it stays at the top), so
           # perf-live-scroll is only valid when that shot has moved.
-          $notches = 1200
           foreach ($m in 'read', 'live') {
             try {
               Mode "$m mode"; Front; Aim
@@ -354,9 +356,53 @@ jobs:
             } catch { "::warning::perf-$m-type: $_" }
           }
           try { Mode 'split mode'; Start-Sleep -Seconds 2; $null = Settle 30; Shot 'perf-split'; Report 'perf-split' ([ordered]@{}) } catch { "::warning::perf-split: $_" }
+          # Mode switches: from the Enter that runs the command to the window
+          # answering again (busyMs, the UI thread's own stall) and to quiet
+          # CPU (settleMs, 400 ms granularity), each pair of Read/Live/Source.
+          $from = 'split'
+          foreach ($to in 'read', 'live', 'source', 'read', 'source', 'live', 'read') {
+            try {
+              Front
+              [Windows.Forms.SendKeys]::SendWait('^p'); Start-Sleep -Milliseconds 700
+              [Windows.Forms.SendKeys]::SendWait(">$to mode"); Start-Sleep -Milliseconds 500
+              $null = Settle 10
+              $t = [Diagnostics.Stopwatch]::StartNew(); $a = Cpu
+              [Windows.Forms.SendKeys]::SendWait('{ENTER}'); $null = [Probe]::Ping($hwnd, 30000)
+              $busy = $t.Elapsed.TotalMilliseconds
+              $null = Settle 30
+              $wall = $t.Elapsed.TotalMilliseconds
+              $cpu = (Cpu) - $a - $idle * $wall / 1000
+              Report "perf-switch-$from-$to" ([ordered]@{ busyMs = [math]::Round($busy); cpuMs = [math]::Round($cpu); settleMs = [math]::Round($wall) })
+            } catch { "::warning::perf-switch-$from-${to}: $_" }
+            $from = $to
+          }
+          # Resizing: the window 20 px narrower 8 times (Read, then Live), each
+          # step until the window answers (the UI thread's layout and paint).
+          foreach ($m in 'read', 'live') {
+            try {
+              Mode "$m mode"; Front
+              $r = New-Object Probe+RECT; [void][Probe]::GetWindowRect($hwnd, [ref]$r)
+              $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+              $steps = New-Object System.Collections.Generic.List[double]
+              $a = Cpu; $t = [Diagnostics.Stopwatch]::StartNew()
+              for ($i = 1; $i -le 8; $i++) {
+                $k = [Diagnostics.Stopwatch]::StartNew()
+                [void][Probe]::MoveWindow($hwnd, $r.Left, $r.Top, $w - 20 * $i, $h, $true); $null = [Probe]::Ping($hwnd, 30000)
+                $steps.Add($k.Elapsed.TotalMilliseconds)
+              }
+              $null = Settle 30
+              $wall = $t.Elapsed.TotalMilliseconds; $cpu = (Cpu) - $a - $idle * $wall / 1000
+              [void][Probe]::MoveWindow($hwnd, $r.Left, $r.Top, $w, $h, $true); $null = Settle 30
+              $sorted = $steps | Sort-Object
+              Report "perf-$m-resize" ([ordered]@{ steps = 8; stepMsP50 = [math]::Round($sorted[3], 1); stepMsMax = [math]::Round($sorted[-1], 1); cpuMs = [math]::Round($cpu) })
+            } catch { "::warning::perf-$m-resize: $_" }
+          }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+          PerfRun "$long\small3k.md" 'small' 100
+          PerfRun "$long\long60.md" 'long60' 1200
           if ($rows.Count) {
-            $keys = 'mode', 'cpuMsPerChar', 'wallMsPerChar', 'cpuMsPerNotch', 'rssMB', 'peakRssMB', 'privateMB'
+            $keys = 'mode', 'cpuMsPerChar', 'wallMsPerChar', 'wallMsMax', 'cpuMsPerNotch', 'busyMs', 'settleMs', 'stepMsMax', 'rssMB', 'peakRssMB', 'privateMB'
             "`n### Windows performance (60 KB note)`n`n| " + ($keys -join ' | ') + " |`n|" + ('---|' * $keys.Count) >> $env:GITHUB_STEP_SUMMARY
             foreach ($r in $rows) { "| " + (($keys | ForEach-Object { $r[$_] }) -join ' | ') + " |" >> $env:GITHUB_STEP_SUMMARY }
           }
@@ -459,6 +505,9 @@ jobs:
           SHOT_UNTIL='reze-perf done' SHOT_WAIT=240 shot perf60 read '{"scheme":"light"}' "$long/long60.md" --perf
           SHOT_UNTIL='reze-perf done' SHOT_WAIT=300 shot perf read '{"scheme":"light"}' "$long/long.md" --perf
           SAMPLE_SECS=90 SHOT_UNTIL='reze-perf done' SHOT_WAIT=300 shot perf-cpu read '{"scheme":"light"}' "$long/long.md" --perf
+          # And a small note (3 KB) the same way, for open time and memory.
+          python3 desktop/macos-native/probe/make_long.py "$long/small3k.md" 3000
+          SHOT_UNTIL='reze-perf done' SHOT_WAIT=120 shot perf-small read '{"scheme":"light"}' "$long/small3k.md" --perf
           unset REZE_PERF
           SHOT_WAIT=12 shot perf-read read '{"scheme":"light"}' "$long/long.md" --scroll 0.5
           shot perf-live live '{"scheme":"light"}' "$long/long.md" --scroll 0.5
