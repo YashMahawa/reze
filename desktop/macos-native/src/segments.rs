@@ -237,6 +237,49 @@ define_class!(
     pub struct Toggle;
 
     impl Toggle {
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(canBecomeKeyView))]
+        fn can_become_key_view(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            self.setNeedsDisplay(true);
+            true
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            self.setNeedsDisplay(true);
+            true
+        }
+
+        #[unsafe(method(focusRingMaskBounds))]
+        fn focus_ring_mask_bounds(&self) -> NSRect {
+            if crate::theme::strong_focus() { NSRect::ZERO } else { (NSRect::new(NSPoint::new(1.0, (self.bounds().size.height - 26.0) / 2.0), NSSize::new(46.0, 26.0)), 13.0).0 }
+        }
+
+        #[unsafe(method(drawFocusRingMask))]
+        fn draw_focus_ring_mask(&self) {
+            let (shape, radius) = (NSRect::new(NSPoint::new(1.0, (self.bounds().size.height - 26.0) / 2.0), NSSize::new(46.0, 26.0)), 13.0);
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(shape, radius, radius).fill();
+        }
+
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            match event.keyCode() {
+                49 | 36 | 76 => self.flip(),
+                _ => {
+                    let _: () = unsafe { msg_send![super(self), keyDown: event] };
+                }
+            }
+        }
+
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
             true
@@ -267,6 +310,7 @@ define_class!(
             let y = track.origin.y + (track.size.height - knob) / 2.0;
             (if on { on_accent } else { off }).setFill();
             NSBezierPath::bezierPathWithOvalInRect(NSRect::new(NSPoint::new(x, y), NSSize::new(knob, knob))).fill();
+            strong_ring(self, NSRect::new(NSPoint::new(track.origin.x - 1.5, track.origin.y - 1.5), NSSize::new(track.size.width + 3.0, track.size.height + 3.0)), 14.5);
         }
 
         #[unsafe(method(mouseDown:))]
@@ -350,6 +394,49 @@ define_class!(
     pub struct Radio;
 
     impl Radio {
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(canBecomeKeyView))]
+        fn can_become_key_view(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            self.setNeedsDisplay(true);
+            true
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            self.setNeedsDisplay(true);
+            true
+        }
+
+        #[unsafe(method(focusRingMaskBounds))]
+        fn focus_ring_mask_bounds(&self) -> NSRect {
+            if crate::theme::strong_focus() { NSRect::ZERO } else { (NSRect::new(NSPoint::new(1.0, ((self.bounds().size.height - 18.0) / 2.0).round()), NSSize::new(18.0, 18.0)), 9.0).0 }
+        }
+
+        #[unsafe(method(drawFocusRingMask))]
+        fn draw_focus_ring_mask(&self) {
+            let (shape, radius) = (NSRect::new(NSPoint::new(1.0, ((self.bounds().size.height - 18.0) / 2.0).round()), NSSize::new(18.0, 18.0)), 9.0);
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(shape, radius, radius).fill();
+        }
+
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            match event.keyCode() {
+                49 | 36 | 76 => self.choose(),
+                _ => {
+                    let _: () = unsafe { msg_send![super(self), keyDown: event] };
+                }
+            }
+        }
+
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
             true
@@ -394,6 +481,7 @@ define_class!(
             let size = unsafe { title.sizeWithAttributes(Some(&attributes)) };
             let at = NSPoint::new(side + 9.0, ((b.size.height - size.height) / 2.0).round());
             unsafe { title.drawAtPoint_withAttributes(at, Some(&attributes)) };
+            strong_ring(self, NSRect::new(NSPoint::new(ring.origin.x - 1.0, ring.origin.y - 1.0), NSSize::new(side + 2.0, side + 2.0)), 10.0);
         }
 
         #[unsafe(method(mouseDown:))]
@@ -460,6 +548,50 @@ define_class!(
     pub struct Slider;
 
     impl Slider {
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(canBecomeKeyView))]
+        fn can_become_key_view(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            self.setNeedsDisplay(true);
+            true
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            self.setNeedsDisplay(true);
+            true
+        }
+
+        #[unsafe(method(focusRingMaskBounds))]
+        fn focus_ring_mask_bounds(&self) -> NSRect {
+            if crate::theme::strong_focus() { NSRect::ZERO } else { (self.bounds(), 8.0).0 }
+        }
+
+        #[unsafe(method(drawFocusRingMask))]
+        fn draw_focus_ring_mask(&self) {
+            let (shape, radius) = (self.bounds(), 8.0);
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(shape, radius, radius).fill();
+        }
+
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            match event.keyCode() {
+                123 | 125 => self.step(-1.0),
+                124 | 126 => self.step(1.0),
+                _ => {
+                    let _: () = unsafe { msg_send![super(self), keyDown: event] };
+                }
+            }
+        }
+
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
             true
@@ -488,6 +620,7 @@ define_class!(
             let handle = NSRect::new(NSPoint::new(x, ((b.size.height - handle_height) / 2.0).round()), NSSize::new(handle_width, handle_height));
             accent.setFill();
             NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(handle, 3.0_f64.min(handle_width / 2.0), 3.0_f64.min(handle_width / 2.0)).fill();
+            strong_ring(self, b, 8.0);
         }
 
         #[unsafe(method(mouseDown:))]
@@ -596,6 +729,49 @@ define_class!(
     pub struct Dropdown;
 
     impl Dropdown {
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(canBecomeKeyView))]
+        fn can_become_key_view(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            self.setNeedsDisplay(true);
+            true
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            self.setNeedsDisplay(true);
+            true
+        }
+
+        #[unsafe(method(focusRingMaskBounds))]
+        fn focus_ring_mask_bounds(&self) -> NSRect {
+            if crate::theme::strong_focus() { NSRect::ZERO } else { (self.bounds(), 12.0).0 }
+        }
+
+        #[unsafe(method(drawFocusRingMask))]
+        fn draw_focus_ring_mask(&self) {
+            let (shape, radius) = (self.bounds(), 12.0);
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(shape, radius, radius).fill();
+        }
+
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            match event.keyCode() {
+                49 | 36 | 76 | 125 => self.open(),
+                _ => {
+                    let _: () = unsafe { msg_send![super(self), keyDown: event] };
+                }
+            }
+        }
+
         #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
             true
@@ -639,6 +815,7 @@ define_class!(
             chevron.setLineJoinStyle(objc2_app_kit::NSLineJoinStyle::Round);
             ink.setStroke();
             chevron.stroke();
+            strong_ring(self, self.bounds(), 12.0);
         }
 
         #[unsafe(method(mouseDown:))]
@@ -716,4 +893,23 @@ impl Dropdown {
             this.setNeedsDisplay(true);
         });
     }
+}
+
+/// Strong focus rings (GTK's Accessibility setting): a 3 pt, fully
+/// opaque outline drawn by the view in place of macOS's soft ring.
+fn strong_ring(view: &NSView, shape: NSRect, radius: f64) {
+    if !crate::theme::strong_focus() {
+        return;
+    }
+    let focused = view.window().and_then(|window| window.firstResponder()).is_some_and(|responder| {
+        std::ptr::eq(&*responder as *const _ as *const std::ffi::c_void, view as *const _ as *const std::ffi::c_void)
+    });
+    if !focused {
+        return;
+    }
+    let ring = NSRect::new(NSPoint::new(shape.origin.x + 1.5, shape.origin.y + 1.5), NSSize::new(shape.size.width - 3.0, shape.size.height - 3.0));
+    let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(ring, (radius - 1.5).max(0.0), (radius - 1.5).max(0.0));
+    path.setLineWidth(3.0);
+    NSColor::keyboardFocusIndicatorColor().colorWithAlphaComponent(1.0).setStroke();
+    path.stroke();
 }

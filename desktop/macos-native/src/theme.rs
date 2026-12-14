@@ -125,6 +125,27 @@ pub fn expressive() -> bool {
 }
 
 thread_local! {
+    /// Strong focus rings (GTK's `strongFocus`), read once.
+    static STRONG: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether Accessibility › Strong focus rings is on.
+pub fn strong_focus() -> bool {
+    STRONG.with(|cell| {
+        cell.get().unwrap_or_else(|| {
+            let on = load()["strongFocus"].as_bool().unwrap_or(false);
+            cell.set(Some(on));
+            on
+        })
+    })
+}
+
+pub fn set_strong_focus(on: bool) -> std::io::Result<Value> {
+    STRONG.with(|cell| cell.set(Some(on)));
+    save("strongFocus", Value::Bool(on))
+}
+
+thread_local! {
     /// Switches showing the motion setting; `true` marks Reduce motion.
     static MOTION_SWITCHES: std::cell::RefCell<Vec<(objc2::rc::Weak<objc2_app_kit::NSButton>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }

@@ -194,6 +194,19 @@ define_class!(
             let _ = crate::theme::save("language", serde_json::json!(code));
         }
 
+        /// Accessibility › Strong focus rings.
+        #[unsafe(method(strongFocus:))]
+        fn strong_focus(&self, sender: &NSButton) {
+            if let Err(error) = crate::theme::set_strong_focus(sender.state() == 1) {
+                eprintln!("Could not save focus rings: {error}");
+            }
+            if let Some(window) = sender.window() {
+                if let Some(view) = window.contentView() {
+                    redraw_all(&view);
+                }
+            }
+        }
+
         /// Accessibility › Reduce motion (Expressive motion off).
         #[unsafe(method(reduceMotion:))]
         fn reduce_motion(&self, sender: &NSButton) {
@@ -771,7 +784,7 @@ fn language_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
 }
 
 fn accessibility_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
-    let page = flipped_page(mtm, 300.0);
+    let page = flipped_page(mtm, 390.0);
     let mut y = 16.0;
     // GTK's Reduce motion: Expressive motion's other side, in step with it.
     let reduce = unsafe {
@@ -785,6 +798,17 @@ fn accessibility_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView
     page.addSubview(&reduce);
     y += 34.0;
     y += text(mtm, &page, "Turns off springs, slides and fades. Also follows your desktop’s animation setting.", 24.0, y, 480.0, 15.0, false, true) + 22.0;
+    // GTK's Strong focus rings: a thicker, fully opaque outline.
+    let strong = unsafe {
+        NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Strong focus rings")), Some(target), Some(objc2::sel!(strongFocus:)), mtm)
+    };
+    strong.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+    strong.setFrame(NSRect::new(NSPoint::new(22.0, y), NSSize::new(540.0, 30.0)));
+    strong.setState(isize::from(crate::theme::strong_focus()));
+    as_switch(&strong);
+    page.addSubview(&strong);
+    y += 34.0;
+    y += text(mtm, &page, "A thicker, fully opaque outline around whatever the keyboard focus is on.", 24.0, y, 480.0, 15.0, false, true) + 22.0;
     y += text(mtm, &page, "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.", 24.0, y, 540.0, 15.0, false, false) + 14.0;
     button(mtm, &page, "Open Accessibility settings", target, objc2::sel!(openAccessibility:), y);
     page
@@ -1069,5 +1093,13 @@ fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
             }
         }
         theme_controls(&child, ink);
+    }
+}
+
+/// Every view under `view` redraws (a setting every control draws).
+fn redraw_all(view: &NSView) {
+    view.setNeedsDisplay(true);
+    for child in view.subviews().iter() {
+        redraw_all(&child);
     }
 }
