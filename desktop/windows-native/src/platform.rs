@@ -7367,6 +7367,20 @@ unsafe fn editor_bar_after(window: &Window, hwnd: HWND, msg: u32) {
     }
 }
 
+/// Scroll an editor by a wheel's `delta` (120 a notch): 96 DIP a notch, as
+/// Read, and a touchpad's small deltas in proportion.
+unsafe fn editor_wheel(hwnd: HWND, delta: i16) {
+    let dpi = GetDpiForWindow(hwnd).max(96) as f32;
+    let step = (-f32::from(delta) / 120.0 * 96.0 * dpi / 96.0).round() as i32;
+    if step == 0 {
+        return;
+    }
+    let mut at = POINT::default();
+    SendMessageW(hwnd, EM_GETSCROLLPOS_SYNC, 0, (&mut at as *mut POINT) as isize);
+    at.y = (at.y + step).max(0);
+    SendMessageW(hwnd, EM_SETSCROLLPOS_BAR, 0, (&mut at as *mut POINT) as isize);
+}
+
 unsafe extern "system" fn edit_proc(
     hwnd: HWND,
     msg: u32,
@@ -7449,7 +7463,14 @@ unsafe extern "system" fn edit_proc(
     if editing {
         window.before_edit.set(Some(editor_selection(hwnd)));
     }
-    let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+    // Rich Edit only scrolls for the wheel with its own scroll bar, which the
+    // drawn one replaced (20d222c9): scroll it here, as far a notch as Read.
+    let result = if msg == WM_MOUSEWHEEL && wparam & 0x0008 == 0 {
+        editor_wheel(hwnd, (wparam >> 16) as u16 as i16);
+        0
+    } else {
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    };
     if editing {
         window.before_edit.set(None);
     }
