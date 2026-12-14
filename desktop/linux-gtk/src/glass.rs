@@ -312,6 +312,25 @@ pub(super) fn tip(widget: &impl IsA<gtk::Widget>, text: &str) {
     install(widget);
 }
 
+/// Hide the tooltip of the button `popover` hangs from while it is open,
+/// so the tip never covers the menu's first row; it returns on close.
+pub(super) fn quiet_parent_tip(popover: &impl IsA<gtk::Popover>) {
+    let popover = popover.as_ref();
+    let muted: Rc<RefCell<Option<glib::WeakRef<gtk::Widget>>>> = Rc::default();
+    let hidden = muted.clone();
+    popover.connect_map(move |popover| {
+        if let Some(parent) = popover.parent().filter(|parent| parent.has_tooltip()) {
+            parent.set_has_tooltip(false);
+            hidden.replace(Some(parent.downgrade()));
+        }
+    });
+    popover.connect_closed(move |_| {
+        if let Some(parent) = muted.take().and_then(|parent| parent.upgrade()) {
+            parent.set_has_tooltip(true);
+        }
+    });
+}
+
 /// A tooltip for a row whose `label` may be cut short: shown (under the
 /// label itself) only while the label is ellipsized.
 pub(super) fn tip_when_truncated(widget: &impl IsA<gtk::Widget>, label: &gtk::Label, text: &str) {

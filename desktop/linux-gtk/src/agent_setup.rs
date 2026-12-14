@@ -144,6 +144,7 @@ fn guide_button(title: &str, steps: Vec<(String, Vec<String>)>) -> gtk::Button {
             .css_classes(["smd-menu", "agent-guide"])
             .build();
         popover.set_parent(button);
+        crate::glass::quiet_parent_tip(&popover);
         popover.set_offset(0, 6);
         let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
         column.add_css_class("agent-guide-body");

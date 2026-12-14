@@ -601,6 +601,7 @@ pub(super) fn action_menu(
         .css_classes(["smd-menu"])
         .build();
     popover.set_parent(anchor);
+    crate::glass::quiet_parent_tip(&popover);
     popover.set_offset(0, 6);
     let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
     list.set_width_request(250);

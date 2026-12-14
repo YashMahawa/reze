@@ -24,6 +24,7 @@ fn menu(anchor: &gtk::Button) -> gtk::Popover {
         .css_classes(["smd-menu"])
         .build();
     popover.set_parent(anchor);
+    crate::glass::quiet_parent_tip(&popover);
     popover.set_offset(0, 6);
     let field = anchor.downgrade();
     popover.connect_show(move |_| {

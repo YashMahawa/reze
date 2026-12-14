@@ -330,6 +330,7 @@ pub(super) fn popup_choices(anchor: &gtk::Widget, media: &Media, point: Option<(
         popover.add_css_class("note-context-menu");
         popover.set_has_arrow(false);
         popover.set_parent(button);
+        crate::glass::quiet_parent_tip(&popover);
         if let Some((x, y)) = point {
             popover.set_halign(gtk::Align::Start);
             popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
