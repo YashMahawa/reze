@@ -1667,6 +1667,23 @@ pub extern "system" fn Java_dev_supermd_studio_NativeRender_live(
     jni_string(env, &payload)
 }
 
+/// Code colours (the shared highlight.js lexer, as GTK, Windows and macOS):
+/// flat triples (start, end, `syntax::KINDS` index) in UTF-16 units.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_NativeRender_codeSpans(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, language: jni::objects::JString, code: jni::objects::JString,
+) -> jni::sys::jintArray {
+    let flat = jni_guard(Vec::new(), || Ok(android_native::code_spans(&String::from(env.get_string(&language)?), &String::from(env.get_string(&code)?))));
+    match env.new_int_array(flat.len() as i32) {
+        Ok(array) => {
+            let _ = env.set_int_array_region(&array, 0, &flat);
+            array.into_raw()
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
 /// An editing transform (`android_native::edit_json`).
 #[cfg(target_os = "android")]
 #[no_mangle]

@@ -1120,7 +1120,7 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
     val lines = code.count { it == '\n' } + 1
     val dark = context.dark
     val colours = remember(dark, palette.primary) { CodeColours(palette.primary, if (dark) Color(0xFF8BD5A0) else Color(0xFF1E7A3C),
-        if (dark) Color(0xFFF2B866) else Color(0xFFA0570B), palette.onSurfaceVariant) }
+        if (dark) Color(0xFFF2B866) else Color(0xFFA0570B), palette.onSurfaceVariant, dark) }
     val highlighted = remember(code, language, colours) { highlightCode(code, language, colours) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainerHigh)) {
         // The header GTK and Windows draw: language, line count, copy, fold.
@@ -1160,59 +1160,45 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
     }
 }
 
-internal data class CodeColours(val keyword: Color, val string: Color, val number: Color, val comment: Color)
+internal data class CodeColours(val keyword: Color, val string: Color, val number: Color, val comment: Color, val dark: Boolean = false)
 
-private val CODE_KEYWORDS = ("and as assert async await break case catch class const continue def default del do elif else enum except export extends " +
-    "false final finally fn for from func function if impl import in interface is lambda let loop match mod mut new nil None not null or " +
-    "package pass private protected pub public raise return self static struct super switch this throw throws trait true True False try type " +
-    "typeof use val var void when where while with yield").split(' ').toSet()
-private val CODE_TOKENS = Regex("""(#[^\n]*|//[^\n]*|/\*[\s\S]*?\*/|--[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`]*`)|\b(\d[\d_.xXa-fA-F]*)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b""")
 
-/** Token kinds [codeTokens] finds. */
-internal const val TOKEN_COMMENT = 0
+/** Token kinds, as the shared lexer's `syntax::KINDS`. */
+internal const val TOKEN_KEYWORD = 0
 internal const val TOKEN_STRING = 1
 internal const val TOKEN_NUMBER = 2
-internal const val TOKEN_KEYWORD = 3
+internal const val TOKEN_FUNCTION = 3
+internal const val TOKEN_BUILTIN = 4
+internal const val TOKEN_TYPE = 5
+internal const val TOKEN_COMMENT = 6
 
 /**
- * A small, language-agnostic highlighter's tokens: (kind, start, end) for
- * comments, strings, numbers and keywords. Read and Live colour code alike.
+ * Code tokens (kind, start, end) from the shared highlight.js lexer GTK,
+ * Windows and macOS colour code with, so every platform's code looks alike.
  */
 internal fun codeTokens(code: CharSequence, language: String): List<Triple<Int, Int, Int>> {
-    val lang = language.lowercase(Locale.ROOT)
-    if (code.length > 60_000 || lang in setOf("", "text", "txt", "plain", "markdown", "md")) return emptyList()
-    // '#' starts a comment only in languages that use it, and '--' only in SQL/Lua/Haskell.
-    val hashComments = lang in setOf("python", "py", "sh", "bash", "zsh", "shell", "ruby", "rb", "r", "yaml", "yml", "toml", "perl", "make", "makefile", "dockerfile", "nix", "conf", "ini")
-    val dashComments = lang in setOf("sql", "lua", "haskell", "hs")
-    val out = ArrayList<Triple<Int, Int, Int>>()
-    CODE_TOKENS.findAll(code).forEach { match ->
-        val (comment, string, number, word) = match.destructured
-        val kind = when {
-            comment.isNotEmpty() -> when {
-                comment.startsWith("#") && !hashComments -> -1
-                comment.startsWith("--") && !dashComments -> -1
-                else -> TOKEN_COMMENT
-            }
-            string.isNotEmpty() -> TOKEN_STRING
-            number.isNotEmpty() -> TOKEN_NUMBER
-            word in CODE_KEYWORDS -> TOKEN_KEYWORD
-            else -> -1
-        }
-        if (kind >= 0) out += Triple(kind, match.range.first, match.range.last + 1)
-    }
-    return out
+    if (code.isEmpty() || code.length > 60_000) return emptyList()
+    val flat = runCatching { NativeRender.codeSpans(language.lowercase(Locale.ROOT), code.toString()) }.getOrNull() ?: return emptyList()
+    return (0 until flat.size / 3).map { Triple(flat[3 * it + 2], flat[3 * it], flat[3 * it + 1]) }
 }
 
-/** A small, language-agnostic highlighter: comments, strings, numbers, keywords. */
+/** The highlight.js palette (`--syn-*`), as the desktops; comments take the muted ink. */
+internal fun syntaxColor(kind: Int, dark: Boolean): Int? = when (kind) {
+    TOKEN_KEYWORD -> if (dark) 0xFFD3B6FF else 0xFF6E35AD
+    TOKEN_STRING -> if (dark) 0xFFA6DBA8 else 0xFF24703A
+    TOKEN_NUMBER -> if (dark) 0xFFF3C886 else 0xFF855400
+    TOKEN_FUNCTION -> if (dark) 0xFF9CCBFF else 0xFF1B5AA3
+    TOKEN_BUILTIN -> if (dark) 0xFF82DBD3 else 0xFF006B66
+    TOKEN_TYPE -> if (dark) 0xFFFFBE96 else 0xFF9A4510
+    else -> null
+}?.toInt()
+
+/** Read's code, coloured by the shared lexer. */
 internal fun highlightCode(code: String, language: String, colours: CodeColours): androidx.compose.ui.text.AnnotatedString = buildAnnotatedString {
     append(code)
     codeTokens(code, language).forEach { (kind, start, end) ->
-        val style = when (kind) {
-            TOKEN_COMMENT -> SpanStyle(color = colours.comment, fontStyle = FontStyle.Italic)
-            TOKEN_STRING -> SpanStyle(color = colours.string)
-            TOKEN_NUMBER -> SpanStyle(color = colours.number)
-            else -> SpanStyle(color = colours.keyword, fontWeight = FontWeight.SemiBold)
-        }
+        val colour = syntaxColor(kind, colours.dark)
+        val style = if (colour == null) SpanStyle(color = colours.comment, fontStyle = FontStyle.Italic) else SpanStyle(color = Color(colour))
         addStyle(style, start, end)
     }
 }

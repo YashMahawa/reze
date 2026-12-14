@@ -617,3 +617,40 @@ mod tests {
         assert!(long["glyphTop"].as_f64().unwrap() >= 10.0);
     }
 }
+
+/// The shared lexer's spans over `code` as flat (start, end, kind) triples in
+/// UTF-16 units, kind indexing `smd_document::syntax::KINDS`.
+pub fn code_spans(language: &str, code: &str) -> Vec<i32> {
+    use smd_document::syntax;
+    if code.len() > 60_000 {
+        return Vec::new();
+    }
+    // Character index -> UTF-16 offset.
+    let mut units = Vec::with_capacity(code.len() + 1);
+    let mut at = 0i32;
+    for character in code.chars() {
+        units.push(at);
+        at += character.len_utf16() as i32;
+    }
+    units.push(at);
+    let mut out = Vec::new();
+    for (from, to, kind) in syntax::spans(language, code) {
+        let Some(index) = syntax::KINDS.iter().position(|known| *known == kind) else { continue };
+        let (Some(&start), Some(&end)) = (units.get(from), units.get(to)) else { continue };
+        if end > start {
+            out.extend([start, end, index as i32]);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod code_span_tests {
+    #[test]
+    fn rust_keywords_and_comments_in_utf16() {
+        let spans = super::code_spans("rust", "// é\nfn main() {}");
+        let kinds: Vec<i32> = spans.chunks(3).map(|t| t[2]).collect();
+        assert!(kinds.contains(&6), "{spans:?}");
+        assert!(spans.chunks(3).any(|t| t[0] == 5 && t[1] == 7 && t[2] == 0), "{spans:?}");
+    }
+}

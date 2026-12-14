@@ -20,6 +20,8 @@ internal object NativeRender {
     @JvmStatic external fun document(markdown: String): String
     @JvmStatic external fun exportObsidian(markdown: String, name: String, paths: String, output: String): String
     @JvmStatic external fun live(markdown: String): String
+    /** The shared code lexer: flat (start, end, kind) triples, kind as [TOKEN_KEYWORD]… */
+    @JvmStatic external fun codeSpans(language: String, code: String): IntArray?
     @JvmStatic external fun formulas(snippets: String, pxPerPt: Float, ink: String): ByteArray
     @JvmStatic external fun picture(source: String, mermaid: Boolean, dark: Boolean, width: Float, density: Float): ByteArray
     /** An agent document operation on [content]: `{"result": …}` or `{"error": "…"}`. */

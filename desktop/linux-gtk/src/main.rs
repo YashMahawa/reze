@@ -39,7 +39,7 @@ mod python_group;
 mod quick_switcher;
 mod seed;
 mod seed_picker;
-mod syntax;
+pub(crate) use smd_document::syntax;
 mod live_projection;
 mod mode_switcher;
 mod motion;

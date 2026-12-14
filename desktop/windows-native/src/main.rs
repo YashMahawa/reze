@@ -95,9 +95,7 @@ mod storage;
 #[cfg(windows)]
 #[path = "../../linux-gtk/src/svg_theme.rs"]
 mod svg_theme;
-#[allow(dead_code)]
-#[path = "../../linux-gtk/src/syntax.rs"]
-mod syntax;
+pub(crate) use smd_document::syntax;
 #[cfg(windows)]
 mod spelling;
 #[cfg(windows)]

@@ -1028,12 +1028,8 @@ internal class NativeLiveEditor(
     private class CodeToken(val kind: Int, val look: LiveLook) : android.text.style.CharacterStyle(), LiveMark {
         override val key = "k$kind${look.hashCode()}"
         override fun updateDrawState(paint: TextPaint) {
-            when (kind) {
-                TOKEN_COMMENT -> { paint.color = look.faint; paint.textSkewX = -0.2f }
-                TOKEN_STRING -> paint.color = if (look.dark) 0xFF8BD5A0.toInt() else 0xFF1E7A3C.toInt()
-                TOKEN_NUMBER -> paint.color = if (look.dark) 0xFFF2B866.toInt() else 0xFFA0570B.toInt()
-                else -> { paint.color = look.accent; paint.isFakeBoldText = true }
-            }
+            val colour = syntaxColor(kind, look.dark)
+            if (colour == null) { paint.color = look.faint; paint.textSkewX = -0.2f } else paint.color = colour
         }
     }
 

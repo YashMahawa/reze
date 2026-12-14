@@ -22,6 +22,7 @@ pub mod html;
 pub mod links;
 pub use html::{Align, Details, ImageSize};
 pub mod table_layout;
+pub mod syntax;
 pub mod steps;
 pub mod relink;
 pub mod held;

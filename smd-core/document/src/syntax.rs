@@ -1,9 +1,9 @@
-//! Code-block colouring for the reader, with the Qt reader's highlight.js
+//! Code-block colouring, shared by every platform, with the Qt reader's highlight.js
 //! palette (`--syn-*`). A small lexer: comments, strings, numbers, keywords,
 //! builtins, types and called functions, which is what that palette shows.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Kind {
+pub enum Kind {
     Keyword,
     String,
     Number,
@@ -13,11 +13,11 @@ pub(super) enum Kind {
     Comment,
 }
 
-pub(super) const KINDS: [Kind; 7] =
+pub const KINDS: [Kind; 7] =
     [Kind::Keyword, Kind::String, Kind::Number, Kind::Function, Kind::Builtin, Kind::Type, Kind::Comment];
 
 /// `--syn-*` for the dark or light theme.
-pub(super) fn color(kind: Kind, dark: bool) -> &'static str {
+pub fn color(kind: Kind, dark: bool) -> &'static str {
     match (kind, dark) {
         (Kind::Keyword, true) => "#d3b6ff",
         (Kind::String, true) => "#a6dba8",
@@ -120,7 +120,7 @@ fn grammar(language: &str) -> Option<&'static Grammar> {
 }
 
 /// Coloured spans of `code` as (start, end, kind) in characters.
-pub(super) fn spans(language: &str, code: &str) -> Vec<(usize, usize, Kind)> {
+pub fn spans(language: &str, code: &str) -> Vec<(usize, usize, Kind)> {
     let Some(grammar) = grammar(language) else {
         return Vec::new();
     };
