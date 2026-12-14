@@ -223,6 +223,25 @@ impl Store {
     }
 }
 
+/// The stores' sizes, for the performance probe's memory line.
+pub fn stats() -> String {
+    let store = store();
+    fn png<K>(map: &HashMap<K, Option<Arc<Png>>>) -> usize {
+        map.values().flatten().map(|p| p.png.len()).sum::<usize>() / 1024
+    }
+    format!(
+        "engine={} formulas={}/{}KB rasters={}/{}KB svgs={} files={}/{}KB",
+        store.engine.len(),
+        store.formulas.len(),
+        png(&store.formulas),
+        store.rasters.len(),
+        png(&store.rasters),
+        store.svgs.len(),
+        store.files.len(),
+        store.files.values().flatten().map(|f| f.len()).sum::<usize>() / 1024,
+    )
+}
+
 struct Shared {
     store: Mutex<Store>,
     wake: Condvar,

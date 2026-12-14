@@ -671,6 +671,17 @@ impl Widgets {
     /// width and colours: a new one draws the widgets again, the old ones
     /// shown (stretched) meanwhile; `interim` (a live resize) draws nothing
     /// new. Returns the widgets still to draw.
+    /// Drawings held now and kept from before, with their decoded size.
+    pub fn stats(&self, scale: f64) -> String {
+        let sum = |map: &HashMap<Rc<str>, Option<Drawn>>| {
+            let bytes = map.values().flatten().map(|d| (d.size.width * d.size.height * scale * scale * 4.0) as usize).sum::<usize>();
+            (map.len(), bytes / 1024)
+        };
+        let (now, now_kb) = sum(&self.ivars().cache.borrow());
+        let (old, old_kb) = sum(&self.ivars().previous.borrow());
+        format!("widgets={now}/{now_kb}KB widgets-previous={old}/{old_kb}KB")
+    }
+
     pub fn update(&self, text: &NSTextView, source: &str, page: &crate::style::Page, look: &str, interim: bool) -> usize {
         let ivars = self.ivars();
         if !interim && *ivars.cache_key.borrow() != look {

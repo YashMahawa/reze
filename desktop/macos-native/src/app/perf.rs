@@ -79,6 +79,9 @@ impl Delegate {
         let block = block2::RcBlock::new(move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
             eprintln!("reze-perf phase={ended} stall-ms={:.0} {}", take_worst(), crate::perf::take_summary());
             let Some((name, step)) = STEPS.with(|all| all.borrow_mut().pop()) else {
+                let scale = this.ivars().window.get().map(|w| w.backingScaleFactor()).unwrap_or(2.0);
+                let widgets = this.ivars().widgets.get().map(|w| w.stats(scale)).unwrap_or_default();
+                eprintln!("reze-perf memory {} {} {widgets}", crate::render_cache::stats(), crate::pictures::stats(scale));
                 eprintln!("reze-perf done");
                 return;
             };

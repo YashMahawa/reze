@@ -81,6 +81,24 @@ thread_local! {
     static LAST: RefCell<HashMap<u64, Retained<NSImage>>> = RefCell::new(HashMap::new());
 }
 
+/// The main thread's images, for the performance probe's memory line:
+/// count and their decoded size (points x scale squared x 4 bytes).
+pub fn stats(scale: f64) -> String {
+    let bytes = |image: &NSImage| {
+        let size = image.size();
+        (size.width * size.height * scale * scale * 4.0) as usize
+    };
+    let images = IMAGES.with(|map| {
+        let map = map.borrow();
+        (map.len(), map.values().map(|(image, _)| bytes(image)).sum::<usize>() / 1024)
+    });
+    let last = LAST.with(|map| {
+        let map = map.borrow();
+        (map.len(), map.values().map(|image| bytes(image)).sum::<usize>() / 1024)
+    });
+    format!("images={}/{}KB last={}/{}KB", images.0, images.1, last.0, last.1)
+}
+
 /// Run `make` with missing pictures deferred (`true`) or drawn now.
 pub fn deferring<R>(on: bool, make: impl FnOnce() -> R) -> R {
     let before = DEFER.with(|defer| defer.replace(on));
