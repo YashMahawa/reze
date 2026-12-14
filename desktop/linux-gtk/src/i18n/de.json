@@ -786,5 +786,6 @@
  "Package to install": "Zu installierendes Paket",
  "Line numbers in Source": "Zeilennummern in Quelltext",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Jede Zeile in Quelltext und Geteilt nummerieren. Die Falt-Pfeile für Überschriften und Codeblöcke bleiben in jedem Fall.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Nichts zu beheben: Formeln und Markdown in dieser Notiz sehen gut aus."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Nichts zu beheben: Formeln und Markdown in dieser Notiz sehen gut aus.",
+ "Drag to resize the side panel": "Ziehen, um die Seitenleiste anzupassen"
 }

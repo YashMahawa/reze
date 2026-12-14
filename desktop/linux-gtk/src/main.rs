@@ -555,7 +555,7 @@ impl DocumentWindow {
         new_window.set_action_name(Some("app.new-window"));
         crate::glass::tip(&new_window, tr("New window (Ctrl+N)"));
         sidebar_panel.append(&new_window);
-        sidebar.set_child(Some(&sidebar_panel));
+        sidebar.set_child(Some(&chrome::resizable_sidebar(&sidebar_panel)));
         let folder_stack = pages.clone();
         file_section.connect_toggled(move |button| {
             if button.is_active() {

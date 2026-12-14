@@ -786,5 +786,6 @@
  "Package to install": "Pakiet do zainstalowania",
  "Line numbers in Source": "Numery wierszy w Źródle",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Numeruj każdy wiersz w widokach Źródło i Podział. Strzałki zwijania nagłówków i bloków kodu zostają w obu przypadkach.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Nie ma nic do naprawy: wzory i Markdown w tej notatce wyglądają dobrze."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Nie ma nic do naprawy: wzory i Markdown w tej notatce wyglądają dobrze.",
+ "Drag to resize the side panel": "Przeciągnij, aby zmienić rozmiar panelu bocznego"
 }

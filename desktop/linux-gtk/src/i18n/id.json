@@ -786,5 +786,6 @@
  "Package to install": "Paket yang akan diinstal",
  "Line numbers in Source": "Nomor baris di Sumber",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Beri nomor setiap baris di Sumber dan Terbagi. Panah lipat untuk judul dan blok berpagar tetap ada.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Tidak ada yang perlu diperbaiki: rumus dan Markdown di catatan ini terlihat baik."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Tidak ada yang perlu diperbaiki: rumus dan Markdown di catatan ini terlihat baik.",
+ "Drag to resize the side panel": "Seret untuk mengubah ukuran panel samping"
 }

@@ -703,3 +703,51 @@ pub(crate) fn autohide(bar: &gtk::Scrollbar) -> std::rc::Rc<dyn Fn()> {
     bar.add_controller(motion);
     wake
 }
+
+/// The narrowest and widest the side panel may be dragged.
+const SIDEBAR_MIN: i32 = 220;
+const SIDEBAR_MAX: i32 = 560;
+
+/// The side panel at its saved width, with a drag handle on its right
+/// edge to widen it (long headings in Contents, deep folders). The width
+/// is kept in the settings file when the drag ends.
+pub(super) fn resizable_sidebar(panel: &gtk::Box) -> gtk::Box {
+    let frame = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let saved = crate::fonts::settings().integer("Window", "SidebarWidth").ok();
+    if let Some(width) = saved {
+        panel.set_size_request(width.clamp(SIDEBAR_MIN, SIDEBAR_MAX), -1);
+    }
+    panel.set_hexpand(false);
+    frame.append(panel);
+    let handle = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    handle.add_css_class("sidebar-resize");
+    handle.set_cursor_from_name(Some("col-resize"));
+    crate::glass::tip(&handle, tr("Drag to resize the side panel"));
+    handle.set_accessible_role(gtk::AccessibleRole::Separator);
+    handle.update_property(&[gtk::accessible::Property::Label(tr("Drag to resize the side panel"))]);
+    let drag = gtk::GestureDrag::new();
+    let start = std::rc::Rc::new(std::cell::Cell::new(0));
+    let (target, origin) = (panel.downgrade(), start.clone());
+    drag.connect_drag_begin(move |_, _, _| {
+        if let Some(panel) = target.upgrade() {
+            origin.set(panel.width());
+        }
+    });
+    let (target, origin) = (panel.downgrade(), start.clone());
+    drag.connect_drag_update(move |_, dx, _| {
+        if let Some(panel) = target.upgrade() {
+            let width = (f64::from(origin.get()) + dx).round() as i32;
+            panel.set_size_request(width.clamp(SIDEBAR_MIN, SIDEBAR_MAX), -1);
+        }
+    });
+    let target = panel.downgrade();
+    drag.connect_drag_end(move |_, _, _| {
+        if let Some(panel) = target.upgrade() {
+            let width = panel.width_request().clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+            crate::fonts::update_settings(|file| file.set_integer("Window", "SidebarWidth", width));
+        }
+    });
+    handle.add_controller(drag);
+    frame.append(&handle);
+    frame
+}

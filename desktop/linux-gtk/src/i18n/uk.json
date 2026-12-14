@@ -786,5 +786,6 @@
  "Package to install": "Пакунок для встановлення",
  "Line numbers in Source": "Номери рядків у режимі «Код»",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Нумерувати кожен рядок у режимах «Код» і «Поділ». Стрілки згортання заголовків і блоків коду залишаються в будь-якому разі.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Нічого виправляти: формули й Markdown у цій нотатці в порядку."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Нічого виправляти: формули й Markdown у цій нотатці в порядку.",
+ "Drag to resize the side panel": "Перетягніть, щоб змінити ширину бічної панелі"
 }

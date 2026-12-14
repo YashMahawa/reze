@@ -786,5 +786,6 @@
  "Package to install": "要安裝的套件",
  "Line numbers in Source": "原始碼中的行號",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "在原始碼和分割畫面中為每一行編號。標題和圍欄區塊的摺疊箭頭始終保留。",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "無需修復：此筆記中的公式和 Markdown 沒有問題。"
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "無需修復：此筆記中的公式和 Markdown 沒有問題。",
+ "Drag to resize the side panel": "拖曳以調整側邊欄寬度"
 }

@@ -786,5 +786,6 @@
  "Package to install": "설치할 패키지",
  "Line numbers in Source": "소스의 줄 번호",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "소스와 분할 보기에서 모든 줄에 번호를 붙입니다. 제목과 펜스 블록의 접기 화살표는 어느 경우에나 표시됩니다.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "고칠 것이 없습니다. 이 노트의 수식과 Markdown은 정상입니다."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "고칠 것이 없습니다. 이 노트의 수식과 Markdown은 정상입니다.",
+ "Drag to resize the side panel": "드래그하여 사이드 패널 크기 조절"
 }

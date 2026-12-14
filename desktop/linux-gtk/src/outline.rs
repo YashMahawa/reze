@@ -86,7 +86,8 @@ impl Outline {
             let chevron = guide.next_sibling().and_downcast::<gtk::Button>().unwrap();
             let label = chevron.next_sibling().and_downcast::<gtk::Label>().unwrap();
             label.set_label(title);
-            crate::glass::tip(&label, title);
+            // The full heading on hover, when the row cuts it short.
+            crate::glass::tip_when_truncated(&label, &label, title);
             let depth = depth.parse::<i32>().unwrap_or(0).clamp(0, 5);
             row.set_margin_start(2 + 16 * depth);
             guide.set_visible(depth > 0);

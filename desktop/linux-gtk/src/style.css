@@ -399,6 +399,8 @@ expressive-slider { min-height: 44px; }
   background: @smd_surface;
   border-right: 1px solid @smd_line;
 }
+.sidebar-resize { min-width: 6px; background: transparent; transition: background 150ms ease; }
+.sidebar-resize:hover { background: alpha(@smd_accent, 0.35); }
 .workspace-drawer .workspace-browser { padding: 6px 0; border: none; }
 .workspace-drawer .workspace-title { margin: 4px 5px 2px; font-size: 19px; font-weight: 660; }
 .recent-notes { border-top: 1px solid @smd_line; padding-top: 10px; }

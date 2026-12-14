@@ -786,5 +786,6 @@
  "Package to install": "Pacchetto da installare",
  "Line numbers in Source": "Numeri di riga in Sorgente",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Numera ogni riga in Sorgente e Divisa. Le frecce per comprimere titoli e blocchi delimitati restano in ogni caso.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Niente da correggere: le formule e il Markdown di questa nota sono a posto."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Niente da correggere: le formule e il Markdown di questa nota sono a posto.",
+ "Drag to resize the side panel": "Trascina per ridimensionare il pannello laterale"
 }

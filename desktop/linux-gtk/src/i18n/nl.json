@@ -786,5 +786,6 @@
  "Package to install": "Te installeren pakket",
  "Line numbers in Source": "Regelnummers in Bron",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Nummer elke regel in Bron en Gesplitst. De vouwpijlen voor koppen en afgebakende blokken blijven in beide gevallen.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Niets te herstellen: de formules en Markdown in deze notitie zien er goed uit."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Niets te herstellen: de formules en Markdown in deze notitie zien er goed uit.",
+ "Drag to resize the side panel": "Sleep om het zijpaneel te vergroten of verkleinen"
 }

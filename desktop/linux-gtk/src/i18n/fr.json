@@ -786,5 +786,6 @@
  "Package to install": "Paquet à installer",
  "Line numbers in Source": "Numéros de ligne dans Source",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Numérote chaque ligne dans Source et Partagé. Les flèches de repli des titres et des blocs délimités restent dans tous les cas.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Rien à corriger : les formules et le Markdown de cette note sont corrects."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Rien à corriger : les formules et le Markdown de cette note sont corrects.",
+ "Drag to resize the side panel": "Faites glisser pour redimensionner le panneau latéral"
 }

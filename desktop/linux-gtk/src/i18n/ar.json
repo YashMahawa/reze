@@ -786,5 +786,6 @@
  "Package to install": "الحزمة المراد تثبيتها",
  "Line numbers in Source": "أرقام الأسطر في المصدر",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "رقّم كل سطر في المصدر والعرض مقسوم. تبقى أسهم الطي للعناوين والكتل المسوّرة في كل الأحوال.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "لا شيء لإصلاحه: الصيغ وMarkdown في هذه الملاحظة تبدو سليمة."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "لا شيء لإصلاحه: الصيغ وMarkdown في هذه الملاحظة تبدو سليمة.",
+ "Drag to resize the side panel": "اسحب لتغيير حجم اللوحة الجانبية"
 }

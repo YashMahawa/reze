@@ -786,5 +786,6 @@
  "Package to install": "Yüklenecek paket",
  "Line numbers in Source": "Kaynakta satır numaraları",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Kaynak ve Bölünmüş görünümde her satırı numaralandır. Başlıklar ve çitli bloklar için katlama okları her durumda kalır.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Düzeltilecek bir şey yok: bu nottaki formüller ve Markdown sorunsuz görünüyor."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Düzeltilecek bir şey yok: bu nottaki formüller ve Markdown sorunsuz görünüyor.",
+ "Drag to resize the side panel": "Yan paneli yeniden boyutlandırmak için sürükleyin"
 }

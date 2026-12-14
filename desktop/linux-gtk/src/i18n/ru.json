@@ -786,5 +786,6 @@
  "Package to install": "Пакет для установки",
  "Line numbers in Source": "Номера строк в исходнике",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Нумеровать каждую строку в режимах «Исходник» и «Разделение». Стрелки сворачивания заголовков и блоков кода остаются в любом случае.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Исправлять нечего: формулы и Markdown в этой заметке в порядке."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Исправлять нечего: формулы и Markdown в этой заметке в порядке.",
+ "Drag to resize the side panel": "Перетащите, чтобы изменить ширину боковой панели"
 }

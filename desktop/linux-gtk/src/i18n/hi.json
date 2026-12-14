@@ -786,5 +786,6 @@
  "Package to install": "इंस्टॉल किया जाने वाला पैकेज",
  "Line numbers in Source": "स्रोत में पंक्ति संख्या",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "स्रोत और विभाजित दृश्य में हर पंक्ति पर संख्या दिखाएँ। शीर्षकों और फ़ेंस्ड ब्लॉकों के फ़ोल्ड तीर दोनों स्थितियों में रहते हैं।",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "ठीक करने को कुछ नहीं: इस नोट के सूत्र और Markdown सही दिखते हैं।"
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "ठीक करने को कुछ नहीं: इस नोट के सूत्र और Markdown सही दिखते हैं।",
+ "Drag to resize the side panel": "साइड पैनल का आकार बदलने के लिए खींचें"
 }

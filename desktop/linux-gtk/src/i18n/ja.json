@@ -786,5 +786,6 @@
  "Package to install": "インストールするパッケージ",
  "Line numbers in Source": "ソースの行番号",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "ソースと分割表示ですべての行に番号を付けます。見出しとフェンスブロックの折りたたみ矢印はどちらの場合も表示されます。",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "修正するものはありません。このノートの数式と Markdown は問題ありません。"
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "修正するものはありません。このノートの数式と Markdown は問題ありません。",
+ "Drag to resize the side panel": "ドラッグしてサイドパネルの幅を変更"
 }

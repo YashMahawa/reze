@@ -786,5 +786,6 @@
  "Package to install": "যে প্যাকেজ ইনস্টল করা হবে",
  "Line numbers in Source": "সোর্সে লাইন নম্বর",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "সোর্স ও বিভক্ত দৃশ্যে প্রতিটি লাইনে নম্বর দিন। শিরোনাম ও ফেন্সড ব্লকের ভাঁজ-তীর যেকোনো অবস্থায় থাকে।",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "ঠিক করার কিছু নেই: এই নোটের সূত্র ও Markdown ঠিক আছে।"
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "ঠিক করার কিছু নেই: এই নোটের সূত্র ও Markdown ঠিক আছে।",
+ "Drag to resize the side panel": "পাশের প্যানেলের আকার বদলাতে টানুন"
 }

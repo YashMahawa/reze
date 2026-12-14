@@ -786,5 +786,6 @@
  "Package to install": "Gói cần cài đặt",
  "Line numbers in Source": "Số dòng trong Nguồn",
  "Number every line in Source and Split. The fold arrows for headings and fenced blocks stay either way.": "Đánh số mọi dòng trong Nguồn và Chia đôi. Mũi tên thu gọn tiêu đề và khối rào luôn được giữ lại.",
- "Nothing to fix: the formulas and Markdown in this note look fine.": "Không có gì cần sửa: công thức và Markdown trong ghi chú này đều ổn."
+ "Nothing to fix: the formulas and Markdown in this note look fine.": "Không có gì cần sửa: công thức và Markdown trong ghi chú này đều ổn.",
+ "Drag to resize the side panel": "Kéo để đổi kích thước bảng bên"
 }
