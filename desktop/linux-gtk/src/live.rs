@@ -291,8 +291,13 @@ impl LiveEditor {
         let weak = Rc::downgrade(&editor);
         press.connect_pressed(move |gesture, presses, x, y| {
             let Some(editor) = weak.upgrade() else { return };
-            editor.held.set(true);
             let Some(view) = editor.view.upgrade() else { return };
+            // Source and Live's projection each attach an editor to the same
+            // view; only the one whose buffer it shows acts on the click.
+            if view.buffer() != editor.buffer {
+                return;
+            }
+            editor.held.set(true);
             if presses == 1 {
                 let (bx, by) = view.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
                 if let Some(iter) = view.iter_at_location(bx, by) {
