@@ -1,9 +1,11 @@
 //! GTK's wide display equations: one wider than the column scrolls
 //! sideways in its own strip instead of running off the page. Read keeps
 //! the formula in the text at full width; a horizontal scroll view in the
-//! page's colour lies over its line, holding the same picture.
+//! page's colour lies over its line, holding the same picture. A wide
+//! table scrolls the same way, its cut edges fading into the page (as on
+//! Android) so it reads as more to the side.
 
-use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
+use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSAccessibility as _, NSUserInterfaceItemIdentification as _};
 use objc2_app_kit::{NSColor, NSEvent, NSImageView, NSResponder, NSScrollView, NSTextAttachment, NSTextView, NSView};
 use objc2::rc::Retained;
@@ -14,6 +16,10 @@ use objc2_app_kit::{NSImage, NSLayoutManager, NSTextContainer, NSTextStorage};
 use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSPoint, NSRange, NSRect, NSSize, NSString};
 
 const MARK: &str = "reze-wide";
+/// A fade at a strip's cut edge.
+const FADE: &str = "reze-wide-fade";
+/// How wide an edge fade is.
+const FADE_WIDTH: f64 = 64.0;
 /// The attribute on a wide table's placeholder that carries the table.
 const TABLE: &str = "RezeWideTable";
 
@@ -52,8 +58,78 @@ define_class!(
                 next.scrollWheel(event);
             }
         }
+
+        /// The edge fades follow the scroll.
+        #[unsafe(method(reflectScrolledClipView:))]
+        fn reflect_scrolled_clip_view(&self, clip: &objc2_app_kit::NSClipView) {
+            let _: () = unsafe { msg_send![super(self), reflectScrolledClipView: clip] };
+            update_fades(self);
+        }
     }
 );
+
+pub struct FadeIvars {
+    paper: Retained<NSColor>,
+    /// At the right edge (the page fades in to the right).
+    right: bool,
+}
+
+define_class!(
+    /// The page's colour fading in over a strip's cut edge; clicks and
+    /// VoiceOver go through to the table.
+    #[unsafe(super(NSView, NSResponder, objc2_foundation::NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = FadeIvars]
+    struct Fade;
+
+    impl Fade {
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let clear = self.ivars().paper.colorWithAlphaComponent(0.0);
+            let (from, to) = if self.ivars().right { (&*clear, &*self.ivars().paper) } else { (&*self.ivars().paper, &*clear) };
+            if let Some(gradient) = objc2_app_kit::NSGradient::initWithStartingColor_endingColor(objc2_app_kit::NSGradient::alloc(), from, to) {
+                gradient.drawInRect_angle(self.bounds(), 0.0);
+            }
+        }
+
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, _point: NSPoint) -> *mut NSView {
+            std::ptr::null_mut()
+        }
+    }
+);
+
+/// Fades over both edges of `strip`, shown where its content is cut.
+fn add_fades(strip: &Strip, paper: &NSColor) {
+    let mtm = MainThreadMarker::from(strip);
+    let bounds = strip.bounds();
+    let mark = NSString::from_str(FADE);
+    for right in [false, true] {
+        let x = if right { bounds.size.width - FADE_WIDTH } else { 0.0 };
+        let fade = Fade::alloc(mtm).set_ivars(FadeIvars { paper: objc2::Message::retain(paper), right });
+        let fade: Retained<Fade> = unsafe { msg_send![super(fade), initWithFrame: NSRect::new(NSPoint::new(x, 0.0), NSSize::new(FADE_WIDTH, bounds.size.height))] };
+        fade.setIdentifier(Some(&mark));
+        fade.setAccessibilityElement(false);
+        strip.addSubview(&fade);
+    }
+    update_fades(strip);
+}
+
+/// Show each fade only where the strip's content runs past that edge.
+fn update_fades(strip: &Strip) {
+    let Some(document) = strip.documentView() else { return };
+    let seen = strip.contentView().bounds();
+    let wide = document.frame().size.width;
+    let mark = NSString::from_str(FADE);
+    for view in strip.subviews().iter() {
+        if !view.identifier().is_some_and(|id| id.isEqualToString(&mark)) {
+            continue;
+        }
+        let Ok(fade) = view.downcast::<Fade>() else { continue };
+        let cut = if fade.ivars().right { seen.origin.x + seen.size.width < wide - 1.0 } else { seen.origin.x > 1.0 };
+        fade.setHidden(!cut);
+    }
+}
 
 /// Take every strip away.
 pub fn clear(text: &NSTextView) {
@@ -156,5 +232,6 @@ fn table_strip(text: &NSTextView, table: &NSAttributedString, frame: NSRect, pap
     view.setTextContainerInset(NSSize::new(0.0, 0.0));
     crate::scroller::adopt(&strip);
     strip.setDocumentView(Some(&view));
+    add_fades(&strip, paper);
     text.addSubview(&strip as &NSView);
 }
