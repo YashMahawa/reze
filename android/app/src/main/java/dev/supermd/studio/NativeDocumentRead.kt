@@ -1136,7 +1136,9 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
     val colours = remember(dark, palette.primary) { CodeColours(palette.primary, if (dark) Color(0xFF8BD5A0) else Color(0xFF1E7A3C),
         if (dark) Color(0xFFF2B866) else Color(0xFFA0570B), palette.onSurfaceVariant, dark) }
     val highlighted = remember(code, language, colours) { highlightCode(code, language, colours) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainerHigh)) {
+    // GTK's code card: rounded 16 dp with an outline hairline (it shows the card on a dark page).
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainerHigh)
+        .border(1.dp, palette.outline.copy(alpha = .6f), RoundedCornerShape(16.dp))) {
         // The header GTK and Windows draw: language, line count, copy, fold.
         Row(Modifier.fillMaxWidth().background(palette.surfaceContainerHighest).padding(start = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // Collapse on the left, as on the desktop apps.

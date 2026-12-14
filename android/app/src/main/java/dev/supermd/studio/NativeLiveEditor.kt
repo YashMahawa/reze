@@ -560,6 +560,10 @@ internal class NativeLiveEditor(
             if (card.first in codeCards) {
                 cardPaint.style = Paint.Style.FILL; cardPaint.color = look.surface
                 canvas.drawPath(path, cardPaint)
+                // GTK's outline hairline, which shows the card on a dark page.
+                cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = density
+                cardPaint.color = (look.faint and 0x00ffffff) or (0x66 shl 24)
+                canvas.drawPath(path, cardPaint)
                 return@forEach
             }
             val quiet = card.first in plainCards

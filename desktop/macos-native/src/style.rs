@@ -553,8 +553,9 @@ impl Writer<'_> {
         holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
         holder.setValue_type_forDimension(100.0, NSTextBlockValueType::PercentageValueType, NSTextBlockDimension::Width);
         let indent = crate::hang::indent(block.list_depth, block.quote_depth);
-        // Rounded, as GTK's and Android's code cards (`RoundedCell`).
-        let cell = RoundedCell::new(&holder, &ink.code, CODE_RADIUS);
+        // Rounded and outlined, as GTK's and Android's code cards (`RoundedCell`):
+        // the hairline is what shows the card on a dark page.
+        let cell = RoundedCell::styled(&holder, &ink.code, CODE_RADIUS, Some(ink.line.colorWithAlphaComponent(0.6)), None);
         pad(&cell, CODE_PAD.0, CODE_PAD.1);
         margin(&cell, indent, 4.0, 16.0);
         let frame: Retained<NSTextBlock> = Retained::into_super(Retained::into_super(cell));
@@ -1178,7 +1179,7 @@ fn live_code_card(ink: &Ink) -> Retained<NSTextBlock> {
     holder.setNumberOfColumns(1);
     holder.setLayoutAlgorithm(NSTextTableLayoutAlgorithm::AutomaticLayoutAlgorithm);
     holder.setValue_type_forDimension(100.0, NSTextBlockValueType::PercentageValueType, NSTextBlockDimension::Width);
-    let cell = RoundedCell::new(&holder, &ink.code, CODE_RADIUS);
+    let cell = RoundedCell::styled(&holder, &ink.code, CODE_RADIUS, Some(ink.line.colorWithAlphaComponent(0.6)), None);
     pad(&cell, CODE_PAD.0, CODE_PAD.1);
     margin(&cell, 0.0, 4.0, 12.0);
     Retained::into_super(Retained::into_super(cell))
