@@ -71,6 +71,8 @@ pub struct State {
     split_busy: Cell<bool>,
     /// "Search across notes", made when first asked for.
     search_panel: OnceCell<Retained<crate::search_panel::Panel>>,
+    /// The quick switcher (⌘P), made when first asked for.
+    switcher: OnceCell<Retained<crate::quick_switcher::Panel>>,
     /// The reading zoom in percent (0 until first set: 100).
     zoom: Cell<f64>,
     /// The centre lock is on unless this is set.
@@ -157,6 +159,7 @@ define_class!(
             let mut clicks: Vec<String> = Vec::new();
             let mut zoom: Option<f64> = None;
             let mut search: Option<String> = None;
+            let mut switcher: Option<String> = None;
             let mut contents = false;
             let mut filter: Option<String> = None;
             let mut heading: Option<usize> = None;
@@ -208,6 +211,9 @@ define_class!(
                 } else if arg == "--search" {
                     // For the probe: search across notes for these words.
                     search = args.next().and_then(|words| words.into_string().ok());
+                } else if arg == "--switcher" {
+                    // For the probe: the quick switcher with this typed.
+                    switcher = args.next().and_then(|words| words.into_string().ok());
                 } else if arg == "--contents" {
                     contents = true;
                 } else if arg == "--filter" {
@@ -302,6 +308,9 @@ define_class!(
             }
             if let Some(words) = &search {
                 self.open_search_for(Some(words));
+            }
+            if let Some(words) = &switcher {
+                self.open_switcher(Some(words));
             }
             if let Some(spec) = &images {
                 self.probe_images(spec);
@@ -880,6 +889,19 @@ define_class!(
             self.open_search();
         }
 
+        #[unsafe(method(quickSwitcher:))]
+        fn quick_switcher(&self, _sender: Option<&AnyObject>) {
+            self.open_switcher(None);
+        }
+
+        /// The most recently closed note that is still on disk.
+        #[unsafe(method(reopenClosedTab:))]
+        fn reopen_closed_tab(&self, _sender: Option<&AnyObject>) {
+            if let Some(path) = crate::closed_tabs::take() {
+                self.open_path(path);
+            }
+        }
+
         #[unsafe(method(autosaveToggled:))]
         fn autosave_toggled(&self, sender: &objc2_app_kit::NSSwitch) {
             let on = sender.state() == 1;
@@ -1213,8 +1235,10 @@ impl Delegate {
                 item("Open…", Some(sel!(openDocument:)), "o"),
                 item("Open Folder…", Some(sel!(openFolder:)), "O"),
                 recent,
+                item("Quick Switcher", Some(sel!(quickSwitcher:)), "p"),
                 NSMenuItem::separatorItem(mtm),
                 item("Close Tab", Some(sel!(closeTab:)), "w"),
+                item("Reopen Closed Tab", Some(sel!(reopenClosedTab:)), "T"),
                 item("Close Window", Some(sel!(performClose:)), "W"),
                 item("Save", Some(sel!(saveDocument:)), "s"),
                 item("Save As…", Some(sel!(saveDocumentAs:)), "S"),
@@ -2169,6 +2193,9 @@ impl Delegate {
         if !self.confirm_current() {
             return;
         }
+        if let Some(path) = self.ivars().path.borrow().clone() {
+            crate::closed_tabs::closed(path);
+        }
         let next = {
             let mut tabs = self.ivars().tabs.borrow_mut();
             if tabs.slots.len() <= 1 {
@@ -2982,6 +3009,71 @@ impl Delegate {
         panel.show(root, self.ink().1, words);
     }
 
+    /// The quick switcher over the window: this window's tabs, the recent
+    /// notes, and the notes under the sidebar's folder (or the note's).
+    fn open_switcher(&self, query: Option<&str>) {
+        use smd_document::switcher::Candidate;
+        let Some(window) = self.ivars().window.get() else { return };
+        let Some(content) = window.contentView() else { return };
+        if let Some(panel) = self.ivars().search_panel.get() {
+            panel.removeFromSuperview();
+        }
+        let panel = self.ivars().switcher.get_or_init(|| {
+            let this = objc2::rc::Weak::from(self);
+            crate::quick_switcher::Panel::new(self.mtm(), content.bounds(), move |ask| {
+                if let Some(this) = this.load() {
+                    this.switcher_answer(ask);
+                }
+            })
+        });
+        if unsafe { panel.superview() }.is_none() {
+            panel.setFrame(content.bounds());
+            content.addSubview(panel);
+        }
+        let root = self
+            .ivars()
+            .sidebar
+            .get()
+            .and_then(|sidebar| sidebar.root())
+            .or_else(|| self.ivars().path.borrow().as_deref().and_then(|path| path.parent()).map(Path::to_path_buf));
+        let mut known = Vec::new();
+        if let Some(path) = self.ivars().path.borrow().clone() {
+            let mut item = Candidate::new(path, root.as_deref());
+            (item.open, item.active) = (true, true);
+            known.push(item);
+        }
+        for path in self.ivars().tabs.borrow().slots.iter().filter_map(|slot| slot.path.clone()) {
+            let mut item = Candidate::new(path, root.as_deref());
+            item.open = true;
+            known.push(item);
+        }
+        for (rank, path) in crate::recent::list().into_iter().enumerate().filter(|(_, path)| path.is_file()) {
+            let mut item = Candidate::new(path, root.as_deref());
+            item.recent = Some(rank);
+            known.push(item);
+        }
+        panel.show(root, self.ink().1, known, query);
+    }
+
+    fn switcher_answer(&self, ask: crate::quick_switcher::Ask) {
+        if let Some(panel) = self.ivars().switcher.get() {
+            panel.removeFromSuperview();
+        }
+        if let (Some(window), Some(text)) = (self.ivars().window.get(), self.ivars().text.get()) {
+            window.makeFirstResponder(Some(text));
+        }
+        match ask {
+            crate::quick_switcher::Ask::Close => {}
+            crate::quick_switcher::Ask::Open(path) => self.open_path(path),
+            crate::quick_switcher::Ask::Command(action) => {
+                // Once the switcher is gone, through the responder chain as
+                // its menu item sends it.
+                let app = NSApplication::sharedApplication(self.mtm());
+                let _: bool = unsafe { msg_send![&app, sendAction: action, to: std::ptr::null::<AnyObject>(), from: std::ptr::null::<AnyObject>()] };
+            }
+        }
+    }
+
     fn search_answer(&self, ask: crate::search_panel::Ask) {
         if let Some(panel) = self.ivars().search_panel.get() {
             panel.removeFromSuperview();
@@ -3151,9 +3243,14 @@ impl Delegate {
         let characters = source.chars().filter(|c| !c.is_whitespace()).count();
         let minutes = words.div_ceil(200).max(1);
         let stats = format!("{words} words · {characters} characters · {minutes} min read");
+        // GTK's: Reopen closed tab (greyed with nothing to reopen), Save
+        // as, Quick switcher, then the counts.
+        let reopen = crate::closed_tabs::any().then_some(sel!(reopenClosedTab:));
         self.chrome_menu(at, &[
             ("New note", Some(sel!(newDocument:))),
+            ("Reopen closed tab", reopen),
             ("Save as…", Some(sel!(saveDocumentAs:))),
+            ("Quick switcher", Some(sel!(quickSwitcher:))),
             ("", None),
             (stats.as_str(), None),
         ]);

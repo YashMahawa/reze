@@ -665,12 +665,14 @@ pub(crate) fn flipped_page(mtm: MainThreadMarker, height: f64) -> Retained<NSVie
 }
 
 /// The app's keys, as its menus answer them (GTK's and Windows' list).
-const SHORTCUTS: [(&str, &str); 16] = [
+const SHORTCUTS: [(&str, &str); 18] = [
     ("Open note", "⌘O"),
     ("Save note", "⌘S"),
     ("New tab", "⌘T"),
     ("New window", "⌘N"),
     ("Close tab", "⌘W"),
+    ("Reopen closed tab", "⇧⌘T"),
+    ("Quick switcher", "⌘P"),
     ("Export PDF", "⌘E"),
     ("Find in note", "⌘F"),
     ("Find and replace", "⌥⌘F"),

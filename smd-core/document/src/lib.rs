@@ -34,6 +34,7 @@ pub mod anchors;
 pub mod reading_place;
 pub mod note_language;
 pub mod text_edit;
+pub mod switcher;
 pub use steps::{parse_steps, step_images, Step, StepDeck, StepImage};
 
 /// How deep `smd-steps` decks may nest inside one another. Every consumer

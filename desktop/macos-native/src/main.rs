@@ -87,6 +87,10 @@ mod slash;
 #[cfg(any(target_os = "macos", test))]
 mod caret_query;
 #[cfg(target_os = "macos")]
+mod quick_switcher;
+#[cfg(target_os = "macos")]
+mod closed_tabs;
+#[cfg(target_os = "macos")]
 mod positions;
 #[cfg(target_os = "macos")]
 mod wide;
