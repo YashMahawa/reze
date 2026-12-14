@@ -1343,7 +1343,12 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
                             onClickLabel = name) { open = !open }.semantics { stateDescription = stateText } else Modifier),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(calloutIcon(kind), null, Modifier.size((context.size * 1.15f).dp), tint = accent)
-                        Text(name, Modifier.padding(start = 8.dp).weight(1f),
+                        // The title's own runs, so inline maths is typeset as in the body.
+                        val titleRuns = if (title.isBlank()) emptyList() else block.runs.takeTitle(title.length)
+                        if (titleRuns.any { it.kind == "math" }) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides accent) {
+                            Paragraph(titleRuns, context.copy(ink = accent), context.size, Modifier.padding(start = 8.dp).weight(1f), weight = FontWeight.SemiBold)
+                        }
+                        else Text(name, Modifier.padding(start = 8.dp).weight(1f),
                             fontWeight = FontWeight.SemiBold, color = accent, fontSize = context.size.sp,
                             style = LocalTextStyle.current.copy(textDirection = TextDirection.Content))
                         if (fold != null) Icon(Icons.Outlined.ExpandMore, null,
@@ -1384,6 +1389,16 @@ private fun calloutIcon(kind: String): androidx.compose.ui.graphics.vector.Image
     "quote", "cite" -> Icons.Outlined.FormatQuote
     "abstract", "summary", "tldr" -> Icons.Outlined.Summarize
     else -> Icons.Outlined.Info
+}
+
+private fun List<NativeReadRun>.takeTitle(length: Int): List<NativeReadRun> {
+    var left = length
+    return mapNotNull { run ->
+        if (left <= 0) return@mapNotNull null
+        val cut = minOf(left, run.text.length)
+        left -= cut
+        run.copy(text = run.text.substring(0, cut)).takeIf { it.text.isNotEmpty() }
+    }
 }
 
 private fun List<NativeReadRun>.dropTitle(length: Int): List<NativeReadRun> {
