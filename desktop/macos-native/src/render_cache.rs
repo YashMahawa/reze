@@ -22,6 +22,8 @@ use smd_document::{FormulaImage, MathSnippet};
 pub const FORMULA_FIT: f64 = 1.19;
 /// Hard cap on a drawn figure's pixels per side.
 const MAX_PIXELS: f64 = 8192.0;
+/// The most one SVG raster may decode to.
+const MAX_RASTER_BYTES: f64 = 12.0 * 1024.0 * 1024.0;
 /// Formulas typeset in one engine pass (the engine takes up to 128).
 const FORMULA_BATCH: usize = 48;
 /// Kept rasters before the oldest go (about 1,500 notes' worth of formulas
@@ -548,6 +550,8 @@ pub fn svg_png(svg: &str, size: (f64, f64), scale: f64) -> Option<Png> {
         return None;
     }
     let tree = parse(svg)?;
+    // At most 12 MB a picture (GTK's bound), however far the page zooms.
+    let scale = scale.min((MAX_RASTER_BYTES / 4.0 / (size.0 * size.1)).sqrt()).max(1.0);
     let pixels = (size.0 * scale).ceil().clamp(1.0, MAX_PIXELS) as u32;
     let rows = (size.1 * scale).ceil().clamp(1.0, MAX_PIXELS) as u32;
     let mut bitmap = tiny_skia::Pixmap::new(pixels, rows)?;
@@ -577,6 +581,18 @@ pub fn formula_png(image: &FormulaImage, size: f64, scale: f64, ink: [u8; 3]) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_zoomed_svg_raster_stays_under_twelve_megabytes() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"#;
+        let png = svg_png(svg, (900.0, 700.0), 6.0).unwrap();
+        let wide = u32::from_be_bytes(png.png[16..20].try_into().unwrap()) as f64;
+        let high = u32::from_be_bytes(png.png[20..24].try_into().unwrap()) as f64;
+        assert!(wide * high * 4.0 <= MAX_RASTER_BYTES + 4.0 * (wide + high), "{wide}x{high}");
+        assert!(wide > 900.0 * 2.0, "still sharper than the screen: {wide}");
+        let small = svg_png(svg, (100.0, 50.0), 6.0).unwrap();
+        assert_eq!(u32::from_be_bytes(small.png[16..20].try_into().unwrap()), 600);
+    }
+
     use super::*;
 
     #[test]

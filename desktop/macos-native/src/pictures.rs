@@ -306,9 +306,42 @@ fn formula_attachment(key: &FormulaKey) -> Got<Retained<NSTextAttachment>> {
     Got::Ready(attachment(&image, NSRect::new(NSPoint::new(0.0, -place.descent), NSSize::new(place.width, place.height))))
 }
 
+thread_local! {
+    /// How much sharper than the screen SVG figures and pictures are drawn:
+    /// the page zoom magnifies the view (`setMagnification`), so at 300% a
+    /// screen-scale raster would be stretched and blur. Only ever rises.
+    static SHARPEN: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) };
+}
+
+/// The figure sharpening for a page zoom (in percent) on a `backing`-scale
+/// screen: zoom/100 in half steps, at least 1, the raster scale at most 6.
+pub fn sharpening(zoom: f64, backing: f64) -> f64 {
+    let wanted = ((zoom / 100.0).max(1.0) * 2.0).ceil() / 2.0;
+    wanted.min((6.0 / backing.max(1.0)).max(1.0))
+}
+
+/// After a zoom settles: draw figures sharp enough for it. `true` when the
+/// sharpening rose (Read should draw its figures again, at the same size).
+pub fn sharpen_for_zoom(zoom: f64, backing: f64) -> bool {
+    // For the probe: the page as it was drawn before, to compare.
+    if std::env::var_os("REZE_PROBE_NO_SHARPEN").is_some() {
+        return false;
+    }
+    let wanted = sharpening(zoom, backing);
+    SHARPEN.with(|sharpen| {
+        let rose = wanted > sharpen.get() + 1e-6;
+        if rose {
+            sharpen.set(wanted);
+        }
+        rose
+    })
+}
+
 /// A fenced block's figure (`visual::svg`) fitted by `fit`: its
 /// attachment (and size), a placeholder, or `None` when it does not draw.
+/// While a sharper drawing is made, the last one stands in at the same size.
 pub fn figure(svg: SvgKey, fit: Fit, scale: f64) -> Option<(Retained<NSAttributedString>, (f64, f64))> {
+    let scale = scale * SHARPEN.with(std::cell::Cell::get);
     match figure_attachment(&svg, &fit, scale) {
         Got::Ready((attachment, size)) => Some((tagged(&attachment, None), size)),
         Got::Failed => None,

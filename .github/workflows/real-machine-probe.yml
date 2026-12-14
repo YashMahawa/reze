@@ -369,10 +369,11 @@ jobs:
           shot embedded-read read '{"scheme":"light"}' "$embedded/pictures.smd"
           shot embedded-live live '{"scheme":"light"}' "$embedded/pictures.smd"
           shot embedded-read-end read '{"scheme":"dark"}' "$embedded/pictures.smd" --scroll 1
-          # At 300%: pictures, an SVG picture and SVG/Mermaid diagrams should stay sharp.
-          shot zoom-pictures read '{"scheme":"light"}' "$embedded/pictures.smd" --zoom 300
-          shot zoom-svg-img read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/properties.md" --zoom 300
-          shot zoom-diagrams read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/diagrams.md" --zoom 300
+          # At 300%: an SVG diagram and an SVG picture stay sharp (and, for
+          # comparison, as they were drawn before: screen-scale, stretched).
+          zf="$PWD/desktop/macos-native/probe/zoom-figures.md"
+          shot zoom-figures read '{"scheme":"light"}' "$zf" --zoom 300
+          REZE_PROBE_NO_SHARPEN=1 shot zoom-figures-unsharpened read '{"scheme":"light"}' "$zf" --zoom 300
           shot read read '{"scheme":"light"}'
           shot live live '{"scheme":"light"}'
           shot live-dark live '{"scheme":"dark"}' --scroll 0.3

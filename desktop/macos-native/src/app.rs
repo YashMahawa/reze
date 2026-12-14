@@ -71,6 +71,8 @@ pub struct State {
     split_busy: Cell<bool>,
     /// "Search across notes", made when first asked for.
     search_panel: OnceCell<Retained<crate::search_panel::Panel>>,
+    /// Each zoom's number: only the last one's sharpening runs.
+    sharpen_generation: Cell<u64>,
     /// The quick switcher (⌘P), made when first asked for.
     switcher: OnceCell<Retained<crate::quick_switcher::Panel>>,
     /// The reading zoom in percent (0 until first set: 100).
@@ -3119,6 +3121,7 @@ impl Delegate {
     /// The zoom magnifies the page as a whole (GTK's, like a PDF viewer's):
     /// the text keeps its width and scrolls sideways when larger.
     fn apply_zoom(&self) {
+        self.sharpen_later();
         let (Some(scroll), Some(text)) = (self.ivars().scroll.get(), self.ivars().text.get()) else { return };
         let zoom = self.zoom() / 100.0;
         let shown = scroll.contentSize().width;
@@ -3147,6 +3150,27 @@ impl Delegate {
             clip.scrollToPoint(origin);
             scroll.reflectScrolledClipView(&clip);
         }
+    }
+
+    /// 200 ms after the zoom settles: when it needs sharper figures than
+    /// are drawn, Read draws its figures again on the drawing thread at the
+    /// same size (the last drawing stands in), so nothing moves.
+    fn sharpen_later(&self) {
+        let generation = self.ivars().sharpen_generation.get() + 1;
+        self.ivars().sharpen_generation.set(generation);
+        let this = objc2::rc::Weak::from(self);
+        let block = block2::RcBlock::new(move |_: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+            let Some(this) = this.load() else { return };
+            if this.ivars().sharpen_generation.get() != generation {
+                return;
+            }
+            let backing = this.ivars().window.get().map_or(2.0, |window| window.backingScaleFactor());
+            if crate::pictures::sharpen_for_zoom(this.zoom(), backing) && this.mode() == Mode::Read {
+                this.ivars().read_cache.borrow_mut().invalidate(crate::read_patch::sized);
+                this.render(true);
+            }
+        });
+        unsafe { objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.2, false, &block) };
     }
 
     fn chrome_command(&self, command: crate::chrome_layout::Command, at: NSRect) {
