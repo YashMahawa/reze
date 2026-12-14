@@ -1193,12 +1193,24 @@ unsafe fn sheet_paint(hwnd: HWND, state: &Dialog) {
         }
         for (id, r) in &placed.controls {
             if is_edit(*id) {
-                let invalid = state.invalid.get() == Some(state.page.get()) && GetFocus() != GetDlgItem(hwnd, *id);
+                let focused = GetFocus() == GetDlgItem(hwnd, *id);
+                let invalid = state.invalid.get() == Some(state.page.get()) && !focused;
+                // GTK's entry: an accent ring while typing in it, 2 px wide.
+                let well = scaled(r);
+                if focused {
+                    let ring = s(2).max(1);
+                    canvas.rounded(
+                        RECT { left: well.left - ring, top: well.top - ring, right: well.right + ring, bottom: well.bottom + ring },
+                        (s(10) + ring) as f32,
+                        style.accent,
+                        None,
+                    );
+                }
                 canvas.rounded(
-                    scaled(r),
+                    well,
                     s(10) as f32,
                     field_color(&style),
-                    Some(if invalid { style.accent } else { mix(style.card, style.text, 22) }),
+                    (!focused).then(|| if invalid { style.accent } else { mix(style.card, style.text, 22) }),
                 );
             }
         }
@@ -1976,6 +1988,12 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
         }
         WM_COMMAND if is_edit((w & 0xffff) as i32) && (w & 0xffff) as i32 != PY_SPEC && (w >> 16) as u32 == EN_KILLFOCUS => {
             commit(hwnd, state);
+            InvalidateRect(hwnd, null(), 0);
+            return 1;
+        }
+        // The focus ring follows the caret into and out of a field.
+        WM_COMMAND if is_edit((w & 0xffff) as i32) && matches!((w >> 16) as u32, EN_SETFOCUS | EN_KILLFOCUS) => {
+            InvalidateRect(hwnd, null(), 0);
             return 1;
         }
         PY_EVENT if l != 0 => {

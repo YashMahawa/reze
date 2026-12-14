@@ -410,10 +410,11 @@ unsafe extern "system" fn dialog_proc(
                 model.initial,
                 0,
                 ES_AUTOHSCROLL as u32,
-                pad,
-                pad,
-                rect.right - 2 * pad,
-                scale(32),
+                // Borderless, inside the rounded well WM_PAINT draws.
+                pad + scale(14),
+                pad + scale(9),
+                rect.right - 2 * pad - scale(28),
+                scale(20),
             ),
             (
                 RESULTS,
@@ -521,6 +522,31 @@ unsafe extern "system" fn dialog_proc(
         } else {
             theme.brush as isize
         };
+    }
+    // GTK's search entry: a rounded, filled well; its outline darkens while
+    // it has the caret (audit B11).
+    if msg == WM_PAINT {
+        let mut paint = std::mem::zeroed::<PAINTSTRUCT>();
+        let dc = BeginPaint(dialog, &mut paint);
+        let mut client = Default::default();
+        GetClientRect(dialog, &mut client);
+        let scale = |value: i32| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
+        let pad = scale(12);
+        let well = RECT { left: pad, top: pad, right: client.right - pad, bottom: pad + scale(38) };
+        let theme = &model.theme;
+        let focused = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() == GetDlgItem(dialog, QUERY);
+        let outline = crate::platform::mix(theme.background, theme.text, if focused { 70 } else { 22 });
+        if let Some(canvas) = &model.chrome {
+            let _ = canvas.paint(dc, client, theme.background, |canvas| {
+                canvas.rounded(well, scale(19) as f32, theme.control, Some(outline));
+            });
+        }
+        EndPaint(dialog, &paint);
+        return 1;
+    }
+    if msg == WM_COMMAND && (wparam & 0xffff) as i32 == QUERY && matches!((wparam >> 16) as u32, EN_SETFOCUS | EN_KILLFOCUS) {
+        InvalidateRect(dialog, std::ptr::null(), 0);
+        return 1;
     }
     if msg == WM_MEASUREITEM && lparam != 0 {
         let measure = &mut *(lparam as *mut MEASUREITEMSTRUCT);
