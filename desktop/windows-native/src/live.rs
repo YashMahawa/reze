@@ -392,14 +392,14 @@ impl Projection {
                 let style = if previous.source { plain(ink_text) } else { normal(ink_text, previous.em) };
                 for range in &leftovers {
                     apply(edit, range, style);
-                    paragraph(edit, range, if source { reset_paragraph() } else { spaced_paragraph(spacing) });
+                    paragraph(edit, range, spaced_paragraph(if source { SOURCE_TWENTIETHS } else { spacing }));
                 }
             }
             if paint.is_empty() {
                 return;
             }
             apply(edit, &paint, if source { plain(ink_text) } else { normal(ink_text, em) });
-            paragraph(edit, &paint, if source { reset_paragraph() } else { spaced_paragraph(spacing) });
+            paragraph(edit, &paint, spaced_paragraph(if source { SOURCE_TWENTIETHS } else { spacing }));
             if !grammar.is_empty() {
                 let mut wave = CHARFORMAT2W::default();
                 wave.Base.dwMask = CFM_UNDERLINE | CFM_UNDERLINETYPE;
@@ -1050,6 +1050,10 @@ fn text_at(text: &str, offsets: &[i32], range: Range<i32>) -> String {
     let end = offsets.partition_point(|&at| at < range.end);
     text.get(start.min(text.len())..end.min(text.len())).unwrap_or("").to_owned()
 }
+
+/// Source's line pitch: Rich Edit's single mono line is about 1.27 em, GTK's
+/// Source 1.4× (audit B10: 19 px against 21 at 100%).
+const SOURCE_TWENTIETHS: i32 = 22;
 
 /// Live's reset: `twentieths` of a line apart, as GTK's spacing.
 fn spaced_paragraph(twentieths: i32) -> PARAFORMAT2 {
