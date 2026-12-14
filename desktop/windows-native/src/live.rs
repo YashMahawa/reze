@@ -321,7 +321,7 @@ impl Projection {
             .filter(|span| matches!(span.style, LiveStyle::Code | LiveStyle::Math | LiveStyle::MathCommand | LiveStyle::Link | LiveStyle::Properties | LiveStyle::Marker))
             .map(|span| span.bytes.clone())
             .collect();
-        let grammar = if GRAMMAR.load(std::sync::atomic::Ordering::Relaxed) {
+        let grammar = if GRAMMAR.load(std::sync::atomic::Ordering::Relaxed) && english_note(text) {
             grammar_ranges(text, &skip)
                 .into_iter()
                 .map(|bytes| offsets[bytes.start]..offsets[bytes.end])
@@ -330,12 +330,14 @@ impl Projection {
         } else {
             Vec::new()
         };
+        let spelling = spelling_ranges(text, &offsets, &styled, &skip);
         let styles: Vec<(Range<i32>, Option<LiveStyle>)> = if source {
             spans
                 .iter()
                 .map(|span| (offsets[span.bytes.start]..offsets[span.bytes.end], Some(span.style)))
                 .filter(|(range, _)| range.start < styled.end && styled.start < range.end)
                 .chain(grammar.iter().map(|range| (range.clone(), None)))
+                .chain(spelling.iter().map(|range| (range.clone(), None)))
                 .collect()
         } else {
             Vec::new()
@@ -403,6 +405,18 @@ impl Projection {
                 wave.bUnderlineType = 8;
                 wave.bUnderlineColor = 2;
                 for range in &grammar {
+                    if overlaps(range, &paint) {
+                        apply(edit, &(range.start.max(paint.start)..range.end.min(paint.end)), wave);
+                    }
+                }
+            }
+            if !spelling.is_empty() {
+                let mut wave = CHARFORMAT2W::default();
+                wave.Base.dwMask = CFM_UNDERLINE | CFM_UNDERLINETYPE;
+                wave.Base.dwEffects = CFE_UNDERLINE;
+                wave.bUnderlineType = 8;
+                wave.bUnderlineColor = 6;
+                for range in &spelling {
                     if overlaps(range, &paint) {
                         apply(edit, &(range.start.max(paint.start)..range.end.min(paint.end)), wave);
                     }
@@ -1424,6 +1438,62 @@ fn caret_line(starts: &[i32], end: i32, caret: i32) -> Range<i32> {
 /// Settings › Writing › Grammar check: GTK's English checks, repeated words
 /// and a/an by sound, marked with a wavy underline.
 pub static GRAMMAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Misspelled words, found by Windows' checker in the note's language and
+/// marked with a red wave (RichEdit's own checker draws none in practice).
+pub static SPELLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Misspellings in the lines of `band` (editor positions), outside `skip`.
+#[cfg(windows)]
+fn spelling_ranges(text: &str, offsets: &[i32], band: &Range<i32>, skip: &[Range<usize>]) -> Vec<Range<i32>> {
+    if !SPELLING.load(std::sync::atomic::Ordering::Relaxed) || text.len() > 2_000_000 {
+        return Vec::new();
+    }
+    let mut from = text.len();
+    let mut to = text.len();
+    for (byte, _) in text.char_indices() {
+        if from == text.len() && offsets[byte] >= band.start {
+            from = byte;
+        }
+        if offsets[byte] > band.end {
+            to = byte;
+            break;
+        }
+    }
+    // Whole lines, so no word is cut at the band's edges.
+    let from = text[..from].rfind('\n').map_or(0, |line| line + 1);
+    let to = text[to..].find('\n').map_or(text.len(), |line| to + line);
+    if from >= to {
+        return Vec::new();
+    }
+    let language = smd_document::note_language::declared(text)
+        .into_iter()
+        .next()
+        .unwrap_or_else(crate::i18n::user_locale);
+    let base = offsets[from];
+    let skipped: Vec<Range<i32>> = skip.iter().map(|zone| offsets[zone.start]..offsets[zone.end]).collect();
+    crate::spelling::errors(&language, &text[from..to])
+        .into_iter()
+        .map(|units| base + units.start as i32..base + units.end as i32)
+        .filter(|range| range.end - range.start > 1)
+        .filter(|range| !skipped.iter().any(|zone| zone.start < range.end && range.start < zone.end))
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn spelling_ranges(_: &str, _: &[i32], _: &Range<i32>, _: &[Range<usize>]) -> Vec<Range<i32>> {
+    Vec::new()
+}
+
+/// Whether the grammar rules (English ones) apply to this note: English is
+/// among the languages it declares, or, declaring none, the system's.
+fn english_note(text: &str) -> bool {
+    let declared = smd_document::note_language::declared(text);
+    if declared.is_empty() {
+        crate::i18n::user_locale().to_ascii_lowercase().starts_with("en")
+    } else {
+        smd_document::note_language::includes_english(&declared)
+    }
+}
 
 fn grammar_ranges(text: &str, skip: &[Range<usize>]) -> Vec<Range<usize>> {
     static WORD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();

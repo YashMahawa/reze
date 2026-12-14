@@ -131,6 +131,33 @@ pub fn char_to_utf16(text: &str, offset: usize) -> usize {
     text.chars().take(offset).map(char::len_utf16).sum()
 }
 
+/// The word (letters, marks and inner apostrophes) holding character
+/// `at`, or ending at it, with its character range.
+pub fn word_at(text: &str, at: usize) -> Option<(String, std::ops::Range<usize>)> {
+    let chars: Vec<char> = text.chars().collect();
+    let letter = |c: char| c.is_alphabetic() || unicode_mark(c);
+    let inside = |index: usize| {
+        chars.get(index).is_some_and(|&c| {
+            letter(c) || (matches!(c, '\'' | '’') && index > 0 && chars.get(index - 1).is_some_and(|&c| letter(c))
+                && chars.get(index + 1).is_some_and(|&c| letter(c)))
+        })
+    };
+    let at = if inside(at) { at } else { at.checked_sub(1).filter(|&at| inside(at))? };
+    let mut start = at;
+    while start > 0 && inside(start - 1) {
+        start -= 1;
+    }
+    let mut end = at + 1;
+    while inside(end) {
+        end += 1;
+    }
+    (end - start > 1).then(|| (chars[start..end].iter().collect(), start..end))
+}
+
+fn unicode_mark(c: char) -> bool {
+    matches!(c as u32, 0x0300..=0x036F | 0x0900..=0x097F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF)
+}
+
 pub const SLASH: &[(&str, &str)] = &[
     ("Heading 1", "# ‸"),
     ("Heading 2", "## ‸"),
@@ -532,6 +559,16 @@ pub fn valid_note_title(title: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_word_under_the_pointer() {
+        let text = "Ths isn't rihgt.";
+        assert_eq!(super::word_at(text, 1), Some(("Ths".into(), 0..3)));
+        assert_eq!(super::word_at(text, 3), Some(("Ths".into(), 0..3)));
+        assert_eq!(super::word_at(text, 6), Some(("isn't".into(), 4..9)));
+        assert_eq!(super::word_at(text, 15), Some(("rihgt".into(), 10..15)));
+        assert_eq!(super::word_at("a  b", 2), None);
+    }
+
     use super::*;
 
     #[test]

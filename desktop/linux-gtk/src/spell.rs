@@ -346,20 +346,7 @@ fn protected(text: &str) -> Vec<std::ops::Range<usize>> {
 /// The note's languages: its front matter `lang:` (one tag or a list such
 /// as `[en, hi]`), else the dictionaries chosen in Settings.
 fn note_languages(text: &str) -> Vec<String> {
-    let front = text.strip_prefix("---\n").and_then(|rest| rest.split("\n---").next()).unwrap_or("");
-    let declared: Vec<String> = front
-        .lines()
-        .find_map(|line| line.strip_prefix("lang:").or_else(|| line.strip_prefix("language:")))
-        .map(|value| {
-            value
-                .trim()
-                .trim_matches(['[', ']'])
-                .split(',')
-                .map(|tag| tag.trim().trim_matches(['"', '\'']).to_owned())
-                .filter(|tag| !tag.is_empty() && tag.len() <= 16)
-                .collect()
-        })
-        .unwrap_or_default();
+    let declared = smd_document::note_language::declared(text);
     if declared.is_empty() { chosen_languages() } else { declared }
 }
 
@@ -572,7 +559,7 @@ fn check(buffer: &gtk::TextBuffer, spelling: &gtk::TextTag, grammar: &gtk::TextT
     let mut misspelled: Vec<std::ops::Range<i32>> = Vec::new();
     let mut grammar_ranges: Vec<std::ops::Range<i32>> = Vec::new();
     let languages = note_languages(&text);
-    let english = languages.iter().any(|tag| tag.to_ascii_lowercase().starts_with("en"));
+    let english = smd_document::note_language::includes_english(&languages);
     let dictionaries = if spell { note_dictionaries(&text) } else { Vec::new() };
     let skip = protected(&text);
     let mut skip_index = 0;

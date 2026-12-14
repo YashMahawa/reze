@@ -99,6 +99,8 @@ mod svg_theme;
 #[path = "../../linux-gtk/src/syntax.rs"]
 mod syntax;
 #[cfg(windows)]
+mod spelling;
+#[cfg(windows)]
 mod link_tip;
 #[cfg(windows)]
 mod tips;

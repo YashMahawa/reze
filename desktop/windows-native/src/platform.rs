@@ -83,6 +83,10 @@ const MOVE_TAB_LEFT: usize = 257;
 /// A table tool's Copy menu.
 const TABLE_COPY_MARKDOWN: usize = 259;
 const TABLE_COPY_IMAGE: usize = 260;
+const SPELL_ADD: usize = 261;
+const SPELL_IGNORE: usize = 262;
+/// Spelling suggestions 0–4 in the editor's menu.
+const SPELL_SUGGEST: usize = 263;
 const MOVE_TAB_RIGHT: usize = 258;
 const TAB_STRIP: usize = 109;
 const TAB_CLASS: *const u16 = windows_sys::w!("SuperMD.Tabs");
@@ -1611,9 +1615,8 @@ impl Window {
             self.apply_theme(hwnd);
             *self.live_art.borrow_mut() = Default::default();
             self.live_embeds.borrow_mut().invalidate_images();
-            if matches!(self.mode.get(), Mode::Live) {
-                self.refresh_live(true);
-            }
+            // Spelling and grammar waves follow their switches in every editor.
+            self.refresh_live(true);
             // Line numbers on or off move the Source text.
             self.layout(hwnd);
             InvalidateRect(self.source.get(), null(), 1);
@@ -2374,6 +2377,11 @@ impl Window {
         SendMessageW(source, EM_REPLACESEL, 0, text as isize);
         SendMessageW(source, EM_SETSEL, 0, 0);
         self.hang_paragraphs(None);
+        // Windows checks spelling in each run's language: the note's own.
+        let language = smd_document::note_language::declared(&self.document.borrow().text().to_owned())
+            .into_iter()
+            .next();
+        set_editor_language(source, language.as_deref());
         SendMessageW(source, EM_EMPTYUNDOBUFFER, 0, 0);
         self.populating.set(false);
         if let Ok(mut document) = self.document.try_borrow_mut() {
@@ -3934,6 +3942,34 @@ impl Window {
                 items.push(if index == 0 && !items.is_empty() { item.group() } else { item });
             }
         };
+        // A misspelled word under the pointer: GTK's suggestions first.
+        let language = smd_document::note_language::declared(&text)
+            .into_iter()
+            .next()
+            .unwrap_or_else(crate::i18n::user_locale);
+        let misspelling = (self.session.borrow().preferences.spell_check && start == end && code.is_none() && tex.is_none())
+            .then(|| editor::word_at(&text, at))
+            .flatten()
+            .filter(|(word, _)| crate::spelling::misspelled(&language, word));
+        let suggestions = misspelling
+            .as_ref()
+            .map(|(word, _)| crate::spelling::suggestions(&language, word))
+            .unwrap_or_default();
+        if misspelling.is_some() {
+            let mut group: Vec<menu::Item> = suggestions
+                .iter()
+                .enumerate()
+                .map(|(index, word)| menu::Item::new(SPELL_SUGGEST + index, word.clone()))
+                .collect();
+            if group.is_empty() {
+                group.push(menu::Item::new(SPELL_SUGGEST + 9, tr("No suggestions")).enabled(false));
+            }
+            section(&mut items, group);
+            section(&mut items, vec![
+                menu::Item::new(SPELL_ADD, tr("Add to dictionary")).icon(Icon::Add),
+                menu::Item::new(SPELL_IGNORE, tr("Ignore")),
+            ]);
+        }
         if table.is_some() {
             section(&mut items, vec![menu::Item::new(EDIT_COPY_TABLE, tr("Copy as Markdown")).icon(Icon::Table)]);
         }
@@ -3985,6 +4021,24 @@ impl Window {
             windows_sys::Win32::UI::Shell::ShellExecuteW(hwnd, windows_sys::w!("open"), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL);
         };
         match action {
+            SPELL_SUGGEST..=267 => {
+                if let (Some((_, range)), Some(word)) = (&misspelling, suggestions.get(action - SPELL_SUGGEST)) {
+                    let from = editor::char_to_utf16(&text, range.start);
+                    let to = editor::char_to_utf16(&text, range.end);
+                    SendMessageW(source, EM_SETSEL, from, to as isize);
+                    SendMessageW(source, EM_REPLACESEL, 1, wide(word).as_ptr() as isize);
+                }
+            }
+            SPELL_ADD | SPELL_IGNORE => {
+                if let Some((word, _)) = &misspelling {
+                    if action == SPELL_ADD {
+                        crate::spelling::add(&language, word);
+                    } else {
+                        crate::spelling::ignore(&language, word);
+                    }
+                    self.refresh_live(true);
+                }
+            }
             EDIT_CUT => { SendMessageW(source, WM_CUT, 0, 0); }
             EDIT_COPY => { SendMessageW(source, WM_COPY, 0, 0); }
             EDIT_PASTE => { SendMessageW(source, WM_PASTE, 0, 0); }
@@ -6656,6 +6710,30 @@ const LINK_TIP_TIMER: usize = 0x5BA6;
 const EM_LINEFROMCHAR: u32 = 0x00C9;
 
 /// Rich Edit's own spell checking (Windows 8 and later), as GTK's switch.
+/// The language of all the editor's text and of what is typed next
+/// (`de`, `en_GB`, `fr-CA`): Windows' spell checker follows it. None is the
+/// user's own locale.
+unsafe fn set_editor_language(source: HWND, tag: Option<&str>) {
+    use windows_sys::Win32::Globalization::LocaleNameToLCID;
+    const SCF_DEFAULT: usize = 0;
+    const SCF_ALL: usize = 4;
+    let lcid = tag
+        .map(|tag| {
+            let name = wide(&tag.replace('_', "-"));
+            LocaleNameToLCID(name.as_ptr(), 0)
+        })
+        .filter(|lcid| *lcid != 0)
+        .unwrap_or(0x0400); // LOCALE_USER_DEFAULT
+    use windows::Win32::UI::Controls::RichEdit::{CFM_LCID, CHARFORMAT2W};
+    let mut format = CHARFORMAT2W::default();
+    format.Base.cbSize = std::mem::size_of::<CHARFORMAT2W>() as u32;
+    format.Base.dwMask = CFM_LCID;
+    format.lcid = lcid;
+    for scope in [SCF_DEFAULT, SCF_ALL] {
+        SendMessageW(source, EM_SETCHARFORMAT, scope, &format as *const CHARFORMAT2W as isize);
+    }
+}
+
 unsafe fn apply_spell_check(source: HWND, on: bool) {
     const EM_SETLANGOPTIONS: u32 = WM_USER + 120;
     const EM_GETLANGOPTIONS: u32 = WM_USER + 121;
@@ -6668,8 +6746,10 @@ unsafe fn apply_spell_check(source: HWND, on: bool) {
     if on {
         SendMessageW(source, EM_SETEDITSTYLE, SES_USECTF, SES_USECTF as isize);
     }
-    let options = SendMessageW(source, EM_GETLANGOPTIONS, 0, 0);
-    let options = if on { options | IMF_SPELLCHECKING } else { options & !IMF_SPELLCHECKING };
+    // Reze marks misspellings itself (live::SPELLING), as GTK does; the
+    // text services stay on for the language of each run.
+    crate::live::SPELLING.store(on, std::sync::atomic::Ordering::Relaxed);
+    let options = SendMessageW(source, EM_GETLANGOPTIONS, 0, 0) & !IMF_SPELLCHECKING;
     SendMessageW(source, EM_SETLANGOPTIONS, 0, options);
 }
 

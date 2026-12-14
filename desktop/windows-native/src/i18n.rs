@@ -46,6 +46,21 @@ pub fn init(choice: u8) {
     let _ = ACTIVE.set(serde_json::from_str(catalog).unwrap_or_default());
 }
 
+/// The user's locale name ("en-GB", "de-DE").
+#[cfg(windows)]
+pub fn user_locale() -> String {
+    let mut name = [0u16; 85];
+    let length = unsafe {
+        windows_sys::Win32::Globalization::GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32)
+    };
+    String::from_utf16_lossy(&name[..(length.max(1) - 1) as usize])
+}
+
+#[cfg(not(windows))]
+pub fn user_locale() -> String {
+    std::env::var("LANG").unwrap_or_else(|_| "en-US".into()).replace('_', "-")
+}
+
 #[cfg(windows)]
 fn system_language() -> String {
     let mut name = [0u16; 85];
