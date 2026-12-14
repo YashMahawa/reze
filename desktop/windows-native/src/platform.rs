@@ -5621,6 +5621,9 @@ impl Window {
             let anchor = visible_character(source);
             SendMessageW(source, EM_SETZOOM, self.zoom.get(), 100);
             restore_character(source, anchor);
+            // The overlay (pictures, formulas, boxes) is drawn over the text,
+            // so the whole editor repaints, not only what Rich Edit moved.
+            InvalidateRect(source, null(), 1);
             // Live's pictures follow the zoom as Read's do.
             let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(source).max(96) as f32;
             if crate::media::want_density(self.zoom.get() as f32 / 100.0 * dpi / 96.0) {

@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     UI::{
         Controls::{EM_CHARFROMPOS, EM_GETRECT, EM_GETSEL, EM_LINEINDEX, EM_POSFROMCHAR, EM_SETSEL},
         HiDpi::GetDpiForWindow,
-        WindowsAndMessaging::{GetClientRect, HideCaret, SendMessageW, ShowCaret, WM_SETREDRAW},
+        WindowsAndMessaging::{GetClientRect, HideCaret, SendMessageW, ShowCaret, WM_SETREDRAW, WM_USER},
     },
 };
 
@@ -913,7 +913,12 @@ impl Projection {
             .collect();
         if !drawn.is_empty() {
             if let Some(doc) = document(edit) {
-                let scale = dpi as f32 / 96.0;
+                // The room kept for each is in the text's units, which the
+                // editor's own zoom (EM_SETZOOM) scales: the picture follows it.
+                let (mut numerator, mut denominator) = (0i32, 0i32);
+                SendMessageW(edit, WM_USER + 224, (&mut numerator as *mut i32) as usize, (&mut denominator as *mut i32) as isize);
+                let zoom = if numerator > 0 && denominator > 0 { numerator as f32 / denominator as f32 } else { 1.0 };
+                let scale = dpi as f32 / 96.0 * zoom;
                 for item in drawn {
                     let (Some(left), Some(base)) = (point(&doc, item.kept[0]), point(&doc, item.kept[1])) else {
                         continue;
