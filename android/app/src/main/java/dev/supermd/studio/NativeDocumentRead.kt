@@ -1524,7 +1524,8 @@ private fun PythonCell(code: String, context: ReadContext, cell: CellRun, run: s
 
 @Composable
 internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current: Int, total: Int, onStep: (Int) -> Unit, onDismiss: () -> Unit,
-    onReplace: ((String) -> Unit)? = null, onReplaceAll: ((String) -> Unit)? = null, replaceShown: Boolean = false) {
+    onReplace: ((String) -> Unit)? = null, onReplaceAll: ((String) -> Unit)? = null, replaceShown: Boolean = false,
+    onOpenReplace: (() -> Unit)? = null) {
     // Live and Source can replace, as on the desktop: a toggle opens a second
     // row with the replacement, Replace (this match, then the next) and Replace all.
     var replacing by rememberSaveable { mutableStateOf(replaceShown && onReplace != null) }
@@ -1547,7 +1548,8 @@ internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current
                 if (query.isNotBlank()) Text(if (total == 0) stringResource(R.string.find_none) else stringResource(R.string.find_count, current, total),
                     color = if (total == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 FindOptionsButton()
-                if (onReplace != null) IconButton({ replacing = !replacing }) {
+                // Read cannot edit in place: its Replace button opens Source with the replace row.
+                if (onReplace != null || onOpenReplace != null) IconButton({ if (onReplace != null) replacing = !replacing else onOpenReplace?.invoke() }) {
                     Icon(Icons.Outlined.FindReplace, stringResource(R.string.find_and_replace),
                         tint = if (replacing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }

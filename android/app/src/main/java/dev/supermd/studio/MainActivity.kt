@@ -1691,7 +1691,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             replaceShown = nativeReplaceOpen)
     } else if (nativeRead && nativeFindOpen) {
         NativeReadFindBar(nativeQuery, { nativeQuery = it; nativeSearchRequest = 0 }, findMatches.first, findMatches.second,
-            { direction -> nativeSearchDirection = direction; nativeSearchRequest++ }, { nativeFindOpen = false; nativeQuery = "" })
+            { direction -> nativeSearchDirection = direction; nativeSearchRequest++ }, { nativeFindOpen = false; nativeQuery = "" },
+            onOpenReplace = { nativeReplaceOpen = true; model.mode("editor") })
     }
     // A GIF opened from another app plays in the viewer; shared pictures
     // are stored with the open note and inserted at its caret.
