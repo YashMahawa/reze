@@ -52,8 +52,9 @@ internal open class NativeSourceEditor(
         // of only Markdown syntax or numbers stay left to right.
         textDirection = TEXT_DIRECTION_FIRST_STRONG_LTR
         textAlignment = TEXT_ALIGNMENT_GRAVITY
-        // Kinsoku: CJK closing punctuation and small kana never start a line.
-        if (android.os.Build.VERSION.SDK_INT >= 33) lineBreakStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_STYLE_STRICT
+        // Kinsoku (strict CJK line breaks) is switched on by strictBreaksFor
+        // only for notes with CJK text: the strict style makes Android build
+        // a new ICU line breaker for every reflow, a fifth of each keystroke.
         // While a long note is still arriving, typing waits (a few frames):
         // an edit then would save the note without its unloaded end.
         filters = filters + android.text.InputFilter { source, _, _, dest, dstart, dend ->
@@ -282,6 +283,23 @@ internal open class NativeSourceEditor(
      * typing, makes keystroke and smart edit one undo step.
      */
     private var smartChanging = false
+    private var strictBreaks = false
+    /** Turns on kinsoku once [text] between [from] and [to] holds CJK text. */
+    private fun strictBreaksFor(text: CharSequence, from: Int, to: Int) {
+        if (strictBreaks || android.os.Build.VERSION.SDK_INT < 33) return
+        for (i in from until to) if (isCjk(text[i])) {
+            strictBreaks = true
+            lineBreakStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_STYLE_STRICT
+            return
+        }
+    }
+    init { addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            if (s != null && !updating) strictBreaksFor(s, start, start + count)
+        }
+        override fun afterTextChanged(s: android.text.Editable?) {}
+    }) }
     init { doAfterTextChanged { if (!updating && !smartChanging && it != null) { schedulePublish(); onTextEdited() } } }
 
     // An edit reaches the note (and recomposes the whole screen) a moment after
@@ -642,6 +660,11 @@ internal open class NativeSourceEditor(
      * set (half a second for a 200 kB note, frozen).
      */
     protected fun setQuietly(content: CharSequence) {
+        if (strictBreaks && android.os.Build.VERSION.SDK_INT >= 33) {
+            strictBreaks = false
+            lineBreakStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_STYLE_NONE
+        }
+        strictBreaksFor(content, 0, content.length)
         loadStep?.let { removeCallbacks(it) }
         loadStep = null
         loading = null
@@ -927,3 +950,7 @@ private const val PUBLISH_DELAY_MS = 48L
 /** Characters laid out at once when a long note is set, then per frame. */
 private const val LOAD_FIRST = 24_000
 private const val LOAD_SLICE = 12_000
+
+/** Han, kana, Hangul, CJK punctuation and full-width forms. */
+internal fun isCjk(c: Char): Boolean = c.code in 0x3000..0x9FFF || c.code in 0xAC00..0xD7AF ||
+    c.code in 0xF900..0xFAFF || c.code in 0xFF00..0xFFEF
