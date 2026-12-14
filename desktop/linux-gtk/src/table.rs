@@ -145,7 +145,9 @@ impl Model {
                     let editor = crate::decorations::ReaderView::new();
                     editor.set_editable(false);
                     editor.set_cursor_visible(false);
-                    editor.set_wrap_mode(gtk::WrapMode::WordChar);
+                    // Wrapped only between words: a cell never breaks or
+                    // hyphenates inside one ("configurati-on").
+                    editor.set_wrap_mode(gtk::WrapMode::Word);
                     editor.set_accepts_tab(false);
                     editor.set_pixels_inside_wrap(extra);
                     editor.set_pixels_above_lines(extra / 2);
@@ -181,7 +183,10 @@ impl Model {
                     let line = gtk::Label::builder()
                         .selectable(true)
                         .wrap(true)
-                        .wrap_mode(pango::WrapMode::WordChar)
+                        // Between words only: a word wider than its column
+                        // widens the column (the table then scrolls
+                        // sideways with an edge fade) rather than breaking.
+                        .wrap_mode(pango::WrapMode::Word)
                         .xalign(0.0)
                         .build();
                     line.set_attributes(Some(&label_spacing));
