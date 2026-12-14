@@ -80,6 +80,8 @@ internal class NativeLiveEditor(
     private var calloutCards: List<IntRange> = emptyList()
     /** Which of [calloutCards] are plain quotes: Read's quiet card, in the muted ink. */
     private var plainCards: Set<Int> = emptySet()
+    /** Which of [calloutCards] are fenced code: the surface, no edge or bar. */
+    private var codeCards: Set<Int> = emptySet()
     /** The text range currently styled: the screen and a margin either side. */
     private var window = 0 until 0
 
@@ -241,8 +243,14 @@ internal class NativeLiveEditor(
             }
             card()
         }
-        if (cards != calloutCards || plain != plainCards) { calloutCards = cards; plainCards = plain; invalidate() }
+        // Fenced code is one card too, as GTK's Live and Read draw it.
+        val codes = HashSet<Int>()
+        val fences = if (sourceMode) emptyList() else fencedBlocks(editable)
+        fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) { codes += fence.first; cards += fence } }
+        if (cards != calloutCards || plain != plainCards || codes != codeCards) { calloutCards = cards; plainCards = plain; codeCards = codes; invalidate() }
         val inCard = { start: Int -> cards.any { start in it } }
+        val inFence = { start: Int -> fences.any { start in it } }
+        fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) want(Indent(0, (CARD_INSET * density).toInt(), look), fence.first, fence.last + 1) }
         layout.styles.forEach { item ->
             if (!valid(item.start, item.end)) return@forEach
             if (sourceMode) {
@@ -286,6 +294,8 @@ internal class NativeLiveEditor(
                         }
                     }
                 }
+                // Inside a code card the card is the background, not each line.
+                "code" -> want(Style("code", if (inFence(item.start)) 1 else item.a, look), item.start, item.end)
                 else -> want(Style(item.kind, item.a, look), item.start, item.end)
             }
         }
@@ -519,6 +529,11 @@ internal class NativeLiveEditor(
             val rect = android.graphics.RectF(left, top, right, bottom)
             // Read's card: rounded all round, a hairline, the bar inset 12 dp.
             val path = android.graphics.Path().apply { addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW) }
+            if (card.first in codeCards) {
+                cardPaint.style = Paint.Style.FILL; cardPaint.color = look.surface
+                canvas.drawPath(path, cardPaint)
+                return@forEach
+            }
             val quiet = card.first in plainCards
             val ink = if (quiet) look.faint else look.accent
             cardPaint.style = Paint.Style.FILL
@@ -1282,4 +1297,24 @@ internal object Faces {
         make(400) // fails here, not later, when the file is unusable
         make
     }.getOrNull()
+}
+
+/** Fenced code blocks (``` or ~~~), each from its opening line to the end of its closing line. */
+internal fun fencedBlocks(text: CharSequence): List<IntRange> {
+    if (text.indexOf("```") < 0 && text.indexOf("~~~") < 0) return emptyList()
+    val out = ArrayList<IntRange>()
+    var lineStart = 0; var open = -1; var fence = ""
+    while (lineStart <= text.length) {
+        val end = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
+        var at = lineStart
+        while (at < end && (text[at] == ' ' || text[at] == '\t')) at++
+        val mark = if (text.startsWith("```", at)) "```" else if (text.startsWith("~~~", at)) "~~~" else ""
+        if (mark.isNotEmpty()) {
+            if (open < 0) { open = lineStart; fence = mark }
+            else if (mark == fence) { out += open until maxOf(open + 1, end); open = -1 }
+        }
+        if (end >= text.length) break
+        lineStart = end + 1
+    }
+    return out
 }
