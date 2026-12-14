@@ -399,6 +399,7 @@ impl DocumentWindow {
         surface.set_child(Some(&body));
         let find_bar = find::bar(&note_actions, &find_button, &editor, &preview);
         surface.add_overlay(&find_bar);
+        find::reserve_inset(&find_bar, &body);
         // Study fullscreen bar, as Qt's StudyControls: contents, the note's
         // name, save, export, exit and centre lock. Hidden while reading; it
         // slides in when the pointer reaches the top edge and leaves 2.2 s

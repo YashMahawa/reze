@@ -309,6 +309,42 @@ enum Movement {
 }
 
 /// Char ranges of `regex` in `text`.
+/// While the floating find bar is open, the note below it starts under
+/// the bar instead of behind it: `body` gets a top inset of the bar's
+/// height plus its gap, so the first visible line and the match scrolled
+/// to are never covered. The inset follows the bar as the replace line
+/// opens and closes, and as the study bar above it slides.
+pub(super) fn reserve_inset(bar: &gtk::Box, body: &impl IsA<gtk::Widget>) {
+    const GAP: i32 = 8;
+    let update: Rc<dyn Fn()> = {
+        let (bar, body) = (bar.downgrade(), body.as_ref().downgrade());
+        Rc::new(move || {
+            let (Some(bar), Some(body)) = (bar.upgrade(), body.upgrade()) else { return };
+            let inset = if bar.is_visible() {
+                let width = if bar.width() > 0 { bar.width() } else { -1 };
+                let (_, height, _, _) = bar.measure(gtk::Orientation::Vertical, width);
+                bar.margin_top() + height + GAP
+            } else {
+                0
+            };
+            if body.margin_top() != inset {
+                body.set_margin_top(inset);
+            }
+        })
+    };
+    let follow = update.clone();
+    bar.connect_visible_notify(move |_| follow());
+    let follow = update.clone();
+    bar.connect_margin_top_notify(move |_| follow());
+    // The find line and the replace line (Source only).
+    let mut child = bar.first_child();
+    while let Some(line) = child {
+        let follow = update.clone();
+        line.connect_visible_notify(move |_| follow());
+        child = line.next_sibling();
+    }
+}
+
 fn regex_ranges(regex: &regex::Regex, text: &str) -> Vec<(usize, usize)> {
     char_ranges(text, regex.find_iter(text).map(|m| m.range()))
 }
