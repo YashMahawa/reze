@@ -1675,22 +1675,7 @@ internal fun Modifier.sidewaysFade(state: androidx.compose.foundation.ScrollStat
             if (if (rtl) back else forward) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - edge, size.width),
                 topLeft = androidx.compose.ui.geometry.Offset(size.width - edge, 0f), size = androidx.compose.ui.geometry.Size(edge, size.height),
                 blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-            // A chevron on each side with more to see, so wide content reads as
-            // scrollable, not clipped (as GTK's edge arrows).
-            fun chevron(right: Boolean) {
-                val h = minOf(10.dp.toPx(), size.height / 3)
-                if (h < 3f) return
-                val w = h * 0.55f
-                val x = if (right) size.width - 6.dp.toPx() - w else 6.dp.toPx() + w
-                val y = size.height / 2
-                val tip = if (right) x + w else x - w
-                val path = androidx.compose.ui.graphics.Path().apply { moveTo(x, y - h / 2); lineTo(tip, y); lineTo(x, y + h / 2) }
-                drawCircle(Color(0x99808080), radius = h * 0.95f, center = androidx.compose.ui.geometry.Offset((x + tip) / 2, y))
-                drawPath(path, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-            }
-            if (if (rtl) back else forward) chevron(right = true)
-            if (if (rtl) forward else back) chevron(right = false)
+            // Only the fade marks more to see: the user asked for no buttons over wide content (2026-12-10).
         }
 
 /**
