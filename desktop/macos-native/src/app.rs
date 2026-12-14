@@ -2979,6 +2979,7 @@ impl Delegate {
         if unsafe { panel.superview() }.is_none() {
             panel.setFrame(content.bounds());
             content.addSubview(panel);
+            crate::theme::appear(panel, 0.0);
         }
         let root = self
             .ivars()
@@ -3009,6 +3010,7 @@ impl Delegate {
         if unsafe { panel.superview() }.is_none() {
             panel.setFrame(content.bounds());
             content.addSubview(panel);
+            crate::theme::appear(panel, 0.0);
         }
         let root = self
             .ivars()

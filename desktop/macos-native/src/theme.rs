@@ -417,3 +417,38 @@ mod chrome_roles {
         }
     }
 }
+
+/// GTK's reveal for a panel or bar that just appeared: it fades in and,
+/// with `drop`, slides that many points down from above, on the shared
+/// motion curve. At once with Expressive motion off or Reduce motion on.
+pub fn appear(view: &objc2_app_kit::NSView, drop: f64) {
+    let reduced = objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+    if !expressive() || reduced {
+        view.setAlphaValue(1.0);
+        return;
+    }
+    let view = objc2::Message::retain(view);
+    let target = view.frame().origin;
+    // Down the screen: up the y axis in a flipped parent, down it otherwise.
+    let flipped = unsafe { view.superview() }.is_some_and(|parent| parent.isFlipped());
+    let place = move |view: &objc2_app_kit::NSView, progress: f64| {
+        let offset = (1.0 - progress) * drop;
+        let y = if flipped { target.y - offset } else { target.y + offset };
+        view.setFrameOrigin(objc2_foundation::NSPoint::new(target.x, y.round()));
+        view.setAlphaValue(progress.clamp(0.0, 1.0));
+    };
+    place(&view, 0.0);
+    let start = std::time::Instant::now();
+    let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+        let elapsed = start.elapsed().as_secs_f64();
+        let settled = smd_document::motion::settled(elapsed, true) || view.window().is_none();
+        place(&view, if settled { 1.0 } else { smd_document::motion::progress(elapsed, true).min(1.0) });
+        if settled {
+            unsafe { timer.as_ref() }.invalidate();
+        }
+    });
+    unsafe {
+        let timer = objc2_foundation::NSTimer::timerWithTimeInterval_repeats_block(1.0 / 60.0, true, &block);
+        objc2_foundation::NSRunLoop::mainRunLoop().addTimer_forMode(&timer, objc2_foundation::NSRunLoopCommonModes);
+    }
+}

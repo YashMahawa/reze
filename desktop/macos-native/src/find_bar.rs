@@ -256,6 +256,7 @@ pub fn act(scroll: &NSScrollView, text: &Retained<NSTextView>, ink: Ink, action:
         // Pinned to the scroll view's top edge, whichever way it counts.
         bar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | if scroll.isFlipped() { NSAutoresizingMaskOptions::ViewMaxYMargin } else { NSAutoresizingMaskOptions::ViewMinYMargin });
         scroll.addSubview(&bar);
+        crate::theme::appear(&bar, 12.0);
         bar.ivars().anchor.set(text.selectedRange().location);
         bar.ivars().active.set(None);
         make_room(scroll, bar.covered(scroll), true);
