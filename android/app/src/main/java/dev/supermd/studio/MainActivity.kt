@@ -1692,7 +1692,11 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             ModalDrawerSheet(modifier = Modifier.widthIn(max = 340.dp)) { drawerBody() }
         }) { page() }
     }
-    if (nativeEditor && nativeFindOpen) {
+    // The modal folder drawer covers the page, so the find bar (drawn above
+    // the page) steps aside while the drawer is open or opening; its query stays.
+    val drawerCovers = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
+    if (drawerCovers) Unit
+    else if (nativeEditor && nativeFindOpen) {
         // Live and Source share Read's find bar, with a Replace row (Ctrl+H opens it shown).
         LaunchedEffect(nativeQuery, FindOptions.matchCase, FindOptions.wholeWord, FindOptions.regex) { findMatches = sourceEditor?.findInBar(nativeQuery, 0) ?: (0 to 0) }
         NativeReadFindBar(nativeQuery, { nativeQuery = it }, findMatches.first, findMatches.second,
