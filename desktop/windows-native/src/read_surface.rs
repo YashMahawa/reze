@@ -1244,7 +1244,8 @@ impl Surface {
         if self.embedded && !self.loading {
             // The last block's margin below, as Live leaves it after the block.
             let owed = self.spacing.last().map_or(0.0, |spacing| spacing.owed);
-            let height = ((self.offsets.last().copied().unwrap_or(0.0) + owed) * dpi / 96.0).ceil() as i32;
+            // Drawn at Live's zoom (see `zoom`), so it takes that much room.
+            let height = ((self.offsets.last().copied().unwrap_or(0.0) + owed) * self.zoom * dpi / 96.0).ceil() as i32;
             if height != self.reported {
                 self.reported = height;
                 PostMessageW(GetParent(hwnd), EMBED_HEIGHT, hwnd as usize, height as isize);
@@ -3353,6 +3354,16 @@ pub unsafe fn zoom(hwnd: HWND, percent: usize, center_lock: bool) {
         let center = surface.scroll + surface.view_height() / 2.0;
         surface.zoom = percent as f32 / 100.0;
         surface.center_lock = center_lock;
+        // One of Live's blocks wraps at the zoomed width, as the editor's
+        // text does, and is drawn from its top-left corner.
+        if surface.embedded {
+            surface.horizontal_pan = 0.0;
+            if (surface.layout_zoom - surface.zoom).abs() > 0.001 {
+                let anchor = surface.anchor();
+                surface.layout_zoom = surface.zoom;
+                surface.reset_layout(anchor);
+            }
+        }
         if center_lock {
             surface.horizontal_pan = 0.0;
         }
@@ -3612,7 +3623,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
             use std::sync::atomic::Ordering;
             let mut surface = state.borrow_mut();
             // A settled zoom-out lays the page out again at the wider width.
-            let fit = if REFIT.load(Ordering::Relaxed) && surface.zoom < 0.999 { surface.zoom } else { 1.0 };
+            let fit = if surface.embedded {
+                surface.zoom
+            } else if REFIT.load(Ordering::Relaxed) && surface.zoom < 0.999 {
+                surface.zoom
+            } else {
+                1.0
+            };
             if (fit - surface.layout_zoom).abs() > 0.001 {
                 let anchor = surface.anchor();
                 surface.layout_zoom = fit;

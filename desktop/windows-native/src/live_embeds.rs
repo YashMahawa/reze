@@ -177,7 +177,8 @@ impl Embeds {
         let page = crate::live::drawn_rect(edit);
         let mut client = RECT::default();
         GetClientRect(edit, &mut client);
-        let margin = (read_surface::EMBED_MARGIN * dpi as f32 / 96.0).round() as i32;
+        // The surface keeps EMBED_MARGIN each side, drawn at the zoom.
+        let margin = (read_surface::EMBED_MARGIN * crate::live::zoom(edit) * dpi as f32 / 96.0).round() as i32;
         let left = (page.left - margin).max(client.left);
         let right = (page.right + margin).min(client.right);
         // Only blocks near the view are placed: each place asks Rich Edit
