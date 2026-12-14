@@ -273,6 +273,9 @@ struct Writer<'a> {
     fold: Option<(usize, bool)>,
     /// `<img width height>` of the paragraph being written.
     sizes: Vec<smd_document::html::ImageSize>,
+    /// Writing a table cell: inline code is plain monospace there, as in
+    /// GTK's grid, without the well that sits darker than the cell card.
+    in_cell: bool,
     /// Text put before the next paragraph's runs (a summary's chevron).
     prefix: Option<&'static str>,
 }
@@ -307,7 +310,7 @@ impl Writer<'_> {
                 },
                 paragraph: para.clone(),
                 strike: run.marks & STRIKE != 0,
-                shade: code.then(|| ink.code.clone()),
+                shade: (code && !self.in_cell).then(|| ink.code.clone()),
             };
             if math {
                 let picture = if run.kind == RunKind::DisplayMath {
@@ -785,7 +788,9 @@ impl Writer<'_> {
                 if let Some(runs) = cells.get(column) {
                     // A cell is measured once: a formula or picture that
                     // lands later lays the table out again.
+                    self.in_cell = true;
                     crate::pictures::relayout(|| self.runs(runs, body(), &para, row.table_header, false, room - edge));
+                    self.in_cell = false;
                 }
                 let piece = std::mem::replace(&mut self.out, saved);
                 let (word, object, one) = measure_cell(&piece);
@@ -1061,7 +1066,7 @@ fn tagged(target: &NSMutableAttributedString, picture: &NSAttributedString, para
 /// The presenter's page: one deck alone, its pictures up to `pictures` tall.
 pub fn presenter(source: &str, page: &Page, pictures: f64) -> Retained<NSMutableAttributedString> {
     crate::pictures::begin();
-    let mut writer = Writer { out: NSMutableAttributedString::new(), page, callout: None, fold: None, max_height: pictures, presenting: true, sizes: Vec::new(), prefix: None };
+    let mut writer = Writer { out: NSMutableAttributedString::new(), page, callout: None, fold: None, max_height: pictures, presenting: true, sizes: Vec::new(), prefix: None, in_cell: false };
     writer.card(source, 0.0);
     writer.out
 }
@@ -1435,7 +1440,7 @@ fn write_blocks(source: &str, page: &Page, max_height: f64, blocks: &[Block], mu
     let ahead: Vec<(String, bool)> = snippets.into_iter().map(|snippet| (snippet.tex, snippet.display)).collect();
     crate::pictures::typeset_ahead(&ahead);
     tick("typeset-ahead", &mut clock);
-    let mut writer = Writer { out: NSMutableAttributedString::new(), page, max_height, presenting: false, callout: None, fold: None, sizes: Vec::new(), prefix: None };
+    let mut writer = Writer { out: NSMutableAttributedString::new(), page, max_height, presenting: false, callout: None, fold: None, sizes: Vec::new(), prefix: None, in_cell: false };
     // Every heading's #anchor, numbered in reading order as on the other
     // platforms (folded sections are skipped below but still count).
     let mut ids = smd_document::anchors::HeadingIds::default();
