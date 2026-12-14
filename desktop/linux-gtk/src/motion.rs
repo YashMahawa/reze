@@ -24,19 +24,15 @@ pub(super) fn spring(
             now
         });
         let elapsed = Duration::from_micros((now - began).max(0) as u64).as_secs_f64();
-        if elapsed >= 0.45 {
+        if elapsed >= smd_document::motion::SPRING_SECONDS {
             update(to);
             if let Some(done) = finish.take() {
                 done();
             }
             return glib::ControlFlow::Break;
         }
-        let frequency = 19.75;
-        let damping: f64 = 0.72;
-        let damped = frequency * (1.0 - damping * damping).sqrt();
-        let phase = damped * elapsed;
-        let remaining = (-frequency * damping * elapsed).exp()
-            * (phase.cos() + frequency * damping / damped * phase.sin());
+        // The shared spring every desktop moves with.
+        let remaining = 1.0 - smd_document::motion::spring(elapsed);
         update(to + (from - to) * remaining);
         glib::ControlFlow::Continue
     }))

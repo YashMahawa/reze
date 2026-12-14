@@ -23,6 +23,7 @@ pub mod links;
 pub use html::{Align, Details, ImageSize};
 pub mod table_layout;
 pub mod sidebar_icon;
+pub mod motion;
 pub mod syntax;
 pub mod steps;
 pub mod relink;

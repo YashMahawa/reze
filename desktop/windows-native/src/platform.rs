@@ -173,12 +173,10 @@ const STUDY_TIMER: usize = 4;
 const STUDY_SLIDE_TIMER: usize = 5;
 /// The mode pill springing into place after a switch.
 const MODE_TIMER: usize = 6;
-const MODE_SECONDS: f32 = 0.32;
 /// The workspace sidebar sliding in.
 const SIDEBAR_TIMER: usize = 7;
 /// The sidebar toggle's icon sliding (open ↔ closed).
 const SIDEBAR_POP_TIMER: usize = 0x5b01;
-const SIDEBAR_SECONDS: f32 = 0.26;
 const STUDY_CLASS: *const u16 = windows_sys::w!("SuperMD.Study");
 /// Source's status bar (GTK's): Markdown, Ln/Col, Typewriter, Wrap lines, UTF-8.
 const STATUS_CLASS: *const u16 = windows_sys::w!("SuperMD.SourceStatus");
@@ -984,13 +982,7 @@ impl Window {
         };
         let slide = match self.sidebar_slide.get() {
             Some(start) if show_tree => {
-                let t = (start.elapsed().as_secs_f32() / SIDEBAR_SECONDS).min(1.0);
-                let eased = if self.session.borrow().preferences.expressive_motion {
-                    let (c1, u) = (1.2_f32, t - 1.0);
-                    1.0 + (c1 + 1.0) * u.powi(3) + c1 * u.powi(2)
-                } else {
-                    1.0 - (1.0 - t).powi(3)
-                };
+                let eased = self.motion(start, true);
                 ((eased - 1.0) * sidebar as f32).round() as i32
             }
             _ => 0,
@@ -5477,18 +5469,27 @@ impl Window {
         self.slide_study(hwnd);
     }
 
+    /// Expressive motion's spring, else standard motion, from the one shared
+    /// table (`smd_document::motion`), as GTK and the Mac move. `spring`
+    /// false always eases (no overshoot), for things leaving.
+    fn motion(&self, start: std::time::Instant, spring: bool) -> f32 {
+        smd_document::motion::progress(start.elapsed().as_secs_f64(), spring && self.expressive()) as f32
+    }
+
+    fn landed(&self, start: std::time::Instant, spring: bool) -> bool {
+        smd_document::motion::settled(start.elapsed().as_secs_f64(), spring && self.expressive())
+    }
+
+    fn expressive(&self) -> bool {
+        let prefs = self.session.borrow().preferences;
+        prefs.expressive_motion && !prefs.reduce_motion
+    }
+
     /// How far the mode pill has grown, 0..1 (past 1 briefly with
     /// expressive motion), or 1 when still.
     fn mode_scale(&self) -> f32 {
         let Some(start) = self.mode_pop.get() else { return 1.0 };
-        let t = (start.elapsed().as_secs_f32() / MODE_SECONDS).min(1.0);
-        if self.session.borrow().preferences.expressive_motion {
-            // Back-ease: overshoots a little and settles, like GTK's spring.
-            let (c1, u) = (1.7_f32, t - 1.0);
-            1.0 + (c1 + 1.0) * u.powi(3) + c1 * u.powi(2)
-        } else {
-            1.0 - (1.0 - t).powi(3)
-        }
+        self.motion(start, true)
     }
 
     unsafe fn slide_sidebar(&self, hwnd: HWND) {
@@ -5504,7 +5505,7 @@ impl Window {
             KillTimer(hwnd, SIDEBAR_TIMER);
             return;
         };
-        let done = start.elapsed().as_secs_f32() >= SIDEBAR_SECONDS;
+        let done = self.landed(start, true);
         if done {
             KillTimer(hwnd, SIDEBAR_TIMER);
             self.sidebar_slide.set(None);
@@ -5515,13 +5516,7 @@ impl Window {
         ScreenToClient(hwnd, &mut origin);
         let sidebar = self.scale(hwnd, SIDEBAR_WIDTH);
         let margin = self.scale(hwnd, SIDEBAR_PADDING);
-        let t = (start.elapsed().as_secs_f32() / SIDEBAR_SECONDS).min(1.0);
-        let eased = if self.session.borrow().preferences.expressive_motion {
-            let (c1, u) = (1.2_f32, t - 1.0);
-            1.0 + (c1 + 1.0) * u.powi(3) + c1 * u.powi(2)
-        } else {
-            1.0 - (1.0 - t).powi(3)
-        };
+        let eased = self.motion(start, true);
         let x = margin + if done { 0 } else { ((eased - 1.0) * sidebar as f32).round() as i32 };
         // Fresh paint each frame: copied bits left a stale strip behind.
         SetWindowPos(self.tree.get(), null_mut(), x, origin.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
@@ -5535,7 +5530,7 @@ impl Window {
         let done = self
             .mode_pop
             .get()
-            .is_none_or(|start| start.elapsed().as_secs_f32() >= MODE_SECONDS);
+            .is_none_or(|start| self.landed(start, true));
         if done {
             KillTimer(hwnd, MODE_TIMER);
             self.mode_pop.set(None);
@@ -5552,18 +5547,8 @@ impl Window {
             KillTimer(hwnd, STUDY_SLIDE_TIMER);
             return;
         };
-        let t = (start.elapsed().as_secs_f32() / 0.22).min(1.0);
-        let springy = {
-            let prefs = self.session.borrow().preferences;
-            prefs.expressive_motion && !prefs.reduce_motion
-        };
-        let eased = if springy && show {
-            // Expressive motion: a small overshoot that settles, as GTK's springs.
-            let (c1, u) = (1.4_f32, t - 1.0);
-            1.0 + (c1 + 1.0) * u.powi(3) + c1 * u.powi(2)
-        } else {
-            1.0 - (1.0 - t).powi(3)
-        };
+        // Springs in, eases out (a spring would dip it back in view).
+        let eased = self.motion(start, show);
         let progress = if show { eased } else { 1.0 - eased };
         let height = self.scale(hwnd, 56);
         let mut client = RECT::default();
@@ -5578,7 +5563,7 @@ impl Window {
             height,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
-        if t >= 1.0 {
+        if self.landed(start, show) {
             KillTimer(hwnd, STUDY_SLIDE_TIMER);
             self.study_slide.set(None);
             if !show {
@@ -7299,7 +7284,6 @@ unsafe fn paint_line_numbers(window: &Window, hwnd: HWND) {
     let format = editor_rect(hwnd);
     let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
     let folds = window.folding.borrow();
-    let caret = folds.line_of(editor_selection(hwnd).0);
     let colors = window.colors();
     let dc = GetDC(hwnd);
     let saved = SaveDC(dc);
@@ -7318,23 +7302,22 @@ unsafe fn paint_line_numbers(window: &Window, hwnd: HWND) {
         }
     });
     if numbers {
+        // One quiet colour for every number, the caret's line too, as GTK's
+        // and the Mac's gutters.
         let font = gutter_font(hwnd, 400);
-        let bold = gutter_font(hwnd, 600);
         let old = SelectObject(dc, font as _);
+        SetTextColor(dc, colors.muted);
         SetBkMode(dc, TRANSPARENT as _);
         let mut metrics = TEXTMETRICW::default();
         GetTextMetricsW(dc, &mut metrics);
         let right = format.left - window.scale(hwnd, 32);
         for (line, y, height) in rows {
-            SelectObject(dc, if line == caret { bold } else { font } as _);
-            SetTextColor(dc, if line == caret { colors.accent } else { colors.muted });
             let label = wide(&(line + 1).to_string());
             let mut rect = RECT { left: 0, top: y + (height - metrics.tmHeight) / 2, right, bottom: y + height };
             DrawTextW(dc, label.as_ptr(), -1, &mut rect, DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
         }
         SelectObject(dc, old);
         DeleteObject(font as _);
-        DeleteObject(bold as _);
     }
     RestoreDC(dc, saved);
     ReleaseDC(hwnd, dc);
