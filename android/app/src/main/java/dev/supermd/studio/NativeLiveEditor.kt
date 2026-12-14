@@ -966,6 +966,13 @@ internal class NativeLiveEditor(
                 }
                 else if (element.kind == "diagram") Pictures.vector(element.data.getString(3), element.data.getBoolean(4), look.dark, column)
                     ?.let { Drawn(look.adapt(it.bitmap, true), it.baseline) }
+                else if (element.kind == "image" && YouTubeThumbnails.thumbnailId(element.data.getString(3)) != null) {
+                    // A YouTube card, as Read draws it: 16:9 up to the shared cap, the best thumbnail, a play badge.
+                    val id = YouTubeThumbnails.thumbnailId(element.data.getString(3))!!
+                    val width = minOf(column, (YouTubeThumbnails.maxWidth * textSize / 16f).toInt())
+                    val thumb = YouTubeThumbnails.load(context, id, width)
+                    Drawn(YouTubeThumbnails.card(thumb?.bitmap, width, density, look.surface), 0f)
+                }
                 else openAsset(element.data.getString(3))?.let { asset ->
                     val svg = asset.mime.contains("svg")
                     Pictures.image(asset.fingerprint, column, svg, asset.open)

@@ -33,6 +33,43 @@ internal object YouTubeThumbnails {
         return runCatching { Pictures.image("yt-$id-${file.length()}", width, false) { file.inputStream() } }.getOrNull()
     }
 
+    /** The video id when [target] is a YouTube thumbnail URL (Live's card element). */
+    fun thumbnailId(target: String): String? =
+        THUMBNAIL.find(target)?.groupValues?.get(1)
+    private val THUMBNAIL = Regex("^https://(?:img\\.youtube\\.com|i\\.ytimg\\.com)/vi/([A-Za-z0-9_-]{11})/")
+
+    /**
+     * Live's card, drawn as Read's: 16:9 at [width], rounded, the thumbnail
+     * cropped from the middle (never recoloured for the theme), and the red play badge.
+     */
+    fun card(thumbnail: android.graphics.Bitmap?, width: Int, density: Float, surface: Int): android.graphics.Bitmap {
+        val w = width.coerceAtLeast(1); val h = (w * 9 / 16).coerceAtLeast(1)
+        val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        val radius = 16 * density
+        val clip = android.graphics.Path().apply { addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, android.graphics.Path.Direction.CW) }
+        canvas.clipPath(clip)
+        paint.color = surface
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        if (thumbnail != null && thumbnail.width > 0 && thumbnail.height > 0) {
+            // Crop fills the card from the middle: a 4:3 thumbnail loses its letterbox bars.
+            val scale = maxOf(w.toFloat() / thumbnail.width, h.toFloat() / thumbnail.height)
+            val sw = w / scale; val sh = h / scale
+            val left = (thumbnail.width - sw) / 2; val top = (thumbnail.height - sh) / 2
+            canvas.drawBitmap(thumbnail, android.graphics.Rect(left.toInt(), top.toInt(), (left + sw).toInt(), (top + sh).toInt()),
+                android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()), paint)
+        }
+        val bw = 64 * density; val bh = 44 * density
+        val bx = (w - bw) / 2; val by = (h - bh) / 2
+        paint.color = 0xE6FF0033.toInt()
+        canvas.drawRoundRect(bx, by, bx + bw, by + bh, 14 * density, 14 * density, paint)
+        paint.color = android.graphics.Color.WHITE
+        val cx = w / 2f + 2 * density; val cy = h / 2f; val t = 9 * density
+        canvas.drawPath(android.graphics.Path().apply { moveTo(cx - t * 0.8f, cy - t); lineTo(cx + t, cy); lineTo(cx - t * 0.8f, cy + t); close() }, paint)
+        return out
+    }
+
     /** The card's widest at 100% (dp), from the shared rules. */
     val maxWidth: Float by lazy { MarkdownEditing.youtubeThumbnailRules("dQw4w9WgXcQ")?.maxWidth ?: 760f }
 
