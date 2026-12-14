@@ -7360,7 +7360,12 @@ unsafe fn editor_bar_after(window: &Window, hwnd: HWND, msg: u32) {
     ) {
         return;
     }
-    let first = SendMessageW(hwnd, EM_GETFIRSTVISIBLELINE, 0, 0);
+    // The scroll position, not the first line: inside a tall line (a chart,
+    // a table) a wheel notch moves the view without changing the line, and
+    // Rich Edit's pixel copy would carry the old thumb along with it.
+    let mut at = POINT::default();
+    SendMessageW(hwnd, EM_GETSCROLLPOS_SYNC, 0, (&mut at as *mut POINT) as isize);
+    let first = at.y as isize;
     if first != window.bar_line.get() {
         window.bar_line.set(first);
         window.bar_seen.set(Some(std::time::Instant::now()));
