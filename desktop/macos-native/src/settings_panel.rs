@@ -278,7 +278,7 @@ pub(crate) fn mask(radius: f64) -> Retained<NSImage> {
 
 /// `view` as it is drawn now, Gaussian-blurred (Core Image), the size of
 /// its bounds: the page under the scrim, as the GTK app blurs it.
-fn blurred_snapshot(view: &NSView, radius: f64) -> Option<Retained<NSImage>> {
+pub(crate) fn blurred_snapshot(view: &NSView, radius: f64) -> Option<Retained<NSImage>> {
     use objc2::runtime::AnyClass;
     let bounds = view.bounds();
     if bounds.size.width < 1.0 || bounds.size.height < 1.0 {

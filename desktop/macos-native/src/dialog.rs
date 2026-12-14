@@ -237,9 +237,29 @@ pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons:
         right -= button_width + 8.0;
     }
     panel.setContentView(Some(&holder));
+    // GTK's sheet backdrop, as Settings': the window behind blurred and dimmed.
+    let backdrop = parent.as_ref().and_then(|window| window.contentView()).map(|content| {
+        let bounds = content.bounds();
+        let page = objc2_app_kit::NSImageView::initWithFrame(objc2_app_kit::NSImageView::alloc(mtm), bounds);
+        page.setImageScaling(objc2_app_kit::NSImageScaling::ScaleAxesIndependently);
+        page.setImage(crate::settings_panel::blurred_snapshot(&content, 24.0).as_deref());
+        let dim = NSView::initWithFrame(NSView::alloc(mtm), bounds);
+        dim.setWantsLayer(true);
+        if let Some(layer) = dim.layer() {
+            let shade = NSColor::colorWithSRGBRed_green_blue_alpha(0.03, 0.02, 0.02, if c.dark { 0.5 } else { 0.34 });
+            let shade: *const std::ffi::c_void = unsafe { msg_send![&*shade, CGColor] };
+            let _: () = unsafe { msg_send![&*layer, setBackgroundColor: shade] };
+        }
+        content.addSubview(&page);
+        content.addSubview(&dim);
+        [objc2::rc::Retained::into_super(objc2::rc::Retained::into_super(page)), dim]
+    });
     panel.makeKeyAndOrderFront(None);
     let answer = app.runModalForWindow(&panel);
     panel.orderOut(None);
+    for view in backdrop.iter().flatten() {
+        view.removeFromSuperview();
+    }
     if let Some(view) = accessory {
         view.removeFromSuperview();
     }
