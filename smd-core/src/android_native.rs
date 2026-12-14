@@ -238,6 +238,15 @@ pub fn edit_json(request: &str) -> String {
                     "markdown": edit::youtube_markdown(&text("url"), &text("title")) })
         }),
         "youtubeThumbnail" => edit::youtube_thumbnail_id(&text("target")).map_or(Value::Null, Value::from),
+        // The card's shared rules: thumbnails best first, the narrowest
+        // accepted (YouTube's grey placeholder is 120 wide), the cache file
+        // and the card's widest at 100%.
+        "youtubeThumbnails" => json!({
+            "candidates": edit::youtube_thumbnail_candidates(&text("id")),
+            "minWidth": edit::YOUTUBE_THUMBNAIL_MIN_WIDTH,
+            "file": edit::youtube_thumbnail_file(&text("id")),
+            "maxWidth": edit::YOUTUBE_CARD_MAX_WIDTH,
+        }),
         "isUrl" => json!(edit::is_url(text("text").trim())),
         "noteKey" => json!(edit::note_key(&text("name"))),
         "fuzzy" => {

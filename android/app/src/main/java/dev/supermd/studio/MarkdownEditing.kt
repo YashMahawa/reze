@@ -93,6 +93,15 @@ internal object MarkdownEditing {
 
     fun youtubeThumbnailId(target: String): String? = call(request("youtubeThumbnail", "target" to target)) as? String
 
+    /** A YouTube card's shared rules (smd_document::editing). */
+    data class YouTubeThumbnailRules(val candidates: List<String>, val minWidth: Int, val file: String, val maxWidth: Float)
+
+    fun youtubeThumbnailRules(id: String): YouTubeThumbnailRules? = (call(request("youtubeThumbnails", "id" to id)) as? JSONObject)?.let { reply ->
+        val list = reply.optJSONArray("candidates") ?: return null
+        YouTubeThumbnailRules((0 until list.length()).map { list.getString(it) }, reply.optInt("minWidth", 320),
+            reply.optString("file", "$id.hd.jpg"), reply.optDouble("maxWidth", 760.0).toFloat())
+    }
+
     fun isUrl(text: String): Boolean = call(request("isUrl", "text" to text)) == true
 
     fun noteKey(name: String): String = call(request("noteKey", "name" to name)) as? String ?: name.lowercase()

@@ -1666,7 +1666,10 @@ internal fun blockAnchorItem(content: String, id: String, items: List<ReadItem>)
 private fun YouTubeCard(id: String, title: String, link: String, context: ReadContext) {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val palette = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    // 16:9, as wide as the column up to the shared cap (760 dp at the
+    // default reading size, growing with the text size and zoom), centred.
+    val cap = (YouTubeThumbnails.maxWidth * context.size / 16f).dp
+    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { BoxWithConstraints(Modifier.widthIn(max = cap).fillMaxWidth()) {
         val width = constraints.maxWidth
         val previews = YouTubeThumbnails.enabled(app)
         val thumbnail by produceState<Drawn?>(null, id, width, previews) { value = if (previews) YouTubeThumbnails.load(app, id, width) else null }
@@ -1676,6 +1679,7 @@ private fun YouTubeCard(id: String, title: String, link: String, context: ReadCo
         Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainerHighest)
             .clickable(onClickLabel = stringResource(R.string.youtube_open), onClick = { context.openLink(link) })
             .semantics { contentDescription = label }) {
+            // Crop fills the 16:9 card from the middle: a 4:3 thumbnail loses its letterbox bars.
             thumbnail?.let { Image(it.bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
             Box(Modifier.align(Alignment.Center).size(64.dp, 44.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xE6FF0033)), contentAlignment = Alignment.Center) {
                 androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
@@ -1687,7 +1691,7 @@ private fun YouTubeCard(id: String, title: String, link: String, context: ReadCo
                 .background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White, maxLines = 2,
                 fontSize = (context.size * 0.85f).sp)
         }
-    }
+    } }
 }
 
 /**
