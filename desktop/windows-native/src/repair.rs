@@ -39,6 +39,8 @@ struct Review<'a> {
     lines: Vec<usize>,
     style: Style,
     background: HBRUSH,
+    /// The preview's tinted well.
+    well: HBRUSH,
     canvas: Option<Canvas>,
     checked: RefCell<Vec<bool>>,
     detail: Cell<Option<usize>>,
@@ -48,6 +50,7 @@ impl Drop for Review<'_> {
     fn drop(&mut self) {
         unsafe {
             DeleteObject(self.background);
+            DeleteObject(self.well);
         }
     }
 }
@@ -69,6 +72,7 @@ pub unsafe fn choose(
             .map(|repair| line_ends.partition_point(|&offset| offset < repair.from) + 1)
             .collect(),
         background: CreateSolidBrush(style.background),
+        well: CreateSolidBrush(style.surface),
         canvas: Canvas::new().ok(),
         style,
         checked: RefCell::new(vec![true; repairs.len()]),
@@ -129,14 +133,16 @@ unsafe fn refresh(dialog: HWND, review: &Review<'_>) {
 }
 
 unsafe fn init(dialog: HWND, review: &Review<'_>) -> bool {
+    let scale = |value| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
+    // GTK's sheet: no Win32 caption; the title is painted inside.
+    picker::sheet_frame(dialog, scale(640), scale(560));
     let mut rect = RECT::default();
     GetClientRect(dialog, &mut rect);
-    let scale = |value| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
-    let margin = scale(16);
+    let margin = scale(24);
     let width = rect.right - 2 * margin;
-    let list_height = (rect.bottom - scale(124)) / 2;
-    let bottom = rect.bottom - scale(52);
-    let detail_top = scale(59) + list_height;
+    let list_height = (rect.bottom - scale(196)) / 2;
+    let bottom = rect.bottom - scale(60);
+    let detail_top = scale(126) + list_height;
     let instance = GetModuleHandleW(null());
     for (id, class, title, style, x, y, w, h) in [
         (
@@ -145,7 +151,7 @@ unsafe fn init(dialog: HWND, review: &Review<'_>) -> bool {
             "Select all",
             BS_OWNERDRAW as u32,
             margin,
-            scale(12),
+            scale(68),
             scale(95),
             scale(32),
         ),
@@ -154,8 +160,8 @@ unsafe fn init(dialog: HWND, review: &Review<'_>) -> bool {
             "BUTTON",
             "Select none",
             BS_OWNERDRAW as u32,
-            scale(120),
-            scale(12),
+            margin + scale(104),
+            scale(68),
             scale(108),
             scale(32),
         ),
@@ -165,7 +171,7 @@ unsafe fn init(dialog: HWND, review: &Review<'_>) -> bool {
             "",
             (LBS_NOTIFY | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED) as u32,
             margin,
-            scale(50),
+            scale(110),
             width,
             list_height,
         ),
@@ -174,10 +180,11 @@ unsafe fn init(dialog: HWND, review: &Review<'_>) -> bool {
             "EDIT",
             "",
             (ES_READONLY | ES_MULTILINE | ES_AUTOVSCROLL) as u32,
-            margin,
-            detail_top,
-            width,
-            (bottom - detail_top - scale(10)).max(scale(32)),
+            // Inside the tinted well WM_PAINT draws.
+            margin + scale(14),
+            detail_top + scale(10),
+            width - scale(28),
+            (bottom - detail_top - scale(32)).max(scale(32)),
         ),
         (
             IDOK,
@@ -388,6 +395,54 @@ unsafe extern "system" fn dialog_proc(dialog: HWND, msg: u32, w: WPARAM, l: LPAR
         return 0;
     };
     match (msg, (w & 0xffff) as i32) {
+        (WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT, _) if l as HWND == GetDlgItem(dialog, DETAIL) => {
+            SetBkColor(w as HDC, review.style.surface);
+            SetTextColor(w as HDC, review.style.text);
+            return review.well as isize;
+        }
+        (WM_PAINT, _) => {
+            let mut paint = std::mem::zeroed::<PAINTSTRUCT>();
+            let dc = BeginPaint(dialog, &mut paint);
+            let mut client = RECT::default();
+            GetClientRect(dialog, &mut client);
+            let dpi = GetDpiForWindow(dialog).max(96) as i32;
+            let scale = |value: i32| value * dpi / 96;
+            let mut detail = RECT::default();
+            GetWindowRect(GetDlgItem(dialog, DETAIL), &mut detail);
+            let mut corner = windows_sys::Win32::Foundation::POINT { x: detail.left, y: detail.top };
+            ScreenToClient(dialog, &mut corner);
+            let well = RECT {
+                left: corner.x - scale(14),
+                top: corner.y - scale(10),
+                right: corner.x + (detail.right - detail.left) + scale(14),
+                bottom: corner.y + (detail.bottom - detail.top) + scale(10),
+            };
+            let style = &review.style;
+            if let Some(canvas) = &review.canvas {
+                let edge = crate::platform::mix(style.background, style.text, 16);
+                let sheet = picker::sheet_radius(dialog) as f32;
+                let _ = canvas.paint(dc, client, style.background, |canvas| {
+                    // The hairline the rounded window region would cut off.
+                    canvas.rounded(RECT { right: client.right - 1, bottom: client.bottom - 1, ..client }, sheet, style.background, Some(edge));
+                    canvas.rounded(well, scale(12) as f32, style.surface, None);
+                });
+            }
+            // The title, as GTK's sheet heading (19 px, semibold).
+            let mut face = std::mem::zeroed::<LOGFONTW>();
+            GetObjectW(style.font as HGDIOBJ, std::mem::size_of::<LOGFONTW>() as i32, (&mut face as *mut LOGFONTW).cast());
+            face.lfHeight = -scale(19);
+            face.lfWeight = 600;
+            let heading = CreateFontIndirectW(&face);
+            let old = SelectObject(dc, heading as HGDIOBJ);
+            SetBkMode(dc, TRANSPARENT as i32);
+            SetTextColor(dc, style.text);
+            let title = wide(&crate::i18n::tr("Review LaTeX repairs"));
+            let mut at = RECT { left: scale(24), top: scale(20), right: client.right - scale(24), bottom: scale(56) };
+            DrawTextW(dc, title.as_ptr(), title.len() as i32 - 1, &mut at, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            SelectObject(dc, old);
+            DeleteObject(heading as HGDIOBJ);
+            EndPaint(dialog, &paint);
+        }
         (WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX, _) => {
             SetBkColor(w as HDC, review.style.background);
             SetTextColor(w as HDC, review.style.text);

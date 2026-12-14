@@ -200,11 +200,6 @@ fn stop() {
     });
 }
 
-/// Whether a chip is waiting for keys (Esc then cancels it, not Settings).
-pub fn recording() -> bool {
-    MONITOR.with(|slot| slot.borrow().is_some())
-}
-
 /// Record the next combination for the chip's action: Esc cancels,
 /// Backspace turns the shortcut off, a combination another action has
 /// moves here.
