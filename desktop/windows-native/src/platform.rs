@@ -7101,9 +7101,22 @@ unsafe fn editor_selection(edit: HWND) -> (usize, usize) {
     (from as usize, to as usize)
 }
 
+/// The text's rectangle as drawn: Rich Edit scales the insets it was given
+/// by its zoom (see `layout`), and EM_GETRECT returns them as given, so the
+/// gutter would otherwise paint over the first column below 100%.
 unsafe fn editor_rect(edit: HWND) -> RECT {
     let mut rect = RECT::default();
     SendMessageW(edit, EM_GETRECT, 0, &mut rect as *mut RECT as isize);
+    let (mut numerator, mut denominator) = (0i32, 0i32);
+    SendMessageW(edit, EM_SETZOOM - 1, (&mut numerator as *mut i32) as usize, (&mut denominator as *mut i32) as isize);
+    if numerator > 0 && denominator > 0 && numerator != denominator {
+        let mut client = RECT::default();
+        GetClientRect(edit, &mut client);
+        let inset = |value: i32| (value as i64 * numerator as i64 / denominator as i64) as i32;
+        rect.left = inset(rect.left);
+        rect.top = inset(rect.top);
+        rect.right = client.right - inset(client.right - rect.right);
+    }
     rect
 }
 
