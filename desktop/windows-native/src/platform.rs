@@ -853,7 +853,8 @@ impl Window {
                 && match id {
                     FIND_WORD => options.word,
                     FIND_REGEX => options.regex,
-                    REPLACE_TOGGLE => editing,
+                    // Shown in every mode; outside Source it opens Source.
+                    REPLACE_TOGGLE => true,
                     _ => true,
                 };
             let button = GetDlgItem(parent, id as i32);
@@ -7955,7 +7956,14 @@ unsafe extern "system" fn window_proc(
                 InvalidateRect(hwnd, &band, 1);
             }
             (REPLACE_TOGGLE, 0) => {
-                window.replace_shown.set(!window.replace_shown.get());
+                let editing = matches!(window.mode.get(), Mode::Source | Mode::Split);
+                if !editing {
+                    // Replace edits the Markdown: take the person to it, row open.
+                    window.replace_shown.set(true);
+                    window.show_mode(hwnd, Mode::Source);
+                } else {
+                    window.replace_shown.set(!window.replace_shown.get());
+                }
                 window.layout(hwnd);
                 let field = if window.replace_shown.get() { REPLACE_ENTRY } else { FIND_ENTRY };
                 SetFocus(GetDlgItem(hwnd, field as i32));

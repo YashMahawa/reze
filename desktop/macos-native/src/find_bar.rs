@@ -380,10 +380,8 @@ impl Bar {
         let height = PAD * 2.0 + ROW + if replacing { GAP + ROW } else { 0.0 };
         let card = rect(x, TOP, w, height);
         let y = TOP + PAD;
-        let mut parts = vec![Part::Close];
-        if self.editable() {
-            parts.push(Part::ReplaceToggle);
-        }
+        // Replace shows in every mode; in Read it opens Source (see click).
+        let mut parts = vec![Part::Close, Part::ReplaceToggle];
         if options.regex {
             parts.push(Part::Regex);
         }
@@ -452,6 +450,16 @@ impl Bar {
             Part::Case => options.case = !options.case,
             Part::Word => options.word = !options.word,
             Part::Regex => options.regex = !options.regex,
+            Part::ReplaceToggle if !self.editable() => {
+                // Read cannot edit: go to Source with the replace row open.
+                self.ivars().replacing.set(true);
+                let app = NSApplication::sharedApplication(self.mtm());
+                unsafe { app.sendAction_to_from(objc2::sel!(showSource:), None, Some(self)) };
+                if let (Some(with), Some(window)) = (self.ivars().with.get(), self.window()) {
+                    self.place();
+                    window.makeFirstResponder(Some(with));
+                }
+            }
             Part::ReplaceToggle => {
                 let on = !self.ivars().replacing.get();
                 self.ivars().replacing.set(on);
