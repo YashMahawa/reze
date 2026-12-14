@@ -124,9 +124,32 @@ pub fn expressive() -> bool {
     })
 }
 
-/// Save Expressive motion on or off.
+thread_local! {
+    /// Switches showing the motion setting; `true` marks Reduce motion.
+    static MOTION_SWITCHES: std::cell::RefCell<Vec<(objc2::rc::Weak<objc2_app_kit::NSButton>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keep `button` showing Expressive motion (or, `inverted`, Reduce motion).
+pub fn watch_motion(button: &objc2_app_kit::NSButton, inverted: bool) {
+    MOTION_SWITCHES.with(|all| all.borrow_mut().push((objc2::rc::Weak::from(button), inverted)));
+}
+
+/// Save Expressive motion on or off, every switch showing it in step.
 pub fn set_expressive(on: bool) -> std::io::Result<Value> {
     EXPRESSIVE.with(|cell| cell.set(Some(on)));
+    MOTION_SWITCHES.with(|all| {
+        all.borrow_mut().retain(|(weak, inverted)| {
+            let Some(button) = weak.load() else { return false };
+            button.setState(isize::from(on != *inverted));
+            // The drawn switch over it reads the state when it draws.
+            if let Some(parent) = unsafe { button.superview() } {
+                for view in parent.subviews().iter() {
+                    view.setNeedsDisplay(true);
+                }
+            }
+            true
+        })
+    });
     save("motion", Value::Bool(on))
 }
 

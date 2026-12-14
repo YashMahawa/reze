@@ -382,6 +382,7 @@ impl Settings {
         motion.setFrame(NSRect::new(NSPoint::new(22.0, READING_TOP + 38.0), NSSize::new(width - 44.0, 22.0)));
         motion.setAccessibilityHelp(Some(&motion_help));
         crate::settings_panel::as_switch(&motion);
+        crate::theme::watch_motion(&motion, false);
         content.addSubview(&motion as &NSView);
         let motion_note = NSTextField::wrappingLabelWithString(&motion_help, mtm);
         motion_note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
