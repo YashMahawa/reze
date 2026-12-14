@@ -2021,6 +2021,12 @@ impl Window {
             if extra_window() {
                 // Its own file: the session's drafts are the first window's.
                 crate::window_drafts::write(path, std::process::id(), &drafts)?;
+                // And its tabs, so it opens again at the next start.
+                let tabs = crate::window_drafts::WindowTabs {
+                    paths: self.document_paths(),
+                    active: active.path().map(Path::to_owned),
+                };
+                crate::window_drafts::write_tabs(path, std::process::id(), &tabs)?;
                 // The main window may have discarded drafts since we opened.
                 session.drafts = Session::read(Some(path)).drafts;
             } else {
@@ -2906,6 +2912,9 @@ impl Window {
     unsafe fn open(&self, parent: HWND, path: PathBuf) {
         let file = match OpenNote::open(&path) {
             Ok(file) => file,
+            // Restoring the last session, a note that no longer reads is
+            // left out quietly (the window is not even shown yet).
+            Err(_) if self.restoring.get() => return,
             Err(error) => {
                 message(
                     parent,
@@ -8183,6 +8192,13 @@ unsafe extern "system" fn window_proc(
                     );
                     return 0;
                 }
+                // A second window closed while others stay was closed on its
+                // own: it does not come back. The last windows open do.
+                if extra_window() && other_windows(hwnd) {
+                    if let Some(session) = window.session_path.as_deref() {
+                        let _ = crate::window_drafts::remove(&crate::window_drafts::tabs_path(session, std::process::id()));
+                    }
+                }
                 DestroyWindow(hwnd);
             }
         }
@@ -8270,6 +8286,19 @@ fn folder_notes(root: &Path) -> Vec<PathBuf> {
 
 /// Started from New window: opens empty and leaves the saved tabs alone.
 /// Whether process `pid` is still running (a second window's drafts are its own until it ends).
+/// Whether another Reze window (of any process) is open besides `own`.
+unsafe fn other_windows(own: HWND) -> bool {
+    let class = wide("SuperMdNativeWindow");
+    let mut found = FindWindowExW(null_mut(), null_mut(), class.as_ptr(), null());
+    while !found.is_null() {
+        if found != own {
+            return true;
+        }
+        found = FindWindowExW(null_mut(), found, class.as_ptr(), null());
+    }
+    false
+}
+
 fn process_alive(pid: u32) -> bool {
     use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     unsafe {
@@ -8544,10 +8573,6 @@ pub fn run() {
             for path in restored.into_iter().filter(|path| path.is_file()) {
                 window.open(hwnd, path);
             }
-            window.restoring.set(false);
-            if window.document.borrow().file.is_some() {
-                window.activate(hwnd);
-            }
             // Drafts of notes not reopened above come back too, with those
             // of second windows that crashed.
             let mut drafts = std::mem::take(&mut window.session.borrow_mut().drafts);
@@ -8567,11 +8592,41 @@ pub fn run() {
             if let Some(path) = active.filter(|path| path.is_file()) {
                 window.open(hwnd, path);
             }
+            window.restoring.set(false);
+            if window.document.borrow().file.is_some() {
+                window.activate(hwnd);
+            }
             window.restore_drafts(hwnd, drafts);
+            // The second windows open at the end come back, each in its
+            // own process again, as GTK restores every window.
+            if window.session.borrow().preferences.restore_tabs {
+                if let (Some(session), Ok(exe)) = (window.session_path.as_deref(), std::env::current_exe()) {
+                    for file in crate::window_drafts::ended_windows(session, process_alive) {
+                        let _ = std::process::Command::new(&exe).arg("--new-window").arg("--restore").arg(&file).spawn();
+                    }
+                }
+            }
             // Safe in the session first, then the windows' files go.
             if !orphans.is_empty() && window.persist().is_ok() {
                 orphans.iter().for_each(|file| drop(std::fs::remove_file(file)));
             }
+        }
+        // A second window restoring its tabs from the last session.
+        if let Some(file) = crate::system::restore_file().filter(|_| extra_window()) {
+            if let Some(tabs) = crate::window_drafts::read_tabs(&file) {
+                window.restoring.set(true);
+                for path in tabs.paths.into_iter().filter(|path| path.is_file()) {
+                    window.open(hwnd, path);
+                }
+                if let Some(path) = tabs.active.filter(|path| path.is_file()) {
+                    window.open(hwnd, path);
+                }
+                window.restoring.set(false);
+                if window.document.borrow().file.is_some() {
+                    window.activate(hwnd);
+                }
+            }
+            let _ = crate::window_drafts::remove(&file);
         }
         if let Some(path) = crate::system::launch_file() {
             window.open(hwnd, path);

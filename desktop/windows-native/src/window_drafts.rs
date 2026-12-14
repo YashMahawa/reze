@@ -60,9 +60,73 @@ pub fn take_orphans(session: &Path, alive: impl Fn(u32) -> bool, into: &mut BTre
     taken
 }
 
+/// A second window's tabs, so the windows open at the end come back (as
+/// GTK's session keeps every window).
+#[derive(Default, serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+pub struct WindowTabs {
+    pub paths: Vec<PathBuf>,
+    pub active: Option<PathBuf>,
+}
+
+/// Where window `pid` keeps its tabs.
+pub fn tabs_path(session: &Path, pid: u32) -> PathBuf {
+    session.with_file_name(format!("window-{pid}.json"))
+}
+
+/// Writes (or, with no tabs, removes) a second window's tabs.
+pub fn write_tabs(session: &Path, pid: u32, tabs: &WindowTabs) -> anyhow::Result<()> {
+    let file = tabs_path(session, pid);
+    if tabs.paths.is_empty() {
+        return remove(&file);
+    }
+    crate::storage::write_atomic(&file, &serde_json::to_vec(tabs)?, None, true)
+}
+
+pub fn remove(file: &Path) -> anyhow::Result<()> {
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+/// The tab files of second windows that have ended, oldest window first:
+/// each becomes a window again at startup.
+pub fn ended_windows(session: &Path, alive: impl Fn(u32) -> bool) -> Vec<PathBuf> {
+    let Some(folder) = session.parent() else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    let mut found: Vec<(u32, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let pid = entry.file_name().to_str()?.strip_prefix("window-")?.strip_suffix(".json")?.parse::<u32>().ok()?;
+            (!alive(pid)).then(|| (pid, entry.path()))
+        })
+        .collect();
+    found.sort_by_key(|(_, path)| std::fs::metadata(path).and_then(|meta| meta.modified()).ok());
+    found.into_iter().map(|(_, path)| path).collect()
+}
+
+/// A window's tabs from its file (None if unreadable).
+pub fn read_tabs(file: &Path) -> Option<WindowTabs> {
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ended_windows_tabs_come_back_and_a_live_ones_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = dir.path().join("session.json");
+        let tabs = WindowTabs { paths: vec![PathBuf::from("a.md"), PathBuf::from("b.md")], active: Some(PathBuf::from("b.md")) };
+        write_tabs(&session, 7, &tabs).unwrap();
+        write_tabs(&session, 8, &tabs).unwrap();
+        let ended = ended_windows(&session, |pid| pid == 8);
+        assert_eq!(ended, vec![tabs_path(&session, 7)]);
+        assert_eq!(read_tabs(&ended[0]), Some(tabs));
+        write_tabs(&session, 7, &WindowTabs::default()).unwrap();
+        assert!(ended_windows(&session, |_| false).len() == 1);
+    }
 
     #[test]
     fn a_crashed_windows_drafts_come_back_and_a_live_ones_stay() {

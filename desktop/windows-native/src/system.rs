@@ -83,14 +83,28 @@ pub fn harden_process() {
     }
     let cwd = std::env::current_dir().ok();
     let _ = LAUNCH_FILE.set(
-        std::env::args_os()
-            .skip(1)
+        {
+            // `--restore <file>` names a second window's saved tabs.
+            let mut args = std::env::args_os().skip(1);
+            std::iter::from_fn(move || {
+                let arg = args.next()?;
+                Some(if arg == "--restore" { args.next().map(|_| "--new-window".into()) } else { Some(arg) })
+            })
+            .flatten()
+        }
             .find(|arg| arg != "--new-window")
             .map(|arg| absolute_from(Path::new(&arg), cwd.as_deref())),
     );
     if let Some(dir) = system_dir() {
         let _ = std::env::set_current_dir(dir);
     }
+}
+
+/// The saved tabs a second window was started to restore (`--restore`).
+#[cfg(windows)]
+pub fn restore_file() -> Option<PathBuf> {
+    let mut args = std::env::args_os().skip_while(|arg| arg != "--restore").skip(1);
+    args.next().map(PathBuf::from)
 }
 
 /// The note named on the command line, absolute.
