@@ -209,6 +209,45 @@ pub struct Mark {
     pub start: usize,
     pub end: usize,
     pub bullet: bool,
+    /// Drawn as blank space, keeping its room: a task's `-` and `[ ]`
+    /// under its drawn box (`Task`).
+    pub blank: bool,
+}
+
+/// A task item's box in Live (UTF-16): drawn from `anchor` (a bullet task's
+/// `-`, a numbered task's `[`), its tick mark at `mark` (the character
+/// inside the brackets).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Task {
+    pub anchor: usize,
+    pub mark: usize,
+    pub checked: bool,
+}
+
+/// Every task item's box in `source`, outside fenced code.
+pub fn tasks(source: &str) -> Vec<Task> {
+    let mut found = Vec::new();
+    let (mut units, mut fenced) = (0usize, false);
+    for line in source.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+        } else if !fenced && line.contains('[') {
+            if let Some((range, checked)) = smd_document::task_box(line.trim_end_matches(['\n', '\r'])) {
+                let utf16 = |byte: usize| units + line[..byte].encode_utf16().count();
+                let before = &line[..range.start];
+                let ordered = before.trim_start_matches([' ', '\t', '>']).starts_with(|c: char| c.is_ascii_digit());
+                let anchor = if ordered {
+                    range.start
+                } else {
+                    before.rfind(['-', '*', '+']).unwrap_or(range.start)
+                };
+                found.push(Task { anchor: utf16(anchor), mark: utf16(range.start + 1), checked });
+            }
+        }
+        units += line.encode_utf16().count();
+    }
+    found
 }
 
 /// The marks of `source` (UTF-16), in order.
@@ -231,12 +270,25 @@ pub fn marks(source: &str) -> Vec<Mark> {
             _ => None,
         })
         .collect();
-    let mut found: Vec<(Range<usize>, bool)> = Vec::new();
+    // 0: hidden, 1: drawn as a bullet, 2: blank under a task's box.
+    let mut found: Vec<(Range<usize>, u8)> = Vec::new();
+    let task_lines: std::collections::HashSet<usize> = {
+        let mut lines = std::collections::HashSet::new();
+        let mut byte = 0;
+        for line in source.split_inclusive('\n') {
+            if line.contains('[') && smd_document::task_box(line.trim_end_matches(['\n', '\r'])).is_some() {
+                lines.insert(byte);
+            }
+            byte += line.len();
+        }
+        lines
+    };
+    let line_of = |byte: usize| source[..byte].rfind('\n').map_or(0, |newline| newline + 1);
     for span in spans.iter().filter(|span| span.style == LiveStyle::Marker) {
         if source.get(span.bytes.clone()).is_some_and(|text| text.trim_start().starts_with('>'))
             && callouts.iter().any(|line| line.start <= span.bytes.start && span.bytes.start < line.end.max(line.start + 1))
         {
-            found.push((span.bytes.clone(), false));
+            found.push((span.bytes.clone(), 0));
             continue;
         }
         let Some(text) = source.get(span.bytes.clone()) else { continue };
@@ -246,9 +298,9 @@ pub fn marks(source: &str) -> Vec<Mark> {
         let link = links.iter().any(|link| link.start <= span.bytes.start && span.bytes.end <= link.end);
         if matches!(trimmed, "-" | "*" | "+") && bullets.contains(&span.bytes.end) {
             let at = span.bytes.start + (text.len() - text.trim_start().len());
-            found.push((at..at + 1, true));
+            found.push((at..at + 1, if task_lines.contains(&line_of(at)) { 2 } else { 1 }));
         } else if heading || emphasis || link {
-            found.push((span.bytes.clone(), false));
+            found.push((span.bytes.clone(), 0));
         }
     }
     // A callout's `[!kind]` hides too: the card draws its icon there.
@@ -259,8 +311,15 @@ pub fn marks(source: &str) -> Vec<Mark> {
             let lead = line.start + text.len() - trimmed.len();
             let open = lead + 1 + (trimmed[1..].len() - trimmed[1..].trim_start_matches([' ', '\t']).len());
             if lead + title > open {
-                found.push((open..lead + title, false));
+                found.push((open..lead + title, 0));
             }
+        }
+    }
+    // A task's `[ ]` is blank under its box.
+    for &line in &task_lines {
+        let end = source[line..].find('\n').map_or(source.len(), |newline| line + newline);
+        if let Some((range, _)) = smd_document::task_box(source[line..end].trim_end_matches('\r')) {
+            found.push((line + range.start..line + range.end, 2));
         }
     }
     found.sort_by_key(|(range, _)| range.start);
@@ -283,7 +342,7 @@ pub fn marks(source: &str) -> Vec<Mark> {
     }
     found
         .into_iter()
-        .filter_map(|(range, bullet)| Some(Mark { start: *units.get(&range.start)?, end: *units.get(&range.end)?, bullet }))
+        .filter_map(|(range, kind)| Some(Mark { start: *units.get(&range.start)?, end: *units.get(&range.end)?, bullet: kind == 1, blank: kind == 2 }))
         .filter(|mark| mark.end > mark.start)
         .collect()
 }
@@ -336,6 +395,21 @@ mod tests {
         // Characters: é 𝑥 ' ' $ a $ ...; 𝑥 is two UTF-16 units.
         let blocks = to_utf16(source, vec![(3..6, "$a$".into(), Some("a".into()))]);
         assert_eq!(blocks, vec![Block { start: 4, end: 7, markdown: "$a$".into(), inline: Some("a".into()) }]);
+    }
+
+    #[test]
+    fn task_boxes_blank_their_marker_and_brackets() {
+        let source = "- [ ] a\n- [x] b\n- c\n1. [ ] d\n```\n- [ ] code\n```\n";
+        let found = tasks(source);
+        assert_eq!(found, vec![
+            Task { anchor: 0, mark: 3, checked: false },
+            Task { anchor: 8, mark: 11, checked: true },
+            Task { anchor: 23, mark: 24, checked: false },
+        ]);
+        let marks = marks(source);
+        let blank: Vec<&str> = marks.iter().filter(|mark| mark.blank).map(|mark| &source[mark.start..mark.end]).collect();
+        assert_eq!(blank, ["-", "[ ]", "-", "[x]", "[ ]"]);
+        assert_eq!(marks.iter().filter(|mark| mark.bullet).count(), 1, "the plain item keeps its bullet");
     }
 
     #[test]
@@ -415,9 +489,9 @@ mod tests {
 
     #[test]
     fn marks_move_with_an_edit() {
-        let marks = vec![Mark { start: 0, end: 3, bullet: false }, Mark { start: 10, end: 11, bullet: true }];
+        let marks = vec![Mark { start: 0, end: 3, bullet: false, blank: false }, Mark { start: 10, end: 11, bullet: true, blank: false }];
         let moved = shift_marks(&marks, &Edit { start: 5, old_end: 5, new_end: 7 });
-        assert_eq!(moved[1], Mark { start: 12, end: 13, bullet: true });
+        assert_eq!(moved[1], Mark { start: 12, end: 13, bullet: true, blank: false });
         assert_eq!(shift_marks(&marks, &Edit { start: 1, old_end: 2, new_end: 2 }).len(), 1);
         assert_eq!(marks_changed(&marks, &moved), vec![10..11, 12..13]);
     }

@@ -90,6 +90,8 @@ pub struct Ivars {
     /// Syntax hidden off the caret's line (bullets drawn), and that line.
     marks: RefCell<Vec<crate::live_plan::Mark>>,
     caret_line: Cell<(usize, usize)>,
+    /// Task boxes, drawn over their blank `- [ ]` (`TaskBoxes`).
+    boxes: std::cell::OnceCell<Retained<TaskBoxes>>,
     /// Drawn widgets by their Markdown for the look in use (`None`: it
     /// does not draw), and those of the look before, shown while redrawn.
     cache: RefCell<HashMap<Rc<str>, Option<Drawn>>>,
@@ -156,7 +158,16 @@ define_class!(
                     continue;
                 }
                 let Some(mark) = crate::live_plan::mark_at(&marks, index) else { continue };
-                if mark.bullet {
+                if mark.blank {
+                    // Under a task's drawn box: a space keeps the room.
+                    let space = font.glyphWithName(&NSString::from_str("space"));
+                    if let Ok(space) = u16::try_from(space) {
+                        if space != 0 {
+                            swapped.get_or_insert_with(|| unsafe { std::slice::from_raw_parts(glyphs, count) }.to_vec())[at] = space;
+                            changed.get_or_insert_with(|| original.to_vec());
+                        }
+                    }
+                } else if mark.bullet {
                     let bullet = font.glyphWithName(&NSString::from_str("bullet"));
                     if let Ok(bullet) = u16::try_from(bullet) {
                         if bullet != 0 {
@@ -199,7 +210,7 @@ define_class!(
                     let (line_start, line_end) = self.ivars().caret_line.get();
                     let marks = self.ivars().marks.borrow();
                     match crate::live_plan::mark_at(&marks, index) {
-                        Some(mark) if !mark.bullet && !(index >= line_start && index < line_end) => NSControlCharacterAction::ZeroAdvancement,
+                        Some(mark) if !mark.bullet && !mark.blank && !(index >= line_start && index < line_end) => NSControlCharacterAction::ZeroAdvancement,
                         _ => action,
                     }
                 }
@@ -211,6 +222,9 @@ define_class!(
         #[unsafe(method(layoutManager:didCompleteLayoutForTextContainer:atEnd:))]
         fn did_complete_layout(&self, _layout: &NSLayoutManager, _container: Option<&NSTextContainer>, _at_end: bool) {
             self.queue();
+            if let Some(boxes) = self.ivars().boxes.get() {
+                boxes.setNeedsDisplay(true);
+            }
         }
 
         /// A widget's line is as tall as the widget, so the text after it
@@ -513,6 +527,7 @@ impl Widgets {
             hidden: RefCell::new(Vec::new()),
             marks: RefCell::new(Vec::new()),
             caret_line: Cell::new((0, 0)),
+            boxes: std::cell::OnceCell::new(),
             cache: RefCell::new(HashMap::new()),
             previous: RefCell::new(HashMap::new()),
             cache_key: RefCell::new(String::new()),
@@ -531,6 +546,8 @@ impl Widgets {
             layout.setDelegate(Some(ProtocolObject::from_ref(self)));
         }
         *self.ivars().text.borrow_mut() = Some(text.retain());
+        let boxes = TaskBoxes::over(MainThreadMarker::from(self), text);
+        let _ = self.ivars().boxes.set(boxes);
     }
 
     /// What runs the owner's update again (after a pause in typing).
@@ -654,6 +671,9 @@ impl Widgets {
         let line = text.string().lineRangeForRange(selection);
         let line = (line.location, line.location + line.length);
         let before = ivars.caret_line.replace(line);
+        if let Some(boxes) = ivars.boxes.get() {
+            boxes.show(crate::live_plan::tasks(source), line, page.ink);
+        }
         let mut lines = Vec::new();
         if before != line && !source_changed {
             let marks = ivars.marks.borrow();
@@ -786,6 +806,9 @@ impl Widgets {
 
     /// Back to plain text (leaving Live).
     pub fn clear(&self, text: &NSTextView) {
+        if let Some(boxes) = self.ivars().boxes.get() {
+            boxes.hide();
+        }
         let old = std::mem::take(&mut *self.ivars().hidden.borrow_mut());
         let marks = std::mem::take(&mut *self.ivars().marks.borrow_mut());
         // Back in Live, the note is parsed (and its marks found) again.
@@ -922,5 +945,160 @@ mod tests {
         let note = "> [!note] Title\n> $$\n> \\omega = 1\n> $$\n";
         let blocks = super::blocks(note);
         assert!(blocks.iter().any(|(_, markdown, _)| markdown == "$$\n\\omega = 1\n$$"), "{blocks:?}");
+    }
+}
+
+pub struct BoxIvars {
+    text: RefCell<Option<objc2::rc::Weak<NSTextView>>>,
+    tasks: RefCell<Vec<crate::live_plan::Task>>,
+    caret_line: Cell<(usize, usize)>,
+    /// Accent, on-accent and muted ink.
+    colours: RefCell<Option<[Retained<objc2_app_kit::NSColor>; 3]>>,
+}
+
+define_class!(
+    /// Live's task boxes, drawn over each task's blank `- [ ]` off the
+    /// caret's line (as GTK, Windows and Android draw them); a click on
+    /// one ticks it. Every other click goes to the text underneath.
+    #[unsafe(super(objc2_app_kit::NSView, objc2_app_kit::NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "RezeLiveTaskBoxes"]
+    #[ivars = BoxIvars]
+    pub struct TaskBoxes;
+
+    impl TaskBoxes {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> *mut objc2::runtime::AnyObject {
+            // `point` is in the text view's coordinates, as this view's.
+            if self.box_at(point).is_some() {
+                (self as *const Self).cast_mut().cast()
+            } else {
+                std::ptr::null_mut()
+            }
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &objc2_app_kit::NSEvent) {
+            let point = self.convertPoint_fromView(event.locationInWindow(), None);
+            let (Some(task), Some(text)) = (self.box_at(point), self.text()) else { return };
+            crate::pairs::replace(&text, NSRange::new(task.mark, 1), if task.checked { " " } else { "x" }, text.selectedRange());
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, dirty: NSRect) {
+            self.paint(dirty);
+        }
+    }
+);
+
+impl TaskBoxes {
+    fn over(mtm: MainThreadMarker, text: &NSTextView) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(BoxIvars {
+            text: RefCell::new(Some(objc2::rc::Weak::from(text))),
+            tasks: RefCell::new(Vec::new()),
+            caret_line: Cell::new((0, 0)),
+            colours: RefCell::new(None),
+        });
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: text.bounds()] };
+        this.setAutoresizingMask(objc2_app_kit::NSAutoresizingMaskOptions::ViewWidthSizable | objc2_app_kit::NSAutoresizingMaskOptions::ViewHeightSizable);
+        text.addSubview(&this);
+        this
+    }
+
+    fn text(&self) -> Option<Retained<NSTextView>> {
+        self.ivars().text.borrow().as_ref().and_then(objc2::rc::Weak::load)
+    }
+
+    fn show(&self, tasks: Vec<crate::live_plan::Task>, caret_line: (usize, usize), ink: &crate::style::Ink) {
+        *self.ivars().tasks.borrow_mut() = tasks;
+        self.ivars().caret_line.set(caret_line);
+        *self.ivars().colours.borrow_mut() = Some([ink.accent.clone(), ink.on_accent.clone(), ink.muted.clone()]);
+        if let Some(text) = self.text() {
+            self.setFrame(text.bounds());
+        }
+        self.setHidden(false);
+        self.setNeedsDisplay(true);
+    }
+
+    fn hide(&self) {
+        self.ivars().tasks.borrow_mut().clear();
+        self.setHidden(true);
+    }
+
+    /// Each shown task's box (in this view's coordinates), for those laid
+    /// out near `area`.
+    fn boxes(&self, area: NSRect) -> Vec<(crate::task_box::TaskBox, crate::live_plan::Task)> {
+        let Some(text) = self.text() else { return Vec::new() };
+        let (Some(layout), Some(container), Some(storage)) = (unsafe { text.layoutManager() }, unsafe { text.textContainer() }, unsafe { text.textStorage() }) else { return Vec::new() };
+        let origin = text.textContainerOrigin();
+        let shown = NSRect::new(NSPoint::new(area.origin.x - origin.x, area.origin.y - origin.y - 40.0), NSSize::new(area.size.width, area.size.height + 80.0));
+        let glyphs = layout.glyphRangeForBoundingRectWithoutAdditionalLayout_inTextContainer(shown, &container);
+        let chars = unsafe { layout.characterRangeForGlyphRange_actualGlyphRange(glyphs, std::ptr::null_mut()) };
+        let (line_start, line_end) = self.ivars().caret_line.get();
+        let length = storage.length();
+        self.ivars()
+            .tasks
+            .borrow()
+            .iter()
+            .filter(|task| task.anchor >= chars.location && task.anchor <= chars.location + chars.length && task.mark < length)
+            // The caret's line shows its Markdown.
+            .filter(|task| !(task.anchor >= line_start && task.anchor < line_end))
+            .map(|task| {
+                let glyph = layout.glyphIndexForCharacterAtIndex(task.anchor);
+                let fragment = unsafe { layout.lineFragmentRectForGlyphAtIndex_effectiveRange(glyph, std::ptr::null_mut()) };
+                let location = layout.locationForGlyphAtIndex(glyph);
+                let em = unsafe { storage.attribute_atIndex_effectiveRange(objc2_app_kit::NSFontAttributeName, task.anchor, std::ptr::null_mut()) }
+                    .and_then(|font| font.downcast::<objc2_app_kit::NSFont>().ok())
+                    .map_or(crate::style::body(), |font| font.pointSize());
+                let x = origin.x + fragment.origin.x + location.x;
+                let baseline = origin.y + fragment.origin.y + location.y;
+                (crate::task_box::TaskBox::new(em, x, baseline), *task)
+            })
+            .collect()
+    }
+
+    fn box_at(&self, point: NSPoint) -> Option<crate::live_plan::Task> {
+        let area = NSRect::new(NSPoint::new(0.0, point.y - 40.0), NSSize::new(self.bounds().size.width, 80.0));
+        self.boxes(area).into_iter().find_map(|(shape, task)| {
+            let slack = shape.size * 0.3;
+            (point.x >= shape.x - slack && point.x <= shape.x + shape.size + slack && point.y >= shape.y - slack && point.y <= shape.y + shape.size + slack)
+                .then_some(task)
+        })
+    }
+
+    fn paint(&self, dirty: NSRect) {
+        use objc2_app_kit::{NSBezierPath, NSLineCapStyle, NSLineJoinStyle};
+        let Some([accent, on_accent, muted]) = self.ivars().colours.borrow().clone() else { return };
+        for (shape, task) in self.boxes(dirty) {
+            let side = shape.size;
+            if task.checked {
+                accent.setFill();
+                let square = NSRect::new(NSPoint::new(shape.x, shape.y), NSSize::new(side, side));
+                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(square, shape.radius, shape.radius).fill();
+                let [first, corner, last] = shape.check();
+                let path = NSBezierPath::bezierPath();
+                path.moveToPoint(NSPoint::new(first.0, first.1));
+                path.lineToPoint(NSPoint::new(corner.0, corner.1));
+                path.lineToPoint(NSPoint::new(last.0, last.1));
+                path.setLineWidth(shape.check_stroke);
+                path.setLineCapStyle(NSLineCapStyle::Round);
+                path.setLineJoinStyle(NSLineJoinStyle::Round);
+                on_accent.setStroke();
+                path.stroke();
+            } else {
+                let inset = shape.border / 2.0;
+                let square = NSRect::new(NSPoint::new(shape.x + inset, shape.y + inset), NSSize::new(side - shape.border, side - shape.border));
+                let radius = (shape.radius - inset).max(0.0);
+                let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(square, radius, radius);
+                path.setLineWidth(shape.border);
+                muted.setStroke();
+                path.stroke();
+            }
+        }
     }
 }
