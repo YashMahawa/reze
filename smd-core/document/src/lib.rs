@@ -25,6 +25,7 @@ pub mod held;
 pub mod images;
 pub mod folding;
 pub mod anchors;
+pub mod reading_place;
 pub mod text_edit;
 pub use steps::{parse_steps, step_images, Step, StepDeck, StepImage};
 

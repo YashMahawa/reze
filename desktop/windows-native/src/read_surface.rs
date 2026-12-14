@@ -204,6 +204,10 @@ pub static TOUCHPAD_SPEED: std::sync::atomic::AtomicU32 = std::sync::atomic::Ato
 pub struct Anchor {
     block: usize,
     offset: f32,
+    /// A place in the note's source (UTF-16), found by its text when the
+    /// note was opened: the page shows the block holding it at the top.
+    #[serde(default)]
+    source: Option<usize>,
 }
 
 impl Default for Anchor {
@@ -211,7 +215,15 @@ impl Default for Anchor {
         Self {
             block: 0,
             offset: -22.0,
+            source: None,
         }
+    }
+}
+
+impl Anchor {
+    /// The block holding source offset `utf16`, at the top of the page.
+    pub fn at_source(utf16: usize) -> Self {
+        Self { source: Some(utf16), ..Self::default() }
     }
 }
 
@@ -408,10 +420,19 @@ impl Surface {
         Anchor {
             block,
             offset: self.scroll - self.offsets[block],
+            source: None,
         }
     }
 
     fn restore(&mut self, anchor: Anchor) {
+        if let Some(source) = anchor.source.filter(|_| !self.source_blocks.is_empty()) {
+            let at = self.source_blocks.partition_point(|&(offset, _)| offset <= source).saturating_sub(1);
+            let block = self.source_blocks[at].1.min(self.heights.len().saturating_sub(1));
+            self.glide = None;
+            // The block's own top (its space above included), so reflow keeps it.
+            self.scroll = self.offsets[block].clamp(0.0, self.max_scroll());
+            return;
+        }
         let block = anchor.block.min(self.heights.len().saturating_sub(1));
         let offset = if block == anchor.block {
             anchor
@@ -3178,7 +3199,7 @@ pub unsafe fn reveal_heading(hwnd: HWND, fragment: &str) {
     }
     let Some(block) = anchor_block(&surface.blocks, fragment) else { return };
     // Shaping the blocks near the destination corrects estimated heights.
-    let anchor = Anchor { block, offset: 0.0 };
+    let anchor = Anchor { block, offset: 0.0, source: None };
     for _ in 0..8 {
         surface.restore(anchor);
         let before = surface.offsets.last().copied();
@@ -3227,7 +3248,7 @@ pub unsafe fn embed(hwnd: HWND) {
         surface.zoom = 1.0;
         surface.layout_zoom = 1.0;
         surface.reported = 0;
-        let anchor = Anchor { block: 0, offset: 0.0 };
+        let anchor = Anchor { block: 0, offset: 0.0, source: None };
         surface.restore = anchor;
         surface.reset_layout(anchor);
     }

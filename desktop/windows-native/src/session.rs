@@ -230,6 +230,10 @@ pub struct Session {
     /// visible character), for "Continue from the last reading position".
     #[serde(default)]
     pub positions: BTreeMap<PathBuf, (crate::read_surface::Anchor, isize)>,
+    /// The same places as text (GTK's reading anchor), found again after the
+    /// note changed above them; `positions` is the fallback.
+    #[serde(default)]
+    pub places: BTreeMap<PathBuf, smd_document::reading_place::ReadingPlace>,
     /// The main window's restored-size rectangle (left, top, right, bottom)
     /// and whether it was maximized; None on first run (opens maximized).
     #[serde(default)]

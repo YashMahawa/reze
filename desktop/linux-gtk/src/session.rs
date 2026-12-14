@@ -412,84 +412,8 @@ pub(super) struct Anchor {
     below: i32,
 }
 
-/// The longest stretch of plain words in `text`, without the characters
-/// that differ between a note's source and its rendered page (Markdown
-/// markers, bullets, TeX, formula and picture placeholders). Its outer
-/// words are dropped when cut by markup (`at $f = …$` reads `at f`).
-fn plain_words(text: &str, whole: bool) -> Option<String> {
-    let plain = |c: char| c.is_alphanumeric() || matches!(c, ' ' | ',' | '.' | ';' | '\'' | '?' | '!');
-    let mut best: Option<(usize, String)> = None;
-    let mut part = String::new();
-    let mut start_cut = false;
-    let mut chars = text.chars().peekable();
-    loop {
-        let next = chars.next();
-        if let Some(c) = next.filter(|c| plain(*c)) {
-            part.push(c);
-            continue;
-        }
-        // A word touching the markup may read differently in the source.
-        let end_cut = (next.is_some() || !whole) && !part.ends_with(char::is_whitespace);
-        let cut_first = start_cut && !part.starts_with(char::is_whitespace);
-        let mut words: Vec<&str> = part.split_whitespace().collect();
-        if words.len() >= 3 {
-            if end_cut {
-                words.pop();
-            }
-            if cut_first {
-                words.remove(0);
-            }
-        }
-        // A lone letter at either end is often a maths variable shown as
-        // its source (`at f = …`) before the formula is typeset.
-        while words.len() > 2 && words.last().is_some_and(|word| word.chars().count() == 1) {
-            words.pop();
-        }
-        while words.len() > 2 && words.first().is_some_and(|word| word.chars().count() == 1) {
-            words.remove(0);
-        }
-        let candidate = words.join(" ");
-        let score = candidate.chars().filter(|c| c.is_alphanumeric()).count();
-        if score > best.as_ref().map_or(0, |(best, _)| *best) {
-            best = Some((score, candidate));
-        }
-        part.clear();
-        start_cut = next.is_some_and(|c| !c.is_whitespace());
-        if next.is_none() {
-            break;
-        }
-    }
-    let (score, snippet) = best?;
-    // Snippets never span words that wrap differently: cut at a word.
-    let mut cut = String::new();
-    for word in snippet.split(' ') {
-        if cut.chars().count() + word.chars().count() > 48 && !cut.is_empty() {
-            break;
-        }
-        if !cut.is_empty() {
-            cut.push(' ');
-        }
-        cut.push_str(word);
-    }
-    (score >= 8 && cut.chars().filter(|c| c.is_alphanumeric()).count() >= 8).then_some(cut)
-}
-
-/// Runs of consecutive words of `snippet`, longest first, that are still
-/// distinctive (eight letters or digits or more).
-fn sub_phrases(snippet: &str) -> impl Iterator<Item = String> {
-    let words: Vec<String> = snippet.split(' ').map(str::to_owned).collect();
-    let count = words.len();
-    let letters = |phrase: &str| phrase.chars().filter(|c| c.is_alphanumeric()).count();
-    (1..count).rev().flat_map(move |size| {
-        // Among runs of a length, the most distinctive (longest) first.
-        let mut runs: Vec<String> = (0..=count - size)
-            .map(|start| words[start..start + size].join(" "))
-            .filter(|phrase| letters(phrase) >= 10)
-            .collect();
-        runs.sort_by_key(|phrase| std::cmp::Reverse(letters(phrase)));
-        runs
-    })
-}
+// GTK's word rules, shared with every app (`smd_document::reading_place`).
+use smd_document::reading_place::{plain_words, sub_phrases};
 
 fn matches(buffer: &gtk::TextBuffer, snippet: &str) -> Vec<gtk::TextIter> {
     let mut found = Vec::new();

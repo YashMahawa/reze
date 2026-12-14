@@ -152,14 +152,14 @@ impl Surface {
     /// Scroll so block `block` starts at the top, settling its estimates.
     pub(super) unsafe fn settle_on(&mut self, block: usize, offset: f32) {
         for _ in 0..8 {
-            self.restore(Anchor { block, offset });
+            self.restore(Anchor { block, offset, source: None });
             let before = self.offsets.last().copied();
             self.prepare();
             if self.offsets.last().copied() == before {
                 break;
             }
         }
-        self.restore(Anchor { block, offset });
+        self.restore(Anchor { block, offset, source: None });
     }
 
     /// Tab: move the focus ring to the next (or previous) control, laying

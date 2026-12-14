@@ -380,6 +380,8 @@ struct Document {
     mode: Mode,
     reader_anchor: read_surface::Anchor,
     source_anchor: isize,
+    /// Where this tab was left, as text (`session.places`).
+    place: Option<smd_document::reading_place::ReadingPlace>,
     /// The editor's selection when this tab was left, as GTK keeps each
     /// tab's caret.
     caret: Option<(usize, usize)>,
@@ -521,6 +523,9 @@ struct Window {
     cells_note: RefCell<Option<PathBuf>>,
     export_result: Arc<Mutex<Option<anyhow::Result<()>>>>,
     populating: Cell<bool>,
+    /// Startup is reopening the last session's tabs: they load without
+    /// being shown (one activation at the end), as GTK restores them.
+    restoring: Cell<bool>,
     font: Cell<HFONT>,
 }
 
@@ -2028,6 +2033,19 @@ impl Window {
             for (path, position) in others.chain(current) {
                 session.positions.insert(path, position);
             }
+            let places = inactive
+                .iter()
+                .filter_map(|note| Some((note.path()?.to_owned(), note.place.clone()?)))
+                .chain(active.path().and_then(|path| {
+                    Some((path.to_owned(), unsafe { self.reading_place() }.or_else(|| active.place.clone())?))
+                }));
+            for (path, place) in places.collect::<Vec<_>>() {
+                session.places.insert(path, place);
+            }
+            while session.places.len() > 300 {
+                let first = session.places.keys().next().cloned();
+                first.map(|key| session.places.remove(&key));
+            }
             while session.positions.len() > 300 {
                 let first = session.positions.keys().next().cloned();
                 first.map(|key| session.positions.remove(&key));
@@ -2283,7 +2301,32 @@ impl Window {
         SetTimer(parent, DRAFT_TIMER, 3000, None);
     }
 
+    /// Where the reader is in the current note, as text: the top of Read's
+    /// page or of the editor, in the note's source.
+    unsafe fn reading_place(&self) -> Option<smd_document::reading_place::ReadingPlace> {
+        let utf16 = if matches!(self.mode.get(), Mode::Read | Mode::Split) || !self.source_loaded.get() {
+            let (_, _, block, anchors) = read_surface::split_view(self.reader.get())?;
+            crate::split_sync::source_of(&anchors, block)?
+        } else {
+            visible_character(self.source.get()).max(0) as usize
+        };
+        let text = self.source_text();
+        let mut seen = 0;
+        let byte = text
+            .char_indices()
+            .find(|(_, c)| {
+                seen += c.len_utf16();
+                seen > utf16
+            })
+            .map_or(text.len(), |(at, _)| at);
+        smd_document::reading_place::ReadingPlace::record(&text, byte)
+    }
+
     unsafe fn stash(&self) {
+        // A tab restored without being shown has nothing on screen to keep.
+        if self.restoring.get() {
+            return;
+        }
         self.settle();
         let draft = self.document.borrow().dirty.then(|| self.source_text());
         let mut document = self.document.borrow_mut();
@@ -2292,6 +2335,12 @@ impl Window {
         }
         if matches!(self.mode.get(), Mode::Read | Mode::Split) {
             document.reader_anchor = read_surface::anchor(self.reader.get());
+        }
+        drop(document);
+        let place = self.reading_place();
+        let mut document = self.document.borrow_mut();
+        if place.is_some() {
+            document.place = place;
         }
         if self.source_loaded.get() {
             document.source_anchor = visible_character(self.source.get());
@@ -2820,7 +2869,7 @@ impl Window {
                 smd_portable::Note::Portable { document, .. } if document.markdown.trim().is_empty() => Mode::Live,
                 _ => Mode::Read,
             });
-        let (reader_anchor, source_anchor) = {
+        let (mut reader_anchor, mut source_anchor) = {
             let session = self.session.borrow();
             session
                 .preferences
@@ -2829,11 +2878,30 @@ impl Window {
                 .flatten()
                 .unwrap_or_default()
         };
+        // The place's words, wherever edits above them have moved them.
+        let place = {
+            let session = self.session.borrow();
+            session.preferences.restore_positions.then(|| session.places.get(&file.path).cloned()).flatten()
+        };
+        if let Some(place) = &place {
+            let text = match &*file.note {
+                smd_portable::Note::Markdown { text, .. } => text.as_str(),
+                smd_portable::Note::Portable { document, .. } => document.markdown.as_str(),
+            };
+            // Found where it was, the note has not moved: the saved
+            // positions are finer (a place inside a long paragraph).
+            if let Some(found) = place.find(text).filter(|&found| found != place.at) {
+                let utf16 = text[..found].encode_utf16().count();
+                source_anchor = utf16 as isize;
+                reader_anchor = read_surface::Anchor::at_source(utf16);
+            }
+        }
         let old = self.document.replace(Document {
             mode,
             file: Some(file),
             reader_anchor,
             source_anchor,
+            place,
             ..Default::default()
         });
         if old.file.is_some() || old.dirty {
@@ -2841,7 +2909,9 @@ impl Window {
             inactive.insert(self.active.get(), old);
             self.active.set(inactive.len());
         }
-        self.activate(parent);
+        if !self.restoring.get() {
+            self.activate(parent);
+        }
     }
 
     /// Coming back to the window: a note another program changed reloads
@@ -8167,6 +8237,7 @@ pub fn run() {
         mode: Cell::new(Mode::Read),
         document: RefCell::new(Document { mode: Mode::Live, ..Default::default() }),
         populating: Cell::new(false),
+        restoring: Cell::new(false),
         font: Cell::new(null_mut()),
         palette: Cell::new(palette_from(accents::roles(
             accents::SYSTEM,
@@ -8263,8 +8334,14 @@ pub fn run() {
         }
         window.refresh_tabs(hwnd);
         if !extra_window() {
-            for path in restored.into_iter().take(24).filter(|path| path.is_file()) {
+            // Every tab, as GTK (no cap): each loads unseen, one is shown.
+            window.restoring.set(true);
+            for path in restored.into_iter().filter(|path| path.is_file()) {
                 window.open(hwnd, path);
+            }
+            window.restoring.set(false);
+            if window.document.borrow().file.is_some() {
+                window.activate(hwnd);
             }
             // Drafts of notes not reopened above come back too, with those
             // of second windows that crashed.
