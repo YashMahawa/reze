@@ -273,14 +273,36 @@ pub(crate) fn mix(a: &NSColor, b: &NSColor, amount: f64) -> Retained<NSColor> {
 struct Painter<'a> {
     ink: &'a Ink,
     scale: f64,
-    /// How far the sidebar toggle's icon change has run, 0 to 1.
-    turn: f64,
+    /// How far open the sidebar toggle's side pane shows, 0 to 1.
+    shown: f64,
 }
 
 impl Painter<'_> {
     fn icon(&self, name: &str, color: &NSColor, size: f64, centre: NSPoint) {
         if let Some(image) = icon(name, color, size, self.scale) {
             image.drawInRect(NSRect::new(NSPoint::new(centre.x - size / 2.0, centre.y - size / 2.0), NSSize::new(size, size)));
+        }
+    }
+
+    /// The sidebar toggle's icon (`smd_document::sidebar_icon`), 22 pt.
+    fn sidebar_icon(&self, centre: NSPoint, color: &NSColor) {
+        use smd_document::sidebar_icon::{geometry, pane};
+        let size = 22.0;
+        let g = geometry(size, self.scale);
+        let (ox, oy) = ((centre.x - size / 2.0).round(), (centre.y - size / 2.0).round());
+        let at = |x: f64, y: f64, w: f64, h: f64| NSRect::new(NSPoint::new(ox + x, oy + y), NSSize::new(w, h));
+        color.setFill();
+        let (x, y, w, h) = g.outer;
+        let frame = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(at(x, y, w, h), g.radius, g.radius);
+        let (ix, iy, iw, ih) = g.inner;
+        frame.appendBezierPathWithRect(at(ix, iy, iw, ih));
+        frame.setWindingRule(objc2_app_kit::NSWindingRule::EvenOdd);
+        frame.fill();
+        let (divider, stroke) = g.divider;
+        NSBezierPath::fillRect(at(divider, iy, stroke, ih));
+        let (pane_x, pane_width) = pane(&g, self.shown);
+        if pane_width > 0.0 {
+            NSBezierPath::fillRect(at(pane_x, iy, pane_width, ih));
         }
     }
 
@@ -312,16 +334,13 @@ impl Painter<'_> {
         let hovered = mix(&ink.raised, &ink.text, 0.09);
         match &item.part {
             Part::Icon { icon, on: _ } if icon.starts_with("Sidebar") => {
-                // Open or closed shows in the icon (a filled panel or an
-                // outline) that pops in as it changes, not in a fill.
+                // Open or closed shows in the icon: its side pane slides in
+                // from (or out to) the leading edge, as on Linux.
                 if hover {
                     round(r, 18.0, &ink.raised);
                 }
-                let t = self.turn.clamp(0.0, 1.0);
-                let eased = 1.0 - (1.0 - t).powi(3);
-                let size = 22.0 * (0.55 + 0.45 * eased);
-                let color = ink.text.colorWithAlphaComponent(0.3 + 0.7 * eased);
-                self.icon(icon, &color, size, Self::centre(r));
+                let _ = icon;
+                self.sidebar_icon(Self::centre(r), &ink.text);
             }
             Part::Icon { icon, on } => {
                 let color = if *on {
@@ -425,8 +444,6 @@ impl Painter<'_> {
 
 type Handler = Box<dyn Fn(Command, NSRect)>;
 
-/// The sidebar toggle's icon change, in milliseconds.
-const TURN_MS: u128 = 240;
 
 #[derive(Default)]
 pub struct State {
@@ -434,8 +451,10 @@ pub struct State {
     items: RefCell<Vec<Item>>,
     hover: Cell<Option<usize>>,
     inset: Cell<f64>,
-    /// When the sidebar toggle last changed, for its icon's pop.
+    /// When the sidebar toggle last changed, and how far open its icon
+    /// showed then: the icon's slide.
     turned: Cell<Option<std::time::Instant>>,
+    turned_from: Cell<f64>,
     ink: RefCell<Option<Ink>>,
     handler: OnceCell<Handler>,
     /// The slider follows the pointer while it is held.
@@ -639,19 +658,40 @@ impl ChromeView {
         true
     }
 
+    fn sidebar_target(&self) -> f64 {
+        if self.ivars().strip.borrow().sidebar { 1.0 } else { 0.0 }
+    }
+
+    fn sidebar_slide(&self) -> Option<(f64, bool)> {
+        let at = self.ivars().turned.get()?;
+        Some(smd_document::sidebar_icon::slide(self.ivars().turned_from.get(), self.sidebar_target(), at.elapsed().as_secs_f64() * 1000.0))
+    }
+
+    /// How far open the sidebar icon's pane shows now, 0 to 1.
+    fn sidebar_shown(&self) -> f64 {
+        self.sidebar_slide().map_or_else(|| self.sidebar_target(), |(shown, _)| shown)
+    }
+
+    fn sidebar_settled(&self) -> bool {
+        self.sidebar_slide().is_none_or(|(_, done)| done)
+    }
+
     pub fn set_strip(&self, strip: Strip) {
         if *self.ivars().strip.borrow() == strip {
             return;
         }
         let turned = self.ivars().strip.borrow().sidebar != strip.sidebar;
+        // A reversal mid-slide starts from where the pane shows now.
+        let from = self.sidebar_shown();
         self.ivars().strip.replace(strip);
         self.relayout();
         if turned {
+            self.ivars().turned_from.set(from);
             self.ivars().turned.set(Some(std::time::Instant::now()));
             let view = self.retain();
             let block = block2::RcBlock::new(move |timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
                 view.setNeedsDisplay(true);
-                if view.ivars().turned.get().is_none_or(|at| at.elapsed().as_millis() > TURN_MS) {
+                if view.sidebar_settled() {
                     unsafe { timer.as_ref() }.invalidate();
                 }
             });
@@ -701,8 +741,8 @@ impl ChromeView {
         let scale = self.window().map_or(2.0, |window| window.backingScaleFactor());
         // macOS's Reduce motion: the icon changes at once.
         let reduced = objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
-        let turn = if reduced { 1.0 } else { self.ivars().turned.get().map_or(1.0, |at| at.elapsed().as_millis() as f64 / TURN_MS as f64) };
-        let painter = Painter { ink, scale, turn };
+        let shown = if reduced { self.sidebar_target() } else { self.sidebar_shown() };
+        let painter = Painter { ink, scale, shown };
         let hover = self.ivars().hover.get();
         for (index, item) in self.ivars().items.borrow().iter().enumerate() {
             painter.item(item, hover == Some(index));
