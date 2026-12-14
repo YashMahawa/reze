@@ -369,6 +369,10 @@ jobs:
           shot embedded-read read '{"scheme":"light"}' "$embedded/pictures.smd"
           shot embedded-live live '{"scheme":"light"}' "$embedded/pictures.smd"
           shot embedded-read-end read '{"scheme":"dark"}' "$embedded/pictures.smd" --scroll 1
+          # At 300%: pictures, an SVG picture and SVG/Mermaid diagrams should stay sharp.
+          shot zoom-pictures read '{"scheme":"light"}' "$embedded/pictures.smd" --zoom 300
+          shot zoom-svg-img read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/properties.md" --zoom 300
+          shot zoom-diagrams read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/diagrams.md" --zoom 300
           shot read read '{"scheme":"light"}'
           shot live live '{"scheme":"light"}'
           shot live-dark live '{"scheme":"dark"}' --scroll 0.3
@@ -404,6 +408,12 @@ jobs:
           shot side-filter read '{"scheme":"light"}' --filter st
           shot search read '{"scheme":"light"}' --search pendul
           shot search-dark read '{"scheme":"dark","accent":"fuchsia"}' --search mode
+          # Nothing found: a short card with a centred empty state.
+          shot search-empty read '{"scheme":"light"}' --search zqxjv
+          # The quick switcher (⌘P): notes, a typed name, `>` commands.
+          shot switcher read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/steps.md" --switcher ''
+          shot switcher-typed-dark read '{"scheme":"dark","accent":"fuchsia"}' --switcher 'wid'
+          shot switcher-commands read '{"scheme":"light"}' --switcher '>mode'
           shot props read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/properties.md"
           shot props-dark read '{"scheme":"dark"}' "$PWD/desktop/macos-native/probe/properties.md"
           shot split read '{"scheme":"light"}' --mode split
@@ -565,6 +575,9 @@ jobs:
           done
           printf 'https://reze.agichaos.dev' | pbcopy
           TYPE_KEYS='{end}{ret}{ret}Pair: (x and [y{end}{ret}{ret}Step: (z){end}{ret}{ret}Empty: ({bs}done{ret}{ret}Link: {paste}{end}{ret}{ret}/{wait}Task{ret}{wait}slash menu{ret}{ret}See [[{wait}{ret}{wait} next' shot editing-typed source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md"
+          # The / menu filtered by what is typed after it (open in the shot).
+          TYPE_KEYS='{end}{ret}{ret}/{wait}ta{wait}' shot editing-slash source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md"
+          TYPE_KEYS='{end}{ret}{ret}See [[{wait}wi{wait}' shot editing-wiki live '{"scheme":"dark"}' "$PWD/desktop/macos-native/probe/accessibility.md"
 
           ax="$PWD/desktop/macos-native/probe/accessibility.md"
           export AX_EXTERNAL=1 REZE_PROBE_AX_DELAY=2
