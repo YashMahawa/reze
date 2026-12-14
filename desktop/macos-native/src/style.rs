@@ -600,7 +600,9 @@ impl Writer<'_> {
         let para = paragraph(0.0, 0.0, 0.0, 1.25);
         in_block(&para, frame);
         let look = Look { font: font(body(), false, false, true), color: ink.text.clone(), paragraph: para, strike: false, shade: None };
+        let start = self.out.length();
         append(&self.out, &format!("{}\n", if code.is_empty() { " " } else { code }), &look);
+        colour_code(&self.out, start, code, language, ink, body());
         // Its output and plots, in the box under the code, once it has run.
         if crate::cells::is_cell(language) {
             crate::cells::output(&self.out, &look.paragraph, code, ink, self.page.scale, self.code_width(indent));
@@ -1679,13 +1681,13 @@ pub fn live(text: &str, ink: &Ink) -> Retained<NSMutableAttributedString> {
     // The front matter, as GTK's Live: faint monospace, never Markdown.
     let end = front_matter_end(text).min(text.len());
     if end == 0 {
-        return live_from(text, false, ink);
+        return live_from(text, None, ink);
     }
     let out = NSMutableAttributedString::new();
     for line in text[..end].split_inclusive('\n') {
         append(&out, line, &Look { font: font(body(), false, false, true), color: ink.faint.clone(), paragraph: paragraph(0.0, 0.0, 0.0, 1.3), strike: false, shade: None });
     }
-    out.appendAttributedString(&live_from(&text[end..], false, ink));
+    out.appendAttributedString(&live_from(&text[end..], None, ink));
     out
 }
 
@@ -1708,11 +1710,14 @@ pub fn front_matter_end(text: &str) -> usize {
 
 /// Live's styling for `text`, which starts inside a code fence when
 /// `fenced`; an edit restyles only the lines it touched with it.
-pub fn live_from(text: &str, fenced: bool, ink: &Ink) -> Retained<NSMutableAttributedString> {
+/// `fence`: the language of a code block `text` starts inside (`Some("")`
+/// for one without a language), so its lines keep their colours.
+pub fn live_from(text: &str, fence: Option<&str>, ink: &Ink) -> Retained<NSMutableAttributedString> {
     let out = NSMutableAttributedString::new();
     let faint = ink.faint.clone();
     let ink_text = ink.text.clone();
-    let mut fenced = fenced;
+    let mut fenced = fence.is_some();
+    let mut language = fence.unwrap_or("").to_owned();
     // The callout the lines sit in (GTK's Live card): Read's panel, its accent.
     let mut callout: Option<(Retained<NSTextBlock>, Retained<NSColor>)> = None;
     for line in text.split_inclusive('\n') {
@@ -1734,11 +1739,16 @@ pub fn live_from(text: &str, fenced: bool, ink: &Ink) -> Retained<NSMutableAttri
         }
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fenced = !fenced;
+            if fenced {
+                language = fence_language(trimmed);
+            }
             append(&out, line, &Look { font: font(body(), false, false, true), color: faint.clone(), paragraph: paragraph(0.0, 0.0, 0.0, 1.3), strike: false, shade: None });
             continue;
         }
         if fenced {
+            let start = out.length();
             append(&out, line, &Look { font: font(body(), false, false, true), color: ink_text.clone(), paragraph: paragraph(0.0, 0.0, 0.0, 1.3), strike: false, shade: Some(ink.code.clone()) });
+            colour_code(&out, start, line, &language, ink, body());
             continue;
         }
         let hashes = trimmed.chars().take_while(|c| *c == '#').count();
@@ -1822,6 +1832,50 @@ pub fn callout_icon_image(kind: &str, ink: &Ink, scale: f64) -> Option<(Retained
         .map(|fill| fill.replace_all(callout_icon(kind), format!("fill=\"{hex}\"").as_str()).into_owned())
         .unwrap_or_else(|_| callout_icon(kind).to_string());
     crate::pictures::icon(&svg, size, scale).map(|image| (image, size))
+}
+
+/// A fence line's language (` ```rust {.numbered}` → `rust`).
+pub fn fence_language(fence: &str) -> String {
+    fence.trim().trim_start_matches(['`', '~']).trim().split([' ', '{']).next().unwrap_or("").to_lowercase()
+}
+
+/// Code coloured by the shared highlight.js lexer (`smd_document::syntax`),
+/// as GTK, Windows and Android: `code` was appended to `out` at `start`.
+fn colour_code(out: &NSMutableAttributedString, start: usize, code: &str, language: &str, ink: &Ink, size: f64) {
+    use smd_document::syntax::{self, Kind};
+    if code.len() > 60_000 {
+        return;
+    }
+    let spans = syntax::spans(language, code);
+    if spans.is_empty() {
+        return;
+    }
+    let mut units = Vec::with_capacity(code.len() + 1);
+    let mut at = 0usize;
+    for character in code.chars() {
+        units.push(at);
+        at += character.len_utf16();
+    }
+    units.push(at);
+    let italic = font(size, false, true, true);
+    for (from, to, kind) in spans {
+        let (Some(&a), Some(&b)) = (units.get(from), units.get(to)) else { continue };
+        if b <= a || start + b > out.length() {
+            continue;
+        }
+        let range = objc2_foundation::NSRange::new(start + a, b - a);
+        let colour = if kind == Kind::Comment {
+            unsafe { out.addAttribute_value_range(NSFontAttributeName, &italic, range) };
+            ink.muted.clone()
+        } else {
+            let hex = syntax::color(kind, ink.dark).trim_start_matches('#');
+            match u32::from_str_radix(hex, 16) {
+                Ok(rgb) => color(rgb),
+                Err(_) => continue,
+            }
+        };
+        unsafe { out.addAttribute_value_range(objc2_app_kit::NSForegroundColorAttributeName, &colour, range) };
+    }
 }
 
 /// Links in the accent, underlined, as Read and every other Live draw
@@ -1923,7 +1977,7 @@ impl AndText for Look {
 fn live_yaml_boundaries_disable_hyphen_ligatures() {
     let ink = Ink::new(&Value::Null, "light");
     for text in ["---\ntitle: 🌱\n---\n", "---\r\n"] {
-        let styled = live_from(text, false, &ink);
+        let styled = live_from(text, None, &ink);
         for (byte, _) in text.match_indices("---") {
             let at = text[..byte].encode_utf16().count();
             let mut span = objc2_foundation::NSRange::new(0, 0);

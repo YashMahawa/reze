@@ -1760,10 +1760,17 @@ impl Delegate {
             end = source[end..].find('\n').map_or(source.len(), |at| end + at + 1);
         }
         let (_, ink) = self.ink();
-        let fenced = source[..start].lines().filter(|line| {
-            let line = line.trim_start();
-            line.starts_with("```") || line.starts_with("~~~")
-        }).count() % 2 == 1;
+        // The code block the restyle starts inside, by its language.
+        let fence = {
+            let mut open: Option<&str> = None;
+            for line in source[..start].lines() {
+                let line = line.trim_start();
+                if line.starts_with("```") || line.starts_with("~~~") {
+                    open = if open.is_some() { None } else { Some(line) };
+                }
+            }
+            open.map(style::fence_language)
+        };
         // An edit in the front matter restyles it whole, from the top.
         let front = style::front_matter_end(&source);
         if self.mode() == Mode::Live && start < front {
@@ -1775,7 +1782,7 @@ impl Delegate {
         } else if start == 0 {
             style::live(&source[..end], &ink)
         } else {
-            style::live_from(&source[start..end], fenced, &ink)
+            style::live_from(&source[start..end], fence.as_deref(), &ink)
         };
         let offset = source[..start].encode_utf16().count();
         let length = styled.length();
