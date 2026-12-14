@@ -122,7 +122,13 @@ struct Prepared {
 
 impl Prepared {
     fn new(text: &str, rich: bool) -> Self {
-        let (spans, bands) = live_layout(text, rich);
+        let (mut spans, bands) = live_layout(text, rich);
+        if rich {
+            // A raw `<svg>…</svg>` block is markup, not prose: quiet mono,
+            // as the properties block, rather than proportional text.
+            let svg = raw_svg_blocks(text, &spans);
+            spans.extend(svg.into_iter().map(|bytes| smd_document::LiveSpan { bytes, style: LiveStyle::Properties }));
+        }
         let blocks = if rich { fenced_blocks(text, &spans) } else { Vec::new() };
         let mut boundaries: Vec<_> = spans
             .iter()
@@ -1113,6 +1119,43 @@ fn changed_window(old: &[Item], old_total: i32, new: &[Item], total: i32, edited
     })
 }
 
+/// Raw HTML `<svg>` blocks: from a line starting `<svg` (after a blank
+/// line or the start, indented less than a code block) through the line
+/// holding `</svg>`, outside fenced code. Byte ranges without the final
+/// line break.
+fn raw_svg_blocks(text: &str, spans: &[smd_document::LiveSpan]) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    if !text.contains("<svg") {
+        return found;
+    }
+    let in_code = |at: usize| spans.iter().any(|span| span.style == LiveStyle::Code && span.bytes.contains(&at));
+    let (mut at, mut blank_before, mut open) = (0, true, None::<usize>);
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        let indent = body.len() - body.trim_start_matches(' ').len();
+        if open.is_none() && blank_before && indent < 4 && body.trim_start().starts_with("<svg") && !in_code(at) {
+            open = Some(at);
+        }
+        if let Some(start) = open {
+            if body.contains("</svg>") {
+                found.push(start..at + body.len());
+                open = None;
+            } else if body.trim().is_empty() {
+                // An HTML block ends at a blank line.
+                found.push(start..at);
+                open = None;
+            }
+        }
+        blank_before = body.trim().is_empty();
+        at += line.len();
+    }
+    if let Some(start) = open {
+        found.push(start..text.len());
+    }
+    found.retain(|range| range.end > range.start);
+    found
+}
+
 /// A Live code card's text inset from its edges.
 const CODE_INSET: i32 = 16;
 
@@ -1725,5 +1768,17 @@ mod window_tests {
             editor.set_mode(false, false);
         }
         window.destroy();
+    }
+}
+
+#[cfg(test)]
+mod raw_svg_tests {
+    #[test]
+    fn raw_svg_blocks_are_found_outside_code() {
+        let text = "Intro.\n\n<svg width=\"1\"\n  height=\"2\">\n  <rect/>\n</svg>\n\n```\n\n<svg>\n```\n\nText <svg> inline.\n";
+        let (spans, _) = smd_document::live_layout(text, true);
+        let found = super::raw_svg_blocks(text, &spans);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(text[found[0].clone()].starts_with("<svg") && text[found[0].clone()].ends_with("</svg>"));
     }
 }
