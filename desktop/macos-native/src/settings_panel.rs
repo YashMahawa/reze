@@ -258,6 +258,7 @@ thread_local! {
     static TOGGLES: RefCell<Vec<Retained<crate::segments::Toggle>>> = const { RefCell::new(Vec::new()) };
     /// The drawn sliders over the stock ones.
     static SLIDERS: RefCell<Vec<Retained<crate::segments::Slider>>> = const { RefCell::new(Vec::new()) };
+    static DROPDOWNS: RefCell<Vec<Retained<crate::segments::Dropdown>>> = const { RefCell::new(Vec::new()) };
     /// A section card's fill, from the open palette.
     static SECTION_FILL: RefCell<Retained<NSColor>> = RefCell::new(NSColor::controlBackgroundColor());
 }
@@ -960,6 +961,17 @@ thread_local! {
     static INK: RefCell<Option<(Retained<NSColor>, Retained<NSColor>, Retained<NSColor>)>> = const { RefCell::new(None) };
 }
 
+/// Redraw the drawn dropdowns: a pop-up chosen from code (Settings showing
+/// the saved choices) does not tell the dropdown over it.
+pub(crate) fn refresh_dropdowns() {
+    DROPDOWNS.with(|dropdowns| {
+        dropdowns.borrow_mut().retain(|drawn| drawn.window().is_some());
+        for drawn in dropdowns.borrow().iter() {
+            drawn.setNeedsDisplay(true);
+        }
+    });
+}
+
 /// GTK's controls in place of AppKit's in any view (a dialog's accessory).
 pub(crate) fn theme(view: &NSView, ink: &crate::style::Ink) {
     theme_controls(view, ink);
@@ -992,8 +1004,17 @@ fn theme_controls(view: &NSView, ink: &crate::style::Ink) {
                     toggle.set_colors(&ink.accent, &ink.on_accent, &ink.muted);
                 }
             });
-        } else if let Some(popup) = child.downcast_ref::<objc2_app_kit::NSPopUpButton>() {
-            // GTK's dropdown: a borderless tonal pill, 15 pt.
+        } else if let Some(drawn) = child.downcast_ref::<crate::segments::Dropdown>() {
+            drawn.set_colors(&ink.tonal, &ink.text);
+        } else if let Some(popup) = child.downcast_ref::<objc2_app_kit::NSPopUpButton>().filter(|popup| !popup.isHidden() && !popup.pullsDown()) {
+            // GTK's dropdown, drawn, opening Reze's popover menu.
+            if let Some(drawn) = crate::segments::Dropdown::over(popup) {
+                // Made during this pass, so it isn't visited: colour it now.
+                drawn.set_colors(&ink.tonal, &ink.text);
+                DROPDOWNS.with(|dropdowns| dropdowns.borrow_mut().push(drawn));
+            }
+        } else if let Some(popup) = child.downcast_ref::<objc2_app_kit::NSPopUpButton>().filter(|popup| !popup.isHidden()) {
+            // A pull-down keeps AppKit's control, as a borderless tonal pill, 15 pt.
             if popup.font().is_some_and(|font| font.pointSize() < 15.0) {
                 popup.setFont(Some(&NSFont::systemFontOfSize(15.0)));
             }

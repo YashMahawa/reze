@@ -79,6 +79,7 @@ define_class!(
                         }
                         font.selectItemWithTitle(&title);
                     }
+                    crate::settings_panel::refresh_dropdowns();
                     let _ = crate::theme::save("readingFont", Value::String(family));
                     (self.ivars().changed)();
                 }
@@ -395,6 +396,7 @@ impl Settings {
         let previews = if crate::youtube::web_previews() { NSControlStateValueOn } else { NSControlStateValueOff };
         self.web_previews.setState(previews);
         self.web_images.setState(if crate::web_images::enabled() { NSControlStateValueOn } else { NSControlStateValueOff });
+        crate::settings_panel::refresh_dropdowns();
     }
 
     /// Mark the saved theme colour and draw the swatches for `scheme`.

@@ -579,3 +579,141 @@ impl Slider {
         self.set_fraction(fraction + by * 0.05);
     }
 }
+
+pub struct DropdownIvars {
+    control: OnceCell<Retained<NSPopUpButton>>,
+    colors: RefCell<Option<(Retained<NSColor>, Retained<NSColor>)>>,
+}
+
+define_class!(
+    /// GTK's dropdown over a hidden `NSPopUpButton`: a 32 pt tonal pill
+    /// with the chosen item in 15 pt text and a chevron, opening Reze's
+    /// drawn popover menu (not AppKit's) to choose through the pop-up, so
+    /// the action it already sends is unchanged.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = DropdownIvars]
+    pub struct Dropdown;
+
+    impl Dropdown {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let Some(control) = self.ivars().control.get() else { return };
+            let colors = self.ivars().colors.borrow();
+            let (tonal, text) = match colors.as_ref() {
+                Some((tonal, text)) => (tonal.clone(), text.clone()),
+                None => (NSColor::quaternaryLabelColor(), NSColor::labelColor()),
+            };
+            let b = self.bounds();
+            let enabled = control.isEnabled();
+            tonal.setFill();
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(b, 12.0, 12.0).fill();
+            let ink = if enabled { text.clone() } else { text.colorWithAlphaComponent(0.45) };
+            let font = NSFont::systemFontOfSize(15.0);
+            let title = control.titleOfSelectedItem().unwrap_or_else(|| NSString::from_str(""));
+            let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
+                NSDictionary::from_slices(&[NSFontAttributeName, NSForegroundColorAttributeName], &[&*font as &AnyObject, &*ink as &AnyObject])
+            };
+            let size = unsafe { title.sizeWithAttributes(Some(&attributes)) };
+            let room = NSRect::new(NSPoint::new(DROPDOWN_PAD, (b.size.height - size.height) / 2.0), NSSize::new((b.size.width - DROPDOWN_PAD * 2.0 - 18.0).max(1.0), size.height));
+            unsafe { title.drawInRect_withAttributes(room, Some(&attributes)) };
+            // The chevron, 10 × 6, centred on the text's line.
+            let cx = b.size.width - DROPDOWN_PAD - 5.0;
+            let cy = (b.size.height / 2.0).round();
+            let chevron = NSBezierPath::bezierPath();
+            chevron.moveToPoint(NSPoint::new(cx - 5.0, cy - 2.5));
+            chevron.lineToPoint(NSPoint::new(cx, cy + 2.5));
+            chevron.lineToPoint(NSPoint::new(cx + 5.0, cy - 2.5));
+            chevron.setLineWidth(1.8);
+            chevron.setLineCapStyle(objc2_app_kit::NSLineCapStyle::Round);
+            chevron.setLineJoinStyle(objc2_app_kit::NSLineJoinStyle::Round);
+            ink.setStroke();
+            chevron.stroke();
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {
+            self.open();
+        }
+
+        #[unsafe(method(accessibilityPerformPress))]
+        fn accessibility_press(&self) -> bool {
+            self.open();
+            true
+        }
+
+        #[unsafe(method_id(accessibilityValue))]
+        fn accessibility_value(&self) -> Option<Retained<AnyObject>> {
+            self.ivars().control.get().and_then(|control| control.titleOfSelectedItem()).map(|title| title.into())
+        }
+    }
+);
+
+const DROPDOWN_PAD: f64 = 14.0;
+
+impl Dropdown {
+    /// Over `control`, which it hides, at its frame (32 pt tall).
+    pub fn over(control: &NSPopUpButton) -> Option<Retained<Self>> {
+        let mtm = MainThreadMarker::from(control);
+        let parent = unsafe { control.superview() }?;
+        let frame = control.frame();
+        let height = 32.0_f64.max(frame.size.height.min(40.0));
+        let place = NSRect::new(NSPoint::new(frame.origin.x, frame.origin.y + (frame.size.height - height) / 2.0), NSSize::new(frame.size.width, height));
+        let this = Self::alloc(mtm).set_ivars(DropdownIvars { control: OnceCell::new(), colors: RefCell::new(None) });
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: place] };
+        let _ = this.ivars().control.set(control.retain());
+        this.setAutoresizingMask(control.autoresizingMask());
+        control.setHidden(true);
+        this.setAccessibilityElement(true);
+        this.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityPopUpButtonRole }));
+        this.setAccessibilityLabel(control.accessibilityLabel().as_deref());
+        this.setAccessibilityHelp(control.accessibilityHelp().as_deref());
+        this.setToolTip(control.toolTip().as_deref());
+        parent.addSubview(&this);
+        Some(this)
+    }
+
+    pub fn set_colors(&self, tonal: &NSColor, text: &NSColor) {
+        *self.ivars().colors.borrow_mut() = Some((tonal.retain(), text.retain()));
+        self.setNeedsDisplay(true);
+    }
+
+    fn open(&self) {
+        let Some(control) = self.ivars().control.get() else { return };
+        if !control.isEnabled() {
+            return;
+        }
+        let entries: Vec<crate::popmenu::Entry> = control
+            .itemArray()
+            .iter()
+            .map(|item| {
+                if item.isSeparatorItem() {
+                    crate::popmenu::Entry::separator()
+                } else {
+                    let mut entry = crate::popmenu::Entry::new(item.title().to_string());
+                    entry.enabled = item.isEnabled();
+                    entry
+                }
+            })
+            .collect();
+        let popup = control.clone();
+        let this = self.retain();
+        crate::popmenu::show(self, self.bounds(), entries, false, move |index| {
+            popup.selectItemAtIndex(index as isize);
+            if let (Some(action), target) = (popup.action(), unsafe { popup.target() }) {
+                unsafe { popup.sendAction_to(Some(action), target.as_deref()) };
+            }
+            this.setNeedsDisplay(true);
+        });
+    }
+}
