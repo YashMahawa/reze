@@ -827,6 +827,18 @@ impl DocumentWindow {
         diagram_click.connect_released(move |gesture, presses, x, y| {
             if presses == 1 && !on_copy.take() {
                 if let Some(document) = weak.upgrade() {
+                    // A task's box ticks it, as in Obsidian's reading view.
+                    if document.tick_task(x, y) {
+                        gesture.set_state(gtk::EventSequenceState::Claimed);
+                        // Rebuilt once the click is over, not inside it.
+                        let later = Rc::downgrade(&document);
+                        glib::idle_add_local_once(move || {
+                            if let Some(document) = later.upgrade() {
+                                document.refresh_reader();
+                            }
+                        });
+                        return;
+                    }
                     let Some(host) = document.host() else { return };
                     if let Some(graphics) = document.graphics.borrow().as_ref() {
                         let editor = weak.clone();
@@ -1831,6 +1843,41 @@ impl DocumentWindow {
 
     pub(crate) fn source_text(&self) -> String {
         self.text().to_string()
+    }
+
+    /// Read's task box clicked (its transparent `☐`/`☑` glyph at x, y):
+    /// tick or untick that task in the note, an undoable edit. A line that
+    /// is not a task is never changed.
+    fn tick_task(&self, x: f64, y: f64) -> bool {
+        let (bx, by) = self.preview.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
+        let Some(iter) = self.preview.iter_at_location(bx, by) else { return false };
+        let glyph = |iter: &gtk::TextIter| matches!(iter.char(), '☐' | '☑');
+        let mut before = iter;
+        let on_box = glyph(&iter) || (before.backward_char() && glyph(&before));
+        if !on_box {
+            return false;
+        }
+        let reader = iter.offset();
+        let Some(&(_, source)) = self.anchors().iter().rev().find(|(at, _)| *at <= reader) else { return false };
+        let buffer = self.source.clone();
+        let start = buffer.iter_at_offset(source);
+        let mut line_start = start;
+        line_start.set_line_offset(0);
+        let mut line_end = line_start;
+        if !line_end.ends_line() {
+            line_end.forward_to_line_end();
+        }
+        let line = buffer.text(&line_start, &line_end, true).to_string();
+        let toggled = smd_document::editing::toggle_task(&line);
+        if toggled == line || toggled.chars().count() != line.chars().count() {
+            return false;
+        }
+        let (mut from, mut to) = (line_start, line_end);
+        buffer.begin_user_action();
+        buffer.delete(&mut from, &mut to);
+        buffer.insert(&mut from, &toggled);
+        buffer.end_user_action();
+        true
     }
 
     pub(crate) fn source_buffer(&self) -> gtk::TextBuffer {
