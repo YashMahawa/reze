@@ -39,7 +39,7 @@ pub const LOCAL_GUIDE: Guide = Guide {
         step("Optional: export the skill .zip and install it, so the agent writes notes in Reze’s format."),
         Step {
             text: "Ask the agent about your notes, for example:",
-            commands: &["“Summarise the note I have open in Reze.”"],
+            commands: &["“Summarize the note I have open in Reze.”"],
             translate_commands: true,
         },
     ],
@@ -187,6 +187,6 @@ mod tests {
         assert_eq!(steps[3].1, ["reze agent mcp --quick-tunnel --root ~/Notes"]);
         let (_, steps) = LOCAL_GUIDE.localized(&tr);
         assert_eq!(steps.len(), 5);
-        assert_eq!(steps[4].1, ["<“Summarise the note I have open in Reze.”>"]);
+        assert_eq!(steps[4].1, ["<“Summarize the note I have open in Reze.”>"]);
     }
 }
