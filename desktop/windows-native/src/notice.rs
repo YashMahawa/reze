@@ -44,7 +44,11 @@ struct Model<'a> {
     colors: Colors,
     chrome: Canvas,
     brush: Cell<HBRUSH>,
+    icons: std::cell::RefCell<crate::icons::Icons>,
 }
+
+/// GTK's round close button on a titled prompt (it cancels).
+const CLOSE: i32 = FIRST - 1;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
@@ -98,6 +102,7 @@ pub unsafe fn ask_titled(owner: HWND, title: Option<&str>, text: &str, buttons: 
         colors,
         chrome: Canvas::default(),
         brush: Cell::new(CreateSolidBrush(colors.background)),
+        icons: std::cell::RefCell::new(crate::icons::Icons::default()),
     };
     let mut storage = [0u32; 8];
     let words = std::slice::from_raw_parts_mut(storage.as_mut_ptr().cast::<u16>(), 16);
@@ -123,9 +128,13 @@ pub unsafe fn ask_titled(owner: HWND, title: Option<&str>, text: &str, buttons: 
 }
 
 unsafe fn measure(hwnd: HWND, font: HFONT, text: &str, top: i32) -> RECT {
+    measure_in(hwnd, font, text, top, WIDTH - 56)
+}
+
+unsafe fn measure_in(hwnd: HWND, font: HFONT, text: &str, top: i32, width: i32) -> RECT {
     let dc = GetDC(hwnd);
     let old = SelectObject(dc, font as HGDIOBJ);
-    let mut rect = RECT { left: 0, top: 0, right: scale(hwnd, WIDTH - 56), bottom: 0 };
+    let mut rect = RECT { left: 0, top: 0, right: scale(hwnd, width), bottom: 0 };
     DrawTextW(dc, wide(text).as_ptr(), -1, &mut rect, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
     SelectObject(dc, old);
     ReleaseDC(hwnd, dc);
@@ -135,7 +144,8 @@ unsafe fn measure(hwnd: HWND, font: HFONT, text: &str, top: i32) -> RECT {
 /// The heading's box; empty (at the top padding) without one.
 unsafe fn title_rect(hwnd: HWND, model: &Model) -> RECT {
     match model.title {
-        Some(title) => measure(hwnd, model.title_font, title, scale(hwnd, 24)),
+        // Clear of the close button.
+        Some(title) => measure_in(hwnd, model.title_font, title, scale(hwnd, 24), WIDTH - 56 - 48),
         None => RECT { left: scale(hwnd, 28), top: scale(hwnd, 26), right: scale(hwnd, 28), bottom: scale(hwnd, 26) },
     }
 }
@@ -182,6 +192,23 @@ unsafe fn install(hwnd: HWND, model: &Model) {
         if index == model.default {
             focus = button;
         }
+    }
+    if model.title.is_some() {
+        let close = CreateWindowExW(
+            0,
+            windows_sys::w!("BUTTON"),
+            wide(crate::i18n::tr("Close")).as_ptr(),
+            WS_CHILD | WS_VISIBLE | BS_OWNERDRAW as u32,
+            width - scale(hwnd, 16 + 36),
+            scale(hwnd, 16),
+            scale(hwnd, 36),
+            scale(hwnd, 36),
+            hwnd,
+            CLOSE as HMENU,
+            GetModuleHandleW(null()),
+            null(),
+        );
+        SendMessageW(close, WM_SETFONT, model.colors.font as usize, 1);
     }
     SetFocus(focus);
 }
@@ -234,6 +261,17 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
             EndPaint(hwnd, &paint);
             return 1;
         }
+        WM_DRAWITEM if l != 0 && (*(l as *const DRAWITEMSTRUCT)).CtlID as i32 == CLOSE => {
+            let item = &*(l as *const DRAWITEMSTRUCT);
+            let fill = mix(colors.background, colors.text, 8);
+            let r = item.rcItem;
+            let _ = model.chrome.paint(item.hDC, r, colors.background, |canvas| {
+                canvas.pill(r, fill, (item.itemState & ODS_FOCUS != 0).then_some(colors.text));
+            });
+            let size = scale(hwnd, 18);
+            let _ = model.icons.borrow_mut().draw(crate::icons::Icon::Close, item.hDC, (r.left + r.right - size) / 2, (r.top + r.bottom - size) / 2, size, colors.text, fill);
+            return 1;
+        }
         WM_DRAWITEM if l != 0 => {
             let item = &*(l as *const DRAWITEMSTRUCT);
             let primary = item.CtlID as usize + 1 == FIRST as usize + model.buttons.len();
@@ -256,7 +294,7 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
             let id = (w & 0xffff) as i32;
             if id >= FIRST {
                 EndDialog(hwnd, id as isize);
-            } else if id == IDCANCEL {
+            } else if id == IDCANCEL || id == CLOSE {
                 EndDialog(hwnd, 0);
             } else if id == IDOK {
                 // Enter presses the focused button, else the primary one.
