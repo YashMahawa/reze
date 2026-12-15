@@ -72,6 +72,9 @@ impl Delegate {
             ("source-type", Box::new(|this: &Delegate| this.perf_type(0.5, 30))),
             ("source-to-live", Box::new(|this: &Delegate| this.set_mode(Mode::Live as u8))),
             ("live-scroll", Box::new(|this: &Delegate| this.perf_scroll(40))),
+            // A round trip with no edit: Live comes back as it was kept.
+            ("live-to-source", Box::new(|this: &Delegate| this.set_mode(Mode::Source as u8))),
+            ("source-back-live", Box::new(|this: &Delegate| this.set_mode(Mode::Live as u8))),
             ("live-to-read", Box::new(|this: &Delegate| this.set_mode(Mode::Read as u8))),
         ];
         STEPS.with(|all| *all.borrow_mut() = steps.into_iter().rev().collect());

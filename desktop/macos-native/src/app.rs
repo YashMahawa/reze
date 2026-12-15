@@ -120,6 +120,12 @@ pub struct State {
     /// again (a 60 KB note's Live to Read was 250 ms, mostly that).
     read_kept: RefCell<Option<(Retained<objc2_app_kit::NSTextStorage>, crate::read_patch::Cache, Option<PathBuf>)>>,
     read_restored: Cell<bool>,
+    /// Live's text while another mode shows (`keep_live`), with the note
+    /// text, look and file it was made from: back in Live with none of
+    /// them changed, it goes back in as it was instead of being restyled
+    /// and written again (GTK keeps its Live buffer the same way).
+    live_kept: RefCell<Option<(Retained<objc2_app_kit::NSTextStorage>, String, String, Option<PathBuf>)>>,
+    live_restored: Cell<bool>,
     split_cache: RefCell<crate::read_patch::Cache>,
     read_slots: RefCell<crate::pictures::Slots>,
     split_slots: RefCell<crate::pictures::Slots>,
@@ -1492,9 +1498,15 @@ impl Delegate {
         if self.mode() == Mode::Read {
             self.keep_read();
         }
+        if self.mode() == Mode::Live {
+            self.keep_live();
+        }
         self.ivars().mode.set(mode);
         if self.mode() == Mode::Read {
             self.restore_read();
+        }
+        if self.mode() == Mode::Live {
+            self.restore_live();
         }
         // The render below lays the note out at the new width, so the
         // sidebar's refit must not render it first: switching to Read drew
@@ -1707,6 +1719,39 @@ impl Delegate {
         *self.ivars().read_kept.borrow_mut() = Some((storage, cache, self.ivars().path.borrow().clone()));
     }
 
+    /// What Live's styling depends on besides the text: scheme, theme and
+    /// the reading text size and spacing (not the width).
+    fn live_look(&self) -> String {
+        let (scheme, _) = self.ink();
+        format!("{scheme}:{}:{}:{}", self.shown_appearance(), style::body(), crate::reading::line_height())
+    }
+
+    /// Leaving Live: keep its storage itself; the next mode gets a copy.
+    fn keep_live(&self) {
+        let Some(text) = self.ivars().text.get() else { return };
+        let (Some(storage), Some(layout)) = (unsafe { text.textStorage() }, unsafe { text.layoutManager() }) else { return };
+        let base: &objc2_foundation::NSAttributedString = &storage;
+        let fresh: Retained<objc2_app_kit::NSTextStorage> =
+            unsafe { msg_send![objc2_app_kit::NSTextStorage::alloc(), initWithAttributedString: base] };
+        self.swap_storage(text, &layout, &storage, &fresh);
+        let source = self.ivars().source.borrow().clone();
+        *self.ivars().live_kept.borrow_mut() = Some((storage, source, self.live_look(), self.ivars().path.borrow().clone()));
+    }
+
+    /// Back in Live: the kept text goes back in when nothing it was made
+    /// from has changed; otherwise the render restyles as usual.
+    fn restore_live(&self) {
+        let Some((kept, source, look, path)) = self.ivars().live_kept.take() else { return };
+        let Some(text) = self.ivars().text.get() else { return };
+        let (Some(storage), Some(layout)) = (unsafe { text.textStorage() }, unsafe { text.layoutManager() }) else { return };
+        if path != *self.ivars().path.borrow() || source != *self.ivars().source.borrow() || look != self.live_look() {
+            return;
+        }
+        let _span = crate::perf::span("render-restore");
+        self.swap_storage(text, &layout, &storage, &kept);
+        self.ivars().live_restored.set(true);
+    }
+
     /// Puts `incoming` under the text view in place of `outgoing`, its
     /// delegate (the line-number gutter's) moving with it.
     fn swap_storage(
@@ -1814,6 +1859,7 @@ impl Delegate {
         let (_, ink) = self.ink();
         let mut changes = style::Changes::default();
         let restored = self.ivars().read_restored.replace(false);
+        let live_restored = self.ivars().live_restored.replace(false) && mode == Mode::Live;
         if (!keep && !restored) || mode != Mode::Read {
             self.ivars().read_cache.take();
         }
@@ -1846,6 +1892,7 @@ impl Delegate {
                 let _span = crate::perf::span("render-source");
                 style::source(&source, &ink)
             }
+            Mode::Live if live_restored => objc2_foundation::NSMutableAttributedString::new(),
             Mode::Live => {
                 let _span = crate::perf::span("render-live");
                 style::live(&source, &ink)
@@ -1869,7 +1916,7 @@ impl Delegate {
             }
         }
         self.ivars().applying.set(true);
-        if let Some(storage) = unsafe { text.textStorage() } {
+        if let Some(storage) = unsafe { text.textStorage() }.filter(|_| !live_restored) {
             let _span = crate::perf::span("render-set");
             let gutter = self.ivars().gutter.get();
             if let Some(gutter) = gutter {
