@@ -306,6 +306,110 @@ jobs:
             } catch { "::warning::unsaved-$theme`: $_" }
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      - name: Visual tour against GTK (opt-in, shots matching "vis")
+        if: contains(inputs.shots, 'vis')
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: powershell
+        run: |
+          # Shots named vis-SCREEN-SCHEME: modes, tabs, sidebar, find, the
+          # switcher, menus, slash and [[, each Settings page, dialogs and a
+          # small window, in light and dark. Drawn controls are found by
+          # their UI Automation names and clicked as a person would.
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+          Add-Type @'
+          using System; using System.Runtime.InteropServices;
+          public static class Tour {
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr extra);
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+          }
+          '@
+          New-Item -ItemType Directory -Force probe | Out-Null
+          $app = Resolve-Path target\release\Reze.exe -ErrorAction SilentlyContinue
+          if (-not $app) { $app = Get-ChildItem target\release\*.exe | Where-Object Name -notlike 'smd-engine*' | Select-Object -First 1 -ExpandProperty FullName }
+          $note = Resolve-Path "${{ inputs.note }}"
+          $steps = Resolve-Path desktop\macos-native\probe\steps.md
+          $repair = Resolve-Path desktop\macos-native\probe\latex-repair.md
+          $shell = New-Object -ComObject WScript.Shell
+          function Shot($name) {
+            $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bitmap = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
+            $graphics = [Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CopyFromScreen($bounds.Location, [Drawing.Point]::Empty, $bounds.Size)
+            $bitmap.Save("$PWD\probe\vis-$name-$theme.png"); $graphics.Dispose(); $bitmap.Dispose()
+          }
+          function Keys($k, $ms = 400) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds $ms }
+          function Front { $null = $shell.AppActivate($p.Id); Start-Sleep -Milliseconds 300 }
+          function Command($words) { Front; Keys '^p' 700; Keys ">$words" 500; Keys '{ENTER}' 1500 }
+          function Start-App($files) {
+            Get-Process | Where-Object { $_.Path -eq "$app" } | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 500
+            $script:p = Start-Process -FilePath $app -ArgumentList $files -PassThru
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ($p.MainWindowHandle -eq 0 -and $clock.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 20; $p.Refresh() }
+            Start-Sleep -Seconds 4
+          }
+          # Click the first element of the app named $name (its own windows,
+          # menus and dialogs included).
+          function Press($name, $ms = 900) {
+            $pid_ = [System.Windows.Automation.AutomationElement]::ProcessIdProperty
+            $byPid = New-Object System.Windows.Automation.PropertyCondition($pid_, $p.Id)
+            $byName = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+            $root = [System.Windows.Automation.AutomationElement]::RootElement
+            foreach ($top in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $byPid)) {
+              $found = $top.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $byName)
+              if ($found) {
+                $r = $found.Current.BoundingRectangle
+                if ($r.Width -gt 0) { [Tour]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds $ms; return $true }
+              }
+            }
+            "::warning::vis-$theme`: no element named '$name'"; return $false
+          }
+          $pages = 'Appearance', 'Reading', 'Writing', 'Language', 'Accessibility', 'Python', 'Updates', 'Storage', 'AI agents', 'Keyboard shortcuts', 'About'
+          foreach ($theme in 'light', 'dark') {
+            try {
+              Start-App "`"$note`" `"$steps`""
+              Command "$theme theme"; Start-Sleep -Milliseconds 1200
+              Keys '^1' 1200
+              Command 'read mode'; Shot 'read'
+              Command 'live mode'; Shot 'live'
+              Command 'source mode'; Shot 'source'
+              Command 'split mode'; Start-Sleep -Seconds 2; Shot 'split'
+              Command 'read mode'; Shot 'tabs'
+              if (Press 'Workspace folders' 1500) { Shot 'sidebar-files'; if (Press 'Contents' 1200) { Shot 'sidebar-contents' }; $null = Press 'Workspace folders' }
+              Command 'live mode'; Front; Keys '^h' 900; Keys 'energy' 900; Shot 'find-replace'; Keys '{ESC}' 600
+              Front; Keys '^p' 900; Shot 'switcher-notes'
+              Keys '>mode' 700; Shot 'switcher-commands'; Keys '{ESC}' 500
+              Front; Keys '^p' 700; Keys 'qqzzx' 700; Shot 'switcher-none'; Keys '{ESC}' 500
+              Command 'read mode'
+              Front; if (Press 'More note actions') { Shot 'more-menu' }; Keys '{ESC}' 600
+              Front; if (Press 'Export') { Shot 'export-menu' }; Keys '{ESC}' 600
+              Command 'export pdf'; Start-Sleep -Milliseconds 800; Shot 'dialog-pdf'; Keys '{ESC}' 800
+              Command 'export reze'; Start-Sleep -Milliseconds 800; Shot 'dialog-export-reze'; Keys '{ESC}' 800
+              Front; Keys '^,' 1500
+              foreach ($page in $pages) {
+                if (Press $page 1200) { Shot ("settings-" + ($page.ToLower() -replace ' ', '-')) }
+              }
+              if (Press 'Accessibility' 1000) { if (Press 'Largest' 1800) { Shot 'settings-access-largest' } }
+              Keys '{ESC}' 900
+              Command 'export pdf'; Start-Sleep -Milliseconds 800; Shot 'dialog-pdf-largest'; Keys '{ESC}' 800
+              Front; Keys '^,' 1500; if (Press 'Accessibility' 1000) { $null = Press 'Default' 1500 }; Keys '{ESC}' 900
+              # A small window.
+              Front; [void][Tour]::ShowWindow($p.MainWindowHandle, 1); [void][Tour]::MoveWindow($p.MainWindowHandle, 100, 100, 640, 560, $true); Start-Sleep -Seconds 2; Shot 'small-window'
+              [void][Tour]::ShowWindow($p.MainWindowHandle, 3); Start-Sleep -Seconds 1
+              # Typing last: the / and [[ menus in Source.
+              Command 'source mode'; Front; Keys '^{END}' 400; Keys '{ENTER}{ENTER}/' 1200; Shot 'slash'; Keys '{ESC}' 400
+              Keys '{ENTER}See [[' 1500; Shot 'wiki'; Keys '{ESC}' 400
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+              Start-App "`"$repair`""
+              Command 'source mode'; Command 'repair latex'; Start-Sleep -Milliseconds 800; Shot 'dialog-repair'; Keys '{ESC}' 600
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            } catch { "::warning::vis-$theme`: $_" }
+          }
+          Get-Process | Where-Object { $_.Path -eq "$app" } | Stop-Process -Force -ErrorAction SilentlyContinue
       - name: Performance on a 60 KB note (opt-in, shots matching "perf")
         # Measured from outside, as a person pays it: Reze's own CPU time
         # (TotalProcessorTime, less its idle rate) while typing 100 characters
@@ -840,6 +944,40 @@ jobs:
           # The / menu filtered by what is typed after it (open in the shot).
           TYPE_KEYS='{end}{ret}{ret}/{wait}ta{wait}' shot editing-slash source '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/accessibility.md"
           TYPE_KEYS='{end}{ret}{ret}See [[{wait}wi{wait}' shot editing-wiki live '{"scheme":"dark"}' "$PWD/desktop/macos-native/probe/accessibility.md"
+          # A visual tour against GTK (shots named vis-SCREEN-SCHEME): every
+          # mode, tabs, sidebar, find, switcher, menus, Settings page and
+          # dialog in light and dark.
+          pr="$PWD/desktop/macos-native/probe"
+          for s in light dark; do
+            c="{\"scheme\":\"$s\"}"; big="{\"scheme\":\"$s\",\"interfaceScale\":1.5}"
+            shot "vis-read-$s" read "$c"
+            shot "vis-live-$s" live "$c"
+            shot "vis-source-$s" source "$c"
+            shot "vis-split-$s" read "$c" --mode split
+            shot "vis-tabs-$s" read "$c" "$pr/steps.md" "$pr/spelling.md"
+            shot "vis-sidebar-files-$s" read "$c" --click sidebar
+            shot "vis-sidebar-contents-$s" read "$c" --contents
+            shot "vis-find-replace-$s" live "$c" --find 'energy|replace=power'
+            shot "vis-switcher-notes-$s" read "$c" --switcher ''
+            shot "vis-switcher-commands-$s" read "$c" --switcher '>mode'
+            shot "vis-switcher-none-$s" read "$c" --switcher 'qqzzx'
+            TYPE_KEYS='{end}{ret}{ret}/{wait}' shot "vis-slash-$s" source "$c" "$pr/accessibility.md"
+            TYPE_KEYS='{end}{ret}{ret}See [[{wait}' shot "vis-wiki-$s" live "$c" "$pr/accessibility.md"
+            shot "vis-more-menu-$s" read "$c" --click more
+            shot "vis-export-menu-$s" read "$c" --click export
+            shot "vis-settings-appearance-$s" read "$c" --settings
+            for section in reading writing language accessibility python updates storage ai keyboard about; do
+              REZE_PROBE_SETTINGS=$section shot "vis-settings-$section-$s" read "$c" --settings
+            done
+            REZE_PROBE_SETTINGS=accessibility shot "vis-settings-access-largest-$s" read "$big" --settings
+            shot "vis-dialog-pdf-largest-$s" read "$big" --dialog pdf
+            shot "vis-dialog-pdf-$s" read "$c" --dialog pdf
+            shot "vis-dialog-export-md-$s" read "$c" --dialog export-md
+            shot "vis-dialog-unsaved-$s" live "$c" --dialog unsaved
+            shot "vis-dialog-repair-$s" source "$c" "$pr/latex-repair.md" --dialog repair
+            shot "vis-agents-guide-$s" read "$c" --dialog agents-guide
+            shot "vis-small-window-$s" live "$c" --resize 600
+          done
 
           ax="$PWD/desktop/macos-native/probe/accessibility.md"
           export AX_EXTERNAL=1 REZE_PROBE_AX_DELAY=2
