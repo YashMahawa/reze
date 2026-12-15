@@ -2537,9 +2537,20 @@ impl Window {
             }).unwrap_or(lines.len().saturating_sub(1))
         });
         let mut hangs: Vec<(usize, i32)> = Vec::new();
+        let mut widths: std::collections::HashMap<(String, usize, bool), i32> = std::collections::HashMap::new();
+        // Code is set in another face: its prefixes measure apart.
+        let mut fenced = false;
         let mut start = 0usize;
         for (index, line) in lines.iter().enumerate() {
             let length = line.encode_utf16().count();
+            let fence = {
+                let trimmed = line.trim_start();
+                trimmed.starts_with("```") || trimmed.starts_with("~~~")
+            };
+            let in_code = fenced || fence;
+            if fence {
+                fenced = !fenced;
+            }
             let wanted = caret_line.is_none_or(|at| index + 1 >= at && index <= at);
             if wanted {
                 let marker = prefix.find(line).map_or(0, |found| line[..found.end()].encode_utf16().count());
@@ -2554,6 +2565,25 @@ impl Window {
                 };
                 let offset = if marker == 0 || marker == length || marker == quoted {
                     0
+                } else if whole {
+                    // A prefix starts at the line's edge, so the same prefix
+                    // hangs by the same amount on every line: measure each
+                    // one once. Measuring forces layout up to that point,
+                    // which for every list line of a long note was most of
+                    // the pass.
+                    let mut units = 0;
+                    let bytes = line
+                        .char_indices()
+                        .find(|&(_, ch)| {
+                            let reached = units >= marker;
+                            units += ch.len_utf16();
+                            reached
+                        })
+                        .map_or(line.len(), |(at, _)| at);
+                    let prefix_text = &line[..bytes];
+                    *widths
+                        .entry((prefix_text.to_owned(), quoted, in_code))
+                        .or_insert_with(|| (x_at(start + marker) - x_at(start + quoted)).max(0) * 1440 / dpi)
                 } else {
                     (x_at(start + marker) - x_at(start + quoted)).max(0) * 1440 / dpi
                 };
