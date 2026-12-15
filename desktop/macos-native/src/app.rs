@@ -1793,6 +1793,16 @@ impl Delegate {
         let _span = crate::perf::span("render");
         self.sync_assets();
         let Some(text) = self.ivars().text.get() else { return };
+        // Leaving Read, lay out lazily before the gutter and margins move:
+        // under Read's contiguous layout the new inset re-laid out the
+        // whole outgoing note (73 ms of a 60 KB switch to Split).
+        if self.mode() != Mode::Read {
+            if let Some(layout) = unsafe { text.layoutManager() } {
+                if !layout.allowsNonContiguousLayout() {
+                    layout.setAllowsNonContiguousLayout(true);
+                }
+            }
+        }
         self.place_gutter(!keep);
         self.apply_wrap();
         {
