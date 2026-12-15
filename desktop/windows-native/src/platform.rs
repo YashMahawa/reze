@@ -2395,6 +2395,18 @@ impl Window {
         let mode = self.document.borrow().mode;
         self.folding.take();
         self.fold_text.take();
+        // Live's styling and its parked copy belong to the tab being left:
+        // carried over, the next tab's Live resumed it and stayed raw
+        // Markdown (a tab in Read, after a new tab, then Live).
+        self.live_parked.take();
+        if let Some(projection) = self.live.take() {
+            let populating = self.populating.replace(true);
+            projection.clear(self.source.get(), self.colors().text);
+            self.populating.set(populating);
+        }
+        self.clear_embeds();
+        KillTimer(parent, LIVE_TIMER);
+        KillTimer(parent, LIVE_SCROLL_TIMER);
         if self.source_loaded.get() {
             self.set_editor_text(windows_sys::w!(""));
             self.source_loaded.set(false);
