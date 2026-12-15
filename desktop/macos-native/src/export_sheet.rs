@@ -12,15 +12,9 @@ use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 use crate::i18n::tr;
 use crate::pdf_sheet::{Kind, Sliders};
 
-const ROW: f64 = 44.0;
-
 /// The sheet's width and its label column, wider with Interface text size.
 fn width() -> f64 {
     440.0 + (crate::theme::interface_scale() - 1.0) * 320.0
-}
-
-fn label_width() -> f64 {
-    (150.0 * crate::theme::interface_scale()).round()
 }
 
 /// Each format: its pill, what it makes, and the sheet's button.
@@ -141,27 +135,24 @@ impl Sheet {
     }
 }
 
-fn label(mtm: MainThreadMarker, parent: &NSView, text: &str, y: f64, color: &NSColor) {
-    let field = NSTextField::labelWithString(&NSString::from_str(&tr(text)), mtm);
-    field.setFont(Some(&crate::chrome::ui_font(15.0, 500.0)));
-    field.setTextColor(Some(color));
-    let height = field.fittingSize().height.ceil();
-    field.setFrame(NSRect::new(NSPoint::new(0.0, y + (ROW - height) / 2.0), NSSize::new(label_width() - 8.0, height)));
-    parent.addSubview(&field);
-}
-
-fn control(y: f64, height: f64) -> NSRect {
-    NSRect::new(NSPoint::new(label_width(), y + (ROW - height) / 2.0), NSSize::new(width() - label_width(), height))
-}
-
-fn switch(mtm: MainThreadMarker, parent: &NSView, title: &str, on: bool, y: f64) -> Retained<NSButton> {
+/// GTK's switch row with its line under it, in a card (`x`, `width`).
+#[allow(clippy::too_many_arguments)]
+fn switch(mtm: MainThreadMarker, parent: &NSView, title: &str, on: bool, x: f64, width: f64, y: &mut f64, about: &str, ink: &crate::style::Ink) -> Retained<NSButton> {
     let button = unsafe { NSButton::checkboxWithTitle_target_action(&NSString::from_str(&tr(title)), None, None, mtm) };
     // as_switch grows its title with Interface text size.
     button.setFont(Some(&crate::chrome::manrope(15.0, 500.0)));
-    button.setFrame(NSRect::new(NSPoint::new(0.0, y + 6.0), NSSize::new(width(), 32.0)));
+    button.setFrame(NSRect::new(NSPoint::new(x, *y + 4.0), NSSize::new(width, 32.0)));
     button.setState(if on { 1 } else { 0 });
     parent.addSubview(&button);
     crate::settings_panel::as_switch(&button);
+    let line = NSTextField::wrappingLabelWithString(&NSString::from_str(&tr(about)), mtm);
+    line.setFont(Some(&crate::chrome::ui_font(14.0, 400.0)));
+    line.setTextColor(Some(&ink.muted));
+    line.setPreferredMaxLayoutWidth(width - 64.0);
+    let height = line.fittingSize().height.ceil();
+    line.setFrame(NSRect::new(NSPoint::new(x, *y + 38.0), NSSize::new(width - 64.0, height)));
+    parent.addSubview(&line);
+    *y += 38.0 + height + 10.0;
     button
 }
 
@@ -226,11 +217,28 @@ pub fn choose(saved: &serde_json::Value, ink: &crate::style::Ink, start: usize) 
     detail.setFrame(NSRect::new(NSPoint::new(0.0, top), NSSize::new(width(), detail_height)));
     root.addSubview(&detail);
 
-    // PDF: page size, font, the sliders, page numbers and the Material page.
-    let pdf = crate::settings_panel::flipped_page(mtm, ROW * 8.0);
-    pdf.setFrame(NSRect::new(NSPoint::new(0.0, top + detail_height + 16.0), NSSize::new(width(), ROW * 8.0)));
+    // PDF: GTK's Page, Text and Extras cards.
+    let pdf = crate::settings_panel::flipped_page(mtm, 100.0);
     root.addSubview(&pdf);
-    let paper = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), control(0.0, 32.0), false);
+    let scale = crate::theme::interface_scale();
+    let (pad, inner) = (18.0, width() - 36.0);
+    let field_left = pad + (inner * 0.36).round();
+    let mut y = 0.0;
+    let mut cards: Vec<(Retained<NSView>, f64)> = Vec::new();
+    let field_row = |pdf: &NSView, title: &str, field: &NSView, y: &mut f64| {
+        let tall = (48.0 * scale).round();
+        let label = NSTextField::labelWithString(&NSString::from_str(&tr(title)), mtm);
+        label.setFont(Some(&crate::chrome::ui_font(15.0, 500.0)));
+        label.setTextColor(Some(&ink.text));
+        let height = label.fittingSize().height.ceil();
+        label.setFrame(NSRect::new(NSPoint::new(pad, *y + (tall - height) / 2.0), NSSize::new(field_left - pad - 8.0, height)));
+        pdf.addSubview(&label);
+        let field_height = (36.0 * scale).round();
+        field.setFrame(NSRect::new(NSPoint::new(field_left, *y + (tall - field_height) / 2.0), NSSize::new(pad + inner - field_left, field_height)));
+        pdf.addSubview(field);
+        *y += tall + 4.0;
+    };
+    let paper = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
     paper.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
     let current = saved["pageSize"].as_str().unwrap_or("a4");
     for (index, (code, name)) in crate::export::SIZES.iter().enumerate() {
@@ -239,9 +247,7 @@ pub fn choose(saved: &serde_json::Value, ink: &crate::style::Ink, start: usize) 
             paper.selectItemAtIndex(index as isize);
         }
     }
-    label(mtm, &pdf, "Page size", 0.0, &ink.text);
-    pdf.addSubview(&paper);
-    let font = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), control(ROW, 32.0), false);
+    let font = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
     font.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
     let family = saved["fontFamily"].as_str().unwrap_or("Manrope").to_owned();
     let mut fonts: Vec<String> = FONTS.iter().map(|name| (*name).to_owned()).collect();
@@ -254,30 +260,61 @@ pub fn choose(saved: &serde_json::Value, ink: &crate::style::Ink, start: usize) 
             font.selectItemAtIndex(index as isize);
         }
     }
-    label(mtm, &pdf, "Document font", ROW, &ink.text);
-    pdf.addSubview(&font);
     let sliders = Sliders::new(mtm);
-    for (row, (title, kind, value)) in [
-        ("Margins", Kind::Margin, number("margin", 14.0)),
+    let close = |y: &mut f64, cards: &mut Vec<(Retained<NSView>, f64)>| {
+        if let Some((card, top)) = cards.last() {
+            card.setFrameSize(NSSize::new(width(), *y + 4.0 - top));
+        }
+        *y += 4.0 + 12.0;
+    };
+    let open_card = |pdf: &NSView, title: &str, y: &mut f64, cards: &mut Vec<(Retained<NSView>, f64)>| {
+        let card = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, *y), NSSize::new(width(), 10.0)));
+        card.setWantsLayer(true);
+        if let Some(layer) = card.layer() {
+            let fill = ink.text.colorWithAlphaComponent(0.045);
+            let colour: *const std::ffi::c_void = unsafe { msg_send![&*fill, CGColor] };
+            let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
+            let _: () = unsafe { msg_send![&*layer, setCornerRadius: 24.0_f64] };
+        }
+        pdf.addSubview(&card);
+        cards.push((card, *y));
+        let heading = NSTextField::labelWithString(&NSString::from_str(&tr(title)), mtm);
+        heading.setFont(Some(&crate::chrome::ui_font(15.0, 700.0)));
+        heading.setTextColor(Some(&ink.accent));
+        let height = heading.fittingSize().height.ceil();
+        heading.setFrame(NSRect::new(NSPoint::new(pad, *y + 14.0), NSSize::new(inner, height)));
+        pdf.addSubview(&heading);
+        *y += 14.0 + height + 6.0;
+    };
+    open_card(&pdf, "Page", &mut y, &mut cards);
+    field_row(&pdf, "Page size", &paper, &mut y);
+    y += sliders.add_stacked(&pdf, pad, y, inner, Kind::Margin, number("margin", 14.0), ink, "Margins");
+    close(&mut y, &mut cards);
+    open_card(&pdf, "Text", &mut y, &mut cards);
+    field_row(&pdf, "Document font", &font, &mut y);
+    for (title, kind, value) in [
         ("Text size", Kind::Size, number("fontSize", 10.5)),
         ("Line spacing", Kind::Spacing, number("lineHeight", 1.5)),
         ("Paragraph spacing", Kind::Paragraph, number("paragraphSpacing", 0.65)),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let y = ROW * (row as f64 + 2.0);
-        label(mtm, &pdf, title, y, &ink.text);
-        sliders.add(&pdf, control(y, 30.0), kind, value, ink, title);
+    ] {
+        y += sliders.add_stacked(&pdf, pad, y, inner, kind, value, ink, title);
     }
-    let numbers = switch(mtm, &pdf, "Page numbers", saved["pageNumbers"].as_bool().unwrap_or(true), ROW * 6.0);
-    let themed = switch(mtm, &pdf, "Light Material theme", saved["themed"].as_bool().unwrap_or(false), ROW * 7.0);
+    close(&mut y, &mut cards);
+    open_card(&pdf, "Extras", &mut y, &mut cards);
+    let numbers = switch(mtm, &pdf, "Page numbers", saved["pageNumbers"].as_bool().unwrap_or(true), pad, inner, &mut y, "Centred in the footer of every page.", ink);
+    let themed = switch(
+        mtm, &pdf, "Light Material theme", saved["themed"].as_bool().unwrap_or(false), pad, inner, &mut y,
+        "Page, code and callouts tinted with the theme accent instead of plain white.", ink,
+    );
+    close(&mut y, &mut cards);
+    let pdf_height = y;
+    pdf.setFrame(NSRect::new(NSPoint::new(0.0, top + detail_height + 16.0), NSSize::new(width(), pdf_height)));
     crate::settings_panel::theme(&root, ink);
 
     let _ = sheet.ivars().root.set(root.clone());
     let _ = sheet.ivars().detail.set(detail);
     let _ = sheet.ivars().pdf.set(pdf);
-    sheet.ivars().pdf_height.set(ROW * 8.0);
+    sheet.ivars().pdf_height.set(pdf_height);
     sheet.show(start.min(3));
 
     // The longest button title sizes the pill; the chosen one replaces it.
