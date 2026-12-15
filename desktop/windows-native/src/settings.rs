@@ -484,8 +484,8 @@ const P_ABOUT: usize = 10;
 /// in 96-DPI pixels.
 const NAV_WIDTH: i32 = 248;
 /// Keyboard shortcuts: one key chip per action, then Reset.
-const SHORTCUT_KEY: i32 = 1900;
-const SHORTCUT_RESET: i32 = 1899;
+const SHORTCUT_KEY: i32 = 2101;
+const SHORTCUT_RESET: i32 = 2100;
 
 fn is_shortcut(id: i32) -> bool {
     (SHORTCUT_KEY..SHORTCUT_KEY + reze_services::shortcuts::SHORTCUTS.len() as i32).contains(&id)
