@@ -168,15 +168,27 @@ pub(super) fn bar(
     let group = actions.downgrade();
     let shown = active.clone();
     let update = search.clone();
+    let (find_field, replace_field) = (input.downgrade(), replacement.downgrade());
     replace_toggle.connect_toggled(move |toggle| {
-        if !toggle.is_active() || shown().is_some_and(|view| is_source(&view)) {
+        if !toggle.is_active() {
             return;
         }
-        if let Some(group) = group.upgrade() {
-            group.activate_action("mode-source", None);
+        if !shown().is_some_and(|view| is_source(&view)) {
+            if let Some(group) = group.upgrade() {
+                group.activate_action("mode-source", None);
+            }
         }
+        // Typing goes to the replace field (the find field while it is
+        // empty), never into the note behind the bar.
         let update = update.clone();
-        glib::idle_add_local_once(move || update(Movement::Update));
+        let (find_field, replace_field) = (find_field.clone(), replace_field.clone());
+        glib::idle_add_local_once(move || {
+            update(Movement::Update);
+            let (Some(find), Some(with)) = (find_field.upgrade(), replace_field.upgrade()) else { return };
+            let target = if find.text().is_empty() { find } else { with };
+            target.grab_focus();
+            target.select_region(0, -1);
+        });
     });
     for (id, toggle) in [("find-word", &word), ("find-regex", &pattern)] {
         let action = gio::SimpleAction::new(id, None);
@@ -269,8 +281,16 @@ pub(super) fn bar(
     let action = gio::SimpleAction::new("find", None);
     let target = row.downgrade();
     let field = input.downgrade();
+    let switch = replace_toggle.downgrade();
+    let view = source_view.clone();
     action.connect_activate(move |_, _| {
         if let (Some(row), Some(field)) = (target.upgrade(), field.upgrade()) {
+            // Outside Source the replace row is hidden: its toggle shows off.
+            if !view.upgrade().is_some_and(|view| is_source(&view)) {
+                if let Some(switch) = switch.upgrade() {
+                    switch.set_active(false);
+                }
+            }
             row.set_visible(true);
             field.grab_focus();
             field.select_region(0, -1);
@@ -289,8 +309,13 @@ pub(super) fn bar(
         let (Some(row), Some(field), Some(with), Some(line)) = (target.upgrade(), field.upgrade(), with.upgrade(), line.upgrade()) else { return };
         row.set_visible(true);
         let source = view.upgrade().is_some_and(|view| is_source(&view));
+        // From Read or Live the toggle opens Source first, as a click on it does.
         if let Some(switch) = switch.upgrade() {
-            switch.set_active(source);
+            if !switch.is_active() || !source {
+                switch.set_active(false);
+                switch.set_active(true);
+                return;
+            }
         }
         line.set_visible(source);
         // The replace field, once there is something to find.
