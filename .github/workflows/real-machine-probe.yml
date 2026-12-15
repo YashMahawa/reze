@@ -344,7 +344,9 @@ jobs:
           function Keys($k, $ms = 400) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds $ms }
           function Front { $null = $shell.AppActivate($p.Id); Start-Sleep -Milliseconds 300 }
           function Command($words) { Front; Keys '^p' 700; Keys ">$words" 500; Keys '{ENTER}' 1500 }
-          function Start-App($files) {
+          function Start-App($files, $keep = $false) {
+            # A fresh session each time (no tabs restored from other steps).
+            if (-not $keep) { Remove-Item "$env:LOCALAPPDATA\Reze\session.json" -Force -ErrorAction SilentlyContinue }
             Get-Process | Where-Object { $_.Path -eq "$app" } | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Milliseconds 500
             $script:p = Start-Process -FilePath $app -ArgumentList $files -PassThru
@@ -371,15 +373,14 @@ jobs:
           $pages = 'Appearance', 'Reading', 'Writing', 'Language', 'Accessibility', 'Python', 'Updates', 'Storage', 'AI agents', 'Keyboard shortcuts', 'About'
           foreach ($theme in 'light', 'dark') {
             try {
-              Start-App "`"$note`" `"$steps`""
+              Start-App "`"$note`""
               Command "$theme theme"; Start-Sleep -Milliseconds 1200
-              Keys '^1' 1200
               Command 'read mode'; Shot 'read'
               Command 'live mode'; Shot 'live'
               Command 'source mode'; Shot 'source'
               Command 'split mode'; Start-Sleep -Seconds 2; Shot 'split'
-              Command 'read mode'; Shot 'tabs'
-              if (Press 'Workspace folders' 1500) { Shot 'sidebar-files'; if (Press 'Contents' 1200) { Shot 'sidebar-contents' }; $null = Press 'Workspace folders' }
+              Command 'read mode'; Front; Keys '^t' 1500; Keys '^{PGUP}' 1200; Shot 'tabs'
+              if (Press 'Workspace folders' 1500) { if (Press 'Folder' 1200) { Shot 'sidebar-files' }; if (Press 'Contents' 1200) { Shot 'sidebar-contents' }; $null = Press 'Workspace folders' }
               Command 'live mode'; Front; Keys '^h' 900; Keys 'energy' 900; Shot 'find-replace'; Keys '{ESC}' 600
               Front; Keys '^p' 900; Shot 'switcher-notes'
               Keys '>mode' 700; Shot 'switcher-commands'; Keys '{ESC}' 500
@@ -391,17 +392,19 @@ jobs:
               Command 'export reze'; Start-Sleep -Milliseconds 800; Shot 'dialog-export-reze'; Keys '{ESC}' 800
               Front; Keys '^,' 1500
               foreach ($page in $pages) {
-                if (Press $page 1200) { Shot ("settings-" + ($page.ToLower() -replace ' ', '-')) }
+                if (Press $page $(if ($page -eq 'Python') { 6000 } else { 1200 })) { Shot ("settings-" + ($page.ToLower() -replace ' ', '-')) }
               }
-              if (Press 'Accessibility' 1000) { if (Press 'Largest' 1800) { Shot 'settings-access-largest' } }
+              # Largest text applies on restart: set it, restart, look, reset.
+              if (Press 'Accessibility' 1000) { $null = Press 'Largest' 1500 }
               Keys '{ESC}' 900
+              Start-App "`"$note`"" $true
+              Front; Keys '^,' 1500; if (Press 'Accessibility' 1500) { Shot 'settings-access-largest'; $null = Press 'Default' 1200 }; Keys '{ESC}' 900
               Command 'export pdf'; Start-Sleep -Milliseconds 800; Shot 'dialog-pdf-largest'; Keys '{ESC}' 800
-              Front; Keys '^,' 1500; if (Press 'Accessibility' 1000) { $null = Press 'Default' 1500 }; Keys '{ESC}' 900
               # A small window.
               Front; [void][Tour]::ShowWindow($p.MainWindowHandle, 1); [void][Tour]::MoveWindow($p.MainWindowHandle, 100, 100, 640, 560, $true); Start-Sleep -Seconds 2; Shot 'small-window'
               [void][Tour]::ShowWindow($p.MainWindowHandle, 3); Start-Sleep -Seconds 1
               # Typing last: the / and [[ menus in Source.
-              Command 'source mode'; Front; Keys '^{END}' 400; Keys '{ENTER}{ENTER}/' 1200; Shot 'slash'; Keys '{ESC}' 400
+              Command 'source mode'; Front; [Tour]::Click(960, 600); Start-Sleep -Milliseconds 300; Keys '^{END}' 400; Keys '{ENTER}{ENTER}/' 1200; Shot 'slash'; Keys '{ESC}' 400
               Keys '{ENTER}See [[' 1500; Shot 'wiki'; Keys '{ESC}' 400
               Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
               Start-App "`"$repair`""
