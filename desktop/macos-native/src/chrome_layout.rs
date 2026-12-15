@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn a_narrow_window_drops_labels_and_share() {
-        let items = layout(900.0, 78.0, &Strip::default(), &measure);
+        let items = layout(1020.0, 78.0, &Strip::default(), &measure);
         assert!(items.iter().all(|item| item.command != Some(Command::Share)));
         assert!(items.iter().any(|item| item.part == Part::Primary { icon: "Export", label: None }));
         assert!(items.iter().any(|item| item.part == Part::Icon { icon: "File", on: false }));

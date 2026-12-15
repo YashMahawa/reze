@@ -383,6 +383,8 @@ pub fn set_radio_colors(accent: &NSColor, on_accent: &NSColor, off: &NSColor) {
 
 pub struct RadioIvars {
     control: OnceCell<Retained<objc2_app_kit::NSButton>>,
+    /// A row choice (`Radio::row`): its line under the title.
+    subtitle: OnceCell<String>,
 }
 
 define_class!(
@@ -418,11 +420,18 @@ define_class!(
 
         #[unsafe(method(focusRingMaskBounds))]
         fn focus_ring_mask_bounds(&self) -> NSRect {
+            if self.ivars().subtitle.get().is_some() {
+                return if crate::theme::strong_focus() { NSRect::ZERO } else { self.bounds() };
+            }
             if crate::theme::strong_focus() { NSRect::ZERO } else { (NSRect::new(NSPoint::new(1.0, ((self.bounds().size.height - 18.0) / 2.0).round()), NSSize::new(18.0, 18.0)), 9.0).0 }
         }
 
         #[unsafe(method(drawFocusRingMask))]
         fn draw_focus_ring_mask(&self) {
+            if self.ivars().subtitle.get().is_some() {
+                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(self.bounds(), 20.0, 20.0).fill();
+                return;
+            }
             let (shape, radius) = (NSRect::new(NSPoint::new(1.0, ((self.bounds().size.height - 18.0) / 2.0).round()), NSSize::new(18.0, 18.0)), 9.0);
             NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(shape, radius, radius).fill();
         }
@@ -450,6 +459,9 @@ define_class!(
                 (NSColor::controlAccentColor(), NSColor::whiteColor(), NSColor::secondaryLabelColor())
             });
             let b = self.bounds();
+            if let Some(subtitle) = self.ivars().subtitle.get() {
+                return self.draw_row(control, subtitle, on, &accent, &off, b);
+            }
             let side = 18.0;
             let ring = NSRect::new(NSPoint::new(1.0, ((b.size.height - side) / 2.0).round()), NSSize::new(side, side));
             let circle = NSBezierPath::bezierPathWithOvalInRect(ring);
@@ -498,12 +510,64 @@ define_class!(
 );
 
 impl Radio {
+    /// GTK's list choice: a tonal row with a check when chosen, the title
+    /// over `subtitle`.
+    fn draw_row(&self, control: &objc2_app_kit::NSButton, subtitle: &str, on: bool, accent: &NSColor, muted: &NSColor, b: NSRect) {
+        let flipped = self.isFlipped();
+        if on {
+            accent.colorWithAlphaComponent(0.16).setFill();
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(b, 20.0, 20.0).fill();
+            let (cx, cy) = (b.size.width - 27.0, b.size.height / 2.0);
+            let dir = if flipped { 1.0 } else { -1.0 };
+            let check = NSBezierPath::bezierPath();
+            check.moveToPoint(NSPoint::new(cx - 7.0, cy + dir * 0.5));
+            check.lineToPoint(NSPoint::new(cx - 2.0, cy + dir * 5.0));
+            check.lineToPoint(NSPoint::new(cx + 7.0, cy - dir * 5.0));
+            check.setLineWidth(2.2);
+            check.setLineCapStyle(objc2_app_kit::NSLineCapStyle::Round);
+            check.setLineJoinStyle(objc2_app_kit::NSLineJoinStyle::Round);
+            accent.setStroke();
+            check.stroke();
+        }
+        let draw = |text: &NSString, font: &NSFont, color: &NSColor, top: f64| {
+            let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
+                NSDictionary::from_slices(&[NSFontAttributeName, NSForegroundColorAttributeName], &[font as &AnyObject, color as &AnyObject])
+            };
+            let size = unsafe { text.sizeWithAttributes(Some(&attributes)) };
+            let y = if flipped { top } else { b.size.height - top - size.height };
+            unsafe { text.drawAtPoint_withAttributes(NSPoint::new(16.0, y.round()), Some(&attributes)) };
+        };
+        let scale = crate::theme::interface_scale();
+        draw(&control.title(), &NSFont::systemFontOfSize_weight((16.0 * scale).round(), unsafe { objc2_app_kit::NSFontWeightMedium }), &NSColor::labelColor(), 14.0);
+        draw(&NSString::from_str(subtitle), &NSFont::systemFontOfSize((15.0 * scale).round()), muted, 14.0 + (24.0 * scale).round());
+        strong_ring(self, b, 20.0);
+    }
+
+    /// GTK's list row over `control` (an `NSButton` radio), `width` wide,
+    /// `height` tall, its `subtitle` under the title.
+    pub fn row(control: &objc2_app_kit::NSButton, subtitle: &str, width: f64, height: f64) -> Option<Retained<Self>> {
+        let mtm = MainThreadMarker::from(control);
+        let parent = unsafe { control.superview() }?;
+        let frame = control.frame();
+        let ivars = RadioIvars { control: OnceCell::new(), subtitle: OnceCell::new() };
+        let _ = ivars.subtitle.set(subtitle.to_owned());
+        let this = Self::alloc(mtm).set_ivars(ivars);
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::new(frame.origin, NSSize::new(width, height))] };
+        let _ = this.ivars().control.set(control.retain());
+        control.setHidden(true);
+        this.setAccessibilityElement(true);
+        this.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityRadioButtonRole }));
+        this.setAccessibilityLabel(Some(&NSString::from_str(&format!("{}, {subtitle}", control.title()))));
+        parent.addSubview(&this);
+        Some(this)
+    }
+
     /// Over `control` (an `NSButton` radio, already in its view), which it hides.
     pub fn over(control: &objc2_app_kit::NSButton) -> Option<Retained<Self>> {
         let mtm = MainThreadMarker::from(control);
         let parent = unsafe { control.superview() }?;
         let frame = control.frame();
-        let this = Self::alloc(mtm).set_ivars(RadioIvars { control: OnceCell::new() });
+        let this = Self::alloc(mtm).set_ivars(RadioIvars { control: OnceCell::new(), subtitle: OnceCell::new() });
         let place = NSRect::new(frame.origin, NSSize::new(frame.size.width + 10.0, frame.size.height.max(22.0)));
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: place] };
         let _ = this.ivars().control.set(control.retain());

@@ -130,7 +130,7 @@ fn refresh() {
             Kind::Slash => "No matching blocks",
             Kind::Wiki => "No matching notes. Finish typing to link a new note.",
         };
-        vec![popmenu::Entry { title: crate::i18n::tr(empty), enabled: false }]
+        vec![popmenu::Entry { enabled: false, ..popmenu::Entry::new(crate::i18n::tr(empty)) }]
     } else {
         match kind {
             Kind::Slash => rows.iter().map(|&index| popmenu::Entry::new(crate::i18n::tr(SLASH[index].0))).collect(),
