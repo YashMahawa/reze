@@ -1635,10 +1635,14 @@ internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current
                 IconButton(onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
             }
             if (replacing && onReplace != null) {
+                // Opening replace with something to find puts the caret in the
+                // replacement, so typing never extends the search (as on GTK).
+                val replaceFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { if (query.isNotEmpty()) runCatching { replaceFocus.requestFocus() } }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.padding(start = 16.dp, end = 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.foundation.text.BasicTextField(replacement, { replacement = it },
-                        Modifier.weight(1f).padding(start = 36.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
+                        Modifier.weight(1f).padding(start = 36.dp, end = 8.dp, top = 14.dp, bottom = 14.dp).focusRequester(replaceFocus),
                         singleLine = true, textStyle = LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
