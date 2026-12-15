@@ -378,6 +378,8 @@ thread_local! {
     static DROPDOWNS: RefCell<Vec<Retained<crate::segments::Dropdown>>> = const { RefCell::new(Vec::new()) };
     /// A section card's fill, from the open palette.
     static SECTION_FILL: RefCell<Retained<NSColor>> = RefCell::new(NSColor::controlBackgroundColor());
+    /// A section heading's colour: the open palette's accent.
+    static SECTION_TITLE: RefCell<Retained<NSColor>> = RefCell::new(NSColor::controlAccentColor());
 }
 
 /// The panel's rounded shape, for the blur under it.
@@ -635,12 +637,23 @@ fn show_page(state: &Panel, index: usize) {
         }
         let header = flipped_page(mtm, 10.0);
         let mut top = 4.0;
-        top += text(mtm, &header, title, 8.0, top, width - 16.0, 22.0, true, false) + 4.0;
+        // GTK's section heading: small, semibold, in the accent.
+        top += text(mtm, &header, title, 8.0, top, width - 16.0, 15.0, true, false) + 6.0;
+        if let Some(label) = header.subviews().lastObject().and_then(|view| view.downcast::<NSTextField>().ok()) {
+            label.setTextColor(Some(&SECTION_TITLE.with(|ink| ink.borrow().clone())));
+        }
         let about = ABOUT.get(index).copied().unwrap_or("");
         if !about.is_empty() {
             top += text(mtm, &header, about, 8.0, top, width - 16.0, 15.0, false, true);
         }
         top += 14.0;
+        // GTK's full-width controls: the page grows to the card, its
+        // segmented groups and sliders stretch, switches keep to the end.
+        let card_width = width - 18.0;
+        if card_width - frame.size.width > 1.0 {
+            widen(page, card_width - frame.size.width);
+        }
+        let frame = page.frame();
         // The page's controls only: what the hidden heading left empty at
         // the top is cut (pages from the old window are not flipped).
         let flipped = page.isFlipped();
@@ -667,6 +680,40 @@ fn show_page(state: &Panel, index: usize) {
         page.setFrame(NSRect::new(NSPoint::new(4.0, y), frame.size));
         section.addSubview(page);
         state.scroll.setDocumentView(Some(&document));
+    }
+}
+
+/// Widen `page` by `delta`: segmented groups and sliders stretch, what sits
+/// right of a slider on its row moves with its end, and switch rows keep
+/// their switch at the row's end.
+fn widen(page: &NSView, delta: f64) {
+    let size = page.frame().size;
+    page.setFrameSize(NSSize::new(size.width + delta, size.height));
+    let views: Vec<Retained<NSView>> = page.subviews().iter().collect();
+    let mut rows = Vec::new();
+    for view in &views {
+        let r = view.frame();
+        let grow = |by: f64| view.setFrameSize(NSSize::new(r.size.width + by, r.size.height));
+        if let Some(segments) = view.downcast_ref::<crate::segments::Segments>() {
+            segments.stretch(r.size.width + delta);
+        } else if view.downcast_ref::<crate::segments::Slider>().is_some() || view.downcast_ref::<objc2_app_kit::NSSlider>().is_some() {
+            grow(delta);
+            rows.push((r.origin.y, r.origin.y + r.size.height, r.origin.x + r.size.width));
+        } else if view.downcast_ref::<crate::segments::Toggle>().is_some() {
+            view.setFrameOrigin(NSPoint::new(r.origin.x + delta, r.origin.y));
+        } else if view.downcast_ref::<NSButton>().is_some_and(is_switch) {
+            grow(delta);
+        }
+    }
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.dedup_by(|a, b| (a.0 - b.0).abs() < 8.0);
+    for view in &views {
+        let r = view.frame();
+        let middle = r.origin.y + r.size.height / 2.0;
+        let slider_like = view.downcast_ref::<crate::segments::Slider>().is_some() || view.downcast_ref::<objc2_app_kit::NSSlider>().is_some();
+        if !slider_like && rows.iter().any(|(low, high, end)| middle > *low - 4.0 && middle < *high + 4.0 && r.origin.x >= *end - 2.0) {
+            view.setFrameOrigin(NSPoint::new(r.origin.x + delta, r.origin.y));
+        }
     }
 }
 
@@ -701,6 +748,7 @@ pub fn open(window: &NSWindow, settings: &NSWindow, ink: &crate::style::Ink) {
         // The sections sit in their own rounded cards on the panel.
         state.card.set_color(&NSColor::clearColor());
         SECTION_FILL.with(|fill| *fill.borrow_mut() = ink.paper.colorWithAlphaComponent(0.92));
+        SECTION_TITLE.with(|title| *title.borrow_mut() = ink.accent.clone());
         for page in &state.pages {
             theme_controls(page, ink);
         }

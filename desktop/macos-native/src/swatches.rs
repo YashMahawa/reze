@@ -72,6 +72,22 @@ fn colors(id: &str, scheme: &str) -> Vec<Retained<NSColor>> {
         .collect()
 }
 
+fn inset(r: NSRect, by: f64) -> NSRect {
+    NSRect::new(NSPoint::new(r.origin.x + by, r.origin.y + by), NSSize::new(r.size.width - 2.0 * by, r.size.height - 2.0 * by))
+}
+
+/// The text and page colours of the palette `id` in `scheme`.
+fn role_pair(id: &str, scheme: &str) -> (Retained<NSColor>, Retained<NSColor>) {
+    let value = json!({ "accent": id });
+    let pick = |role: &str, fallback: fn() -> Retained<NSColor>| {
+        crate::theme::role(&value, scheme, role).map_or_else(fallback, |rgb| {
+            let [r, g, b] = crate::theme::rgb(rgb).map(|c| f64::from(c) / 255.0);
+            NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0)
+        })
+    };
+    (pick("text", NSColor::labelColor), pick("surface", NSColor::textBackgroundColor))
+}
+
 fn fill(r: NSRect) {
     NSBezierPath::fillRect(r);
 }
@@ -235,22 +251,43 @@ define_class!(
             let scheme = self.ivars().scheme.borrow().clone();
             let hairline = NSColor::colorWithSRGBRed_green_blue_alpha(0.5, 0.5, 0.5, 0.22);
             for (index, (id, _)) in crate::theme::ACCENTS.iter().enumerate() {
-                let r = Self::cell(index);
+                let cell = Self::cell(index);
                 let chosen = self.ivars().chosen.get() == Some(index);
-                let radius = if chosen { 12.0 } else { SIZE / 2.0 };
+                // GTK's chosen swatch: a rounded square inside a ring of
+                // the text colour, a check on a paper disc at its centre.
+                let r = if chosen { inset(cell, 4.0) } else { cell };
+                let radius = if chosen { 11.0 } else { SIZE / 2.0 };
                 let shape = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, radius, radius);
                 NSGraphicsContext::saveGraphicsState_class();
                 shape.addClip();
                 draw(id, &scheme, r);
                 NSGraphicsContext::restoreGraphicsState_class();
                 hairline.setStroke();
-                let edge = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-                    NSRect::new(NSPoint::new(r.origin.x + 0.5, r.origin.y + 0.5), NSSize::new(SIZE - 1.0, SIZE - 1.0)),
-                    radius - 0.5,
-                    radius - 0.5,
-                );
+                let edge = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(inset(r, 0.5), radius - 0.5, radius - 0.5);
                 edge.setLineWidth(1.0);
                 edge.stroke();
+                if chosen {
+                    let (ink, paper) = role_pair(id, &scheme);
+                    ink.setStroke();
+                    let ring = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(inset(cell, 1.0), 15.0, 15.0);
+                    ring.setLineWidth(2.0);
+                    ring.stroke();
+                    if kind(id) != Kind::Cat {
+                        let (cx, cy) = (cell.origin.x + SIZE / 2.0, cell.origin.y + SIZE / 2.0);
+                        paper.setFill();
+                        NSBezierPath::bezierPathWithOvalInRect(NSRect::new(NSPoint::new(cx - 11.0, cy - 11.0), NSSize::new(22.0, 22.0))).fill();
+                        // Flipped view: y grows downward, as GTK's cairo.
+                        let check = NSBezierPath::bezierPath();
+                        check.moveToPoint(NSPoint::new(cx - 5.0, cy + 0.2));
+                        check.lineToPoint(NSPoint::new(cx - 1.6, cy + 3.6));
+                        check.lineToPoint(NSPoint::new(cx + 5.2, cy - 3.6));
+                        check.setLineWidth(2.4);
+                        check.setLineCapStyle(objc2_app_kit::NSLineCapStyle::Round);
+                        check.setLineJoinStyle(objc2_app_kit::NSLineJoinStyle::Round);
+                        ink.setStroke();
+                        check.stroke();
+                    }
+                }
             }
         }
 
