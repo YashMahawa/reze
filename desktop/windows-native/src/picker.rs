@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::Controls::{
     DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED,
 };
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -26,7 +26,74 @@ struct Model<'a> {
     chrome: Option<Canvas>,
     visible: RefCell<Vec<usize>>,
     workspace: Option<&'a Workspace<'a>>,
+    /// The quick switcher's open note (GTK's "Current" badge).
+    current: Option<usize>,
+    icons: RefCell<crate::icons::Icons>,
+    /// What the query last asked for: commands (`>`), and whether it is empty.
+    commands: std::cell::Cell<bool>,
+    empty_query: std::cell::Cell<bool>,
 }
+
+impl Model<'_> {
+    /// The quick switcher (notes and commands), GTK's richer sheet.
+    fn switcher(&self) -> bool {
+        self.command_start.is_some()
+    }
+}
+
+/// Where the sheet's parts sit, in client pixels.
+struct Layout {
+    close: RECT,
+    well: RECT,
+    count: RECT,
+    list: RECT,
+    footer: RECT,
+}
+
+unsafe fn layout(dialog: HWND, model: &Model<'_>) -> Layout {
+    let scale = |value: i32| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
+    let mut client = RECT::default();
+    GetClientRect(dialog, &mut client);
+    let pad = scale(20);
+    let top = scale(TITLE_BAND);
+    let close = RECT { left: client.right - pad - scale(36), top: scale(14), right: client.right - pad, bottom: scale(50) };
+    let well = RECT { left: pad, top, right: client.right - pad, bottom: top + scale(38) };
+    let switcher = model.switcher();
+    let count = RECT { left: pad + scale(4), top: well.bottom + scale(8), right: client.right - pad, bottom: well.bottom + scale(34) };
+    let footer = RECT { left: pad + scale(4), top: client.bottom - scale(44), right: client.right - pad, bottom: client.bottom - scale(14) };
+    let list = RECT {
+        left: pad,
+        top: if switcher { count.bottom + scale(4) } else { well.bottom + scale(10) },
+        right: client.right - pad,
+        bottom: if switcher { footer.top - scale(6) } else { client.bottom - pad },
+    };
+    Layout { close, well, count, list, footer }
+}
+
+/// The interface face at `px` logical pixels and `weight`.
+unsafe fn face(dialog: HWND, px: i32, weight: i32) -> HFONT {
+    let mut face = std::mem::zeroed::<LOGFONTW>();
+    GetObjectW(crate::platform::ui_font(dialog) as HGDIOBJ, std::mem::size_of::<LOGFONTW>() as i32, (&mut face as *mut LOGFONTW).cast());
+    face.lfHeight = -(px * GetDpiForWindow(dialog).max(96) as i32 / 96);
+    face.lfWeight = weight;
+    CreateFontIndirectW(&face)
+}
+
+/// Draws `text` in `rect` with a fresh face; returns nothing.
+unsafe fn text_in(dc: HDC, dialog: HWND, text: &str, rect: RECT, px: i32, weight: i32, color: u32, format: u32) {
+    let font = face(dialog, px, weight);
+    let old = SelectObject(dc, font as HGDIOBJ);
+    SetBkMode(dc, TRANSPARENT as i32);
+    SetTextColor(dc, color);
+    let wide = wide(text);
+    let mut at = rect;
+    DrawTextW(dc, wide.as_ptr(), wide.len() as i32 - 1, &mut at, format | DT_NOPREFIX);
+    SelectObject(dc, old);
+    DeleteObject(font as HGDIOBJ);
+}
+
+/// A note row's label is `name\tfolder` (the quick switcher's two lines).
+pub const ROW_SEPARATOR: char = '\t';
 
 /// Whether sheets fade in (Expressive motion on, Reduce motion off); the
 /// main window keeps it current.
@@ -87,7 +154,7 @@ fn wide(text: &str) -> Vec<u16> {
 
 pub unsafe fn choose(owner: HWND, title: &str, initial: &str, choices: &[&str]) -> Option<usize> {
     let choices: Vec<&str> = choices.iter().map(|choice| crate::i18n::tr(choice)).collect();
-    choose_model(owner, crate::i18n::tr(title), initial, &choices, None, None, None)
+    choose_model(owner, crate::i18n::tr(title), initial, &choices, None, None, None, None)
 }
 
 pub unsafe fn search(
@@ -99,7 +166,7 @@ pub unsafe fn search(
     let workspace = Workspace { notes, hits: RefCell::default() };
     let index = choose_model(
         owner, crate::i18n::tr("Search across notes"), "", &[], None,
-        Some(Theme::new(background, text)), Some(&workspace),
+        Some(Theme::new(background, text)), Some(&workspace), None,
     )?;
     workspace.hits.into_inner().into_iter().nth(index)
 }
@@ -108,6 +175,7 @@ pub unsafe fn quick_switcher(
     owner: HWND,
     choices: &[&str],
     command_start: usize,
+    current: Option<usize>,
     background: u32,
     text: u32,
 ) -> Option<usize> {
@@ -120,6 +188,7 @@ pub unsafe fn quick_switcher(
         Some(command_start),
         Some(theme),
         None,
+        current,
     )
 }
 
@@ -131,8 +200,13 @@ unsafe fn choose_model(
     command_start: Option<usize>,
     theme: Option<Theme>,
     workspace: Option<&Workspace<'_>>,
+    current: Option<usize>,
 ) -> Option<usize> {
     let model = Model {
+        current,
+        icons: RefCell::new(crate::icons::Icons::default()),
+        commands: std::cell::Cell::new(false),
+        empty_query: std::cell::Cell::new(true),
         title,
         choices,
         initial,
@@ -230,6 +304,8 @@ unsafe fn update(dialog: HWND, model: &Model<'_>) {
         .command_start
         .and_then(|_| query.trim_start().strip_prefix('>'));
     let query = command.unwrap_or(&query).trim();
+    model.commands.set(command.is_some());
+    model.empty_query.set(query.is_empty());
     let rows: Vec<_> = if let Some(workspace) = model.workspace {
         let hits = crate::find::workspace_hits(workspace.notes, query);
         let rows = hits.iter().enumerate().map(|(i, hit)| (i, wide(&hit.label))).collect();
@@ -239,8 +315,13 @@ unsafe fn update(dialog: HWND, model: &Model<'_>) {
         let choices = model.command_start.map_or(0..model.choices.len(), |start| {
             if command.is_some() { start..model.choices.len() } else { 0..start }
         });
+        // A note at the workspace's root matches on its name, not on the
+        // "Workspace folder" its second line reads.
+        let root = format!("{ROW_SEPARATOR}{}", crate::i18n::tr("Workspace folder"));
         let mut ranked: Vec<_> = choices.filter_map(|index| {
-            fuzzy_score(query, model.choices[index]).map(|score| (std::cmp::Reverse(score), index))
+            let choice = model.choices[index];
+            let target = choice.strip_suffix(root.as_str()).unwrap_or(choice);
+            fuzzy_score(query, target).map(|score| (std::cmp::Reverse(score), index))
         }).collect();
         ranked.sort_unstable();
         ranked.into_iter().take(100).map(|(_, index)| (index, wide(model.choices[index]))).collect()
@@ -258,9 +339,11 @@ unsafe fn update(dialog: HWND, model: &Model<'_>) {
     if !visible.is_empty() {
         SendMessageW(list, LB_SETCURSEL, 0, 0);
     }
-    EnableWindow(GetDlgItem(dialog, IDOK), (!visible.is_empty()) as i32);
     SendMessageW(list, WM_SETREDRAW, 1, 0);
     InvalidateRect(list, null(), 1);
+    // With nothing to show the sheet draws its own empty state there.
+    ShowWindow(list, if visible.is_empty() { SW_HIDE } else { SW_SHOW });
+    InvalidateRect(dialog, null(), 0);
 }
 
 unsafe extern "system" fn query_proc(
@@ -324,82 +407,103 @@ pub(crate) unsafe extern "system" fn list_proc(
     DefSubclassProc(hwnd, msg, w, l)
 }
 
+/// A row's height in logical pixels: the switcher's two-line note rows.
+fn row_height(model: &Model<'_>) -> i32 {
+    if model.switcher() { 54 } else { 38 }
+}
+
 unsafe fn draw(model: &Model<'_>, item: &DRAWITEMSTRUCT) {
-    let mut rect = item.rcItem;
+    let rect = item.rcItem;
     let list = item.CtlID as i32 == RESULTS;
     let selected = item.itemState & ODS_SELECTED != 0;
-    let focused = item.itemState & ODS_FOCUS != 0;
     let theme = &model.theme;
+    let dialog = GetParent(item.hwndItem);
+    let scale = |value: i32| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
+    let muted = crate::platform::mix(theme.background, theme.text, 62);
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    if !list {
+        // The round close button: a tinted disc on hover-free sheets, with X.
+        let fill = crate::platform::mix(theme.background, theme.text, 8);
+        let painted = model.chrome.as_ref().is_some_and(|canvas| {
+            canvas.paint(item.hDC, rect, theme.background, |canvas| {
+                canvas.pill(RECT { left: 0, top: 0, right: width, bottom: height }, fill, (item.itemState & ODS_FOCUS != 0).then_some(theme.text));
+            }).is_ok()
+        });
+        if !painted {
+            FillRect(item.hDC, &rect, theme.brush);
+        }
+        let size = scale(18);
+        let _ = model.icons.borrow_mut().draw(
+            crate::icons::Icon::Close, item.hDC, rect.left + (width - size) / 2, rect.top + (height - size) / 2, size, theme.text, fill,
+        );
+        return;
+    }
+    // GTK's chosen row: a soft accent wash with rounded ends, no outline.
+    let accent = crate::text_field::accent_for(dialog).unwrap_or(theme.text);
+    let wash = crate::platform::mix(theme.background, accent, 14);
+    let ground = if selected { wash } else { theme.background };
     let painted = model.chrome.as_ref().is_some_and(|canvas| {
-        canvas
-            .paint(item.hDC, rect, theme.background, |canvas| {
-                if !list || selected || focused {
-                    canvas.pill(
-                        RECT {
-                            left: 1,
-                            top: 1,
-                            right: rect.right - rect.left - 1,
-                            bottom: rect.bottom - rect.top - 1,
-                        },
-                        theme.control,
-                        focused.then_some(theme.text),
-                    );
-                }
-            })
-            .is_ok()
+        canvas.paint(item.hDC, rect, theme.background, |canvas| {
+            if selected {
+                canvas.rounded(RECT { left: 0, top: scale(2), right: width, bottom: height - scale(2) }, scale(14) as f32, wash, None);
+            }
+        }).is_ok()
     });
     if !painted {
-        FillRect(
-            item.hDC,
-            &rect,
-            if selected {
-                theme.control_brush
-            } else {
-                theme.brush
-            },
-        );
+        FillRect(item.hDC, &rect, if selected { theme.control_brush } else { theme.brush });
     }
-    let mut buffer;
-    let length;
-    if list {
-        let size = SendMessageW(item.hwndItem, LB_GETTEXTLEN, item.itemID as usize, 0);
-        if size < 0 {
-            return;
+    let size = SendMessageW(item.hwndItem, LB_GETTEXTLEN, item.itemID as usize, 0);
+    if size < 0 {
+        return;
+    }
+    let mut buffer = vec![0u16; size as usize + 1];
+    let length = SendMessageW(item.hwndItem, LB_GETTEXT, item.itemID as usize, buffer.as_mut_ptr() as isize).max(0) as usize;
+    let label = String::from_utf16_lossy(&buffer[..length]);
+    let index = model.visible.borrow().get(item.itemID as usize).copied();
+    let note = model.command_start.is_some_and(|start| index.is_some_and(|index| index < start));
+    let mut left = rect.left + scale(14);
+    if note {
+        let glyph = scale(18);
+        let _ = model.icons.borrow_mut().draw(
+            crate::icons::Icon::OpenNote, item.hDC, left, rect.top + (height - glyph) / 2, glyph, muted, ground,
+        );
+        left += glyph + scale(12);
+    }
+    let mut right = rect.right - scale(12);
+    // The open note's badge (GTK's "Current"), a filled accent pill.
+    if note && index.is_some() && index == model.current {
+        let text = crate::i18n::tr("Current");
+        let font = face(dialog, 15, 600);
+        let old = SelectObject(item.hDC, font as HGDIOBJ);
+        let wide_text = wide(text);
+        let mut measure = RECT::default();
+        DrawTextW(item.hDC, wide_text.as_ptr(), wide_text.len() as i32 - 1, &mut measure, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(item.hDC, old);
+        DeleteObject(font as HGDIOBJ);
+        let badge_width = measure.right - measure.left + scale(24);
+        let badge = RECT { left: right - badge_width, top: rect.top + (height - scale(30)) / 2, right, bottom: rect.top + (height + scale(30)) / 2 };
+        let fill = crate::platform::mix(theme.background, accent, 32);
+        if let Some(canvas) = &model.chrome {
+            let _ = canvas.paint(item.hDC, badge, ground, |canvas| {
+                canvas.pill(RECT { left: 0, top: 0, right: badge.right - badge.left, bottom: badge.bottom - badge.top }, fill, None);
+            });
         }
-        buffer = vec![0u16; size as usize + 1];
-        length = SendMessageW(
-            item.hwndItem,
-            LB_GETTEXT,
-            item.itemID as usize,
-            buffer.as_mut_ptr() as isize,
-        ) as i32;
-        rect.left += 12;
-        rect.right -= 8;
-    } else {
-        buffer = vec![0u16; 32];
-        length = GetWindowTextW(item.hwndItem, buffer.as_mut_ptr(), buffer.len() as i32);
+        text_in(item.hDC, dialog, text, badge, 15, 600, theme.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        right = badge.left - scale(10);
     }
-    if length > 0 {
-        SetBkMode(item.hDC, TRANSPARENT as i32);
-        SetTextColor(
-            item.hDC,
-            if item.itemState & ODS_DISABLED != 0 {
-                GetSysColor(COLOR_GRAYTEXT)
-            } else {
-                theme.text
-            },
-        );
-        DrawTextW(
-            item.hDC,
-            buffer.as_ptr(),
-            length,
-            &mut rect,
-            DT_VCENTER
-                | DT_SINGLELINE
-                | DT_END_ELLIPSIS
-                | DT_NOPREFIX
-                | if list { DT_LEFT } else { DT_CENTER },
-        );
+    let (name, folder) = match label.split_once(ROW_SEPARATOR) {
+        Some((name, folder)) => (name, Some(folder)),
+        None => (label.as_str(), None),
+    };
+    let ink = if item.itemState & ODS_DISABLED != 0 { muted } else { theme.text };
+    match folder {
+        Some(folder) => {
+            let middle = rect.top + height / 2;
+            text_in(item.hDC, dialog, name, RECT { left, top: middle - scale(23), right, bottom: middle }, 16, 600, ink, DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_END_ELLIPSIS);
+            text_in(item.hDC, dialog, folder, RECT { left, top: middle + scale(1), right, bottom: middle + scale(22) }, 15, 400, muted, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_PATH_ELLIPSIS);
+        }
+        None => text_in(item.hDC, dialog, name, RECT { left, top: rect.top, right, bottom: rect.bottom }, 16, if note { 600 } else { 400 }, ink, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS),
     }
 }
 
@@ -423,12 +527,7 @@ unsafe extern "system" fn dialog_proc(
             FADE_START.with(|start| start.set(Some(std::time::Instant::now())));
             SetTimer(dialog, FADE_TIMER, 8, None);
         }
-        let mut rect = Default::default();
-        GetClientRect(dialog, &mut rect);
-        let pad = scale(20);
-        let top = scale(TITLE_BAND);
-        let button_width = scale(96);
-        let bottom = rect.bottom - scale(56);
+        let places = layout(dialog, model);
         let instance = GetModuleHandleW(null());
         for (id, class, text, ex_style, style, x, y, width, height) in [
             (
@@ -437,10 +536,11 @@ unsafe extern "system" fn dialog_proc(
                 model.initial,
                 0,
                 ES_AUTOHSCROLL as u32,
-                // Borderless, inside the rounded well WM_PAINT draws.
-                pad + scale(14),
-                top + scale(2),
-                rect.right - 2 * pad - scale(28),
+                // Borderless, inside the rounded well WM_PAINT draws,
+                // after its search icon.
+                places.well.left + scale(42),
+                places.well.top + scale(2),
+                places.well.right - places.well.left - scale(56),
                 scale(34),
             ),
             (
@@ -449,32 +549,23 @@ unsafe extern "system" fn dialog_proc(
                 "",
                 0,
                 (LBS_NOTIFY | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED) as u32,
-                pad,
-                top + scale(48),
-                rect.right - 2 * pad,
-                (bottom - top - scale(60)).max(1),
+                places.list.left,
+                places.list.top,
+                places.list.right - places.list.left,
+                (places.list.bottom - places.list.top).max(1),
             ),
-            (
-                IDOK,
-                "BUTTON",
-                "Select",
-                0,
-                BS_OWNERDRAW as u32,
-                rect.right - 2 * button_width - pad - scale(8),
-                bottom,
-                button_width,
-                scale(36),
-            ),
+            // GTK's sheet closes from a round button by its title; Enter
+            // picks and Esc closes, so there is no Select or Cancel row.
             (
                 IDCANCEL,
                 "BUTTON",
-                "Cancel",
+                "Close",
                 0,
                 BS_OWNERDRAW as u32,
-                rect.right - button_width - pad,
-                bottom,
-                button_width,
-                scale(36),
+                places.close.left,
+                places.close.top,
+                places.close.right - places.close.left,
+                places.close.bottom - places.close.top,
             ),
         ] {
             // The query is Reze's drawn field, not a stock EDIT.
@@ -505,7 +596,7 @@ unsafe extern "system" fn dialog_proc(
             );
         }
         let list = GetDlgItem(dialog, RESULTS);
-        SendMessageW(list, LB_SETITEMHEIGHT, 0, scale(35) as isize);
+        SendMessageW(list, LB_SETITEMHEIGHT, 0, scale(row_height(model)) as isize);
         SetWindowSubclass(list, Some(list_proc), 1, 0);
         let query = GetDlgItem(dialog, QUERY);
         if model.command_start.is_some() {
@@ -513,7 +604,7 @@ unsafe extern "system" fn dialog_proc(
                 query,
                 0x1501, // EM_SETCUEBANNER
                 1,
-                windows_sys::w!("Find a note, or type > for commands") as isize,
+                wide(crate::i18n::tr("Go to note… (> for commands)")).as_ptr() as isize,
             );
         }
         SendMessageW(query, 0x00c5, 200, 0); // EM_LIMITTEXT
@@ -571,16 +662,17 @@ unsafe extern "system" fn dialog_proc(
         let mut client = Default::default();
         GetClientRect(dialog, &mut client);
         let scale = |value: i32| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
-        let pad = scale(20);
-        let top = scale(TITLE_BAND);
-        let well = RECT { left: pad, top, right: client.right - pad, bottom: top + scale(38) };
+        let places = layout(dialog, model);
+        let well = places.well;
         let theme = &model.theme;
+        let muted = crate::platform::mix(theme.background, theme.text, 62);
         let focused = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() == GetDlgItem(dialog, QUERY);
         // GTK's focused entry: an accent outline (the owner's accent).
         let outline = match crate::text_field::accent_for(dialog) {
             Some(accent) if focused => accent,
             _ => crate::platform::mix(theme.background, theme.text, if focused { 70 } else { 22 }),
         };
+        let empty = model.visible.borrow().is_empty();
         if let Some(canvas) = &model.chrome {
             let edge = crate::platform::mix(theme.background, theme.text, 16);
             let sheet = sheet_radius(dialog) as f32;
@@ -590,20 +682,49 @@ unsafe extern "system" fn dialog_proc(
                 canvas.rounded(well, scale(19) as f32, theme.control, Some(outline));
             });
         }
-        // The title, as GTK's sheet heading (19 px, semibold).
-        let mut face = std::mem::zeroed::<LOGFONTW>();
-        GetObjectW(crate::platform::ui_font(dialog) as HGDIOBJ, std::mem::size_of::<LOGFONTW>() as i32, (&mut face as *mut LOGFONTW).cast());
-        face.lfHeight = -scale(19);
-        face.lfWeight = 600;
-        let heading = CreateFontIndirectW(&face);
-        let old = SelectObject(dc, heading as HGDIOBJ);
-        SetBkMode(dc, TRANSPARENT as i32);
-        SetTextColor(dc, theme.text);
-        let title = wide(crate::i18n::tr(model.title));
-        let mut at = RECT { left: scale(24), top: scale(18), right: client.right - scale(24), bottom: top - scale(6) };
-        DrawTextW(dc, title.as_ptr(), title.len() as i32 - 1, &mut at, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-        SelectObject(dc, old);
-        DeleteObject(heading as HGDIOBJ);
+        // The search icon at the head of the well.
+        let glass = scale(18);
+        let _ = model.icons.borrow_mut().draw(
+            crate::icons::Icon::Find, dc, well.left + scale(14), (well.top + well.bottom - glass) / 2, glass, muted, theme.control,
+        );
+        // The title, centred as GTK's sheet heading (19 px, semibold).
+        let title = crate::i18n::tr(model.title);
+        let band = RECT { left: scale(64), top: places.close.top, right: client.right - scale(64), bottom: places.close.bottom };
+        text_in(dc, dialog, title, band, 19, 600, theme.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        if model.switcher() {
+            let shown = model.visible.borrow().len();
+            let count = if model.commands.get() {
+                crate::i18n::tr("{count} commands").replace("{count}", &shown.to_string())
+            } else if model.empty_query.get() {
+                crate::i18n::tr("{count} notes · open and recent first").replace("{count}", &shown.to_string())
+            } else {
+                crate::i18n::tr("{count} notes").replace("{count}", &shown.to_string())
+            };
+            text_in(dc, dialog, &count, places.count, 15, 400, muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            let hint = if model.commands.get() {
+                crate::i18n::tr("↑↓ choose · Enter runs · Esc closes")
+            } else {
+                crate::i18n::tr("↑↓ choose · Enter opens · Ctrl+Shift+F searches inside notes")
+            };
+            text_in(dc, dialog, hint, places.footer, 15, 400, muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+        // Nothing matches: say so where the list would be (as GTK and Mac).
+        if empty && !model.empty_query.get() {
+            let list = places.list;
+            let middle = (list.top + list.bottom) / 2;
+            let size = scale(36);
+            let icon = if model.commands.get() { crate::icons::Icon::Keyboard } else { crate::icons::Icon::Find };
+            let _ = model.icons.borrow_mut().draw(icon, dc, (list.left + list.right - size) / 2, middle - scale(54), size, muted, theme.background);
+            let (line, second) = if model.commands.get() || !model.switcher() {
+                (crate::i18n::tr(if model.commands.get() { "No command matches." } else { "Nothing matches." }), None)
+            } else {
+                (crate::i18n::tr("No note name matches."), Some(crate::i18n::tr("Ctrl+Shift+F searches inside notes.")))
+            };
+            text_in(dc, dialog, line, RECT { top: middle - scale(8), bottom: middle + scale(18), ..list }, 16, 600, theme.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if let Some(second) = second {
+                text_in(dc, dialog, second, RECT { top: middle + scale(20), bottom: middle + scale(44), ..list }, 15, 400, muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            }
+        }
         EndPaint(dialog, &paint);
         return 1;
     }
@@ -613,7 +734,7 @@ unsafe extern "system" fn dialog_proc(
     }
     if msg == WM_MEASUREITEM && lparam != 0 {
         let measure = &mut *(lparam as *mut MEASUREITEMSTRUCT);
-        measure.itemHeight = 35 * GetDpiForWindow(dialog).max(96) / 96;
+        measure.itemHeight = row_height(model) as u32 * GetDpiForWindow(dialog).max(96) / 96;
         return 1;
     }
     if msg == WM_DRAWITEM && lparam != 0 {

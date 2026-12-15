@@ -1964,14 +1964,14 @@ impl Window {
                 // Long-path folders read as plain paths (no \\?\ prefix).
                 let folder = folder.display().to_string();
                 let folder = folder.strip_prefix(r"\\?\").unwrap_or(&folder);
-                if folder.is_empty() {
-                    name.into_owned()
-                } else {
-                    format!("{name}   {folder}")
-                }
+                // Two lines in the sheet, as GTK: the name, then its folder.
+                let folder = if folder.is_empty() { crate::i18n::tr("Workspace folder") } else { folder };
+                format!("{name}{}{folder}", picker::ROW_SEPARATOR)
             })
             .collect();
         drop(session);
+        let open = self.document.borrow().path().map(Path::to_owned);
+        let current = open.and_then(|open| notes.iter().position(|path| *path == open));
         let labels: Vec<_> = names
             .iter()
             .map(String::as_str)
@@ -1980,7 +1980,7 @@ impl Window {
         let colors = self.colors();
         self.expressive(); // Publishes the motion setting for the sheet.
         if let Some(selected) =
-            picker::quick_switcher(parent, &labels, notes.len(), colors.canvas, colors.text)
+            picker::quick_switcher(parent, &labels, notes.len(), current, colors.canvas, colors.text)
         {
             if let Some(path) = notes.get(selected) {
                 self.open(parent, path.clone());
