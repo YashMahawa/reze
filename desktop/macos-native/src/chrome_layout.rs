@@ -179,7 +179,7 @@ pub fn layout(width: f64, inset: f64, strip: &Strip, measure: &dyn Fn(&str) -> f
     back(&mut items, &mut right, BUTTON.0, BUTTON.1, Part::Icon { icon: "More", on: false }, Command::More);
     if !narrow {
         back(&mut items, &mut right, BUTTON.0, BUTTON.1, Part::Icon { icon: "ShareNetwork", on: false }, Command::Share);
-        back(&mut items, &mut right, BUTTON.0, BUTTON.1, Part::Icon { icon: "MathOperations", on: false }, Command::Repair);
+        back(&mut items, &mut right, BUTTON.0, BUTTON.1, Part::Icon { icon: "Wrench", on: false }, Command::Repair);
     }
     back(&mut items, &mut right, BUTTON.0, BUTTON.1, Part::Icon { icon: "MagnifyingGlass", on: false }, Command::Find);
     // A window too narrow for both sides keeps the right side whole.

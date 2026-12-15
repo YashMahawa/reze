@@ -2531,7 +2531,7 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                         DropdownMenuItem(text = { Text(stringResource(R.string.insert_image_or_link)) }, onClick = { onMenuExpandedChange(false); onInsertMedia() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_image), null) })
                     }
                     // The desktop's bug button (Fix LaTeX) is in every mode, Read included.
-                    DropdownMenuItem(text = { Text(stringResource(R.string.fix_latex)) }, enabled = readerReady && !busy, onClick = { onMenuExpandedChange(false); onFixLatex() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_math_operations), null) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.fix_latex)) }, enabled = readerReady && !busy, onClick = { onMenuExpandedChange(false); onFixLatex() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_wrench), null) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.note_statistics)) }, enabled = readerReady,
                         onClick = { onMenuExpandedChange(false); onNoteStatistics() },
                         leadingIcon = { Icon(painterResource(R.drawable.symbol_text_snippet), null) })

@@ -269,7 +269,7 @@ impl DocumentWindow {
         header.end.append(&find_button);
         // As the Qt toolbar: insert media, LaTeX repair, share and a menu of
         // less frequent note actions.
-        let repair = chrome::action_button("smd-math-operations-symbolic", tr("Fix LaTeX"));
+        let repair = chrome::action_button("smd-wrench-symbolic", tr("Fix LaTeX"));
         let share = chrome::action_button("smd-share-symbolic", tr("Share note"));
         let more = chrome::action_button("smd-more-symbolic", tr("More note actions"));
         more.update_property(&[gtk::accessible::Property::HasPopup(true)]);
@@ -324,7 +324,7 @@ impl DocumentWindow {
             }
             if narrow.get() {
                 items.extend([
-                    ("smd-math-operations-symbolic", tr("Fix LaTeX"), "", "note.latex-repair"),
+                    ("smd-wrench-symbolic", tr("Fix LaTeX"), "", "note.latex-repair"),
                     ("smd-share-symbolic", tr("Share note"), "", "note.share"),
                 ]);
             }

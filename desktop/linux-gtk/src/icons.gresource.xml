@@ -35,6 +35,7 @@
     <file alias="smd-image-symbolic.svg">Image.svg</file>
     <file alias="smd-bug-symbolic.svg">Bug.svg</file>
     <file alias="smd-math-operations-symbolic.svg">MathOperations.svg</file>
+    <file alias="smd-wrench-symbolic.svg">Wrench.svg</file>
     <file alias="smd-share-symbolic.svg">ShareNetwork.svg</file>
     <file alias="smd-more-symbolic.svg">More.svg</file>
     <file alias="smd-lock-symbolic.symbolic.png">Lock.symbolic.png</file>

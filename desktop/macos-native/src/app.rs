@@ -3440,7 +3440,7 @@ impl Delegate {
         ];
         let narrow = self.ivars().window.get().and_then(|window| window.contentView()).is_some_and(|view| view.bounds().size.width < crate::chrome_layout::NARROW);
         if narrow {
-            items.push(("Fix LaTeX", Some(sel!(chromeRepair:)), Some("MathOperations"), ""));
+            items.push(("Fix LaTeX", Some(sel!(chromeRepair:)), Some("Wrench"), ""));
             items.push(("Share note", Some(sel!(chromeShare:)), Some("ShareNetwork"), ""));
         }
         items.push(("", None, None, ""));

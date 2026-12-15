@@ -293,7 +293,7 @@ fn palette_extras(command: usize) -> (Option<&'static str>, Icon) {
         ZOOM_RESET => (Some("zoom_reset"), Icon::Find),
         FULLSCREEN => (Some("fullscreen"), Icon::Fullscreen),
         AGENTS => (None, Icon::Robot),
-        REPAIR => (None, Icon::Formula),
+        REPAIR => (None, Icon::Wrench),
         PDF | THEMED_PDF | OBSIDIAN | PORTABLE => (None, Icon::Export),
         NEW_WINDOW => (Some("new_window"), Icon::OpenNote),
         SEARCH_FOLDER => (Some("search_folder"), Icon::Find),
