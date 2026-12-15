@@ -485,7 +485,6 @@ const P_UPDATES: usize = 6;
 const P_STORAGE: usize = 7;
 const P_AGENTS: usize = 8;
 const P_SHORTCUTS: usize = 9;
-const P_ABOUT: usize = 10;
 
 /// The navigation column and the fixed header above the scrolling page,
 /// in 96-DPI pixels.
@@ -890,13 +889,20 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
         ),
         _ => (
             String::new(),
-            vec![Group {
-                heading: "",
-                rows: vec![Row::new(
-                    concat!("Reze ", env!("CARGO_PKG_VERSION"), " (native Windows)"),
-                    "Rendered natively with Direct2D and the Reze Typst engine: no web view. Preferences are kept in %LOCALAPPDATA%\\Reze. Formerly Super MD: your notes and settings carry over.",
-                ), Row::new("", "").line(&[(REPORT_BUG, 170, 36)]), Row::new("© Yash Mahawar · MIT License", "")],
-            }],
+            // GTK's About: one card, then Report a bug on its own; no logo.
+            vec![
+                Group {
+                    heading: "",
+                    rows: vec![
+                        Row::new(concat!("Reze ", env!("CARGO_PKG_VERSION"), " (native Windows)"), "© Yash Mahawar · MIT License"),
+                        Row::new(
+                            "",
+                            "Rendered natively with Direct2D and the Reze Typst engine: no web view. Preferences are kept in %LOCALAPPDATA%\\Reze. Formerly Super MD: your notes and settings carry over.",
+                        ),
+                    ],
+                },
+                Group { heading: "", rows: vec![Row::new("", "").line(&[(REPORT_BUG, 170, 40)])] },
+            ],
         ),
     }
 }
@@ -986,7 +992,6 @@ struct Placed {
     cards: Vec<(RECT, [i32; 4])>,
     texts: Vec<(RECT, String, u8)>,
     controls: Vec<(i32, RECT)>,
-    logo: Option<RECT>,
     height: i32,
 }
 
@@ -1018,10 +1023,6 @@ unsafe fn place(hwnd: HWND, state: &Dialog) -> Placed {
         let h = measure(hwnd, state.fonts.1, &intro, width);
         out.texts.push((rect(left, y, width, h), intro, 1));
         y += h + 16;
-    }
-    if page == P_ABOUT {
-        out.logo = Some(rect(left, y, 72, 72));
-        y += 88;
     }
     let hidden: Vec<i32> = state.hidden.borrow().clone();
     for mut group in groups {
@@ -1339,10 +1340,6 @@ unsafe fn sheet_paint(hwnd: HWND, state: &Dialog) {
             mix(style.background, style.text, 12),
             None,
         );
-        if let Some(logo) = placed.logo.filter(|logo| logo.top >= HEADER) {
-            let mark = if style.dark { include_str!("../reze-mark-dark.svg") } else { include_str!("../reze-mark.svg") };
-            canvas.svg(scaled(&logo), mark);
-        }
     });
     SetBkMode(dc, TRANSPARENT as i32);
     let old = SelectObject(dc, state.fonts.0);
