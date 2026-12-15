@@ -218,6 +218,8 @@ const ICONS: &[(&str, &str)] = icons![
     "Code", "FindNext", "FindPrevious", "FindReplace", "WholeWord", "Regex",
     // Settings' sections, as GTK's and Windows'.
     "Palette", "MenuBook", "EditNote", "Keyboard", "Info", "DownloadSimple", "Accessibility", "HardDrive", "Translate", "SmartToy",
+    // The ⋮ menu's, as GTK's.
+    "Image",
 ];
 
 /// A colour as sRGB bytes, as it resolves now (dynamic system colours
