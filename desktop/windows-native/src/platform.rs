@@ -2581,6 +2581,9 @@ impl Window {
             }
             start += length + 1;
         }
+        // Frozen, Rich Edit lays the note out once at the end instead of
+        // after each paragraph's new indent, as folding and Live do.
+        let frozen = whole && document.as_ref().is_some_and(|document| document.Freeze().is_ok());
         if whole {
             // One reset for every paragraph, then only the lines with a list
             // or quote marker: no per-line read back (EM_SETSEL plus
@@ -2601,6 +2604,11 @@ impl Window {
             format.Base.dxOffset = offset;
             SendMessageW(source, EM_SETSEL, at, at as isize);
             SendMessageW(source, EM_SETPARAFORMAT, 0, &format as *const PARAFORMAT2 as isize);
+        }
+        if frozen {
+            if let Some(document) = &document {
+                let _ = document.Unfreeze();
+            }
         }
         SendMessageW(source, EM_SETSEL, from as usize, to as isize);
         if whole {
