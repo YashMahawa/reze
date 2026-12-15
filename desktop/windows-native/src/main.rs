@@ -54,7 +54,8 @@ mod notice;
 mod platform;
 #[cfg(windows)]
 mod presenter;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
 mod shortcuts;
 #[cfg(any(windows, test))]
 mod projection;
