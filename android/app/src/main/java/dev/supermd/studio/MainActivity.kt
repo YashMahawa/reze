@@ -2891,18 +2891,18 @@ internal const val TOP_BAR_NARROW_DP = 360
             }
             if (section == "Writing & shortcuts") SettingsGroup(stringResource(R.string.writing)) {
                 SwitchRow(stringResource(R.string.typewriter_scrolling), state.typewriterScroll, onChange = model::typewriterScroll)
+                Text(stringResource(R.string.typewriter_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 // Read by the Source editor on its next bind (Settings closing rebinds it).
                 val writingPrefs = LocalContext.current.getSharedPreferences("studio", 0)
                 var lineNumbers by remember { mutableStateOf(writingPrefs.getBoolean("sourceLineNumbers", true)) }
                 SwitchRow(stringResource(R.string.source_line_numbers), lineNumbers) { lineNumbers = it; writingPrefs.edit().putBoolean("sourceLineNumbers", it).apply() }
-                Text(stringResource(R.string.typewriter_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 SwitchRow(stringResource(R.string.spell_check), state.spellCheck) { model.writing(spellCheck = it) }
                 SwitchRow(stringResource(R.string.grammar_check), state.grammarCheck) { model.writing(grammarCheck = it) }
+                Text(stringResource(R.string.spelling_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 SwitchRow(stringResource(R.string.youtube_cards), state.youtubeCards, onChange = model::youtubeCards)
                 Text(stringResource(R.string.youtube_cards_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 SwitchRow(stringResource(R.string.latex_autofix), state.latexAutofix, onChange = model::latexAutofix)
                 Text(stringResource(R.string.latex_autofix_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(R.string.spelling_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (section == "Writing & shortcuts") SettingsGroup(stringResource(R.string.selected_text)) {
                 Choice(stringResource(R.string.selection_assistant), state.selectionAssistant, SelectionActions.assistants, model::selectionAssistant)
@@ -3274,7 +3274,21 @@ internal const val TOP_BAR_NARROW_DP = 360
 
 @Composable internal fun Choice(label: String, value: String, choices: List<Pair<String,String>>, change: (String) -> Unit) {
     Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-    // A long row (Paper: A3 to Executive) scrolls sideways, its cut edge faded.
+    // Up to four choices share the width in equal segments, as on the desktop
+    // (a long name wraps, never clips); a long row (Paper: A3 to Executive)
+    // scrolls sideways, its cut edge faded.
+    if (choices.size <= 4) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+            choices.forEachIndexed { index, (key, name) ->
+                ToggleButton(checked = value == key, onCheckedChange = { change(key) }, shapes = connectedShapes(index, choices.lastIndex), colors = connectedColors(),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton }) {
+                    Text(name, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+        }
+        return
+    }
     val scroll = rememberScrollState()
     Row(Modifier.sidewaysFade(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         choices.forEachIndexed { index, (key, name) ->
