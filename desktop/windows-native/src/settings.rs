@@ -361,6 +361,9 @@ struct Dialog {
     release: RefCell<String>,
     storage: RefCell<Vec<(String, String, u64, bool)>>,
     storage_status: RefCell<String>,
+    /// The regenerable cache's size (GTK's first Storage line), measured
+    /// once per sheet and again after Clear cache.
+    cache_size: Cell<Option<u64>>,
     python: RefCell<PyPage>,
     agents: agents::Page,
     apply: &'static dyn Fn(Values) -> Style,
@@ -408,7 +411,8 @@ pub unsafe fn open(owner: HWND, values: Values, style: Style, apply: &dyn Fn(Val
         update: RefCell::new(crate::i18n::tr("This copy updates by hand: Reze shows new releases here, and you download them from GitHub.").to_owned()),
         release: RefCell::new(String::new()),
         storage: RefCell::new(Vec::new()),
-        storage_status: RefCell::new(crate::i18n::tr("No inventory has been run.").to_owned()),
+        storage_status: RefCell::new(String::new()),
+        cache_size: Cell::new(None),
         python: RefCell::new(PyPage::default()),
         agents: agents::Page::default(),
         apply,
@@ -467,6 +471,7 @@ const RELEASES: i32 = 1747;
 /// About › Report a bug: GitHub's new-issue page.
 const REPORT_BUG: i32 = 1749;
 const STORAGE_SCAN: i32 = 1748;
+const STORAGE_CLEAR: i32 = 1733;
 /// The sheet's close button, top right, as GTK's.
 const CLOSE: i32 = IDCANCEL;
 const UPDATE_EVENT: u32 = WM_APP + 41;
@@ -808,7 +813,8 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
                     Group {
                         heading: "Python to use",
                         rows: vec![chosen
-                            .line(&[(PY_LIST, 0, 128)])
+                            // GTK's list shows every Python, no scrolling.
+                            .line(&[(PY_LIST, 0, 64 * python.found.len().clamp(1, 8) as i32)])
                             .line(&[(PY_BROWSE, 220, 36), (PY_INSTALL, 170, 36), (PY_REMOVE_OWN, 220, 36)])],
                     },
                     Group {
@@ -840,21 +846,29 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
             )
         }
         P_STORAGE => {
+            // GTK's page: the cache's size, Clear cache and Show details;
+            // the inventory below once asked for.
+            let cached = state.cache_size.get().unwrap_or_else(|| {
+                let size = cache_size();
+                state.cache_size.set(Some(size));
+                size
+            });
             let mut rows = vec![{
-                let mut scan = Row::new("App storage", "");
-                scan.help = state.storage_status.borrow().clone();
-                scan.line(&[(STORAGE_SCAN, 210, 36)])
+                let cache = Row::new(&format!("{}: {}", tr("Cached previews and thumbnails"), human_size(cached)), "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.");
+                cache.line(&[(STORAGE_CLEAR, 140, 36), (STORAGE_SCAN, 150, 36)])
             }];
+            if !state.storage_status.borrow().is_empty() {
+                let mut status = Row::new("", "");
+                status.help = state.storage_status.borrow().clone();
+                rows.push(status);
+            }
             for (name, path, size, protected) in state.storage.borrow().iter() {
                 let mut row = Row::new(name, "");
                 row.help = path.clone();
                 row.value = format!("{} · {}", human_size(*size), tr(if *protected { "Protected" } else { "Clearable" }));
                 rows.push(row);
             }
-            (
-                intro("Inspect the data this app keeps. Notes, settings, fonts and agent sessions are protected; only regenerable caches can be cleared."),
-                vec![Group { heading: "", rows }],
-            )
+            (String::new(), vec![Group { heading: "App storage", rows }])
         }
         P_AGENTS => agents::model(state),
         P_SHORTCUTS => (
@@ -895,6 +909,27 @@ fn human_size(bytes: u64) -> String {
 
 /// What Reze keeps under %LOCALAPPDATA%\Reze, as GTK's Storage page; a
 /// bounded walk, so a huge folder cannot stall the sheet.
+/// %LOCALAPPDATA%\Reze\cache: YouTube thumbnails and fetched pictures.
+fn cache_folder() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).map(|base| base.join("Reze").join("cache"))
+}
+
+/// The cache's size, a bounded walk.
+fn cache_size() -> u64 {
+    fn walk(path: &std::path::Path, budget: &mut usize) -> u64 {
+        if *budget == 0 {
+            return 0;
+        }
+        *budget -= 1;
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_dir() => std::fs::read_dir(path).map(|entries| entries.flatten().map(|entry| walk(&entry.path(), budget)).sum()).unwrap_or(0),
+            Ok(meta) => meta.len(),
+            Err(_) => 0,
+        }
+    }
+    cache_folder().map_or(0, |folder| walk(&folder, &mut 20_000))
+}
+
 fn inventory() -> (Vec<(String, String, u64, bool)>, usize) {
     fn size(path: &std::path::Path, budget: &mut usize) -> u64 {
         if *budget == 0 {
@@ -1129,6 +1164,8 @@ unsafe fn position(hwnd: HWND) {
     }
     layout.place(CLOSE, layout.width - 54, 14, 40, 40);
     let placed = place(hwnd, state);
+    // An empty cache has nothing to clear (GTK's insensitive button).
+    windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(GetDlgItem(hwnd, STORAGE_CLEAR), i32::from(state.cache_size.get().unwrap_or(0) > 0));
     // Keep the page inside its scroll range after a resize or a shorter page.
     let room = layout.height - HEADER;
     let limit = (placed.height - HEADER - room).max(0);
@@ -1771,7 +1808,8 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     button(PY_FIX, "Make a private environment");
     button(RELEASES, "Open latest release on GitHub");
     button(REPORT_BUG, "Report a bug");
-    button(STORAGE_SCAN, "Inspect app storage");
+    button(STORAGE_SCAN, "Show details");
+    button(STORAGE_CLEAR, "Clear cache");
     for index in 0..reze_services::shortcuts::SHORTCUTS.len() as i32 {
         let chip = button(SHORTCUT_KEY + index, "");
         windows_sys::Win32::UI::Shell::SetWindowSubclass(chip, Some(chip_proc), 9, 0);
@@ -2067,6 +2105,15 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
             windows_sys::Win32::UI::Shell::ShellExecuteW(hwnd, windows_sys::w!("open"), wide(reze_services::REPORT_BUG_URL).as_ptr(), null(), null(), SW_SHOWNORMAL);
             return 1;
         }
+        WM_COMMAND if (w & 0xffff) as i32 == STORAGE_CLEAR && (w >> 16) == 0 => {
+            // Only the regenerable cache: notes, settings and fonts stay.
+            if let Some(folder) = cache_folder().filter(|folder| folder.is_dir()) {
+                let _ = std::fs::remove_dir_all(&folder);
+            }
+            state.cache_size.set(None);
+            position(hwnd);
+            return 1;
+        }
         WM_COMMAND if (w & 0xffff) as i32 == STORAGE_SCAN && (w >> 16) == 0 => {
             let (found, scanned) = inventory();
             *state.storage_status.borrow_mut() = if found.is_empty() {
@@ -2088,7 +2135,8 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
         }
         WM_MEASUREITEM if l != 0 => {
             let item = &mut *(l as *mut windows_sys::Win32::UI::Controls::MEASUREITEMSTRUCT);
-            item.itemHeight = scale(hwnd, 40) as u32;
+            // Pythons take GTK's two-line rows.
+            item.itemHeight = scale(hwnd, if item.CtlID as i32 == PY_LIST { 64 } else { 40 }) as u32;
             return 1;
         }
         WM_COMMAND if (w >> 16) == SLIDER_MOVED => {
@@ -2815,12 +2863,16 @@ unsafe fn draw_list_row(state: &Dialog, item: &DRAWITEMSTRUCT) {
     if item.itemID == u32::MAX {
         return;
     }
+    let pythons = item.CtlID as i32 == PY_LIST;
     let chosen = item.itemState & windows_sys::Win32::UI::Controls::ODS_SELECTED != 0;
-    let (fill, ink) = if chosen { (style.secondary, style.on_secondary) } else { (field_color(&style), style.text) };
+    // GTK's Python rows sit on the sheet, the chosen one a tonal pill;
+    // other lists keep their field.
+    let ground = if pythons { style.card } else { field_color(&style) };
+    let (fill, ink) = if chosen { (style.secondary, style.on_secondary) } else { (ground, style.text) };
     let r = item.rcItem;
     let inset = RECT { left: r.left + 2, top: r.top + 2, right: r.right - 2, bottom: r.bottom - 2 };
-    let _ = state.chrome.paint(item.hDC, r, field_color(&style), |canvas| {
-        canvas.rounded(inset, scale(item.hwndItem, 10) as f32, fill, None);
+    let _ = state.chrome.paint(item.hDC, r, ground, |canvas| {
+        canvas.rounded(inset, scale(item.hwndItem, if pythons { 20 } else { 10 }) as f32, fill, None);
     });
     let length = SendMessageW(item.hwndItem, LB_GETTEXTLEN, item.itemID as usize, 0).max(0) as usize;
     let mut text = vec![0u16; length + 1];
@@ -2829,9 +2881,25 @@ unsafe fn draw_list_row(state: &Dialog, item: &DRAWITEMSTRUCT) {
     SetBkMode(item.hDC, TRANSPARENT as i32);
     SetTextColor(item.hDC, ink);
     let mut rect = RECT { left: r.left + scale(item.hwndItem, 16), right: r.right - scale(item.hwndItem, 44), ..r };
-    DrawTextW(item.hDC, text.as_ptr(), length as i32, &mut rect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    let label = String::from_utf16_lossy(&text[..length]);
+    match label.split_once(" — ").filter(|_| pythons) {
+        Some((name, detail)) => {
+            // The name, then "System · folder" under it, muted.
+            let middle = (r.top + r.bottom) / 2;
+            let name: Vec<u16> = name.encode_utf16().collect();
+            let mut top = RECT { top: middle - scale(item.hwndItem, 24), bottom: middle, ..rect };
+            DrawTextW(item.hDC, name.as_ptr(), name.len() as i32, &mut top, DT_SINGLELINE | DT_BOTTOM | DT_NOPREFIX | DT_END_ELLIPSIS);
+            SetTextColor(item.hDC, mix(ink, fill, 30));
+            let detail: Vec<u16> = detail.encode_utf16().collect();
+            let mut bottom = RECT { top: middle + scale(item.hwndItem, 2), bottom: middle + scale(item.hwndItem, 24), ..rect };
+            DrawTextW(item.hDC, detail.as_ptr(), detail.len() as i32, &mut bottom, DT_SINGLELINE | DT_TOP | DT_NOPREFIX | DT_PATH_ELLIPSIS);
+        }
+        None => {
+            DrawTextW(item.hDC, text.as_ptr(), length as i32, &mut rect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
+    }
     SelectObject(item.hDC, old);
-    if chosen && item.CtlID as i32 == PY_LIST {
+    if chosen && pythons {
         let size = scale(item.hwndItem, 20);
         state.icons.borrow_mut().draw(
             Icon::SelectAll,
@@ -2839,7 +2907,7 @@ unsafe fn draw_list_row(state: &Dialog, item: &DRAWITEMSTRUCT) {
             r.right - scale(item.hwndItem, 16) - size,
             (r.top + r.bottom - size) / 2,
             size,
-            ink,
+            style.accent,
             fill,
         );
     }
