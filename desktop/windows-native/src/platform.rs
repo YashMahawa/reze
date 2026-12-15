@@ -874,7 +874,8 @@ impl Window {
         let replace_open = find_open && editing && self.replace_shown.get();
         let s = |value: i32| self.scale(parent, value);
         let find_top = top;
-        let band = if find_open { s(72) + if replace_open { s(48) } else { 0 } } else { 0 };
+        // Room above and below the card for GTK's float and its shadow.
+        let band = if find_open { s(86) + if replace_open { s(48) } else { 0 } } else { 0 };
         let top = top + band;
         let height = (client.bottom - top).max(0);
         let left = ((width - s(900)) / 2).max(s(24));
@@ -883,9 +884,9 @@ impl Window {
         let card_width = (right - left).min(s(760));
         let card = RECT {
             left: (width - card_width) / 2,
-            top: find_top + s(6),
+            top: find_top + s(14),
             right: (width + card_width) / 2,
-            bottom: find_top + band - s(4),
+            bottom: find_top + band - s(10),
         };
         let (pad, size, gap) = (s(11), s(40), s(6));
         let row = card.top + pad;
@@ -2306,7 +2307,16 @@ impl Window {
             .is_some_and(|canvas| {
                 canvas
                     .paint(hdc, band, colors.canvas, |canvas| {
-                        canvas.rounded(card, radius, colors.surface, Some(mix(colors.surface, colors.outline, 30)));
+                        // GTK's elevated card: a soft shadow under it, drawn
+                        // as widening rings fading into the page.
+                        let step = self.scale(parent, 1).max(1);
+                        for ring in (1..=6).rev() {
+                            let spread = ring * step;
+                            let shade = mix(colors.canvas, colors.text, (7 - ring) as u32);
+                            let rect = RECT { left: card.left - spread, top: card.top - spread + 2 * step, right: card.right + spread, bottom: card.bottom + spread + 2 * step };
+                            canvas.rounded(rect, radius + spread as f32, shade, None);
+                        }
+                        canvas.rounded(card, radius, colors.surface, Some(mix(colors.surface, colors.outline, 45)));
                         for (rect, id) in [(field, FIND_ENTRY), (replace, REPLACE_ENTRY)] {
                             if rect.right > rect.left {
                                 let focused = focus == GetDlgItem(parent, id as i32);
