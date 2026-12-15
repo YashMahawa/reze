@@ -249,6 +249,7 @@ impl Cloud {
                 match cloud_mcp::expired_quick_url() {
                     Some(url) if !named => tr("Your last link ({host}) stopped working when Reze quit. Quick links change every time: get a new one and give it to your agents.")
                         .replace("{host}", url.trim_start_matches("https://")),
+                    _ if named && cloud_mcp::hostname().trim().is_empty() => tr("Add the tunnel’s hostname and token below."),
                     _ if named => tr("Publishes this computer at {host}.").replace("{host}", &cloud_mcp::hostname()),
                     _ => tr("Get a public MCP link in a few seconds. No account needed."),
                 },

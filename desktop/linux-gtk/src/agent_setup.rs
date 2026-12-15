@@ -781,6 +781,7 @@ fn show_cloud(widgets: &CloudWidgets, status: &Status) {
                     "Your last link ({host}) stopped working when Reze quit. Quick links change every time: get a new one and give it to your agents.",
                     host = url.trim_start_matches("https://")
                 ),
+                _ if named && cloud_mcp::hostname().trim().is_empty() => tr("Add the tunnel’s hostname and token below.").to_owned(),
                 _ if named => trf!("Publishes this computer at {host}.", host = cloud_mcp::hostname()),
                 _ => tr("Get a public MCP link in a few seconds. No account needed.").to_owned(),
             },

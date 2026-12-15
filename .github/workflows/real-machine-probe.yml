@@ -153,6 +153,8 @@ jobs:
               return found;
             }
             public static void Click(RECT r) { SetCursorPos((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+            // Wheel `notches` down over the middle of the screen's right half (a Settings page).
+            public static void Wheel(int notches) { SetCursorPos(1100, 600); for (int i = 0; i < notches; i++) { mouse_event(0x0800, 0, 0, -120, UIntPtr.Zero); System.Threading.Thread.Sleep(60); } }
           }
           '@
           New-Item -ItemType Directory -Force probe | Out-Null
@@ -211,6 +213,9 @@ jobs:
               # Settings › AI agents (host and token show once a tunnel is chosen).
               Command 'ai agents'
               Shot "fields-agents-$theme"
+              # The named tunnel's host and token sit under the agents list.
+              [Fields]::Wheel(25); Start-Sleep -Milliseconds 800
+              Shot "fields-agents-tunnel-$theme"
               Field 0 "fields-agents-host-$theme" 'notes.example.org'
               Field 1 "fields-agents-token-$theme" 'abc123'
               Keys '{ESC}' 800
