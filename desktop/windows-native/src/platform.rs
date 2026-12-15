@@ -2520,16 +2520,6 @@ impl Window {
         if whole {
             SendMessageW(source, EM_SETEVENTMASK, 0, 0);
             SendMessageW(source, WM_SETREDRAW, 0, 0);
-            // One reset for every paragraph, then only the lines with a list
-            // or quote marker: no per-line read back (EM_SETSEL plus
-            // EM_GETPARAFORMAT for each of a long note's lines was most of
-            // a mode switch).
-            let mut format = PARAFORMAT2::default();
-            format.Base.cbSize = std::mem::size_of::<PARAFORMAT2>() as u32;
-            format.Base.dwMask = PFM_OFFSET;
-            format.Base.dxOffset = 0;
-            SendMessageW(source, EM_SETSEL, 0, -1);
-            SendMessageW(source, EM_SETPARAFORMAT, 0, &format as *const PARAFORMAT2 as isize);
         }
         let x_at = |index: usize| {
             let mut point = POINT::default();
@@ -2546,6 +2536,7 @@ impl Window {
                 at < start
             }).unwrap_or(lines.len().saturating_sub(1))
         });
+        let mut hangs: Vec<(usize, i32)> = Vec::new();
         let mut start = 0usize;
         for (index, line) in lines.iter().enumerate() {
             let length = line.encode_utf16().count();
@@ -2567,14 +2558,11 @@ impl Window {
                     (x_at(start + marker) - x_at(start + quoted)).max(0) * 1440 / dpi
                 };
                 if whole {
-                    // Every paragraph is at 0 already.
+                    // Every paragraph is at 0 already; set them after
+                    // measuring all, so a format change never makes the
+                    // next measurement lay the note out again.
                     if offset > 15 {
-                        let mut format = PARAFORMAT2::default();
-                        format.Base.cbSize = std::mem::size_of::<PARAFORMAT2>() as u32;
-                        format.Base.dwMask = PFM_OFFSET;
-                        format.Base.dxOffset = offset;
-                        SendMessageW(source, EM_SETSEL, start, start as isize);
-                        SendMessageW(source, EM_SETPARAFORMAT, 0, &format as *const PARAFORMAT2 as isize);
+                        hangs.push((start, offset));
                     }
                     start += length + 1;
                     continue;
@@ -2592,6 +2580,27 @@ impl Window {
                 }
             }
             start += length + 1;
+        }
+        if whole {
+            // One reset for every paragraph, then only the lines with a list
+            // or quote marker: no per-line read back (EM_SETSEL plus
+            // EM_GETPARAFORMAT for each of a long note's lines was most of
+            // a mode switch). A hang never moves a line's first character,
+            // so the measurements above still hold.
+            let mut format = PARAFORMAT2::default();
+            format.Base.cbSize = std::mem::size_of::<PARAFORMAT2>() as u32;
+            format.Base.dwMask = PFM_OFFSET;
+            format.Base.dxOffset = 0;
+            SendMessageW(source, EM_SETSEL, 0, -1);
+            SendMessageW(source, EM_SETPARAFORMAT, 0, &format as *const PARAFORMAT2 as isize);
+        }
+        for (at, offset) in hangs {
+            let mut format = PARAFORMAT2::default();
+            format.Base.cbSize = std::mem::size_of::<PARAFORMAT2>() as u32;
+            format.Base.dwMask = PFM_OFFSET;
+            format.Base.dxOffset = offset;
+            SendMessageW(source, EM_SETSEL, at, at as isize);
+            SendMessageW(source, EM_SETPARAFORMAT, 0, &format as *const PARAFORMAT2 as isize);
         }
         SendMessageW(source, EM_SETSEL, from as usize, to as isize);
         if whole {
