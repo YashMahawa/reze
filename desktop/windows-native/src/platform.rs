@@ -2513,7 +2513,12 @@ impl Window {
         let populating = self.populating.replace(true);
         let started = std::time::Instant::now();
         let whole = near.is_none();
+        // No selection or change notifications for the moves below: each
+        // EM_SETSEL otherwise reaches the window as EN_SELCHANGE.
+        const EM_GETEVENTMASK: u32 = WM_USER + 59;
+        let mask = if whole { SendMessageW(source, EM_GETEVENTMASK, 0, 0) } else { 0 };
         if whole {
+            SendMessageW(source, EM_SETEVENTMASK, 0, 0);
             SendMessageW(source, WM_SETREDRAW, 0, 0);
             // One reset for every paragraph, then only the lines with a list
             // or quote marker: no per-line read back (EM_SETSEL plus
@@ -2589,7 +2594,8 @@ impl Window {
             start += length + 1;
         }
         SendMessageW(source, EM_SETSEL, from as usize, to as isize);
-        if near.is_none() {
+        if whole {
+            SendMessageW(source, EM_SETEVENTMASK, 0, mask);
             SendMessageW(source, WM_SETREDRAW, 1, 0);
             InvalidateRect(source, null(), 1);
         }
