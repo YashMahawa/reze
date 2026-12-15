@@ -932,7 +932,11 @@ fn language_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
     }
     page.addSubview(&popup);
     y += 44.0;
-    text(mtm, &page, "Restart Reze to apply.", 24.0, y, 540.0, 15.0, false, true);
+    y += text(mtm, &page, "Restart Reze to apply.", 24.0, y, 540.0, 15.0, false, true) + 14.0;
+    // GTK's note on scripts; the spelling is macOS's own dictionaries.
+    let rtl = "Notes can be written in any language and script. Right-to-left paragraphs (Arabic, Hebrew, Urdu) align on their own.";
+    y += text(mtm, &page, rtl, 24.0, y, 540.0, 15.0, false, true);
+    page.setFrameSize(NSSize::new(page.frame().size.width, y + 16.0));
     page
 }
 
