@@ -634,7 +634,7 @@ internal class NativeLiveEditor(
             val ink = if (quiet) look.faint else typed ?: look.accent
             cardPaint.style = Paint.Style.FILL
             if (quiet) { cardPaint.color = (ink and 0x00ffffff) or (0x0d shl 24) }
-            else cardPaint.color = if (typed != null) (typed and 0x00ffffff) or (0x14 shl 24) else look.tint
+            else cardPaint.color = (ink and 0x00ffffff) or (0x14 shl 24) // Read's 8% wash, in light and dark
             canvas.drawPath(path, cardPaint)
             cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = density
             cardPaint.color = (ink and 0x00ffffff) or ((if (quiet) 0x4d else 0x59) shl 24)
@@ -819,8 +819,9 @@ internal class NativeLiveEditor(
                     super.onTouchEvent(cancel)
                     cancel.recycle()
                     // Live edits on a double tap (reading stays a tap away);
-                    // Source is plain Markdown, so one tap places the caret.
-                    val second = sourceMode || event.eventTime - lastTap < android.view.ViewConfiguration.getDoubleTapTimeout() &&
+                    // Source is plain Markdown, so one tap places the caret; so
+                    // does a tap on an empty note, which has nothing to read.
+                    val second = sourceMode || text.isNullOrEmpty() || event.eventTime - lastTap < android.view.ViewConfiguration.getDoubleTapTimeout() &&
                         kotlin.math.hypot(event.x - lastTapX, event.y - lastTapY) < slop * 4
                     if (second) {
                         // A double tap on a card or picture edits it: its source is
