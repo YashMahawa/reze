@@ -284,6 +284,20 @@ impl DocumentWindow {
         // moves insert, LaTeX repair and share into this menu.
         let compact = Rc::new(Cell::new(false));
         let narrow = compact.clone();
+        // Below 600 px (down to a 360 px window) open folder, undo, redo and
+        // find move into the menu too; their buttons stay the menu's target.
+        let tiny = Rc::new(Cell::new(false));
+        let tiny_menu = tiny.clone();
+        for (name, button) in [("tiny-open-folder", &open_folder), ("tiny-find", &find_button), ("tiny-undo", &undo), ("tiny-redo", &redo)] {
+            let action = gio::SimpleAction::new(name, None);
+            let button = button.downgrade();
+            action.connect_activate(move |_, _| {
+                if let Some(button) = button.upgrade() {
+                    button.emit_clicked();
+                }
+            });
+            note_actions.add_action(&action);
+        }
         let menu_actions = note_actions.clone();
         let counted = source.downgrade();
         more.connect_clicked(move |button| {
@@ -300,6 +314,14 @@ impl DocumentWindow {
                 ("smd-save-symbolic", tr("Save as"), save_as.as_str(), "note.save-as"),
                 ("smd-file-symbolic", tr("Quick switcher"), switcher.as_str(), "note.quick-switcher"),
             ];
+            if tiny_menu.get() {
+                items.splice(0..0, [
+                    ("smd-folder-symbolic", tr("Open folder"), "", "note.tiny-open-folder"),
+                    ("smd-find-symbolic", tr("Find in note"), "", "note.tiny-find"),
+                    ("smd-undo-symbolic", tr("Undo"), "", "note.tiny-undo"),
+                    ("smd-redo-symbolic", tr("Redo"), "", "note.tiny-redo"),
+                ]);
+            }
             if narrow.get() {
                 items.extend([
                     ("smd-math-operations-symbolic", tr("Fix LaTeX"), "", "note.latex-repair"),
@@ -335,7 +357,13 @@ impl DocumentWindow {
         chrome::on_width(&header.handle, {
             let (open, export, repair, share) =
                 (open.downgrade(), export.downgrade(), repair.downgrade(), share.downgrade());
+            let spare = [open_folder.downgrade(), find_button.downgrade(), undo.downgrade(), redo.downgrade()];
             move |width| {
+                if width != 0 && tiny.replace(width < 600) != (width < 600) {
+                    for button in spare.iter().filter_map(|button| button.upgrade()) {
+                        button.set_visible(width >= 600);
+                    }
+                }
                 let narrow = width < 1060;
                 if compact.replace(narrow) == narrow && width != 0 {
                     return;
@@ -743,7 +771,19 @@ impl DocumentWindow {
         if let (Some(split), Some(read)) = (split_button.take(), read_button.take()) {
             let slider = document.toolbar.first_child().and_then(|row| zoom_slider(&row));
             let read = read.downgrade();
+            // Below 600 px the zoom box, fullscreen and centre lock give their
+            // room to the mode pills (their shortcuts stay), and the reload
+            // banner stacks its buttons under the message.
+            let (controls, banner) = (view_controls.downgrade(), document.conflict_bar.child().and_downcast::<gtk::Box>().map(|b| b.downgrade()));
             chrome::on_width(&document.toolbar, move |width| {
+                if width > 0 {
+                    if let Some(controls) = controls.upgrade() {
+                        controls.set_visible(width >= 600);
+                    }
+                    if let Some(banner) = banner.as_ref().and_then(|b| b.upgrade()) {
+                        banner.set_orientation(if width >= 600 { gtk::Orientation::Horizontal } else { gtk::Orientation::Vertical });
+                    }
+                }
                 let wide = width >= 1000;
                 split.set_visible(wide);
                 if let Some(slider) = &slider {
@@ -3778,6 +3818,24 @@ fn main() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
     app.connect_startup(|app| {
+        if std::env::var_os("PROBE_MIN").is_some() {
+            let app = app.clone();
+            let a2 = app.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_secs(2), move || { for w in a2.windows() { w.set_default_size(360, 700); } });
+            glib::timeout_add_local_once(std::time::Duration::from_secs(4), move || {
+                fn walk(widget: &gtk::Widget, depth: usize) {
+                    let (min, _, _, _) = widget.measure(gtk::Orientation::Horizontal, -1);
+                    if min >= 24 && widget.is_visible() && depth < 13 {
+                        eprintln!("PROBE {:depth$}{} {:?} min={min} req={}", "", widget.type_().name(), widget.css_classes(), widget.width_request(), depth = depth);
+                    }
+                    let mut child = widget.first_child();
+                    while let Some(c) = child { walk(&c, depth + 1); child = c.next_sibling(); }
+                }
+                for w in app.windows() { eprintln!("PROBE window {:?} {}", w.title(), w.width()); walk(w.upcast_ref(), 0); }
+                std::process::exit(0);
+            });
+        }
+
         memory::start_reports();
         i18n::init();
         shortcuts::apply(app);
