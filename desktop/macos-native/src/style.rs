@@ -1805,9 +1805,10 @@ pub fn source(text: &str, ink: &Ink) -> Retained<NSMutableAttributedString> {
 /// another face or size, so the text keeps the editor's grid.
 fn colour_source(out: &NSMutableAttributedString, text: &str, ink: &Ink, size: f64) {
     use objc2_app_kit::{NSFontAttributeName, NSForegroundColorAttributeName, NSStrikethroughStyleAttributeName, NSUnderlineStyleAttributeName};
-    // The rich layout marks callout titles too; markers go on last, faint.
+    // The rich layout marks callout titles too; markers and maths commands
+    // go on last, over what they sit in.
     let mut spans = smd_document::live_layout(text, true).0;
-    spans.sort_by_key(|span| span.style == smd_document::LiveStyle::Marker);
+    spans.sort_by_key(|span| matches!(span.style, smd_document::LiveStyle::Marker | smd_document::LiveStyle::MathCommand));
     if spans.is_empty() || out.length() != text.encode_utf16().count() {
         return;
     }
@@ -1824,6 +1825,14 @@ fn colour_source(out: &NSMutableAttributedString, text: &str, ink: &Ink, size: f
     let italic = manager.convertFont_toHaveTrait(&crate::chrome::mono_plain(size, 400.0), objc2_app_kit::NSFontTraitMask::ItalicFontMask);
     let single = NSNumber::new_isize(1);
     let regular = crate::chrome::mono_plain(size, 400.0);
+    // GTK's Source palette, shared (smd_document::syntax::source_ink).
+    let palette = smd_document::syntax::source_ink(ink.dark);
+    let hex = |value: &str| {
+        let [r, g, b] = smd_document::syntax::rgb(value).map(|c| f64::from(c) / 255.0);
+        NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0)
+    };
+    let heading = palette.heading.map_or_else(|| ink.accent.clone(), hex);
+    let (marker, link, code, math, command) = (hex(palette.marker), hex(palette.link), hex(palette.code), hex(palette.math), hex(palette.command));
     for span in &spans {
         let (start, end) = (span.bytes.start.min(text.len()), span.bytes.end.min(text.len()));
         if start >= end || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
@@ -1832,24 +1841,28 @@ fn colour_source(out: &NSMutableAttributedString, text: &str, ink: &Ink, size: f
         let range = objc2_foundation::NSRange::new(units[start], units[end] - units[start]);
         unsafe {
             match span.style {
-                smd_document::LiveStyle::Heading(_) | smd_document::LiveStyle::CalloutTitle => {
+                smd_document::LiveStyle::Heading(_) => {
+                    out.addAttribute_value_range(NSFontAttributeName, &bold, range);
+                    out.addAttribute_value_range(NSForegroundColorAttributeName, &heading, range);
+                }
+                smd_document::LiveStyle::CalloutTitle => {
                     out.addAttribute_value_range(NSFontAttributeName, &bold, range);
                     out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.accent, range);
                 }
-                // `#`, `**`, `[!NOTE]`: quiet, as GTK's Source.
-                smd_document::LiveStyle::Marker => {
+                // `#`, `**`, `[!NOTE]`, fences and properties, as GTK's Source.
+                smd_document::LiveStyle::Marker | smd_document::LiveStyle::Properties => {
                     out.addAttribute_value_range(NSFontAttributeName, &regular, range);
-                    out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.faint, range);
+                    out.addAttribute_value_range(NSForegroundColorAttributeName, &marker, range);
                 }
+                smd_document::LiveStyle::Code => out.addAttribute_value_range(NSForegroundColorAttributeName, &code, range),
                 smd_document::LiveStyle::Bold => out.addAttribute_value_range(NSFontAttributeName, &bold, range),
                 smd_document::LiveStyle::Italic => out.addAttribute_value_range(NSFontAttributeName, &italic, range),
                 smd_document::LiveStyle::Strike => out.addAttribute_value_range(NSStrikethroughStyleAttributeName, &single, range),
-                smd_document::LiveStyle::Math | smd_document::LiveStyle::MathCommand => {
-                    out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.accent, range)
-                }
+                smd_document::LiveStyle::Math => out.addAttribute_value_range(NSForegroundColorAttributeName, &math, range),
+                smd_document::LiveStyle::MathCommand => out.addAttribute_value_range(NSForegroundColorAttributeName, &command, range),
                 smd_document::LiveStyle::Link => {
                     out.addAttribute_value_range(NSUnderlineStyleAttributeName, &single, range);
-                    out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.accent, range);
+                    out.addAttribute_value_range(NSForegroundColorAttributeName, &link, range);
                 }
                 _ => {}
             }

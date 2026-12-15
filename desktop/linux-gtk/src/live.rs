@@ -452,11 +452,10 @@ impl LiveEditor {
         let live = self.live.get();
         let (light, accent) = crate::appearance::Skin::callout_appearance();
         let rgba = |hex: &str| gtk::gdk::RGBA::parse(hex).unwrap();
-        let (heading, marker, link, code, math, command) = if light {
-            (accent, rgba("#4f7a28"), rgba("#6a737d"), rgba("#2f6f5e"), rgba("#7a3e9d"), rgba("#1f6f8b"))
-        } else {
-            (rgba("#e06c75"), rgba("#98c379"), rgba("#7d8799"), rgba("#98c379"), rgba("#c678dd"), rgba("#56b6c2"))
-        };
+        // Shared with Windows and macOS (smd_document::syntax::source_ink).
+        let ink = smd_document::syntax::source_ink(!light);
+        let heading = ink.heading.map_or(accent, rgba);
+        let (marker, link, code, math, command) = (rgba(ink.marker), rgba(ink.link), rgba(ink.code), rgba(ink.math), rgba(ink.command));
         // Live reveals the caret line's syntax as Obsidian does: markers in
         // a quiet but legible tone, maths source in the theme accent, both
         // derived from the theme so they read in light and dark alike.

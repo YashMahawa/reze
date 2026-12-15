@@ -157,8 +157,10 @@ impl Projection {
             let extra = (size * (ink.leading - 1.0) - 4.0).max(0.0);
             ((natural + extra) / natural * 20.0).round() as i32
         };
-        let faint = source;
-        let source = faint.is_some();
+        let source = source.is_some();
+        // GTK's Source palette, shared (smd_document::syntax::source_ink).
+        let palette = source.then(|| SourcePalette::new(channels(canvas) < 382, accent));
+        let faint = palette.map(|palette| palette.marker);
         let quiet = blend(ink_text, canvas, 55);
         let mut markers = Vec::new();
         let (spans, decorations) = live_layout(text, true);
@@ -424,7 +426,12 @@ impl Projection {
                     }
                 }
             }
-            for span in &spans {
+            // Maths commands go on after the formula they sit in.
+            let mut ordered: Vec<&LiveSpan> = spans.iter().collect();
+            if source {
+                ordered.sort_by_key(|span| span.style == LiveStyle::MathCommand);
+            }
+            for span in ordered {
                 let start = offsets[span.bytes.start];
                 let end = offsets[span.bytes.end];
                 if start >= paint.end || end <= paint.start {
@@ -471,7 +478,10 @@ impl Projection {
                 } else {
                     accent
                 };
-                let format = if source { source_span(span.style, accent) } else { format_span(span.style, accent, em, quiet) };
+                let format = match &palette {
+                    Some(palette) => source_span(span.style, accent, palette),
+                    None => format_span(span.style, accent, em, quiet),
+                };
                 if let Some(format) = format {
                     apply(
                         edit,
@@ -1184,16 +1194,56 @@ fn plain(ink: u32) -> CHARFORMAT2W {
     style
 }
 
-/// Source's colouring: weight, slant and the accent, never another face or size,
-/// so the text stays on the editor's grid while typing.
-fn source_span(kind: LiveStyle, accent: u32) -> Option<CHARFORMAT2W> {
-    let mut style = CHARFORMAT2W::default();
-    match kind {
-        LiveStyle::Heading(_) | LiveStyle::CalloutTitle => {
-            style.Base.dwMask = CFM_BOLD | CFM_COLOR;
-            style.Base.dwEffects = CFE_BOLD;
-            style.Base.crTextColor = COLORREF(accent);
+/// GTK's Source colours as COLORREFs.
+#[derive(Clone, Copy)]
+struct SourcePalette {
+    heading: u32,
+    marker: u32,
+    link: u32,
+    code: u32,
+    math: u32,
+    command: u32,
+}
+
+impl SourcePalette {
+    fn new(dark: bool, accent: u32) -> Self {
+        let ink = smd_document::syntax::source_ink(dark);
+        let colorref = |hex: &str| {
+            let [r, g, b] = smd_document::syntax::rgb(hex);
+            u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16
+        };
+        Self {
+            heading: ink.heading.map_or(accent, colorref),
+            marker: colorref(ink.marker),
+            link: colorref(ink.link),
+            code: colorref(ink.code),
+            math: colorref(ink.math),
+            command: colorref(ink.command),
         }
+    }
+}
+
+/// Source's colouring: weight, slant and GTK's palette, never another face
+/// or size, so the text stays on the editor's grid while typing.
+fn source_span(kind: LiveStyle, accent: u32, palette: &SourcePalette) -> Option<CHARFORMAT2W> {
+    let mut style = CHARFORMAT2W::default();
+    let colour = |style: &mut CHARFORMAT2W, value: u32| {
+        style.Base.dwMask |= CFM_COLOR;
+        style.Base.crTextColor = COLORREF(value);
+    };
+    match kind {
+        LiveStyle::Heading(_) => {
+            style.Base.dwMask = CFM_BOLD;
+            style.Base.dwEffects = CFE_BOLD;
+            colour(&mut style, palette.heading);
+        }
+        LiveStyle::CalloutTitle => {
+            style.Base.dwMask = CFM_BOLD;
+            style.Base.dwEffects = CFE_BOLD;
+            colour(&mut style, accent);
+        }
+        LiveStyle::Code => colour(&mut style, palette.code),
+        LiveStyle::Properties => colour(&mut style, palette.marker),
         LiveStyle::Bold => {
             style.Base.dwMask = CFM_BOLD;
             style.Base.dwEffects = CFE_BOLD;
@@ -1206,14 +1256,12 @@ fn source_span(kind: LiveStyle, accent: u32) -> Option<CHARFORMAT2W> {
             style.Base.dwMask = CFM_STRIKEOUT;
             style.Base.dwEffects = CFE_STRIKEOUT;
         }
-        LiveStyle::Math | LiveStyle::MathCommand => {
-            style.Base.dwMask = CFM_COLOR;
-            style.Base.crTextColor = COLORREF(accent);
-        }
+        LiveStyle::Math => colour(&mut style, palette.math),
+        LiveStyle::MathCommand => colour(&mut style, palette.command),
         LiveStyle::Link => {
-            style.Base.dwMask = CFM_UNDERLINE | CFM_COLOR;
+            style.Base.dwMask = CFM_UNDERLINE;
             style.Base.dwEffects = CFE_UNDERLINE;
-            style.Base.crTextColor = COLORREF(accent);
+            colour(&mut style, palette.link);
         }
         _ => return None,
     }

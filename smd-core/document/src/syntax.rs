@@ -16,6 +16,33 @@ pub enum Kind {
 pub const KINDS: [Kind; 7] =
     [Kind::Keyword, Kind::String, Kind::Number, Kind::Function, Kind::Builtin, Kind::Type, Kind::Comment];
 
+/// Source mode's Markdown colours, as GTK draws them: `#`, `*`, `>` and the
+/// other markers, links, inline code, `$maths$` and its `\commands`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceInk {
+    /// Headings: `None` is the theme accent (light themes).
+    pub heading: Option<&'static str>,
+    pub marker: &'static str,
+    pub link: &'static str,
+    pub code: &'static str,
+    pub math: &'static str,
+    pub command: &'static str,
+}
+
+pub fn source_ink(dark: bool) -> SourceInk {
+    if dark {
+        SourceInk { heading: Some("#e06c75"), marker: "#98c379", link: "#7d8799", code: "#98c379", math: "#c678dd", command: "#56b6c2" }
+    } else {
+        SourceInk { heading: None, marker: "#4f7a28", link: "#6a737d", code: "#2f6f5e", math: "#7a3e9d", command: "#1f6f8b" }
+    }
+}
+
+/// `#rrggbb` as red, green and blue bytes.
+pub fn rgb(hex: &str) -> [u8; 3] {
+    let value = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
+    [(value >> 16) as u8, (value >> 8) as u8, value as u8]
+}
+
 /// `--syn-*` for the dark or light theme.
 pub fn color(kind: Kind, dark: bool) -> &'static str {
     match (kind, dark) {

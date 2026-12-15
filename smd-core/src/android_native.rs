@@ -73,7 +73,9 @@ pub fn live_json(source: &str) -> String {
     by_byte[source.len()] = unit;
     by_char.push(unit);
     let bytes = |range: &std::ops::Range<usize>| (by_byte[range.start], by_byte[range.end.min(source.len())]);
-    let (spans, decorations) = live_layout(source, true);
+    let (mut spans, decorations) = live_layout(source, true);
+    // A formula's commands come after it, so Source draws them over it.
+    spans.sort_by_key(|span| span.style == LiveStyle::MathCommand);
     let spans: Vec<_> = spans.iter().map(|span| {
         let (start, end) = bytes(&span.bytes);
         let (name, a, b) = match span.style {
@@ -83,7 +85,9 @@ pub fn live_json(source: &str) -> String {
             LiveStyle::Italic => ("italic", 0, 0),
             LiveStyle::Strike => ("strike", 0, 0),
             LiveStyle::Code => ("code", 0, 0),
-            LiveStyle::Math | LiveStyle::MathCommand => ("math", 0, 0),
+            // `a` 1: a `\command` inside the formula (Source colours it apart).
+            LiveStyle::Math => ("math", 0, 0),
+            LiveStyle::MathCommand => ("math", 1, 0),
             LiveStyle::Link => ("link", 0, 0),
             LiveStyle::Quote => ("quote", 0, 0),
             LiveStyle::CalloutTitle => ("calloutTitle", 0, 0),

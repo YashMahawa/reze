@@ -50,6 +50,18 @@ internal data class LiveLook(val ink: Int, val faint: Int, val accent: Int, val 
         runCatching { adaptPicture(bitmap, if (svg) svgMode else imageMode, dark, paper, ink) }.getOrDefault(bitmap)
 }
 
+/**
+ * Source's Markdown colours, as GTK, Windows and macOS draw them
+ * (smd_document::syntax::source_ink): headings (null: the accent), markers,
+ * links, inline code, maths and its commands.
+ */
+internal class SourceInk(val heading: Int?, val marker: Int, val link: Int, val code: Int, val math: Int, val command: Int)
+
+private val DARK_SOURCE_INK = SourceInk(0xffe06c75.toInt(), 0xff98c379.toInt(), 0xff7d8799.toInt(), 0xff98c379.toInt(), 0xffc678dd.toInt(), 0xff56b6c2.toInt())
+private val LIGHT_SOURCE_INK = SourceInk(null, 0xff4f7a28.toInt(), 0xff6a737d.toInt(), 0xff2f6f5e.toInt(), 0xff7a3e9d.toInt(), 0xff1f6f8b.toInt())
+
+internal fun sourceInk(dark: Boolean): SourceInk = if (dark) DARK_SOURCE_INK else LIGHT_SOURCE_INK
+
 /** Every span Live adds, so a relayout can find and diff its own. */
 private interface LiveMark { val key: String }
 
@@ -379,7 +391,7 @@ internal class NativeLiveEditor(
         }
         // Overlapping replacement spans would split a picture into pieces.
         layout.markers.forEach { item ->
-            if (sourceMode) { if (valid(item.start, item.end)) want(Faint(look.faint), item.start, item.end) }
+            if (sourceMode) { if (valid(item.start, item.end)) want(Faint(sourceInk(look.dark).marker), item.start, item.end) }
             else if (valid(item.start, item.end) && !onCaretLine(item.start, item.end) && drawnRanges.none { item.start in it }) {
                 // A callout's `[!NOTE]` shows as its icon, as in Read and on GTK.
                 if (source.startsWith("[!", item.start) && source.indexOf(']', item.start).let { it in item.start until item.end })
@@ -1152,14 +1164,16 @@ internal class NativeLiveEditor(
         override val key = "c$kind$level${look.hashCode()}"
         override fun updateDrawState(paint: TextPaint) {
             val face = paint.typeface ?: Typeface.MONOSPACE
+            val ink = sourceInk(look.dark)
             when (kind) {
-                "heading" -> { paint.typeface = Faces.styled(face, Typeface.BOLD); paint.color = look.accent }
+                "heading" -> { paint.typeface = Faces.styled(face, Typeface.BOLD); paint.color = ink.heading ?: look.accent }
                 "bold", "calloutTitle" -> paint.typeface = Faces.styled(face, if (face.isItalic) Typeface.BOLD_ITALIC else Typeface.BOLD)
                 "italic" -> paint.typeface = Faces.styled(face, if (face.isBold) Typeface.BOLD_ITALIC else Typeface.ITALIC)
                 "strike" -> paint.isStrikeThruText = true
-                "link" -> { paint.color = look.accent; paint.isUnderlineText = true }
-                "math" -> paint.color = look.accent
-                "code" -> if (level == 0) paint.bgColor = look.surface
+                "link" -> { paint.color = ink.link; paint.isUnderlineText = true }
+                "math" -> paint.color = if (level == 1) ink.command else ink.math
+                "code" -> { paint.color = ink.code; if (level == 0) paint.bgColor = look.surface }
+                "properties" -> paint.color = ink.marker
             }
             if (kind == "calloutTitle") paint.color = look.accent
         }
@@ -1397,7 +1411,7 @@ internal class NativeLiveEditor(
         /** Read's callout padding (12 dp above the title, 14 dp plus 0.3 em below). */
         fun cardPadTop(density: Float): Int = (12 * density).toInt()
         fun cardPadBottom(density: Float, textSize: Float): Int = (14 * density + 0.3f * textSize).toInt()
-        val SOURCE_STYLES = setOf("heading", "bold", "italic", "strike", "code", "math", "link", "calloutTitle")
+        val SOURCE_STYLES = setOf("heading", "bold", "italic", "strike", "code", "math", "link", "calloutTitle", "properties")
         // Measuring calls style spans constantly; create each face once.
         var BOLD: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); private set
         var EXTRA_BOLD: Typeface = BOLD; private set
