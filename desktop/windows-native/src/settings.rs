@@ -38,6 +38,8 @@ const WRITING: i32 = 1650;
 const MOTION: i32 = 1665;
 /// Settings › Writing › New notes folder.
 const NOTE_FOLDER: i32 = 1730;
+/// Writing › On startup (GTK's dropdown): restore tabs or a new note.
+const STARTUP: i32 = 1731;
 /// Settings › Appearance: theme template and authoring guide, as GTK.
 const THEME_EXPORT: i32 = 1740;
 const THEME_GUIDE_BUTTON: i32 = 1741;
@@ -54,6 +56,8 @@ pub const AGENTS_PAGE: usize = P_AGENTS;
 const THEME_IMPORT: i32 = 1744;
 const FONT_IMPORT: i32 = 1745;
 const FONT_DEFAULT: i32 = 1746;
+/// Reading › Reading font, GTK's dropdown: Manrope or the imported font.
+const FONT_FAMILY: i32 = 1732;
 
 /// Ask GitHub off the UI thread; the answer comes back to the Updates page.
 unsafe fn check_updates(hwnd: HWND) {
@@ -193,10 +197,8 @@ unsafe fn state_accent(hwnd: HWND) -> usize {
 
 fn note_folder_label() -> String {
     let folder = crate::session::new_note_folder();
-    format!(
-        "New notes folder: {}…",
-        folder.as_deref().and_then(|path| path.file_name()).map_or("Downloads".into(), |name| name.to_string_lossy().into_owned())
-    )
+    // GTK's button: the folder's name beside a folder icon.
+    folder.as_deref().and_then(|path| path.file_name()).map_or("Downloads".into(), |name| name.to_string_lossy().into_owned())
 }
 const SWATCH: i32 = 1670;
 /// Settings › Python.
@@ -635,7 +637,7 @@ fn segment_len(first: i32) -> i32 {
 }
 
 fn is_choice(id: i32) -> bool {
-    matches!(id, LOOK | 1644 | 1669)
+    matches!(id, LOOK | 1644 | 1669 | STARTUP | FONT_FAMILY)
 }
 
 /// GTK's sheet colors: rows a step darker than the sheet.
@@ -703,7 +705,8 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
                 Group {
                     heading: "",
                     rows: vec![
-                        Row::new("Reading font", "Read and Live use it from the next start.")
+                        Row::new("Reading font", "").line(&[(FONT_FAMILY, 0, 44)]),
+                        Row::new("", "TTF and OTF fonts stay private to the app and also appear in PDF export and sharing. Read and Live use a new font from the next start.")
                             .line(&[(FONT_IMPORT, 170, 36), (FONT_DEFAULT, 190, 36)]),
                         Row::new(&format!("{}: {}%", tr("Text size"), values.reading.text), "Text also follows the screen and Windows scaling.")
                             .line(&[(READING, 0, 36)]),
@@ -730,13 +733,16 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
             vec![
                 Group {
                     heading: "",
+                    // GTK's order: the switches, then On startup and the
+                    // new note location, each a full-width control.
                     rows: vec![
-                        switch(0, "Unsaved drafts are recovered either way. Welcome is shown only on first use."),
-                        Row::new("New note location", "New notes stay recoverable until you choose a file. Empty untitled notes are discarded.")
-                            .line(&[(NOTE_FOLDER, 0, 36)]),
                         switch(5, ""),
                         switch(9, ""),
                         switch(8, "Off by default. Vertically centers the active line in Source, Split and Live while typing."),
+                        Row::new("On startup", "Unsaved drafts are recovered in either mode. Welcome is shown only on first use.")
+                            .line(&[(STARTUP, 0, 44)]),
+                        Row::new("New note location", "New notes stay recoverable until you choose a file. Empty untitled notes are discarded.")
+                            .line(&[(NOTE_FOLDER, 0, 44)]),
                     ],
                 },
                 Group {
@@ -780,7 +786,7 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
                 rows: vec![
                     Row::new(
                         "Interface text size",
-                        "Menus, buttons and settings grow with this and with Windows text scaling. Note text follows Reading › Text size. Applies on restart.",
+                        "Menus, buttons and settings grow with this and with Windows text scaling. Note text follows Reading › Text size.",
                     )
                     .line(&segments(TEXT_SIZE)),
                     Row::new("Strong focus rings", "A thicker, fully opaque outline around whatever the keyboard focus is on.")
@@ -1576,7 +1582,7 @@ unsafe fn values(hwnd: HWND, mut values: Values) -> Result<Values, (usize, i32)>
         leading: slid(READING + 2) as f32 / 100.0,
     };
     let checked = |id| GetWindowLongPtrW(GetDlgItem(hwnd, id), GWLP_USERDATA) != 0;
-    values.preferences.restore_tabs = checked(WRITING);
+    values.preferences.restore_tabs = GetWindowLongPtrW(GetDlgItem(hwnd, STARTUP), GWLP_USERDATA) == 0;
     values.preferences.auto_pair = checked(WRITING + 1);
     values.preferences.youtube_cards = checked(WRITING + 2);
     values.preferences.split_sync = checked(WRITING + 3);
@@ -1720,6 +1726,8 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
         (MOTION + 4, prefs.language),
         (LOOK, prefs.image_appearance.min(4)),
         (LOOK + 1, prefs.svg_appearance.min(4)),
+        (STARTUP, u8::from(!prefs.restore_tabs)),
+        (FONT_FAMILY, u8::from(crate::fonts::custom().is_some())),
     ] {
         let control = button(id, "");
         SetWindowLongPtrW(control, GWLP_USERDATA, value as isize);
@@ -1969,6 +1977,17 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
                     fill,
                 );
                 rect.left += scale(hwnd, 48);
+                DT_LEFT
+            } else if id == NOTE_FOLDER {
+                // GTK's folder button: the icon, then the folder's name,
+                // centred together.
+                let size = scale(hwnd, 18);
+                let gap = scale(hwnd, 8);
+                let mut measure = rect;
+                DrawTextW(item.hDC, caption.as_ptr(), count, &mut measure, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                let left = (rect.left + rect.right - size - gap - (measure.right - measure.left)) / 2;
+                state.icons.borrow_mut().draw(Icon::OpenFolder, item.hDC, left, (rect.top + rect.bottom - size) / 2, size, text, fill);
+                rect.left = left + size + gap;
                 DT_LEFT
             } else {
                 DT_CENTER
@@ -2741,6 +2760,12 @@ unsafe extern "system" fn slider_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
 
 /// The choices of a pill dropdown (Images, Diagrams, Interface language).
 fn choices(id: i32) -> Vec<String> {
+    if id == FONT_FAMILY {
+        return std::iter::once("Manrope".to_owned()).chain(crate::fonts::custom().map(|(family, ..)| family.to_owned())).collect();
+    }
+    if id == STARTUP {
+        return ["Restore previous tabs", "Open a new blank note"].iter().map(|title| crate::i18n::tr(title).to_owned()).collect();
+    }
     if id == MOTION + 4 {
         std::iter::once(crate::i18n::tr("System ({language})").replace("{language}", crate::i18n::system_native()))
             .chain(crate::i18n::LANGUAGES.iter().map(|(_, native, _)| (*native).to_owned()))
@@ -2776,6 +2801,10 @@ unsafe fn choose(hwnd: HWND, state: &Dialog, id: i32) {
         SetWindowLongPtrW(control, GWLP_USERDATA, (chosen - 1) as isize);
         InvalidateRect(control, null(), 0);
         commit(hwnd, state);
+        // Manrope over an imported font: as Use default font.
+        if id == FONT_FAMILY && chosen == 1 && crate::fonts::custom().is_some() {
+            choose_font(hwnd, false);
+        }
     }
 }
 

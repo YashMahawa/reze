@@ -1661,8 +1661,17 @@ impl Window {
             session.seed = appearance.seed;
             session.accent = Some(accents::SWATCHES[appearance.accent].0.to_owned());
             session.reading = appearance.reading;
+            let resized = session.preferences.interface_size != appearance.preferences.interface_size;
             session.preferences = appearance.preferences;
             drop(session);
+            // GTK applies the interface text size at once.
+            if resized {
+                INTERFACE_SIZE.store(
+                    [100, 112, 125, 140][usize::from(appearance.preferences.interface_size.min(3))],
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                self.refresh_font(hwnd);
+            }
             crate::formulas::BREAK_EQUATIONS.store(
                 appearance.preferences.break_equations,
                 std::sync::atomic::Ordering::Relaxed,
@@ -1856,6 +1865,26 @@ impl Window {
             *folder = Some(path.clone());
         }
         self.session.borrow_mut().workspace = Some(path);
+    }
+
+    /// A new interface font (DPI or Accessibility › Interface text size)
+    /// in the editor, the find fields, the drawer and every toolbar button.
+    unsafe fn refresh_font(&self, hwnd: HWND) {
+        let font = chrome_font(hwnd);
+        if font.is_null() {
+            return;
+        }
+        SendMessageW(self.source.get(), WM_SETFONT, font as usize, 1);
+        for field in [FIND_ENTRY, REPLACE_ENTRY] {
+            SendMessageW(GetDlgItem(hwnd, field as i32), WM_SETFONT, font as usize, 1);
+        }
+        sidebar::theme(self.tree.get(), self.sidebar_colors(), font);
+        DeleteObject(self.font.replace(font));
+        self.style_editor(self.mode.get());
+        for &button in self.buttons.borrow().iter() {
+            InvalidateRect(button, null(), 0);
+        }
+        InvalidateRect(self.tabs.get(), null(), 1);
     }
 
     unsafe fn refresh_workspace(&self, hwnd: HWND) {
@@ -8130,16 +8159,7 @@ unsafe extern "system" fn window_proc(
             info.ptMinTrackSize.y = window.scale(hwnd, 390);
         }
         WM_DPICHANGED => {
-            let font = chrome_font(hwnd);
-            if !font.is_null() {
-                SendMessageW(window.source.get(), WM_SETFONT, font as usize, 1);
-                for field in [FIND_ENTRY, REPLACE_ENTRY] {
-                    SendMessageW(GetDlgItem(hwnd, field as i32), WM_SETFONT, font as usize, 1);
-                }
-                sidebar::theme(window.tree.get(), window.sidebar_colors(), font);
-                DeleteObject(window.font.replace(font));
-                window.style_editor(window.mode.get());
-            }
+            window.refresh_font(hwnd);
             let rect = &*(lparam as *const RECT);
             SetWindowPos(
                 hwnd,
