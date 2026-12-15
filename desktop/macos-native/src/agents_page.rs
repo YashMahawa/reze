@@ -290,6 +290,7 @@ fn build_local(mtm: MainThreadMarker, page: &NSView) {
     label(mtm, page, &tr("MCP command"), X, y, WIDTH, true, false);
     y += 24.0;
     let found = crate::agent_clients::launcher_found();
+    let launcher = found.is_some();
     let status = label(
         mtm,
         page,
@@ -322,6 +323,15 @@ fn build_local(mtm: MainThreadMarker, page: &NSView) {
         // GTK's order: Add, then Copy at the right edge.
         let left = push(mtm, page, "Copy", &target, sel!(copyConfig:), right, y + 2.0, index as isize);
         let left = push(mtm, page, "Add", &target, sel!(addClient:), left, y + 2.0, index as isize);
+        // GTK greys Add and Copy while the MCP command is missing.
+        if !launcher {
+            for view in page.subviews().to_vec().into_iter().rev().take(2) {
+                if let Some(button) = view.downcast_ref::<NSButton>() {
+                    button.setEnabled(false);
+                    button.setAlphaValue(0.45);
+                }
+            }
+        }
         let name = label(mtm, page, client.name(), X, y, left - X - 8.0, false, false).frame().size.height;
         // A long path wraps; the next row starts below it.
         let hint = label(mtm, page, &crate::agent_clients::config_path_hint(*client), X, y + name + 2.0, left - X - 8.0, false, true).frame().size.height;
