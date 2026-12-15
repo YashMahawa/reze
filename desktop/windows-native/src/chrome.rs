@@ -251,6 +251,18 @@ fn color(rgb: u32) -> Color {
 /// pixmap for
 /// `Canvas::set_backdrop`. Taken before the window covering it shows.
 pub unsafe fn frosted(x: i32, y: i32, width: i32, height: i32) -> Option<Pixmap> {
+    frosted_from(None, x, y, width, height)
+}
+
+/// `window` alone, blurred: a sheet opened as another closes must not
+/// carry the closing one's fading frame, as a copy of the screen would.
+pub unsafe fn frosted_window(window: windows_sys::Win32::Foundation::HWND) -> Option<Pixmap> {
+    let mut frame = RECT::default();
+    windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(window, &mut frame);
+    frosted_from(Some(window), frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top)
+}
+
+unsafe fn frosted_from(window: Option<windows_sys::Win32::Foundation::HWND>, x: i32, y: i32, width: i32, height: i32) -> Option<Pixmap> {
     use windows_sys::Win32::Graphics::Gdi::*;
     if width < 4 || height < 4 {
         return None;
@@ -259,7 +271,11 @@ pub unsafe fn frosted(x: i32, y: i32, width: i32, height: i32) -> Option<Pixmap>
     let full = CreateCompatibleBitmap(screen, width, height);
     let canvas = CreateCompatibleDC(screen);
     let old = SelectObject(canvas, full as HGDIOBJ);
-    BitBlt(canvas, 0, 0, width, height, screen, x, y, SRCCOPY);
+    // PW_RENDERFULLCONTENT: the window as drawn, nothing over it.
+    let printed = window.is_some_and(|window| windows_sys::Win32::Storage::Xps::PrintWindow(window, canvas, 2) != 0);
+    if !printed {
+        BitBlt(canvas, 0, 0, width, height, screen, x, y, SRCCOPY);
+    }
     SelectObject(canvas, old);
     let mut info = BITMAPINFO::default();
     info.bmiHeader.biSize = std::mem::size_of_val(&info.bmiHeader) as u32;

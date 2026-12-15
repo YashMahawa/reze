@@ -136,7 +136,7 @@ unsafe fn init(dialog: HWND, review: &Review<'_>) -> bool {
     let scale = |value| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
     // GTK's sheet: as tall as its cards, within reason.
     let cards = (review.repairs.len().clamp(1, 3) as i32) * CARD;
-    picker::sheet_frame(dialog, scale(640), scale(176 + cards + 72));
+    picker::sheet_frame(dialog, scale(640), scale(190 + cards + 72));
     let mut rect = RECT::default();
     GetClientRect(dialog, &mut rect);
     let margin = scale(22);
@@ -147,17 +147,17 @@ unsafe fn init(dialog: HWND, review: &Review<'_>) -> bool {
     review.mono.set(mono);
     for (id, class, title, style, x, y, w, h) in [
         (CLOSE, "BUTTON", "Close", BS_OWNERDRAW as u32, rect.right - scale(56), scale(14), scale(36), scale(36)),
-        (SELECT_ALL, "BUTTON", "Select all", BS_OWNERDRAW as u32, margin, scale(122), scale(100), scale(40)),
-        (SELECT_NONE, "BUTTON", "Select none", BS_OWNERDRAW as u32, margin + scale(108), scale(122), scale(120), scale(40)),
+        (SELECT_ALL, "BUTTON", "Select all", BS_OWNERDRAW as u32, margin, scale(136), scale(100), scale(40)),
+        (SELECT_NONE, "BUTTON", "Select none", BS_OWNERDRAW as u32, margin + scale(108), scale(136), scale(120), scale(40)),
         (
             LIST,
             "LISTBOX",
             "",
             (LBS_NOTIFY | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED | LBS_NOINTEGRALHEIGHT) as u32,
             margin,
-            scale(174),
+            scale(188),
             width,
-            bottom - scale(174) - scale(10),
+            bottom - scale(188) - scale(10),
         ),
         (IDOK, "BUTTON", "Apply repairs", BS_OWNERDRAW as u32, rect.right - margin - scale(150), bottom, scale(150), scale(40)),
     ] {
@@ -318,15 +318,16 @@ unsafe fn draw(review: &Review<'_>, item: &DRAWITEMSTRUCT) {
     let width = area.right - area.left;
     let (check, link) = card_parts(scale);
     let well = RECT { left: scale(16), top: scale(76), right: width - scale(16), bottom: scale(76 + 40) };
+    // The canvas takes the list's own coordinates.
+    let shift = |rect: RECT| RECT { left: rect.left + area.left, top: rect.top + area.top, right: rect.right + area.left, bottom: rect.bottom + area.top };
     if let Some(canvas) = &review.canvas {
         let _ = canvas.paint(item.hDC, area, style.background, |canvas| {
             let body = RECT { left: 0, top: 0, right: width, bottom: area.bottom - area.top - scale(GAP) };
-            canvas.rounded(body, scale(20) as f32, card, (focused && item.itemState & ODS_SELECTED != 0).then_some(style.accent));
-            canvas.rounded(check, scale(6) as f32, if checked { style.accent } else { card }, Some(style.accent));
-            canvas.rounded(well, scale(12) as f32, style.background, None);
+            canvas.rounded(shift(body), scale(20) as f32, card, (focused && item.itemState & ODS_SELECTED != 0).then_some(style.accent));
+            canvas.rounded(shift(check), scale(6) as f32, if checked { style.accent } else { card }, Some(style.accent));
+            canvas.rounded(shift(well), scale(12) as f32, style.background, None);
         });
     }
-    let shift = |rect: RECT| RECT { left: rect.left + area.left, top: rect.top + area.top, right: rect.right + area.left, bottom: rect.bottom + area.top };
     if checked {
         let size = scale(18);
         let box_ = shift(check);
@@ -397,7 +398,7 @@ unsafe extern "system" fn dialog_proc(dialog: HWND, msg: u32, w: WPARAM, l: LPAR
                 style.font,
                 style.text,
                 crate::i18n::tr("Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected."),
-                RECT { left: scale(22), top: scale(84), right: client.right - scale(22), bottom: scale(118) },
+                RECT { left: scale(22), top: scale(84), right: client.right - scale(22), bottom: scale(130) },
                 DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS,
             );
             text(dc, style.font, muted, crate::i18n::tr("No changes until you apply"), RECT { left: scale(22), top: client.bottom - scale(58), right: client.right - scale(200), bottom: client.bottom - scale(18) }, DT_LEFT | DT_VCENTER | DT_SINGLELINE);

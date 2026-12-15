@@ -277,7 +277,7 @@ pub unsafe fn scrim(owner: HWND) -> Option<Scrim> {
     let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
     let canvas = Box::new(Canvas::new().ok()?);
     // The page blurred, then about a third of the way to black, as GTK's.
-    canvas.set_backdrop(crate::chrome::frosted(frame.left, frame.top, width, height), 92);
+    canvas.set_backdrop(crate::chrome::frosted_window(owner), 92);
     static CLASS: std::sync::Once = std::sync::Once::new();
     let instance = GetModuleHandleW(null());
     CLASS.call_once(|| {
