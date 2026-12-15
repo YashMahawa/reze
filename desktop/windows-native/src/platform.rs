@@ -8296,7 +8296,9 @@ unsafe extern "system" fn window_proc(
             (PRESENT_STEPS, 0) => window.present_steps(hwnd),
             (VIEW_MEDIA, 0) => window.view_media(hwnd, 0),
             (AGENTS, 0) => window.agents(hwnd),
-            (SAVE_AS, 0) => window.save(hwnd, true),
+            (SAVE_AS, 0) => {
+                window.save(hwnd, true);
+            }
             (action @ (UNDO | REDO), 0) => {
                 if window.source_loaded.get()
                     && window.undo_redo(action == UNDO)
@@ -8415,7 +8417,9 @@ unsafe extern "system" fn window_proc(
             (READ, 0) => window.show_mode(hwnd, Mode::Read),
             (SOURCE, 0) => window.show_mode(hwnd, Mode::Source),
             (SPLIT, 0) => window.show_mode(hwnd, Mode::Split),
-            (SAVE, 0) => window.save(hwnd, false),
+            (SAVE, 0) => {
+                window.save(hwnd, false);
+            }
             (CLOSE_TAB, 0) => window.close_tab(hwnd),
             (REOPEN_TAB, 0) => window.reopen_closed(hwnd),
             (INSERT_MEDIA, 0) => window.insert_media(hwnd),
