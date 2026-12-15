@@ -162,7 +162,6 @@ define_class!(
             let mut args = std::env::args_os().skip(1);
             let mut paths = Vec::new();
             let mut settings = false;
-            let mut settings_page: Option<usize> = None;
             let mut scroll: Option<f64> = None;
             let mut deck = None;
             let mut resize: Option<f64> = None;
@@ -192,10 +191,7 @@ define_class!(
                     perf = true;
                 } else if arg == "--settings" {
                     settings = true;
-                } else if arg == "--settings-page" {
-                    // For the probe: open Settings on page N (1 Reading…).
-                    settings = true;
-                    settings_page = args.next().and_then(|n| n.into_string().ok()).and_then(|n| n.parse().ok());
+
                 } else if arg == "--new-window" {
                     second = args.next().and_then(|path| path.into_string().ok());
                 } else if arg == "--drag-tab" {
@@ -338,9 +334,6 @@ define_class!(
             }
             if settings {
                 self.open_settings();
-                if let Some(page) = settings_page {
-                    crate::settings_panel::select(page);
-                }
             }
             crate::page_access::probe_dump_later(self.mtm());
             self.restore_drafts();
