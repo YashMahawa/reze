@@ -324,6 +324,8 @@ impl Projection {
             .iter()
             .filter(|span| matches!(span.style, LiveStyle::Code | LiveStyle::Math | LiveStyle::MathCommand | LiveStyle::Link | LiveStyle::Properties | LiveStyle::Marker))
             .map(|span| span.bytes.clone())
+            // GTK leaves the whole front matter unchecked, values included.
+            .chain(front_matter(text))
             .collect();
         let grammar = if GRAMMAR.load(std::sync::atomic::Ordering::Relaxed) && english_note(text) {
             grammar_ranges(text, &skip)
@@ -1536,6 +1538,19 @@ pub static GRAMMAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// Misspelled words, found by Windows' checker in the note's language and
 /// marked with a red wave (RichEdit's own checker draws none in practice).
 pub static SPELLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The note's YAML front matter, fences included.
+fn front_matter(text: &str) -> Option<Range<usize>> {
+    let body = text.strip_prefix("---\r\n").or_else(|| text.strip_prefix("---\n"))?;
+    let mut at = text.len() - body.len();
+    for line in body.split_inclusive('\n') {
+        at += line.len();
+        if matches!(line.trim_end_matches(['\r', '\n']), "---" | "...") {
+            return Some(0..at);
+        }
+    }
+    None
+}
 
 /// Misspellings in the lines of `band` (editor positions), outside `skip`.
 #[cfg(windows)]

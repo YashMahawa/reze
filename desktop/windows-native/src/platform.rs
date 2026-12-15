@@ -959,12 +959,20 @@ impl Window {
         );
         ShowWindow(self.tabs.get(), chrome_visibility);
         let folded = folded_tools(parent);
+        let compact = compact_toolbar(parent);
         for (&(id, _), &button) in TOOLBAR.iter().zip(self.buttons.borrow().iter()) {
             if folded.contains(&id) {
                 ShowWindow(button, SW_HIDE);
                 continue;
             }
             let (left, y, w, from_right) = match id {
+                // Narrow: Open note and Export as icons, the rest closing up.
+                OPEN if compact => (116, 12, 44, false),
+                SAVE if compact => (168, 12, 44, false),
+                UNDO if compact => (220, 12, 44, false),
+                REDO if compact => (272, 12, 44, false),
+                MORE if compact => (308, 12, 44, true),
+                EXPORT_MENU if compact => (256, 12, 44, true),
                 // With Agents and Share folded into ⋮, Find takes Share's place.
                 FIND if !folded.is_empty() => (422, 12, 44, true),
                 SIDEBAR => (12, 12, 44, false),
@@ -1503,7 +1511,7 @@ impl Window {
             }),
             _ => None,
         };
-        let label_with_icon = matches!(id, OPEN | EXPORT_MENU);
+        let label_with_icon = matches!(id, OPEN | EXPORT_MENU) && !compact_toolbar(GetParent(item.hwndItem));
         let wide_label = wide(label);
         let painted_icon = icon.is_some_and(|icon| {
             let size = self.scale(
@@ -4770,7 +4778,26 @@ impl Window {
             }
             rows
         };
-        let Some(index) = self.caret_menu(choices.iter().map(String::as_str), Some(next)) else { return };
+        // GTK's rows: the file's name with its extension, its folder after.
+        let root = self.tree_root.borrow().clone();
+        let details: Vec<(String, String)> = choices
+            .iter()
+            .map(|name| {
+                let note = (!query.contains('#'))
+                    .then(|| editor::wiki_index(&state.notes, name).map(|i| &state.notes[i].1))
+                    .flatten();
+                match note {
+                    Some(path) => {
+                        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        let folder = path.parent().unwrap_or(Path::new(""));
+                        let folder = root.as_deref().map(editor::ordinary_path).and_then(|root| folder.strip_prefix(root).ok().map(Path::to_owned)).unwrap_or_else(|| folder.to_owned());
+                        (file, folder.display().to_string().replace('\\', "/"))
+                    }
+                    None => (name.clone(), String::new()),
+                }
+            })
+            .collect();
+        let Some(index) = self.caret_menu_detailed(&details, Some(next)) else { return };
         if self.source_text() != text || self.selection(&text) != (caret, caret) { return; }
         let mut choice = choices.swap_remove(index);
         if let Some((_, path)) = create.filter(|(i, _)| *i == index) {
@@ -4789,9 +4816,19 @@ impl Window {
     }
 
     unsafe fn caret_menu<'a>(&self, labels: impl Iterator<Item = &'a str>, typing: Option<&mut Option<MSG>>) -> Option<usize> {
-        let mut items: Vec<_> = labels
+        let details: Vec<(String, String)> = labels.map(|label| (label.to_owned(), String::new())).collect();
+        self.caret_menu_detailed(&details, typing)
+    }
+
+    /// The caret menu with a muted note after each label (a note's folder).
+    unsafe fn caret_menu_detailed(&self, rows: &[(String, String)], typing: Option<&mut Option<MSG>>) -> Option<usize> {
+        let mut items: Vec<_> = rows
+            .iter()
             .enumerate()
-            .map(|(i, label)| menu::Item::new(i + 1, label))
+            .map(|(i, (label, note))| {
+                let item = menu::Item::new(i + 1, label.clone());
+                if note.is_empty() { item } else { item.shortcut(note.clone()) }
+            })
             .collect();
         items.first_mut()?.highlighted = true;
         let source = self.source.get();
@@ -9230,6 +9267,14 @@ pub fn run() {
 /// Toolbar buttons folded into the ⋮ menu when the window is too narrow
 /// for both ends of the toolbar, as GTK's adaptive header: Agents and
 /// Share first, then Find.
+/// A narrow window shows Open note and Export as icons only (GTK's
+/// toolbar collapses its labels).
+unsafe fn compact_toolbar(hwnd: HWND) -> bool {
+    let mut client = RECT::default();
+    GetClientRect(hwnd, &mut client);
+    client.right * 96 / GetDpiForWindow(hwnd).max(96) as i32 <= 760
+}
+
 unsafe fn folded_tools(hwnd: HWND) -> &'static [usize] {
     let mut client = RECT::default();
     GetClientRect(hwnd, &mut client);

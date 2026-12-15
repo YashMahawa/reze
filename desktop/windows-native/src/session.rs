@@ -22,8 +22,9 @@ pub enum Theme {
     Black,
 }
 
+/// GTK's default: fullscreen follows the system theme.
 fn fullscreen_default() -> Theme {
-    Theme::Black
+    Theme::System
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -273,7 +274,7 @@ impl Session {
             }
         }
         Self {
-            fullscreen_theme: Theme::Black,
+            fullscreen_theme: fullscreen_default(),
             ..Self::default()
         }
     }

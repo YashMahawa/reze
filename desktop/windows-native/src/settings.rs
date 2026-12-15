@@ -872,7 +872,7 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
                 rows: vec![Row::new(
                     concat!("Reze ", env!("CARGO_PKG_VERSION"), " (native Windows)"),
                     "Rendered natively with Direct2D and the Reze Typst engine: no web view. Preferences are kept in %LOCALAPPDATA%\\Reze. Formerly Super MD: your notes and settings carry over.",
-                ), Row::new("", "").line(&[(REPORT_BUG, 170, 36)])],
+                ), Row::new("", "").line(&[(REPORT_BUG, 170, 36)]), Row::new("© Yash Mahawar · MIT License", "")],
             }],
         ),
     }
@@ -1740,7 +1740,7 @@ unsafe fn install(hwnd: HWND, state: &Dialog) {
     button(THEME_IMPORT, "Import theme…");
     button(FONT_IMPORT, "Import font…");
     button(FONT_DEFAULT, "Use default font");
-    button(UPDATES, "Check for updates…");
+    button(UPDATES, "Check for updates");
     button(THEME_GUIDE_BUTTON, "Theme authoring guide…");
     button(PY_INSTALL, "Install Python");
     button(PY_REMOVE_OWN, "Remove Reze's Python");
@@ -1923,6 +1923,12 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
                             canvas.rounded(item.rcItem, inner, fill, Some(text));
                         }
                     }
+                    // GTK's key chips: a tonal chip with an outline.
+                    _ if is_shortcut(id) && !selected => canvas.pill(
+                        item.rcItem,
+                        mix(style.card, style.accent, 10),
+                        Some(if focus { text } else { mix(style.card, style.text, 28) }),
+                    ),
                     _ => canvas.pill(item.rcItem, fill, focus.then_some(text)),
                 });
             let previous = SelectObject(item.hDC, style.font);
@@ -2736,7 +2742,7 @@ unsafe extern "system" fn slider_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
 /// The choices of a pill dropdown (Images, Diagrams, Interface language).
 fn choices(id: i32) -> Vec<String> {
     if id == MOTION + 4 {
-        std::iter::once(crate::i18n::tr("Default").to_owned())
+        std::iter::once(crate::i18n::tr("System ({language})").replace("{language}", crate::i18n::system_native()))
             .chain(crate::i18n::LANGUAGES.iter().map(|(_, native, _)| (*native).to_owned()))
             .collect()
     } else {

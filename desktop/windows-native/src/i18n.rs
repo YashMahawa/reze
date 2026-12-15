@@ -46,6 +46,17 @@ pub fn init(choice: u8) {
     let _ = ACTIVE.set(serde_json::from_str(catalog).unwrap_or_default());
 }
 
+/// The system language's own name, for GTK's "System (English)".
+pub fn system_native() -> &'static str {
+    let code = system_language();
+    let base = code.split('-').next().unwrap_or("").to_owned();
+    LANGUAGES
+        .iter()
+        .find(|(known, _, _)| *known == code)
+        .or_else(|| LANGUAGES.iter().find(|(known, _, _)| known.split('-').next() == Some(base.as_str())))
+        .map_or("English", |(_, native, _)| *native)
+}
+
 /// The user's locale name ("en-GB", "de-DE").
 #[cfg(windows)]
 pub fn user_locale() -> String {
