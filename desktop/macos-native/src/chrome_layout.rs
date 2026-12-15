@@ -12,6 +12,9 @@ pub const HEIGHT: f64 = HEADER + TABS + MODES;
 /// Below this width GTK drops the "Open note" and "Export" labels and the
 /// share button.
 pub const NARROW: f64 = 1060.0;
+/// Below this width the mode row drops Split and the zoom slider, leaving
+/// Live, Source, Read and the percentage (GTK `main.rs`, Qt's 1000 px).
+pub const SPLIT_MIN: f64 = 1000.0;
 
 const PAD: f64 = 12.0;
 const BUTTON: (f64, f64) = (40.0, 36.0);
@@ -198,7 +201,11 @@ pub fn layout(width: f64, inset: f64, strip: &Strip, measure: &dyn Fn(&str) -> f
     let top = HEADER + TABS;
     let row_y = top + (MODES - 36.0) / 2.0;
     let mut x = PAD + 4.0;
+    let wide = width >= SPLIT_MIN;
     for (index, label) in MODE_NAMES.iter().enumerate() {
+        if index == 3 && !wide {
+            break;
+        }
         let enabled = index < 3 || strip.split;
         let wide = MODE_PAD * 2.0 + measure(label).ceil();
         items.push(Item {
@@ -217,7 +224,9 @@ pub fn layout(width: f64, inset: f64, strip: &Strip, measure: &dyn Fn(&str) -> f
     view(&mut items, TONAL, Part::Lock { locked: strip.locked }, Command::Lock);
     view(&mut items, TONAL, Part::Tonal { icon: "Fullscreen" }, Command::Fullscreen);
     view(&mut items, PERCENT, Part::Percent(format!("{:.0}%", strip.zoom)), Command::ZoomReset);
-    view(&mut items, SLIDER, Part::Slider { fraction: zoom_fraction(strip.zoom) }, Command::Zoom(strip.zoom));
+    if wide {
+        view(&mut items, SLIDER, Part::Slider { fraction: zoom_fraction(strip.zoom) }, Command::Zoom(strip.zoom));
+    }
     items
 }
 
@@ -430,6 +439,16 @@ mod tests {
         assert!(access.iter().any(|control| control.role == Role::Choice && control.label == "Read mode" && control.selected));
         assert!(access.iter().any(|control| control.command == Some(Command::CloseTab(0))));
         assert!(access.iter().any(|control| control.role == Role::Slider && control.value.as_deref() == Some("100%")));
+    }
+
+    #[test]
+    fn a_small_window_drops_split_and_the_slider() {
+        let items = layout(600.0, 78.0, &Strip::default(), &measure);
+        assert!(items.iter().all(|item| !matches!(item.part, Part::Mode { label: "Split", .. } | Part::Slider { .. })));
+        assert!(items.iter().any(|item| matches!(item.part, Part::Percent(_))));
+        let modes_end = items.iter().filter(|item| matches!(item.part, Part::Mode { .. })).map(|item| item.rect.x + item.rect.width).fold(0.0, f64::max);
+        let percent = items.iter().find(|item| matches!(item.part, Part::Percent(_))).unwrap();
+        assert!(percent.rect.x > modes_end);
     }
 
     #[test]

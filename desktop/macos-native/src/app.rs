@@ -295,6 +295,9 @@ define_class!(
                     sidebar.set_filter(filter);
                 }
                 if contents {
+                    if self.ivars().sidebar_hidden.replace(false) {
+                        self.layout_sidebar();
+                    }
                     sidebar.show_contents(true);
                 }
             }
@@ -1137,7 +1140,10 @@ define_class!(
 
 impl Delegate {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(State::default());
+        let state = State::default();
+        // The sidebar starts closed, as in GTK.
+        state.sidebar_hidden.set(true);
+        let this = Self::alloc(mtm).set_ivars(state);
         unsafe { msg_send![super(this), init] }
     }
 
