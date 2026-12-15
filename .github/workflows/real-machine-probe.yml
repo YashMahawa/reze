@@ -566,6 +566,8 @@ jobs:
           # The quick switcher (⌘P): notes, a typed name, `>` commands.
           shot switcher read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/steps.md" --switcher ''
           shot switcher-typed-dark read '{"scheme":"dark","accent":"fuchsia"}' --switcher 'wid'
+          shot switcher-none read '{"scheme":"dark","accent":"reze"}' --switcher 'qqzzx'
+          shot switcher-cmd read '{"scheme":"light","accent":"reze"}' --switcher '>zoom'
           shot switcher-commands read '{"scheme":"light"}' --switcher '>mode'
           shot props read '{"scheme":"light"}' "$PWD/desktop/macos-native/probe/properties.md"
           shot props-dark read '{"scheme":"dark"}' "$PWD/desktop/macos-native/probe/properties.md"

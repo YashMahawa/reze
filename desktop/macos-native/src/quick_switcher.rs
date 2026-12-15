@@ -578,14 +578,15 @@ impl Panel {
         let rows = list.ivars().shown.borrow().len();
         if query.trim_start().starts_with('>') {
             return match rows {
-                0 => tr("No command matches."),
+                0 => String::new(),
                 count => tr("{count} commands").replace("{count}", &count.to_string()),
             };
         }
         let total = list.ivars().items.borrow().iter().filter(|item| item.action.is_none()).count();
         match (query.trim().is_empty(), rows) {
             (true, _) => tr("{total} notes · open and recent first").replace("{total}", &total.to_string()),
-            (false, 0) => tr("No note name matches. ⇧⌘F searches inside notes."),
+            // The empty state in the list says it.
+            (false, 0) => String::new(),
             (false, 1) => tr("1 note"),
             (false, count) if count >= MAX_RESULTS => tr("Best {count} of many").replace("{count}", &MAX_RESULTS.to_string()),
             (false, count) => tr("{count} notes").replace("{count}", &count.to_string()),
@@ -615,7 +616,32 @@ impl Panel {
                 image.drawInRect(rect(at.field.origin.x + 14.0, at.field.origin.y + 11.0, 18.0, 18.0));
             }
             draw_text(&status, &crate::chrome::ui_font(15.0, 400.0), &ink.muted, at.field.origin.x, at.status, at.card.size.width - 36.0);
-            round(at.list, 14.0, &mix(&ink.paper, &ink.frame, 0.5));
+            let query = self.query();
+            let empty = !query.trim().is_empty() && self.ivars().list.get().is_some_and(|list| list.ivars().shown.borrow().is_empty());
+            if let Some(scroll) = self.ivars().scroll.get() {
+                scroll.setHidden(empty);
+            }
+            if empty {
+                // Nothing matched: an icon and the words, centred, as search does.
+                let command = query.trim_start().starts_with('>');
+                let middle = at.list.origin.y + at.list.size.height / 2.0;
+                let x = at.list.origin.x + at.list.size.width / 2.0;
+                if let Some(image) = icon(if command { "Keyboard" } else { "MagnifyingGlass" }, &ink.muted, 40.0, scale) {
+                    image.drawInRect(rect(x - 20.0, middle - 52.0, 40.0, 40.0));
+                }
+                let lines = if command {
+                    [crate::i18n::tr("No command matches."), String::new()]
+                } else {
+                    [crate::i18n::tr("No note name matches."), crate::i18n::tr("⇧⌘F searches inside notes.")]
+                };
+                for (index, line) in lines.iter().enumerate().filter(|(_, line)| !line.is_empty()) {
+                    let font = crate::chrome::ui_font(if index == 0 { 16.0 } else { 15.0 }, if index == 0 { 500.0 } else { 400.0 });
+                    let span = width(line, &font).min(at.list.size.width);
+                    draw_text(line, &font, &ink.muted, x - span / 2.0, middle + 6.0 + 26.0 * index as f64, at.list.size.width);
+                }
+            } else {
+                round(at.list, 14.0, &mix(&ink.paper, &ink.frame, 0.5));
+            }
             let hint = crate::i18n::tr("↑↓ choose · Return opens · ⇧⌘F searches inside notes");
             draw_text(&hint, &crate::chrome::ui_font(13.0, 400.0), &ink.muted, at.field.origin.x, at.hint, at.card.size.width - 36.0);
         });
