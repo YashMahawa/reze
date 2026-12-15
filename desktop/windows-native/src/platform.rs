@@ -1051,6 +1051,10 @@ impl Window {
         // Source and Split keep GTK's status bar under the source pane.
         let coding = matches!(mode, Mode::Source | Mode::Split);
         let bar = if coding { self.scale(parent, 42).min(height) } else { 0 };
+        // The new size and the new format rectangle each re-wrap the note;
+        // frozen, Rich Edit wraps it once, which is what a drag pays.
+        let document = self.text_document();
+        let frozen = document.as_ref().is_some_and(|document| document.Freeze().is_ok());
         MoveWindow(source, sidebar, top, source_width, height - bar, 1);
         MoveWindow(self.status.get(), sidebar, top + height - bar, source_width, bar, 1);
         ShowWindow(self.status.get(), if coding { SW_SHOW } else { SW_HIDE });
@@ -1081,6 +1085,11 @@ impl Window {
         rect.right -= unzoom(side);
         rect.top = unzoom(top_inset);
         SendMessageW(source, EM_SETRECTNP, 0, (&rect as *const RECT) as isize);
+        if frozen {
+            if let Some(document) = &document {
+                let _ = document.Unfreeze();
+            }
+        }
         ShowWindow(
             self.source.get(),
             if mode == Mode::Read { SW_HIDE } else { SW_SHOW },
