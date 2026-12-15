@@ -546,6 +546,8 @@ jobs:
           shot read-system-black read '{"scheme":"black","accent":"system"}'
           shot settings read '{"scheme":"light","accent":"marigold"}' --settings
           shot settings-cat read '{"scheme":"dark","accent":"lazy-sunday"}' --settings
+          shot settings-reading read '{"scheme":"dark","accent":"reze","textSize":120,"lineHeight":1.9}' --settings-page 1
+          shot reading-sized read '{"scheme":"dark","accent":"reze","textSize":120,"lineHeight":1.9}'
           # The chrome: its controls clicked through the window, two tabs, a zoom.
           shot chrome-source read '{"scheme":"light"}' --click mode:1
           shot chrome-settings read '{"scheme":"dark"}' --click settings
