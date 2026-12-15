@@ -20,8 +20,15 @@ use objc2_app_kit::{
 use objc2_foundation::{NSEdgeInsets, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 
 const RADIUS: f64 = 28.0;
-const NAV: f64 = 232.0;
-const ROW: f64 = 40.0;
+/// The section list's width and row height, grown with Accessibility ›
+/// Interface text size as GTK's.
+fn nav() -> f64 {
+    (232.0 * crate::theme::interface_scale()).round()
+}
+
+fn row_height() -> f64 {
+    (40.0 * crate::theme::interface_scale()).round()
+}
 
 pub struct CardIvars {
     color: RefCell<Retained<NSColor>>,
@@ -133,23 +140,25 @@ define_class!(
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             let ivars = self.ivars();
-            let title = NSFont::boldSystemFontOfSize(26.0);
-            crate::chrome::draw_text(&crate::i18n::tr("Settings"), &title, &ivars.text.borrow(), 20.0, 42.0, NAV - 40.0);
-            let font = NSFont::systemFontOfSize(15.0);
+            let grow = crate::theme::interface_scale();
+            let title = NSFont::boldSystemFontOfSize((26.0 * grow).round());
+            crate::chrome::draw_text(&crate::i18n::tr("Settings"), &title, &ivars.text.borrow(), 20.0, 42.0, nav() - 40.0);
+            let font = NSFont::systemFontOfSize((15.0 * grow).round());
+            let glyph = (20.0 * grow).round();
             for (index, name) in ivars.titles.iter().enumerate() {
                 let r = Self::row(index);
                 let chosen = index == ivars.selected.get();
                 if chosen {
                     ivars.tonal.borrow().setFill();
-                    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, ROW / 2.0, ROW / 2.0).fill();
+                    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, row_height() / 2.0, row_height() / 2.0).fill();
                 }
                 let color = if chosen { ivars.on_tonal.borrow().clone() } else { ivars.text.borrow().clone() };
                 // The section's icon, as GTK's and Windows' lists.
                 let scale = self.window().map_or(2.0, |window| window.backingScaleFactor());
-                if let Some(icon) = ICONS.get(index).and_then(|name| crate::chrome::icon(name, &color, 20.0, scale)) {
-                    icon.drawInRect(NSRect::new(NSPoint::new(r.origin.x + 14.0, r.origin.y + (ROW - 20.0) / 2.0), NSSize::new(20.0, 20.0)));
+                if let Some(icon) = ICONS.get(index).and_then(|name| crate::chrome::icon(name, &color, glyph, scale)) {
+                    icon.drawInRect(NSRect::new(NSPoint::new(r.origin.x + 14.0, r.origin.y + (row_height() - glyph) / 2.0), NSSize::new(glyph, glyph)));
                 }
-                crate::chrome::draw_text(&crate::i18n::tr(name), &font, &color, r.origin.x + 46.0, r.origin.y + ROW / 2.0, r.size.width - 58.0);
+                crate::chrome::draw_text(&crate::i18n::tr(name), &font, &color, r.origin.x + 26.0 + glyph, r.origin.y + row_height() / 2.0, r.size.width - 38.0 - glyph);
             }
         }
 
@@ -158,7 +167,7 @@ define_class!(
             let at = self.convertPoint_fromView(event.locationInWindow(), None);
             if let Some(index) = (0..self.ivars().titles.len()).find(|index| {
                 let r = Self::row(*index);
-                at.y >= r.origin.y && at.y < r.origin.y + ROW && at.x >= r.origin.x && at.x <= r.origin.x + r.size.width
+                at.y >= r.origin.y && at.y < r.origin.y + row_height() && at.x >= r.origin.x && at.x <= r.origin.x + r.size.width
             }) {
                 select(index);
             }
@@ -168,7 +177,7 @@ define_class!(
 
 impl Nav {
     fn row(index: usize) -> NSRect {
-        NSRect::new(NSPoint::new(12.0, 80.0 + index as f64 * (ROW + 4.0)), NSSize::new(NAV - 24.0, ROW))
+        NSRect::new(NSPoint::new(12.0, (80.0 * crate::theme::interface_scale()).round() + index as f64 * (row_height() + 4.0)), NSSize::new(nav() - 24.0, row_height()))
     }
 }
 
@@ -570,12 +579,12 @@ fn layout(state: &Panel, bounds: NSSize) {
     }
     // GTK's panel: as tall as its section list, not the window; a longer
     // page scrolls in its card (audit C3).
-    let fit = 80.0 + ICONS.len() as f64 * (ROW + 4.0) + 16.0;
+    let fit = (80.0 * crate::theme::interface_scale()).round() + ICONS.len() as f64 * (row_height() + 4.0) + 16.0;
     let size = NSSize::new((bounds.width - 64.0).clamp(560.0, 1040.0).min(bounds.width), (bounds.height - 64.0).clamp(420.0, fit).min(bounds.height));
     state.panel.setFrame(NSRect::new(NSPoint::new(((bounds.width - size.width) / 2.0).round(), ((bounds.height - size.height) / 2.0).round()), size));
     state.tint.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
-    state.nav.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(NAV, size.height)));
-    let card = NSRect::new(NSPoint::new(NAV + 4.0, 20.0), NSSize::new(size.width - NAV - 24.0, size.height - 76.0));
+    state.nav.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(nav(), size.height)));
+    let card = NSRect::new(NSPoint::new(nav() + 4.0, 20.0), NSSize::new(size.width - nav() - 24.0, size.height - 76.0));
     state.card.setFrame(card);
     let inner = NSRect::new(NSPoint::new(8.0, 8.0), NSSize::new(card.size.width - 16.0, card.size.height - 16.0));
     state.scroll.setFrame(inner);
