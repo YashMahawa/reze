@@ -1842,8 +1842,14 @@ impl Delegate {
                 self.ivars().read_again.set(!self.ivars().read_slots.borrow().dirty.borrow().is_empty());
                 content
             }
-            Mode::Source | Mode::Split => style::source(&source, &ink),
-            Mode::Live => style::live(&source, &ink),
+            Mode::Source | Mode::Split => {
+                let _span = crate::perf::span("render-source");
+                style::source(&source, &ink)
+            }
+            Mode::Live => {
+                let _span = crate::perf::span("render-live");
+                style::live(&source, &ink)
+            }
         };
         let scroll = self.ivars().scroll.get();
         let origin = scroll.map(|scroll| scroll.contentView().bounds().origin);
