@@ -13,7 +13,18 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 /// The section's height.
 pub const HEIGHT: f64 = 504.0 + TOP;
 /// GTK's editing switches and startup choice, above Writing assistance.
-const TOP: f64 = 256.0;
+const TOP: f64 = 256.0 + LOCATION;
+/// GTK's New note location: its title, the folder button and the note.
+const LOCATION: f64 = 130.0;
+
+/// The New note location button's words: the chosen folder, or
+/// "Downloads" while none is set, as GTK's.
+pub fn location_title() -> String {
+    match crate::theme::load()["newNoteLocation"].as_str().filter(|path| !path.is_empty()) {
+        Some(path) => path.to_owned(),
+        None => crate::i18n::tr("Downloads"),
+    }
+}
 
 /// Grow `window` at the bottom and lay the section there; `target`
 /// answers `spellToggled:`, `grammarToggled:` and `spellLanguageChosen:`.
@@ -76,6 +87,21 @@ pub fn append(window: &NSWindow, mtm: MainThreadMarker, target: &AnyObject) {
     note.setTextColor(Some(&NSColor::secondaryLabelColor()));
     note.setFrame(NSRect::new(NSPoint::new(24.0, HEIGHT - 262.0), NSSize::new(width - 48.0, 40.0)));
     content.addSubview(&note as &NSView);
+    // GTK's New note location: the folder an Untitled note is first saved to.
+    label("New note location", 24.0, HEIGHT - 300.0, 300.0, NSFont::boldSystemFontOfSize(15.0), false);
+    let location = unsafe {
+        objc2_app_kit::NSButton::buttonWithTitle_target_action(&NSString::from_str(&location_title()), Some(target), Some(sel!(newNoteLocationChosen:)), mtm)
+    };
+    location.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+    location.setFrame(NSRect::new(NSPoint::new(24.0, HEIGHT - 342.0), NSSize::new(width - 48.0, 32.0)));
+    location.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("New note location"))));
+    location.setToolTip(Some(&NSString::from_str(&location_title())));
+    content.addSubview(&location as &NSView);
+    let location_note = NSTextField::wrappingLabelWithString(&NSString::from_str(&crate::i18n::tr("New notes stay recoverable until you choose a file. Empty untitled notes are discarded.")), mtm);
+    location_note.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+    location_note.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    location_note.setFrame(NSRect::new(NSPoint::new(24.0, HEIGHT - 388.0), NSSize::new(width - 48.0, 40.0)));
+    content.addSubview(&location_note as &NSView);
     label("Writing assistance", 24.0, HEIGHT - TOP - 44.0, 300.0, NSFont::boldSystemFontOfSize(15.0), false);
     let (spell, grammar) = crate::spell::settings();
     let rows = [

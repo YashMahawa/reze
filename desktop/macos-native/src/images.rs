@@ -18,6 +18,10 @@ pub const MAX_FILES: usize = 24;
 /// Where an Untitled note keeps its pictures until it is saved, as GTK's
 /// new-note folder: Downloads, else home (the save panel starts there).
 pub fn new_note_folder() -> PathBuf {
+    // Settings › Writing › New note location, while that folder is there.
+    if let Some(chosen) = crate::theme::load()["newNoteLocation"].as_str().map(PathBuf::from).filter(|path| path.is_dir()) {
+        return chosen;
+    }
     new_note_folder_in(std::env::var_os("HOME").map(PathBuf::from).as_deref())
 }
 

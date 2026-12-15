@@ -1003,6 +1003,25 @@ define_class!(
             }
         }
 
+        #[unsafe(method(newNoteLocationChosen:))]
+        fn new_note_location_chosen(&self, sender: &objc2_app_kit::NSButton) {
+            let panel = NSOpenPanel::openPanel(self.mtm());
+            panel.setCanChooseFiles(false);
+            panel.setCanChooseDirectories(true);
+            panel.setAllowsMultipleSelection(false);
+            panel.setMessage(Some(&NSString::from_str(&crate::i18n::tr("New note location"))));
+            let start = crate::images::new_note_folder();
+            panel.setDirectoryURL(Some(&objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(&start.to_string_lossy()))));
+            if panel.runModal() != NSModalResponseOK {
+                return;
+            }
+            let Some(path) = panel.URL().and_then(|url| url.path()) else { return };
+            let _ = crate::theme::save("newNoteLocation", serde_json::json!(path.to_string()));
+            let title = NSString::from_str(&crate::settings_writing::location_title());
+            sender.setTitle(&title);
+            sender.setToolTip(Some(&title));
+        }
+
         #[unsafe(method(startupChosen:))]
         fn startup_chosen(&self, sender: &NSPopUpButton) {
             let value = if sender.indexOfSelectedItem() == 1 { "new" } else { "restore" };
