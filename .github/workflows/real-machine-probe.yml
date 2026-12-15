@@ -190,7 +190,7 @@ jobs:
           }
           foreach ($theme in 'light', 'dark') {
             try {
-              Command "$theme theme"
+              Command "$theme theme"; Start-Sleep -Milliseconds 1500
               # Quick switcher: placeholder, typed query, selection.
               Front; Keys '^p' 900; Shot "fields-switcher-empty-$theme"
               Keys 'physics' 700; Shot "fields-switcher-$theme"
@@ -218,7 +218,8 @@ jobs:
               Shot "fields-agents-tunnel-$theme"
               Field 0 "fields-agents-host-$theme" 'notes.example.org'
               Field 1 "fields-agents-token-$theme" 'abc123'
-              Keys '{ESC}' 800
+              # Settings must be fully gone before the next pass's command.
+              Keys '{ESC}' 800; Keys '{ESC}' 1500
             } catch { "::warning::fields-$theme`: $_" }
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
