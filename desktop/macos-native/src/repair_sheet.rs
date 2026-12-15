@@ -124,6 +124,37 @@ fn label(mtm: MainThreadMarker, text: &str, font: &NSFont, color: &NSColor, widt
     field
 }
 
+/// GTK's checkbox, 22 pt: the accent with a check when on, an outline off.
+fn check_box(ink: &crate::style::Ink, on: bool) -> Retained<objc2_app_kit::NSImage> {
+    let side = 22.0;
+    let image = objc2_app_kit::NSImage::initWithSize(<objc2_app_kit::NSImage as objc2::AnyThread>::alloc(), NSSize::new(side, side));
+    #[allow(deprecated)]
+    image.lockFocus();
+    let box_ = NSRect::new(NSPoint::new(1.0, 1.0), NSSize::new(side - 2.0, side - 2.0));
+    let shape = objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(box_, 5.0, 5.0);
+    if on {
+        ink.accent.setFill();
+        shape.fill();
+        let check = objc2_app_kit::NSBezierPath::bezierPath();
+        check.moveToPoint(NSPoint::new(6.0, 11.0));
+        check.lineToPoint(NSPoint::new(9.5, 7.5));
+        check.lineToPoint(NSPoint::new(16.0, 14.5));
+        check.setLineWidth(2.0);
+        check.setLineCapStyle(objc2_app_kit::NSLineCapStyle::Round);
+        check.setLineJoinStyle(objc2_app_kit::NSLineJoinStyle::Round);
+        ink.on_accent.setStroke();
+        check.stroke();
+    } else {
+        let edge = objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(NSRect::new(NSPoint::new(1.75, 1.75), NSSize::new(side - 3.5, side - 3.5)), 4.5, 4.5);
+        edge.setLineWidth(1.5);
+        ink.muted.setStroke();
+        edge.stroke();
+    }
+    #[allow(deprecated)]
+    image.unlockFocus();
+    image
+}
+
 fn clip(text: &str) -> String {
     match text.char_indices().nth(CODE_LIMIT) {
         Some((at, _)) => format!("{}…", &text[..at]),
@@ -144,7 +175,7 @@ pub fn choose(source: &str, repairs: &[Repair], ink: &crate::style::Ink) -> Opti
 
     // The list, built bottom-up into a document view.
     struct Row {
-        views: Vec<(Retained<NSView>, f64, f64)>,
+        views: Vec<(Retained<NSView>, f64, f64, f64)>,
         height: f64,
     }
     let mut rows = Vec::new();
@@ -154,13 +185,25 @@ pub fn choose(source: &str, repairs: &[Repair], ink: &crate::style::Ink) -> Opti
         let toggle = unsafe {
             NSButton::checkboxWithTitle_target_action(&NSString::from_str(&tr(repair.reason)), Some(anyone), Some(sel!(toggled:)), mtm)
         };
-        toggle.setFont(Some(&strong));
+        // GTK's checkbox left of the title: a drawn toggle, no stock box.
+        toggle.setButtonType(objc2_app_kit::NSButtonType::Toggle);
+        toggle.setBordered(false);
+        toggle.setImage(Some(&check_box(ink, false)));
+        toggle.setAlternateImage(Some(&check_box(ink, true)));
+        toggle.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeft);
+        toggle.setImageHugsTitle(true);
+        let title = NSString::from_str(&format!("  {}", tr(repair.reason)));
+        let attributes: Retained<objc2_foundation::NSDictionary<NSString, AnyObject>> = unsafe {
+            objc2_foundation::NSDictionary::from_slices(&[objc2_app_kit::NSFontAttributeName, objc2_app_kit::NSForegroundColorAttributeName], &[&*strong as &AnyObject, &*ink.text as &AnyObject])
+        };
+        let styled = unsafe { objc2_foundation::NSAttributedString::new_with_attributes(&title, &attributes) };
+        toggle.setAttributedTitle(&styled);
+        toggle.setAttributedAlternateTitle(&styled);
         toggle.setState(1);
-        toggle.setFrameSize(NSSize::new(inner, 30.0));
+        toggle.setFrameSize(NSSize::new(inner - 32.0, 30.0));
         toggle.setAccessibilityLabel(Some(&NSString::from_str(&tr("Apply repair {number}").replace("{number}", &(index + 1).to_string()))));
-        crate::settings_panel::as_switch(&toggle);
         target.ivars().switches.borrow_mut().push(toggle.clone());
-        let where_ = label(mtm, &tr("Line {line}").replace("{line}", &line.to_string()), &body, &ink.muted, inner);
+        let where_ = label(mtm, &tr("Line {line}").replace("{line}", &line.to_string()), &body, &ink.muted, inner - 76.0);
         let after = clip(&repair.after);
         let code = label(mtm, &after, &code_font, &ink.text, inner - 24.0);
         code.setSelectable(true);
@@ -168,50 +211,69 @@ pub fn choose(source: &str, repairs: &[Repair], ink: &crate::style::Ink) -> Opti
         let well = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(inner, code.frame().size.height + 20.0)));
         well.setWantsLayer(true);
         if let Some(layer) = well.layer() {
-            let fill = ink.text.colorWithAlphaComponent(0.06);
-            let colour: *const std::ffi::c_void = unsafe { msg_send![&*fill, CGColor] };
+            let colour: *const std::ffi::c_void = unsafe { msg_send![&*ink.paper, CGColor] };
             let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
             let _: () = unsafe { msg_send![&*layer, setCornerRadius: 12.0_f64] };
         }
         // Room for the original, which may be longer than the repair.
         let before = clip(&repair.before);
         let tall = label(mtm, &before, &code_font, &ink.text, inner - 24.0).frame().size.height.max(code.frame().size.height);
-        well.setFrameSize(NSSize::new(inner, tall + 20.0));
-        code.setFrameSize(NSSize::new(inner - 24.0, tall));
+        well.setFrameSize(NSSize::new(inner - 32.0, tall + 20.0));
+        code.setFrameSize(NSSize::new(inner - 56.0, tall));
         code.setFrameOrigin(NSPoint::new(12.0, 10.0));
         well.addSubview(&code);
         let original = unsafe {
             NSButton::buttonWithTitle_target_action(&NSString::from_str(&tr("Original source")), Some(anyone), Some(sel!(original:)), mtm)
         };
-        original.setFont(Some(&body));
+        original.setBordered(false);
+        let link = NSString::from_str(&tr("Original source"));
+        let link_attributes: Retained<objc2_foundation::NSDictionary<NSString, AnyObject>> = unsafe {
+            objc2_foundation::NSDictionary::from_slices(&[objc2_app_kit::NSFontAttributeName, objc2_app_kit::NSForegroundColorAttributeName], &[&*body as &AnyObject, &*ink.accent as &AnyObject])
+        };
+        original.setAttributedTitle(&*unsafe { objc2_foundation::NSAttributedString::new_with_attributes(&link, &link_attributes) });
         original.sizeToFit();
         original.setTag(index as isize);
         original.setState(0);
         target.ivars().originals.borrow_mut().push((code.clone(), after, before));
         // Top to bottom: switch row, line, code, original toggle.
-        let parts: [(Retained<NSView>, f64); 4] = [
-            (Retained::into_super(Retained::into_super(toggle)), 0.0),
-            (Retained::into_super(Retained::into_super(where_)), 2.0),
-            (well, 8.0),
-            (Retained::into_super(Retained::into_super(original)), 8.0),
+        // In GTK's tinted card: the checkbox row, the line under the title,
+        // the code on the page, then the original's link.
+        let parts: [(Retained<NSView>, f64, f64); 4] = [
+            (Retained::into_super(Retained::into_super(toggle)), 14.0, 16.0),
+            (Retained::into_super(Retained::into_super(where_)), 0.0, 60.0),
+            (well, 8.0, 16.0),
+            (Retained::into_super(Retained::into_super(original)), 6.0, 22.0),
         ];
         let mut height = 0.0;
-        for (view, gap) in parts {
+        for (view, gap, x) in parts {
             height += gap;
-            let h = view.frame().size.height.max(28.0);
-            views.push((view, height, h));
+            let h = view.frame().size.height.max(24.0);
+            if view.frame().size.width > inner - 32.0 {
+                view.setFrameSize(NSSize::new(inner - 32.0, view.frame().size.height));
+            }
+            views.push((view, height, h, x));
             height += h;
         }
+        height += 14.0;
+        let card = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(inner, height)));
+        card.setWantsLayer(true);
+        if let Some(layer) = card.layer() {
+            let fill = ink.accent.colorWithAlphaComponent(0.1);
+            let colour: *const std::ffi::c_void = unsafe { msg_send![&*fill, CGColor] };
+            let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
+            let _: () = unsafe { msg_send![&*layer, setCornerRadius: 20.0_f64] };
+        }
+        views.insert(0, (card, 0.0, height, 0.0));
         rows.push(Row { views, height });
     }
-    let gap = 22.0;
+    let gap = 10.0;
     let total: f64 = rows.iter().map(|row| row.height).sum::<f64>() + gap * rows.len().saturating_sub(1) as f64;
     let document = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(inner, total)));
     let mut top = total;
     for row in &rows {
-        for (view, offset, height) in &row.views {
+        for (view, offset, height, x) in &row.views {
             let mut frame = view.frame();
-            frame.origin = NSPoint::new(0.0, top - offset - height + (height - frame.size.height) / 2.0);
+            frame.origin = NSPoint::new(*x, top - offset - height + (height - frame.size.height) / 2.0);
             view.setFrame(frame);
             document.addSubview(view);
         }
@@ -238,21 +300,22 @@ pub fn choose(source: &str, repairs: &[Repair], ink: &crate::style::Ink) -> Opti
     // Start at the first repair (AppKit's documents grow upward).
     document.scrollPoint(NSPoint::new(0.0, total));
     let picks = 44.0;
-    let height = 22.0 + 10.0 + intro.frame().size.height + 16.0 + list_height + 12.0 + picks;
+    let height = 22.0 + 10.0 + intro.frame().size.height + 12.0 + picks + 8.0 + list_height;
     let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, height)));
     count.setFrameOrigin(NSPoint::new(0.0, height - 22.0));
     intro.setFrameOrigin(NSPoint::new(0.0, height - 32.0 - intro.frame().size.height));
-    scroll.setFrameOrigin(NSPoint::new(0.0, picks + 12.0));
+    scroll.setFrameOrigin(NSPoint::new(0.0, 0.0));
     view.addSubview(&count);
     view.addSubview(&intro);
     view.addSubview(&scroll);
+    let picks_y = list_height + 8.0 + 4.0;
     let mut x = 0.0;
     for (title, tag) in [("Select all", 1), ("Select none", 0)] {
         let button = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&tr(title)), Some(anyone), Some(sel!(selectEvery:)), mtm) };
         button.setFont(Some(&body));
         button.sizeToFit();
         button.setTag(tag);
-        button.setFrame(NSRect::new(NSPoint::new(x, 4.0), NSSize::new(button.frame().size.width + 24.0, 36.0)));
+        button.setFrame(NSRect::new(NSPoint::new(x, picks_y), NSSize::new(button.frame().size.width + 24.0, 36.0)));
         x += button.frame().size.width + 8.0;
         view.addSubview(&button);
     }
@@ -261,8 +324,8 @@ pub fn choose(source: &str, repairs: &[Repair], ink: &crate::style::Ink) -> Opti
     target.refresh();
 
     let total_label = if repairs.len() == 1 { tr("Apply 1 repair") } else { tr("Apply {count} repairs").replace("{count}", &repairs.len().to_string()) };
-    let cancel = tr("Cancel");
-    let answer = crate::dialog::ask(&tr("Review LaTeX repairs"), None, Some(&view), &[&total_label, &cancel], 1);
+    // GTK's: no Cancel (× and Escape cancel), a note left of Apply.
+    let answer = crate::dialog::ask_noted(&tr("Review LaTeX repairs"), None, Some(&view), &[&total_label], 1, Some("No changes until you apply"));
     if answer != 0 {
         return None;
     }

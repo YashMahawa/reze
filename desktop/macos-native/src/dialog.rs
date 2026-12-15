@@ -14,7 +14,7 @@ use objc2_app_kit::{
     NSVisualEffectState, NSVisualEffectView, NSWindowStyleMask,
 };
 use objc2_app_kit::NSStringDrawing as _;
-use objc2_foundation::{NSDictionary, NSObject, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{ns_string, NSDictionary, NSObject, NSPoint, NSRect, NSSize, NSString};
 
 struct Colors {
     surface: Retained<NSColor>,
@@ -116,6 +116,8 @@ define_class!(
 const WIDTH: f64 = 440.0;
 const PAD: f64 = 24.0;
 const BUTTON: f64 = 40.0;
+/// Room for the × on each side of the centred title.
+const CLOSE: f64 = 36.0;
 
 fn text_height(text: &str, font: &NSFont, width: f64) -> f64 {
     let mtm = MainThreadMarker::new().expect("main thread");
@@ -137,6 +139,11 @@ fn label(mtm: MainThreadMarker, text: &str, font: &NSFont, color: &NSColor, fram
 /// Ask with GTK's dialog; the chosen button's index (0 = the first, the
 /// default for Return), or `cancel` for Escape.
 pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons: &[&str], cancel: usize) -> usize {
+    ask_noted(title, body, accessory, buttons, cancel, None)
+}
+
+/// As `ask`, with GTK's quiet `note` at the left of the button row.
+pub fn ask_noted(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons: &[&str], cancel: usize, note: Option<&str>) -> usize {
     let mtm = MainThreadMarker::new().expect("dialogs run on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     let c = colors();
@@ -206,9 +213,27 @@ pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons:
 
     let mut top = height - PAD;
     top -= title_height;
-    let heading = label(mtm, &crate::i18n::tr(title), &title_font, &c.text, NSRect::new(NSPoint::new(PAD, top), NSSize::new(inner, title_height)));
+    // GTK's header: the title centred, a round × at the right.
+    let heading = label(mtm, &crate::i18n::tr(title), &title_font, &c.text, NSRect::new(NSPoint::new(PAD + CLOSE, top), NSSize::new(inner - 2.0 * CLOSE, title_height)));
+    heading.setAlignment(objc2_app_kit::NSTextAlignment::Center);
     heading.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
     holder.addSubview(&heading);
+    let close = unsafe { NSButton::buttonWithTitle_target_action(ns_string!(""), None, None, mtm) };
+    close.setBordered(false);
+    let scale = parent.as_ref().map_or(2.0, |window| window.backingScaleFactor());
+    close.setImage(crate::chrome::icon("X", &c.text, 20.0, scale).as_deref());
+    close.setFrame(NSRect::new(NSPoint::new(width - 16.0 - 36.0, top + (title_height - 36.0) / 2.0), NSSize::new(36.0, 36.0)));
+    close.setWantsLayer(true);
+    if let Some(layer) = close.layer() {
+        let fill: *const std::ffi::c_void = unsafe { msg_send![&*c.tonal, CGColor] };
+        let _: () = unsafe { msg_send![&*layer, setBackgroundColor: fill] };
+        let _: () = unsafe { msg_send![&*layer, setCornerRadius: 18.0_f64] };
+    }
+    close.setTag(cancel as isize);
+    objc2_app_kit::NSAccessibility::setAccessibilityLabel(&*close, Some(&NSString::from_str(&crate::i18n::tr("Close"))));
+    close.setRefusesFirstResponder(true);
+    close.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin | NSAutoresizingMaskOptions::ViewMinXMargin);
+    holder.addSubview(&close);
     if let Some(body) = body {
         top -= 8.0 + body_height;
         let text = label(mtm, &crate::i18n::tr(body), &body_font, &c.muted, NSRect::new(NSPoint::new(PAD, top), NSSize::new(inner, body_height)));
@@ -223,6 +248,10 @@ pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons:
 
     // Buttons from the right: the first is the accent pill.
     let target: Retained<Target> = unsafe { msg_send![Target::alloc(mtm), init] };
+    unsafe {
+        close.setTarget(Some(&target));
+        close.setAction(Some(sel!(choose:)));
+    }
     let mut right = width - PAD;
     let attributes: Retained<NSDictionary<NSString, AnyObject>> =
         unsafe { NSDictionary::from_slices(&[NSFontAttributeName], &[&*crate::chrome::ui_font(15.0, 600.0) as &AnyObject]) };
@@ -245,6 +274,11 @@ pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons:
         holder.addSubview(&button);
         right -= button_width + 8.0;
     }
+    if let Some(note) = note {
+        let text = crate::i18n::tr(note);
+        let note_height = text_height(&text, &body_font, right - PAD);
+        holder.addSubview(&label(mtm, &text, &body_font, &c.muted, NSRect::new(NSPoint::new(PAD, PAD + (BUTTON - note_height) / 2.0), NSSize::new(right - PAD, note_height))));
+    }
     panel.setContentView(Some(&holder));
     // GTK's sheet backdrop, as Settings': the window behind blurred and dimmed.
     let backdrop = parent.as_ref().and_then(|window| window.contentView()).map(|content| {
@@ -264,6 +298,9 @@ pub fn ask(title: &str, body: Option<&str>, accessory: Option<&NSView>, buttons:
         [objc2::rc::Retained::into_super(objc2::rc::Retained::into_super(page)), dim]
     });
     panel.makeKeyAndOrderFront(None);
+    // No button starts focused (AppKit's square ring on the second one);
+    // Tab still reaches them, Return and Escape still answer.
+    panel.makeFirstResponder(None);
     let answer = app.runModalForWindow(&panel);
     panel.orderOut(None);
     for view in backdrop.iter().flatten() {
