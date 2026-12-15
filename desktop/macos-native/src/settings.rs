@@ -41,6 +41,9 @@ pub struct ReadingState {
     font: std::cell::OnceCell<Retained<NSPopUpButton>>,
     width: std::cell::OnceCell<Retained<NSSlider>>,
     label: std::cell::OnceCell<Retained<NSTextField>>,
+    /// GTK's Text size and Vertical spacing, each a slider and its value.
+    text: std::cell::OnceCell<(Retained<NSSlider>, Retained<NSTextField>)>,
+    spacing: std::cell::OnceCell<(Retained<NSSlider>, Retained<NSTextField>)>,
 }
 
 define_class!(
@@ -89,6 +92,28 @@ define_class!(
                     crate::dialog::tell("Import font…", Some(&error));
                 }
             }
+        }
+
+        #[unsafe(method(textSizeChanged:))]
+        fn text_size_changed(&self, sender: &NSSlider) {
+            let percent = (sender.doubleValue() / 5.0).round() * 5.0;
+            if let Some((_, label)) = self.ivars().text.get() {
+                label.setStringValue(&NSString::from_str(&format!("{percent:.0}%")));
+            }
+            sender.setAccessibilityValueDescription(Some(&NSString::from_str(&format!("{percent:.0} percent"))));
+            let _ = crate::theme::save("textSize", serde_json::json!(percent));
+            (self.ivars().changed)();
+        }
+
+        #[unsafe(method(spacingChanged:))]
+        fn spacing_changed(&self, sender: &NSSlider) {
+            let line = (sender.doubleValue() / 0.05).round() * 0.05;
+            if let Some((_, label)) = self.ivars().spacing.get() {
+                label.setStringValue(&NSString::from_str(&format!("{line:.2}×")));
+            }
+            sender.setAccessibilityValueDescription(Some(&NSString::from_str(&format!("{line:.2}"))));
+            let _ = crate::theme::save("lineHeight", serde_json::json!((line * 100.0).round() / 100.0));
+            (self.ivars().changed)();
         }
 
         #[unsafe(method(widthChanged:))]
@@ -148,7 +173,7 @@ fn row_label(mtm: MainThreadMarker, title: &str, y: f64) -> Retained<NSTextField
 
 /// The General page's height before Writing is added above it, and the
 /// top of its Reading part: `crate::settings_panel` splits it there.
-pub const GENERAL_HEIGHT: f64 = 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + WEB_ROW + BREAK_ROW + THEME_ROW + STACKED + MOTION_ROW;
+pub const GENERAL_HEIGHT: f64 = READING_ROWS + 236.0 + 168.0 + 70.0 + 44.0 + 42.0 + WEB_ROW + BREAK_ROW + THEME_ROW + STACKED + MOTION_ROW;
 /// GTK's theme rows put the title above a full-width group: their extra height.
 const STACKED: f64 = 60.0;
 /// GTK's Custom theme: import, the template and the guide, on two lines.
@@ -158,7 +183,9 @@ const WEB_ROW: f64 = 110.0;
 const BREAK_ROW: f64 = 84.0;
 /// GTK's Expressive motion row (a switch and its note) above Reading.
 const MOTION_ROW: f64 = 70.0;
-pub const READING_TOP: f64 = 230.0 + WEB_ROW + BREAK_ROW;
+pub const READING_TOP: f64 = 230.0 + WEB_ROW + BREAK_ROW + READING_ROWS;
+/// GTK's Text size and Vertical spacing rows in Reading.
+const READING_ROWS: f64 = 80.0;
 
 impl Settings {
     pub fn new(mtm: MainThreadMarker, target: &AnyObject, scheme_action: Sel, accent_action: Sel, reading_changed: impl Fn() + 'static) -> Self {
@@ -269,7 +296,14 @@ impl Settings {
 
         // Reading, as GTK's: the font and the width (its note under it).
         let reading: Retained<Reading> = {
-            let made = Reading::alloc(mtm).set_ivars(ReadingState { changed: Box::new(reading_changed), font: Default::default(), width: Default::default(), label: Default::default() });
+            let made = Reading::alloc(mtm).set_ivars(ReadingState {
+                changed: Box::new(reading_changed),
+                font: Default::default(),
+                width: Default::default(),
+                label: Default::default(),
+                text: Default::default(),
+                spacing: Default::default(),
+            });
             unsafe { msg_send![super(made), init] }
         };
         let heading = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Reading")), mtm);
@@ -329,10 +363,45 @@ impl Settings {
         previews_note.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         previews_note.setFrame(NSRect::new(NSPoint::new(24.0, 12.0), NSSize::new(width - 112.0, 40.0)));
         content.addSubview(&previews_note as &NSView);
+        // Room for GTK's Text size (under the font) and Vertical spacing
+        // (under the width's note): everything above moves up.
+        for view in content.subviews().iter() {
+            let mut place = view.frame();
+            if place.origin.y >= 230.0 {
+                // Appearance, placed from the top: already in place.
+                continue;
+            } else if place.origin.y >= 160.0 {
+                place.origin.y += READING_ROWS;
+            } else if place.origin.y >= 90.0 {
+                place.origin.y += READING_ROWS / 2.0;
+            } else {
+                continue;
+            }
+            view.setFrame(place);
+        }
+        let reading_slider = |title: &str, y: f64, range: (f64, f64), value: f64, action, shown: String, help: &str| {
+            let label = row_label(mtm, title, y);
+            content.addSubview(&label as &NSView);
+            let slider = unsafe { NSSlider::sliderWithValue_minValue_maxValue_target_action(value, range.0, range.1, Some(reading_target), Some(action), mtm) };
+            slider.setFrame(NSRect::new(NSPoint::new(176.0, y), NSSize::new(180.0, 24.0)));
+            slider.setContinuous(true);
+            slider.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr(title))));
+            slider.setAccessibilityHelp(Some(&NSString::from_str(&crate::i18n::tr(help))));
+            content.addSubview(&slider as &NSView);
+            let value_label = NSTextField::labelWithString(&NSString::from_str(&shown), mtm);
+            value_label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
+            value_label.setFrame(NSRect::new(NSPoint::new(366.0, y + 3.0), NSSize::new(60.0, 20.0)));
+            content.addSubview(&value_label as &NSView);
+            (slider, value_label)
+        };
+        let text_row = reading_slider("Text size", 208.0, crate::reading::TEXT_RANGE, 100.0, sel!(textSizeChanged:), "100%".into(), "The note's text, 50 to 200 percent.");
+        let spacing_row = reading_slider("Vertical spacing", 96.0, crate::reading::LINE_RANGE, crate::reading::DEFAULT_LINE, sel!(spacingChanged:), "1.65×".into(), "Space between lines, 1.15 to 2.2.");
+        let _ = reading.ivars().text.set(text_row);
+        let _ = reading.ivars().spacing.set(spacing_row);
         // Move the existing Reading rows up together.
         for view in content.subviews().iter() {
             let mut place = view.frame();
-            if place.origin.y < 230.0 {
+            if place.origin.y < 230.0 + READING_ROWS {
                 place.origin.y += WEB_ROW + BREAK_ROW;
                 view.setFrame(place);
             }
@@ -415,7 +484,16 @@ impl Settings {
         self.width.setDoubleValue(percent);
         self.width_label.setStringValue(&NSString::from_str(&format!("{percent:.0}%")));
         self.width.setAccessibilityValueDescription(Some(&NSString::from_str(&format!("{percent:.0} percent"))));
-        let _ = &self.reading;
+        if let Some((slider, label)) = self.reading.ivars().text.get() {
+            let percent = crate::reading::text_percent_of(value);
+            slider.setDoubleValue(percent);
+            label.setStringValue(&NSString::from_str(&format!("{percent:.0}%")));
+        }
+        if let Some((slider, label)) = self.reading.ivars().spacing.get() {
+            let line = crate::reading::line_height_of(value);
+            slider.setDoubleValue(line);
+            label.setStringValue(&NSString::from_str(&format!("{line:.2}×")));
+        }
         let previews = if crate::youtube::web_previews() { NSControlStateValueOn } else { NSControlStateValueOff };
         self.web_previews.setState(previews);
         self.web_images.setState(if crate::web_images::enabled() { NSControlStateValueOn } else { NSControlStateValueOff });

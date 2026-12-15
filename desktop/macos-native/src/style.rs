@@ -26,7 +26,7 @@ thread_local! {
 /// The reading size in points: GTK's, 80/3 at a 900-point-tall screen and
 /// following the screen's height from 0.85 to 2 times that.
 pub fn body() -> f64 {
-    READING.with(std::cell::Cell::get)
+    READING.with(std::cell::Cell::get) * crate::reading::text_percent() / 100.0
 }
 
 /// Size the reading text for a screen `height` points tall.
@@ -34,8 +34,10 @@ pub fn fit_screen(height: f64) {
     READING.with(|body| body.set(crate::chrome_layout::reading_size(height)));
 }
 
-/// GTK's line height for running text, in ems.
-const LEADING: f64 = 1.65;
+/// GTK's line height for running text, in ems: Reading › Vertical spacing.
+fn leading() -> f64 {
+    crate::reading::line_height()
+}
 
 /// Table cells and code blocks, as the GTK app pads them.
 const CELL_PAD: (f64, f64) = (12.0, 8.0);
@@ -446,7 +448,7 @@ impl Writer<'_> {
                 // paragraph above already left.
                 (size, (above * size - self.space_left()).max(0.0), below * size, leading)
             }
-            _ => (body(), 0.0, 0.95 * body(), LEADING),
+            _ => (body(), 0.0, 0.95 * body(), leading()),
         };
         // In a callout the panel is the quote: no extra indent, ink not muted.
         let quote_depth = block.quote_depth.saturating_sub(u8::from(self.callout.is_some()));
@@ -1232,7 +1234,7 @@ fn callout_card(accent: &NSColor, indent: f64, icon: Option<(Retained<objc2_app_
 impl Writer<'_> {
     /// A callout's title line: its icon in the accent, then the title in bold.
     fn callout_heading(&mut self, kind: &str, title: &[Run], accent: &Retained<NSColor>, panel: &Retained<NSTextBlock>) {
-        let para = paragraph(0.0, 0.45 * body(), 0.0, line_multiple(body(), LEADING));
+        let para = paragraph(0.0, 0.45 * body(), 0.0, line_multiple(body(), leading()));
         in_block(&para, panel.clone());
         let size = (1.15 * 0.89 * body()).round();
         let ink = callout_hex(accent);
@@ -1958,7 +1960,7 @@ pub fn live_from(text: &str, fence: Option<&str>, ink: &Ink) -> Retained<NSMutab
             continue;
         }
         // Wrapped lines of a list item or quote continue under its text.
-        let para = paragraph(0.0, 6.0, 0.0, line_multiple(body(), LEADING));
+        let para = paragraph(0.0, 6.0, 0.0, line_multiple(body(), leading()));
         if let Some(marker) = crate::hang::hang_text(line) {
             para.setHeadIndent(crate::chrome::width(marker, &font(body(), false, false, false)));
         }
@@ -1988,7 +1990,7 @@ fn live_callout_line(
     ink: &Retained<NSColor>,
     faint: &Retained<NSColor>,
 ) {
-    let para = paragraph(0.0, 2.0, 0.0, line_multiple(body(), LEADING));
+    let para = paragraph(0.0, 2.0, 0.0, line_multiple(body(), leading()));
     in_block(&para, panel.clone());
     let lead = line.len() - line.trim_start().len();
     let trimmed = &line[lead..];

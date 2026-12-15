@@ -25,11 +25,39 @@ pub fn center_lock(value: &Value) -> bool {
 
 thread_local! {
     static FAMILY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static TEXT: std::cell::Cell<f64> = const { std::cell::Cell::new(100.0) };
+    static LINE: std::cell::Cell<f64> = const { std::cell::Cell::new(DEFAULT_LINE) };
+}
+
+/// GTK's Reading › Text size: 50–200% of the size fitted to the screen.
+pub const TEXT_RANGE: (f64, f64) = (50.0, 200.0);
+/// GTK's Reading › Vertical spacing: the running text's leading, in ems.
+pub const LINE_RANGE: (f64, f64) = (1.15, 2.2);
+pub const DEFAULT_LINE: f64 = 1.65;
+
+pub fn text_percent_of(value: &Value) -> f64 {
+    value["textSize"].as_f64().filter(|p| (TEXT_RANGE.0..=TEXT_RANGE.1).contains(p)).unwrap_or(100.0)
+}
+
+pub fn line_height_of(value: &Value) -> f64 {
+    value["lineHeight"].as_f64().filter(|l| (LINE_RANGE.0..=LINE_RANGE.1).contains(l)).unwrap_or(DEFAULT_LINE)
+}
+
+/// The chosen text size, in percent.
+pub fn text_percent() -> f64 {
+    TEXT.with(std::cell::Cell::get)
+}
+
+/// The chosen leading for running text.
+pub fn line_height() -> f64 {
+    LINE.with(std::cell::Cell::get)
 }
 
 /// Take the saved choices for the reading text drawn from now on.
 pub fn apply(value: &Value) {
     FAMILY.with(|slot| *slot.borrow_mut() = family(value));
+    TEXT.with(|text| text.set(text_percent_of(value)));
+    LINE.with(|line| line.set(line_height_of(value)));
 }
 
 /// The reading face at `size` and `weight` (400 regular, 700 bold): the
