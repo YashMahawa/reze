@@ -28,6 +28,8 @@ struct Model<'a> {
     workspace: Option<&'a Workspace<'a>>,
     /// The quick switcher's open note (GTK's "Current" badge).
     current: Option<usize>,
+    /// The quick switcher's command icons, from `command_start` on.
+    command_icons: &'a [crate::icons::Icon],
     icons: RefCell<crate::icons::Icons>,
     /// What the query last asked for: commands (`>`), and whether it is empty.
     commands: std::cell::Cell<bool>,
@@ -154,7 +156,7 @@ fn wide(text: &str) -> Vec<u16> {
 
 pub unsafe fn choose(owner: HWND, title: &str, initial: &str, choices: &[&str]) -> Option<usize> {
     let choices: Vec<&str> = choices.iter().map(|choice| crate::i18n::tr(choice)).collect();
-    choose_model(owner, crate::i18n::tr(title), initial, &choices, None, None, None, None)
+    choose_model(owner, crate::i18n::tr(title), initial, &choices, None, None, None, None, &[])
 }
 
 pub unsafe fn search(
@@ -166,7 +168,7 @@ pub unsafe fn search(
     let workspace = Workspace { notes, hits: RefCell::default() };
     let index = choose_model(
         owner, crate::i18n::tr("Search across notes"), "", &[], None,
-        Some(Theme::new(background, text)), Some(&workspace), None,
+        Some(Theme::new(background, text)), Some(&workspace), None, &[],
     )?;
     workspace.hits.into_inner().into_iter().nth(index)
 }
@@ -176,6 +178,7 @@ pub unsafe fn quick_switcher(
     choices: &[&str],
     command_start: usize,
     current: Option<usize>,
+    command_icons: &[crate::icons::Icon],
     background: u32,
     text: u32,
 ) -> Option<usize> {
@@ -189,6 +192,7 @@ pub unsafe fn quick_switcher(
         Some(theme),
         None,
         current,
+        command_icons,
     )
 }
 
@@ -201,9 +205,11 @@ unsafe fn choose_model(
     theme: Option<Theme>,
     workspace: Option<&Workspace<'_>>,
     current: Option<usize>,
+    command_icons: &[crate::icons::Icon],
 ) -> Option<usize> {
     let model = Model {
         current,
+        command_icons,
         icons: RefCell::new(crate::icons::Icons::default()),
         commands: std::cell::Cell::new(false),
         empty_query: std::cell::Cell::new(true),
@@ -420,7 +426,12 @@ unsafe fn update(dialog: HWND, model: &Model<'_>) {
         let root = format!("{ROW_SEPARATOR}{}", crate::i18n::tr("Workspace folder"));
         let mut ranked: Vec<_> = choices.filter_map(|index| {
             let choice = model.choices[index];
-            let target = choice.strip_suffix(root.as_str()).unwrap_or(choice);
+            let target = if command.is_some() {
+                // A command matches on its name, not the shortcut under it.
+                choice.split(ROW_SEPARATOR).next().unwrap_or(choice)
+            } else {
+                choice.strip_suffix(root.as_str()).unwrap_or(choice)
+            };
             fuzzy_score(query, target).map(|score| (std::cmp::Reverse(score), index))
         }).collect();
         ranked.sort_unstable();
@@ -563,11 +574,13 @@ unsafe fn draw(model: &Model<'_>, item: &DRAWITEMSTRUCT) {
     let index = model.visible.borrow().get(item.itemID as usize).copied();
     let note = model.command_start.is_some_and(|start| index.is_some_and(|index| index < start));
     let mut left = rect.left + scale(14);
-    if note {
+    // Notes and commands lead with their icon, as GTK's rows.
+    let command_icon = model.command_start.zip(index).and_then(|(start, index)| index.checked_sub(start)).map(|at| {
+        model.command_icons.get(at).copied().unwrap_or(crate::icons::Icon::Keyboard)
+    });
+    if let Some(icon) = note.then_some(crate::icons::Icon::OpenNote).or(command_icon) {
         let glyph = scale(18);
-        let _ = model.icons.borrow_mut().draw(
-            crate::icons::Icon::OpenNote, item.hDC, left, rect.top + (height - glyph) / 2, glyph, muted, ground,
-        );
+        let _ = model.icons.borrow_mut().draw(icon, item.hDC, left, rect.top + (height - glyph) / 2, glyph, muted, ground);
         left += glyph + scale(12);
     }
     let mut right = rect.right - scale(12);
@@ -583,7 +596,7 @@ unsafe fn draw(model: &Model<'_>, item: &DRAWITEMSTRUCT) {
         DeleteObject(font as HGDIOBJ);
         let badge_width = measure.right - measure.left + scale(24);
         let badge = RECT { left: right - badge_width, top: rect.top + (height - scale(30)) / 2, right, bottom: rect.top + (height + scale(30)) / 2 };
-        let fill = crate::platform::mix(theme.background, accent, 32);
+        let fill = crate::platform::mix(theme.background, accent, 40);
         if let Some(canvas) = &model.chrome {
             let _ = canvas.paint(item.hDC, badge, ground, |canvas| {
                 canvas.pill(RECT { left: 0, top: 0, right: badge.right - badge.left, bottom: badge.bottom - badge.top }, fill, None);
@@ -805,11 +818,8 @@ unsafe extern "system" fn dialog_proc(
                 crate::i18n::tr("{count} notes").replace("{count}", &shown.to_string())
             };
             text_in(dc, dialog, &count, places.count, 15, 400, muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            let hint = if model.commands.get() {
-                crate::i18n::tr("↑↓ choose · Enter runs · Esc closes")
-            } else {
-                crate::i18n::tr("↑↓ choose · Enter opens · Ctrl+Shift+F searches inside notes")
-            };
+            // GTK's sheet keeps one footer for notes and commands.
+            let hint = crate::i18n::tr("↑↓ choose · Enter opens · Ctrl+Shift+F searches inside notes");
             text_in(dc, dialog, hint, places.footer, 15, 400, muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
         // Nothing matches: say so where the list would be (as GTK and Mac).

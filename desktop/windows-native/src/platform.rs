@@ -266,6 +266,40 @@ const PALETTE_COMMANDS: &[(usize, &str)] = &[
     (NEW_WINDOW, "New window"),
     (SEARCH_FOLDER, "Search across notes"),
 ];
+/// A palette command's shortcut (its action in the key map) and icon,
+/// shown under and before its name as GTK's switcher does.
+fn palette_extras(command: usize) -> (Option<&'static str>, Icon) {
+    match command {
+        OPEN => (Some("open"), Icon::OpenNote),
+        WORKSPACE => (None, Icon::OpenFolder),
+        RECENT => (None, Icon::OpenNote),
+        SAVE => (Some("save"), Icon::Save),
+        SAVE_AS => (Some("save_as"), Icon::Save),
+        UNDO => (Some("undo"), Icon::Undo),
+        REDO => (Some("redo"), Icon::Redo),
+        CLOSE_TAB => (Some("close_tab"), Icon::Close),
+        REOPEN_TAB => (Some("reopen_tab"), Icon::Undo),
+        INSERT_MEDIA => (None, Icon::Image),
+        READ => (Some("mode_reader"), Icon::Book),
+        LIVE => (Some("mode_live"), Icon::OpenNote),
+        SOURCE => (Some("mode_editor"), Icon::Code),
+        SPLIT => (Some("mode_split"), Icon::Sidebar),
+        LIGHT | DARK | SEED => (None, Icon::Palette),
+        WORDS => (None, Icon::Words),
+        PRESENT_STEPS => (None, Icon::Fullscreen),
+        VIEW_MEDIA => (None, Icon::Image),
+        ZOOM_IN => (Some("zoom_in"), Icon::Add),
+        ZOOM_OUT => (Some("zoom_out"), Icon::Find),
+        ZOOM_RESET => (Some("zoom_reset"), Icon::Find),
+        FULLSCREEN => (Some("fullscreen"), Icon::Fullscreen),
+        AGENTS => (None, Icon::Robot),
+        REPAIR => (None, Icon::Formula),
+        PDF | THEMED_PDF | OBSIDIAN | PORTABLE => (None, Icon::Export),
+        NEW_WINDOW => (Some("new_window"), Icon::OpenNote),
+        SEARCH_FOLDER => (Some("search_folder"), Icon::Find),
+        _ => (None, Icon::Keyboard),
+    }
+}
 const EXPORT_DONE: u32 = WM_APP + 3;
 /// A pasted YouTube card's title arrived: lparam is a Box<(card, updated)>.
 const YOUTUBE_TITLE: u32 = WM_APP + 91;
@@ -1940,6 +1974,7 @@ impl Window {
     }
 
     unsafe fn quick_switcher(&self, parent: HWND) {
+        let open_folder = self.document.borrow().path().and_then(Path::parent).map(Path::to_owned);
         let session = self.session.borrow();
         let mut seen = std::collections::HashSet::new();
         let notes: Vec<_> = self
@@ -1957,8 +1992,10 @@ impl Window {
                     .unwrap_or(path.as_os_str())
                     .to_string_lossy();
                 let folder = path.parent().unwrap_or(Path::new(""));
-                let folder = session
-                    .workspace
+                // Relative to the workspace or, without one, to the open
+                // note's folder (GTK's "Workspace folder" for its notes).
+                let root = session.workspace.clone().or_else(|| open_folder.clone());
+                let folder = root
                     .as_deref()
                     .and_then(|root| folder.strip_prefix(root).ok())
                     .unwrap_or(folder);
@@ -1973,15 +2010,23 @@ impl Window {
         drop(session);
         let open = self.document.borrow().path().map(Path::to_owned);
         let current = open.and_then(|open| notes.iter().position(|path| *path == open));
-        let labels: Vec<_> = names
+        // Commands: the name, then its shortcut under it (GTK's rows).
+        let commands: Vec<String> = PALETTE_COMMANDS
             .iter()
-            .map(String::as_str)
-            .chain(PALETTE_COMMANDS.iter().map(|entry| entry.1))
+            .map(|&(command, name)| {
+                let name = crate::i18n::tr(name);
+                match palette_extras(command).0.map(crate::shortcuts::hint).filter(|hint| !hint.is_empty()) {
+                    Some(hint) => format!("{name}{}{hint}", picker::ROW_SEPARATOR),
+                    None => name.to_owned(),
+                }
+            })
             .collect();
+        let icons: Vec<Icon> = PALETTE_COMMANDS.iter().map(|&(command, _)| palette_extras(command).1).collect();
+        let labels: Vec<_> = names.iter().chain(commands.iter()).map(String::as_str).collect();
         let colors = self.colors();
         self.expressive(); // Publishes the motion setting for the sheet.
         if let Some(selected) =
-            picker::quick_switcher(parent, &labels, notes.len(), current, colors.canvas, colors.text)
+            picker::quick_switcher(parent, &labels, notes.len(), current, &icons, colors.canvas, colors.text)
         {
             if let Some(path) = notes.get(selected) {
                 self.open(parent, path.clone());
