@@ -258,6 +258,8 @@ jobs:
           if (-not $app) { $app = Get-ChildItem target\release\*.exe | Where-Object Name -notlike 'smd-engine*' | Select-Object -First 1 -ExpandProperty FullName }
           Get-Process | Where-Object { $_.Path -eq "$app" } | Stop-Process -Force -ErrorAction SilentlyContinue
           $clock = [Diagnostics.Stopwatch]::StartNew()
+          # Timing spans from inside the app (desktop/windows-native/src/perf_log.rs).
+          $env:REZE_PERF_LOG = Join-Path (Resolve-Path probe) "perf-spans-$tag.log"
           $p = Start-Process -FilePath $app -ArgumentList "`"$file`"" -PassThru
           while ($p.MainWindowHandle -eq 0 -and $clock.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 20; $p.Refresh() }
           $shownMs = [math]::Round($clock.Elapsed.TotalMilliseconds)

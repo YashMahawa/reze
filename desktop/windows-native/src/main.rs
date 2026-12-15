@@ -2,6 +2,7 @@
 
 #[cfg(any(windows, test))]
 mod access;
+mod perf_log;
 #[cfg(any(windows, test))]
 mod accents;
 #[cfg(any(windows, test))]

@@ -2511,8 +2511,20 @@ impl Window {
         let (mut from, mut to) = (0u32, 0u32);
         SendMessageW(source, EM_GETSEL, &mut from as *mut u32 as usize, &mut to as *mut u32 as isize);
         let populating = self.populating.replace(true);
-        if near.is_none() {
+        let started = std::time::Instant::now();
+        let whole = near.is_none();
+        if whole {
             SendMessageW(source, WM_SETREDRAW, 0, 0);
+            // One reset for every paragraph, then only the lines with a list
+            // or quote marker: no per-line read back (EM_SETSEL plus
+            // EM_GETPARAFORMAT for each of a long note's lines was most of
+            // a mode switch).
+            let mut format = PARAFORMAT2::default();
+            format.Base.cbSize = std::mem::size_of::<PARAFORMAT2>() as u32;
+            format.Base.dwMask = PFM_OFFSET;
+            format.Base.dxOffset = 0;
+            SendMessageW(source, EM_SETSEL, 0, -1);
+            SendMessageW(source, EM_SETPARAFORMAT, 0, &format as *const PARAFORMAT2 as isize);
         }
         let x_at = |index: usize| {
             let mut point = POINT::default();
@@ -2549,6 +2561,19 @@ impl Window {
                 } else {
                     (x_at(start + marker) - x_at(start + quoted)).max(0) * 1440 / dpi
                 };
+                if whole {
+                    // Every paragraph is at 0 already.
+                    if offset > 15 {
+                        let mut format = PARAFORMAT2::default();
+                        format.Base.cbSize = std::mem::size_of::<PARAFORMAT2>() as u32;
+                        format.Base.dwMask = PFM_OFFSET;
+                        format.Base.dxOffset = offset;
+                        SendMessageW(source, EM_SETSEL, start, start as isize);
+                        SendMessageW(source, EM_SETPARAFORMAT, 0, &format as *const PARAFORMAT2 as isize);
+                    }
+                    start += length + 1;
+                    continue;
+                }
                 let mut current = PARAFORMAT2::default();
                 current.Base.cbSize = std::mem::size_of::<PARAFORMAT2>() as u32;
                 SendMessageW(source, EM_SETSEL, start, start as isize);
@@ -2572,6 +2597,9 @@ impl Window {
             let _ = document.Undo(windows::Win32::UI::Controls::RichEdit::tomResume.0);
         }
         self.populating.set(populating);
+        if whole {
+            crate::perf_log::span("hang_paragraphs", started);
+        }
     }
 
     unsafe fn load_editor(&self) -> bool {
@@ -4778,6 +4806,12 @@ impl Window {
     }
 
     unsafe fn style_editor(&self, mode: Mode) {
+        let started = std::time::Instant::now();
+        self.style_editor_now(mode);
+        crate::perf_log::span("style_editor", started);
+    }
+
+    unsafe fn style_editor_now(&self, mode: Mode) {
         let source = self.source.get();
         if source.is_null() {
             return;
@@ -4865,6 +4899,7 @@ impl Window {
                 .prepare(colors.text, &palette, origin.as_ref().map(|origin| origin.path.clone()));
             let art = self.live_art.borrow();
             let embeds = self.live_embeds.borrow();
+            let install_started = std::time::Instant::now();
             let projection = live::Projection::install(
                 source,
                 &text,
@@ -4898,6 +4933,7 @@ impl Window {
                 &|wanted| art.picture(wanted),
                 previous.as_ref(),
             );
+            crate::perf_log::span("projection", install_started);
             if projection.is_none() {
                 if let Some(previous) = previous.as_ref() {
                     previous.clear(source, colors.text);
@@ -5153,6 +5189,12 @@ impl Window {
     }
 
     unsafe fn show_mode(&self, parent: HWND, mode: Mode) {
+        let started = std::time::Instant::now();
+        self.show_mode_now(parent, mode);
+        crate::perf_log::span(&format!("show_mode {}", mode as u8), started);
+    }
+
+    unsafe fn show_mode_now(&self, parent: HWND, mode: Mode) {
         let mode = if mode != Mode::Read && !self.load_editor() {
             Mode::Read
         } else {
