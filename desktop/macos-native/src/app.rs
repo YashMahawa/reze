@@ -3138,6 +3138,7 @@ impl Delegate {
             crate::search_panel::Panel::new(self.mtm(), content.bounds(), move |ask| this.search_answer(ask))
         });
         if unsafe { panel.superview() }.is_none() {
+            panel.set_backdrop(crate::settings_panel::blurred_snapshot(&content, 24.0));
             panel.setFrame(content.bounds());
             content.addSubview(panel);
             crate::theme::appear(panel, 0.0);

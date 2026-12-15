@@ -69,6 +69,9 @@ pub struct Ink {
     /// The primary container (a properties card's tags) and its text.
     pub container: Retained<NSColor>,
     pub on_container: Retained<NSColor>,
+    /// The tertiary container (the quick switcher's Current chip) and its text.
+    pub tertiary: Retained<NSColor>,
+    pub on_tertiary: Retained<NSColor>,
     pub line: Retained<NSColor>,
     /// Table headers: the raised surface.
     pub raised: Retained<NSColor>,
@@ -109,6 +112,10 @@ impl Ink {
                 .map(color)
                 .unwrap_or_else(|| NSColor::controlAccentColor().colorWithAlphaComponent(0.3)),
             on_container: pick("on-primary-container", NSColor::textColor),
+            tertiary: role("tertiary-container")
+                .map(color)
+                .unwrap_or_else(|| NSColor::systemYellowColor().colorWithAlphaComponent(0.3)),
+            on_tertiary: pick("on-tertiary-container", NSColor::textColor),
             line: pick("outline", NSColor::separatorColor),
             raised: role("surface-high").map(color).unwrap_or_else(|| NSColor::textColor().colorWithAlphaComponent(0.07)),
             low: role("surface-low").map(color).unwrap_or_else(|| NSColor::textColor().colorWithAlphaComponent(0.03)),

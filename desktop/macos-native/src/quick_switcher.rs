@@ -215,8 +215,9 @@ define_class!(
                     image.drawInRect(rect(14.0, (bounds.size.height - 20.0) / 2.0, 20.0, 20.0));
                 }
                 // On the right: a command's keys, or Current, Open, Recent.
+                // A command's keys go under its name, as GTK's subtitle.
                 let badge = if command {
-                    item.hint.clone()
+                    String::new()
                 } else if item.active {
                     crate::i18n::tr("Current")
                 } else if item.open {
@@ -226,22 +227,31 @@ define_class!(
                 } else {
                     String::new()
                 };
-                let small = crate::chrome::ui_font(13.0, 600.0);
+                // GTK's badge: 15 px semibold on the tertiary container.
+                let small = if command { crate::chrome::ui_font(13.0, 600.0) } else { crate::chrome::ui_font(15.0, 650.0) };
                 let mut right = bounds.size.width - 10.0;
                 if !badge.is_empty() {
-                    let span = width(&badge, &small).ceil() + 20.0;
-                    let pill = rect(right - span, (bounds.size.height - 24.0) / 2.0, span, 24.0);
+                    let (pad, tall) = if command { (10.0, 24.0) } else { (12.0, 34.0) };
+                    let span = width(&badge, &small).ceil() + 2.0 * pad;
+                    let pill = rect(right - span, (bounds.size.height - tall) / 2.0, span, tall);
                     if !command {
-                        round(pill, 12.0, &ink.tonal);
+                        round(pill, tall / 2.0, &ink.tertiary);
                     }
-                    draw_text(&badge, &small, if command { &ink.muted } else { &ink.on_tonal }, pill.origin.x + 10.0, bounds.size.height / 2.0, span);
+                    draw_text(&badge, &small, if command { &ink.muted } else { &ink.on_tertiary }, pill.origin.x + pad, bounds.size.height / 2.0, span);
                     right = pill.origin.x - 10.0;
                 }
                 // The name, its matched letters bold; the folder under it.
                 let x = 48.0;
-                let regular = crate::chrome::ui_font(15.0, 500.0);
+                let regular = crate::chrome::ui_font(15.0, 600.0);
                 let bold = crate::chrome::ui_font(15.0, 800.0);
-                let name_middle = if command { bounds.size.height / 2.0 } else { bounds.size.height / 2.0 - 9.0 };
+                let subtitle = if command {
+                    item.hint.clone()
+                } else if item.parent.is_empty() {
+                    crate::i18n::tr("Workspace folder")
+                } else {
+                    item.parent.clone()
+                };
+                let name_middle = if subtitle.is_empty() { bounds.size.height / 2.0 } else { bounds.size.height / 2.0 - 9.0 };
                 let mut at = x;
                 for (piece, strong) in pieces(&item.name, letters) {
                     if at >= right {
@@ -249,9 +259,8 @@ define_class!(
                     }
                     at += draw_text(&piece, if strong { &bold } else { &regular }, &ink.text, at, name_middle, right - at) - 1.0;
                 }
-                if !command {
-                    let folder = if item.parent.is_empty() { crate::i18n::tr("Workspace folder") } else { item.parent.clone() };
-                    draw_text(&folder, &crate::chrome::ui_font(13.0, 400.0), &ink.muted, x, bounds.size.height / 2.0 + 11.0, right - x);
+                if !subtitle.is_empty() {
+                    draw_text(&subtitle, &crate::chrome::ui_font(13.0, 400.0), &ink.muted, x, bounds.size.height / 2.0 + 11.0, right - x);
                 }
             });
         }
@@ -295,6 +304,8 @@ pub struct PanelState {
     scroll: OnceCell<Retained<NSScrollView>>,
     list: OnceCell<Retained<List>>,
     handler: OnceCell<Handler>,
+    /// The page under the switcher, blurred once on opening (GTK's scrim).
+    backdrop: RefCell<Option<Retained<objc2_app_kit::NSImage>>>,
 }
 
 define_class!(
@@ -449,6 +460,12 @@ impl Panel {
 
     /// Show over the window: `known` (open tabs, recent notes) at once,
     /// then every note under `root` once the walk is done; `query` typed.
+    /// The page under the switcher, blurred, captured before it opens.
+    pub fn set_backdrop(&self, page: Option<Retained<objc2_app_kit::NSImage>>) {
+        *self.ivars().backdrop.borrow_mut() = page;
+        self.setNeedsDisplay(true);
+    }
+
     pub fn show(&self, root: Option<PathBuf>, ink: Ink, mut known: Vec<Candidate>, query: Option<&str>) {
         if let Some(field) = self.ivars().field.get() {
             field.setTextColor(Some(&ink.text));
@@ -600,7 +617,15 @@ impl Panel {
         let scale = self.window().map_or(2.0, |window| window.backingScaleFactor());
         let status = self.status();
         with_ink(|ink| {
-            NSColor::blackColor().colorWithAlphaComponent(if ink.dark { 0.5 } else { 0.32 }).setFill();
+            // GTK's scrim: the page blurred, then darkened.
+            if let Some(page) = self.ivars().backdrop.borrow().as_ref() {
+                unsafe {
+                    page.drawInRect_fromRect_operation_fraction_respectFlipped_hints(
+                        bounds, NSRect::ZERO, objc2_app_kit::NSCompositingOperation::Copy, 1.0, true, None,
+                    )
+                };
+            }
+            NSColor::colorWithSRGBRed_green_blue_alpha(0.03, 0.02, 0.02, if ink.dark { 0.5 } else { 0.34 }).setFill();
             NSBezierPath::fillRect(bounds);
             round(at.card, 28.0, &ink.frame);
             outline(at.card, 28.0, &ink.line);
@@ -608,12 +633,13 @@ impl Panel {
             let title_font = crate::chrome::ui_font(19.0, 700.0);
             let title_width = width(&title, &title_font);
             draw_text(&title, &title_font, &ink.text, at.card.origin.x + (at.card.size.width - title_width) / 2.0, at.card.origin.y + 28.0, at.card.size.width);
+            round(at.close, at.close.size.width / 2.0, &ink.tonal);
             if let Some(image) = icon("X", &ink.text, 20.0, scale) {
                 image.drawInRect(rect(at.close.origin.x + 8.0, at.close.origin.y + 8.0, 20.0, 20.0));
             }
             round(at.field, 12.0, &ink.paper);
             outline(at.field, 12.0, &ink.accent);
-            if let Some(image) = icon("File", &ink.muted, 18.0, scale) {
+            if let Some(image) = icon("MagnifyingGlass", &ink.muted, 18.0, scale) {
                 image.drawInRect(rect(at.field.origin.x + 14.0, at.field.origin.y + 11.0, 18.0, 18.0));
             }
             draw_text(&status, &crate::chrome::ui_font(15.0, 400.0), &ink.muted, at.field.origin.x, at.status, at.card.size.width - 36.0);
