@@ -474,9 +474,10 @@ impl Page {
         let body = NSFont::systemFontOfSize(15.0);
         let small = NSFont::systemFontOfSize(15.0);
         let (text, muted) = (NSColor::labelColor(), NSColor::secondaryLabelColor());
+        let accent = crate::settings_panel::accent_pair().map_or_else(NSColor::controlAccentColor, |(accent, _)| accent);
         y += label(document, "Python", &title, &text, x, y, width) + 6.0;
         y += label(document, "Run Python code blocks in your notes. Reze uses a Python you already have, or installs one only if you ask.", &body, &muted, x, y, width) + 18.0;
-        y += label(document, "Python to use", &heading, &text, x, y, width) + 10.0;
+        y += label(document, "Python to use", &heading, &accent, x, y, width) + 10.0;
         let current = self.current();
         let found = self.ivars().found.borrow().clone();
         match &found {
@@ -523,10 +524,11 @@ impl Page {
                         radio.setState(NSControlStateValueOn);
                     }
                     document.addSubview(&radio);
-                    // Drawn in the palette, as GTK's.
-                    let _ = crate::segments::Radio::over(&radio);
-                    y += radio.frame().size.height + 1.0;
-                    y += label(document, &detail, &small, &muted, x + 20.0, y, width - 20.0) + 10.0;
+                    // GTK's list row: tonal with a check when chosen.
+                    let tall = (78.0 * crate::theme::interface_scale()).round();
+                    radio.setFrameOrigin(NSPoint::new(x - 16.0, y));
+                    let _ = crate::segments::Radio::row(&radio, &detail, width + 16.0, tall);
+                    y += tall + 6.0;
                 }
             }
         }
@@ -541,7 +543,7 @@ impl Page {
             y += label(document, notice, &body, &muted, x, y, width) + 6.0;
         }
         y += 16.0;
-        y += label(document, "Packages", &heading, &text, x, y, width) + 10.0;
+        y += label(document, "Packages", &heading, &accent, x, y, width) + 10.0;
         y = self.draw_packages(document, current.as_ref(), x, y, width);
         y += 14.0;
         y += label(document, "Local Python is not sandboxed. Only run cells from notes you trust.", &small, &muted, x, y, width) + 20.0;
