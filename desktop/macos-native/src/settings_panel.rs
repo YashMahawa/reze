@@ -265,11 +265,15 @@ define_class!(
             if let Some(dir) = cache_dir() {
                 let _ = std::fs::remove_dir_all(dir);
             }
+            let bytes = cache_bytes();
             STORAGE_LABEL.with(|label| {
                 if let Some(label) = label.borrow().as_ref() {
-                    label.setStringValue(&NSString::from_str(&cache_line()));
+                    label.setStringValue(&NSString::from_str(&cache_line(bytes)));
                 }
             });
+            if let Some(button) = _sender.and_then(|sender| sender.downcast_ref::<NSButton>()) {
+                set_clearable(button, bytes);
+            }
         }
 
         /// About › Report a bug: GitHub's new-issue page.
@@ -822,28 +826,6 @@ fn text(mtm: MainThreadMarker, view: &NSView, value: &str, x: f64, y: f64, width
     height
 }
 
-/// A link (`title`, opening `url`) at (`x`, `y`) in a flipped view; its width.
-fn link(mtm: MainThreadMarker, view: &NSView, title: &str, url: &str, x: f64, y: f64) -> f64 {
-    let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
-    let font = NSFont::systemFontOfSize(15.0);
-    let attributes: Retained<objc2_foundation::NSDictionary<NSString, AnyObject>> = unsafe {
-        objc2_foundation::NSDictionary::from_slices(
-            &[objc2_app_kit::NSLinkAttributeName, objc2_app_kit::NSFontAttributeName],
-            &[&*NSString::from_str(url) as &AnyObject, &*font as &AnyObject],
-        )
-    };
-    let styled = unsafe { objc2_foundation::NSAttributedString::new_with_attributes(&NSString::from_str(title), &attributes) };
-    // A selectable label with its attributes kept opens the link on a click.
-    label.setSelectable(true);
-    label.setAllowsEditingTextAttributes(true);
-    label.setAttributedStringValue(&styled);
-    label.setAccessibilityRole(Some(unsafe { objc2_app_kit::NSAccessibilityLinkRole }));
-    let size = label.fittingSize();
-    label.setFrame(NSRect::new(NSPoint::new(x, y), size));
-    view.addSubview(&label);
-    size.width.ceil()
-}
-
 pub(crate) fn flipped_page(mtm: MainThreadMarker, height: f64) -> Retained<NSView> {
     let page: Retained<Flipped> = unsafe { msg_send![Flipped::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, height))] };
     Retained::into_super(page)
@@ -876,14 +858,15 @@ fn shortcuts_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
 fn about_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
     let page = flipped_page(mtm, 290.0);
     let mut y = 16.0;
-    y += text(mtm, &page, "Reze", 24.0, y, 520.0, 26.0, true, false) + 4.0;
-    y += text(mtm, &page, &format!("Version {}", env!("CARGO_PKG_VERSION")), 24.0, y, 520.0, 15.0, false, true) + 14.0;
-    y += text(mtm, &page, "A native Markdown note app: Live, Source and Read views, equations, diagrams and Python cells, with no web engine.", 24.0, y, 520.0, 15.0, false, false) + 14.0;
-    // The site and the source, as links (GTK's README links the same site).
-    let website = link(mtm, &page, "reze.vexlor.dev", reze_services::WEBSITE_URL, 24.0, y);
-    text(mtm, &page, "·", 24.0 + website + 8.0, y, 12.0, 15.0, false, true);
-    link(mtm, &page, "github.com/YashMahawa/reze", reze_services::SOURCE_URL, 24.0 + website + 24.0, y);
-    y += 20.0 + 14.0;
+    // GTK's card: the version line, the licence and how Reze is made, its
+    // own words with the Mac's toolkit and folder put in.
+    let version = crate::i18n::tr("Reze {version} (native GTK)").replace("{version}", env!("CARGO_PKG_VERSION")).replace("GTK", "macOS");
+    y += text(mtm, &page, &version, 24.0, y, 520.0, 15.0, true, false) + 4.0;
+    y += text(mtm, &page, "© Yash Mahawar · MIT License", 24.0, y, 520.0, 15.0, false, true) + 4.0;
+    let made = crate::i18n::tr("Rendered natively with GTK 4 and the Reze Typst engine: no web view. Preferences are kept in ~/.config/reze.")
+        .replace("GTK 4", "AppKit")
+        .replace("~/.config/reze", "~/Library/Application Support/reze");
+    y += text(mtm, &page, &made, 24.0, y, 520.0, 15.0, false, true) + 18.0;
     button(mtm, &page, "Report a bug", target, objc2::sel!(reportBug:), y);
     page
 }
@@ -976,6 +959,17 @@ fn accessibility_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView
     page.addSubview(&sizes);
     y += crate::segments::Segments::HEIGHT + 10.0;
     y += text(mtm, &page, "Menus, buttons and settings grow with this. Note text follows Reading › Text size.", 24.0, y, 540.0, 15.0, false, true) + 22.0;
+    // GTK's Strong focus rings: a thicker, fully opaque outline.
+    let strong = unsafe {
+        NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Strong focus rings")), Some(target), Some(objc2::sel!(strongFocus:)), mtm)
+    };
+    strong.setFont(Some(&NSFont::systemFontOfSize(15.0)));
+    strong.setFrame(NSRect::new(NSPoint::new(22.0, y), NSSize::new(540.0, 30.0)));
+    strong.setState(isize::from(crate::theme::strong_focus()));
+    as_switch(&strong);
+    page.addSubview(&strong);
+    y += 34.0;
+    y += text(mtm, &page, "A thicker, fully opaque outline around whatever the keyboard focus is on.", 24.0, y, 480.0, 15.0, false, true) + 22.0;
     // GTK's Reduce motion: Expressive motion's other side, in step with it.
     let reduce = unsafe {
         NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Reduce motion")), Some(target), Some(objc2::sel!(reduceMotion:)), mtm)
@@ -988,17 +982,6 @@ fn accessibility_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView
     page.addSubview(&reduce);
     y += 34.0;
     y += text(mtm, &page, "Turns off springs, slides and fades. Also follows your desktop’s animation setting.", 24.0, y, 480.0, 15.0, false, true) + 22.0;
-    // GTK's Strong focus rings: a thicker, fully opaque outline.
-    let strong = unsafe {
-        NSButton::checkboxWithTitle_target_action(&NSString::from_str(&crate::i18n::tr("Strong focus rings")), Some(target), Some(objc2::sel!(strongFocus:)), mtm)
-    };
-    strong.setFont(Some(&NSFont::systemFontOfSize(15.0)));
-    strong.setFrame(NSRect::new(NSPoint::new(22.0, y), NSSize::new(540.0, 30.0)));
-    strong.setState(isize::from(crate::theme::strong_focus()));
-    as_switch(&strong);
-    page.addSubview(&strong);
-    y += 34.0;
-    y += text(mtm, &page, "A thicker, fully opaque outline around whatever the keyboard focus is on.", 24.0, y, 480.0, 15.0, false, true) + 22.0;
     y += text(mtm, &page, "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.", 24.0, y, 540.0, 15.0, false, false) + 14.0;
     button(mtm, &page, "Open Accessibility settings", target, objc2::sel!(openAccessibility:), y);
     page
@@ -1016,22 +999,45 @@ fn size_of(path: &std::path::Path) -> u64 {
     }
 }
 
-fn cache_line() -> String {
-    let bytes = cache_dir().map_or(0, |dir| size_of(&dir));
-    format!("Cached previews and thumbnails: {:.1} MB", bytes as f64 / 1_048_576.0)
+fn cache_bytes() -> u64 {
+    cache_dir().map_or(0, |dir| size_of(&dir))
+}
+
+/// GTK's size: bytes as "0 B", larger in KB, MB or GB with one decimal.
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let (mut value, mut unit) = (bytes as f64, 0);
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    let name = crate::i18n::tr(UNITS[unit]);
+    if unit == 0 { format!("{bytes} {name}") } else { format!("{value:.1} {name}") }
+}
+
+fn cache_line(bytes: u64) -> String {
+    crate::i18n::tr("Cached previews and thumbnails: {size}").replace("{size}", &format_bytes(bytes))
+}
+
+/// Clear cache is greyed with nothing to clear, as GTK's.
+fn set_clearable(button: &NSButton, bytes: u64) {
+    button.setEnabled(bytes > 0);
+    button.setAlphaValue(if bytes > 0 { 1.0 } else { 0.45 });
 }
 
 fn storage_page(mtm: MainThreadMarker, target: &Closer) -> Retained<NSView> {
     let page = flipped_page(mtm, 170.0);
     let mut y = 16.0;
-    let label = NSTextField::labelWithString(&NSString::from_str(&cache_line()), mtm);
+    let bytes = cache_bytes();
+    let label = NSTextField::labelWithString(&NSString::from_str(&cache_line(bytes)), mtm);
     label.setFont(Some(&NSFont::boldSystemFontOfSize(15.0)));
     label.setFrame(NSRect::new(NSPoint::new(24.0, y), NSSize::new(520.0, 22.0)));
     page.addSubview(&label);
     STORAGE_LABEL.with(|slot| *slot.borrow_mut() = Some(label));
     y += 28.0;
     y += text(mtm, &page, "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.", 24.0, y, 540.0, 15.0, false, true) + 14.0;
-    button(mtm, &page, "Clear cache", target, objc2::sel!(clearCache:), y);
+    let clear = button(mtm, &page, "Clear cache", target, objc2::sel!(clearCache:), y);
+    set_clearable(&clear, bytes);
     page
 }
 
