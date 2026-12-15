@@ -588,8 +588,9 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
     val placeholder = state.tabs.singleOrNull()?.takeIf { it.uri == null && !it.portable && it.content.isEmpty() && it.id != revealedBlank }
     val hasNote = state.active.id.isNotEmpty() && placeholder == null
     val nativeRead = hasNote && state.mode == "reader"
-    val nativeSource = hasNote && state.mode == "editor"
-    val nativeLive = hasNote && (state.mode == "live" || state.mode == "split")
+    // Split is Source + Read, as on the desktops.
+    val nativeSource = hasNote && (state.mode == "editor" || state.mode == "split")
+    val nativeLive = hasNote && state.mode == "live"
     // Prepare Live's layout while Read or Source is open (after a quiet second),
     // so switching to Live on a long note is immediate.
     LaunchedEffect(state.active.content, nativeLive) {
@@ -1144,14 +1145,21 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         // pane modes; offer split only when both dimensions have tablet room.
         val displayIsLarge = if (Build.VERSION.SDK_INT >= 30) activity.windowManager.maximumWindowMetrics.bounds.let { minOf(it.width(), it.height()) / density.density >= 600f } else activity.resources.configuration.smallestScreenWidthDp >= 600
         val wide = displayIsLarge && maxWidth >= 720.dp && maxHeight >= 400.dp
-        // Split needs only width: a landscape phone (about 800 dp) gets two panes too.
-        val splitRoom = maxWidth >= 640.dp && maxWidth > maxHeight
+        // Split by window width size class: medium or expanded (600 dp and up),
+        // so a tablet in either orientation and a phone in landscape get two
+        // panes; a phone in portrait (compact) never offers Split.
+        val splitRoom = maxWidth >= 600.dp
+        // The single-pane mode Split was entered from; a phone turned back to
+        // portrait while in Split returns to it.
+        var preSplitMode by rememberSaveable { mutableStateOf("live") }
+        LaunchedEffect(state.mode) { if (state.mode != "split") preSplitMode = state.mode }
+        LaunchedEffect(splitRoom, state.mode) { if (!splitRoom && state.mode == "split") model.mode(preSplitMode) }
         // Expanded width (tablet landscape, open foldable): the sidebar can stay open.
         var sidebarDocked by rememberSaveable { mutableStateOf(true) }
         val canDock = displayIsLarge && maxWidth >= 960.dp
         val docked = canDock && sidebarDocked && !state.fullscreen
-        val actualMode = if (!splitRoom && state.mode == "split") "live" else state.mode
-        val split = nativeLive && actualMode == "split"
+        val actualMode = if (!splitRoom && state.mode == "split") preSplitMode else state.mode
+        val split = nativeSource && actualMode == "split"
         var readerFollowOffset by remember(state.active.id, split) { mutableIntStateOf(-1) }
         var editorFollowOffset by remember(state.active.id, split) { mutableIntStateOf(-1) }
         LaunchedEffect(split, sourceEditor, editorFollowOffset) {
@@ -1522,6 +1530,10 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         val id = state.active.id
                         val gutter = with(density) { 20.dp.roundToPx() }
                         val sourceSize = with(density) { (maxOf(16f, state.size) * state.zoom / 100f).sp.toPx() }
+                        val onOffset = rememberUpdatedState<(Int) -> Unit> { offset ->
+                            readingOffsets.putInt(id, offset)
+                            if (split) readerFollowOffset = offset
+                        }
                         AndroidView(
                             factory = { context ->
                                 NativeLiveEditor(context, { edit(id, it) }, { null }, assetScope = id, sourceMode = true).apply {
@@ -1532,7 +1544,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     onTrigger = { kind, at -> editorTrigger.value(kind, at) }
                                     onPeekLink = { peekLink.value(it) }
                                     this.initialReadingOffset = if (state.restorePosition) readingOffsets.getInt(id).coerceAtMost(state.active.content.length) else null
-                                    onReadingOffsetChanged = { offset -> readingOffsets.putInt(id, offset) }
+                                    onReadingOffsetChanged = { offset -> onOffset.value(offset) }
                                     sourceEditor = this
                                 }
                             },
@@ -1617,7 +1629,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     } }
                     if (split) {
                         Row(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f).fillMaxHeight()) { livePane() }
+                            Box(Modifier.weight(1f).fillMaxHeight()) { sourcePane() }
                             VerticalDivider(Modifier.fillMaxHeight(), color = palette.outlineVariant)
                             Box(Modifier.weight(1f).fillMaxHeight()) { readPane() }
                         }
