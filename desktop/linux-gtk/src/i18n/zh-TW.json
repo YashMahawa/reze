@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "無法計算 Reze 的儲存空間。",
  "Some folders could not be measured fully.": "部分資料夾未能完整計算。",
  "Cached previews and thumbnails: {size}": "快取的預覽和縮圖：{size}",
- "Cached previews and thumbnails": "快取的預覽和縮圖"
+ "Cached previews and thumbnails": "快取的預覽和縮圖",
+ "Add the tunnel’s hostname and token below.": "在下方新增通道的主機名稱和權杖。"
 }

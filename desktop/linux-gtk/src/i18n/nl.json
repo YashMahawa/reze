@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Kon de opslag van Reze niet meten.",
  "Some folders could not be measured fully.": "Sommige mappen konden niet volledig worden gemeten.",
  "Cached previews and thumbnails: {size}": "Gecachte voorbeelden en miniaturen: {size}",
- "Cached previews and thumbnails": "Gecachte voorbeelden en miniaturen"
+ "Cached previews and thumbnails": "Gecachte voorbeelden en miniaturen",
+ "Add the tunnel’s hostname and token below.": "Voeg hieronder de hostnaam en het token van de tunnel toe."
 }

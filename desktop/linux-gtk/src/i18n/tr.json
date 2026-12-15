@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Reze'nin depolama alanı ölçülemedi.",
  "Some folders could not be measured fully.": "Bazı klasörler tam olarak ölçülemedi.",
  "Cached previews and thumbnails: {size}": "Önbellekteki önizlemeler ve küçük resimler: {size}",
- "Cached previews and thumbnails": "Önbellekteki önizlemeler ve küçük resimler"
+ "Cached previews and thumbnails": "Önbellekteki önizlemeler ve küçük resimler",
+ "Add the tunnel’s hostname and token below.": "Tünelin ana bilgisayar adını ve belirtecini aşağıya ekleyin."
 }

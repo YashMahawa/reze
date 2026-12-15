@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Không thể đo dung lượng lưu trữ của Reze.",
  "Some folders could not be measured fully.": "Một số thư mục không thể đo đầy đủ.",
  "Cached previews and thumbnails: {size}": "Bản xem trước và hình thu nhỏ đã lưu đệm: {size}",
- "Cached previews and thumbnails": "Bản xem trước và hình thu nhỏ đã lưu đệm"
+ "Cached previews and thumbnails": "Bản xem trước và hình thu nhỏ đã lưu đệm",
+ "Add the tunnel’s hostname and token below.": "Thêm tên máy chủ và mã thông báo của đường hầm bên dưới."
 }

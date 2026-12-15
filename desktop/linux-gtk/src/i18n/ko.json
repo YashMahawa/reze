@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Reze 저장 공간을 측정할 수 없습니다.",
  "Some folders could not be measured fully.": "일부 폴더는 완전히 측정하지 못했습니다.",
  "Cached previews and thumbnails: {size}": "캐시된 미리보기와 썸네일: {size}",
- "Cached previews and thumbnails": "캐시된 미리보기와 썸네일"
+ "Cached previews and thumbnails": "캐시된 미리보기와 썸네일",
+ "Add the tunnel’s hostname and token below.": "아래에 터널의 호스트 이름과 토큰을 추가하세요."
 }

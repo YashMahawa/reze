@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "تعذّر قياس مساحة تخزين Reze.",
  "Some folders could not be measured fully.": "تعذّر قياس بعض المجلدات بالكامل.",
  "Cached previews and thumbnails: {size}": "المعاينات والصور المصغّرة المخزّنة: {size}",
- "Cached previews and thumbnails": "المعاينات والصور المصغّرة المخزّنة"
+ "Cached previews and thumbnails": "المعاينات والصور المصغّرة المخزّنة",
+ "Add the tunnel’s hostname and token below.": "أضف اسم المضيف الخاص بالنفق ورمزه أدناه."
 }

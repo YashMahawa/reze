@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Reze का स्टोरेज नहीं मापा जा सका।",
  "Some folders could not be measured fully.": "कुछ फ़ोल्डर पूरी तरह नहीं मापे जा सके।",
  "Cached previews and thumbnails: {size}": "कैश किए गए प्रीव्यू और थंबनेल: {size}",
- "Cached previews and thumbnails": "कैश किए गए प्रीव्यू और थंबनेल"
+ "Cached previews and thumbnails": "कैश किए गए प्रीव्यू और थंबनेल",
+ "Add the tunnel’s hostname and token below.": "नीचे टनल का होस्टनेम और टोकन जोड़ें।"
 }

@@ -319,8 +319,9 @@ fn build_local(mtm: MainThreadMarker, page: &NSView) {
     label(mtm, page, &tr("Connect an agent"), X, y, left - X, true, false);
     y += 36.0;
     for (index, client) in CLIENTS.iter().enumerate() {
-        let left = push(mtm, page, "Add", &target, sel!(addClient:), right, y + 2.0, index as isize);
-        let left = push(mtm, page, "Copy", &target, sel!(copyConfig:), left, y + 2.0, index as isize);
+        // GTK's order: Add, then Copy at the right edge.
+        let left = push(mtm, page, "Copy", &target, sel!(copyConfig:), right, y + 2.0, index as isize);
+        let left = push(mtm, page, "Add", &target, sel!(addClient:), left, y + 2.0, index as isize);
         let name = label(mtm, page, client.name(), X, y, left - X - 8.0, false, false).frame().size.height;
         // A long path wraps; the next row starts below it.
         let hint = label(mtm, page, &crate::agent_clients::config_path_hint(*client), X, y + name + 2.0, left - X - 8.0, false, true).frame().size.height;

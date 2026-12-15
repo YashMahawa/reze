@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "无法计算 Reze 的存储占用。",
  "Some folders could not be measured fully.": "部分文件夹未能完整计算。",
  "Cached previews and thumbnails: {size}": "缓存的预览和缩略图：{size}",
- "Cached previews and thumbnails": "缓存的预览和缩略图"
+ "Cached previews and thumbnails": "缓存的预览和缩略图",
+ "Add the tunnel’s hostname and token below.": "在下方添加隧道的主机名和令牌。"
 }

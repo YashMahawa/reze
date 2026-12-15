@@ -170,7 +170,7 @@ pub(super) fn model(state: &Dialog) -> (String, Vec<Group>) {
                 let mut row = Row::new("", "");
                 row.label = client.name().to_owned();
                 row.help = agent_clients::config_path_hint(*client);
-                row.rights(&[(COPY + index as i32, 96), (ADD + index as i32, 96)])
+                row.rights(&[(ADD + index as i32, 96), (COPY + index as i32, 96)])
             })
             .collect();
         return (
@@ -331,6 +331,10 @@ pub(super) unsafe fn refresh(hwnd: HWND, state: &Dialog) {
         EnableWindow(GetDlgItem(hwnd, REMOTE + index as i32), i32::from(usable));
         let local = agent_clients::launcher_path().is_some();
         EnableWindow(GetDlgItem(hwnd, COPY + index as i32), i32::from(local));
+        // Add needs the agent CLI too (as GTK's); after an Add it stays as set.
+        if !local {
+            EnableWindow(GetDlgItem(hwnd, ADD + index as i32), 0);
+        }
     }
     caption(hwnd, TOKEN_SHOW, tr(if state.agents.token_shown.get() { "Hide" } else { "Show" }));
     for (id, on) in [(ACCESS, agent_bridge::is_running()), (TOKEN_LINK, token_in_link)] {

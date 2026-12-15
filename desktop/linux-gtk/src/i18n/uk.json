@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Не вдалося підрахувати місце, яке займає Reze.",
  "Some folders could not be measured fully.": "Деякі теки не вдалося підрахувати повністю.",
  "Cached previews and thumbnails: {size}": "Кеш попередніх переглядів і мініатюр: {size}",
- "Cached previews and thumbnails": "Кеш попередніх переглядів і мініатюр"
+ "Cached previews and thumbnails": "Кеш попередніх переглядів і мініатюр",
+ "Add the tunnel’s hostname and token below.": "Вкажіть нижче ім’я хоста й токен тунелю."
 }

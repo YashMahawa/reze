@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Tidak dapat mengukur penyimpanan Reze.",
  "Some folders could not be measured fully.": "Beberapa folder tidak dapat diukur sepenuhnya.",
  "Cached previews and thumbnails: {size}": "Pratinjau dan gambar mini dalam cache: {size}",
- "Cached previews and thumbnails": "Pratinjau dan gambar mini dalam cache"
+ "Cached previews and thumbnails": "Pratinjau dan gambar mini dalam cache",
+ "Add the tunnel’s hostname and token below.": "Tambahkan nama host dan token tunnel di bawah."
 }

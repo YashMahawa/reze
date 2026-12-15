@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Reze のストレージを計測できませんでした。",
  "Some folders could not be measured fully.": "一部のフォルダーは完全には計測できませんでした。",
  "Cached previews and thumbnails: {size}": "キャッシュされたプレビューとサムネイル: {size}",
- "Cached previews and thumbnails": "キャッシュされたプレビューとサムネイル"
+ "Cached previews and thumbnails": "キャッシュされたプレビューとサムネイル",
+ "Add the tunnel’s hostname and token below.": "下にトンネルのホスト名とトークンを入力してください。"
 }

@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Não foi possível medir o armazenamento do Reze.",
  "Some folders could not be measured fully.": "Algumas pastas não puderam ser medidas por completo.",
  "Cached previews and thumbnails: {size}": "Prévias e miniaturas em cache: {size}",
- "Cached previews and thumbnails": "Prévias e miniaturas em cache"
+ "Cached previews and thumbnails": "Prévias e miniaturas em cache",
+ "Add the tunnel’s hostname and token below.": "Adicione abaixo o nome do host e o token do túnel."
 }

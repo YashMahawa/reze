@@ -790,5 +790,6 @@
  "Could not measure Reze's storage.": "Reze-এর স্টোরেজ মাপা যায়নি।",
  "Some folders could not be measured fully.": "কিছু ফোল্ডার পুরোপুরি মাপা যায়নি।",
  "Cached previews and thumbnails: {size}": "ক্যাশে রাখা প্রিভিউ ও থাম্বনেইল: {size}",
- "Cached previews and thumbnails": "ক্যাশে রাখা প্রিভিউ ও থাম্বনেইল"
+ "Cached previews and thumbnails": "ক্যাশে রাখা প্রিভিউ ও থাম্বনেইল",
+ "Add the tunnel’s hostname and token below.": "নিচে টানেলের হোস্টনেম ও টোকেন যোগ করুন।"
 }
