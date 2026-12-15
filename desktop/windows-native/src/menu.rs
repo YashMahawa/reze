@@ -254,7 +254,8 @@ pub unsafe fn show_at(
     let y = preferred_y.clamp(work.top, work.bottom - height);
     // GTK's frosted menu: the page under it, blurred, through the tint.
     if let Some(canvas) = model.canvas.as_ref() {
-        canvas.set_backdrop(crate::chrome::frosted(x, y, width, height), 208);
+        // GTK's menu is mostly tint: the page only hints through.
+        canvas.set_backdrop(crate::chrome::frosted(x, y, width, height), 236);
     }
     let hwnd = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
@@ -282,7 +283,7 @@ pub unsafe fn show_at(
         (&corners as *const i32).cast(),
         4,
     );
-    let border = mix(model.style.background, model.style.ink, 18);
+    let border = mix(model.style.background, model.style.ink, 28);
     if rounded != 0 {
         model.edge.set(Some(border));
     }

@@ -832,7 +832,8 @@ impl Window {
         };
         let find_open = self.find_active.get();
         // Replace edits the Markdown, so it is offered where the Markdown is.
-        let editing = matches!(self.mode.get(), Mode::Source | Mode::Split);
+        // Live edits the Markdown too, so it replaces as GTK's Live does.
+        let editing = matches!(self.mode.get(), Mode::Live | Mode::Source | Mode::Split);
         let replace_open = find_open && editing && self.replace_shown.get();
         let s = |value: i32| self.scale(parent, value);
         let find_top = top;
@@ -2874,7 +2875,7 @@ impl Window {
     /// Replace the current match (then go to the next) or every match, in
     /// the Markdown, as one undoable edit.
     unsafe fn replace_found(&self, parent: HWND, all: bool) {
-        if !matches!(self.mode.get(), Mode::Source | Mode::Split) {
+        if !matches!(self.mode.get(), Mode::Live | Mode::Source | Mode::Split) {
             return;
         }
         let read = |id: usize| field_text(GetDlgItem(parent, id as i32));
@@ -2951,7 +2952,7 @@ impl Window {
             parent,
             RECT { left: at.x, top: at.y, right: at.x, bottom: at.y },
             &items,
-            menu::Style { background: colors.surface, selected: colors.tabs, ink: colors.text, font: self.font.get() },
+            menu::Style { background: colors.surface, selected: mix(colors.surface, colors.accent, 18), ink: colors.text, font: self.font.get() },
         );
         match action {
             TAB_TO_WINDOW => self.move_to_window(parent, index),
@@ -3721,7 +3722,7 @@ impl Window {
             &items,
             menu::Style {
                 background: colors.surface,
-                selected: colors.tabs,
+                selected: mix(colors.surface, colors.accent, 18),
                 ink: colors.text,
                 font: self.font.get(),
             },
@@ -4276,7 +4277,7 @@ impl Window {
             hwnd,
             RECT { left: anchor.x, top: anchor.y, right: anchor.x, bottom: anchor.y },
             &items,
-            menu::Style { background: colors.surface, selected: colors.tabs, ink: colors.text, font: self.font.get() },
+            menu::Style { background: colors.surface, selected: mix(colors.surface, colors.accent, 18), ink: colors.text, font: self.font.get() },
         );
         let open = |url: &str| {
             windows_sys::Win32::UI::Shell::ShellExecuteW(hwnd, windows_sys::w!("open"), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL);
@@ -4737,7 +4738,7 @@ impl Window {
             &items,
             menu::Style {
                 background: colors.surface,
-                selected: colors.tabs,
+                selected: mix(colors.surface, colors.accent, 18),
                 ink: colors.text,
                 font: ui_font(owner),
             },
@@ -5104,7 +5105,7 @@ impl Window {
             owner,
             anchor,
             &items,
-            menu::Style { background: colors.surface, selected: colors.tabs, ink: colors.text, font: self.font.get() },
+            menu::Style { background: colors.surface, selected: mix(colors.surface, colors.accent, 18), ink: colors.text, font: self.font.get() },
         );
         let copied = match action {
             TABLE_COPY_MARKDOWN => read_surface::table_markdown(surface, slot)
@@ -5968,7 +5969,7 @@ impl Window {
             &items,
             menu::Style {
                 background: colors.surface,
-                selected: colors.tabs,
+                selected: mix(colors.surface, colors.accent, 18),
                 ink: colors.text,
                 font: self.font.get(),
             },
@@ -8191,12 +8192,12 @@ unsafe extern "system" fn window_proc(
         }
         WM_COMMAND => match (wparam & 0xffff, wparam >> 16) {
             (FIND, 0) => window.open_find(hwnd),
-            // Ctrl+H: find with the replace field ready (Source and Split).
+            // Ctrl+H: find with the replace field ready (Live, Source, Split).
             (REPLACE_OPEN, 0) => {
                 window.replace_shown.set(true);
                 window.open_find(hwnd);
                 // The replace field, once there is something to find.
-                if matches!(window.mode.get(), Mode::Source | Mode::Split)
+                if matches!(window.mode.get(), Mode::Live | Mode::Source | Mode::Split)
                     && GetWindowTextLengthW(GetDlgItem(hwnd, FIND_ENTRY as i32)) > 0
                 {
                     let field = GetDlgItem(hwnd, REPLACE_ENTRY as i32);
@@ -8227,7 +8228,7 @@ unsafe extern "system" fn window_proc(
                 InvalidateRect(hwnd, &band, 1);
             }
             (REPLACE_TOGGLE, 0) => {
-                let editing = matches!(window.mode.get(), Mode::Source | Mode::Split);
+                let editing = matches!(window.mode.get(), Mode::Live | Mode::Source | Mode::Split);
                 if !editing {
                     // Replace edits the Markdown: take the person to it, row open.
                     window.replace_shown.set(true);
@@ -8353,7 +8354,7 @@ unsafe extern "system" fn window_proc(
                     ],
                     menu::Style {
                         background: colors.surface,
-                        selected: colors.tabs,
+                        selected: mix(colors.surface, colors.accent, 18),
                         ink: colors.text,
                         font: window.font.get(),
                     },
