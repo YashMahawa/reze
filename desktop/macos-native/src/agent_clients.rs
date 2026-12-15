@@ -3,6 +3,7 @@ use crate::i18n::tr;
 use std::process::Command;
 
 include!("../../agent_clients_common.rs");
+use reze_services::agent_setup::{add_args, read_add_reply};
 
 fn home() -> PathBuf {
     std::env::home_dir().expect("macOS user home")
@@ -61,26 +62,17 @@ pub fn config_path_hint(client: Client) -> String {
     path.strip_prefix(home).map(|rest| Path::new("~").join(rest)).unwrap_or(path).display().to_string()
 }
 
-pub fn add(client: Client) -> Result<(), String> {
+/// Add Reze to `client`'s configuration (and its skill) through the shared
+/// agent tools; Ok carries the success message. Run off the main thread.
+pub fn add(client: Client) -> Result<String, String> {
     let launcher = launcher();
     let mut command = Command::new(&launcher);
-    command.args(["agent", "integrations", "install", "--client", client.key()]);
+    command.arg("agent").args(add_args(client.key()));
     if launcher.is_absolute() {
         command.arg("--launcher").arg(&launcher);
     }
-    let reply: serde_json::Value = command.output().ok()
-        .and_then(|out| serde_json::from_slice(&out.stdout).ok()).unwrap_or_default();
-    let result = &reply["result"][0];
-    if let Some(error) = result["error"].as_str().or_else(|| reply["error"]["message"].as_str()) {
-        return Err(tr("Could not add Reze to {agent}: {error}").replace("{agent}", client.name()).replace("{error}", error));
-    }
-    if reply["ok"] != true || !result.is_object() {
-        return Err(tr("The agent tools did not answer."));
-    }
-    if result["mcp"] == "kept-existing" {
-        return Err(tr("{agent} already has a different super-md server; it was left as it is.").replace("{agent}", client.name()));
-    }
-    Ok(())
+    let output = command.output().ok();
+    read_add_reply(output.as_ref().map(|out| out.stdout.as_slice())).message(client.name(), &|text| tr(text).to_string())
 }
 
 pub fn runtime_status() -> &'static str {

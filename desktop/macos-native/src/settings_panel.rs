@@ -1164,6 +1164,12 @@ thread_local! {
     static INK: RefCell<Option<(Retained<NSColor>, Retained<NSColor>, Retained<NSColor>)>> = const { RefCell::new(None) };
 }
 
+/// The panel's accent and on-accent colours, once Settings has been themed
+/// (the AI agents guide's step numbers).
+pub(crate) fn accent_pair() -> Option<(Retained<NSColor>, Retained<NSColor>)> {
+    INK.with(|slot| slot.borrow().as_ref().map(|(accent, on_accent, _)| (accent.clone(), on_accent.clone())))
+}
+
 /// Redraw the drawn dropdowns: a pop-up chosen from code (Settings showing
 /// the saved choices) does not tell the dropdown over it.
 pub(crate) fn refresh_dropdowns() {

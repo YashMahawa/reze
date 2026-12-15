@@ -6,6 +6,7 @@ use super::{position, wide, Dialog, Group, Row, SWITCH_WIDTH};
 use crate::agent_clients::{self, Client, CLIENTS};
 use crate::i18n::tr;
 use reze_services::agent_bridge;
+use reze_services::agent_setup::{CLOUD_GUIDE, GUIDE_BUTTON, LOCAL_GUIDE};
 use reze_services::cloud_mcp::{self, Mode, Status};
 use std::cell::{Cell, RefCell};
 use std::ptr::null;
@@ -34,9 +35,12 @@ pub(super) const TUNNEL_TOKEN: i32 = 1953;
 pub(super) const TOKEN_SHOW: i32 = 1954;
 pub(super) const TOKEN_COPY: i32 = 1955;
 pub(super) const TOKEN_NEW: i32 = 1956;
+/// GTK's Step-by-step guide: Local MCP's, then Cloud MCP's.
+pub(super) const GUIDE_LOCAL: i32 = 1957;
+pub(super) const GUIDE_CLOUD: i32 = 1958;
 const FIRST: i32 = 1900;
 const LAST: i32 = 1960;
-/// An Add finished (lparam: a boxed `(usize, Result<(), String>)`).
+/// An Add finished (lparam: a boxed `(usize, Result<String, String>)`).
 pub(super) const EVENT: u32 = WM_APP + 42;
 /// Puts "Copy" back on a button that said "Copied".
 pub(super) const COPIED_TIMER: usize = 0xA6E1;
@@ -118,6 +122,13 @@ pub(super) unsafe fn install(hwnd: HWND, add: &dyn Fn(i32, *const u16, &str, u32
     button(TOKEN_SHOW, "Show");
     button(TOKEN_COPY, "Copy");
     button(TOKEN_NEW, "Replace token");
+    button(GUIDE_LOCAL, GUIDE_BUTTON);
+    button(GUIDE_CLOUD, GUIDE_BUTTON);
+    // The real-machine probe photographs the guide over its page.
+    if std::env::var_os("REZE_PROBE_GUIDE").is_some() {
+        let guide = if std::env::var_os("REZE_PROBE_CLOUD").is_some() { GUIDE_CLOUD } else { GUIDE_LOCAL };
+        PostMessageW(hwnd, WM_COMMAND, guide as usize, 0);
+    }
     // The page follows the link while Settings is open.
     let dialog = hwnd as isize;
     cloud_mcp::subscribe(move |_| {
@@ -152,7 +163,7 @@ pub(super) fn model(state: &Dialog) -> (String, Vec<Group>) {
                 |path| path.display().to_string(),
             ),
         );
-        let clients = CLIENTS
+        let clients: Vec<Row> = CLIENTS
             .iter()
             .enumerate()
             .map(|(index, client)| {
@@ -174,7 +185,10 @@ pub(super) fn model(state: &Dialog) -> (String, Vec<Group>) {
                         command,
                     ],
                 },
-                Group { heading: "Connect an agent", rows: clients },
+                Group {
+                    heading: "Connect an agent",
+                    rows: std::iter::once(Row::new(LOCAL_GUIDE.title, "").right(GUIDE_LOCAL, 190)).chain(clients).collect(),
+                },
                 Group {
                     heading: "",
                     rows: vec![Row::new(
@@ -241,7 +255,7 @@ pub(super) fn model(state: &Dialog) -> (String, Vec<Group>) {
         )
         .right(TOKEN_LINK, SWITCH_WIDTH),
     );
-    let remote = CLIENTS
+    let remote: Vec<Row> = CLIENTS
         .iter()
         .enumerate()
         .map(|(index, client)| {
@@ -281,7 +295,10 @@ pub(super) fn model(state: &Dialog) -> (String, Vec<Group>) {
         tr("Reach the notes open here from claude.ai, ChatGPT or an agent on another computer. Press Get a link: Reze opens a free Cloudflare quick tunnel on this computer, with no account and no Reze server.").to_owned(),
         vec![
             Group { heading: "", rows: first },
-            Group { heading: "Connect an agent", rows: remote },
+            Group {
+                heading: "Connect an agent",
+                rows: std::iter::once(Row::new(CLOUD_GUIDE.title, "").right(GUIDE_CLOUD, 190)).chain(remote).collect(),
+            },
             Group {
                 heading: "Advanced: use a named tunnel",
                 rows: vec![
@@ -372,6 +389,21 @@ pub(super) unsafe fn command(hwnd: HWND, state: &Dialog, id: i32, code: u32) {
     }
     let client = |base: i32| CLIENTS.get((id - base) as usize).copied();
     match id {
+        GUIDE_LOCAL | GUIDE_CLOUD => {
+            let style = state.style.get();
+            crate::guide::show(
+                hwnd,
+                if id == GUIDE_CLOUD { &CLOUD_GUIDE } else { &LOCAL_GUIDE },
+                crate::repair::Style {
+                    background: style.background,
+                    surface: style.card,
+                    text: style.text,
+                    accent: style.accent,
+                    on_accent: style.on_accent,
+                    font: style.font,
+                },
+            );
+        }
         LOCAL | CLOUD => {
             state.agents.tab.set((id - LOCAL) as u8);
             state.scroll.set(0);
@@ -495,12 +527,12 @@ pub(super) unsafe fn field_done(hwnd: HWND, id: i32) {
 }
 
 /// `EVENT`: an Add finished.
-pub(super) unsafe fn added(hwnd: HWND, state: &Dialog, event: (usize, Result<(), String>)) {
+pub(super) unsafe fn added(hwnd: HWND, state: &Dialog, event: (usize, Result<String, String>)) {
     let (index, result) = event;
     let id = ADD + index as i32;
     EnableWindow(GetDlgItem(hwnd, id), 1);
     match result {
-        Ok(()) => caption(hwnd, id, tr("Added")),
+        Ok(_) => caption(hwnd, id, tr("Added")),
         Err(error) => {
             caption(hwnd, id, tr("Add"));
             crate::notice::tell(hwnd, &error);

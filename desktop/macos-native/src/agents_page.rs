@@ -13,6 +13,7 @@ use objc2_app_kit::{NSAccessibility as _, NSButton, NSColor, NSFont, NSPasteboar
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSTimer};
 
 use crate::agent_clients::CLIENTS;
+use reze_services::agent_setup::{Guide, CLOUD_GUIDE, GUIDE_BUTTON, LOCAL_GUIDE};
 use crate::i18n::tr;
 
 const X: f64 = 24.0;
@@ -64,9 +65,10 @@ define_class!(
             later(move || crate::agent_clients::add(client), move |result| {
                 button.setEnabled(true);
                 match result {
-                    Ok(()) => {
+                    Ok(message) => {
                         button.setTitle(&NSString::from_str(&tr("Added")));
-                        this.say("");
+                        crate::settings_panel::restyle(&button);
+                        this.say(&message);
                     }
                     Err(error) => this.say(&error),
                 }
@@ -88,6 +90,12 @@ define_class!(
                     page.refresh();
                 }
             }
+        }
+
+        /// Step-by-step guide: Local MCP's (tag 0) or Cloud MCP's (tag 1).
+        #[unsafe(method(openGuide:))]
+        fn open_guide(&self, sender: &NSButton) {
+            show_guide(if sender.tag() == 1 { &CLOUD_GUIDE } else { &LOCAL_GUIDE });
         }
 
         #[unsafe(method(exportSkill:))]
@@ -306,10 +314,10 @@ fn build_local(mtm: MainThreadMarker, page: &NSView) {
     }
     y += 40.0 + 28.0;
 
-    // Connect an agent.
-    label(mtm, page, &tr("Connect an agent"), X, y, WIDTH, true, false);
-    y += 24.0;
-    y += label(mtm, page, &tr("Connect an agent on this computer"), X, y, WIDTH, false, true).frame().size.height + 12.0;
+    // Connect an agent, with GTK's Step-by-step guide beside the heading.
+    let left = push(mtm, page, GUIDE_BUTTON, &target, sel!(openGuide:), right, y - 4.0, 0);
+    label(mtm, page, &tr("Connect an agent"), X, y, left - X, true, false);
+    y += 36.0;
     for (index, client) in CLIENTS.iter().enumerate() {
         let left = push(mtm, page, "Add", &target, sel!(addClient:), right, y + 2.0, index as isize);
         let left = push(mtm, page, "Copy", &target, sel!(copyConfig:), left, y + 2.0, index as isize);
@@ -347,20 +355,89 @@ fn build_local(mtm: MainThreadMarker, page: &NSView) {
     page.addSubview(&export);
     y += 56.0;
 
-    // The guide.
-    label(mtm, page, &tr("Step-by-step guide"), X, y, WIDTH, true, false);
-    y += 28.0;
-    let steps = [
-        tr("Turn on Live Agent Access above. Agents only see the notes open in Reze."),
-        tr("Press Add next to your agent, or press Copy and paste the configuration into the file shown under its name."),
-        tr("Restart the agent so it starts the Reze MCP server. The first start sets up the MCP runtime once."),
-        tr("Optional: export the skill .zip and install it, so the agent writes notes in Reze’s format."),
-        tr("Ask the agent about your notes, for example:"),
-    ];
-    for (index, step) in steps.iter().enumerate() {
-        label(mtm, page, &format!("{}.", index + 1), X, y, 24.0, true, true);
-        y += label(mtm, page, step, X + 26.0, y, WIDTH - 26.0, false, false).frame().size.height + 8.0;
-    }
-    y += label(mtm, page, &tr("“Summarise the note I have open in Reze.”"), X + 26.0, y, WIDTH - 26.0, false, true).frame().size.height + 24.0;
+    y += 8.0;
     page.setFrameSize(NSSize::new(page.frame().size.width, y));
+}
+
+/// The guide's width, and the height past which its steps scroll.
+const GUIDE_WIDTH: f64 = 520.0;
+const GUIDE_MAX: f64 = 460.0;
+
+/// GTK's step-by-step guide as Reze's drawn dialog: numbered accent
+/// circles, each step's text and its commands in a tinted mono well.
+pub(crate) fn show_guide(guide: &Guide) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let (title, steps) = guide.localized(&|text| tr(text));
+    let body = crate::chrome::ui_font(15.0, 400.0);
+    let strong = crate::chrome::ui_font(15.0, 700.0);
+    let mono = NSFont::monospacedSystemFontOfSize_weight(15.0, 0.0);
+    let (accent, on_accent) = crate::settings_panel::accent_pair().unwrap_or_else(|| (NSColor::controlAccentColor(), NSColor::whiteColor()));
+    // The dialog sets its own light or dark appearance; these follow it.
+    let text = NSColor::labelColor();
+    let layer_colour = |view: &NSView, fill: &NSColor, radius: f64| {
+        view.setWantsLayer(true);
+        if let Some(layer) = view.layer() {
+            let colour: *const std::ffi::c_void = unsafe { msg_send![fill, CGColor] };
+            let _: () = unsafe { msg_send![&*layer, setBackgroundColor: colour] };
+            let _: () = unsafe { msg_send![&*layer, setCornerRadius: radius] };
+        }
+    };
+    let wrapped = |value: &str, font: &NSFont, width: f64| {
+        let field = NSTextField::wrappingLabelWithString(&NSString::from_str(value), mtm);
+        field.setFont(Some(font));
+        field.setTextColor(Some(&text));
+        field.setPreferredMaxLayoutWidth(width);
+        let height = field.fittingSize().height.ceil().max(19.0);
+        field.setFrameSize(NSSize::new(width, height));
+        field
+    };
+    let document = crate::settings_panel::flipped_page(mtm, 100.0);
+    let indent = 38.0;
+    let inner = GUIDE_WIDTH - indent;
+    let mut y = 0.0;
+    for (index, (step, commands)) in steps.iter().enumerate() {
+        let circle = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, y), NSSize::new(26.0, 26.0)));
+        layer_colour(&circle, &accent, 13.0);
+        let number = NSTextField::labelWithString(&NSString::from_str(&(index + 1).to_string()), mtm);
+        number.setFont(Some(&strong));
+        number.setTextColor(Some(&on_accent));
+        number.setAlignment(objc2_app_kit::NSTextAlignment::Center);
+        let tall = number.fittingSize().height;
+        number.setFrame(NSRect::new(NSPoint::new(0.0, (26.0 - tall) / 2.0), NSSize::new(26.0, tall)));
+        circle.addSubview(&number);
+        document.addSubview(&circle);
+        let field = wrapped(step, &body, inner);
+        field.setFrameOrigin(NSPoint::new(indent, y + 3.0));
+        document.addSubview(&field);
+        let mut bottom = y + 3.0 + field.frame().size.height;
+        for command in commands {
+            let code = wrapped(command, &mono, inner - 20.0);
+            code.setSelectable(true);
+            let well = NSView::initWithFrame(
+                NSView::alloc(mtm),
+                NSRect::new(NSPoint::new(indent, bottom + 6.0), NSSize::new(inner, code.frame().size.height + 12.0)),
+            );
+            layer_colour(&well, &text.colorWithAlphaComponent(0.07), 9.0);
+            // The well's own coordinates are not flipped: one line, centred.
+            code.setFrameOrigin(NSPoint::new(10.0, 6.0));
+            well.addSubview(&code);
+            document.addSubview(&well);
+            bottom += 6.0 + well.frame().size.height;
+        }
+        y = bottom.max(y + 26.0) + 14.0;
+    }
+    let total = (y - 14.0).max(26.0);
+    document.setFrameSize(NSSize::new(GUIDE_WIDTH, total));
+    let shown = total.min(GUIDE_MAX);
+    let scroll = objc2_app_kit::NSScrollView::initWithFrame(
+        objc2_app_kit::NSScrollView::alloc(mtm),
+        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(GUIDE_WIDTH, shown)),
+    );
+    scroll.setDrawsBackground(false);
+    scroll.setHasVerticalScroller(total > GUIDE_MAX);
+    scroll.setDocumentView(Some(&document));
+    crate::scroller::adopt(&scroll);
+    scroll.setAccessibilityLabel(Some(&NSString::from_str(&title)));
+    let close = tr("Close");
+    crate::dialog::ask(&title, None, Some(&scroll), &[&close], 0);
 }

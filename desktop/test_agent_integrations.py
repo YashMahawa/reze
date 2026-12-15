@@ -76,6 +76,35 @@ class IntegrationTest(unittest.TestCase):
         self.assertTrue(all(r["mcp"] == "unchanged" for r in again), again)
         self.assertEqual((self.home / ".codex/config.toml").read_text().count("[mcp_servers.super-md]"), 1)
 
+    def test_add_keeps_other_servers_and_never_echoes_their_secrets(self):
+        import io
+        from contextlib import redirect_stdout
+        import agent_cli
+        secret = "sk-test-do-not-print"
+        (self.home / ".cursor").mkdir()
+        (self.home / ".cursor/mcp.json").write_text(json.dumps(
+            {"mcpServers": {"other": {"command": "x", "env": {"API_KEY": secret}}}, "keep": [1, 2]}))
+        (self.home / ".codex").mkdir()
+        (self.home / ".codex/config.toml").write_text(f'[mcp_servers.other]\ncommand = "y"\nenv = {{ TOKEN = "{secret}" }}\n')
+        launcher = self.home / ".local/bin/reze"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("#!/bin/sh\n")
+        launcher.chmod(0o755)
+        for _ in range(2):
+            for key in ("cursor", "codex"):
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    agent_cli.main(["integrations", "install", "--client", key, "--launcher", str(launcher)])
+                self.assertNotIn(secret, out.getvalue())
+                self.assertIn(json.loads(out.getvalue())["result"][0]["mcp"], ("added", "unchanged"))
+        cursor = json.loads((self.home / ".cursor/mcp.json").read_text())
+        self.assertEqual(cursor["mcpServers"]["other"]["env"]["API_KEY"], secret)
+        self.assertEqual(cursor["keep"], [1, 2])
+        self.assertIn("super-md", cursor["mcpServers"])
+        codex = tomllib.loads((self.home / ".codex/config.toml").read_text())
+        self.assertEqual(codex["mcp_servers"]["other"]["env"]["TOKEN"], secret)
+        self.assertEqual((self.home / ".codex/config.toml").read_text().count("[mcp_servers.super-md]"), 1)
+
     def test_foreign_entries_and_unparseable_files_are_left_alone(self):
         (self.home / ".cursor").mkdir()
         (self.home / ".cursor/mcp.json").write_text('{"mcpServers": {"super-md": {"url": "https://mine"}}}')

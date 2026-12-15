@@ -4,6 +4,7 @@
 //! a Cloudflare tunnel). Each tab shows its status, one-click configs and a
 //! step-by-step guide in a frosted popover.
 use crate::agent_clients::{self, Client, CLIENTS};
+use reze_services::agent_setup::{self, AddOutcome, Guide, CLOUD_GUIDE, GUIDE_BUTTON, LOCAL_GUIDE};
 use crate::cloud_mcp::{self, Mode, Status};
 use crate::glass::home_short;
 use crate::i18n::tr;
@@ -131,11 +132,11 @@ fn set_dot(dot: &gtk::DrawingArea, state: &str) {
 
 /// "Step-by-step guide": numbered steps, each with optional commands, in
 /// a frosted popover.
-fn guide_button(title: &str, steps: Vec<(String, Vec<String>)>) -> gtk::Button {
-    let button = small_button(tr("Step-by-step guide"));
+fn guide_button(guide: &'static Guide) -> gtk::Button {
+    let (title, steps) = guide.localized(&|text| tr(text).to_owned());
+    let button = small_button(tr(GUIDE_BUTTON));
     button.set_halign(gtk::Align::Start);
     button.update_property(&[gtk::accessible::Property::HasPopup(true)]);
-    let title = title.to_owned();
     button.connect_clicked(move |button| {
         let popover = gtk::Popover::builder()
             .has_arrow(false)
@@ -300,7 +301,7 @@ fn local_tab(notify: Notify) -> gtk::Widget {
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     header.add_css_class("agent-subhead");
     header.append(&gtk::Label::builder().label(tr("Connect an agent")).xalign(0.0).hexpand(true).css_classes(["settings-strong"]).build());
-    header.append(&guide_button(tr("Connect an agent on this computer"), local_steps()));
+    header.append(&guide_button(&LOCAL_GUIDE));
     page.append(&header);
     let agents = card();
     let installed: Rc<RefCell<Vec<(Client, gtk::Button)>>> = Rc::default();
@@ -314,42 +315,35 @@ fn local_tab(notify: Notify) -> gtk::Widget {
             ),
         );
         item.append(&text);
-        if let Some(launcher) = launcher.clone() {
-            let add = small_button(tr("Add"));
-            add.set_visible(false);
-            add.set_tooltip_text(Some(&trf!("Add Reze and its skill to {agent}", agent = client.name())));
-            crate::glass::install(&add);
-            let notify = notify.clone();
-            add.connect_clicked(move |button| {
-                button.set_sensitive(false);
-                let weak = button.downgrade();
-                let notify = notify.clone();
-                run_agent(&launcher, &["integrations", "install", "--client", client.key()], move |out| {
-                    let reply: Option<serde_json::Value> = out.and_then(|text| serde_json::from_str(&text).ok());
-                    let result = reply.as_ref().and_then(|value| value["result"].get(0)).cloned().unwrap_or_default();
-                    let error = result["error"].as_str().map(str::to_owned).or_else(|| {
-                        (reply.as_ref().and_then(|value| value["ok"].as_bool()) != Some(true))
-                            .then(|| tr("The agent tools did not answer.").to_owned())
-                    });
-                    if let Some(button) = weak.upgrade() {
-                        button.set_sensitive(error.is_some());
-                        if error.is_none() {
-                            button.set_label(tr("Added"));
-                        }
+        // Add on every row, as the Mac and Windows: the shared agent tools
+        // merge Reze into the agent's configuration (others kept, a
+        // second Add changes nothing, a backup on the first edit).
+        let add = small_button(tr("Add"));
+        add.set_tooltip_text(Some(&trf!("Add Reze and its skill to {agent}", agent = client.name())));
+        add.set_sensitive(launcher.is_some());
+        crate::glass::install(&add);
+        let add_launcher = launcher.clone();
+        let add_notify = notify.clone();
+        add.connect_clicked(move |button| {
+            let Some(launcher) = add_launcher.as_ref() else { return };
+            button.set_sensitive(false);
+            let weak = button.downgrade();
+            let notify = add_notify.clone();
+            run_agent(launcher, &agent_setup::add_args(client.key()), move |out| {
+                let outcome = agent_setup::read_add_reply(out.as_deref().map(str::as_bytes));
+                let message = outcome.message(client.name(), &|text| tr(text).to_owned());
+                if let Some(button) = weak.upgrade() {
+                    // Added stays off; a problem lets the person try again.
+                    button.set_sensitive(outcome != AddOutcome::Added);
+                    if outcome == AddOutcome::Added {
+                        button.set_label(tr("Added"));
                     }
-                    match (error, result["mcp"].as_str()) {
-                        (Some(error), _) => notify(&trf!("Could not add Reze to {agent}: {error}", agent = client.name(), error = error)),
-                        (None, Some("kept-existing")) => notify(&trf!(
-                            "{agent} already has a different super-md server; it was left as it is.",
-                            agent = client.name()
-                        )),
-                        _ => notify(&trf!("Added Reze to {agent}. Restart it to connect.", agent = client.name())),
-                    }
-                });
+                }
+                notify(message.as_ref().unwrap_or_else(|error| error));
             });
-            item.append(&add);
-            installed.borrow_mut().push((client, add));
-        }
+        });
+        item.append(&add);
+        installed.borrow_mut().push((client, add));
         let copied_launcher = launcher.clone();
         let copy = copy_button(&trf!("the {agent} configuration", agent = client.name()), move || {
             copied_launcher
@@ -361,7 +355,7 @@ fn local_tab(notify: Notify) -> gtk::Widget {
         agents.append(&item);
     }
     if let Some(launcher) = &launcher {
-        // Offer Add only for agents found here; mark ones already set up.
+        // Mark agents already set up.
         run_agent(launcher, &["integrations", "detect"], move |out| {
             let Some(value) = out.and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok()) else { return };
             for (client, button) in installed.borrow().iter() {
@@ -371,7 +365,6 @@ fn local_tab(notify: Notify) -> gtk::Widget {
                 else {
                     continue;
                 };
-                button.set_visible(found["detected"] == true);
                 if found["installed"] == true {
                     button.set_label(tr("Added"));
                     button.set_sensitive(false);
@@ -404,15 +397,6 @@ fn local_tab(notify: Notify) -> gtk::Widget {
     page.upcast()
 }
 
-fn local_steps() -> Vec<(String, Vec<String>)> {
-    vec![
-        (tr("Turn on Live Agent Access above. Agents only see the notes open in Reze.").to_owned(), vec![]),
-        (tr("Press Add next to your agent, or press Copy and paste the configuration into the file shown under its name.").to_owned(), vec![]),
-        (tr("Restart the agent so it starts the Reze MCP server. The first start sets up the MCP runtime once.").to_owned(), vec![]),
-        (tr("Optional: export the skill .zip and install it, so the agent writes notes in Reze’s format.").to_owned(), vec![]),
-        (tr("Ask the agent about your notes, for example:").to_owned(), vec![tr("“Summarise the note I have open in Reze.”").to_owned()]),
-    ]
-}
 
 fn export_skill(button: &gtk::Button, notify: Notify) {
     let window = button.root().and_downcast::<gtk::Window>();
@@ -522,7 +506,7 @@ fn cloud_tab(notify: Notify) -> gtk::Widget {
     let heading_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     heading_row.add_css_class("agent-subhead");
     heading_row.append(&gtk::Label::builder().label(tr("Connect an agent")).xalign(0.0).hexpand(true).css_classes(["settings-strong"]).build());
-    heading_row.append(&guide_button(tr("Reach Reze from the cloud"), cloud_steps()));
+    heading_row.append(&guide_button(&CLOUD_GUIDE));
     page.append(&heading_row);
     let agents = card();
     let mut copies = Vec::new();
@@ -849,31 +833,3 @@ fn show_cloud(widgets: &CloudWidgets, status: &Status) {
     }
 }
 
-fn cloud_steps() -> Vec<(String, Vec<String>)> {
-    vec![
-        (
-            tr("Press Get a link. The first time, Reze downloads cloudflared from Cloudflare’s GitHub releases into its own folder and checks it; no sudo or account.").to_owned(),
-            vec![],
-        ),
-        (tr("Wait a few seconds until it says Online.").to_owned(), vec![]),
-        (
-            tr("In claude.ai or ChatGPT, add a custom connector with the connector URL. For other agents, copy their configuration below: it sends the token in a header.").to_owned(),
-            vec![],
-        ),
-        (
-            tr("From a terminal, the same quick tunnel runs with one command:").to_owned(),
-            vec!["reze agent mcp --quick-tunnel --root ~/Notes".to_owned()],
-        ),
-        (
-            trf!(
-                "For a named tunnel, open Cloudflare Zero Trust › Networks › Tunnels, create a tunnel, give it a public hostname that points to http://localhost:{port}, then enter the hostname and the tunnel token here.",
-                port = cloud_mcp::NAMED_PORT
-            ),
-            vec![],
-        ),
-        (
-            tr("Treat the link and token like a password. Replace the token to cut off every agent that has it, and press Stop when you are done.").to_owned(),
-            vec![],
-        ),
-    ]
-}

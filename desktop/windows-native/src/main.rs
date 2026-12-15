@@ -68,6 +68,8 @@ mod read_surface;
 mod reader;
 #[cfg(windows)]
 mod repair;
+#[cfg(windows)]
+mod guide;
 #[cfg(any(windows, test))]
 mod split_sync;
 #[cfg(any(windows, test))]

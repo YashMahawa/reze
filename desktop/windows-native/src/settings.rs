@@ -1993,7 +1993,7 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
             return 1;
         }
         agents::EVENT if l != 0 => {
-            agents::added(hwnd, state, *Box::from_raw(l as *mut (usize, Result<(), String>)));
+            agents::added(hwnd, state, *Box::from_raw(l as *mut (usize, Result<String, String>)));
             return 1;
         }
         WM_TIMER if w == agents::COPIED_TIMER => {

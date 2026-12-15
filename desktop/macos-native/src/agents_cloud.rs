@@ -36,6 +36,7 @@ pub struct Widgets {
     auth_note: Retained<NSTextField>,
     in_link: Retained<NSSwitch>,
     agents_title: Retained<NSTextField>,
+    guide: Retained<NSButton>,
     agents: Vec<(Client, Retained<NSTextField>, Retained<NSTextField>, Retained<NSButton>)>,
     advanced: Retained<NSTextField>,
     tunnel: Retained<NSTextField>,
@@ -71,6 +72,12 @@ define_class!(
     unsafe impl NSObjectProtocol for Cloud {}
 
     impl Cloud {
+        /// GTK's Step-by-step guide for Cloud MCP.
+        #[unsafe(method(openGuide:))]
+        fn open_guide(&self, _sender: Option<&AnyObject>) {
+            crate::agents_page::show_guide(&reze_services::agent_setup::CLOUD_GUIDE);
+        }
+
         #[unsafe(method(linkAction:))]
         fn link_action(&self, _sender: Option<&AnyObject>) {
             match cloud_mcp::status() {
@@ -361,7 +368,9 @@ impl Cloud {
         y += place(&w.auth_title, X, y, width - 60.0, None) + 2.0;
         y += place(&w.auth_note, X, y, width - 60.0, None) + 28.0;
 
-        y += place(&w.agents_title, X, y, width, None) + 12.0;
+        // The heading, with GTK's Step-by-step guide at its right.
+        let left = place_button(&w.guide, right, y - 4.0);
+        y += place(&w.agents_title, X, y, left - X, None).max(24.0) + 12.0;
         for (_, name, hint, copy) in &w.agents {
             let left = place_button(copy, right, y + 2.0);
             let name = place(name, X, y, left - X, None);
@@ -443,6 +452,7 @@ pub fn build(mtm: MainThreadMarker, page: &NSView, resized: impl Fn(f64) + 'stat
     page.addSubview(&in_link);
 
     let agents_title = field(mtm, page, &tr("Connect an agent"), true, false);
+    let guide = button(mtm, page, reze_services::agent_setup::GUIDE_BUTTON, target, sel!(openGuide:), 0);
     let agents = CLIENTS
         .iter()
         .enumerate()
@@ -524,6 +534,7 @@ pub fn build(mtm: MainThreadMarker, page: &NSView, resized: impl Fn(f64) + 'stat
         auth_note,
         in_link,
         agents_title,
+        guide,
         agents,
         advanced,
         tunnel,

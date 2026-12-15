@@ -7,6 +7,7 @@ use std::process::Command;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 include!("../../agent_clients_common.rs");
+use reze_services::agent_setup::{add_args, read_add_reply};
 
 fn home() -> PathBuf {
     std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default()
@@ -48,26 +49,19 @@ pub(crate) fn config_text(client: Client) -> Option<String> {
 }
 
 /// Add Reze to `client`'s configuration (and its skill), as GTK's Add.
-pub(crate) fn add(client: Client) -> Result<(), String> {
+/// Add Reze to `client`'s configuration (and its skill), as GTK's Add,
+/// through the shared agent tools; Ok carries the success message.
+pub(crate) fn add(client: Client) -> Result<String, String> {
     let launcher = launcher_path().ok_or_else(|| tr("The shared Reze agent CLI is missing beside this app.").to_owned())?;
     let output = Command::new(&launcher)
-        .args(["agent", "integrations", "install", "--client", client.key(), "--launcher"])
+        .arg("agent")
+        .args(add_args(client.key()))
+        .arg("--launcher")
         .arg(&launcher)
         .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    let reply: serde_json::Value =
-        output.ok().and_then(|out| serde_json::from_slice(&out.stdout).ok()).unwrap_or_default();
-    let result = &reply["result"][0];
-    if let Some(error) = result["error"].as_str().or_else(|| reply["error"]["message"].as_str()) {
-        return Err(tr("Could not add Reze to {agent}: {error}").replace("{agent}", client.name()).replace("{error}", error));
-    }
-    if reply["ok"] != true || !result.is_object() {
-        return Err(tr("The agent tools did not answer.").to_owned());
-    }
-    if result["mcp"] == "kept-existing" {
-        return Err(tr("{agent} already has a different super-md server; it was left as it is.").replace("{agent}", client.name()));
-    }
-    Ok(())
+        .output()
+        .ok();
+    read_add_reply(output.as_ref().map(|out| out.stdout.as_slice())).message(client.name(), &|text| tr(text).to_owned())
 }
 
 pub(crate) fn export_skill(to: &Path) -> Result<(), String> {

@@ -352,6 +352,14 @@ define_class!(
                         let _ = this.confirm_current();
                     } else if kind == "repair" {
                         crate::app::services::repair_latex(&this);
+                    } else if let Some(which) = kind.strip_prefix("agents-guide") {
+                        // Settings › AI agents' Step-by-step guide (`-cloud`
+                        // for Cloud MCP's), in the app's colours.
+                        if let Some(mtm) = MainThreadMarker::new() {
+                            crate::settings_panel::theme(&NSView::new(mtm), &this.ink().1);
+                        }
+                        let guide = if which == "-cloud" { &reze_services::agent_setup::CLOUD_GUIDE } else { &reze_services::agent_setup::LOCAL_GUIDE };
+                        crate::agents_page::show_guide(guide);
                     } else {
                         // The Export sheet on PDF, or on Markdown (`export-md`).
                         let start = if kind == "export-md" { 2 } else { 0 };
