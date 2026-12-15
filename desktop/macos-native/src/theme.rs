@@ -170,11 +170,13 @@ pub fn set_strong_focus(on: bool) -> std::io::Result<Value> {
     save("strongFocus", Value::Bool(on))
 }
 
+#[cfg(target_os = "macos")]
 thread_local! {
     /// Switches showing the motion setting; `true` marks Reduce motion.
     static MOTION_SWITCHES: std::cell::RefCell<Vec<(objc2::rc::Weak<objc2_app_kit::NSButton>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+#[cfg(target_os = "macos")]
 /// Keep `button` showing Expressive motion (or, `inverted`, Reduce motion).
 pub fn watch_motion(button: &objc2_app_kit::NSButton, inverted: bool) {
     MOTION_SWITCHES.with(|all| all.borrow_mut().push((objc2::rc::Weak::from(button), inverted)));
@@ -183,6 +185,7 @@ pub fn watch_motion(button: &objc2_app_kit::NSButton, inverted: bool) {
 /// Save Expressive motion on or off, every switch showing it in step.
 pub fn set_expressive(on: bool) -> std::io::Result<Value> {
     EXPRESSIVE.with(|cell| cell.set(Some(on)));
+    #[cfg(target_os = "macos")]
     MOTION_SWITCHES.with(|all| {
         all.borrow_mut().retain(|(weak, inverted)| {
             let Some(button) = weak.load() else { return false };
@@ -421,6 +424,7 @@ mod chrome_roles {
 /// GTK's reveal for a panel or bar that just appeared: it fades in and,
 /// with `drop`, slides that many points down from above, on the shared
 /// motion curve. At once with Expressive motion off or Reduce motion on.
+#[cfg(target_os = "macos")]
 pub fn appear(view: &objc2_app_kit::NSView, drop: f64) {
     let reduced = objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
     if !expressive() || reduced {

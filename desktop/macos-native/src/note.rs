@@ -50,6 +50,7 @@ pub fn save_as(path: &Path, from: Option<&Path>, container: Option<&Container>, 
     Ok((Container::Markdown { bom }, text.to_owned()))
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn open(path: &Path) -> anyhow::Result<(String, Container)> {
     let raw = std::fs::read(path)?;
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("md").to_ascii_lowercase();
@@ -99,6 +100,7 @@ fn hash(bytes: &[u8]) -> u64 {
 }
 
 /// Write the note atomically (a sibling temp file renamed over it).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn save(path: &Path, container: &mut Container, text: &str) -> anyhow::Result<()> {
     let bytes = match container {
         Container::Markdown { bom } => {
