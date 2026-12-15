@@ -1,10 +1,12 @@
-//! PDF options before export, as GTK's and Android's PDF sheet: paper,
-//! margins, text size, line spacing and page numbers. Kept for next time.
+//! "Export note", as GTK's export dialog: PDF, Portable, Markdown and ZIP
+//! as a connected button group, and for PDF the Page, Text and Extras
+//! cards (paper, margins, document font, text size, line and paragraph
+//! spacing, page numbers, the light Material theme). Kept for next time.
 use crate::picker;
 use serde_json::{json, Value};
 use std::ptr::null;
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, WPARAM},
+    Foundation::{HWND, LPARAM, RECT, WPARAM},
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::{
@@ -20,51 +22,138 @@ const MARGIN: i32 = 1802;
 const SIZE: i32 = 1803;
 const SPACING: i32 = 1804;
 const NUMBERS: i32 = 1805;
+const FONT: i32 = 1806;
+const PARAGRAPH: i32 = 1807;
+const THEMED: i32 = 1808;
+const CLOSE: i32 = 1809;
+const TAB: i32 = 1810;
 const SIZES: [(&str, &str); 11] = [
     ("a4", "A4"), ("a3", "A3"), ("a5", "A5"), ("a6", "A6"), ("iso-b4", "B4 (ISO)"),
     ("iso-b5", "B5 (ISO)"), ("iso-b6", "B6 (ISO)"), ("letter", "Letter"), ("legal", "Legal"),
     ("tabloid", "Tabloid"), ("executive", "Executive"),
 ];
+/// The formats, as GTK's button group: label and icon.
+const TABS: [(&str, crate::icons::Icon); 4] = [
+    ("PDF", crate::icons::Icon::OpenNote),
+    ("Portable", crate::icons::Icon::Share),
+    ("Markdown", crate::icons::Icon::OpenNote),
+    ("ZIP", crate::icons::Icon::OpenFolder),
+];
+/// The PDF form's controls, shown only on the PDF tab.
+const PDF_CONTROLS: [i32; 8] = [PAPER, MARGIN, FONT, SIZE, SPACING, PARAGRAPH, NUMBERS, THEMED];
+
+// The dialog's layout, in DIPs (GTK's export dialog).
+const WIDTH: i32 = 520;
+const HEIGHT: i32 = 784;
+const PAGE: (i32, i32) = (164, 150);
+const TEXT: (i32, i32) = (326, 270);
+const EXTRAS: (i32, i32) = (608, 100);
+
+/// What to export.
+pub enum Choice {
+    Pdf { options: Value, themed: bool },
+    Portable,
+    Markdown,
+    Zip,
+}
+
+pub struct Colors {
+    pub background: u32,
+    pub text: u32,
+    pub accent: u32,
+    pub on_accent: u32,
+    pub surface: u32,
+}
 
 struct State {
     options: Value,
     background: u32,
     text: u32,
-    /// The chosen paper (index into SIZES) and the page-numbers switch,
-    /// drawn controls rather than Win32's combo box and checkbox.
+    /// GTK's export cards: a step tonal from the sheet.
+    card: u32,
+    tab: usize,
     paper: usize,
+    font: String,
+    fonts: Vec<String>,
     numbers: bool,
-    /// GTK's entry fill, for the value chips.
+    themed: bool,
+    /// GTK's entry fill, for the value chips and dropdowns.
     field: u32,
     /// Export (accent) and Cancel (surface) pills, as Reze's prompts.
     pills: [(u32, u32); 2],
     brush: HBRUSH,
+    card_brush: HBRUSH,
     canvas: Option<crate::chrome::Canvas>,
+    icons: std::cell::RefCell<crate::icons::Icons>,
 }
 
 fn wide(text: &str) -> Vec<u16> {
     crate::i18n::tr(text).encode_utf16().chain([0]).collect()
 }
 
-/// The options to export with, or None when cancelled.
-pub unsafe fn ask(owner: HWND, saved: Option<&Value>, background: u32, text: u32, accent: (u32, u32), surface: u32) -> Option<Value> {
+/// The installed font families, Reze's Manrope first (GTK's font field).
+unsafe fn font_families(dc: HDC) -> Vec<String> {
+    unsafe extern "system" fn each(face: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, list: LPARAM) -> i32 {
+        let list = &mut *(list as *mut Vec<String>);
+        let name = &(*face).lfFaceName;
+        let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        let name = String::from_utf16_lossy(&name[..end]);
+        if !name.starts_with('@') && !name.is_empty() {
+            list.push(name);
+        }
+        1
+    }
+    let mut list: Vec<String> = Vec::new();
+    let mut query: LOGFONTW = std::mem::zeroed();
+    query.lfCharSet = DEFAULT_CHARSET as u8;
+    EnumFontFamiliesExW(dc, &query, Some(each), &mut list as *mut Vec<String> as LPARAM, 0);
+    list.sort_by_key(|name| name.to_lowercase());
+    list.dedup();
+    list.retain(|name| name != "Manrope");
+    list.insert(0, "Manrope".into());
+    list
+}
+
+/// The format to export and, for PDF, its options; None when cancelled.
+/// `start`: the tab shown first (0 PDF, 1 Portable, 2 Markdown, 3 ZIP).
+pub unsafe fn ask(owner: HWND, saved: Option<&Value>, colors: Colors, start: usize) -> Option<Choice> {
     let options = saved.cloned().unwrap_or_else(|| json!({}));
     let current = options["pageSize"].as_str().unwrap_or("a4").to_owned();
-    let field = crate::platform::mix(background, text, 8);
+    let card = crate::platform::mix(colors.background, colors.text, 5);
+    let field = crate::platform::mix(card, colors.text, 8);
+    let dc = GetDC(owner);
+    let fonts = font_families(dc);
+    ReleaseDC(owner, dc);
     let mut state = State {
         paper: SIZES.iter().position(|(code, _)| *code == current).unwrap_or(0),
+        font: options["fontFamily"].as_str().unwrap_or("Manrope").to_owned(),
+        fonts,
         numbers: options["pageNumbers"].as_bool().unwrap_or(true),
+        themed: options["themed"].as_bool().unwrap_or(false),
+        tab: start.min(TABS.len() - 1),
         field,
+        card,
         options,
-        background,
-        text,
-        pills: [accent, (surface, text)],
-        brush: CreateSolidBrush(background),
+        background: colors.background,
+        text: colors.text,
+        pills: [(colors.accent, colors.on_accent), (colors.surface, colors.text)],
+        brush: CreateSolidBrush(colors.background),
+        card_brush: CreateSolidBrush(card),
         canvas: crate::chrome::Canvas::new().ok(),
+        icons: std::cell::RefCell::new(crate::icons::Icons::default()),
     };
-    let result = picker::dialog(owner, crate::i18n::tr("PDF options"), (250, 196), 0, Some(proc_), (&mut state as *mut State) as isize);
+    let result = picker::sheet(owner, crate::i18n::tr("Export note"), (250, 196), 0, Some(proc_), (&mut state as *mut State) as isize);
     DeleteObject(state.brush);
-    (result == IDOK as isize).then_some(state.options)
+    DeleteObject(state.card_brush);
+    if result != IDOK as isize {
+        return None;
+    }
+    Some(match state.tab {
+        1 => Choice::Portable,
+        2 => Choice::Markdown,
+        3 => Choice::Zip,
+        _ => Choice::Pdf { themed: state.themed, options: state.options },
+    })
 }
 
 /// A slider's range in hundredths: lowest, highest, step (GTK's sheet).
@@ -72,6 +161,7 @@ fn range(id: i32) -> (i32, i32, i32) {
     match id {
         MARGIN => (400, 6000, 100),
         SIZE => (500, 2400, 50),
+        PARAGRAPH => (0, 300, 10),
         _ => (90, 220, 5),
     }
 }
@@ -86,23 +176,20 @@ fn chip_text(id: i32, value: f64) -> String {
     match id {
         MARGIN => format!("{value:.0} mm"),
         SIZE => format!("{value} pt"),
+        PARAGRAPH => format!("{value:.2} em"),
         _ => format!("{value:.2}×"),
     }
 }
 
-/// Where a slider's value chip sits: just after the slider.
+/// Where a slider's value chip sits: at the end of its label row, above
+/// the slider (GTK's export card).
 unsafe fn chip_rect(dialog: HWND, id: i32) -> windows_sys::Win32::Foundation::RECT {
     let mut rect = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
     GetWindowRect(GetDlgItem(dialog, id), &mut rect);
     MapWindowPoints(std::ptr::null_mut(), dialog, (&mut rect as *mut windows_sys::Win32::Foundation::RECT).cast(), 2);
     let dpi = GetDpiForWindow(dialog).max(96) as i32;
-    let middle = (rect.top + rect.bottom) / 2;
-    windows_sys::Win32::Foundation::RECT {
-        left: rect.right + 8 * dpi / 96,
-        top: middle - 15 * dpi / 96,
-        right: rect.right + 84 * dpi / 96,
-        bottom: middle + 15 * dpi / 96,
-    }
+    let px = |value: i32| value * dpi / 96;
+    windows_sys::Win32::Foundation::RECT { left: rect.right - px(84), top: rect.top - px(30), right: rect.right, bottom: rect.top - px(4) }
 }
 
 unsafe fn slider_set(hwnd: HWND, value: i32) {
@@ -182,7 +269,7 @@ unsafe extern "system" fn slider_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                 let accent = state.pills[0].0;
                 let focus = GetFocus() == hwnd;
                 if let Some(canvas) = &state.canvas {
-                    let _ = canvas.paint(dc, area, state.background, |canvas| {
+                    let _ = canvas.paint(dc, area, state.card, |canvas| {
                         use windows_sys::Win32::Foundation::RECT;
                         if at - gap > pad {
                             canvas.pill(RECT { left: pad, top: middle - track, right: at - gap, bottom: middle + track }, accent, None);
@@ -190,7 +277,7 @@ unsafe extern "system" fn slider_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
                         if at + gap < area.right - pad {
                             canvas.pill(
                                 RECT { left: at + gap, top: middle - track, right: area.right - pad, bottom: middle + track },
-                                crate::platform::mix(state.background, state.text, 12),
+                                crate::platform::mix(state.card, state.pills[0].0, 22),
                                 None,
                             );
                         }
@@ -235,19 +322,73 @@ unsafe fn slider(dialog: HWND, id: i32, value: f64, x: i32, y: i32, w: i32, h: i
     control
 }
 
+unsafe fn px(dialog: HWND, value: i32) -> i32 {
+    value * GetDpiForWindow(dialog).max(96) as i32 / 96
+}
+
+/// The description and action for each tab (GTK's).
+fn tab_text(tab: usize) -> (&'static str, &'static str) {
+    match tab {
+        1 => ("Editable Markdown and its images in one .reze file.", "Export Reze…"),
+        2 => ("Editable Markdown with an accompanying assets folder.", "Export Markdown…"),
+        3 => ("Markdown, images and SVG diagrams in one archive.", "Export ZIP…"),
+        _ => ("A print-ready PDF with vector maths and diagrams.", "Export PDF…"),
+    }
+}
+
+/// The sheet's height: the PDF form, or just the description (GTK's
+/// dialog shrinks to its content).
+fn height(tab: usize) -> i32 {
+    if tab == 0 { HEIGHT } else { 236 }
+}
+
+unsafe fn show_tab(dialog: HWND, state: &State) {
+    let tall = height(state.tab);
+    let mut frame = std::mem::zeroed::<RECT>();
+    GetClientRect(dialog, &mut frame);
+    if frame.bottom != px(dialog, tall) {
+        picker::sheet_frame(dialog, px(dialog, WIDTH), px(dialog, tall));
+        for (id, left, width) in [(IDCANCEL, WIDTH - 24 - 150 - 8 - 100, 100), (IDOK, WIDTH - 24 - 150, 150)] {
+            MoveWindow(GetDlgItem(dialog, id), px(dialog, left), px(dialog, tall - 64), px(dialog, width), px(dialog, 44), 1);
+        }
+    }
+    for id in PDF_CONTROLS {
+        ShowWindow(GetDlgItem(dialog, id), if state.tab == 0 { SW_SHOW } else { SW_HIDE });
+    }
+    for index in 0..TABS.len() {
+        InvalidateRect(GetDlgItem(dialog, TAB + index as i32), null(), 0);
+    }
+    SetWindowTextW(GetDlgItem(dialog, IDOK), wide(tab_text(state.tab).1).as_ptr());
+    InvalidateRect(dialog, null(), 1);
+}
+
+/// A semibold face `px` tall from the dialog's UI font.
+unsafe fn face(dialog: HWND, size: i32, weight: i32) -> HFONT {
+    let mut face = std::mem::zeroed::<LOGFONTW>();
+    GetObjectW(crate::platform::ui_font(dialog) as HGDIOBJ, std::mem::size_of::<LOGFONTW>() as i32, (&mut face as *mut LOGFONTW).cast());
+    face.lfHeight = -px(dialog, size);
+    face.lfWeight = weight;
+    CreateFontIndirectW(&face)
+}
+
+unsafe fn text_at(dc: HDC, text: &str, mut rect: RECT, format: u32) {
+    let label = wide(text);
+    DrawTextW(dc, label.as_ptr(), label.len() as i32 - 1, &mut rect, format | DT_NOPREFIX);
+}
+
 unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> isize {
     let state = GetWindowLongPtrW(dialog, GWLP_USERDATA) as *mut State;
     match msg {
         WM_INITDIALOG => {
             SetWindowLongPtrW(dialog, GWLP_USERDATA, lparam);
             let state = &*(lparam as *const State);
-            let scale = |value: i32| value * GetDpiForWindow(dialog).max(96) as i32 / 96;
+            let scale = |value: i32| px(dialog, value);
             let font = crate::platform::ui_font(dialog);
             let instance = GetModuleHandleW(null());
-            let add = |class: &str, title: &str, id: i32, style: u32, x: i32, y: i32, w: i32, h: i32| {
+            let add = |title: &str, id: i32, x: i32, y: i32, w: i32, h: i32| {
                 let control = CreateWindowExW(
-                    0, wide(class).as_ptr(), wide(title).as_ptr(),
-                    WS_CHILD | WS_VISIBLE | style, scale(x), scale(y), scale(w), scale(h),
+                    0, wide("BUTTON").as_ptr(), wide(title).as_ptr(),
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32, scale(x), scale(y), scale(w), scale(h),
                     dialog, id as isize as HMENU, instance, null(),
                 );
                 SendMessageW(control, WM_SETFONT, font as usize, 1);
@@ -255,74 +396,110 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
             };
             let o = &state.options;
             // GTK's sheet: no Win32 caption; the title is painted inside.
-            picker::sheet_frame(dialog, scale(410), scale(374));
-            let rows: [(&str, i32); 4] = [("Paper", PAPER), ("Margins", MARGIN), ("Text size", SIZE), ("Line spacing", SPACING)];
-            for (row, (label, id)) in rows.iter().enumerate() {
-                let y = 72 + row as i32 * 46;
-                add("STATIC", label, -1, 0, 24, y + 6, 170, 24);
-                if *id == PAPER {
-                    // GTK's dropdown: a tonal pill that opens Reze's menu.
-                    add("BUTTON", SIZES[state.paper].1, PAPER, BS_OWNERDRAW as u32 | WS_TABSTOP, 204, y - 2, 182, 36);
-                } else {
-                    let value = match *id {
-                        MARGIN => o["margin"].as_f64().unwrap_or(14.0),
-                        SIZE => o["fontSize"].as_f64().unwrap_or(10.5),
-                        _ => o["lineHeight"].as_f64().unwrap_or(1.5),
-                    };
-                    // GTK's drawn slider; its value chip is painted after it.
-                    slider(dialog, *id, value, scale(196), scale(y - 2), scale(106), scale(36));
-                }
+            picker::sheet_frame(dialog, scale(WIDTH), scale(height(state.tab)));
+            add("Close", CLOSE, WIDTH - 60, 16, 36, 36);
+            let tab_width = (WIDTH - 48 - 8) / TABS.len() as i32;
+            for (index, (label, _)) in TABS.iter().enumerate() {
+                add(label, TAB + index as i32, 28 + index as i32 * tab_width, 72, tab_width, 44);
             }
-            // GTK's switch row: the title, the switch at the row's end.
-            add("BUTTON", "Page numbers", NUMBERS, BS_OWNERDRAW as u32 | WS_TABSTOP, 24, 256, 362, 34);
+            // Page: the paper dropdown, then margins.
+            add(SIZES[state.paper].1, PAPER, 220, PAGE.0 + 38, 260, 40);
+            slider(dialog, MARGIN, o["margin"].as_f64().unwrap_or(14.0), scale(40), scale(PAGE.0 + 112), scale(440), scale(28));
+            // Text: the document font, then three sliders.
+            add(&state.font, FONT, 220, TEXT.0 + 38, 260, 40);
+            for (row, (id, value)) in [
+                (SIZE, o["fontSize"].as_f64().unwrap_or(10.5)),
+                (SPACING, o["lineHeight"].as_f64().unwrap_or(1.5)),
+                (PARAGRAPH, o["paragraphSpacing"].as_f64().unwrap_or(0.65)),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                slider(dialog, id, value, scale(40), scale(TEXT.0 + 112 + row as i32 * 58), scale(440), scale(28));
+            }
+            // Extras: GTK's switch rows.
+            add("Page numbers", NUMBERS, 40, EXTRAS.0 + 10, 440, 40);
+            add("Light Material theme", THEMED, 40, EXTRAS.0 + 54, 440, 40);
             // GTK's order: Cancel, then the accent default at the end.
-            add("BUTTON", "Cancel", IDCANCEL, BS_OWNERDRAW as u32 | WS_TABSTOP, 136, 314, 100, 36);
-            add("BUTTON", "Export PDF…", IDOK, BS_OWNERDRAW as u32 | WS_TABSTOP, 246, 314, 140, 36);
-            1
+            add("Cancel", IDCANCEL, WIDTH - 24 - 150 - 8 - 100, height(state.tab) - 64, 100, 44);
+            add(tab_text(state.tab).1, IDOK, WIDTH - 24 - 150, height(state.tab) - 64, 150, 44);
+            show_tab(dialog, state);
+            SetFocus(GetDlgItem(dialog, IDOK));
+            0
         }
-        // GTK's value chips: each slider's value in a rounded, filled well.
         WM_PAINT if !state.is_null() => {
             let state = &*state;
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(dialog, &mut paint);
-            let mut client = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
+            let mut client = std::mem::zeroed::<RECT>();
             GetClientRect(dialog, &mut client);
-            let wells: Vec<_> = [MARGIN, SIZE, SPACING].iter().map(|id| (*id, chip_rect(dialog, *id))).collect();
+            let p = |value: i32| px(dialog, value);
+            let card = |(top, height): (i32, i32)| RECT { left: p(24), top: p(top), right: p(WIDTH - 24), bottom: p(top + height) };
+            let pdf = state.tab == 0;
+            let wells: Vec<_> = if pdf { [MARGIN, SIZE, SPACING, PARAGRAPH].iter().map(|id| (*id, chip_rect(dialog, *id))).collect() } else { Vec::new() };
             if let Some(canvas) = &state.canvas {
-                let radius = 12.0 * GetDpiForWindow(dialog).max(96) as f32 / 96.0;
                 let edge = crate::platform::mix(state.background, state.text, 16);
                 let sheet = picker::sheet_radius(dialog) as f32;
                 let _ = canvas.paint(dc, client, state.background, |canvas| {
                     // The hairline the rounded window region would cut off.
-                    canvas.rounded(windows_sys::Win32::Foundation::RECT { right: client.right - 1, bottom: client.bottom - 1, ..client }, sheet, state.background, Some(edge));
-                    for (_, well) in &wells {
-                        canvas.rounded(*well, radius, state.field, None);
+                    canvas.rounded(RECT { right: client.right - 1, bottom: client.bottom - 1, ..client }, sheet, state.background, Some(edge));
+                    // The button group's track.
+                    canvas.pill(RECT { left: p(24), top: p(68), right: p(WIDTH - 24), bottom: p(120) }, state.card, None);
+                    if pdf {
+                        for area in [PAGE, TEXT, EXTRAS] {
+                            canvas.rounded(card(area), p(24) as f32, state.card, None);
+                        }
+                        for (_, well) in &wells {
+                            canvas.pill(*well, crate::platform::mix(state.card, state.pills[0].0, 16), None);
+                        }
                     }
                 });
             }
-            // The title, as GTK's sheet heading (19 px, semibold).
-            let dpi = GetDpiForWindow(dialog).max(96) as i32;
-            let mut face = std::mem::zeroed::<LOGFONTW>();
-            GetObjectW(crate::platform::ui_font(dialog) as HGDIOBJ, std::mem::size_of::<LOGFONTW>() as i32, (&mut face as *mut LOGFONTW).cast());
-            face.lfHeight = -(19 * dpi / 96);
-            face.lfWeight = 600;
-            let heading = CreateFontIndirectW(&face);
-            let old = SelectObject(dc, heading as HGDIOBJ);
             SetBkMode(dc, TRANSPARENT as i32);
             SetTextColor(dc, state.text);
-            let title = wide("PDF options");
-            let mut at = windows_sys::Win32::Foundation::RECT { left: 24 * dpi / 96, top: 22 * dpi / 96, right: client.right, bottom: 56 * dpi / 96 };
-            DrawTextW(dc, title.as_ptr(), title.len() as i32 - 1, &mut at, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            // The title, centred as GTK's (19 px, semibold).
+            let heading = face(dialog, 19, 600);
+            let old = SelectObject(dc, heading as HGDIOBJ);
+            text_at(dc, "Export note", RECT { left: 0, top: p(16), right: client.right, bottom: p(52) }, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             SelectObject(dc, crate::platform::ui_font(dialog) as HGDIOBJ);
-            for (id, mut well) in wells {
-                let label = wide(&chip_text(id, value(dialog, id)));
-                DrawTextW(dc, label.as_ptr(), label.len() as i32 - 1, &mut well, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SetTextColor(dc, crate::platform::mix(state.text, state.background, 22));
+            text_at(dc, tab_text(state.tab).0, RECT { left: p(28), top: p(126), right: p(WIDTH - 28), bottom: p(156) }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            if pdf {
+                // Card titles in the accent, as GTK's.
+                let titles = face(dialog, 15, 700);
+                SelectObject(dc, titles as HGDIOBJ);
+                SetTextColor(dc, state.pills[0].0);
+                for (title, (top, _)) in [("Page", PAGE), ("Text", TEXT)] {
+                    text_at(dc, title, RECT { left: p(40), top: p(top + 10), right: p(WIDTH - 40), bottom: p(top + 34) }, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                }
+                SelectObject(dc, crate::platform::ui_font(dialog) as HGDIOBJ);
+                SetTextColor(dc, state.text);
+                let labels = [
+                    ("Page size", PAGE.0 + 38, 40),
+                    ("Margins", PAGE.0 + 82, 26),
+                    ("Document font", TEXT.0 + 38, 40),
+                    ("Text size", TEXT.0 + 82, 26),
+                    ("Line spacing", TEXT.0 + 140, 26),
+                    ("Paragraph spacing", TEXT.0 + 198, 26),
+                ];
+                for (label, top, height) in labels {
+                    text_at(dc, label, RECT { left: p(40), top: p(top), right: p(220), bottom: p(top + height) }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                }
+                let chips = face(dialog, 15, 600);
+                SelectObject(dc, chips as HGDIOBJ);
+                for (id, well) in wells {
+                    text_at(dc, &chip_text(id, value(dialog, id)), well, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                }
+                SelectObject(dc, crate::platform::ui_font(dialog) as HGDIOBJ);
+                DeleteObject(titles as HGDIOBJ);
+                DeleteObject(chips as HGDIOBJ);
             }
             SelectObject(dc, old);
             DeleteObject(heading as HGDIOBJ);
             EndPaint(dialog, &paint);
             1
         }
+        WM_ERASEBKGND => 1,
         WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN if !state.is_null() => {
             let state = &*state;
             SetBkColor(wparam as HDC, state.background);
@@ -332,41 +509,61 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_DRAWITEM if lparam != 0 && !state.is_null() => {
             let state = &*state;
             let item = &*(lparam as *const DRAWITEMSTRUCT);
-            if item.CtlID as i32 == NUMBERS {
-                draw_switch_row(state, item);
+            let id = item.CtlID as i32;
+            if id == NUMBERS || id == THEMED {
+                draw_switch_row(state, item, if id == NUMBERS { state.numbers } else { state.themed });
                 return 1;
             }
-            let paper = item.CtlID as i32 == PAPER;
-            let (fill, ink) = if paper {
-                (crate::platform::mix(state.background, state.text, 10), state.text)
-            } else {
-                state.pills[usize::from(item.CtlID as i32 != IDOK)]
+            let focus = item.itemState & ODS_FOCUS != 0;
+            let r = item.rcItem;
+            let dpi = GetDpiForWindow(dialog).max(96) as i32;
+            let p = |value: i32| value * dpi / 96;
+            let tab = (TAB..TAB + TABS.len() as i32).contains(&id).then(|| (id - TAB) as usize);
+            let dropdown = id == PAPER || id == FONT;
+            let behind = if dropdown || tab.is_some() { state.card } else { state.background };
+            let (fill, ink) = match tab {
+                Some(index) if index == state.tab => state.pills[0],
+                Some(_) => (state.card, state.text),
+                None if dropdown => (if id == FONT { crate::platform::mix(state.card, state.pills[0].0, 18) } else { state.field }, state.text),
+                None if id == CLOSE => (crate::platform::mix(state.background, state.text, 8), state.text),
+                None if id == IDCANCEL => (state.background, state.text),
+                None => state.pills[usize::from(id != IDOK)],
             };
             if let Some(canvas) = &state.canvas {
-                let _ = canvas.paint(item.hDC, item.rcItem, state.background, |canvas| {
-                    canvas.pill(item.rcItem, fill, (item.itemState & ODS_FOCUS != 0).then_some(ink));
+                let _ = canvas.paint(item.hDC, r, behind, |canvas| {
+                    canvas.pill(r, fill, focus.then_some(ink));
+                    if dropdown {
+                        let size = p(20);
+                        canvas.chevron((r.right - p(22)) as f32, ((r.top + r.bottom) / 2) as f32, dpi as f32 / 96.0, false, ink);
+                        let _ = size;
+                    }
                 });
+            }
+            let mut label = [0u16; 128];
+            let count = GetWindowTextW(item.hwndItem, label.as_mut_ptr(), label.len() as i32);
+            if id == CLOSE {
+                let size = p(18);
+                let _ = state.icons.borrow_mut().draw(crate::icons::Icon::Close, item.hDC, (r.left + r.right - size) / 2, (r.top + r.bottom - size) / 2, size, ink, fill);
+                return 1;
             }
             let old = SelectObject(item.hDC, SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT);
             SetBkMode(item.hDC, TRANSPARENT as i32);
             SetTextColor(item.hDC, ink);
-            let mut label = [0u16; 32];
-            let count = GetWindowTextW(item.hwndItem, label.as_mut_ptr(), label.len() as i32);
-            let mut rect = item.rcItem;
-            if paper {
-                // Left-aligned like GTK's dropdown, its chevron at the end.
-                let dpi = GetDpiForWindow(dialog).max(96) as i32;
-                rect.left += 16 * dpi / 96;
-                rect.right -= 34 * dpi / 96;
+            let mut rect = r;
+            if dropdown {
+                rect.left += p(16);
+                rect.right -= p(40);
                 DrawTextW(item.hDC, label.as_ptr(), count, &mut rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-                if let Some(canvas) = &state.canvas {
-                    let r = item.rcItem;
-                    let size = 20 * dpi / 96;
-                    let at = windows_sys::Win32::Foundation::RECT { left: r.right - size - 12 * dpi / 96, top: (r.top + r.bottom - size) / 2, right: r.right - 12 * dpi / 96, bottom: (r.top + r.bottom + size) / 2 };
-                    let _ = canvas.paint(item.hDC, at, fill, |canvas| {
-                        canvas.chevron((at.left + at.right) as f32 / 2.0, (at.top + at.bottom) as f32 / 2.0, dpi as f32 / 96.0, false, ink);
-                    });
-                }
+            } else if let Some(index) = tab {
+                // The icon, then the label, centred together.
+                let size = p(16);
+                let mut measure = rect;
+                DrawTextW(item.hDC, label.as_ptr(), count, &mut measure, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                let width = size + p(8) + (measure.right - measure.left);
+                let left = (r.left + r.right - width) / 2;
+                let _ = state.icons.borrow_mut().draw(TABS[index].1, item.hDC, left, (r.top + r.bottom - size) / 2, size, ink, fill);
+                rect.left = left + size + p(8);
+                DrawTextW(item.hDC, label.as_ptr(), count, &mut rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             } else {
                 DrawTextW(item.hDC, label.as_ptr(), count, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
@@ -374,39 +571,59 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
             1
         }
         WM_COMMAND => match (wparam & 0xffff) as i32 {
-            PAPER if !state.is_null() => {
+            id @ (PAPER | FONT) if !state.is_null() => {
                 let state = &mut *state;
-                let button = GetDlgItem(dialog, PAPER);
-                let mut anchor = std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>();
+                let button = GetDlgItem(dialog, id);
+                let mut anchor = std::mem::zeroed::<RECT>();
                 GetWindowRect(button, &mut anchor);
-                let items: Vec<crate::menu::Item> = SIZES
+                let names: Vec<String> = if id == PAPER {
+                    SIZES.iter().map(|(_, name)| (*name).to_owned()).collect()
+                } else {
+                    state.fonts.clone()
+                };
+                let chosen_now = if id == PAPER { state.paper } else { names.iter().position(|name| *name == state.font).unwrap_or(0) };
+                let items: Vec<crate::menu::Item> = names
                     .iter()
                     .enumerate()
-                    .map(|(index, (_, name))| {
-                        let mut item = crate::menu::Item::new(index + 1, *name);
-                        item.checked = index == state.paper;
-                        item.highlighted = index == state.paper;
+                    .map(|(index, name)| {
+                        let mut item = crate::menu::Item::new(index + 1, name.clone());
+                        item.checked = index == chosen_now;
+                        item.highlighted = index == chosen_now;
                         item
                     })
                     .collect();
                 let style = crate::menu::Style {
                     background: state.background,
-                    selected: crate::platform::mix(state.background, state.text, 12),
+                    selected: crate::platform::mix(state.background, state.pills[0].0, 18),
                     ink: state.text,
                     font: SendMessageW(button, WM_GETFONT, 0, 0) as HFONT,
                 };
                 let chosen = crate::menu::show(dialog, anchor, &items, style);
                 if chosen > 0 {
-                    state.paper = chosen - 1;
-                    SetWindowTextW(button, wide(SIZES[state.paper].1).as_ptr());
+                    if id == PAPER {
+                        state.paper = chosen - 1;
+                    } else {
+                        state.font = names[chosen - 1].clone();
+                    }
+                    SetWindowTextW(button, wide(&names[chosen - 1]).as_ptr());
                     InvalidateRect(button, null(), 0);
                 }
                 1
             }
-            NUMBERS if !state.is_null() => {
+            id if (TAB..TAB + TABS.len() as i32).contains(&id) && !state.is_null() => {
                 let state = &mut *state;
-                state.numbers = !state.numbers;
-                InvalidateRect(GetDlgItem(dialog, NUMBERS), null(), 0);
+                state.tab = (id - TAB) as usize;
+                show_tab(dialog, state);
+                1
+            }
+            id @ (NUMBERS | THEMED) if !state.is_null() => {
+                let state = &mut *state;
+                if id == NUMBERS {
+                    state.numbers = !state.numbers;
+                } else {
+                    state.themed = !state.themed;
+                }
+                InvalidateRect(GetDlgItem(dialog, id), null(), 0);
                 1
             }
             IDOK if !state.is_null() => {
@@ -414,15 +631,18 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
                 let paper = state.paper.min(SIZES.len() - 1);
                 state.options = json!({
                     "pageSize": SIZES[paper].0,
+                    "fontFamily": state.font,
                     "margin": value(dialog, MARGIN),
                     "fontSize": value(dialog, SIZE),
                     "lineHeight": value(dialog, SPACING),
+                    "paragraphSpacing": value(dialog, PARAGRAPH),
                     "pageNumbers": state.numbers,
+                    "themed": state.themed,
                 });
                 EndDialog(dialog, IDOK as isize);
                 1
             }
-            IDCANCEL => {
+            IDCANCEL | CLOSE => {
                 EndDialog(dialog, IDCANCEL as isize);
                 1
             }
@@ -437,7 +657,7 @@ unsafe extern "system" fn proc_(dialog: HWND, msg: u32, wparam: WPARAM, lparam: 
 }
 
 /// GTK's switch row: the title at the start, the switch at the end.
-unsafe fn draw_switch_row(state: &State, item: &DRAWITEMSTRUCT) {
+unsafe fn draw_switch_row(state: &State, item: &DRAWITEMSTRUCT, on: bool) {
     let r = item.rcItem;
     let dpi = GetDpiForWindow(item.hwndItem).max(96) as i32;
     let height = 26 * dpi / 96;
@@ -446,8 +666,8 @@ unsafe fn draw_switch_row(state: &State, item: &DRAWITEMSTRUCT) {
     let outline = crate::platform::mix(state.background, state.text, 45);
     let (accent, on_accent) = state.pills[0];
     if let Some(canvas) = &state.canvas {
-        let _ = canvas.paint(item.hDC, r, state.background, |canvas| {
-            if state.numbers {
+        let _ = canvas.paint(item.hDC, r, state.card, |canvas| {
+            if on {
                 canvas.pill(track, accent, focus.then_some(state.text));
                 let knob = height * 7 / 10;
                 let gap = (height - knob) / 2;

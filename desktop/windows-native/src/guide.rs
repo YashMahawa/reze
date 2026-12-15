@@ -60,7 +60,7 @@ pub unsafe fn show(owner: HWND, guide: &Guide, style: Style) {
         style,
         fonts: std::cell::Cell::new((std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())),
     };
-    picker::dialog(owner, &sheet.title.clone(), (300, 300), 0, Some(dialog_proc), (&sheet as *const Sheet) as isize);
+    picker::sheet(owner, &sheet.title.clone(), (300, 300), 0, Some(dialog_proc), (&sheet as *const Sheet) as isize);
 }
 
 unsafe fn derived(font: HFONT, height: i32, weight: i32, face: Option<&str>) -> HFONT {

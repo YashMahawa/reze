@@ -3503,40 +3503,56 @@ impl Window {
             message(hwnd, "Save the note before exporting.", MB_OK);
             return;
         };
-        let format = match command {
-            OBSIDIAN => Format::Obsidian,
-            PORTABLE => Format::Portable,
-            THEMED_PDF => {
-                let rgb = from_rgb(self.colors().accent);
-                let [_, r, g, b] = rgb.to_be_bytes();
-                let luminance =
-                    0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b);
-                let scale = (0.45 * 255.0 / luminance.max(1.0)).min(1.0);
-                let [r, g, b] = [r, g, b].map(|byte| (scale * f64::from(byte)).round() as u8);
-                Format::Pdf {
-                    light_accent: Some(format!("#{r:02x}{g:02x}{b:02x}")),
-                    options: None,
-                }
-            }
-            _ => Format::Pdf { light_accent: None, options: None },
+        // GTK's "Export note" dialog: the format, and for PDF its options.
+        let colors = self.colors();
+        let saved = self.session.borrow().pdf_options.clone();
+        let mut saved = saved.unwrap_or_else(|| serde_json::json!({}));
+        if command == THEMED_PDF {
+            saved["themed"] = serde_json::json!(true);
+        }
+        let start = match command {
+            PORTABLE => 1,
+            OBSIDIAN => 3,
+            _ => 0,
         };
-        // Paper, margins and text first, as GTK's and Android's PDF sheet.
-        let format = match format {
-            Format::Pdf { light_accent, .. } => {
-                let colors = self.colors();
-                let saved = self.session.borrow().pdf_options.clone();
-                let Some(options) = crate::pdf_options::ask(hwnd, saved.as_ref(), colors.canvas, colors.text, (colors.accent, colors.on_accent), colors.surface) else {
-                    return;
-                };
+        let Some(choice) = crate::pdf_options::ask(
+            hwnd,
+            Some(&saved),
+            crate::pdf_options::Colors {
+                background: colors.canvas,
+                text: colors.text,
+                accent: colors.accent,
+                on_accent: colors.on_accent,
+                surface: colors.surface,
+            },
+            start,
+        ) else {
+            return;
+        };
+        let format = match choice {
+            crate::pdf_options::Choice::Portable => Format::Portable,
+            crate::pdf_options::Choice::Markdown => Format::Markdown,
+            crate::pdf_options::Choice::Zip => Format::Obsidian,
+            crate::pdf_options::Choice::Pdf { options, themed } => {
                 self.session.borrow_mut().pdf_options = Some(options.clone());
+                // The light Material theme: the accent, deepened enough to
+                // read on paper.
+                let light_accent = themed.then(|| {
+                    let rgb = from_rgb(self.colors().accent);
+                    let [_, r, g, b] = rgb.to_be_bytes();
+                    let luminance = 0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b);
+                    let scale = (0.45 * 255.0 / luminance.max(1.0)).min(1.0);
+                    let [r, g, b] = [r, g, b].map(|byte| (scale * f64::from(byte)).round() as u8);
+                    format!("#{r:02x}{g:02x}{b:02x}")
+                });
                 Format::Pdf { light_accent, options: Some(options.to_string()) }
             }
-            other => other,
         };
         let suffix = format.extension();
         let filter = match suffix {
             "pdf" => "PDF document\0*.pdf\0\0",
             "reze" => "Reze note\0*.reze\0\0",
+            "md" => "Markdown\0*.md\0\0",
             _ => "Obsidian ZIP\0*.zip\0\0",
         };
         let suggested = path
@@ -8261,7 +8277,9 @@ unsafe extern "system" fn window_proc(
                 }
             }
             (SETTINGS, 0) => window.show_settings(hwnd),
-            (RECENT | EXPORT_MENU | MORE, 0) => {
+            // GTK's Export opens the "Export note" dialog directly.
+            (EXPORT_MENU, 0) => window.begin_export(hwnd, PDF),
+            (RECENT | MORE, 0) => {
                 let command = window.popup(hwnd, wparam & 0xffff);
                 if command != 0 {
                     SendMessageW(hwnd, WM_COMMAND, command, 0);

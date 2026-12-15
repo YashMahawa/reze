@@ -78,7 +78,7 @@ pub unsafe fn choose(
         checked: RefCell::new(vec![true; repairs.len()]),
         detail: Cell::new(None),
     };
-    let result = picker::dialog(
+    let result = picker::sheet(
         owner,
         "Review LaTeX repairs",
         (335, 250),

@@ -106,6 +106,8 @@ pub unsafe fn ask_titled(owner: HWND, title: Option<&str>, text: &str, buttons: 
     words[1] = (style >> 16) as u16;
     words[7] = 200;
     words[8] = 80;
+    // GTK's scrim behind the prompt.
+    let _scrim = crate::picker::scrim(owner);
     let result = DialogBoxIndirectParamW(
         GetModuleHandleW(null()),
         storage.as_ptr().cast::<DLGTEMPLATE>(),

@@ -216,7 +216,7 @@ unsafe fn choose_model(
         visible: RefCell::new(Vec::new()),
         workspace,
     };
-    let result = dialog(
+    let result = sheet(
         owner,
         title,
         (264, 192),
@@ -225,6 +225,106 @@ unsafe fn choose_model(
         (&model as *const Model<'_>) as isize,
     );
     (result > 0).then(|| result as usize - 1)
+}
+
+/// GTK's scrim behind a sheet: the window under it blurred and dimmed,
+/// for as long as the sheet is open.
+/// The canvas lives as long as the window that paints it.
+pub struct Scrim(HWND, #[allow(dead_code)] Box<Canvas>);
+
+impl Drop for Scrim {
+    fn drop(&mut self) {
+        unsafe {
+            SetWindowLongPtrW(self.0, GWLP_USERDATA, 0);
+            DestroyWindow(self.0);
+        }
+    }
+}
+
+unsafe extern "system" fn scrim_proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match message {
+        WM_ERASEBKGND => return 1,
+        WM_NCHITTEST => return HTTRANSPARENT as LRESULT,
+        WM_PAINT => {
+            let mut paint = PAINTSTRUCT::default();
+            let dc = BeginPaint(hwnd, &mut paint);
+            let mut area = RECT::default();
+            GetClientRect(hwnd, &mut area);
+            if let Some(canvas) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Canvas).as_ref() {
+                let _ = canvas.paint(dc, area, 0x000000, |_| {});
+            }
+            EndPaint(hwnd, &paint);
+            return 0;
+        }
+        _ => {}
+    }
+    DefWindowProcW(hwnd, message, w, l)
+}
+
+/// Cover `owner` with the scrim until the returned guard drops.
+pub unsafe fn scrim(owner: HWND) -> Option<Scrim> {
+    if owner.is_null() || IsIconic(owner) != 0 {
+        return None;
+    }
+    let mut frame = RECT::default();
+    GetWindowRect(owner, &mut frame);
+    let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
+    let canvas = Box::new(Canvas::new().ok()?);
+    // The page blurred, then about a third of the way to black, as GTK's.
+    canvas.set_backdrop(crate::chrome::frosted(frame.left, frame.top, width, height), 92);
+    static CLASS: std::sync::Once = std::sync::Once::new();
+    let instance = GetModuleHandleW(null());
+    CLASS.call_once(|| {
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(scrim_proc),
+            hInstance: instance,
+            lpszClassName: windows_sys::w!("RezeScrim"),
+            ..std::mem::zeroed()
+        };
+        RegisterClassW(&class);
+    });
+    let hwnd = CreateWindowExW(
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        windows_sys::w!("RezeScrim"),
+        null(),
+        WS_POPUP,
+        frame.left,
+        frame.top,
+        width,
+        height,
+        owner,
+        std::ptr::null_mut(),
+        instance,
+        null(),
+    );
+    if hwnd.is_null() {
+        return None;
+    }
+    // Clipped to the window's own rounded corners on Windows 11.
+    let corners = windows_sys::Win32::Graphics::Dwm::DWMWCP_ROUND;
+    windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+        hwnd,
+        windows_sys::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+        (&corners as *const i32).cast(),
+        4,
+    );
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, &*canvas as *const Canvas as isize);
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    UpdateWindow(hwnd);
+    Some(Scrim(hwnd, canvas))
+}
+
+/// `dialog` over GTK's scrim.
+pub unsafe fn sheet(
+    owner: HWND,
+    title: &str,
+    size: (u16, u16),
+    extra_style: u32,
+    procedure: DLGPROC,
+    state: LPARAM,
+) -> isize {
+    let _scrim = scrim(owner);
+    dialog(owner, title, size, extra_style, procedure, state)
 }
 
 pub unsafe fn dialog(
