@@ -14,6 +14,7 @@
  "1 line": "1줄",
  "1 match": "일치 1개",
  "1 note": "노트 1개",
+ "1 note · open and recent first": "노트 1개 · 열린 노트와 최근 노트 먼저",
  "A pasted YouTube link becomes a thumbnail card that opens the video. Thumbnails are fetched from YouTube when shown and cached on this computer.": "붙여 넣은 YouTube 링크는 동영상을 여는 썸네일 카드가 됩니다. 썸네일은 표시될 때 YouTube에서 가져와 이 컴퓨터에 캐시됩니다.",
  "A print-ready PDF with vector maths and diagrams.": "벡터 수식과 다이어그램이 포함된 인쇄용 PDF.",
  "A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, only the configs below send it, as a header.": "빠른 링크는 공개되므로 모든 요청에 비공개 토큰이 있어야 합니다. 링크에 넣으면 claude.ai와 ChatGPT에서 작동하고, 끄면 아래 구성만 헤더로 토큰을 보냅니다.",

@@ -14,6 +14,7 @@
  "1 line": "1 dòng",
  "1 match": "1 kết quả khớp",
  "1 note": "1 ghi chú",
+ "1 note · open and recent first": "1 ghi chú · đang mở và gần đây trước",
  "A pasted YouTube link becomes a thumbnail card that opens the video. Thumbnails are fetched from YouTube when shown and cached on this computer.": "Liên kết YouTube được dán sẽ thành thẻ hình thu nhỏ mở video. Hình thu nhỏ được tải từ YouTube khi hiển thị và lưu đệm trên máy tính này.",
  "A print-ready PDF with vector maths and diagrams.": "PDF sẵn sàng để in, với công thức và sơ đồ dạng vectơ.",
  "A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, only the configs below send it, as a header.": "Liên kết nhanh là công khai, nên mọi yêu cầu phải mang mã thông báo riêng của bạn. Khi nằm trong liên kết, nó dùng được với claude.ai và ChatGPT; khi tắt, chỉ các cấu hình bên dưới gửi nó, dưới dạng tiêu đề.",

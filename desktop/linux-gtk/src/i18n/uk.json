@@ -14,6 +14,7 @@
  "1 line": "1 рядок",
  "1 match": "1 збіг",
  "1 note": "1 нотатка",
+ "1 note · open and recent first": "1 нотатка · спершу відкриті й нещодавні",
  "A pasted YouTube link becomes a thumbnail card that opens the video. Thumbnails are fetched from YouTube when shown and cached on this computer.": "Вставлене посилання YouTube стає карткою з мініатюрою, що відкриває відео. Мініатюри завантажуються з YouTube під час показу й кешуються на цьому комп’ютері.",
  "A print-ready PDF with vector maths and diagrams.": "PDF для друку з векторними формулами й діаграмами.",
  "A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, only the configs below send it, as a header.": "Швидке посилання публічне, тому кожен запит має містити ваш особистий токен. У посиланні він працює з claude.ai і ChatGPT; якщо вимкнути, його надсилають лише конфігурації нижче, у заголовку.",

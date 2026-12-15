@@ -14,6 +14,7 @@
  "1 line": "১টি লাইন",
  "1 match": "১টি মিল",
  "1 note": "১টি নোট",
+ "1 note · open and recent first": "১টি নোট · খোলা ও সাম্প্রতিক আগে",
  "A pasted YouTube link becomes a thumbnail card that opens the video. Thumbnails are fetched from YouTube when shown and cached on this computer.": "পেস্ট করা YouTube লিংক একটি থাম্বনেইল কার্ড হয় যা ভিডিওটি খোলে। দেখানোর সময় থাম্বনেইল YouTube থেকে আনা হয় এবং এই কম্পিউটারে সংরক্ষিত থাকে।",
  "A print-ready PDF with vector maths and diagrams.": "ভেক্টর গণিত ও ডায়াগ্রামসহ ছাপার উপযোগী PDF।",
  "A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, only the configs below send it, as a header.": "কুইক লিংক সর্বজনীন, তাই প্রতিটি অনুরোধে আপনার ব্যক্তিগত টোকেন থাকতে হবে। লিংকের ভেতরে থাকলে এটি claude.ai ও ChatGPT-এর সাথে কাজ করে; বন্ধ করলে শুধু নিচের কনফিগারেশনগুলো এটি হেডার হিসেবে পাঠায়।",

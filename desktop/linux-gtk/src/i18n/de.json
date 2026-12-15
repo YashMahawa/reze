@@ -14,6 +14,7 @@
  "1 line": "1 Zeile",
  "1 match": "1 Treffer",
  "1 note": "1 Notiz",
+ "1 note · open and recent first": "1 Notiz · geöffnete und zuletzt verwendete zuerst",
  "A pasted YouTube link becomes a thumbnail card that opens the video. Thumbnails are fetched from YouTube when shown and cached on this computer.": "Ein eingefügter YouTube-Link wird zu einer Vorschaukarte, die das Video öffnet. Vorschaubilder werden beim Anzeigen von YouTube geladen und auf diesem Computer zwischengespeichert.",
  "A print-ready PDF with vector maths and diagrams.": "Ein druckfertiges PDF mit Vektor-Mathematik und -Diagrammen.",
  "A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, only the configs below send it, as a header.": "Ein Quick-Link ist öffentlich, daher muss jede Anfrage Ihr privates Token enthalten. Im Link funktioniert es mit claude.ai und ChatGPT; ausgeschaltet senden es nur die Konfigurationen unten, als Header.",

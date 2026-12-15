@@ -14,6 +14,7 @@
  "1 line": "1 行",
  "1 match": "1 個相符項目",
  "1 note": "1 則筆記",
+ "1 note · open and recent first": "1 則筆記 · 已開啟與最近的在前",
  "A pasted YouTube link becomes a thumbnail card that opens the video. Thumbnails are fetched from YouTube when shown and cached on this computer.": "貼上的 YouTube 連結會變成可開啟影片的縮圖卡片。縮圖在顯示時從 YouTube 取得並快取在本機。",
  "A print-ready PDF with vector maths and diagrams.": "可直接列印的 PDF，數學式與圖表皆為向量。",
  "A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, only the configs below send it, as a header.": "快速連結是公開的，因此每個請求都必須帶有你的私人權杖。放在連結中時可用於 claude.ai 與 ChatGPT；關閉後，只有下方的設定會以標頭傳送它。",

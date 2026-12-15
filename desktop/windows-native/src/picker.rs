@@ -695,8 +695,12 @@ unsafe extern "system" fn dialog_proc(
             let shown = model.visible.borrow().len();
             let count = if model.commands.get() {
                 crate::i18n::tr("{count} commands").replace("{count}", &shown.to_string())
+            } else if model.empty_query.get() && shown == 1 {
+                crate::i18n::tr("1 note · open and recent first").to_owned()
             } else if model.empty_query.get() {
-                crate::i18n::tr("{count} notes · open and recent first").replace("{count}", &shown.to_string())
+                crate::i18n::tr("{total} notes · open and recent first").replace("{total}", &shown.to_string())
+            } else if shown == 1 {
+                crate::i18n::tr("1 note").to_owned()
             } else {
                 crate::i18n::tr("{count} notes").replace("{count}", &shown.to_string())
             };

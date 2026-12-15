@@ -584,6 +584,7 @@ impl Panel {
         }
         let total = list.ivars().items.borrow().iter().filter(|item| item.action.is_none()).count();
         match (query.trim().is_empty(), rows) {
+            (true, _) if total == 1 => tr("1 note · open and recent first"),
             (true, _) => tr("{total} notes · open and recent first").replace("{total}", &total.to_string()),
             // The empty state in the list says it.
             (false, 0) => String::new(),

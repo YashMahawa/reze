@@ -14,6 +14,7 @@
  "1 line": "1 baris",
  "1 match": "1 kecocokan",
  "1 note": "1 catatan",
+ "1 note · open and recent first": "1 catatan · terbuka dan terbaru lebih dulu",
  "A pasted YouTube link becomes a thumbnail card that opens the video. Thumbnails are fetched from YouTube when shown and cached on this computer.": "Tautan YouTube yang ditempel menjadi kartu gambar mini yang membuka video. Gambar mini diambil dari YouTube saat ditampilkan dan disimpan di komputer ini.",
  "A print-ready PDF with vector maths and diagrams.": "PDF siap cetak dengan rumus dan diagram vektor.",
  "A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, only the configs below send it, as a header.": "Tautan cepat bersifat publik, jadi setiap permintaan harus membawa token pribadi Anda. Di dalam tautan, token berfungsi dengan claude.ai dan ChatGPT; jika dimatikan, hanya konfigurasi di bawah yang mengirimnya, sebagai header.",

@@ -181,6 +181,7 @@ pub(super) fn present(
                 return;
             }
             status.set_text(&match (query.trim().is_empty(), rows.len()) {
+                (true, _) if total == 1 => tr("1 note · open and recent first").to_owned(),
                 (true, _) => trf!("{total} notes · open and recent first", total = total),
                 (false, 0) => tr("No note name matches. Ctrl+Shift+F searches inside notes.").to_owned(),
                 (false, 1) => tr("1 note").to_owned(),
