@@ -154,7 +154,8 @@ unsafe fn token_cue(control: HWND) {
 
 /// The page as GTK lays it out, for the open tab and the link's state.
 pub(super) fn model(state: &Dialog) -> (String, Vec<Group>) {
-    let tabs = Row::new("", "").line(&[(LOCAL, 150, 40), (CLOUD, 150, 40)]);
+    // GTK's full-width connected group.
+    let tabs = Row::new("", "").line(&[(LOCAL, 0, 44), (CLOUD, 0, 44)]);
     if state.agents.tab.get() == 0 {
         let command = Row::new(
             "MCP command",
@@ -174,7 +175,7 @@ pub(super) fn model(state: &Dialog) -> (String, Vec<Group>) {
             })
             .collect();
         return (
-            tr("Agents such as Claude connect to Reze over MCP, locally or through a cloud link.").to_owned(),
+            tr("Let AI agents read and edit the notes open in Reze through its MCP server: on this computer, or from the web through your own Cloudflare tunnel.").to_owned(),
             vec![
                 Group {
                     heading: "",

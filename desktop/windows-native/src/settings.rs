@@ -633,12 +633,15 @@ fn segment_group(id: i32) -> Option<i32> {
     if (agents::QUICK..=agents::NAMED).contains(&id) {
         return Some(agents::QUICK);
     }
+    if (agents::LOCAL..=agents::CLOUD).contains(&id) {
+        return Some(agents::LOCAL);
+    }
     [WORKSPACE, STUDY, TEXT_SIZE].into_iter().find(|first| (*first..*first + 4).contains(&id))
 }
 
 /// How many segments the group starting at `first` has.
 fn segment_len(first: i32) -> i32 {
-    if first == agents::QUICK { 2 } else { 4 }
+    if first == agents::QUICK || first == agents::LOCAL { 2 } else { 4 }
 }
 
 fn is_choice(id: i32) -> bool {
