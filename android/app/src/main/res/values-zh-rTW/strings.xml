@@ -73,8 +73,9 @@
     <string name="folder_access_title">允許存取資料夾以開啟筆記連結</string>
     <string name="folder_access_body">Reze 需要這則筆記所在資料夾的權限，才能開啟「%1$s」等連結的筆記。目前的筆記和編輯內容不會受到影響。</string>
     <string name="choose_folder">選擇資料夾</string>
-    <string name="save_changes_title">要儲存對 %1$s 的變更嗎？</string>
-    <string name="save_changes_body">關閉前請儲存變更，或捨棄變更。</string>
+    <string name="save_changes_title">要儲存對「%1$s」的變更嗎？</string>
+    <string name="save_changes_body">如果不儲存，你的變更將會遺失。</string>
+    <string name="dont_save">不儲存</string>
     <string name="changed_on_disk_title">%1$s 已在磁碟上變更</string>
     <string name="changed_on_disk_body">自你開啟或上次儲存後，這則筆記已在 Reze 之外被修改。儲存副本可保留兩個版本，也可以覆寫磁碟上的檔案。</string>
     <string name="changed_on_disk">磁碟上已變更</string>

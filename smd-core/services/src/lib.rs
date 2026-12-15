@@ -5,6 +5,7 @@ pub mod agent_setup;
 pub mod cloud_mcp;
 pub mod platform;
 pub mod shortcuts;
+pub mod unsaved;
 pub mod update;
 mod private;
 

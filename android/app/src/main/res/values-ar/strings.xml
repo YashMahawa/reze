@@ -78,8 +78,9 @@
     <string name="folder_access_title">السماح بالوصول إلى المجلد لروابط الملاحظات</string>
     <string name="folder_access_body">يحتاج Reze إلى إذن للمجلد الذي يحتوي هذه الملاحظة ليفتح ملاحظات مرتبطة مثل «%1$s». تبقى ملاحظتك الحالية وتعديلاتك كما هي.</string>
     <string name="choose_folder">اختيار مجلد</string>
-    <string name="save_changes_title">هل تريد حفظ التغييرات في %1$s؟</string>
-    <string name="save_changes_body">احفظ تغييراتك قبل الإغلاق، أو تجاهلها.</string>
+    <string name="save_changes_title">حفظ التغييرات في “%1$s”؟</string>
+    <string name="save_changes_body">ستفقد تغييراتك إن لم تحفظها.</string>
+    <string name="dont_save">عدم الحفظ</string>
     <string name="changed_on_disk_title">تغيّر %1$s على القرص</string>
     <string name="changed_on_disk_body">عُدِّلت هذه الملاحظة خارج Reze منذ أن فتحتها أو حفظتها آخر مرة. احفظ نسخة للاحتفاظ بالنسختين، أو استبدل الملف على القرص.</string>
     <string name="changed_on_disk">تغيّر على القرص</string>

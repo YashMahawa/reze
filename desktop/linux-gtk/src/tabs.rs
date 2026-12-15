@@ -484,7 +484,9 @@ impl Window {
                     .map(|tab| tab.id);
                 if let Some(id) = guard {
                     host.select(id, false);
-                    host.close_tab(id);
+                    // One prompt per unsaved note; each answered one goes on
+                    // closing the window.
+                    host.close_tab_then(id, true);
                     return glib::Propagation::Stop;
                 }
                 let last = host
@@ -1049,6 +1051,10 @@ impl Window {
     }
 
     fn close_tab(self: &Rc<Self>, id: u64) {
+        self.close_tab_then(id, false);
+    }
+
+    fn close_tab_then(self: &Rc<Self>, id: u64, closing_window: bool) {
         let document = self
             .tabs
             .borrow()
@@ -1066,6 +1072,10 @@ impl Window {
             document.confirm_close(move || {
                 if let Some(host) = target.upgrade() {
                     host.remove(id);
+                    if closing_window && !host.tabs.borrow().is_empty() {
+                        let window = host.window.clone();
+                        glib::idle_add_local_once(move || window.close());
+                    }
                 }
             });
         } else {

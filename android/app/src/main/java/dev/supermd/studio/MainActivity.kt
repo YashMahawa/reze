@@ -1975,14 +1975,15 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             onDismissRequest = model::dismissCloseConfirmation,
             title = { Text(stringResource(R.string.save_changes_title, note.name)) },
             text = { Text(stringResource(R.string.save_changes_body)) },
+            // The desktops' set and order: Don't save | Cancel | Save.
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { model.resolveCloseConfirmation("discard") }) { Text(stringResource(R.string.discard)) }
+                    TextButton(onClick = { model.resolveCloseConfirmation("cancel") }) { Text(stringResource(R.string.cancel)) }
                     Button(onClick = { model.resolveCloseConfirmation("save") }) { Text(stringResource(R.string.save)) }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { model.resolveCloseConfirmation("cancel") }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { model.resolveCloseConfirmation("discard") }) { Text(stringResource(R.string.dont_save)) }
             },
         )
     }

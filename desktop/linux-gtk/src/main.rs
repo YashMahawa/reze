@@ -1,7 +1,7 @@
 #[macro_use]
 mod i18n;
 mod app_dirs;
-use reze_services::{agent_bridge, cloud_mcp};
+use reze_services::{agent_bridge, cloud_mcp, unsaved};
 mod agent_clients;
 mod agent_setup;
 mod services;
@@ -101,6 +101,9 @@ struct DocumentWindow {
     format: note::Format,
     saved: RefCell<String>,
     saving: Cell<bool>,
+    /// Run once the next save succeeds (Save in the unsaved prompt);
+    /// dropped if it fails or is cancelled, so the note stays open.
+    after_save: RefCell<Option<Box<dyn FnOnce()>>>,
     /// The file's version (etag) that changed on disk under unsaved edits,
     /// until the writer reloads it or keeps theirs. Autosave waits
     /// meanwhile and the conflict banner stays up.
@@ -610,6 +613,7 @@ impl DocumentWindow {
             format,
             saved: RefCell::new(text),
             saving: Cell::new(false),
+            after_save: RefCell::new(None),
             conflict: RefCell::new(None),
             conflict_bar,
             disk_monitor: RefCell::new(None),
@@ -1926,7 +1930,12 @@ impl DocumentWindow {
         }
         let weak = Rc::downgrade(self);
         dialog.save(Some(&host.window), gio::Cancellable::NONE, move |result| {
-            let (Some(document), Ok(file)) = (weak.upgrade(), result) else { return };
+            let Some(document) = weak.upgrade() else { return };
+            let Ok(file) = result else {
+                // Save as was cancelled: the note stays open.
+                document.finish_pending_save(false);
+                return;
+            };
             if file.equal(&document.file) {
                 document.save();
                 return;
@@ -1982,6 +1991,7 @@ impl DocumentWindow {
                     recent::remember(&file);
                     session::schedule();
                     document.notify(tr("Note saved"));
+                    document.finish_pending_save(true);
                 }
                 Ok(_) => {
                     // Its images follow it to the folder it was saved in. They
@@ -2001,11 +2011,20 @@ impl DocumentWindow {
                     }
                     // Mark the text saved so the tab closes without asking.
                     document.saved.replace(content);
-                    if let Some(host) = document.host() {
+                    if let Some(close) = document.after_save.take() {
+                        // Saved from the unsaved prompt while closing: the
+                        // note closes instead of reopening from its file.
+                        session::forget_untitled(&document.file);
+                        recent::remember(&file);
+                        close();
+                    } else if let Some(host) = document.host() {
                         host.replace_untitled(&document, &file);
                     }
                 }
-                Err(error) => document.notify(&trf!("Could not save note. {error}", error = error)),
+                Err(error) => {
+                    document.finish_pending_save(false);
+                    document.notify(&trf!("Could not save note. {error}", error = error));
+                }
             }
         });
     }
@@ -2388,6 +2407,7 @@ impl DocumentWindow {
             if announce {
                 self.notify(tr("Choose Reload from disk or Keep mine before saving."));
             }
+            self.finish_pending_save(false);
             return;
         }
         if self.saving.replace(true) {
@@ -2408,6 +2428,7 @@ impl DocumentWindow {
                     Ok(bytes) => document.write_note(content, bytes, announce),
                     Err(error) => {
                         document.saving.set(false);
+                        document.finish_pending_save(false);
                         document.notify(&trf!("Could not save note. {error}", error = error));
                     }
                 }
@@ -2435,12 +2456,14 @@ impl DocumentWindow {
                         if announce {
                             document.notify(tr("Note saved"));
                         }
+                        document.finish_pending_save(!document.is_dirty());
                         // Edits made while writing get their own autosave.
                         if document.is_dirty() {
                             document.autosave_later();
                         }
                     }
                     Err((_, error)) => {
+                        document.finish_pending_save(false);
                         // Another program wrote first: raise the conflict
                         // instead of a bare failure.
                         if error.matches(gio::IOErrorEnum::WrongEtag) {
@@ -2456,14 +2479,31 @@ impl DocumentWindow {
         );
     }
 
-    fn confirm_close(&self, discard: impl FnOnce() + 'static) {
+    /// The unsaved-changes prompt: Save (Save as for an untitled note) and
+    /// close once written, Don't save closes, Cancel keeps editing.
+    fn confirm_close(self: &Rc<Self>, close: impl FnOnce() + 'static) {
         let Some(host) = self.host() else { return };
-        chrome::prompt(
-            &host.root,
-            tr("Discard unsaved changes?"),
-            tr("Your edits have not been saved to the file."),
-            Some((tr("Discard changes"), discard)),
-        );
+        let name = self.file.basename().map_or_else(|| tr("Untitled").to_owned(), |name| name.to_string_lossy().into_owned());
+        let weak = Rc::downgrade(self);
+        chrome::save_prompt(&host.root, &name, move |choice| {
+            let Some(document) = weak.upgrade() else { return };
+            match unsaved::step(choice, document.untitled.get()) {
+                unsaved::Step::Save | unsaved::Step::SaveAs => {
+                    document.after_save.replace(Some(Box::new(close)));
+                    document.save();
+                }
+                unsaved::Step::Close => close(),
+                unsaved::Step::Stay => {}
+            }
+        });
+    }
+
+    /// The save started by the unsaved prompt ended: close on success only.
+    fn finish_pending_save(&self, saved: bool) {
+        let pending = self.after_save.take();
+        if let Some(close) = pending.filter(|_| unsaved::closes_after_save(saved)) {
+            close();
+        }
     }
 }
 

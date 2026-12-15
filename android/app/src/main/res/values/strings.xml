@@ -86,8 +86,9 @@
     <string name="folder_access_title">Allow folder access for note links</string>
     <string name="folder_access_body">Reze needs permission for the folder containing this note to open linked notes like “%1$s”. Your current note and edits remain untouched.</string>
     <string name="choose_folder">Choose folder</string>
-    <string name="save_changes_title">Save changes to %1$s?</string>
-    <string name="save_changes_body">Save your changes before closing, or discard them.</string>
+    <string name="save_changes_title">Save changes to “%1$s”?</string>
+    <string name="save_changes_body">Your changes will be lost if you don’t save them.</string>
+    <string name="dont_save">Don’t save</string>
     <string name="changed_on_disk_title">%1$s changed on disk</string>
     <string name="changed_on_disk_body">This note was modified outside Reze since you opened or last saved it. Save a copy to keep both versions, or overwrite the file on disk.</string>
     <string name="changed_on_disk">Changed on disk</string>

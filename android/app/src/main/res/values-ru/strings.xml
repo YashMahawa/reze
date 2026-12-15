@@ -77,7 +77,8 @@
     <string name="folder_access_body">Чтобы открывать связанные заметки вроде «%1$s», Reze нужно разрешение на папку с этой заметкой. Текущая заметка и правки останутся без изменений.</string>
     <string name="choose_folder">Выбрать папку</string>
     <string name="save_changes_title">Сохранить изменения в «%1$s»?</string>
-    <string name="save_changes_body">Сохраните изменения перед закрытием или отмените их.</string>
+    <string name="save_changes_body">Если не сохранить изменения, они будут потеряны.</string>
+    <string name="dont_save">Не сохранять</string>
     <string name="changed_on_disk_title">Файл «%1$s» изменён на диске</string>
     <string name="changed_on_disk_body">Эта заметка была изменена вне Reze после того, как вы её открыли или сохранили. Сохраните копию, чтобы оставить обе версии, или перезапишите файл на диске.</string>
     <string name="changed_on_disk">Изменён на диске</string>

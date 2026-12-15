@@ -1,5 +1,6 @@
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use crate::i18n::tr;
+use reze_services::unsaved;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -510,6 +511,50 @@ pub(super) fn prompt(
                 callback();
             }
         });
+    }
+}
+
+/// The unsaved-changes prompt (reze_services::unsaved): Don't save |
+/// Cancel | Save, Save the accent default for Enter, Escape cancels.
+pub(super) fn save_prompt(root: &gtk::Overlay, name: &str, choose: impl FnOnce(unsaved::Choice) + 'static) {
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 20);
+    body.add_css_class("prompt-content");
+    let text = gtk::Label::builder()
+        .label(tr(unsaved::BODY))
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(pango::WrapMode::WordChar)
+        .build();
+    body.append(&text);
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    actions.set_halign(gtk::Align::End);
+    body.append(&actions);
+    let title = unsaved::title(tr(unsaved::TITLE), name);
+    let choose = Rc::new(RefCell::new(Some(choose)));
+    let buttons: Vec<(gtk::Button, unsaved::Choice)> = unsaved::BUTTONS
+        .iter()
+        .map(|&choice| {
+            let button = gtk::Button::with_label(tr(choice.label()));
+            button.add_css_class("pill");
+            if choice == unsaved::DEFAULT {
+                button.add_css_class("suggested-action");
+            }
+            actions.append(&button);
+            (button, choice)
+        })
+        .collect();
+    let close = dialog(root, &title, &body, DialogSize::Centered(490), || {});
+    for &(ref button, choice) in &buttons {
+        let (close, choose) = (close.clone(), choose.clone());
+        button.connect_clicked(move |_| {
+            close();
+            if let Some(choose) = choose.borrow_mut().take() {
+                choose(choice);
+            }
+        });
+        if choice == unsaved::DEFAULT {
+            button.grab_focus();
+        }
     }
 }
 

@@ -76,8 +76,9 @@
     <string name="folder_access_title">Zezwól na dostęp do folderu dla linków między notatkami</string>
     <string name="folder_access_body">Aby otwierać połączone notatki, takie jak „%1$s”, Reze potrzebuje uprawnień do folderu z tą notatką. Bieżąca notatka i zmiany pozostaną nietknięte.</string>
     <string name="choose_folder">Wybierz folder</string>
-    <string name="save_changes_title">Zapisać zmiany w %1$s?</string>
-    <string name="save_changes_body">Zapisz zmiany przed zamknięciem lub je odrzuć.</string>
+    <string name="save_changes_title">Zapisać zmiany w „%1$s”?</string>
+    <string name="save_changes_body">Jeśli ich nie zapiszesz, zmiany zostaną utracone.</string>
+    <string name="dont_save">Nie zapisuj</string>
     <string name="changed_on_disk_title">Plik %1$s zmienił się na dysku</string>
     <string name="changed_on_disk_body">Ta notatka została zmieniona poza Reze od czasu otwarcia lub ostatniego zapisu. Zapisz kopię, aby zachować obie wersje, albo zastąp plik na dysku.</string>
     <string name="changed_on_disk">Zmieniono na dysku</string>

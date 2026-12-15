@@ -73,8 +73,9 @@
     <string name="folder_access_title">允许访问文件夹以打开笔记链接</string>
     <string name="folder_access_body">Reze 需要获得此笔记所在文件夹的权限，才能打开“%1$s”等链接的笔记。当前笔记和修改不会受到影响。</string>
     <string name="choose_folder">选择文件夹</string>
-    <string name="save_changes_title">要保存对 %1$s 的更改吗？</string>
-    <string name="save_changes_body">关闭前请保存更改，或放弃更改。</string>
+    <string name="save_changes_title">要保存对“%1$s”的更改吗？</string>
+    <string name="save_changes_body">如果不保存，你的更改将会丢失。</string>
+    <string name="dont_save">不保存</string>
     <string name="changed_on_disk_title">%1$s 已在磁盘上更改</string>
     <string name="changed_on_disk_body">自您打开或上次保存以来，此笔记已在 Reze 之外被修改。保存副本可保留两个版本，也可以覆盖磁盘上的文件。</string>
     <string name="changed_on_disk">磁盘上已更改</string>

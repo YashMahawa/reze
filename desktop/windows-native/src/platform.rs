@@ -2990,13 +2990,10 @@ impl Window {
             .borrow()
             .get(index)
             .is_some_and(|doc| doc.dirty);
-        if dirty
-            && message(
-                parent,
-                "Close this tab and discard its unsaved edits?",
-                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
-            ) != IDYES
-        {
+        if dirty {
+            // Shown first, so Save can write it and the prompt names it.
+            self.select(parent, requested);
+            self.close_tab(parent);
             return;
         }
         let closed = self.inactive.borrow_mut().remove(index);
@@ -3007,14 +3004,32 @@ impl Window {
         self.refresh_tabs(parent);
     }
 
+    /// The shared unsaved-changes prompt (reze_services::unsaved) for the
+    /// note on screen: false keeps it open.
+    unsafe fn confirm_current(&self, parent: HWND) -> bool {
+        use reze_services::unsaved;
+        use crate::i18n::tr;
+        let (dirty, untitled, name) = {
+            let doc = self.document.borrow();
+            let name = doc.path().and_then(Path::file_name).map_or_else(|| tr("Untitled").to_owned(), |name| name.to_string_lossy().into_owned());
+            (doc.dirty, doc.file.is_none(), name)
+        };
+        if !dirty {
+            return true;
+        }
+        let labels: Vec<&str> = unsaved::BUTTONS.iter().map(|choice| tr(choice.label())).collect();
+        let default = unsaved::BUTTONS.iter().position(|choice| *choice == unsaved::DEFAULT).unwrap_or(2);
+        let answer = crate::notice::ask_titled(parent, Some(&unsaved::title(tr(unsaved::TITLE), &name)), tr(unsaved::BODY), &labels, default);
+        match unsaved::step(unsaved::Choice::at(answer), untitled) {
+            // save() runs Save as for an untitled note.
+            unsaved::Step::Save | unsaved::Step::SaveAs => unsaved::closes_after_save(self.save(parent, false)),
+            unsaved::Step::Close => true,
+            unsaved::Step::Stay => false,
+        }
+    }
+
     unsafe fn close_tab(&self, parent: HWND) {
-        if self.document.borrow().dirty
-            && message(
-                parent,
-                "Close this tab and discard its unsaved edits?",
-                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
-            ) != IDYES
-        {
+        if !self.confirm_current(parent) {
             return;
         }
         self.remember_closed(&self.document.borrow());
@@ -6129,14 +6144,15 @@ impl Window {
         }
     }
 
-    unsafe fn save(&self, parent: HWND, save_as: bool) {
+    /// True when the note is written (or had nothing to write).
+    unsafe fn save(&self, parent: HWND, save_as: bool) -> bool {
         let text = self.source_text();
         let use_new_path = save_as || self.document.borrow().file.is_none();
         // What the editor held, to notice a Save As that re-pointed pictures.
         let typed = use_new_path.then(|| text.clone());
         let result = if use_new_path {
             let Some(path) = choose_file(parent, true) else {
-                return;
+                return false;
             };
             let first = self.document.borrow().file.is_none();
             // The save dialog asked before replacing a file.
@@ -6167,7 +6183,7 @@ impl Window {
         } else {
             let mut doc = self.document.borrow_mut();
             if !doc.dirty {
-                return;
+                return true;
             }
             doc.file
                 .as_mut()
@@ -6199,6 +6215,7 @@ impl Window {
                 if use_new_path {
                     self.refresh_workspace(parent);
                 }
+                true
             }
             Err(error) => {
                 message(
@@ -6206,19 +6223,32 @@ impl Window {
                     &format!("Could not save the note. {error}"),
                     MB_OK | MB_ICONERROR,
                 );
+                false
             }
         }
     }
 
+    /// Closing the window: one prompt per unsaved note in tab order, as GTK
+    /// and macOS; Cancel on any keeps the window.
     unsafe fn allow_close(&self, parent: HWND) -> bool {
-        let dirty =
-            self.document.borrow().dirty || self.inactive.borrow().iter().any(|doc| doc.dirty);
-        !dirty
-            || message(
-                parent,
-                "Close all tabs and discard unsaved edits?",
-                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
-            ) == IDYES
+        let count = self.inactive.borrow().len() + 1;
+        for tab in 0..count {
+            let active = self.active.get();
+            let dirty = if tab == active {
+                self.document.borrow().dirty
+            } else {
+                self.inactive.borrow().get(tab - usize::from(tab > active)).is_some_and(|doc| doc.dirty)
+            };
+            if dirty {
+                if tab != active {
+                    self.select(parent, tab);
+                }
+                if !self.confirm_current(parent) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 }
 

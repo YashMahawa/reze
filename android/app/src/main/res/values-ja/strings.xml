@@ -73,8 +73,9 @@
     <string name="folder_access_title">ノートのリンク用にフォルダへのアクセスを許可</string>
     <string name="folder_access_body">「%1$s」のようなリンク先ノートを開くには、このノートがあるフォルダへのアクセス許可が必要です。現在のノートと編集内容はそのまま残ります。</string>
     <string name="choose_folder">フォルダを選択</string>
-    <string name="save_changes_title">%1$s の変更を保存しますか？</string>
-    <string name="save_changes_body">閉じる前に変更を保存するか、破棄してください。</string>
+    <string name="save_changes_title">“%1$s” への変更を保存しますか？</string>
+    <string name="save_changes_body">保存しないと変更内容は失われます。</string>
+    <string name="dont_save">保存しない</string>
     <string name="changed_on_disk_title">%1$s がディスク上で変更されました</string>
     <string name="changed_on_disk_body">このノートは、開いたとき、または最後に保存したあとに Reze の外部で変更されました。両方の版を残すにはコピーを保存し、そうでなければディスク上のファイルを上書きしてください。</string>
     <string name="changed_on_disk">ディスク上で変更</string>

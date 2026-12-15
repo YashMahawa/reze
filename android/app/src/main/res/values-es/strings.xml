@@ -75,8 +75,9 @@
     <string name="folder_access_title">Permitir acceso a la carpeta para enlaces entre notas</string>
     <string name="folder_access_body">Reze necesita permiso para la carpeta que contiene esta nota para abrir notas vinculadas como «%1$s». Tu nota actual y tus cambios no se tocan.</string>
     <string name="choose_folder">Elegir carpeta</string>
-    <string name="save_changes_title">¿Guardar los cambios en %1$s?</string>
-    <string name="save_changes_body">Guarda los cambios antes de cerrar o descártalos.</string>
+    <string name="save_changes_title">¿Guardar los cambios en «%1$s»?</string>
+    <string name="save_changes_body">Si no los guardas, perderás los cambios.</string>
+    <string name="dont_save">No guardar</string>
     <string name="changed_on_disk_title">%1$s cambió en el disco</string>
     <string name="changed_on_disk_body">Esta nota se modificó fuera de Reze desde que la abriste o la guardaste por última vez. Guarda una copia para conservar ambas versiones o sobrescribe el archivo del disco.</string>
     <string name="changed_on_disk">Cambiado en el disco</string>

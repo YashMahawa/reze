@@ -73,8 +73,9 @@
     <string name="folder_access_title">Izinkan akses folder untuk tautan catatan</string>
     <string name="folder_access_body">Reze memerlukan izin untuk folder berisi catatan ini agar dapat membuka catatan tertaut seperti \"%1$s\". Catatan dan suntingan Anda saat ini tetap seperti semula.</string>
     <string name="choose_folder">Pilih folder</string>
-    <string name="save_changes_title">Simpan perubahan pada %1$s?</string>
-    <string name="save_changes_body">Simpan perubahan sebelum menutup, atau buang.</string>
+    <string name="save_changes_title">Simpan perubahan pada “%1$s”?</string>
+    <string name="save_changes_body">Perubahan Anda akan hilang jika tidak disimpan.</string>
+    <string name="dont_save">Jangan simpan</string>
     <string name="changed_on_disk_title">%1$s berubah di disk</string>
     <string name="changed_on_disk_body">Catatan ini disunting di luar Reze sejak Anda membuka atau terakhir menyimpannya. Simpan salinan untuk mempertahankan kedua versi, atau timpa file di disk.</string>
     <string name="changed_on_disk">Berubah di disk</string>

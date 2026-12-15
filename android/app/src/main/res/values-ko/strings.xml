@@ -73,8 +73,9 @@
     <string name="folder_access_title">노트 링크를 위해 폴더 접근 허용</string>
     <string name="folder_access_body">“%1$s” 같은 연결된 노트를 열려면 이 노트가 있는 폴더에 대한 권한이 필요합니다. 현재 노트와 편집 내용은 그대로 유지됩니다.</string>
     <string name="choose_folder">폴더 선택</string>
-    <string name="save_changes_title">%1$s의 변경사항을 저장할까요?</string>
-    <string name="save_changes_body">닫기 전에 변경사항을 저장하거나 삭제하세요.</string>
+    <string name="save_changes_title">“%1$s”의 변경 사항을 저장할까요?</string>
+    <string name="save_changes_body">저장하지 않으면 변경 사항이 사라집니다.</string>
+    <string name="dont_save">저장 안 함</string>
     <string name="changed_on_disk_title">%1$s 파일이 디스크에서 변경되었습니다</string>
     <string name="changed_on_disk_body">이 노트를 열거나 마지막으로 저장한 뒤 Reze 밖에서 수정되었습니다. 두 버전을 모두 보관하려면 사본을 저장하고, 아니면 디스크의 파일을 덮어쓰세요.</string>
     <string name="changed_on_disk">디스크에서 변경됨</string>

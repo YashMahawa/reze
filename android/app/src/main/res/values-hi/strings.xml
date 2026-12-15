@@ -74,8 +74,9 @@
     <string name="folder_access_title">नोट लिंक के लिए फ़ोल्डर एक्सेस दें</string>
     <string name="folder_access_body">“%1$s” जैसे लिंक किए गए नोट खोलने के लिए Reze को इस नोट वाले फ़ोल्डर की अनुमति चाहिए। आपका मौजूदा नोट और बदलाव जस के तस रहेंगे।</string>
     <string name="choose_folder">फ़ोल्डर चुनें</string>
-    <string name="save_changes_title">%1$s में बदलाव सहेजें?</string>
-    <string name="save_changes_body">बंद करने से पहले अपने बदलाव सहेजें, या उन्हें छोड़ दें।</string>
+    <string name="save_changes_title">“%1$s” में बदलाव सहेजें?</string>
+    <string name="save_changes_body">अगर आप बदलाव नहीं सहेजते, तो वे खो जाएँगे।</string>
+    <string name="dont_save">न सहेजें</string>
     <string name="changed_on_disk_title">%1$s डिस्क पर बदल गई है</string>
     <string name="changed_on_disk_body">आपके खोलने या पिछली बार सहेजने के बाद यह नोट Reze के बाहर बदला गया है। दोनों संस्करण रखने के लिए कॉपी सहेजें, या डिस्क पर फ़ाइल को ओवरराइट करें।</string>
     <string name="changed_on_disk">डिस्क पर बदली गई</string>

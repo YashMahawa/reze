@@ -75,8 +75,9 @@
     <string name="folder_access_title">Autoriser l\'accès au dossier pour les liens entre notes</string>
     <string name="folder_access_body">Reze a besoin d\'accéder au dossier de cette note pour ouvrir des notes liées comme « %1$s ». Votre note actuelle et vos modifications restent intactes.</string>
     <string name="choose_folder">Choisir un dossier</string>
-    <string name="save_changes_title">Enregistrer les modifications de %1$s ?</string>
-    <string name="save_changes_body">Enregistrez vos modifications avant de fermer, ou ignorez-les.</string>
+    <string name="save_changes_title">Enregistrer les modifications de « %1$s » ?</string>
+    <string name="save_changes_body">Vos modifications seront perdues si vous ne les enregistrez pas.</string>
+    <string name="dont_save">Ne pas enregistrer</string>
     <string name="changed_on_disk_title">%1$s a changé sur le disque</string>
     <string name="changed_on_disk_body">Cette note a été modifiée en dehors de Reze depuis son ouverture ou le dernier enregistrement. Enregistrez une copie pour garder les deux versions, ou écrasez le fichier sur le disque.</string>
     <string name="changed_on_disk">Modifié sur le disque</string>

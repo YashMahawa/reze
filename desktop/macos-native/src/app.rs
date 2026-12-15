@@ -2281,23 +2281,27 @@ impl Delegate {
         self.unpark(next);
     }
 
-    /// Ask about unsaved changes to the note on screen: false means cancel.
+    /// Ask about unsaved changes to the note on screen (the shared
+    /// reze_services::unsaved prompt): false means keep it open.
     fn confirm_current(&self) -> bool {
+        use reze_services::unsaved;
         if !self.ivars().dirty.get() {
             return true;
         }
-        let name = self.ivars().path.borrow().as_ref().and_then(|p| p.file_name()).map_or("Untitled".into(), |n| n.to_string_lossy().into_owned());
-        let answer = crate::dialog::ask(
-            &format!("Save changes to “{name}”?"),
-            Some("Your changes will be lost if you don’t save them."),
-            None,
-            &["Save", "Cancel", "Don’t Save"],
-            1,
-        );
-        if answer == 0 {
-            self.save()
-        } else {
-            answer != 1
+        let name = self.ivars().path.borrow().as_ref().and_then(|p| p.file_name()).map_or_else(|| crate::i18n::tr("Untitled"), |n| n.to_string_lossy().into_owned());
+        // `ask` lays its buttons out from the right, the first the accent
+        // default: Don't save | Cancel  Save, as the Mac convention.
+        let order: Vec<unsaved::Choice> = unsaved::BUTTONS.iter().rev().copied().collect();
+        let labels: Vec<&str> = order.iter().map(|choice| choice.label()).collect();
+        let escape = order.iter().position(|choice| *choice == unsaved::ESCAPE).unwrap_or(1);
+        let answer = crate::dialog::ask(&unsaved::title(&crate::i18n::tr(unsaved::TITLE), &name), Some(unsaved::BODY), None, &labels, escape);
+        let choice = order.get(answer).copied().unwrap_or(unsaved::ESCAPE);
+        match unsaved::step(choice, self.ivars().path.borrow().is_none()) {
+            // save() runs Save as for an untitled note; a cancelled or
+            // failed save keeps the note open.
+            unsaved::Step::Save | unsaved::Step::SaveAs => unsaved::closes_after_save(self.save()),
+            unsaved::Step::Close => true,
+            unsaved::Step::Stay => false,
         }
     }
 

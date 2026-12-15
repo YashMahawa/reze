@@ -77,7 +77,8 @@
     <string name="folder_access_body">Щоб відкривати пов’язані нотатки на кшталт «%1$s», Reze потрібен дозвіл на папку з цією нотаткою. Поточна нотатка та зміни залишаться без змін.</string>
     <string name="choose_folder">Вибрати папку</string>
     <string name="save_changes_title">Зберегти зміни в «%1$s»?</string>
-    <string name="save_changes_body">Збережіть зміни перед закриттям або відкиньте їх.</string>
+    <string name="save_changes_body">Якщо не зберегти зміни, їх буде втрачено.</string>
+    <string name="dont_save">Не зберігати</string>
     <string name="changed_on_disk_title">Файл «%1$s» змінено на диску</string>
     <string name="changed_on_disk_body">Цю нотатку змінили поза Reze після того, як ви її відкрили або зберегли. Збережіть копію, щоб лишити обидві версії, або перезапишіть файл на диску.</string>
     <string name="changed_on_disk">Змінено на диску</string>

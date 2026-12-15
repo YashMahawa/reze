@@ -74,8 +74,9 @@
     <string name="folder_access_title">নোটের লিংকের জন্য ফোল্ডারের অ্যাক্সেস দিন</string>
     <string name="folder_access_body">\"%1$s\"-এর মতো লিংক করা নোট খুলতে Reze-কে এই নোটের ফোল্ডারের অনুমতি দিতে হবে। আপনার বর্তমান নোট ও সম্পাদনা যেমন আছে তেমনই থাকবে।</string>
     <string name="choose_folder">ফোল্ডার বেছে নিন</string>
-    <string name="save_changes_title">%1$s-এর পরিবর্তন সংরক্ষণ করবেন?</string>
-    <string name="save_changes_body">বন্ধ করার আগে পরিবর্তন সংরক্ষণ করুন, অথবা বাদ দিন।</string>
+    <string name="save_changes_title">“%1$s”-এ পরিবর্তনগুলো সংরক্ষণ করবেন?</string>
+    <string name="save_changes_body">সংরক্ষণ না করলে আপনার পরিবর্তনগুলো হারিয়ে যাবে।</string>
+    <string name="dont_save">সংরক্ষণ করবেন না</string>
     <string name="changed_on_disk_title">%1$s ডিস্কে পরিবর্তিত হয়েছে</string>
     <string name="changed_on_disk_body">আপনি খোলার বা শেষবার সংরক্ষণের পর এই নোটটি Reze-এর বাইরে সম্পাদিত হয়েছে। দুটি সংস্করণই রাখতে একটি কপি সংরক্ষণ করুন, অথবা ডিস্কের ফাইলটি ওভাররাইট করুন।</string>
     <string name="changed_on_disk">ডিস্কে পরিবর্তিত</string>

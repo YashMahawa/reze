@@ -75,8 +75,9 @@
     <string name="folder_access_title">Permitir acesso à pasta para links entre notas</string>
     <string name="folder_access_body">O Reze precisa de permissão para a pasta desta nota para abrir notas vinculadas como “%1$s”. Sua nota atual e suas edições não serão alteradas.</string>
     <string name="choose_folder">Escolher pasta</string>
-    <string name="save_changes_title">Salvar alterações em %1$s?</string>
-    <string name="save_changes_body">Salve suas alterações antes de fechar ou descarte-as.</string>
+    <string name="save_changes_title">Salvar as alterações em “%1$s”?</string>
+    <string name="save_changes_body">Suas alterações serão perdidas se você não salvá-las.</string>
+    <string name="dont_save">Não salvar</string>
     <string name="changed_on_disk_title">%1$s foi alterado no disco</string>
     <string name="changed_on_disk_body">Esta nota foi modificada fora do Reze desde que você a abriu ou salvou pela última vez. Salve uma cópia para manter as duas versões ou substitua o arquivo no disco.</string>
     <string name="changed_on_disk">Alterado no disco</string>

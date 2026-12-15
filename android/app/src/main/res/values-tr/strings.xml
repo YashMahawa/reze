@@ -74,8 +74,9 @@
     <string name="folder_access_title">Not bağlantıları için klasör erişimine izin ver</string>
     <string name="folder_access_body">Reze\'nin \"%1$s\" gibi bağlı notları açabilmesi için bu notu içeren klasöre izin gerekir. Geçerli notunuz ve düzenlemeleriniz olduğu gibi kalır.</string>
     <string name="choose_folder">Klasör seç</string>
-    <string name="save_changes_title">%1$s içindeki değişiklikler kaydedilsin mi?</string>
-    <string name="save_changes_body">Kapatmadan önce değişikliklerinizi kaydedin veya vazgeçin.</string>
+    <string name="save_changes_title">“%1$s” dosyasındaki değişiklikler kaydedilsin mi?</string>
+    <string name="save_changes_body">Kaydetmezseniz değişiklikleriniz kaybolacak.</string>
+    <string name="dont_save">Kaydetme</string>
     <string name="changed_on_disk_title">%1$s diskte değişti</string>
     <string name="changed_on_disk_body">Bu not, açtığınızdan veya son kaydettiğinizden beri Reze dışında düzenlendi. İki sürümü de saklamak için bir kopya kaydedin ya da diskteki dosyanın üzerine yazın.</string>
     <string name="changed_on_disk">Diskte değişti</string>

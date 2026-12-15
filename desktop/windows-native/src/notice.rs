@@ -34,6 +34,9 @@ const FIRST: i32 = 3000;
 const WIDTH: i32 = 440;
 
 struct Model<'a> {
+    /// A bold heading over the text (the unsaved-changes prompt's).
+    title: Option<&'a str>,
+    title_font: HFONT,
     text: &'a str,
     buttons: &'a [&'a str],
     /// The button Enter presses (focused first).
@@ -64,6 +67,11 @@ pub unsafe fn ask(owner: HWND, text: &str, buttons: &[&str]) -> Option<usize> {
 /// As `ask`, with Enter on button `default` (a question whose primary
 /// answer discards something keeps the safe one under Enter).
 pub unsafe fn ask_default(owner: HWND, text: &str, buttons: &[&str], default: usize) -> Option<usize> {
+    ask_titled(owner, None, text, buttons, default)
+}
+
+/// As `ask_default`, under a heading in GTK's dialog title style.
+pub unsafe fn ask_titled(owner: HWND, title: Option<&str>, text: &str, buttons: &[&str], default: usize) -> Option<usize> {
     let colors = COLORS.lock().ok().and_then(|colors| *colors).unwrap_or(Colors {
         background: 0x00f8f3fb,
         text: 0x001c1b1f,
@@ -72,7 +80,18 @@ pub unsafe fn ask_default(owner: HWND, text: &str, buttons: &[&str], default: us
         button: 0x00e8e0ec,
         font: GetStockObject(DEFAULT_GUI_FONT) as isize,
     });
+    let title_font = if title.is_some() {
+        let mut font: LOGFONTW = std::mem::zeroed();
+        GetObjectW(colors.font as HGDIOBJ, size_of::<LOGFONTW>() as i32, (&mut font as *mut LOGFONTW).cast());
+        font.lfHeight = font.lfHeight * 5 / 4;
+        font.lfWeight = 600;
+        CreateFontIndirectW(&font)
+    } else {
+        std::ptr::null_mut()
+    };
     let model = Model {
+        title,
+        title_font,
         text,
         buttons,
         default: default.min(buttons.len().saturating_sub(1)),
@@ -95,17 +114,33 @@ pub unsafe fn ask_default(owner: HWND, text: &str, buttons: &[&str], default: us
         (&model as *const Model) as isize,
     );
     DeleteObject(model.brush.get());
+    if !title_font.is_null() {
+        DeleteObject(title_font as HGDIOBJ);
+    }
     (result >= FIRST as isize).then(|| (result - FIRST as isize) as usize)
 }
 
-unsafe fn text_rect(hwnd: HWND, model: &Model) -> RECT {
+unsafe fn measure(hwnd: HWND, font: HFONT, text: &str, top: i32) -> RECT {
     let dc = GetDC(hwnd);
-    let old = SelectObject(dc, model.colors.font as HFONT);
+    let old = SelectObject(dc, font as HGDIOBJ);
     let mut rect = RECT { left: 0, top: 0, right: scale(hwnd, WIDTH - 56), bottom: 0 };
-    DrawTextW(dc, wide(model.text).as_ptr(), -1, &mut rect, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    DrawTextW(dc, wide(text).as_ptr(), -1, &mut rect, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
     SelectObject(dc, old);
     ReleaseDC(hwnd, dc);
-    RECT { left: scale(hwnd, 28), top: scale(hwnd, 26), right: scale(hwnd, 28) + rect.right, bottom: scale(hwnd, 26) + rect.bottom }
+    RECT { left: scale(hwnd, 28), top, right: scale(hwnd, 28) + rect.right, bottom: top + rect.bottom }
+}
+
+/// The heading's box; empty (at the top padding) without one.
+unsafe fn title_rect(hwnd: HWND, model: &Model) -> RECT {
+    match model.title {
+        Some(title) => measure(hwnd, model.title_font, title, scale(hwnd, 24)),
+        None => RECT { left: scale(hwnd, 28), top: scale(hwnd, 26), right: scale(hwnd, 28), bottom: scale(hwnd, 26) },
+    }
+}
+
+unsafe fn text_rect(hwnd: HWND, model: &Model) -> RECT {
+    let top = if model.title.is_some() { title_rect(hwnd, model).bottom + scale(hwnd, 10) } else { scale(hwnd, 26) };
+    measure(hwnd, model.colors.font as HFONT, model.text, top)
 }
 
 unsafe fn install(hwnd: HWND, model: &Model) {
@@ -181,6 +216,11 @@ unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -
             SetTextColor(dc, colors.text);
             let mut text = text_rect(hwnd, model);
             DrawTextW(dc, wide(model.text).as_ptr(), -1, &mut text, DT_WORDBREAK | DT_NOPREFIX);
+            if let Some(title) = model.title {
+                SelectObject(dc, model.title_font as HGDIOBJ);
+                let mut heading = title_rect(hwnd, model);
+                DrawTextW(dc, wide(title).as_ptr(), -1, &mut heading, DT_WORDBREAK | DT_NOPREFIX);
+            }
             SelectObject(dc, old);
             let pen = CreatePen(PS_SOLID, 1, mix(colors.background, colors.text, 16));
             let (old_pen, old_brush) = (SelectObject(dc, pen as HGDIOBJ), SelectObject(dc, GetStockObject(NULL_BRUSH)));

@@ -75,8 +75,9 @@
     <string name="folder_access_title">Consenti l\'accesso alla cartella per i link tra note</string>
     <string name="folder_access_body">Reze ha bisogno del permesso per la cartella di questa nota per aprire note collegate come «%1$s». La nota attuale e le modifiche restano intatte.</string>
     <string name="choose_folder">Scegli cartella</string>
-    <string name="save_changes_title">Salvare le modifiche a %1$s?</string>
-    <string name="save_changes_body">Salva le modifiche prima di chiudere oppure scartale.</string>
+    <string name="save_changes_title">Salvare le modifiche a “%1$s”?</string>
+    <string name="save_changes_body">Le modifiche andranno perse se non le salvi.</string>
+    <string name="dont_save">Non salvare</string>
     <string name="changed_on_disk_title">%1$s è cambiato su disco</string>
     <string name="changed_on_disk_body">Questa nota è stata modificata fuori da Reze dopo l\'apertura o l\'ultimo salvataggio. Salva una copia per tenere entrambe le versioni o sovrascrivi il file su disco.</string>
     <string name="changed_on_disk">Modificato su disco</string>

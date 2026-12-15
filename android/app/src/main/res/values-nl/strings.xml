@@ -74,8 +74,9 @@
     <string name="folder_access_title">Maptoegang toestaan voor notitielinks</string>
     <string name="folder_access_body">Reze heeft toestemming nodig voor de map van deze notitie om gekoppelde notities zoals ‘%1$s’ te openen. Je huidige notitie en wijzigingen blijven ongemoeid.</string>
     <string name="choose_folder">Map kiezen</string>
-    <string name="save_changes_title">Wijzigingen in %1$s opslaan?</string>
-    <string name="save_changes_body">Sla je wijzigingen op voordat je sluit, of verwerp ze.</string>
+    <string name="save_changes_title">Wijzigingen in ‘%1$s’ bewaren?</string>
+    <string name="save_changes_body">Je wijzigingen gaan verloren als je ze niet bewaart.</string>
+    <string name="dont_save">Niet bewaren</string>
     <string name="changed_on_disk_title">%1$s is gewijzigd op schijf</string>
     <string name="changed_on_disk_body">Deze notitie is buiten Reze gewijzigd sinds je haar opende of laatst opsloeg. Sla een kopie op om beide versies te houden, of overschrijf het bestand op schijf.</string>
     <string name="changed_on_disk">Gewijzigd op schijf</string>
