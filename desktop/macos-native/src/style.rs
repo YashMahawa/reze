@@ -1868,6 +1868,23 @@ fn colour_source(out: &NSMutableAttributedString, text: &str, ink: &Ink, size: f
             }
         }
     }
+    // Fenced code in highlight.js colours, as GTK's and Windows' Source.
+    let mut fence: Option<(String, String, usize)> = None;
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start_matches(' ');
+        let marker = if trimmed.starts_with("```") { Some("```") } else if trimmed.starts_with("~~~") { Some("~~~") } else { None };
+        match (&fence, marker) {
+            (None, Some(marker)) => fence = Some((marker.to_owned(), fence_language(trimmed), offset + line.len())),
+            (Some((open, language, body)), Some(marker)) if marker == open && trimmed.trim_end().trim_start_matches(['`', '~']).is_empty() => {
+                let code = &text[*body..offset];
+                colour_code(out, units[*body], code, language, ink, size);
+                fence = None;
+            }
+            _ => {}
+        }
+        offset += line.len();
+    }
 }
 
 /// Live mode: the Markdown stays editable; headings, emphasis and code take
