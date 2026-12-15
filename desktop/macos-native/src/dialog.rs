@@ -151,7 +151,7 @@ pub fn ask_noted(title: &str, body: Option<&str>, accessory: Option<&NSView>, bu
     let inner = width - PAD * 2.0;
     let title_font = crate::chrome::ui_font(19.0, 650.0);
     let body_font = crate::chrome::ui_font(15.0, 400.0);
-    let title_height = text_height(&crate::i18n::tr(title), &title_font, inner);
+    let title_height = text_height(&crate::i18n::tr(title), &title_font, inner - 2.0 * CLOSE);
     let body_height = body.map_or(0.0, |body| text_height(&crate::i18n::tr(body), &body_font, inner));
     let accessory_height = accessory.map_or(0.0, |view| view.frame().size.height);
     let height = PAD

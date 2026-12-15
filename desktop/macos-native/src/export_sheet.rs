@@ -219,7 +219,6 @@ pub fn choose(saved: &serde_json::Value, ink: &crate::style::Ink, start: usize) 
 
     // PDF: GTK's Page, Text and Extras cards.
     let pdf = crate::settings_panel::flipped_page(mtm, 100.0);
-    root.addSubview(&pdf);
     let scale = crate::theme::interface_scale();
     let (pad, inner) = (18.0, width() - 36.0);
     let field_left = pad + (inner * 0.36).round();
@@ -308,7 +307,22 @@ pub fn choose(saved: &serde_json::Value, ink: &crate::style::Ink, start: usize) 
     );
     close(&mut y, &mut cards);
     let pdf_height = y;
-    pdf.setFrame(NSRect::new(NSPoint::new(0.0, top + detail_height + 16.0), NSSize::new(width(), pdf_height)));
+    // Taller than the window allows, the cards scroll (GTK's dialog does).
+    let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+    let window_height = app.keyWindow().or_else(|| app.mainWindow()).map_or(800.0, |window| window.frame().size.height);
+    let shown = pdf_height.min((window_height - 300.0 - top - detail_height).max(260.0)).floor();
+    let scroll = objc2_app_kit::NSScrollView::initWithFrame(
+        objc2_app_kit::NSScrollView::alloc(mtm),
+        NSRect::new(NSPoint::new(0.0, top + detail_height + 16.0), NSSize::new(width(), shown)),
+    );
+    scroll.setDrawsBackground(false);
+    scroll.setHasVerticalScroller(pdf_height > shown);
+    pdf.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width(), pdf_height)));
+    scroll.setDocumentView(Some(&pdf));
+    root.addSubview(&scroll);
+    crate::scroller::adopt(&scroll);
+    let pdf: Retained<NSView> = Retained::into_super(scroll);
+    let pdf_height = shown;
     crate::settings_panel::theme(&root, ink);
 
     let _ = sheet.ivars().root.set(root.clone());

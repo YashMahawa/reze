@@ -240,7 +240,7 @@ pub fn choose(source: &str, repairs: &[Repair], ink: &crate::style::Ink) -> Opti
         // the code on the page, then the original's link.
         let parts: [(Retained<NSView>, f64, f64); 4] = [
             (Retained::into_super(Retained::into_super(toggle)), 14.0, 16.0),
-            (Retained::into_super(Retained::into_super(where_)), 0.0, 60.0),
+            (Retained::into_super(Retained::into_super(where_)), 0.0, 44.0),
             (well, 8.0, 16.0),
             (Retained::into_super(Retained::into_super(original)), 6.0, 22.0),
         ];

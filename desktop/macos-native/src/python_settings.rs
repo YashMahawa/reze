@@ -475,7 +475,7 @@ impl Page {
         let small = NSFont::systemFontOfSize(15.0);
         let (text, muted) = (NSColor::labelColor(), NSColor::secondaryLabelColor());
         let accent = crate::settings_panel::accent_pair().map_or_else(NSColor::controlAccentColor, |(accent, _)| accent);
-        y += label(document, "Python", &title, &text, x, y, width) + 6.0;
+        y += label(document, "Python", &title, &accent, x, y, width) + 6.0;
         y += label(document, "Run Python code blocks in your notes. Reze uses a Python you already have, or installs one only if you ask.", &body, &muted, x, y, width) + 18.0;
         y += label(document, "Python to use", &heading, &accent, x, y, width) + 10.0;
         let current = self.current();
