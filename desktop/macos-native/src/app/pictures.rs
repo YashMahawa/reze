@@ -124,6 +124,33 @@ impl Delegate {
         true
     }
 
+    /// GTK's Insert image or file…: pictures go in as a drop at the caret,
+    /// other files as links (relative inside the note's folder).
+    pub(super) fn insert_media_files(&self, files: &[PathBuf]) {
+        let Some(text) = self.ivars().text.get() else { return };
+        if self.mode() == Mode::Read {
+            self.set_mode(Mode::Live as u8);
+        }
+        let (pictures, others): (Vec<PathBuf>, Vec<PathBuf>) = files.iter().cloned().partition(|file| crate::images::all_pictures(std::slice::from_ref(file)));
+        if !pictures.is_empty() {
+            self.drop_picture_files(&pictures, text.selectedRange().location);
+        }
+        let folder = self.ivars().path.borrow().as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        let links: Vec<String> = others
+            .iter()
+            .map(|file| {
+                let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+                let target = folder.as_deref().and_then(|folder| file.strip_prefix(folder).ok()).unwrap_or(file);
+                let target = target.to_string_lossy().replace('\\', "/");
+                let target = if target.contains([' ', '(', ')', '<', '>']) { format!("<{target}>") } else { target };
+                format!("[{name}]({target})")
+            })
+            .collect();
+        if !links.is_empty() {
+            self.insert_picture_block(&links.join("\n\n"));
+        }
+    }
+
     /// Paste the pasteboard's pictures into the note at the caret; false
     /// when the note's text view is not focused or there are none.
     pub(super) fn paste_pictures(&self) -> bool {

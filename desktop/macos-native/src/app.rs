@@ -105,6 +105,8 @@ pub struct State {
     recent: RefCell<Vec<PathBuf>>,
     sidebar: OnceCell<crate::sidebar::Sidebar>,
     sidebar_hidden: Cell<bool>,
+    /// Where the ⋮ menu opened (x, y, width, height), for its Share row.
+    more_anchor: Cell<(f64, f64, f64, f64)>,
     /// Notes Finder asked to open before the window existed.
     pending: RefCell<Vec<PathBuf>>,
     /// Step decks in Read: their places and the presenter.
@@ -1093,6 +1095,29 @@ define_class!(
                         sidebar.show_folder(PathBuf::from(path.to_string()), self.ivars().path.borrow().clone());
                     }
                 }
+            }
+        }
+
+        #[unsafe(method(chromeRepair:))]
+        fn chrome_repair(&self, _sender: Option<&AnyObject>) {
+            crate::app::services::repair_latex(self);
+        }
+
+        #[unsafe(method(chromeShare:))]
+        fn chrome_share(&self, _sender: Option<&AnyObject>) {
+            let (x, y, width, height) = self.ivars().more_anchor.get();
+            self.share(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)));
+        }
+
+        #[unsafe(method(insertMedia:))]
+        fn insert_media(&self, _sender: Option<&AnyObject>) {
+            let panel = NSOpenPanel::openPanel(self.mtm());
+            panel.setCanChooseFiles(true);
+            panel.setCanChooseDirectories(false);
+            panel.setAllowsMultipleSelection(true);
+            if panel.runModal() == NSModalResponseOK {
+                let files: Vec<PathBuf> = panel.URLs().iter().filter_map(|url| url.path()).map(|path| PathBuf::from(path.to_string())).collect();
+                self.insert_media_files(&files);
             }
         }
 
@@ -3376,17 +3401,17 @@ impl Delegate {
 
     /// A menu under a chrome control: GTK's drawn popover menu, whose
     /// choice sends the item's action to the app as its menu item did.
-    fn chrome_menu(&self, at: NSRect, items: &[(&str, Option<Sel>)]) {
+    fn chrome_menu(&self, at: NSRect, items: &[(&str, Option<Sel>, Option<&'static str>, &str)]) {
         let Some(chrome) = self.ivars().chrome.get() else { return };
         let entries = items
             .iter()
-            .map(|(title, action)| match (title.is_empty(), action) {
+            .map(|(title, action, icon, keys)| match (title.is_empty(), action) {
                 (true, _) => crate::popmenu::Entry::separator(),
-                (false, Some(_)) => crate::popmenu::Entry::new(crate::i18n::tr(title)),
-                (false, None) => crate::popmenu::Entry { title: crate::i18n::tr(title), enabled: false },
+                (false, Some(_)) => crate::popmenu::Entry::new(crate::i18n::tr(title)).with(*icon, keys),
+                (false, None) => crate::popmenu::Entry { enabled: false, ..crate::popmenu::Entry::new(crate::i18n::tr(title)).with(*icon, keys) },
             })
             .collect();
-        let actions: Vec<Option<Sel>> = items.iter().map(|(_, action)| *action).collect();
+        let actions: Vec<Option<Sel>> = items.iter().map(|(_, action, _, _)| *action).collect();
         let app = objc2::rc::Weak::from(self);
         let view: &NSView = chrome;
         crate::popmenu::show(view, at, entries, false, move |index| {
@@ -3397,22 +3422,30 @@ impl Delegate {
 
     /// Less frequent note actions, and the note's counts (GTK's ⋮ menu).
     fn more_menu(&self, at: NSRect) {
+        self.ivars().more_anchor.set((at.origin.x, at.origin.y, at.size.width, at.size.height));
         let source = self.ivars().source.borrow().clone();
         let words = source.split_whitespace().count();
         let characters = source.chars().filter(|c| !c.is_whitespace()).count();
         let minutes = words.div_ceil(200).max(1);
         let stats = format!("{words} words · {characters} characters · {minutes} min read");
-        // GTK's: Reopen closed tab (greyed with nothing to reopen), Save
-        // as, Quick switcher, then the counts.
+        // GTK's: Insert image or file, Reopen closed tab (greyed with
+        // nothing to reopen), Save as, Quick switcher; Fix LaTeX and Share
+        // when the header has no room for them; then the counts.
         let reopen = crate::closed_tabs::any().then_some(sel!(reopenClosedTab:));
-        self.chrome_menu(at, &[
-            ("New note", Some(sel!(newDocument:))),
-            ("Reopen closed tab", reopen),
-            ("Save as…", Some(sel!(saveDocumentAs:))),
-            ("Quick switcher", Some(sel!(quickSwitcher:))),
-            ("", None),
-            (stats.as_str(), None),
-        ]);
+        let mut items: Vec<(&str, Option<Sel>, Option<&'static str>, &str)> = vec![
+            ("Insert image or file…", Some(sel!(insertMedia:)), Some("Image"), ""),
+            ("Reopen closed tab", reopen, Some("Undo"), "⇧⌘T"),
+            ("Save as", Some(sel!(saveDocumentAs:)), Some("FloppyDisk"), "⇧⌘S"),
+            ("Quick switcher", Some(sel!(quickSwitcher:)), Some("File"), "⌘P"),
+        ];
+        let narrow = self.ivars().window.get().and_then(|window| window.contentView()).is_some_and(|view| view.bounds().size.width < crate::chrome_layout::NARROW);
+        if narrow {
+            items.push(("Fix LaTeX", Some(sel!(chromeRepair:)), Some("MathOperations"), ""));
+            items.push(("Share note", Some(sel!(chromeShare:)), Some("ShareNetwork"), ""));
+        }
+        items.push(("", None, None, ""));
+        items.push((stats.as_str(), None, None, ""));
+        self.chrome_menu(at, &items);
     }
 
     /// Share the note through macOS (Mail, Messages, AirDrop…).

@@ -22,20 +22,35 @@ const ROW: f64 = 40.0;
 const SEPARATOR: f64 = 9.0;
 const INSET: f64 = 14.0;
 const TEXT: f64 = 15.0;
+const ICON: f64 = 18.0;
+const ICON_GAP: f64 = 12.0;
+const KEYS: f64 = 13.0;
+/// Room between a title and its keys.
+const KEYS_GAP: f64 = 28.0;
 
 /// One line of a menu: an empty title is a separator.
 pub struct Entry {
     pub title: String,
     pub enabled: bool,
+    /// An icon left of the title (`crate::chrome::icon`), as GTK's ⋮ menu.
+    pub icon: Option<&'static str>,
+    /// Keys at the right end, muted.
+    pub keys: String,
 }
 
 impl Entry {
     pub fn new(title: impl Into<String>) -> Self {
-        Self { title: title.into(), enabled: true }
+        Self { title: title.into(), enabled: true, icon: None, keys: String::new() }
     }
 
     pub fn separator() -> Self {
-        Self { title: String::new(), enabled: false }
+        Self { title: String::new(), enabled: false, icon: None, keys: String::new() }
+    }
+
+    pub fn with(mut self, icon: Option<&'static str>, keys: &str) -> Self {
+        self.icon = icon;
+        self.keys = keys.to_owned();
+        self
     }
 
     fn is_separator(&self) -> bool {
@@ -239,8 +254,27 @@ define_class!(
             };
             let title = NSString::from_str(&entry.title);
             let size = unsafe { title.sizeWithAttributes(Some(&attributes)) };
-            let at = NSPoint::new(INSET, ((bounds.size.height - size.height) / 2.0).round());
+            let mut x = INSET;
+            if let Some(name) = entry.icon {
+                let scale = self.window().map_or(2.0, |window| window.backingScaleFactor());
+                if let Some(image) = crate::chrome::icon(name, &ink, ICON, scale) {
+                    image.drawInRect(NSRect::new(NSPoint::new(x, ((bounds.size.height - ICON) / 2.0).round()), NSSize::new(ICON, ICON)));
+                }
+                x += ICON + ICON_GAP;
+            }
+            let at = NSPoint::new(x, ((bounds.size.height - size.height) / 2.0).round());
             unsafe { title.drawAtPoint_withAttributes(at, Some(&attributes)) };
+            if !entry.keys.is_empty() {
+                let small = crate::chrome::ui_font(KEYS, 400.0);
+                let muted = ink.colorWithAlphaComponent(if entry.enabled { 0.62 } else { 0.4 });
+                let keys_attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
+                    NSDictionary::from_slices(&[NSFontAttributeName, NSForegroundColorAttributeName], &[&*small as &AnyObject, &*muted as &AnyObject])
+                };
+                let keys = NSString::from_str(&entry.keys);
+                let span = unsafe { keys.sizeWithAttributes(Some(&keys_attributes)) };
+                let at = NSPoint::new(bounds.size.width - INSET - span.width, ((bounds.size.height - span.height) / 2.0).round());
+                unsafe { keys.drawAtPoint_withAttributes(at, Some(&keys_attributes)) };
+            }
         }
 
         #[unsafe(method(mouseEntered:))]
@@ -357,9 +391,16 @@ fn open(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, keyless:
     let colors = colors();
     let font = crate::chrome::ui_font(TEXT, 500.0);
     let attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe { NSDictionary::from_slices(&[NSFontAttributeName], &[&*font as &AnyObject]) };
+    let small = crate::chrome::ui_font(KEYS, 400.0);
+    let keys_attributes: Retained<NSDictionary<NSString, AnyObject>> = unsafe { NSDictionary::from_slices(&[NSFontAttributeName], &[&*small as &AnyObject]) };
     let widest = entries
         .iter()
-        .map(|entry| unsafe { NSString::from_str(&entry.title).sizeWithAttributes(Some(&attributes)) }.width)
+        .map(|entry| {
+            let title = unsafe { NSString::from_str(&entry.title).sizeWithAttributes(Some(&attributes)) }.width;
+            let icon = if entry.icon.is_some() { ICON + ICON_GAP } else { 0.0 };
+            let keys = if entry.keys.is_empty() { 0.0 } else { KEYS_GAP + unsafe { NSString::from_str(&entry.keys).sizeWithAttributes(Some(&keys_attributes)) }.width };
+            icon + title + keys
+        })
         .fold(0.0_f64, f64::max);
     let width = (widest + INSET * 2.0 + PADDING * 2.0).max(180.0).ceil();
     let heights: Vec<f64> = entries.iter().map(|entry| if entry.is_separator() { SEPARATOR } else { ROW }).collect();
