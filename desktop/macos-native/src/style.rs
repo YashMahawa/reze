@@ -1852,12 +1852,12 @@ fn colour_source(out: &NSMutableAttributedString, text: &str, ink: &Ink, size: f
                     out.addAttribute_value_range(NSFontAttributeName, &bold, range);
                     out.addAttribute_value_range(NSForegroundColorAttributeName, &heading, range);
                 }
-                smd_document::LiveStyle::CalloutTitle => {
-                    out.addAttribute_value_range(NSFontAttributeName, &bold, range);
-                    out.addAttribute_value_range(NSForegroundColorAttributeName, &ink.accent, range);
-                }
-                // `#`, `**`, `[!NOTE]`, fences and properties, as GTK's Source.
-                smd_document::LiveStyle::Marker | smd_document::LiveStyle::Properties => {
+                // GTK's Source keeps a callout's `[!NOTE] title` and the
+                // front matter in plain ink.
+                smd_document::LiveStyle::CalloutTitle | smd_document::LiveStyle::Properties => {}
+                smd_document::LiveStyle::Marker if text[start..end].starts_with("[!") => {}
+                // `#`, `**` and fences, as GTK's Source.
+                smd_document::LiveStyle::Marker => {
                     out.addAttribute_value_range(NSFontAttributeName, &regular, range);
                     out.addAttribute_value_range(NSForegroundColorAttributeName, &marker, range);
                 }

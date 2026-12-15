@@ -29,7 +29,8 @@ pub fn set(on: bool) {
 
 fn font(current: bool) -> Retained<NSFont> {
     let weight = unsafe { if current { objc2_app_kit::NSFontWeightSemibold } else { objc2_app_kit::NSFontWeightRegular } };
-    NSFont::monospacedDigitSystemFontOfSize_weight(SIZE, weight)
+    // The code's own size, as GTK's numbers (Source is 0.8 of the body).
+    NSFont::monospacedDigitSystemFontOfSize_weight((crate::style::body() * 0.8).max(SIZE), weight)
 }
 
 pub struct Ivars {
