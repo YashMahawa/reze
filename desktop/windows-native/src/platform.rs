@@ -2492,6 +2492,17 @@ impl Window {
     /// a paragraph whose indent is already right is left alone, so typing
     /// adds no invisible undo steps.
     unsafe fn hang_paragraphs(&self, near: Option<usize>) {
+        self.hang_lines(near, false);
+    }
+
+    /// Live and Source hang quotes differently (Live hides `>`): a mode
+    /// switch re-hangs only lines whose prefix holds a `>`, checking each
+    /// and changing only those that differ, rather than every paragraph.
+    unsafe fn hang_quotes(&self) {
+        self.hang_lines(None, true);
+    }
+
+    unsafe fn hang_lines(&self, near: Option<usize>, quotes_only: bool) {
         use windows::Win32::UI::Controls::RichEdit::{PARAFORMAT2, PFM_OFFSET};
         const EM_SETPARAFORMAT: u32 = WM_USER + 71;
         const EM_GETPARAFORMAT: u32 = WM_USER + 61;
@@ -2512,12 +2523,13 @@ impl Window {
         SendMessageW(source, EM_GETSEL, &mut from as *mut u32 as usize, &mut to as *mut u32 as isize);
         let populating = self.populating.replace(true);
         let started = std::time::Instant::now();
-        let whole = near.is_none();
+        let whole = near.is_none() && !quotes_only;
+        let quiet = near.is_none();
         // No selection or change notifications for the moves below: each
         // EM_SETSEL otherwise reaches the window as EN_SELCHANGE.
         const EM_GETEVENTMASK: u32 = WM_USER + 59;
-        let mask = if whole { SendMessageW(source, EM_GETEVENTMASK, 0, 0) } else { 0 };
-        if whole {
+        let mask = if quiet { SendMessageW(source, EM_GETEVENTMASK, 0, 0) } else { 0 };
+        if quiet {
             SendMessageW(source, EM_SETEVENTMASK, 0, 0);
             SendMessageW(source, WM_SETREDRAW, 0, 0);
         }
@@ -2540,7 +2552,8 @@ impl Window {
         let mut start = 0usize;
         for (index, line) in lines.iter().enumerate() {
             let length = line.encode_utf16().count();
-            let wanted = caret_line.is_none_or(|at| index + 1 >= at && index <= at);
+            let wanted = caret_line.is_none_or(|at| index + 1 >= at && index <= at)
+                && (!quotes_only || prefix.find(line).is_some_and(|found| line[..found.end()].contains('>')));
             if wanted {
                 let marker = prefix.find(line).map_or(0, |found| line[..found.end()].encode_utf16().count());
                 // Live hides `>` away from the caret: hang from after it, as
@@ -2603,7 +2616,7 @@ impl Window {
             SendMessageW(source, EM_SETPARAFORMAT, 0, &format as *const PARAFORMAT2 as isize);
         }
         SendMessageW(source, EM_SETSEL, from as usize, to as isize);
-        if whole {
+        if quiet {
             SendMessageW(source, EM_SETEVENTMASK, 0, mask);
             SendMessageW(source, WM_SETREDRAW, 1, 0);
             InvalidateRect(source, null(), 1);
@@ -2612,8 +2625,8 @@ impl Window {
             let _ = document.Undo(windows::Win32::UI::Controls::RichEdit::tomResume.0);
         }
         self.populating.set(populating);
-        if whole {
-            crate::perf_log::span("hang_paragraphs", started);
+        if quiet {
+            crate::perf_log::span(if quotes_only { "hang_quotes" } else { "hang_paragraphs" }, started);
         }
     }
 
@@ -5261,7 +5274,7 @@ impl Window {
         }
         // Quotes hang differently in Live (their `>` hidden) and Source.
         if mode != Mode::Read && (previous == Mode::Live) != (mode == Mode::Live) && !resume {
-            self.hang_paragraphs(None);
+            self.hang_quotes();
         }
         // Live clears its own hidden markers before Source restores folds.
         self.show_folds(previous);
