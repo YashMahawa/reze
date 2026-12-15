@@ -314,7 +314,7 @@ define_class!(
 
         #[unsafe(method_id(accessibilityLabel))]
         fn accessibility_label(&self) -> Option<Retained<NSString>> {
-            Some(NSString::from_str("Theme colour"))
+            Some(NSString::from_str("Theme color"))
         }
 
         #[unsafe(method_id(accessibilityChildren))]

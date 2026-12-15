@@ -718,7 +718,7 @@ fn model(state: &Dialog, page: usize) -> (String, Vec<Group>) {
                     heading: "Pictures",
                     rows: vec![
                         Row::new("Images", "").right(LOOK, 250),
-                        Row::new("Diagrams", "Auto recolours pictures and diagrams to the theme.").right(LOOK + 1, 250),
+                        Row::new("Diagrams", "Auto recolors pictures and diagrams to the theme.").right(LOOK + 1, 250),
                         switch(14, "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched."),
                         switch(12, "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched."),
                     ],

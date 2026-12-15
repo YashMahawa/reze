@@ -327,7 +327,7 @@
     <string name="image_appearance">Image appearance</string>
     <string name="diagram_appearance">Diagram appearance (SVG, Mermaid &amp; charts)</string>
     <string name="separation_strength">Separation strength · %1$s</string>
-    <string name="images_desc">Auto adapts neutral ink and paper, preserving readable colours. Theme monochrome recolours the whole image. Separation preserves original colours and adds a readable backing and edge. Original files and PDF exports are unchanged.</string>
+    <string name="images_desc">Auto adapts neutral ink and paper, preserving readable colors. Theme monochrome recolors the whole image. Separation preserves original colors and adds a readable backing and edge. Original files and PDF exports are unchanged.</string>
 
     <!-- Files & startup -->
     <string name="file_handling">File handling</string>
@@ -482,9 +482,9 @@
     <string name="seed_chroma">Chroma</string>
     <string name="seed_tone">Tone</string>
     <string name="seed_degrees">%1$d°</string>
-    <string name="seed_hex">Hex colour</string>
+    <string name="seed_hex">Hex color</string>
     <string name="seed_hex_invalid">Use six hex digits, like #386aaf</string>
-    <string name="seed_suggestions">Suggested colours</string>
+    <string name="seed_suggestions">Suggested colors</string>
     <string name="seed_swatch">Use %1$s</string>
     <string name="seed_reset">Reset</string>
     <string name="seed_adjusted">Primary uses tone %1$d so text stays readable.</string>

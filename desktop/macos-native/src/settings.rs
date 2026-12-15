@@ -209,7 +209,7 @@ impl Settings {
         content.addSubview(&heading as &NSView);
 
         // GTK's rows: each title above its control, the groups full width.
-        let rows: [(&str, f64); 3] = [("Workspace theme", height - 78.0), ("Fullscreen theme", height - 150.0), ("Theme colour", height - 222.0)];
+        let rows: [(&str, f64); 3] = [("Workspace theme", height - 78.0), ("Fullscreen theme", height - 150.0), ("Theme color", height - 222.0)];
         for (title, y) in rows {
             let label = row_label(mtm, title, y);
             label.setPreferredMaxLayoutWidth(width - 48.0);
@@ -261,7 +261,7 @@ impl Settings {
         content.addSubview(&swatches as &NSView);
         content.addSubview(&caption as &NSView);
         // Windows' and GTK's custom colour: any #RRGGBB builds the palette.
-        let custom = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Custom colour")), mtm);
+        let custom = NSTextField::labelWithString(&NSString::from_str(&crate::i18n::tr("Custom color")), mtm);
         custom.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(15.0)));
         custom.setFrame(NSRect::new(NSPoint::new(24.0, height - 354.0), NSSize::new(140.0, 20.0)));
         content.addSubview(&custom as &NSView);
@@ -287,7 +287,7 @@ impl Settings {
             x += button.frame().size.width + 6.0;
             content.addSubview(&button as &NSView);
         }
-        seed.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Custom colour, #RRGGBB"))));
+        seed.setAccessibilityLabel(Some(&NSString::from_str(&crate::i18n::tr("Custom color, #RRGGBB"))));
         unsafe {
             seed.setTarget(Some(target));
             seed.setAction(Some(sel!(seedEntered:)));
