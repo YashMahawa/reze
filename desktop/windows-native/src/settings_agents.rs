@@ -41,12 +41,23 @@ pub(super) const EVENT: u32 = WM_APP + 42;
 /// Puts "Copy" back on a button that said "Copied".
 pub(super) const COPIED_TIMER: usize = 0xA6E1;
 
-#[derive(Default)]
 pub(super) struct Page {
     /// 0: Local MCP, 1: Cloud MCP.
     tab: Cell<u8>,
     token_shown: Cell<bool>,
     copied: RefCell<Vec<i32>>,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        // The real-machine probe photographs Cloud MCP's named-tunnel
+        // fields (host and token), as macOS's REZE_PROBE_CLOUD.
+        let probe = std::env::var_os("REZE_PROBE_CLOUD").is_some();
+        if probe {
+            cloud_mcp::set_mode(Mode::Named);
+        }
+        Self { tab: Cell::new(u8::from(probe)), token_shown: Cell::new(false), copied: RefCell::new(Vec::new()) }
+    }
 }
 
 pub(super) fn owns(id: i32) -> bool {

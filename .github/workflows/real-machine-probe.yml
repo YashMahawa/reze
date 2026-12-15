@@ -160,6 +160,8 @@ jobs:
           if (-not $app) { $app = Get-ChildItem target\release\*.exe | Where-Object Name -notlike 'smd-engine*' | Select-Object -First 1 -ExpandProperty FullName }
           Get-Process | Where-Object { $_.Path -eq "$app" } | Stop-Process -Force -ErrorAction SilentlyContinue
           $note = Resolve-Path "${{ inputs.note }}"
+          # AI agents opens on Cloud MCP with a named tunnel (host and token fields).
+          $env:REZE_PROBE_CLOUD = '1'
           $p = Start-Process -FilePath $app -ArgumentList "`"$note`"" -PassThru
           $clock = [Diagnostics.Stopwatch]::StartNew()
           while ($p.MainWindowHandle -eq 0 -and $clock.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 20; $p.Refresh() }
@@ -203,13 +205,14 @@ jobs:
               Keys '{ESC}' 600
               Command 'read mode'
               # Settings › Appearance › custom colour.
-              Command 'custom seed colour'
+              Command 'custom seed color'
               Field 0 "fields-seed-$theme" '#2E7D5'
               Keys '{ESC}' 800
               # Settings › AI agents (host and token show once a tunnel is chosen).
               Command 'ai agents'
               Shot "fields-agents-$theme"
               Field 0 "fields-agents-host-$theme" 'notes.example.org'
+              Field 1 "fields-agents-token-$theme" 'abc123'
               Keys '{ESC}' 800
             } catch { "::warning::fields-$theme`: $_" }
           }
