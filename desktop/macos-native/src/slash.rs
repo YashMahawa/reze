@@ -38,6 +38,8 @@ struct Menu {
 thread_local! {
     static MENU: RefCell<Option<Menu>> = const { RefCell::new(None) };
     static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Each note's file name and its folder under the note's, as GTK lists them.
+    static PLACES: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn menu_view() -> Option<Retained<NSTextView>> {
@@ -134,7 +136,17 @@ fn refresh() {
     } else {
         match kind {
             Kind::Slash => rows.iter().map(|&index| popmenu::Entry::new(crate::i18n::tr(SLASH[index].0))).collect(),
-            Kind::Wiki => NOTES.with(|notes| rows.iter().map(|&index| popmenu::Entry::new(notes.borrow()[index].clone())).collect()),
+            // GTK's rows: the file name, its folder at the right; eight at most.
+            Kind::Wiki => PLACES.with(|places| {
+                let places = places.borrow();
+                rows.iter()
+                    .take(WIKI_ROWS)
+                    .map(|&index| {
+                        let (file, folder) = places.get(index).cloned().unwrap_or_default();
+                        popmenu::Entry::new(file).with(None, &folder)
+                    })
+                    .collect()
+            }),
         }
     };
     // Under the `/` (or the `[[`); the text view is flipped.
@@ -199,9 +211,13 @@ fn chosen(index: usize) {
     }
 }
 
-/// Notes under `folder` (three levels down, at most 60), by name.
-fn notes(folder: &std::path::Path) -> Vec<String> {
-    fn walk(dir: &std::path::Path, depth: u8, out: &mut Vec<String>) {
+/// The `[[` menu's most rows, as GTK's.
+const WIKI_ROWS: usize = 8;
+
+/// Notes under `folder` (three levels down, at most 60), by name: each
+/// note's name, file name and folder under `folder`.
+fn notes(folder: &std::path::Path) -> Vec<(String, String, String)> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, depth: u8, out: &mut Vec<(String, String, String)>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
             let path = entry.path();
@@ -211,19 +227,20 @@ fn notes(folder: &std::path::Path) -> Vec<String> {
             }
             if path.is_dir() {
                 if depth < 3 {
-                    walk(&path, depth + 1, out);
+                    walk(root, &path, depth + 1, out);
                 }
             } else if matches!(path.extension().and_then(|e| e.to_str()), Some("md" | "smd" | "reze")) {
                 if let Some(stem) = path.file_stem() {
-                    out.push(stem.to_string_lossy().to_string());
+                    let place = dir.strip_prefix(root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+                    out.push((stem.to_string_lossy().to_string(), name, place));
                 }
             }
         }
     }
     let mut out = Vec::new();
-    walk(folder, 0, &mut out);
-    out.sort_by_key(|name| name.to_lowercase());
-    out.dedup();
+    walk(folder, folder, 0, &mut out);
+    out.sort_by_key(|(name, file, _)| (name.to_lowercase(), file.clone()));
+    out.dedup_by(|a, b| a.0 == b.0);
     out
 }
 
@@ -236,6 +253,7 @@ pub fn wiki(view: &NSTextView, folder: Option<std::path::PathBuf>) {
     if list.is_empty() {
         return;
     }
-    NOTES.with(|notes| *notes.borrow_mut() = list);
+    PLACES.with(|places| *places.borrow_mut() = list.iter().map(|(_, file, folder)| (file.clone(), folder.clone())).collect());
+    NOTES.with(|notes| *notes.borrow_mut() = list.into_iter().map(|(name, _, _)| name).collect());
     start(view, Kind::Wiki, None);
 }
