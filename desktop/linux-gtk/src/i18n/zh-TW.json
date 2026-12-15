@@ -775,7 +775,6 @@
  "Off: an equation wider than the page scrolls sideways. On: it is broken onto lines that fit.": "關閉：比頁面寬的公式可橫向捲動。開啟：拆成適合寬度的多行。",
  "Offline spelling with macOS’s dictionaries. A note’s lang property (for example lang: de) overrides the dictionary below.": "使用 macOS 字典離線檢查拼字。筆記的 lang 屬性（例如 lang: de）優先於下方的字典設定。",
  "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.": "所有控制項都能透過鍵盤操作，VoiceOver 會朗讀頁面及其中的儲存格和插圖。開啟「減少動態效果」後，Reze 會立即切換，不顯示過場動畫。",
- "Download a newer build from the releases page; your notes and settings stay as they are.": "請從發行頁面下載較新的版本。你的筆記和設定都會維持原樣。",
  "YouTube cards download their thumbnails from YouTube when shown.": "YouTube 卡片在顯示時會從 YouTube 下載縮圖。",
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "Reze 會保留 YouTube 縮圖和已算繪的圖片，讓筆記開啟得更快。你可以放心清除，需要時會自動還原。",
  "The page's share of the window, 50 to 150 percent.": "頁面寬度占視窗寬度的比例，範圍為 50% 到 150%。",

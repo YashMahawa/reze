@@ -775,7 +775,6 @@
  "Off: an equation wider than the page scrolls sideways. On: it is broken onto lines that fit.": "Kapalı: sayfadan geniş bir denklem yana kayar. Açık: sığan satırlara bölünür.",
  "Offline spelling with macOS’s dictionaries. A note’s lang property (for example lang: de) overrides the dictionary below.": "macOS sözlükleriyle çevrimdışı yazım denetimi. Notun lang özelliği (örneğin lang: de) aşağıdaki sözlük seçiminden önceliklidir.",
  "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.": "Tüm denetimlere klavyeyle erişilebilir. VoiceOver sayfayı, hücreleri ve şekilleri okur. “Hareketi azalt” açıkken Reze değişiklikleri animasyon olmadan anında gösterir.",
- "Download a newer build from the releases page; your notes and settings stay as they are.": "Sürüm sayfasından daha yeni bir derleme indirin. Notlarınız ve ayarlarınız olduğu gibi kalır.",
  "YouTube cards download their thumbnails from YouTube when shown.": "YouTube kartları gösterildiğinde küçük resimlerini YouTube’dan indirir.",
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "Notların daha hızlı açılması için YouTube küçük resimleri ve işlenmiş görseller saklanır. Bunları güvenle silebilirsiniz. Gerektiğinde yeniden oluşturulur veya indirilirler.",
  "The page's share of the window, 50 to 150 percent.": "Sayfa genişliğinin pencere genişliğine oranı, %50 ile %150 arasında.",

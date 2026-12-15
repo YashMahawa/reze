@@ -775,7 +775,6 @@
  "Off: an equation wider than the page scrolls sideways. On: it is broken onto lines that fit.": "बंद: पृष्ठ से चौड़ा समीकरण बगल में स्क्रॉल होता है। चालू: इसे फ़िट होने वाली पंक्तियों में तोड़ा जाता है।",
  "Offline spelling with macOS’s dictionaries. A note’s lang property (for example lang: de) overrides the dictionary below.": "macOS के शब्दकोशों से ऑफ़लाइन वर्तनी जाँच। नोट की lang प्रॉपर्टी (जैसे lang: de) को नीचे चुने गए शब्दकोश पर प्राथमिकता मिलती है।",
  "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.": "कीबोर्ड से हर कंट्रोल तक पहुँचा जा सकता है। VoiceOver पृष्ठ, उसके सेल और चित्र पढ़कर सुनाता है। “मोशन कम करें” चालू होने पर Reze बदलाव तुरंत दिखाता है, बिना ऐनिमेशन के।",
- "Download a newer build from the releases page; your notes and settings stay as they are.": "रिलीज़ पेज से नया बिल्ड डाउनलोड करें। आपके नोट और सेटिंग्स वैसे ही रहेंगे।",
  "YouTube cards download their thumbnails from YouTube when shown.": "YouTube कार्ड दिखाए जाने पर अपने थंबनेल YouTube से डाउनलोड करते हैं।",
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "नोट तेज़ी से खोलने के लिए Reze, YouTube के थंबनेल और रेंडर किए गए चित्र सहेजता है। इन्हें साफ़ करना सुरक्षित है। ज़रूरत पड़ने पर ये फिर आ जाते हैं।",
  "The page's share of the window, 50 to 150 percent.": "विंडो की चौड़ाई के अनुपात में पृष्ठ की चौड़ाई, 50 से 150 प्रतिशत तक।",

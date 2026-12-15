@@ -775,7 +775,6 @@
  "Off: an equation wider than the page scrolls sideways. On: it is broken onto lines that fit.": "إيقاف: المعادلة الأعرض من الصفحة تُمرَّر أفقيًا. تشغيل: تُقسَّم على أسطر تناسب الصفحة.",
  "Offline spelling with macOS’s dictionaries. A note’s lang property (for example lang: de) overrides the dictionary below.": "تدقيق إملائي دون اتصال باستخدام قواميس macOS. لخاصية lang في الملاحظة (مثل lang: de) الأولوية على القاموس المحدد أدناه.",
  "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.": "يمكن الوصول إلى كل عناصر التحكم بلوحة المفاتيح، ويقرأ VoiceOver الصفحة وخلاياها وأشكالها. عند تفعيل «تقليل الحركة»، يعرض Reze التغييرات فورًا دون تأثيرات حركية.",
- "Download a newer build from the releases page; your notes and settings stay as they are.": "نزّل نسخة أحدث من صفحة الإصدارات. ستبقى ملاحظاتك وإعداداتك كما هي.",
  "YouTube cards download their thumbnails from YouTube when shown.": "تنزّل بطاقات YouTube صورها المصغّرة من YouTube عند عرضها.",
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "يحتفظ Reze بصور YouTube المصغّرة والصور التي جرى تصييرها لفتح الملاحظات بسرعة أكبر. يمكنك مسحها بأمان، فهي تعود عند الحاجة.",
  "The page's share of the window, 50 to 150 percent.": "نسبة عرض الصفحة إلى عرض النافذة، من 50 إلى 150 بالمئة.",

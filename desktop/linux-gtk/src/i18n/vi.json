@@ -775,7 +775,6 @@
  "Off: an equation wider than the page scrolls sideways. On: it is broken onto lines that fit.": "Tắt: phương trình rộng hơn trang cuộn ngang. Bật: phương trình được ngắt thành các dòng vừa trang.",
  "Offline spelling with macOS’s dictionaries. A note’s lang property (for example lang: de) overrides the dictionary below.": "Kiểm tra chính tả ngoại tuyến bằng từ điển của macOS. Thuộc tính lang của ghi chú (ví dụ lang: de) được ưu tiên hơn từ điển bên dưới.",
  "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.": "Bạn có thể dùng bàn phím để truy cập mọi điều khiển. VoiceOver đọc trang cùng các ô và hình minh họa trên trang. Khi bật “Giảm chuyển động”, Reze hiển thị thay đổi ngay lập tức mà không có hiệu ứng chuyển động.",
- "Download a newer build from the releases page; your notes and settings stay as they are.": "Tải bản dựng mới hơn từ trang phát hành. Ghi chú và cài đặt của bạn vẫn được giữ nguyên.",
  "YouTube cards download their thumbnails from YouTube when shown.": "Thẻ YouTube tải hình thu nhỏ từ YouTube khi hiển thị.",
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "Reze lưu hình thu nhỏ từ YouTube và hình ảnh đã kết xuất để mở ghi chú nhanh hơn. Bạn có thể yên tâm xóa các hình này vì chúng sẽ xuất hiện lại khi cần.",
  "The page's share of the window, 50 to 150 percent.": "Chiều rộng trang tính theo phần trăm chiều rộng cửa sổ, từ 50% đến 150%.",

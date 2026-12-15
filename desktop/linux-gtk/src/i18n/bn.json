@@ -775,7 +775,6 @@
  "Off: an equation wider than the page scrolls sideways. On: it is broken onto lines that fit.": "বন্ধ: পৃষ্ঠার চেয়ে চওড়া সমীকরণ পাশে স্ক্রোল হয়। চালু: এটি মানানসই লাইনে ভাঙা হয়।",
  "Offline spelling with macOS’s dictionaries. A note’s lang property (for example lang: de) overrides the dictionary below.": "macOS-এর অভিধান দিয়ে অফলাইনে বানান পরীক্ষা। নোটের lang প্রপার্টি (যেমন lang: de) নিচের অভিধানের চেয়ে অগ্রাধিকার পায়।",
  "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.": "কীবোর্ড দিয়ে সব কন্ট্রোলে পৌঁছানো যায়। VoiceOver পৃষ্ঠা, তার সেল ও চিত্রগুলো পড়ে শোনায়। “মোশন কমান” চালু থাকলে Reze অ্যানিমেশন ছাড়াই সঙ্গে সঙ্গে পরিবর্তন দেখায়।",
- "Download a newer build from the releases page; your notes and settings stay as they are.": "রিলিজ পেজ থেকে আরও নতুন বিল্ড ডাউনলোড করুন। আপনার নোট ও সেটিংস আগের মতোই থাকবে।",
  "YouTube cards download their thumbnails from YouTube when shown.": "YouTube কার্ড দেখানোর সময় YouTube থেকে থাম্বনেইল ডাউনলোড করে।",
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "নোট দ্রুত খুলতে YouTube থাম্বনেইল ও রেন্ডার করা ছবি রাখা হয়। এগুলো নির্ভয়ে মুছে ফেলতে পারেন। প্রয়োজনে আবার ফিরে আসবে।",
  "The page's share of the window, 50 to 150 percent.": "উইন্ডোর প্রস্থের শতকরা কতটা পৃষ্ঠা নেবে, ৫০ থেকে ১৫০ শতাংশ পর্যন্ত।",

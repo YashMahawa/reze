@@ -775,7 +775,6 @@
  "Off: an equation wider than the page scrolls sideways. On: it is broken onto lines that fit.": "끔: 페이지보다 넓은 수식은 옆으로 스크롤됩니다. 켬: 맞는 줄로 나눕니다.",
  "Offline spelling with macOS’s dictionaries. A note’s lang property (for example lang: de) overrides the dictionary below.": "macOS 사전으로 오프라인에서 맞춤법을 검사합니다. 노트의 lang 속성(예: lang: de)이 아래 사전 설정보다 우선합니다.",
  "Every control is reachable with the keyboard, and VoiceOver reads the page, its cells and figures. With Reduce motion on, Reze's animations change at once.": "키보드로 모든 제어 항목에 접근할 수 있으며 VoiceOver가 페이지와 그 안의 셀 및 그림을 읽어 줍니다. ‘모션 줄이기’를 켜면 Reze가 애니메이션 없이 즉시 전환합니다.",
- "Download a newer build from the releases page; your notes and settings stay as they are.": "릴리스 페이지에서 더 새로운 빌드를 내려받으세요. 노트와 설정은 그대로 유지됩니다.",
  "YouTube cards download their thumbnails from YouTube when shown.": "YouTube 카드는 표시될 때 YouTube에서 썸네일을 내려받습니다.",
  "YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.": "노트를 더 빨리 열 수 있도록 YouTube 썸네일과 렌더링된 이미지를 저장합니다. 지워도 필요할 때 다시 불러오므로 안전합니다.",
  "The page's share of the window, 50 to 150 percent.": "창 너비에서 페이지가 차지하는 비율로, 50~150% 범위에서 조절합니다.",
