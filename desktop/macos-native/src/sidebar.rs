@@ -435,6 +435,12 @@ define_class!(
                     };
                     let color = if state.level >= 3 && !selected { ink.muted.clone() } else { color };
                     let x = 10.0 + 14.0 * f64::from(state.level - 1);
+                    // GTK's indent guides: one hairline per level under the first.
+                    ink.line.colorWithAlphaComponent(0.8).setFill();
+                    for level in 2..=state.level {
+                        let guide = 10.0 + 14.0 * f64::from(level - 2) + 3.0;
+                        NSBezierPath::fillRect(rect(guide, middle - 9.0, 1.0, 18.0));
+                    }
                     draw_text(&state.label, &crate::chrome::ui_font(size, weight), &color, x, middle, bounds.size.width - x - 8.0);
                     return;
                 }
