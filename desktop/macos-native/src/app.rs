@@ -1793,19 +1793,15 @@ impl Delegate {
         let _span = crate::perf::span("render");
         self.sync_assets();
         let Some(text) = self.ivars().text.get() else { return };
-        // Leaving Read, lay out lazily before the gutter and margins move:
-        // under Read's contiguous layout the new inset re-laid out the
-        // whole outgoing note (73 ms of a 60 KB switch to Split).
-        if self.mode() != Mode::Read {
-            if let Some(layout) = unsafe { text.layoutManager() } {
-                if !layout.allowsNonContiguousLayout() {
-                    layout.setAllowsNonContiguousLayout(true);
-                }
-            }
-        }
         self.place_gutter(!keep);
         self.apply_wrap();
-        {
+        // Read and Live size their content to the column, so their margins
+        // come first; Source and Split take theirs from the gutter alone and
+        // set them once the new text is in, so the outgoing text is never
+        // laid out again for them (render-margins was 50-70 ms of a 60 KB
+        // switch to Split).
+        let margins_first = !matches!(self.mode(), Mode::Source | Mode::Split);
+        if margins_first {
             let _span = crate::perf::span("render-margins");
             self.apply_margins();
         }
@@ -1877,6 +1873,10 @@ impl Delegate {
             if let Some(gutter) = gutter {
                 gutter.end_render();
             }
+        }
+        if !margins_first {
+            let _span = crate::perf::span("render-margins");
+            self.apply_margins();
         }
         self.ivars().applying.set(false);
         if mode == Mode::Split {
