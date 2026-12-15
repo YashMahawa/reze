@@ -1042,6 +1042,19 @@ pub(crate) fn pill(button: &NSButton, fill: &NSColor, ink: &NSColor) {
     };
     let title = unsafe { objc2_foundation::NSAttributedString::new_with_attributes(&button.title(), &attributes) };
     button.setAttributedTitle(&title);
+    // The pill's title is heavier and grows with Interface text size: the
+    // button grows with it rather than cutting the words off.
+    let wanted = objc2_app_kit::NSAttributedStringNSStringDrawing::size(&*title);
+    let mut frame = button.frame();
+    let (width, tall) = ((wanted.width + 28.0).ceil(), (wanted.height + 10.0).ceil());
+    if frame.size.width < width || frame.size.height < tall {
+        frame.size.width = frame.size.width.max(width);
+        frame.size.height = frame.size.height.max(tall);
+        button.setFrame(frame);
+        if let Some(layer) = button.layer() {
+            let _: () = unsafe { msg_send![&*layer, setCornerRadius: frame.size.height / 2.0] };
+        }
+    }
     // Faded when it can't act: disabled, or marked unavailable to VoiceOver
     // (a pill kept enabled so its title stays legible).
     let usable = button.isEnabled() && objc2_app_kit::NSAccessibility::isAccessibilityEnabled(button);
