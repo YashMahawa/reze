@@ -817,13 +817,23 @@ unsafe extern "system" fn dialog_proc(
             } else {
                 crate::i18n::tr("{count} notes").replace("{count}", &shown.to_string())
             };
-            text_in(dc, dialog, &count, places.count, 15, 400, muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            // Nothing matches: GTK's one line where the count sits.
+            if empty && !model.empty_query.get() {
+                let line = crate::i18n::tr(if model.commands.get() {
+                    "No command matches."
+                } else {
+                    "No note name matches. Ctrl+Shift+F searches inside notes."
+                });
+                text_in(dc, dialog, line, places.count, 15, 400, theme.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            } else {
+                text_in(dc, dialog, &count, places.count, 15, 400, muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            }
             // GTK's sheet keeps one footer for notes and commands.
             let hint = crate::i18n::tr("↑↓ choose · Enter opens · Ctrl+Shift+F searches inside notes");
             text_in(dc, dialog, hint, places.footer, 15, 400, muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
         // Nothing matches: say so where the list would be (as GTK and Mac).
-        if empty && !model.empty_query.get() {
+        if empty && !model.empty_query.get() && !model.switcher() {
             let list = places.list;
             let middle = (list.top + list.bottom) / 2;
             let size = scale(36);

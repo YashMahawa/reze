@@ -443,6 +443,20 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                                     );
                                 }
                             }
+                            // GTK's outline guides: a hairline under each
+                            // open heading, down the rows it holds.
+                            if model.tab == Tab::Contents {
+                                let guide = crate::platform::mix(model.colors.background, model.colors.text, 18);
+                                let width = (dpi / 96).max(1);
+                                for position in model.offset..end {
+                                    let row = &model.rows[model.visible[position]];
+                                    let rect = row_rect(position, model.offset);
+                                    for level in 0..row.depth.min(6) {
+                                        let x = (12 + level * 12) * dpi / 96 + 6 * dpi / 96;
+                                        canvas.rounded(RECT { left: x, top: rect.top, right: x + width, bottom: rect.bottom }, 0.0, guide, None);
+                                    }
+                                }
+                            }
                             // GTK's chevrons, drawn as the gutter's fold arrows.
                             let scale = dpi as f32 / 96.0;
                             for position in model.offset..end {

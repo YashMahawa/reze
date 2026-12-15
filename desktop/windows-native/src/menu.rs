@@ -28,6 +28,9 @@ pub struct Item {
     pub enabled: bool,
     /// A thin rule above this item starts a new group.
     pub group: bool,
+    /// A line of information at the menu's foot (GTK's word count), not a
+    /// command: muted, never chosen.
+    pub footer: bool,
 }
 
 impl Item {
@@ -41,7 +44,13 @@ impl Item {
             shortcut: None,
             enabled: command != 0,
             group: false,
+            footer: false,
         }
+    }
+
+    /// GTK's footer line: information under a rule, never chosen.
+    pub fn footer(label: impl Into<String>) -> Self {
+        Self { enabled: false, group: true, footer: true, ..Self::new(0, label) }
     }
 
     pub fn icon(mut self, icon: Icon) -> Self {
@@ -416,6 +425,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 } else {
                     style.background
                 };
+                if item.footer {
+                    let label: Vec<_> = item.label.encode_utf16().collect();
+                    let mut rect = row;
+                    rect.left += menu.px(12);
+                    rect.right -= menu.px(12);
+                    SetTextColor(hdc, mix(style.ink, style.background, 32));
+                    DrawTextW(hdc, label.as_ptr(), label.len() as i32, &mut rect, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+                    continue;
+                }
                 let ink = if item.enabled {
                     style.ink
                 } else {

@@ -501,6 +501,9 @@ struct Window {
     tree: Cell<HWND>,
     scan_revision: Arc<AtomicUsize>,
     scanned_workspace: Arc<Mutex<Option<Entry>>>,
+    /// The folder the drawer lists: the workspace or, without one, the
+    /// open note's folder (as GTK and Mac).
+    tree_root: RefCell<Option<PathBuf>>,
     inactive: RefCell<Vec<Document>>,
     active: Cell<usize>,
     session: RefCell<Session>,
@@ -1848,9 +1851,11 @@ impl Window {
     }
 
     unsafe fn refresh_workspace(&self, hwnd: HWND) {
-        let Some(root) = self.session.borrow().workspace.clone() else {
+        let workspace = self.session.borrow().workspace.clone();
+        let Some(root) = workspace.or_else(|| self.document.borrow().path().and_then(Path::parent).map(Path::to_owned)) else {
             return;
         };
+        self.tree_root.replace(Some(root.clone()));
         let generation = self.scan_revision.fetch_add(1, Ordering::AcqRel) + 1;
         self.scanned_workspace.lock().unwrap().take();
         let revision = self.scan_revision.clone();
@@ -2436,6 +2441,13 @@ impl Window {
     unsafe fn activate(&self, parent: HWND) {
         // Another tab may have changed a linked note since its preview.
         self.link_cache.borrow_mut().clear();
+        // Without a workspace the drawer follows the open note's folder.
+        if self.session.borrow().workspace.is_none() {
+            let folder = self.document.borrow().path().and_then(Path::parent).map(Path::to_owned);
+            if folder.is_some() && folder != *self.tree_root.borrow() {
+                self.refresh_workspace(parent);
+            }
+        }
         self.hide_link_tip(parent);
         let mode = self.document.borrow().mode;
         self.folding.take();
@@ -3727,31 +3739,32 @@ impl Window {
             .collect::<Vec<_>>()
         } else if anchor == MORE {
             let folded = folded_tools(parent);
-            let mut items: Vec<Item> = [(FIND, "Find in note"), (SHARE, "Share…"), (AGENTS, "AI agents…")]
+            let mut items: Vec<Item> = [(FIND, "Find in note", Icon::Find), (SHARE, "Share…", Icon::Share), (AGENTS, "AI agents…", Icon::Agents)]
                 .into_iter()
-                .filter(|(id, _)| folded.contains(id))
-                .map(|(id, title)| Item::new(id, title))
+                .filter(|(id, ..)| folded.contains(id))
+                .map(|(id, title, icon)| Item::new(id, title).icon(icon))
                 .collect();
+            // GTK's menu: four commands with icons and keys, then the
+            // note's word count as its footer. The rest live in the quick
+            // switcher (Ctrl+P).
             let first = items.len();
-            let reopen = Item::new(REOPEN_TAB, "Reopen closed tab")
-                .shortcut(crate::shortcuts::hint("reopen_tab"))
-                .enabled(!self.closed.borrow().is_empty());
+            let hint = crate::shortcuts::hint;
             items.extend([
-                (INSERT_MEDIA, "Insert image or file…"),
-                (RECENT, "Recent notes"),
-                (SAVE_AS, "Save as…"),
-                (WORDS, "Word count"),
-                (PRESENT_STEPS, "Present steps…"),
-                (VIEW_MEDIA, "View media…"),
-                (REPAIR, "Repair LaTeX…"),
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(index, (id, title))| {
-                let item = Item::new(id, title);
-                if index == 0 && first > 0 { item.group() } else { item }
-            }));
-            items.insert(first + 1, reopen);
+                Item::new(INSERT_MEDIA, "Insert image or file…").icon(Icon::Image),
+                Item::new(REOPEN_TAB, "Reopen closed tab")
+                    .icon(Icon::Undo)
+                    .shortcut(hint("reopen_tab"))
+                    .enabled(!self.closed.borrow().is_empty()),
+                Item::new(SAVE_AS, "Save as").icon(Icon::Save).shortcut(hint("save_as")),
+                Item::new(COMMANDS, "Quick switcher").icon(Icon::OpenNote).shortcut(hint("quick_switcher")),
+            ]);
+            if first > 0 {
+                items[first].group = true;
+            }
+            let text = self.source_text();
+            let words = text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count();
+            let characters = text.chars().filter(|ch| !matches!(ch, '\r' | '\n')).count();
+            items.push(Item::footer(format!("{words} words · {characters} characters · {} min read", words.div_ceil(200))));
             items
         } else {
             let dark = self.session.borrow().theme == Some(Theme::Dark);
@@ -8822,6 +8835,7 @@ pub fn run() {
         tree: Cell::new(null_mut()),
         scan_revision: Arc::new(AtomicUsize::new(0)),
         scanned_workspace: Arc::new(Mutex::new(None)),
+        tree_root: RefCell::new(None),
         inactive: RefCell::new(Vec::new()),
         active: Cell::new(0),
         session: RefCell::new(session),
