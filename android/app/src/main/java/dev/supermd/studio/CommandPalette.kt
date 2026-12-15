@@ -61,14 +61,21 @@ private fun paletteMatch(tokens: List<String>, title: String, detail: String?): 
     return score
 }
 
+/** Open tabs and notes, as against commands (the "tab:" and "note:" ids). */
+internal fun isNoteEntry(entry: PaletteEntry): Boolean = entry.id.startsWith("tab:") || entry.id.startsWith("note:")
+
 @Composable
 internal fun CommandPalette(entries: List<PaletteEntry>, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val results by produceState(entries.take(100), entries, query) {
-        value = if (query.isBlank()) entries.take(100) else withContext(Dispatchers.Default) {
-            val tokens = query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter(String::isNotEmpty)
-            entries.mapNotNull { entry -> paletteMatch(tokens, entry.title, entry.detail)?.let { it to entry } }
+        // A leading ">" lists only commands, as the desktop quick switcher does.
+        val commandsOnly = query.trimStart().startsWith(">")
+        val pool = if (commandsOnly) entries.filter { !isNoteEntry(it) } else entries
+        val text = if (commandsOnly) query.trimStart().removePrefix(">") else query
+        value = if (text.isBlank()) pool.take(100) else withContext(Dispatchers.Default) {
+            val tokens = text.lowercase(Locale.ROOT).split(Regex("\\s+")).filter(String::isNotEmpty)
+            pool.mapNotNull { entry -> paletteMatch(tokens, entry.title, entry.detail)?.let { it to entry } }
                 .sortedByDescending { it.first }.take(100).map { it.second }
         }
     }
