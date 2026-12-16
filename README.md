@@ -217,9 +217,9 @@ Reze installs as a new app; see the release notes.
 ### Android
 
 Download
-[`Reze-0.8.0-beta.2-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.2)
+[`Reze-0.8.0-beta.3-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.3)
 for most phones (Android 8 or newer, ARM64), or
-`Reze-0.8.0-beta.2-armeabi-v7a-release.apk` from the same release for older
+`Reze-0.8.0-beta.3-armeabi-v7a-release.apk` from the same release for older
 32-bit ARM phones.
 
 <img src="docs/assets/readme/android-reading.webp" width="240" alt="Reze on Android: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-reading-dark.webp" width="240" alt="Reze on Android: Read mode in dark Marigold, with a callout, a display equation and a table">
@@ -227,7 +227,7 @@ for most phones (Android 8 or newer, ARM64), or
 ### Windows
 
 Download
-[`Reze-0.8.0-beta.2-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.2),
+[`Reze-0.8.0-beta.3-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.3),
 unzip it anywhere and run `Reze.exe`, or use the installer
 `Reze-<version>-windows-x64-setup.exe` from the same release. Windows 10 or 11, x64. The app is
 native (Win32 with Direct2D and DirectWrite on the same Rust engine as Linux)
@@ -236,7 +236,7 @@ and is not code-signed yet, so SmartScreen may ask you to confirm.
 ### macOS
 
 Download
-[`Reze-0.8.0-beta.2-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.2),
+[`Reze-0.8.0-beta.3-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.3),
 one native app (AppKit, on the same Rust engine) for Apple silicon and Intel,
 macOS 11 or newer. Drag Reze to Applications. It is not notarized yet, so open
 it the first time with right-click → Open. The Mac app is new in 0.8.0 beta 2:
