@@ -4,7 +4,7 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
-use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{ClassType, define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSAccessibility, NSAccessibilityElement};
 use objc2_foundation::{NSArray, NSNumber, NSObject, NSRect, NSString};
 
@@ -55,8 +55,22 @@ pub fn element(mtm: MainThreadMarker, parent: &AnyObject, role: Role, label: &st
         element.setAccessibilitySelected(on);
     }
     unsafe { element.setAccessibilityParent(Some(parent)) };
-    element.setAccessibilityFrameInParentSpace(frame);
+    element.setAccessibilityFrameInParentSpace(parent_space(parent, frame));
     Retained::into_super(Retained::into_super(Retained::into_super(element)))
+}
+
+/// `frame` (top-down, in a flipped view's own coordinates) in the space
+/// AppKit reads `accessibilityFrameInParentSpace` in: bottom-up, as an
+/// unflipped view's. Without this VoiceOver outlines, and clicks by
+/// accessibility land on, the mirror-image row of a flipped view.
+pub fn parent_space(parent: &AnyObject, frame: NSRect) -> NSRect {
+    let is_view: bool = unsafe { msg_send![parent, isKindOfClass: objc2_app_kit::NSView::class()] };
+    let flipped: bool = is_view && unsafe { msg_send![parent, isFlipped] };
+    if !flipped {
+        return frame;
+    }
+    let bounds: NSRect = unsafe { msg_send![parent, bounds] };
+    NSRect::new(objc2_foundation::NSPoint::new(frame.origin.x, bounds.size.height - frame.origin.y - frame.size.height), frame.size)
 }
 
 thread_local! {

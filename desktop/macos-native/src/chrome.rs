@@ -886,7 +886,7 @@ impl ChromeView {
                 element.setAccessibilityValue(value.as_deref().map(|value| value as &AnyObject));
                 element.setAccessibilityParent(Some(self));
             }
-            element.setAccessibilityFrameInParentSpace(rect(access.rect));
+            element.setAccessibilityFrameInParentSpace(crate::drawn_access::parent_space(self, rect(access.rect)));
             elements.push(Retained::into_super(Retained::into_super(Retained::into_super(element))));
         }
         NSArray::from_retained_slice(&elements)

@@ -421,7 +421,7 @@ impl Swatches {
                 element.setAccessibilityParent(Some(self));
             }
             element.setAccessibilitySelected(chosen == Some(index));
-            element.setAccessibilityFrameInParentSpace(Self::cell(index));
+            element.setAccessibilityFrameInParentSpace(crate::drawn_access::parent_space(self, Self::cell(index)));
             out.push(Retained::into_super(Retained::into_super(Retained::into_super(element))));
         }
         NSArray::from_retained_slice(&out)

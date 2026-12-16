@@ -411,7 +411,7 @@ impl Page {
             }
             element.setAccessibilityFocused(self.ivars().focus.get() == Some(index));
             unsafe { element.setAccessibilityParent(Some(self)) };
-            element.setAccessibilityFrameInParentSpace(self.rect_for(item.range));
+            element.setAccessibilityFrameInParentSpace(crate::drawn_access::parent_space(self, self.rect_for(item.range)));
             out.push(Retained::into_super(Retained::into_super(Retained::into_super(element))));
         }
         let made = NSArray::from_retained_slice(&out);
