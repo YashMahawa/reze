@@ -409,6 +409,10 @@ fn open(host: &NSView, below: NSRect, entries: Vec<Entry>, first: bool, keyless:
     let in_window = host.convertRect_toView(below, None);
     let on_screen = window.convertRectToScreen(in_window);
     let mut origin = NSPoint::new(on_screen.origin.x, on_screen.origin.y - 4.0 - height);
+    // Stay inside the window, as GTK's popovers do: a menu from a button near
+    // the right edge opens leftwards instead of hanging past the frame.
+    let frame = window.frame();
+    origin.x = origin.x.min(frame.origin.x + frame.size.width - 8.0 - width).max(frame.origin.x + 8.0);
     if let Some(screen) = window.screen() {
         let visible = screen.visibleFrame();
         if origin.y < visible.origin.y {

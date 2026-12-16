@@ -228,7 +228,7 @@ define_class!(
                     String::new()
                 };
                 // GTK's badge: 15 px semibold on the tertiary container.
-                let small = if command { crate::chrome::ui_font(13.0, 600.0) } else { crate::chrome::ui_font(15.0, 650.0) };
+                let small = if command { crate::chrome::ui_font(15.0, 600.0) } else { crate::chrome::ui_font(15.0, 650.0) };
                 let mut right = bounds.size.width - 10.0;
                 if !badge.is_empty() {
                     let (pad, tall) = if command { (10.0, 24.0) } else { (12.0, 34.0) };
@@ -260,7 +260,7 @@ define_class!(
                     at += draw_text(&piece, if strong { &bold } else { &regular }, &ink.text, at, name_middle, right - at) - 1.0;
                 }
                 if !subtitle.is_empty() {
-                    draw_text(&subtitle, &crate::chrome::ui_font(13.0, 400.0), &ink.muted, x, bounds.size.height / 2.0 + 11.0, right - x);
+                    draw_text(&subtitle, &crate::chrome::ui_font(15.0, 400.0), &ink.muted, x, bounds.size.height / 2.0 + 11.0, right - x);
                 }
             });
         }
@@ -670,7 +670,7 @@ impl Panel {
                 round(at.list, 14.0, &mix(&ink.paper, &ink.frame, 0.5));
             }
             let hint = crate::i18n::tr("↑↓ choose · Return opens · ⇧⌘F searches inside notes");
-            draw_text(&hint, &crate::chrome::ui_font(13.0, 400.0), &ink.muted, at.field.origin.x, at.hint, at.card.size.width - 36.0);
+            draw_text(&hint, &crate::chrome::ui_font(15.0, 400.0), &ink.muted, at.field.origin.x, at.hint, at.card.size.width - 36.0);
         });
     }
 }

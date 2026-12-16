@@ -146,7 +146,7 @@ fn switch(mtm: MainThreadMarker, parent: &NSView, title: &str, on: bool, x: f64,
     parent.addSubview(&button);
     crate::settings_panel::as_switch(&button);
     let line = NSTextField::wrappingLabelWithString(&NSString::from_str(&tr(about)), mtm);
-    line.setFont(Some(&crate::chrome::ui_font(14.0, 400.0)));
+    line.setFont(Some(&crate::chrome::ui_font(15.0, 400.0)));
     line.setTextColor(Some(&ink.muted));
     line.setPreferredMaxLayoutWidth(width - 64.0);
     let height = line.fittingSize().height.ceil();

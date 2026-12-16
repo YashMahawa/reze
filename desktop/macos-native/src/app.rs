@@ -1240,8 +1240,10 @@ impl Delegate {
         let _ = self.ivars().chrome.set(chrome);
         self.ivars().tabs.borrow_mut().slots.push(crate::tabs::Parked::default());
 
-        let side = crate::sidebar::WIDTH;
-        let sidebar = crate::sidebar::Sidebar::new(mtm, NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(side, bounds.size.height - bar)));
+        // The sidebar starts closed (GTK parity): no room for it until shown.
+        let side = if self.ivars().sidebar_hidden.get() { 0.0 } else { crate::sidebar::WIDTH };
+        let sidebar = crate::sidebar::Sidebar::new(mtm, NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(crate::sidebar::WIDTH, bounds.size.height - bar)));
+        sidebar.pane.setHidden(side == 0.0);
         content.addSubview(&sidebar.pane);
         let _ = self.ivars().sidebar.set(sidebar);
         // The note's page: VoiceOver reads its controls, Tab walks them.
@@ -1315,13 +1317,22 @@ impl Delegate {
             window.setInitialFirstResponder(Some(text));
             window.makeFirstResponder(Some(text));
         }
-        window.makeKeyAndOrderFront(None);
+        // REZE_PROBE_BACKGROUND: a test run opens behind the app in use and
+        // never takes focus from the person at the computer.
+        let background = std::env::var_os("REZE_PROBE_BACKGROUND").is_some();
+        if background {
+            window.orderBack(None);
+        } else {
+            window.makeKeyAndOrderFront(None);
+        }
         crate::steps::watch(self.retain());
         let this = self.retain();
         crate::cells::connect(move |event| this.cell_event(event));
         let app = NSApplication::sharedApplication(mtm);
-        #[allow(deprecated)]
-        app.activateIgnoringOtherApps(true);
+        if !background {
+            #[allow(deprecated)]
+            app.activateIgnoringOtherApps(true);
+        }
     }
 
     fn build_menu(&self, mtm: MainThreadMarker) {
