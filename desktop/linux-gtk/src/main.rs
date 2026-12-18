@@ -2741,30 +2741,35 @@ fn document_pane(view: &gtk::TextView) -> gtk::ScrolledWindow {
     input.set_propagation_phase(gtk::PropagationPhase::Capture);
     let adjustment = pane.vadjustment();
     let target = view.downgrade();
-    // At a scroll speed other than 100% the pane moves itself, so GTK's
+    // Touchpad scrolling moves the pane itself, at the scroll-speed setting
+    // and on the frame clock (`momentum::Pacer`: a touchpad slower than a
+    // 144 Hz display otherwise leaves some frames standing still), so GTK's
     // kinetic glide never runs; ours continues from the lift-off speed.
     let glide = momentum::Momentum::new();
+    let pacer = momentum::Pacer::new();
     let stopping = glide.clone();
+    let surface = pane.downgrade();
     input.connect_scroll(move |controller, _, dy| {
         stopping.stop();
         if let Some(reader) = target.upgrade().and_downcast::<decorations::ReaderView>() {
             reader.cancel_jump();
         }
-        let speed = momentum::speed();
-        if controller.unit() == gdk::ScrollUnit::Surface && speed != 1.0 {
-            momentum::nudge(&adjustment, dy * speed);
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
+        if controller.unit() != gdk::ScrollUnit::Surface || dy == 0.0 {
+            return glib::Propagation::Proceed;
         }
+        let Some(pane) = surface.upgrade() else {
+            return glib::Propagation::Proceed;
+        };
+        let adjustment = adjustment.clone();
+        pacer.add(&pane, dy * momentum::speed(), move |delta| momentum::nudge(&adjustment, delta));
+        glib::Propagation::Stop
     });
     let adjustment = pane.vadjustment();
     let surface = pane.downgrade();
     input.connect_decelerate(move |_, _, velocity| {
-        let speed = momentum::speed();
-        if let Some(pane) = surface.upgrade().filter(|_| speed != 1.0) {
+        if let Some(pane) = surface.upgrade() {
             let adjustment = adjustment.clone();
-            glide.start(&pane, velocity * speed, move |delta| momentum::nudge(&adjustment, delta));
+            glide.start(&pane, velocity * momentum::speed(), move |delta| momentum::nudge(&adjustment, delta));
         }
     });
     view.add_controller(input);
