@@ -41,6 +41,11 @@ pub(super) fn load_icons(display: &gdk::Display) {
     gio::resources_register_include!("supermd-icons.gresource")
         .expect("could not register the bundled Reze icons");
     let theme = gtk::IconTheme::for_display(display);
+    // The icons sit in a theme layout (`scalable/actions`, which GTK looks
+    // up under the hicolor fallback every theme inherits), not at the root
+    // of this path: GTK before 4.16 treats root icons as unthemed and never
+    // marks those symbolic, so they drew in their own black instead of the
+    // text colour (the AppImage carries GTK 4.14: black icons in dark mode).
     theme.add_resource_path("/dev/supermd/icons");
 }
 
