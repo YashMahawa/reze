@@ -1,5 +1,6 @@
 package dev.supermd.studio
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,11 +50,26 @@ class ReadPageTapTest {
         assertEquals(1, taps)
     }
 
-    @Test fun scrollingAndPressingAreNotTaps() {
+    @Test fun scrollingIsNotATap() {
         page()
         composeRule.onNodeWithTag("page").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        assertEquals(0, taps)
+    }
+
+    @Test fun aLongPressIsNotATap() {
+        // No selectable text here: a long press on text starts a selection,
+        // whose handles and toolbar Robolectric cannot show.
+        composeRule.setContent {
+            ZoomablePage(1f, {}, rememberLazyListState(), onTap = { taps++ }) {
+                Box(Modifier.fillMaxSize().testTag("page"))
+            }
+        }
         composeRule.onNodeWithTag("page").performTouchInput { longClick(center) }
         composeRule.waitForIdle()
         assertEquals(0, taps)
+        composeRule.onNodeWithTag("page").performTouchInput { click(center) }
+        composeRule.waitForIdle()
+        assertEquals(1, taps)
     }
 }
