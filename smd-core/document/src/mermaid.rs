@@ -34,6 +34,55 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// A diagram drawn straight in an app theme's colours, as GTK's reader
+    /// draws it (`assets::Look::mermaid`): the page `paper`, text and lines a
+    /// step short of white (on a dark page) or black (on a light one), node
+    /// fills 8% and 16% of the way there, and `accent` made readable (4.5:1)
+    /// on the page. Drawn so, a diagram needs no recolouring in any theme.
+    pub fn themed(paper: [u8; 3], accent: [u8; 3]) -> Self {
+        let text = if contrast([0; 3], paper) > contrast([255; 3], paper) { [0.0; 3] } else { [255.0; 3] };
+        let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+        let mix = |to: [f64; 3], amount: f64| {
+            hex([0, 1, 2].map(|i| (f64::from(paper[i]) * (1.0 - amount) + to[i] * amount).round() as u8))
+        };
+        Self {
+            background: mix(text, 0.0),
+            foreground: mix(text, 0.82),
+            surface: mix(text, 0.08),
+            alternate: mix(text, 0.16),
+            accent: hex(readable(accent, paper)),
+        }
+    }
+}
+
+/// WCAG contrast of two sRGB colours.
+fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
+    let luminance = |c: [u8; 3]| {
+        let channel = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        channel(c[0]) * 0.2126 + channel(c[1]) * 0.7152 + channel(c[2]) * 0.0722
+    };
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// `color` blended towards black or white (whichever stands off `paper`
+/// more) in 5% steps until it reads at 4.5:1, as GTK's `media_ink`.
+fn readable(color: [u8; 3], paper: [u8; 3]) -> [u8; 3] {
+    let target = if contrast([0; 3], paper) > contrast([255; 3], paper) { 0.0 } else { 255.0 };
+    let mut out = color;
+    let mut step = 1;
+    while contrast(out, paper) < 4.5 && step <= 20 {
+        let t = f64::from(step) / 20.0;
+        out = [0, 1, 2].map(|i| (f64::from(color[i]) * (1.0 - t) + target * t).round() as u8);
+        step += 1;
+    }
+    out
+}
+
 pub fn render(markdown: &str, dark: bool) -> Option<String> {
     render_with(markdown, &Palette::builtin(dark))
 }
@@ -217,6 +266,30 @@ fn resolve(mut input: &str, variables: &HashMap<&str, &str>, depth: usize) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn themed_palette_reads_on_its_page_in_both_schemes() {
+        let hex = |s: &str| {
+            let v = u32::from_str_radix(&s[1..], 16).unwrap();
+            [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+        };
+        // A dark Material page with a muted accent, and a light one.
+        for (paper, accent) in [([0x1d, 0x1b, 0x20], [0x4f, 0x37, 0x8b]), ([0xfe, 0xf7, 0xff], [0xd0, 0xbc, 0xff])] {
+            let palette = Palette::themed(paper, accent);
+            assert_eq!(hex(&palette.background), paper);
+            let page = hex(&palette.background);
+            // Text and lines on the page and on both node fills.
+            for fill in [&palette.background, &palette.surface, &palette.alternate] {
+                assert!(contrast(hex(&palette.foreground), hex(fill)) >= 7.0, "{palette:?}");
+            }
+            assert!(contrast(hex(&palette.accent), page) >= 4.5, "{palette:?}");
+            let svg = render_with("graph TD; A --> B", &palette).unwrap();
+            assert!(svg.contains(&palette.foreground) && svg.contains(&palette.surface), "{svg}");
+        }
+        // GTK's numbers for its dark default page (the Linux reader matches).
+        let gtk = Palette::themed([23, 18, 14], [244, 232, 219]);
+        assert_eq!((gtk.foreground.as_str(), gtk.surface.as_str()), ("#d5d4d4", "#2a2521"));
+    }
 
     #[test]
     fn color_mix_becomes_hex() {

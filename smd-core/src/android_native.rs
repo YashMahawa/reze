@@ -338,6 +338,18 @@ pub fn diagram(source: &str, dark: bool, width: f32, density: f32) -> Option<Ras
     svg_fitted(&svg, width, density)
 }
 
+/// A Mermaid diagram drawn straight in the reader's theme (`paper` and
+/// `accent` as `0xAARRGGBB`), as GTK draws it, so it needs no recolouring.
+pub fn themed_diagram(source: &str, paper: i32, accent: i32, width: f32, density: f32) -> Option<Raster> {
+    let rgb = |argb: i32| {
+        let v = argb as u32;
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    let palette = smd_document::mermaid::Palette::themed(rgb(paper), rgb(accent));
+    let svg = smd_document::mermaid::render_with(source, &palette)?;
+    svg_fitted(&svg, width, density)
+}
+
 /// Any SVG (a note's picture) at its natural size (`density` pixels per CSS
 /// pixel), shrunk to fit `width` pixels: a small diagram is never blown up.
 pub fn svg_fitted(svg: &str, width: f32, density: f32) -> Option<Raster> {
@@ -496,6 +508,20 @@ mod tests {
         assert_eq!(edit["steps"][0]["body"], "![A](<assets/a.png>)");
         assert_eq!(edit["steps"][1]["body"], "$x$");
         assert!(steps_json("missing step headings").is_null());
+    }
+
+    #[test]
+    fn themed_diagrams_draw_light_lines_on_a_dark_page() {
+        // A dark Material page (0xff1d1b20) with its primary (0xffd0bcff).
+        let raster = themed_diagram("graph TD; A --> B", 0xff1d1b20_u32 as i32, 0xffd0bcff_u32 as i32, 400.0, 1.0)
+            .expect("drawn");
+        let opaque: Vec<&[u8]> = raster.pixels.chunks(4).filter(|p| p[3] == 255).collect();
+        assert!(!opaque.is_empty());
+        let light = opaque.iter().filter(|p| p[0] > 180 && p[1] > 180 && p[2] > 180).count();
+        let dark = opaque.iter().filter(|p| p[0] < 70 && p[1] < 70 && p[2] < 70).count();
+        // Mostly the page and node fills, with light text and lines on them.
+        assert!(light > 50, "{light} light of {}", opaque.len());
+        assert!(dark > light, "{dark} dark, {light} light");
     }
 
     #[test]
