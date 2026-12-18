@@ -360,6 +360,8 @@ internal fun NativeDocumentRead(
     linkedReadingOffset: Int? = null,
     onReadingOffsetChanged: (Int) -> Unit = {},
     onSourceTap: ((Int) -> Unit)? = null,
+    /** A plain tap anywhere on the page: full screen shows its toolbar. */
+    onPageTap: (() -> Unit)? = null,
     onToggleTask: ((Int) -> Unit)? = null,
     zoom: Float = 1f,
     centerLock: Boolean = true,
@@ -464,7 +466,7 @@ internal fun NativeDocumentRead(
             toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null)
     }
     val selection = androidx.compose.foundation.text.selection.TextSelectionColors(palette.primary, palette.primary.copy(alpha = if (dark) .34f else .26f))
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) { SelectionContainer { ZoomablePage(zoom, onZoom, list, chromeHeight, centerLock) { androidx.compose.runtime.CompositionLocalProvider(LocalFormulaSharpness provides formulaSharpness(zoom)) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) { SelectionContainer { ZoomablePage(zoom, onZoom, list, chromeHeight, centerLock, onTap = onPageTap) { androidx.compose.runtime.CompositionLocalProvider(LocalFormulaSharpness provides formulaSharpness(zoom)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         // The reading width setting sets the column; the rest is even margins.
         val side = ((maxWidth.value - readingColumn(maxWidth.value, widthPercent)) / 2f).coerceAtLeast(12f).dp
