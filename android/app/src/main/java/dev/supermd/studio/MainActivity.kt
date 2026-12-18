@@ -1605,6 +1605,9 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             motion = motion && viewer == null && stepPresentation == null && !modalOpen && !commandPalette,
                             initialReadingOffset = initialReadingOffset,
                             linkedReadingOffset = readerFollowOffset.takeIf { split && it >= 0 },
+                            // Full screen: a tap on the page shows the toolbar (it hides 4 s later).
+                            // Read reports it itself, ahead of its text selection and links.
+                            onPageTap = if (state.fullscreen) ({ readingChromeVisible = true; chromeRevealTick++ }) else null,
                             onSourceTap = if (split) { offset -> sourceEditor?.let { editor ->
                                 editor.followReadingOffset(offset)
                                 editor.setSelection(offset.coerceIn(0, editor.text?.length ?: 0))

@@ -72,13 +72,15 @@ internal object PageZoom {
  * sideways when the page is wider than the screen (wide blocks scroll first),
  * and the zoom chip resets to 100%.
  */
-@Composable internal fun ZoomablePage(zoom: Float, onZoom: (Float) -> Unit, list: LazyListState, top: androidx.compose.ui.unit.Dp = 0.dp, centerLock: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+@Composable internal fun ZoomablePage(zoom: Float, onZoom: (Float) -> Unit, list: LazyListState, top: androidx.compose.ui.unit.Dp = 0.dp, centerLock: Boolean = false,
+    onTap: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
     val inset = with(androidx.compose.ui.platform.LocalDensity.current) { top.toPx() }
     var scale by remember { mutableFloatStateOf(zoom.coerceIn(PageZoom.MIN, PageZoom.MAX)) }
     var pan by remember { mutableFloatStateOf(0f) }
     var width by remember { mutableFloatStateOf(0f) }
     var pinching by remember { mutableFloatStateOf(0f) }
     val report by rememberUpdatedState(onZoom)
+    val tapped by rememberUpdatedState(onTap)
     val locked by rememberUpdatedState(centerLock)
     // Centre lock (as on the desktop apps): a magnified page stays centred and
     // only moves up and down; unlocked, it pans sideways too.
@@ -94,10 +96,20 @@ internal object PageZoom {
         .scrollable(sideways, Orientation.Horizontal, enabled = scale > 1f && !centerLock)
         .pointerInput(list) {
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var zoomed = false
+                // A short, still, one-finger tap anywhere on the page (full screen
+                // shows its toolbar). Seen here, first, before the text's selection
+                // and the links below take it, so nothing on the page can hide it.
+                var still = true
+                var lifted = down.uptimeMillis
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.size > 1) still = false
+                    event.changes.firstOrNull { it.id == down.id }?.let { change ->
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) still = false
+                        lifted = change.uptimeMillis
+                    }
                     if (event.changes.count { it.pressed } >= 2) {
                         pinching = 1f
                         val factor = event.calculateZoom()
@@ -124,6 +136,7 @@ internal object PageZoom {
                 } while (event.changes.any { it.pressed })
                 pinching = 0f
                 if (zoomed) report(scale)
+                else if (still && lifted - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) tapped?.invoke()
             }
         }
         .layout { measurable, constraints ->
