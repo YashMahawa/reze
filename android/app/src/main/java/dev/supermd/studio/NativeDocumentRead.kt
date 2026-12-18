@@ -516,8 +516,8 @@ internal fun ReadExcerpt(markdown: String, modifier: Modifier = Modifier) {
     }
     val palette = MaterialTheme.colorScheme
     val dark = palette.surface.luminance() < 0.5f
-    val context = remember(palette.onSurfaceVariant, palette.primary, dark) {
-        ReadContext(15f, 1.5f, dark, palette.onSurfaceVariant, palette.primary, {}, { null }, null)
+    val context = remember(palette.onSurfaceVariant, palette.primary, palette.surface, dark) {
+        ReadContext(15f, 1.5f, dark, palette.onSurfaceVariant, palette.primary, {}, { null }, null, paper = palette.surface)
     }
     val shown = items
     if (shown == null) Text(markdown, modifier, color = palette.onSurfaceVariant)
@@ -960,13 +960,17 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         // The adapted picture is cached too, so a row that scrolls (or zooms)
         // back into view shows its picture in the first frame, not a
         // placeholder that grows a frame later and shifts the page.
-        val shown = remember(source, vector, width, context.dark, mermaid != null, context.imageMode, context.svgMode, context.paper, context.ink) {
-            "a|$width|${context.dark}|${mermaid != null}|${context.imageMode}|${context.svgMode}|${context.paper.toArgb()}|${context.ink.toArgb()}|${vector?.hashCode() ?: 0}|${vector?.length ?: 0}|$source"
+        val shown = remember(source, vector, width, context.dark, mermaid != null, context.imageMode, context.svgMode, context.paper, context.ink, context.accent) {
+            "a|$width|${context.dark}|${mermaid != null}|${context.imageMode}|${context.svgMode}|${context.paper.toArgb()}|${context.ink.toArgb()}|${context.accent.toArgb()}|${vector?.hashCode() ?: 0}|${vector?.length ?: 0}|$source"
         }
         suspend fun load(at: Int): Drawn? {
+            // A zoomed page asks for `at` wider than the column: vectors are drawn that much finer too.
+            val sharp = (at.toFloat() / width.coerceAtLeast(1)).coerceAtLeast(1f)
+            // Mermaid is drawn in the theme's colours and shown as drawn, as on GTK.
+            if (mermaid != null) return runCatching { Pictures.mermaid(mermaid, context.paper.toArgb(), context.accent.toArgb(), at, sharp) }.getOrNull()
             var isSvg = vector != null
             val plain = runCatching {
-                if (vector != null) Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at)
+                if (vector != null) Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at, sharp)
                 else context.openAsset(source)?.let { asset ->
                     raster = !asset.mime.contains("svg")
                     PictureSizes.markRaster(source, raster)
@@ -1032,7 +1036,8 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
                         return runCatching { ViewerContent.Still(adaptPicture(still.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb())) }.getOrDefault(content)
                     }
                     withContext(Dispatchers.Default) {
-                        if (vector != null) adapt(Pictures.viewerVector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), maxSide)?.let { ViewerContent.Still(it.bitmap) }, true)
+                        if (mermaid != null) Pictures.viewerMermaid(mermaid, context.paper.toArgb(), context.accent.toArgb(), maxSide)?.let { ViewerContent.Still(it.bitmap) }
+                        else if (vector != null) adapt(Pictures.viewerVector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), maxSide)?.let { ViewerContent.Still(it.bitmap) }, true)
                         else context.openAsset(source)?.let { asset -> adapt(decodeViewerContent(asset.open, asset.mime, maxSide), asset.mime.contains("svg")) }
                     }
                 })
