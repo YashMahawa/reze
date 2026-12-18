@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <gresource prefix="/dev/supermd/icons">
+  <gresource prefix="/dev/supermd/icons/scalable/actions">
     <file alias="smd-find-previous-symbolic.svg">FindPrevious.svg</file>
     <file alias="smd-find-next-symbolic.svg">FindNext.svg</file>
     <file alias="smd-match-case-symbolic.svg">MatchCase.svg</file>
