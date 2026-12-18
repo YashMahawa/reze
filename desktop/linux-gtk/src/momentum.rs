@@ -100,6 +100,98 @@ impl Momentum {
     }
 }
 
+/// How long a touchpad scroll takes to catch up with the fingers (seconds).
+///
+/// A touchpad reports at its own rate (often 90 to 125 Hz), which is not the
+/// display's. Moved by each report as it arrives, a 144 Hz page gets one
+/// report in most frames and none in some, so it stands still for a frame
+/// several times a second: a judder that 60 Hz hides (two or three reports in
+/// every frame). Easing the reports out over the frames, as browsers do,
+/// moves the page by nearly the same distance in each frame.
+const PACE: f64 = 0.02;
+/// Below this (pixels) the rest of a paced scroll is applied at once.
+const PACE_REST: f64 = 0.25;
+
+/// The part of `pending` pixels to move in a frame `dt` seconds long, and
+/// what is left: exponential, so the result does not depend on the frame rate.
+pub(super) fn paced(pending: f64, dt: f64) -> (f64, f64) {
+    let moved = pending * (1.0 - (-dt.max(0.0) / PACE).exp());
+    let rest = pending - moved;
+    if rest.abs() < PACE_REST {
+        (pending, 0.0)
+    } else {
+        (moved, rest)
+    }
+}
+
+/// Touchpad scroll deltas applied on the frame clock (see [`PACE`]).
+#[derive(Default)]
+pub(super) struct Pacer {
+    pending: Cell<f64>,
+    last: Cell<i64>,
+    tick: RefCell<Option<gtk::TickCallbackId>>,
+}
+
+impl Pacer {
+    pub(super) fn new() -> Rc<Self> {
+        Rc::default()
+    }
+
+    /// Drop what is still to be scrolled.
+    pub(super) fn stop(&self) {
+        self.pending.set(0.0);
+        if let Some(tick) = self.tick.take() {
+            tick.remove();
+        }
+    }
+
+    /// Scroll `delta` pixels over the next frames of `widget`, through
+    /// `step` (which moves the content and returns false at an end).
+    pub(super) fn add(
+        self: &Rc<Self>,
+        widget: &impl IsA<gtk::Widget>,
+        delta: f64,
+        step: impl Fn(f64) -> bool + 'static,
+    ) {
+        if !delta.is_finite() || delta == 0.0 {
+            return;
+        }
+        // Not drawn (no frame clock): scroll at once.
+        let Some(clock) = widget.frame_clock().filter(|_| widget.is_mapped()) else {
+            self.stop();
+            step(delta);
+            return;
+        };
+        // A reversal starts from the fingers, not from the rest of the old way.
+        let pending = self.pending.get();
+        let pending = if pending * delta < 0.0 { 0.0 } else { pending };
+        self.pending.set(pending + delta);
+        if self.tick.borrow().is_some() {
+            return;
+        }
+        self.last.set(clock.frame_time());
+        let weak = Rc::downgrade(self);
+        let id = widget.add_tick_callback(move |_, clock| {
+            let Some(pacer) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let now = clock.frame_time();
+            let last = pacer.last.replace(now);
+            let dt = ((now - last) as f64 / 1_000_000.0).clamp(0.0, 0.05);
+            let (moved, rest) = paced(pacer.pending.get(), dt);
+            pacer.pending.set(rest);
+            let open = moved == 0.0 || step(moved);
+            if !open || rest == 0.0 {
+                pacer.pending.set(0.0);
+                pacer.tick.take();
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+        self.tick.replace(Some(id));
+    }
+}
+
 /// Move `adjustment` by `delta`, clamped; false once it is at an end.
 pub(super) fn nudge(adjustment: &gtk::Adjustment, delta: f64) -> bool {
     let end = (adjustment.upper() - adjustment.page_size()).max(adjustment.lower());
@@ -112,6 +204,67 @@ pub(super) fn nudge(adjustment: &gtk::Adjustment, delta: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Per-frame distance of a 125 Hz touchpad on a 144 Hz display, raw and paced.
+    fn frames(paced_input: bool) -> Vec<f64> {
+        let frame = 1.0 / 144.0;
+        let report = 1.0 / 125.0;
+        let (mut next_report, mut pending, mut out) = (0.0, 0.0, Vec::new());
+        for n in 1..=288 {
+            let now = f64::from(n) * frame;
+            let mut arrived = 0.0;
+            while next_report <= now {
+                arrived += 10.0;
+                next_report += report;
+            }
+            if paced_input {
+                pending += arrived;
+                let (moved, rest) = paced(pending, frame);
+                pending = rest;
+                out.push(moved);
+            } else {
+                out.push(arrived);
+            }
+        }
+        out.split_off(72) // after the first half second
+    }
+
+    #[test]
+    fn pacing_evens_out_a_touchpad_slower_than_the_display() {
+        let spread = |values: &[f64]| {
+            let max = values.iter().cloned().fold(f64::MIN, f64::max);
+            let min = values.iter().cloned().fold(f64::MAX, f64::min);
+            (max - min) / (values.iter().sum::<f64>() / values.len() as f64)
+        };
+        let raw = frames(false);
+        // Raw: some frames get no report at all and stand still.
+        assert!(raw.contains(&0.0));
+        assert!(spread(&raw) >= 1.0);
+        // Paced: every frame moves, within about a third of the mean.
+        let even = frames(true);
+        assert!(even.iter().all(|moved| *moved > 0.0));
+        assert!(spread(&even) < 0.35, "spread {}", spread(&even));
+        // Nothing is lost: the paced page goes as far as the fingers.
+        let total = |v: &[f64]| v.iter().sum::<f64>();
+        assert!((total(&even) - total(&raw)).abs() < 30.0);
+    }
+
+    #[test]
+    fn a_paced_scroll_does_not_depend_on_the_frame_rate() {
+        let run = |hz: f64| {
+            let (mut pending, mut gone, mut t) = (100.0, 0.0, 0.0);
+            while t < 0.03 {
+                let (moved, rest) = paced(pending, 1.0 / hz);
+                gone += moved;
+                pending = rest;
+                t += 1.0 / hz;
+            }
+            gone
+        };
+        assert!((run(60.0) - run(240.0)).abs() < 4.0, "{} vs {}", run(60.0), run(240.0));
+        // It settles, with the last fraction of a pixel applied whole.
+        assert_eq!(paced(0.2, 0.001), (0.2, 0.0));
+    }
 
     #[test]
     fn speed_snaps_finely_near_100_and_coarsely_above() {

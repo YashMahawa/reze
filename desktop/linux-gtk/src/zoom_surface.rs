@@ -722,6 +722,7 @@ impl Surface {
         let target = self.downgrade();
         // Touchpad scrolling here is ours, so is the glide after lift-off.
         let glide = crate::momentum::Momentum::new();
+        let pacer = crate::momentum::Pacer::new();
         let stopping = glide.clone();
         let gliding = Rc::new(Cell::new(false));
         let claimed = gliding.clone();
@@ -764,7 +765,22 @@ impl Surface {
                 let speed = crate::fonts::ReadingFont::get().map_or(1.25, |font| font.touchpad_speed());
                 (dx * speed, dy * speed)
             };
-            surface.scroll_by(if space > 0.0 { dx } else { 0.0 }, dy);
+            let dx = if space > 0.0 { dx } else { 0.0 };
+            if input.unit() == gdk::ScrollUnit::Surface {
+                // Paced on the frame clock, as the unzoomed pane
+                // (`momentum::Pacer`); sideways pans follow the fingers.
+                surface.scroll_by(dx, 0.0);
+                let weak = surface.downgrade();
+                pacer.add(&surface, dy, move |delta| {
+                    let Some(surface) = weak.upgrade() else { return false };
+                    let Some(scroll) = surface.imp().scroll.upgrade() else { return false };
+                    let before = scroll.value();
+                    surface.scroll_by(0.0, delta);
+                    (scroll.value() - before).abs() > 0.01
+                });
+            } else {
+                surface.scroll_by(dx, dy);
+            }
             claimed.set(input.unit() == gdk::ScrollUnit::Surface);
             glib::Propagation::Stop
         });
