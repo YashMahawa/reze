@@ -3,10 +3,12 @@
 //! GTK app (`desktop/linux-gtk`) is the reference for every screen.
 
 mod actions;
+mod chrome;
 mod assets;
 mod export;
 mod fonts;
 mod live;
+mod material;
 mod motion;
 mod note_view;
 mod page;
@@ -102,21 +104,15 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, cx: &mut App) {
         app_id: Some("dev.vexlor.reze".into()),
         ..Default::default()
     };
-    let opening = cx.open_window(options, move |window, cx| {
-        log::info!("building the window");
+    let opening = gpui_material_foundation::MaterialRoot::open_window(options, cx, move |window, cx| {
         let view = cx.new(|cx| workspace::Workspace::new(notes, folder, window, cx));
-        log::info!("window built");
+        let palette = view.read(cx).palette.clone();
+        material::apply(&palette, window, cx);
         view
     });
-    cx.spawn(async move |cx| {
-        match opening.await {
-            Ok(handle) => {
-                let _ = handle.update(cx, |workspace, window, cx| {
-                    use gpui::Focusable;
-                    window.focus(&workspace.focus_handle(cx), cx);
-                });
-            }
-            Err(error) => log::error!("could not open a window: {error:#}"),
+    cx.spawn(async move |_| {
+        if let Err(error) = opening.await {
+            log::error!("could not open a window: {error:#}");
         }
     })
     .detach();
@@ -128,6 +124,8 @@ fn main() {
     crate::reading::apply(&crate::theme::load());
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
         fonts::register(cx);
+        let system_dark = workspace::is_dark(cx.window_appearance());
+        material::init(&palette::Palette::resolve(&crate::theme::load(), system_dark), cx);
         actions::bind(cx);
         text_field::bind(cx);
         cx.on_action(|_: &actions::Quit, cx| cx.quit());

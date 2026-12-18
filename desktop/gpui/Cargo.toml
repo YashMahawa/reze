@@ -16,6 +16,10 @@ path = "src/main.rs"
 [dependencies]
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["x11", "wayland"] }
+gpui-material-components = "0.7.0"
+gpui-material-foundation = "0.7.0"
+gpui-material-theme = { version = "0.7.0", features = ["dynamic-color"] }
+gpui-base = "1.0.0"
 reze-services = { path = "../../smd-core/services" }
 smd-document = { path = "../../smd-core/document", features = ["mermaid", "visuals"] }
 smd-core = { path = "../../smd-core" }

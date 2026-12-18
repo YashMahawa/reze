@@ -82,9 +82,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
                 .child(div().id("settings-scroll").size_full().overflow_y_scroll().px(px(52.0)).py(px(40.0)).child(content))
                 .child(
                     div().absolute().top(px(16.0)).right(px(16.0)).child(
-                        crate::workspace::icon_button("settings-close", "X", "Close", &p)
-                            .bg(Palette::alpha(p.primary_container, 0.8))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_settings(cx))),
+                        crate::chrome::icon_button("settings-close", "X", "Close", &p, crate::chrome::act(cx, |this, _, cx| this.close_settings(cx))),
                     ),
                 ),
         )
@@ -233,7 +231,7 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let line = crate::reading::line_height_of(&value);
     let stepper = |id: &'static str, label: String, key: &'static str, current: f64, step: f64, range: (f64, f64), cx: &mut Context<Workspace>| {
         let button = |sub: &'static str, delta: f64, icon: &'static str, cx: &mut Context<Workspace>| {
-            crate::workspace::icon_button(sub, icon, "Change", p).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            crate::chrome::icon_button(sub, icon, "Change", p, crate::chrome::act(cx, move |this, window, cx| {
                 let next = (current + delta).clamp(range.0, range.1);
                 let next = (next * 100.0).round() / 100.0;
                 save(key, json!(next), cx, true);

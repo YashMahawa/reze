@@ -1,0 +1,60 @@
+//! Reze's palette as a Material 3 theme for `gpui-material-components`
+//! (buttons, chips, switches, sliders, menus and their motion): the
+//! tonal scheme from the accent's seed, with Reze's own roles laid over it
+//! so the controls match the page, Manrope type, and the Expressive or
+//! Standard motion scheme as Settings › Appearance chooses.
+
+use gpui::{App, Hsla, Window};
+use gpui_material_theme::{Appearance, Argb, ColorRole, FontFamilies, MaterialTheme, MotionScheme, Typography};
+
+use crate::palette::Palette;
+
+fn argb(color: Hsla) -> Argb {
+    let [r, g, b] = Palette::bytes(color);
+    Argb::from_rgb(r, g, b)
+}
+
+pub fn theme(palette: &Palette) -> MaterialTheme {
+    let appearance = if palette.dark { Appearance::Dark } else { Appearance::Light };
+    let mut theme = MaterialTheme::from_seed(argb(palette.primary), appearance, 0.0);
+    let colors = &mut theme.colors;
+    for (role, color) in [
+        (ColorRole::Primary, palette.primary),
+        (ColorRole::OnPrimary, palette.on_primary),
+        (ColorRole::PrimaryContainer, palette.primary_container),
+        (ColorRole::OnPrimaryContainer, palette.on_primary_container),
+        (ColorRole::SecondaryContainer, palette.secondary_container),
+        (ColorRole::OnSecondaryContainer, palette.on_secondary_container),
+        (ColorRole::Tertiary, palette.tertiary),
+        (ColorRole::Surface, palette.surface),
+        (ColorRole::Background, palette.surface),
+        (ColorRole::OnSurface, palette.text),
+        (ColorRole::OnBackground, palette.text),
+        (ColorRole::OnSurfaceVariant, palette.muted),
+        (ColorRole::OutlineVariant, palette.outline),
+        (ColorRole::SurfaceContainerLow, palette.surface_low),
+        (ColorRole::SurfaceContainer, palette.surface_low),
+        (ColorRole::SurfaceContainerHigh, palette.surface_high),
+        (ColorRole::SurfaceContainerHighest, palette.surface_high),
+    ] {
+        colors.set_color(role, argb(color));
+    }
+    let reading = crate::fonts::READING;
+    let families = || FontFamilies::new(reading, [crate::fonts::SANS, crate::fonts::EMOJI]);
+    let mut typography = Typography::default();
+    typography.brand = families();
+    typography.plain = families();
+    theme.typography = typography;
+    theme.motion = if crate::theme::expressive() { MotionScheme::Expressive } else { MotionScheme::Standard };
+    theme
+}
+
+/// Install Reze's theme before the first window opens.
+pub fn init(palette: &Palette, cx: &mut App) {
+    gpui_material_foundation::MaterialRoot::init(theme(palette), cx);
+}
+
+/// Give `window`'s controls `palette` (its scheme can differ from another window's).
+pub fn apply(palette: &Palette, window: &mut Window, cx: &mut App) {
+    gpui_material_foundation::set_window_material_theme(Some(theme(palette)), window, cx);
+}

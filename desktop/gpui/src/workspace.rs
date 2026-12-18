@@ -104,6 +104,7 @@ impl Workspace {
                 tab.update(cx, |view, cx| view.set_palette(palette.clone(), cx));
             }
             self.style_fields(cx);
+            crate::material::apply(&palette, window, cx);
             cx.notify();
         }
     }
@@ -457,52 +458,33 @@ impl Workspace {
             .gap(px(6.0))
             .when(mac, |d| d.pl(px(76.0)))
             .child(
-                round_button("sidebar", if self.sidebar { "SidebarSimple" } else { "SidebarClosed" }, "Workspace folders", &p, true, self.sidebar)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                crate::chrome::round_button("sidebar", if self.sidebar { "SidebarSimple" } else { "SidebarClosed" }, "Workspace folders", &p, self.sidebar, crate::chrome::act(cx, |this, _, cx| {
                         this.sidebar = !this.sidebar;
                         cx.notify();
                     })),
             )
-            .child(icon_button("open-folder", "FolderOpen", "Open folder", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_dialog(window, cx))))
-            .child(labeled_button("open-note", "File", "Open note", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_dialog(window, cx))))
-            .child(icon_button("save", "FloppyDisk", "Save note", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save(window, cx))))
-            .child(icon_button("undo", "Undo", "Undo", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo(cx))))
-            .child(icon_button("redo", "Redo", "Redo", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.redo(cx))));
+            .child(crate::chrome::icon_button("open-folder", "FolderOpen", "Open folder", &p, crate::chrome::act(cx, |this, window, cx| this.open_folder_dialog(window, cx))))
+            .child(crate::chrome::labeled_button("open-note", "File", "Open note", &p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx))))
+            .child(crate::chrome::icon_button("save", "FloppyDisk", "Save note", &p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx))))
+            .child(crate::chrome::icon_button("undo", "Undo", "Undo", &p, crate::chrome::act(cx, |this, _, cx| this.undo(cx))))
+            .child(crate::chrome::icon_button("redo", "Redo", "Redo", &p, crate::chrome::act(cx, |this, _, cx| this.redo(cx))));
         let right = div()
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(icon_button("find", "MagnifyingGlass", "Find in note", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_find(false, window, cx))))
-            .child(icon_button("repair", "Wrench", "Fix LaTeX", &p))
-            .child(icon_button("share", "ShareNetwork", "Share note", &p))
-            .child(icon_button("more", "More", "More note actions", &p))
-            .child(
-                div()
-                    .id("export")
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .h(px(46.0))
-                    .px(px(20.0))
-                    .rounded_full()
-                    .bg(p.primary)
-                    .text_color(p.on_primary)
-                    .font_weight(FontWeight(650.0))
-                    .cursor_pointer()
-                    .hover(|s| s.opacity(0.92))
-                    .active(|s| s.opacity(0.84))
-                    .child(svg().path("icons/Export.svg").size(px(20.0)).text_color(p.on_primary))
-                    .child("Export")
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.export_pdf(window, cx))),
-            )
-            .child(icon_button("settings", "GearSix", "Settings", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .child(crate::chrome::icon_button("find", "MagnifyingGlass", "Find in note", &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))))
+            .child(crate::chrome::icon_button("repair", "Wrench", "Fix LaTeX", &p, crate::chrome::nothing))
+            .child(crate::chrome::icon_button("share", "ShareNetwork", "Share note", &p, crate::chrome::nothing))
+            .child(crate::chrome::icon_button("more", "More", "More note actions", &p, crate::chrome::nothing))
+            .child(crate::chrome::filled_button("export", "Export", "Export", &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx))))
+            .child(crate::chrome::icon_button("settings", "GearSix", "Settings", &p, crate::chrome::act(cx, |this, _, cx| {
                 this.settings_open = true;
                 cx.notify();
             })))
             .when(!mac, |d| {
-                d.child(icon_button("minimize", "Minimize", "Minimize", &p).on_click(|_, window, _| window.minimize_window()))
-                    .child(icon_button("maximize", "Maximize", "Maximize", &p).on_click(|_, window, _| window.zoom_window()))
-                    .child(icon_button("close", "X", "Close", &p).on_click(|_, window, _| window.remove_window()))
+                d.child(crate::chrome::icon_button("minimize", "Minimize", "Minimize", &p, |window: &mut Window, _: &mut App| window.minimize_window()))
+                    .child(crate::chrome::icon_button("maximize", "Maximize", "Maximize", &p, |window: &mut Window, _: &mut App| window.zoom_window()))
+                    .child(crate::chrome::icon_button("close", "X", "Close", &p, |window: &mut Window, _: &mut App| window.remove_window()))
             });
         let _ = window;
         div()
@@ -567,7 +549,7 @@ impl Workspace {
                     ),
             );
         }
-        strip = strip.child(icon_button("new-tab", "Plus", "New note", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_note(window, cx))));
+        strip = strip.child(crate::chrome::icon_button("new-tab", "Plus", "New note", &p, crate::chrome::act(cx, |this, window, cx| this.new_note(window, cx))));
         strip.into_any_element()
     }
 
@@ -603,15 +585,15 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(icon_button("zoom-out", "Minimize", "Zoom out", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.zoom(-0.1, window, cx))))
+            .child(crate::chrome::icon_button("zoom-out", "Minimize", "Zoom out", &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
             .child(
                 div().w(px(150.0)).h(px(14.0)).rounded_full().bg(Palette::alpha(p.primary, 0.18)).child(
                     div().h_full().rounded_full().bg(p.primary).w(px(150.0 * ((zoom - 0.5) / 2.5).clamp(0.04, 1.0))),
                 ),
             )
-            .child(icon_button("zoom-in", "Plus", "Zoom in", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.zoom(0.1, window, cx))))
+            .child(crate::chrome::icon_button("zoom-in", "Plus", "Zoom in", &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
             .child(div().h(px(40.0)).px(px(22.0)).flex().items_center().rounded(px(12.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(percent))
-            .child(icon_button("fullscreen", "Fullscreen", "Fullscreen", &p).on_click(|_, window, _| window.toggle_fullscreen()));
+            .child(crate::chrome::icon_button("fullscreen", "Fullscreen", "Fullscreen", &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()));
         div()
             .flex()
             .items_center()
@@ -854,21 +836,21 @@ impl Workspace {
                     .child(toggle("case", "MatchCase", options.case).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(0, cx))))
                     .child(toggle("word", "WholeWord", options.word).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(1, cx))))
                     .child(toggle("regex", "Regex", options.regex).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(2, cx))))
-                    .child(icon_button("find-prev", "FindPrevious", "Previous match", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(crate::chrome::icon_button("find-prev", "FindPrevious", "Previous match", &p, crate::chrome::act(cx, |this, _, cx| {
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.find_step(false, cx));
                         }
                     })))
-                    .child(icon_button("find-next", "FindNext", "Next match", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(crate::chrome::icon_button("find-next", "FindNext", "Next match", &p, crate::chrome::act(cx, |this, _, cx| {
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.find_step(true, cx));
                         }
                     })))
-                    .child(icon_button("find-replace", "FindReplace", "Replace", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(crate::chrome::icon_button("find-replace", "FindReplace", "Replace", &p, crate::chrome::act(cx, |this, _, cx| {
                         this.replace_open = !this.replace_open;
                         cx.notify();
                     })))
-                    .child(icon_button("find-close", "X", "Close", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_find(window, cx)))),
+                    .child(crate::chrome::icon_button("find-close", "X", "Close", &p, crate::chrome::act(cx, |this, window, cx| this.close_find(window, cx)))),
             );
         if self.replace_open {
             bar = bar.child(
@@ -877,13 +859,13 @@ impl Workspace {
                     .items_center()
                     .gap(px(6.0))
                     .child(field_box(self.replace.clone()))
-                    .child(text_button("replace-one", "Replace", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(crate::chrome::text_button("replace-one", "Replace", &p, crate::chrome::act(cx, |this, _, cx| {
                         let with = this.replace.read(cx).text.clone();
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.replace(&with, false, cx));
                         }
                     })))
-                    .child(text_button("replace-all", "Replace all", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(crate::chrome::text_button("replace-all", "Replace all", &p, crate::chrome::act(cx, |this, _, cx| {
                         let with = this.replace.read(cx).text.clone();
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.replace(&with, true, cx));
@@ -905,75 +887,6 @@ pub fn is_dark(appearance: WindowAppearance) -> bool {
 }
 
 /// A 46 px round icon button with Material's hover and press state layers.
-pub fn icon_button(id: &'static str, icon: &'static str, label: &'static str, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    let text = p.text;
-    div()
-        .id(id)
-        .size(px(46.0))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .cursor_pointer()
-        .hover(move |s| s.bg(Palette::alpha(text, 0.08)))
-        .active(move |s| s.bg(Palette::alpha(text, 0.12)))
-        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into())).into())
-        .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(22.0)).text_color(text))
-}
-
-fn round_button(id: &'static str, icon: &'static str, label: &'static str, p: &Palette, filled: bool, on: bool) -> gpui::Stateful<gpui::Div> {
-    let (bg, fg) = if filled && on { (p.primary, p.on_primary) } else { (p.secondary_container, p.on_secondary_container) };
-    div()
-        .id(id)
-        .size(px(50.0))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(bg)
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.9))
-        .active(|s| s.opacity(0.82))
-        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into())).into())
-        .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(22.0)).text_color(fg))
-}
-
-fn labeled_button(id: &'static str, icon: &'static str, label: &'static str, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    let text = p.text;
-    div()
-        .id(id)
-        .h(px(46.0))
-        .px(px(14.0))
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .rounded_full()
-        .cursor_pointer()
-        .text_color(text)
-        .text_size(px(16.0))
-        .hover(move |s| s.bg(Palette::alpha(text, 0.08)))
-        .active(move |s| s.bg(Palette::alpha(text, 0.12)))
-        .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(22.0)).text_color(text))
-        .child(label)
-}
-
-fn text_button(id: &'static str, label: &'static str, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .h(px(40.0))
-        .px(px(18.0))
-        .flex()
-        .items_center()
-        .rounded_full()
-        .bg(p.secondary_container)
-        .text_color(p.on_secondary_container)
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.9))
-        .child(label)
-}
-
 impl Focusable for Workspace {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
