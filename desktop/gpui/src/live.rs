@@ -1,0 +1,502 @@
+//! Live and Source: the note's own text as the editor lays it out, one
+//! page item per line, styled by the shared engine's Live layout
+//! (`smd_document::live_layout`). Live hides Markdown markers away from
+//! the caret's line, draws bullets and task boxes, and shows formulas,
+//! tables, pictures and diagrams in place until the caret enters them, as
+//! the GTK editor does. Source shows every character, coloured.
+//!
+//! Offsets are the note's bytes, so the caret and selection are the
+//! note's own.
+
+use std::ops::Range;
+
+use gpui::{FontWeight, Hsla, SharedString, TextAlign};
+use smd_document::{LiveDecoration, LiveElement, LiveStyle};
+
+use crate::page::{Card, CardKind, Item, ItemKind, Page};
+use crate::palette::Palette;
+use crate::read::{self, Context, HEADINGS};
+use crate::richtext::{BoxContent, Look, Paragraph, Piece};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Flavor {
+    Live,
+    Source,
+}
+
+/// Character offsets (as `live_elements` gives them) to byte offsets.
+fn char_to_byte(text: &str, chars: &[i32]) -> Vec<usize> {
+    let mut wanted: Vec<(usize, i32)> = chars.iter().copied().enumerate().collect();
+    wanted.sort_by_key(|(_, c)| *c);
+    let mut out = vec![text.len(); chars.len()];
+    let mut iter = text.char_indices().enumerate().peekable();
+    for (index, target) in wanted {
+        while let Some(&(count, (_, _))) = iter.peek() {
+            if count as i32 >= target {
+                break;
+            }
+            iter.next();
+        }
+        out[index] = iter.peek().map_or(text.len(), |(_, (byte, _))| *byte);
+    }
+    out
+}
+
+struct Element {
+    range: Range<usize>,
+    element: LiveElement,
+}
+
+/// Build the editor's page for `text` with the caret (or selection) at
+/// `active` (Live shows that place's Markdown).
+pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context) -> Page {
+    let palette = cx.palette;
+    let em = cx.size;
+    let (spans, decorations) = smd_document::live_layout(text, true);
+    let mut page = Page { text: text.to_owned(), ..Default::default() };
+
+    // Live's widgets, by byte range.
+    let mut elements: Vec<Element> = Vec::new();
+    if flavor == Flavor::Live {
+        let raw = smd_document::live_elements_html(text);
+        let bounds: Vec<i32> = raw.iter().flat_map(|(range, _)| [range.start, range.end]).collect();
+        let bytes = char_to_byte(text, &bounds);
+        for (index, (_, element)) in raw.into_iter().enumerate() {
+            let range = bytes[2 * index]..bytes[2 * index + 1];
+            elements.push(Element { range, element });
+        }
+    }
+    let touches = |range: &Range<usize>| active.start <= range.end && active.end >= range.start;
+
+    // Cards from decorations, and per-line extras.
+    let mut card_ranges: Vec<(Range<usize>, usize)> = Vec::new();
+    let mut heading_rules: Vec<Range<usize>> = Vec::new();
+    let mut rules: Vec<Range<usize>> = Vec::new();
+    let mut bullets: Vec<(usize, u8)> = Vec::new();
+    for decoration in &decorations {
+        match decoration {
+            LiveDecoration::Callout(range, kind) => {
+                let accent = callout_accent(palette, kind);
+                page.cards.push(Card { kind: CardKind::Callout { accent, icon: (flavor == Flavor::Live).then(|| read::callout_icon(kind)) }, fill: read::callout_fill(palette, accent) });
+                card_ranges.push((range.clone(), page.cards.len() - 1));
+            }
+            LiveDecoration::Quote(range) => {
+                let fill = read::mix(palette.surface, palette.muted, if palette.dark { 0.10 } else { 0.06 });
+                page.cards.push(Card { kind: CardKind::Quote { accent: Palette::alpha(palette.muted, 0.7) }, fill });
+                card_ranges.push((range.clone(), page.cards.len() - 1));
+            }
+            LiveDecoration::HeadingRule(range) => heading_rules.push(range.clone()),
+            LiveDecoration::Rule(range) => rules.push(range.clone()),
+            LiveDecoration::Bullet(range, depth) => bullets.push((range.start, *depth)),
+        }
+    }
+
+    // Lines.
+    let mut line_start = 0usize;
+    let mut skip_until = 0usize;
+    let mut code_fence: Option<usize> = None;
+    let lines: Vec<Range<usize>> = {
+        let mut out = Vec::new();
+        for (at, _) in text.match_indices('\n') {
+            out.push(line_start..at);
+            line_start = at + 1;
+        }
+        out.push(line_start..text.len());
+        out
+    };
+    for line in lines {
+        if line.start < skip_until {
+            continue;
+        }
+        let line_text = &text[line.clone()];
+        // A widget that starts here and is not being edited replaces its lines.
+        if let Some(element) = elements.iter().find(|e| e.element.display() && e.range.start >= line.start && e.range.start <= line.end && !touches(&e.range)) {
+            if line.start == element.range.start || line_text[..element.range.start - line.start].trim().is_empty() {
+                if let Some(mut item) = widget_item(&element.element, element.range.clone(), cx) {
+                    item.card = card_ranges.iter().find(|(r, _)| r.start <= line.start && r.end >= line.start).map(|(_, c)| *c);
+                    if item.card.is_some() {
+                        item.left = 22.0;
+                    }
+                    page.items.push(item);
+                    // The rest of the widget's last line is skipped with it.
+                    let end_line = text[element.range.end..].find('\n').map_or(text.len(), |at| element.range.end + at);
+                    skip_until = end_line + 1;
+                    continue;
+                }
+            }
+        }
+        let is_active = touches(&line);
+        let fence = line_text.trim_start().starts_with("```") || line_text.trim_start().starts_with("~~~");
+        let in_code = code_fence.is_some() || fence;
+        if fence {
+            code_fence = if code_fence.is_some() { None } else { Some(line.start) };
+        }
+        // A rule line shows as a rule away from the caret.
+        if flavor == Flavor::Live && !is_active && rules.iter().any(|r| r.start == line.start) {
+            let mut item = Item::new(ItemKind::Rule { color: palette.outline }, line.clone());
+            item.above = 0.6 * em;
+            item.below = 0.6 * em;
+            page.items.push(item);
+            continue;
+        }
+        let line_spans: Vec<&smd_document::LiveSpan> = spans.iter().filter(|s| s.bytes.start < line.end.max(line.start + 1) && s.bytes.end > line.start).collect();
+        let mut paragraph = Paragraph { pieces: Vec::new(), leading: cx.leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: em };
+        let mut base = cx.body();
+        let mut above = 0.0;
+        let mut below = 0.0;
+        let mut left = 0.0;
+        if in_code {
+            base = cx.mono(0.88);
+            paragraph.leading = 1.5;
+        }
+        for span in &line_spans {
+            match span.style {
+                LiveStyle::Heading(level) => {
+                    let (scale, weight, leading, a, b) = HEADINGS[(level.clamp(1, 6) - 1) as usize];
+                    if flavor == Flavor::Live {
+                        base.size = em * scale;
+                        paragraph.leading = leading;
+                        above = a * base.size * 0.6;
+                        below = b * base.size * 0.4;
+                    }
+                    base.weight = FontWeight(f32::from(weight));
+                    base.color = palette.heading;
+                }
+                LiveStyle::Properties => {
+                    base.size = em * 0.86;
+                    base.color = palette.muted;
+                }
+                LiveStyle::Blank if flavor == Flavor::Live => {
+                    paragraph.empty_size = em * 0.55;
+                }
+                LiveStyle::ListItem(depth, _) if flavor == Flavor::Live => {
+                    left = 30.0 * f32::from(depth.saturating_sub(1));
+                }
+                _ => {}
+            }
+        }
+        // Inline widgets on this line (formulas, pictures) away from the caret.
+        let inline: Vec<&Element> = elements
+            .iter()
+            .filter(|e| !e.element.display() && e.range.start >= line.start && e.range.end <= line.end && !touches(&e.range))
+            .collect();
+        // Cut points: span edges and inline widgets.
+        let mut cuts: Vec<usize> = vec![line.start, line.end];
+        for span in &line_spans {
+            cuts.push(span.bytes.start.clamp(line.start, line.end));
+            cuts.push(span.bytes.end.clamp(line.start, line.end));
+        }
+        for e in &inline {
+            cuts.push(e.range.start);
+            cuts.push(e.range.end);
+        }
+        let bullet = bullets.iter().find(|(at, _)| *at >= line.start && *at <= line.end).copied();
+        let task = smd_document::task_box(line_text).map(|(range, done)| (line.start + range.start..line.start + range.end, done));
+        if let Some((range, _)) = &task {
+            cuts.push(range.start);
+            cuts.push(range.end);
+        }
+        cuts.retain(|at| text.is_char_boundary(*at));
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut index = 0;
+        while index + 1 < cuts.len() {
+            let (from, to) = (cuts[index], cuts[index + 1]);
+            index += 1;
+            if from >= to {
+                continue;
+            }
+            if let Some(element) = inline.iter().find(|e| e.range.start == from) {
+                if let Some(piece) = inline_piece(&element.element, element.range.clone(), &base, cx) {
+                    paragraph.pieces.push(piece);
+                    while index < cuts.len() && cuts[index] < element.range.end {
+                        index += 1;
+                    }
+                    continue;
+                }
+            }
+            let segment = &text[from..to];
+            let active_styles: Vec<LiveStyle> = line_spans.iter().filter(|s| s.bytes.start <= from && s.bytes.end >= to).map(|s| s.style).collect();
+            let marker = active_styles.contains(&LiveStyle::Marker);
+            // Task boxes: `[ ]` drawn as a box in Live.
+            if flavor == Flavor::Live && !is_active {
+                if let Some((range, done)) = &task {
+                    if from == range.start {
+                        paragraph.pieces.push(Piece::Box { width: em * 1.3, height: em, descent: em * 0.2, source: range.clone(), content: BoxContent::Task { done: *done, color: palette.primary }, link: None });
+                        while index < cuts.len() && cuts[index] < range.end {
+                            index += 1;
+                        }
+                        continue;
+                    }
+                }
+            }
+            if marker && flavor == Flavor::Live && !is_active && !in_code {
+                // The bullet stands where "- " was.
+                if let Some((at, _)) = bullet {
+                    if to == at && segment.trim() == "-" || to == at && segment.trim() == "*" || to == at && segment.trim() == "+" {
+                        paragraph.pieces.push(Piece::Box { width: em * 1.2, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary), link: None });
+                        continue;
+                    }
+                }
+                paragraph.pieces.push(Piece::Hidden { source: from..to });
+                continue;
+            }
+            let mut look = base.clone();
+            for style in &active_styles {
+                apply(&mut look, *style, palette, flavor, em);
+            }
+            if marker {
+                look.color = if flavor == Flavor::Source { palette.primary } else { Palette::alpha(palette.muted, 0.8) };
+                look.background = None;
+            }
+            if in_code && flavor == Flavor::Source && !fence {
+                look.color = palette.code_text;
+            }
+            paragraph.pieces.push(Piece::Text { text: SharedString::from(segment.to_owned()), source: from..to, look, replaced: false, link: None });
+        }
+        if paragraph.pieces.is_empty() {
+            paragraph.pieces.push(Piece::Hidden { source: line.start..line.start });
+        }
+        // Wrapped lines of list items and quotes hang under their text.
+        let prefix = crate::hang::prefix(line_text);
+        if prefix > 0 && flavor == Flavor::Live {
+            paragraph.indent = em * 1.2;
+        } else if prefix > 0 {
+            paragraph.indent = em * 0.55 * text[line.start..line.start + prefix].chars().count() as f32;
+        }
+        // A callout's title line leaves room for its icon.
+        if flavor == Flavor::Live && line_spans.iter().any(|s| s.style == LiveStyle::CalloutTitle) {
+            paragraph.first_indent = em * 1.6;
+        }
+        let mut item = Item::new(ItemKind::Text(vec![paragraph]), line.clone());
+        item.above = above;
+        item.below = below;
+        item.left = left;
+        if in_code && flavor == Flavor::Live {
+            item.left += 4.0;
+        }
+        item.card = card_ranges.iter().find(|(r, _)| r.start <= line.start && line.start < r.end.max(r.start + 1)).map(|(_, c)| *c);
+        if item.card.is_some() {
+            item.left += 22.0;
+            item.right += 8.0;
+        }
+        if flavor == Flavor::Live && heading_rules.iter().any(|r| r.start <= line.start && r.end >= line.end) {
+            item.underline = Some(palette.outline);
+        }
+        page.items.push(item);
+    }
+    // Code blocks get a well in Live.
+    if flavor == Flavor::Live {
+        code_wells(&mut page, text, palette);
+    }
+    page
+}
+
+/// Put each fenced block's lines (fences included) on a code card.
+fn code_wells(page: &mut Page, text: &str, palette: &Palette) {
+    let mut open: Option<usize> = None;
+    let mut index = 0;
+    while index < page.items.len() {
+        let line = &text[page.items[index].source.clone()];
+        let fence = line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
+        if fence && open.is_none() {
+            if page.items[index].card.is_none() {
+                page.cards.push(Card { kind: CardKind::Code { fill: palette.code_bg, border: palette.code_border }, fill: palette.code_bg });
+                open = Some(page.cards.len() - 1);
+            }
+        }
+        if let Some(card) = open {
+            page.items[index].card = Some(card);
+            page.items[index].left = 4.0;
+        }
+        if fence && open.is_some() && index > 0 && page.items[index - 1].card == open {
+            open = None;
+        }
+        index += 1;
+    }
+}
+
+fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
+    let (dark, light): (u32, u32) = match read::callout_family(kind) {
+        "tip" | "success" => (0x39aa7a, 0x1b6948),
+        "warning" => (0xd49a3d, 0x7d520d),
+        "error" => (0xdf6f72, 0xa52b30),
+        "info" | "question" => (0x65a7e6, 0x245d92),
+        "example" => (0xad8be3, 0x6b3998),
+        _ => return palette.primary,
+    };
+    gpui::rgb(if palette.dark { dark } else { light }).into()
+}
+
+fn apply(look: &mut Look, style: LiveStyle, palette: &Palette, flavor: Flavor, em: f32) {
+    match style {
+        LiveStyle::Bold => look.weight = FontWeight(look.weight.0.max(700.0)),
+        LiveStyle::Italic => look.italic = true,
+        LiveStyle::Strike => look.strike = true,
+        LiveStyle::Code => {
+            look.family = crate::fonts::MONO.into();
+            look.size *= 0.9;
+            look.color = palette.code_text;
+            if flavor == Flavor::Live {
+                look.background = Some(palette.code_bg);
+            }
+        }
+        LiveStyle::Math | LiveStyle::MathCommand => {
+            look.color = palette.primary;
+            look.family = crate::fonts::MONO.into();
+            look.size *= 0.92;
+        }
+        LiveStyle::Link => {
+            look.color = palette.link;
+            look.underline = flavor == Flavor::Live;
+        }
+        LiveStyle::CalloutTitle => {
+            look.weight = FontWeight(820.0);
+            look.size = em * 0.92;
+        }
+        _ => {}
+    }
+}
+
+/// An inline widget (formula, small picture) as a box.
+fn inline_piece(element: &LiveElement, range: Range<usize>, base: &Look, cx: &mut Context) -> Option<Piece> {
+    match element {
+        LiveElement::Formula(formula) => {
+            let (content, w, h, d) = cx.formula(&formula.tex, false, base.color, base.size);
+            if cx.formula_failed(&formula.tex, false) {
+                return None;
+            }
+            Some(Piece::Box { width: w, height: h, descent: d, source: range, content, link: None })
+        }
+        LiveElement::Image { target, .. } => {
+            let (content, natural) = cx.picture(target)?;
+            let (w, h) = crate::page::fit(natural, 480.0);
+            Some(Piece::Box { width: w, height: h, descent: 0.0, source: range, content, link: None })
+        }
+        _ => None,
+    }
+}
+
+/// A block widget (display formula, table, picture, diagram) as an item.
+fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> Option<Item> {
+    let em = cx.size;
+    let mut item = match element {
+        LiveElement::Formula(formula) => {
+            let (content, w, h, _) = cx.formula(formula.tex.trim(), true, cx.palette.text, em);
+            if cx.formula_failed(formula.tex.trim(), true) {
+                return None;
+            }
+            Item::new(ItemKind::Figure { content, natural: (w, h), caption: None, link: None }, range.clone())
+        }
+        LiveElement::Image { target, .. } => {
+            let (content, natural) = cx.picture(target)?;
+            Item::new(ItemKind::Figure { content, natural, caption: None, link: None }, range.clone())
+        }
+        LiveElement::Diagram { source, mermaid } => {
+            let language = if *mermaid { "mermaid".to_owned() } else { diagram_language(source) };
+            let body = fenced_body(source);
+            let (content, natural) = cx.figure(&language, &body, 720.0)?;
+            Item::new(ItemKind::Figure { content, natural, caption: None, link: None }, range.clone())
+        }
+        LiveElement::Table(blocks) => {
+            // The table as Read draws it; any click goes back to its Markdown.
+            let markdown = blocks_markdown(blocks);
+            let mut page = read::build(&markdown, cx);
+            let mut table = page.items.drain(..).find(|item| matches!(item.kind, ItemKind::Table(_)))?;
+            rebase(&mut table, range.start);
+            table.source = range.clone();
+            table
+        }
+        LiveElement::Steps(_) => return None,
+    };
+    item.above = 0.8 * em;
+    item.below = 0.8 * em;
+    item.source = range;
+    Some(item)
+}
+
+fn diagram_language(source: &str) -> String {
+    let first = source.lines().next().unwrap_or("");
+    smd_document::fence_language(first.trim_start_matches(['`', '~']).trim())
+}
+
+fn fenced_body(source: &str) -> String {
+    let mut lines: Vec<&str> = source.lines().collect();
+    if lines.first().is_some_and(|l| l.trim_start().starts_with("```") || l.trim_start().starts_with("~~~")) {
+        lines.remove(0);
+    }
+    if lines.last().is_some_and(|l| l.trim_start().starts_with("```") || l.trim_start().starts_with("~~~")) {
+        lines.pop();
+    }
+    lines.join("\n")
+}
+
+/// A table's blocks back as Markdown, for Read's builder.
+fn blocks_markdown(blocks: &[smd_document::Block]) -> String {
+    let mut out = String::new();
+    for (index, block) in blocks.iter().enumerate() {
+        let cells = crate::layout::cells(&block.runs);
+        out.push('|');
+        for cell in &cells {
+            out.push(' ');
+            for run in cell {
+                match run.kind {
+                    smd_document::RunKind::Math => {
+                        out.push('$');
+                        out.push_str(&run.text);
+                        out.push('$');
+                    }
+                    smd_document::RunKind::Code => {
+                        out.push('`');
+                        out.push_str(&run.text);
+                        out.push('`');
+                    }
+                    _ if run.marks & smd_document::BOLD != 0 => {
+                        out.push_str("**");
+                        out.push_str(&run.text.replace('|', "\\|"));
+                        out.push_str("**");
+                    }
+                    _ => out.push_str(&run.text.replace('|', "\\|")),
+                }
+            }
+            out.push_str(" |");
+        }
+        out.push('\n');
+        if index == 0 {
+            out.push('|');
+            for _ in &cells {
+                out.push_str("---|");
+            }
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Point every offset inside `item` at `at` (a widget shown for a range).
+fn rebase(item: &mut Item, at: usize) {
+    let fix = |paragraph: &mut Paragraph| {
+        for piece in &mut paragraph.pieces {
+            match piece {
+                Piece::Text { source, replaced, .. } => {
+                    *source = at..at;
+                    *replaced = true;
+                }
+                Piece::Box { source, .. } | Piece::Hidden { source } => *source = at..at,
+            }
+        }
+    };
+    match &mut item.kind {
+        ItemKind::Text(paragraphs) => paragraphs.iter_mut().for_each(fix),
+        ItemKind::Table(table) => table.rows.iter_mut().flatten().for_each(|cell| fix(&mut cell.paragraph)),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn characters_map_to_bytes() {
+        assert_eq!(super::char_to_byte("aé$x$", &[0, 2, 5]), vec![0, 3, 6]);
+    }
+}

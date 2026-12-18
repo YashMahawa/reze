@@ -1,0 +1,1145 @@
+//! A Reze window, laid out as the GTK app's: the header bar (sidebar,
+//! open folder, open note, save, undo, redo; find, Fix LaTeX, share, more,
+//! Export, Settings and the window controls), the tab strip, the mode bar
+//! (Live, Source, Read, Split; zoom), the side pane (the folder's files or
+//! the note's contents) and the note itself, with the find bar over it.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{
+    div, px, svg, Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable,
+    FontWeight, Hsla, MouseButton, PathPromptOptions, SharedString, Subscription, Window, WindowAppearance,
+};
+
+use crate::actions::*;
+use crate::motion;
+use crate::note_view::{Mode, NoteEvent, NoteView};
+use crate::palette::Palette;
+use crate::text_field::{FieldEvent, TextField};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SidebarTab {
+    Folder,
+    Contents,
+}
+
+pub struct Workspace {
+    tabs: Vec<Entity<NoteView>>,
+    active: usize,
+    sidebar: bool,
+    sidebar_tab: SidebarTab,
+    folder: Option<PathBuf>,
+    tree: Option<crate::workspace_tree::Entry>,
+    expanded: HashSet<PathBuf>,
+    filter: Entity<TextField>,
+    find: Entity<TextField>,
+    replace: Entity<TextField>,
+    find_open: bool,
+    replace_open: bool,
+    find_options: crate::find::Options,
+    pub palette: Palette,
+    focus: FocusHandle,
+    settings_open: bool,
+    settings_page: usize,
+    untitled: usize,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Workspace {
+    pub fn new(paths: Vec<PathBuf>, folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let palette = Palette::resolve(&crate::theme::load(), is_dark(window.appearance()));
+        let filter = cx.new(|cx| TextField::new("Filter this folder", cx));
+        let find = cx.new(|cx| TextField::new("Find in note", cx));
+        let replace = cx.new(|cx| TextField::new("Replace with", cx));
+        let mut subscriptions = vec![
+            cx.observe_window_appearance(window, |this: &mut Self, window, cx| this.refresh_palette(window, cx)),
+            cx.subscribe(&filter, |_, _, _: &FieldEvent, cx| cx.notify()),
+            cx.subscribe_in(&find, window, Self::find_event),
+            cx.subscribe_in(&replace, window, Self::replace_event),
+        ];
+        subscriptions.shrink_to_fit();
+        let mut this = Self {
+            tabs: Vec::new(),
+            active: 0,
+            sidebar: true,
+            sidebar_tab: SidebarTab::Folder,
+            folder: None,
+            tree: None,
+            expanded: HashSet::new(),
+            filter,
+            find,
+            replace,
+            find_open: false,
+            replace_open: false,
+            find_options: Default::default(),
+            palette,
+            focus: cx.focus_handle(),
+            settings_open: false,
+            settings_page: 0,
+            untitled: 0,
+            _subscriptions: subscriptions,
+        };
+        for path in paths {
+            this.open_path(&path, window, cx);
+        }
+        if this.tabs.is_empty() {
+            this.new_note(window, cx);
+        }
+        let folder = folder.or_else(|| this.tabs.first().and_then(|tab| tab.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf)));
+        if let Some(folder) = folder {
+            this.set_folder(folder, cx);
+        }
+        this.style_fields(cx);
+        this
+    }
+
+    fn refresh_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let palette = Palette::resolve(&crate::theme::load(), is_dark(window.appearance()));
+        if palette != self.palette {
+            self.palette = palette.clone();
+            for tab in &self.tabs {
+                tab.update(cx, |view, cx| view.set_palette(palette.clone(), cx));
+            }
+            self.style_fields(cx);
+            cx.notify();
+        }
+    }
+
+    fn style_fields(&mut self, cx: &mut Context<Self>) {
+        let p = self.palette.clone();
+        for field in [&self.filter, &self.find, &self.replace] {
+            field.update(cx, |field, cx| {
+                field.set_colors(p.text, p.muted, p.primary);
+                cx.notify();
+            });
+        }
+    }
+
+    // ---- Tabs ---------------------------------------------------------------
+
+    fn current(&self) -> Option<&Entity<NoteView>> {
+        self.tabs.get(self.active)
+    }
+
+    fn add_tab(&mut self, view: Entity<NoteView>, window: &mut Window, cx: &mut Context<Self>) {
+        let subscription = cx.subscribe_in(&view, window, |this, view, event: &NoteEvent, window, cx| match event {
+            NoteEvent::Edited | NoteEvent::Saved => {
+                this.persist(cx);
+                cx.notify();
+            }
+            NoteEvent::OpenLink(target) => this.follow_link(view.clone(), target.clone(), window, cx),
+        });
+        self._subscriptions.push(subscription);
+        // The startup Untitled gives way to the first opened note, as GTK.
+        if self.tabs.len() == 1 && self.tabs[0].read(cx).path.is_none() && !self.tabs[0].read(cx).dirty() && self.tabs[0].read(cx).text.is_empty() {
+            self.tabs.clear();
+        }
+        self.tabs.push(view);
+        self.active = self.tabs.len() - 1;
+        self.focus_note(window, cx);
+        self.persist(cx);
+        cx.notify();
+    }
+
+    fn focus_note(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.current() {
+            let focus = view.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+    }
+
+    pub fn open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self.tabs.iter().position(|tab| tab.read(cx).path.as_deref() == Some(path)) {
+            self.active = index;
+            self.focus_note(window, cx);
+            cx.notify();
+            return;
+        }
+        let palette = self.palette.clone();
+        let mode = crate::settings::default_mode();
+        let _ = palette;
+        let opened = NoteView::open_entity(path, mode, self.palette.clone(), cx);
+        match opened {
+            Ok(view) => {
+                crate::recent::add(path);
+                self.add_tab(view, window, cx);
+            }
+            Err(error) => eprintln!("reze: could not open {}: {error:#}", path.display()),
+        }
+    }
+
+    fn new_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.untitled += 1;
+        let number = self.untitled;
+        let palette = self.palette.clone();
+        let view = cx.new(|cx| {
+            let mut view = NoteView::new(None, String::new(), None, Mode::Live, palette, cx);
+            view.untitled_number = number;
+            view
+        });
+        self.add_tab(view, window, cx);
+    }
+
+    fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        let view = self.tabs[index].clone();
+        let (dirty, has_path) = {
+            let view = view.read(cx);
+            (view.dirty(), view.path.is_some())
+        };
+        if dirty && has_path {
+            // Unsaved edits of a note with a file are saved on close, as autosave would.
+            let _ = view.update(cx, |view, cx| view.save(cx));
+        }
+        if let Some(path) = view.read(cx).path.clone() {
+            crate::closed_tabs::closed(path);
+        }
+        self.tabs.remove(index);
+        if self.tabs.is_empty() {
+            self.new_note(window, cx);
+        }
+        self.active = self.active.min(self.tabs.len() - 1);
+        self.focus_note(window, cx);
+        self.persist(cx);
+        cx.notify();
+    }
+
+    fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index < self.tabs.len() {
+            self.active = index;
+            self.focus_note(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn follow_link(&mut self, view: Entity<NoteView>, target: String, window: &mut Window, cx: &mut Context<Self>) {
+        let target = target.trim().to_owned();
+        if target.starts_with('#') {
+            return;
+        }
+        if target.contains("://") || target.starts_with("mailto:") {
+            cx.open_url(&target);
+            return;
+        }
+        let folder = view.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        if let Some(path) = crate::layout::picture_path(&target, folder.as_deref()) {
+            let path = if path.extension().is_none() { path.with_extension("md") } else { path };
+            if path.is_file() {
+                self.open_path(&path, window, cx);
+            }
+        }
+    }
+
+    /// Keep the session and unsaved drafts, as GTK does after each change.
+    fn persist(&self, cx: &App) {
+        let tabs: Vec<crate::session::Tab> = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                let view = tab.read(cx);
+                crate::session::Tab { path: view.path.clone(), draft: view.dirty().then(|| view.text.clone()) }
+            })
+            .collect();
+        crate::session::write(&[crate::session::Window { tabs, active: self.active }]);
+    }
+
+    // ---- Folder ---------------------------------------------------------------
+
+    fn set_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        self.folder = Some(folder.clone());
+        self.tree = None;
+        cx.spawn(async move |this, cx| {
+            let scanned = cx.background_executor().spawn(async move { crate::workspace_tree::Entry::scan(folder, || false) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.tree = Some(scanned);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // ---- Find -----------------------------------------------------------------
+
+    fn find_event(&mut self, _: &Entity<TextField>, event: &FieldEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.current().cloned() else { return };
+        match event {
+            FieldEvent::Changed(term) => {
+                let options = self.find_options;
+                let term = term.clone();
+                view.update(cx, |view, cx| view.set_find(term, options, cx));
+            }
+            FieldEvent::Submit { back } => view.update(cx, |view, cx| view.find_step(!back, cx)),
+            FieldEvent::Escape => self.close_find(window, cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn replace_event(&mut self, _: &Entity<TextField>, event: &FieldEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.current().cloned() else { return };
+        match event {
+            FieldEvent::Submit { back } => {
+                let with = self.replace.read(cx).text.clone();
+                let all = *back;
+                view.update(cx, |view, cx| view.replace(&with, all, cx));
+            }
+            FieldEvent::Escape => self.close_find(window, cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_open = true;
+        self.replace_open = replace || self.replace_open;
+        // The selected words become the search, as GTK.
+        if let Some(view) = self.current() {
+            let (text, selection) = {
+                let view = view.read(cx);
+                (view.text.clone(), view.selection())
+            };
+            if !selection.is_empty() && !text[selection.clone()].contains('\n') {
+                let term = text[selection].to_owned();
+                self.find.update(cx, |field, cx| field.set_text(&term, cx));
+            }
+        }
+        let term = self.find.read(cx).text.clone();
+        let options = self.find_options;
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| view.set_find(term, options, cx));
+        }
+        let focus = self.find.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_open = false;
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| view.close_find(cx));
+        }
+        self.focus_note(window, cx);
+        cx.notify();
+    }
+
+    fn toggle_option(&mut self, which: u8, cx: &mut Context<Self>) {
+        match which {
+            0 => self.find_options.case = !self.find_options.case,
+            1 => self.find_options.word = !self.find_options.word,
+            _ => self.find_options.regex = !self.find_options.regex,
+        }
+        let term = self.find.read(cx).text.clone();
+        let options = self.find_options;
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| view.set_find(term, options, cx));
+        }
+        cx.notify();
+    }
+
+    // ---- Commands ---------------------------------------------------------------
+
+    fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Open".into()) });
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await {
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        for path in paths {
+                            this.open_path(&path, window, cx);
+                        }
+                    });
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn open_folder_dialog(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Open folder".into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(mut paths))) = paths.await {
+                if let Some(folder) = paths.pop() {
+                    let _ = this.update(cx, |this, cx| {
+                        this.sidebar = true;
+                        this.sidebar_tab = SidebarTab::Folder;
+                        this.set_folder(folder, cx);
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.current().cloned() else { return };
+        if view.read(cx).path.is_none() {
+            self.save_as(window, cx);
+            return;
+        }
+        if let Err(error) = view.update(cx, |view, cx| view.save(cx)) {
+            eprintln!("reze: could not save: {error:#}");
+        }
+    }
+
+    fn save_as(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.current().cloned() else { return };
+        let directory = view.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.folder.clone()).or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
+        let name = view.read(cx).path.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled.md".into());
+        let chosen = cx.prompt_for_new_path(&directory, Some(&name));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(path))) = chosen.await {
+                let _ = view.update(cx, |view, cx| {
+                    if let Err(error) = view.save_as(path, cx) {
+                        eprintln!("reze: could not save: {error:#}");
+                    }
+                });
+                let _ = this.update(cx, |_, cx| cx.notify());
+            }
+        })
+        .detach();
+    }
+
+    fn export_pdf(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.current().cloned() else { return };
+        let (text, path) = {
+            let view = view.read(cx);
+            (view.text.clone(), view.path.clone())
+        };
+        let directory = path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
+        let stem = path.as_deref().and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
+        let chosen = cx.prompt_for_new_path(&directory, Some(&format!("{stem}.pdf")));
+        cx.spawn(async move |_, cx| {
+            if let Ok(Ok(Some(target))) = chosen.await {
+                let folder = path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+                let result = cx.background_executor().spawn(async move { crate::export::pdf(&text, folder.as_deref(), &target) }).await;
+                if let Err(error) = result {
+                    eprintln!("reze: PDF export failed: {error:#}");
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| view.set_mode(mode, window, cx));
+        }
+        crate::settings::set_default_mode(mode);
+        cx.notify();
+    }
+
+    fn undo(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| view.undo(cx));
+        }
+    }
+
+    fn redo(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| view.redo(cx));
+        }
+    }
+
+    // ---- Drawing ----------------------------------------------------------------
+
+    fn header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let mac = cfg!(target_os = "macos");
+        let left = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .when(mac, |d| d.pl(px(76.0)))
+            .child(
+                round_button("sidebar", if self.sidebar { "SidebarSimple" } else { "SidebarClosed" }, "Workspace folders", &p, true, self.sidebar)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.sidebar = !this.sidebar;
+                        cx.notify();
+                    })),
+            )
+            .child(icon_button("open-folder", "FolderOpen", "Open folder", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_dialog(window, cx))))
+            .child(labeled_button("open-note", "File", "Open note", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_dialog(window, cx))))
+            .child(icon_button("save", "FloppyDisk", "Save note", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save(window, cx))))
+            .child(icon_button("undo", "Undo", "Undo", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo(cx))))
+            .child(icon_button("redo", "Redo", "Redo", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.redo(cx))));
+        let right = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(icon_button("find", "MagnifyingGlass", "Find in note", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_find(false, window, cx))))
+            .child(icon_button("repair", "Wrench", "Fix LaTeX", &p))
+            .child(icon_button("share", "ShareNetwork", "Share note", &p))
+            .child(icon_button("more", "More", "More note actions", &p))
+            .child(
+                div()
+                    .id("export")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .h(px(46.0))
+                    .px(px(20.0))
+                    .rounded_full()
+                    .bg(p.primary)
+                    .text_color(p.on_primary)
+                    .font_weight(FontWeight(650.0))
+                    .cursor_pointer()
+                    .hover(|s| s.opacity(0.92))
+                    .active(|s| s.opacity(0.84))
+                    .child(svg().path("icons/Export.svg").size(px(20.0)).text_color(p.on_primary))
+                    .child("Export")
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.export_pdf(window, cx))),
+            )
+            .child(icon_button("settings", "GearSix", "Settings", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.settings_open = true;
+                cx.notify();
+            })))
+            .when(!mac, |d| {
+                d.child(icon_button("minimize", "Minimize", "Minimize", &p).on_click(|_, window, _| window.minimize_window()))
+                    .child(icon_button("maximize", "Maximize", "Maximize", &p).on_click(|_, window, _| window.zoom_window()))
+                    .child(icon_button("close", "X", "Close", &p).on_click(|_, window, _| window.remove_window()))
+            });
+        let _ = window;
+        div()
+            .id("header")
+            .flex()
+            .items_center()
+            .justify_between()
+            .h(px(74.0))
+            .px(px(14.0))
+            .bg(p.surface_low)
+            .on_mouse_down(MouseButton::Left, |event, window, _| {
+                if event.click_count == 2 {
+                    window.zoom_window();
+                } else {
+                    window.start_window_move();
+                }
+            })
+            .child(left)
+            .child(right)
+            .into_any_element()
+    }
+
+    fn tab_strip(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let mut strip = div().id("tabs").flex().items_center().gap(px(8.0)).h(px(54.0)).px(px(18.0)).bg(p.surface).overflow_x_scroll();
+        for (index, tab) in self.tabs.iter().enumerate() {
+            let view = tab.read(cx);
+            let active = index == self.active;
+            let title = if view.dirty() { format!("{} •", view.title()) } else { view.title() };
+            strip = strip.child(
+                div()
+                    .id(("tab", index))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .h(px(44.0))
+                    .pl(px(28.0))
+                    .pr(px(12.0))
+                    .min_w(px(180.0))
+                    .justify_between()
+                    .rounded_full()
+                    .when(active, |d| d.bg(p.primary_container).text_color(p.on_primary_container))
+                    .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.activate(index, window, cx)))
+                    .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx)))
+                    .child(div().text_size(px(16.0)).child(title))
+                    .child(
+                        div()
+                            .id(("close-tab", index))
+                            .size(px(28.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
+                            .child(svg().path("icons/X.svg").size(px(16.0)).text_color(if active { p.on_primary_container } else { p.text }))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.close_tab(index, window, cx)
+                            })),
+                    ),
+            );
+        }
+        strip = strip.child(icon_button("new-tab", "Plus", "New note", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_note(window, cx))));
+        strip.into_any_element()
+    }
+
+    fn mode_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
+        let zoom = self.current().map(|view| view.read(cx).zoom).unwrap_or(1.0);
+        let mut modes = div().flex().items_center().gap(px(6.0));
+        for (index, each) in Mode::ALL.into_iter().enumerate() {
+            let active = each == mode;
+            let pill = div()
+                .id(("mode", index))
+                .h(px(40.0))
+                .px(px(20.0))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .text_size(px(16.0))
+                .cursor_pointer()
+                .when(active, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
+                .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                .child(each.label())
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_mode(each, window, cx)));
+            let pill = if active {
+                pill.with_animation(("mode-in", index + 10 * (mode as usize)), Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized), |el, delta| el.opacity(0.4 + 0.6 * delta)).into_any_element()
+            } else {
+                pill.into_any_element()
+            };
+            modes = modes.child(pill);
+        }
+        let percent = format!("{}%", (zoom * 100.0).round());
+        let zoom_bar = div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .child(icon_button("zoom-out", "Minimize", "Zoom out", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.zoom(-0.1, window, cx))))
+            .child(
+                div().w(px(150.0)).h(px(14.0)).rounded_full().bg(Palette::alpha(p.primary, 0.18)).child(
+                    div().h_full().rounded_full().bg(p.primary).w(px(150.0 * ((zoom - 0.5) / 2.5).clamp(0.04, 1.0))),
+                ),
+            )
+            .child(icon_button("zoom-in", "Plus", "Zoom in", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.zoom(0.1, window, cx))))
+            .child(div().h(px(40.0)).px(px(22.0)).flex().items_center().rounded(px(12.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(percent))
+            .child(icon_button("fullscreen", "Fullscreen", "Fullscreen", &p).on_click(|_, window, _| window.toggle_fullscreen()));
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .h(px(64.0))
+            .px(px(18.0))
+            .bg(Palette::alpha(p.surface_low, 1.0))
+            .border_b_1()
+            .border_color(Palette::alpha(p.outline, 0.5))
+            .child(modes)
+            .child(zoom_bar)
+            .into_any_element()
+    }
+
+    fn zoom(&mut self, by: f32, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| {
+                view.zoom = (view.zoom + by).clamp(0.5, 3.0);
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
+    fn sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let tab = self.sidebar_tab;
+        let chip = |id: &'static str, label: &'static str, on: bool| {
+            div()
+                .id(id)
+                .h(px(42.0))
+                .px(px(20.0))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .cursor_pointer()
+                .when(on, |d| d.bg(p.primary).text_color(p.on_primary))
+                .when(!on, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
+                .child(label)
+        };
+        let chips = div()
+            .flex()
+            .gap(px(6.0))
+            .child(chip("chip-folder", "Folder", tab == SidebarTab::Folder).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.sidebar_tab = SidebarTab::Folder;
+                cx.notify();
+            })))
+            .child(chip("chip-contents", "Contents", tab == SidebarTab::Contents).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.sidebar_tab = SidebarTab::Contents;
+                cx.notify();
+            })));
+        let body = match tab {
+            SidebarTab::Folder => self.folder_list(cx),
+            SidebarTab::Contents => self.contents_list(cx),
+        };
+        div()
+            .w(px(320.0))
+            .h_full()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .bg(p.surface_low)
+            .border_r_1()
+            .border_color(Palette::alpha(p.outline, 0.6))
+            .px(px(12.0))
+            .pt(px(18.0))
+            .pb(px(12.0))
+            .gap(px(12.0))
+            .child(div().px(px(6.0)).text_size(px(21.0)).font_weight(FontWeight(750.0)).text_color(p.text).child("Your files"))
+            .child(chips)
+            .child(div().flex_1().min_h(px(0.0)).child(body))
+            .child(
+                div()
+                    .id("new-window")
+                    .h(px(44.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(p.secondary_container)
+                    .text_color(p.on_secondary_container)
+                    .cursor_pointer()
+                    .hover(|s| s.opacity(0.9))
+                    .child("New window")
+                    .on_click(|_, _, cx| cx.dispatch_action(&NewWindow)),
+            )
+            .with_animation("sidebar-in", Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta))
+            .into_any_element()
+    }
+
+    fn folder_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let filter = self.filter.read(cx).text.to_lowercase();
+        let folder_name = self.folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "No folder".into());
+        let current = self.current().and_then(|view| view.read(cx).path.clone());
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if let Some(tree) = &self.tree {
+            let mut stack: Vec<(&crate::workspace_tree::Entry, usize)> = tree.children.iter().rev().map(|child| (child, 0)).collect();
+            while let Some((entry, depth)) = stack.pop() {
+                let is_dir = !entry.children.is_empty() || entry.path.is_dir();
+                let name = entry.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if !filter.is_empty() && !is_dir && !name.to_lowercase().contains(&filter) {
+                    continue;
+                }
+                let open = is_dir && (self.expanded.contains(&entry.path) || !filter.is_empty());
+                let selected = current.as_deref() == Some(entry.path.as_path());
+                let path = entry.path.clone();
+                let row = div()
+                    .id(SharedString::from(format!("row-{}", entry.path.display())))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .h(px(46.0))
+                    .pl(px(8.0 + 20.0 * depth as f32))
+                    .pr(px(12.0))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_size(px(16.0))
+                    .when(selected, |d| d.bg(p.primary_container).text_color(p.on_primary_container).font_weight(FontWeight(650.0)))
+                    .when(!selected, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                    .when(is_dir, |d| d.child(svg().path("icons/CaretDown.svg").size(px(14.0)).text_color(p.muted).when(!open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(-std::f32::consts::FRAC_PI_2))))))
+                    .when(!is_dir, |d| d.child(div().w(px(14.0))))
+                    .child(svg().path(if is_dir { "icons/FolderOpen.svg" } else { "icons/File.svg" }).size(px(18.0)).text_color(if is_dir { p.tertiary } else { p.muted }))
+                    .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(name))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        if is_dir {
+                            if !this.expanded.remove(&path) {
+                                this.expanded.insert(path.clone());
+                            }
+                            cx.notify();
+                        } else {
+                            this.open_path(&path, window, cx);
+                        }
+                    }));
+                rows.push(row.into_any_element());
+                if open {
+                    for child in entry.children.iter().rev() {
+                        stack.push((child, depth + 1));
+                    }
+                }
+            }
+        }
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(div().px(px(6.0)).text_size(px(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .h(px(48.0))
+                    .px(px(14.0))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(p.outline)
+                    .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.muted))
+                    .child(self.filter.clone()),
+            )
+            .child(
+                div()
+                    .id("search-notes")
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .h(px(44.0))
+                    .px(px(18.0))
+                    .rounded_full()
+                    .bg(p.secondary_container)
+                    .text_color(p.on_secondary_container)
+                    .cursor_pointer()
+                    .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.on_secondary_container))
+                    .child("Search across notes"),
+            )
+            .child(div().id("tree").flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows))
+            .into_any_element()
+    }
+
+    fn contents_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let Some(view) = self.current().cloned() else { return div().into_any_element() };
+        let headings = crate::read::outline(&view.read(cx).text);
+        let rows = headings.into_iter().enumerate().map(|(index, (level, title, offset))| {
+            let view = view.clone();
+            div()
+                .id(("heading", index))
+                .h(px(40.0))
+                .pl(px(10.0 + 16.0 * f32::from(level.saturating_sub(1))))
+                .pr(px(10.0))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .cursor_pointer()
+                .text_color(if level == 1 { p.heading } else { p.text })
+                .when(level <= 2, |d| d.font_weight(FontWeight(650.0)))
+                .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
+                .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(title))
+                .on_click(move |_, _, cx| view.update(cx, |view, cx| view.reveal_source_offset(offset, cx)))
+        });
+        div().id("contents").size_full().overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows).into_any_element()
+    }
+
+    fn find_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let status = self.current().map(|view| view.read(cx).find_status()).unwrap_or_default();
+        let options = self.find_options;
+        let toggle = |id: &'static str, icon: &'static str, on: bool| {
+            div()
+                .id(id)
+                .size(px(36.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .when(on, |d| d.bg(p.primary_container))
+                .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
+                .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(18.0)).text_color(if on { p.on_primary_container } else { p.text }))
+        };
+        let field_box = |child: Entity<TextField>| div().flex().items_center().h(px(42.0)).w(px(300.0)).px(px(16.0)).rounded_full().bg(p.surface_high).child(child);
+        let mut bar = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .p(px(10.0))
+            .rounded(px(26.0))
+            .bg(p.surface_low)
+            .border_1()
+            .border_color(Palette::alpha(p.outline, 0.7))
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(field_box(self.find.clone()))
+                    .child(div().min_w(px(70.0)).text_size(px(14.0)).text_color(p.muted).child(status))
+                    .child(toggle("case", "MatchCase", options.case).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(0, cx))))
+                    .child(toggle("word", "WholeWord", options.word).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(1, cx))))
+                    .child(toggle("regex", "Regex", options.regex).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(2, cx))))
+                    .child(icon_button("find-prev", "FindPrevious", "Previous match", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        if let Some(view) = this.current().cloned() {
+                            view.update(cx, |view, cx| view.find_step(false, cx));
+                        }
+                    })))
+                    .child(icon_button("find-next", "FindNext", "Next match", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        if let Some(view) = this.current().cloned() {
+                            view.update(cx, |view, cx| view.find_step(true, cx));
+                        }
+                    })))
+                    .child(icon_button("find-replace", "FindReplace", "Replace", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.replace_open = !this.replace_open;
+                        cx.notify();
+                    })))
+                    .child(icon_button("find-close", "X", "Close", &p).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_find(window, cx)))),
+            );
+        if self.replace_open {
+            bar = bar.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(field_box(self.replace.clone()))
+                    .child(text_button("replace-one", "Replace", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        let with = this.replace.read(cx).text.clone();
+                        if let Some(view) = this.current().cloned() {
+                            view.update(cx, |view, cx| view.replace(&with, false, cx));
+                        }
+                    })))
+                    .child(text_button("replace-all", "Replace all", &p).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        let with = this.replace.read(cx).text.clone();
+                        if let Some(view) = this.current().cloned() {
+                            view.update(cx, |view, cx| view.replace(&with, true, cx));
+                        }
+                    }))),
+            );
+        }
+        bar.with_animation("find-in", Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta).mt(px(-14.0 * (1.0 - delta))))
+            .into_any_element()
+    }
+}
+
+fn dirs_home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+pub fn is_dark(appearance: WindowAppearance) -> bool {
+    matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark)
+}
+
+/// A 46 px round icon button with Material's hover and press state layers.
+pub fn icon_button(id: &'static str, icon: &'static str, label: &'static str, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    let text = p.text;
+    div()
+        .id(id)
+        .size(px(46.0))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .cursor_pointer()
+        .hover(move |s| s.bg(Palette::alpha(text, 0.08)))
+        .active(move |s| s.bg(Palette::alpha(text, 0.12)))
+        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into())).into())
+        .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(22.0)).text_color(text))
+}
+
+fn round_button(id: &'static str, icon: &'static str, label: &'static str, p: &Palette, filled: bool, on: bool) -> gpui::Stateful<gpui::Div> {
+    let (bg, fg) = if filled && on { (p.primary, p.on_primary) } else { (p.secondary_container, p.on_secondary_container) };
+    div()
+        .id(id)
+        .size(px(50.0))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(bg)
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.9))
+        .active(|s| s.opacity(0.82))
+        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into())).into())
+        .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(22.0)).text_color(fg))
+}
+
+fn labeled_button(id: &'static str, icon: &'static str, label: &'static str, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    let text = p.text;
+    div()
+        .id(id)
+        .h(px(46.0))
+        .px(px(14.0))
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .rounded_full()
+        .cursor_pointer()
+        .text_color(text)
+        .text_size(px(16.0))
+        .hover(move |s| s.bg(Palette::alpha(text, 0.08)))
+        .active(move |s| s.bg(Palette::alpha(text, 0.12)))
+        .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(22.0)).text_color(text))
+        .child(label)
+}
+
+fn text_button(id: &'static str, label: &'static str, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .h(px(40.0))
+        .px(px(18.0))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .bg(p.secondary_container)
+        .text_color(p.on_secondary_container)
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.9))
+        .child(label)
+}
+
+impl Focusable for Workspace {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette.clone();
+        if let Some(view) = self.current() {
+            let title = view.read(cx).title();
+            window.set_window_title(&format!("{title} — Reze"));
+        }
+        let header = self.header(window, cx);
+        let tabs = self.tab_strip(cx);
+        let modes = self.mode_bar(cx);
+        let sidebar = self.sidebar.then(|| self.sidebar(cx));
+        let note = self.current().cloned();
+        let find = self.find_open.then(|| self.find_bar(cx));
+        let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
+        div()
+            .key_context("Workspace")
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(p.surface)
+            .text_color(p.text)
+            .font_family(crate::fonts::READING)
+            .text_size(px(16.0))
+            .on_action(cx.listener(|this, _: &NewNote, window, cx| this.new_note(window, cx)))
+            .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &Save, window, cx| this.save(window, cx)))
+            .on_action(cx.listener(|this, _: &SaveAs, window, cx| this.save_as(window, cx)))
+            .on_action(cx.listener(|this, _: &Find, window, cx| this.open_find(false, window, cx)))
+            .on_action(cx.listener(|this, _: &Replace, window, cx| this.open_find(true, window, cx)))
+            .on_action(cx.listener(|this, _: &FindWord, _, cx| this.toggle_option(1, cx)))
+            .on_action(cx.listener(|this, _: &FindRegex, _, cx| this.toggle_option(2, cx)))
+            .on_action(cx.listener(|this, _: &FindNext, _, cx| {
+                if let Some(view) = this.current().cloned() {
+                    view.update(cx, |view, cx| view.find_step(true, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FindPrevious, _, cx| {
+                if let Some(view) = this.current().cloned() {
+                    view.update(cx, |view, cx| view.find_step(false, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                if this.settings_open {
+                    this.settings_open = false;
+                    cx.notify();
+                } else if this.find_open {
+                    this.close_find(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
+                let index = this.active;
+                this.close_tab(index, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
+                let next = (this.active + 1) % this.tabs.len().max(1);
+                this.activate(next, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
+                let count = this.tabs.len().max(1);
+                let previous = (this.active + count - 1) % count;
+                this.activate(previous, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &MoveTabLeft, _, cx| {
+                if this.active > 0 {
+                    this.tabs.swap(this.active, this.active - 1);
+                    this.active -= 1;
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &MoveTabRight, _, cx| {
+                if this.active + 1 < this.tabs.len() {
+                    this.tabs.swap(this.active, this.active + 1);
+                    this.active += 1;
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ReopenTab, window, cx| {
+                if let Some(path) = crate::closed_tabs::take() {
+                    this.open_path(&path, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Tab1, window, cx| this.activate(0, window, cx)))
+            .on_action(cx.listener(|this, _: &Tab2, window, cx| this.activate(1, window, cx)))
+            .on_action(cx.listener(|this, _: &Tab3, window, cx| this.activate(2, window, cx)))
+            .on_action(cx.listener(|this, _: &Tab4, window, cx| this.activate(3, window, cx)))
+            .on_action(cx.listener(|this, _: &Tab5, window, cx| this.activate(4, window, cx)))
+            .on_action(cx.listener(|this, _: &Tab6, window, cx| this.activate(5, window, cx)))
+            .on_action(cx.listener(|this, _: &Tab7, window, cx| this.activate(6, window, cx)))
+            .on_action(cx.listener(|this, _: &Tab8, window, cx| this.activate(7, window, cx)))
+            .on_action(cx.listener(|this, _: &Tab9, window, cx| {
+                let last = this.tabs.len().saturating_sub(1);
+                this.activate(last, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ModeLive, window, cx| this.set_mode(Mode::Live, window, cx)))
+            .on_action(cx.listener(|this, _: &ModeSource, window, cx| this.set_mode(Mode::Source, window, cx)))
+            .on_action(cx.listener(|this, _: &ModeRead, window, cx| this.set_mode(Mode::Read, window, cx)))
+            .on_action(cx.listener(|this, _: &ModeSplit, window, cx| this.set_mode(Mode::Split, window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
+                this.sidebar = !this.sidebar;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ExportPdf, window, cx| this.export_pdf(window, cx)))
+            .on_action(cx.listener(|this, _: &Settings, _, cx| {
+                this.settings_open = true;
+                cx.notify();
+            }))
+            .on_action(|_: &Fullscreen, window, _| window.toggle_fullscreen())
+            .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .child(header)
+            .child(tabs)
+            .child(modes)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .children(sidebar)
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .h_full()
+                            .children(note)
+                            .children(find.map(|bar| div().absolute().top(px(14.0)).right(px(24.0)).child(bar))),
+                    ),
+            )
+            .children(settings)
+    }
+}
+
+impl Workspace {
+    pub fn settings_page(&self) -> usize {
+        self.settings_page
+    }
+
+    pub fn set_settings_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        self.settings_page = page;
+        cx.notify();
+    }
+
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings_open = false;
+        cx.notify();
+    }
+
+    /// Settings changed something every window shows: read them again.
+    pub fn settings_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::reading::apply(&crate::theme::load());
+        self.palette.scheme = "";
+        self.refresh_palette(window, cx);
+        for tab in &self.tabs {
+            tab.update(cx, |_, cx| cx.notify());
+        }
+        cx.notify();
+    }
+}
+
+#[allow(dead_code)]
+fn unused(_: Hsla) {}

@@ -1,0 +1,144 @@
+//! Reze on GPUI: one desktop app for macOS and Linux (Windows to follow),
+//! drawn on the GPU, on the shared Rust document engine (`smd-core`). The
+//! GTK app (`desktop/linux-gtk`) is the reference for every screen.
+
+mod actions;
+mod assets;
+mod export;
+mod fonts;
+mod live;
+mod motion;
+mod note_view;
+mod page;
+mod palette;
+mod pictures;
+mod read;
+mod reading;
+mod richtext;
+mod settings;
+mod settings_panel;
+mod style;
+mod text_field;
+mod theme;
+mod tooltip;
+mod workspace;
+
+// Platform-free pieces shared with the AppKit app, by path.
+#[path = "../../macos-native/src/note.rs"]
+#[allow(dead_code)]
+mod note;
+#[path = "../../macos-native/src/session.rs"]
+#[allow(dead_code)]
+mod session;
+#[path = "../../macos-native/src/drafts.rs"]
+#[allow(dead_code)]
+mod drafts;
+#[path = "../../macos-native/src/recent.rs"]
+#[allow(dead_code)]
+mod recent;
+#[path = "../../macos-native/src/find.rs"]
+#[allow(dead_code)]
+mod find;
+#[path = "../../macos-native/src/seed.rs"]
+#[allow(dead_code)]
+mod seed;
+#[path = "../../macos-native/src/render_cache.rs"]
+#[allow(dead_code)]
+mod render_cache;
+#[path = "../../macos-native/src/visual.rs"]
+#[allow(dead_code)]
+mod visual;
+#[path = "../../macos-native/src/layout.rs"]
+#[allow(dead_code)]
+mod layout;
+#[path = "../../macos-native/src/hang.rs"]
+#[allow(dead_code)]
+mod hang;
+#[path = "../../macos-native/src/properties.rs"]
+#[allow(dead_code)]
+mod properties;
+#[path = "../../macos-native/src/closed_tabs.rs"]
+#[allow(dead_code)]
+mod closed_tabs;
+// The GTK app's SVG theming and the Windows app's folder walker, as the
+// AppKit app shares them.
+#[path = "../../linux-gtk/src/svg_theme.rs"]
+#[allow(dead_code)]
+mod svg_theme;
+#[path = "../../windows-native/src/workspace.rs"]
+#[allow(dead_code)]
+mod workspace_tree;
+
+use std::path::PathBuf;
+
+use gpui::{px, size, App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
+
+/// The notes and folder named on the command line.
+fn arguments() -> (Vec<PathBuf>, Option<PathBuf>) {
+    let mut notes = Vec::new();
+    let mut folder = None;
+    for argument in std::env::args_os().skip(1) {
+        let path = PathBuf::from(argument);
+        if path.is_dir() {
+            folder = Some(path);
+        } else if path.exists() {
+            notes.push(path);
+        }
+    }
+    (notes, folder)
+}
+
+pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, cx: &mut App) {
+    let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Reze".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(gpui::point(px(22.0), px(30.0))),
+        }),
+        window_decorations: Some(WindowDecorations::Client),
+        window_min_size: Some(size(px(360.0), px(420.0))),
+        app_id: Some("dev.vexlor.reze".into()),
+        ..Default::default()
+    };
+    let opening = cx.open_window(options, move |window, cx| {
+        log::info!("building the window");
+        let view = cx.new(|cx| workspace::Workspace::new(notes, folder, window, cx));
+        log::info!("window built");
+        view
+    });
+    cx.spawn(async move |cx| {
+        match opening.await {
+            Ok(handle) => {
+                let _ = handle.update(cx, |workspace, window, cx| {
+                    use gpui::Focusable;
+                    window.focus(&workspace.focus_handle(cx), cx);
+                });
+            }
+            Err(error) => log::error!("could not open a window: {error:#}"),
+        }
+    })
+    .detach();
+}
+
+fn main() {
+    env_logger::Builder::from_env(env_logger::Env::default().filter_or("REZE_LOG", "warn")).init();
+    let (notes, folder) = arguments();
+    crate::reading::apply(&crate::theme::load());
+    gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
+        fonts::register(cx);
+        actions::bind(cx);
+        text_field::bind(cx);
+        cx.on_action(|_: &actions::Quit, cx| cx.quit());
+        cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, cx));
+        // Bring back the last session's notes when none were named.
+        let notes = if notes.is_empty() && folder.is_none() {
+            crate::session::read().into_iter().next().map(|window| window.tabs.into_iter().filter_map(|tab| tab.path).filter(|p| p.is_file()).collect()).unwrap_or_default()
+        } else {
+            notes
+        };
+        open_window(notes, folder, cx);
+        cx.activate(true);
+    });
+}

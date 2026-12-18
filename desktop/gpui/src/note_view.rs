@@ -1,0 +1,1526 @@
+//! One open note: its text, file and history, and the panes that show it
+//! (the editor in Live or Source, Read, or both side by side in Split).
+//! The editor is Reze's own GPUI text editor over the page layout
+//! (`page`, `richtext`): caret, selection, IME, clipboard, undo, list
+//! continuation and the Markdown shortcuts, as the GTK editor has them.
+
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use gpui::{
+    point, px, size, App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
+    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollDelta, ScrollWheelEvent,
+    SharedString, Style, Task, UTF16Selection, Window, Entity, EventEmitter,
+};
+use gpui::prelude::*;
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::actions::*;
+use crate::live::{self, Flavor};
+use crate::note::Container;
+use crate::page::{Page, PageLayout};
+use crate::palette::Palette;
+use crate::read::{self, Context as BuildContext};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Live,
+    Source,
+    Read,
+    Split,
+}
+
+impl Mode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::Live => "Live",
+            Mode::Source => "Source",
+            Mode::Read => "Read",
+            Mode::Split => "Split",
+        }
+    }
+
+    pub const ALL: [Mode; 4] = [Mode::Live, Mode::Source, Mode::Read, Mode::Split];
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PaneKind {
+    Editor,
+    Reader,
+}
+
+/// One pane's page, its layout and scroll.
+#[derive(Default)]
+pub struct Pane {
+    page: Page,
+    layout: PageLayout,
+    /// What the page was built from, so it is built again only on change.
+    built: Option<BuildKey>,
+    laid_out: Option<(u64, u32)>,
+    pub scroll: f32,
+    /// Where the column sat on screen when last painted.
+    origin: Point<Pixels>,
+    viewport: Bounds<Pixels>,
+    column: f32,
+    /// A spring toward a scroll target (Expressive motion).
+    scroll_target: Option<f32>,
+}
+
+#[derive(Clone, PartialEq)]
+struct BuildKey {
+    revision: u64,
+    active: Option<Range<usize>>,
+    flavor: Option<Flavor>,
+    palette: u64,
+    size: u32,
+    landed: u64,
+}
+
+struct UndoStep {
+    text: String,
+    selection: Range<usize>,
+}
+
+pub enum NoteEvent {
+    /// The words changed (title, dirty dot, autosave).
+    Edited,
+    /// Saved, renamed or reloaded.
+    Saved,
+    /// A link was followed: the target as written.
+    OpenLink(String),
+}
+
+impl EventEmitter<NoteEvent> for NoteView {}
+
+pub struct NoteView {
+    pub path: Option<PathBuf>,
+    pub container: Option<Container>,
+    pub text: String,
+    pub saved_text: String,
+    pub untitled_number: usize,
+    pub mode: Mode,
+    revision: u64,
+    selection: Range<usize>,
+    reversed: bool,
+    marked: Option<Range<usize>>,
+    /// The x the caret keeps when moving up and down.
+    goal_x: Option<f32>,
+    undo: Vec<UndoStep>,
+    redo: Vec<UndoStep>,
+    last_edit: Option<(Instant, &'static str)>,
+    pub editor: Pane,
+    pub reader: Pane,
+    focus: FocusHandle,
+    selecting: Option<PaneKind>,
+    /// Read's own selection (its shown text).
+    read_selection: Range<usize>,
+    pub palette: Palette,
+    palette_key: u64,
+    pub find: Option<FindState>,
+    caret_visible: bool,
+    blink_epoch: usize,
+    _blink: Option<Task<()>>,
+    _pictures: Option<Task<()>>,
+    autosave: Option<Task<()>>,
+    pub disk: Option<crate::note::Disk>,
+    pub zoom: f32,
+}
+
+#[derive(Default, Clone)]
+pub struct FindState {
+    pub term: String,
+    pub options: crate::find::Options,
+    pub ranges: Vec<Range<usize>>,
+    pub current: Option<usize>,
+}
+
+impl NoteView {
+    pub fn new(path: Option<PathBuf>, text: String, container: Option<Container>, mode: Mode, palette: Palette, cx: &mut Context<Self>) -> Self {
+        let mut view = Self {
+            path,
+            container,
+            saved_text: text.clone(),
+            text,
+            untitled_number: 0,
+            mode,
+            revision: 1,
+            selection: 0..0,
+            reversed: false,
+            marked: None,
+            goal_x: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last_edit: None,
+            editor: Pane::default(),
+            reader: Pane::default(),
+            focus: cx.focus_handle(),
+            selecting: None,
+            read_selection: 0..0,
+            palette_key: palette_key(&palette),
+            palette,
+            find: None,
+            caret_visible: true,
+            blink_epoch: 0,
+            _blink: None,
+            _pictures: None,
+            autosave: None,
+            disk: None,
+            zoom: 1.0,
+        };
+        if let Some(path) = &view.path {
+            view.disk = crate::note::Disk::read(path);
+        }
+        view.watch_pictures(cx);
+        view
+    }
+
+    /// Open `path` (Markdown or a portable note).
+    pub fn open(path: &Path, mode: Mode, palette: Palette, cx: &mut Context<Self>) -> anyhow::Result<Self> {
+        let (text, container) = crate::note::open(path)?;
+        Ok(Self::new(Some(path.to_path_buf()), text, Some(container), mode, palette, cx))
+    }
+
+    /// Open `path` as a new view.
+    pub fn open_entity(path: &Path, mode: Mode, palette: Palette, cx: &mut App) -> anyhow::Result<Entity<Self>> {
+        let (text, container) = crate::note::open(path)?;
+        let path = path.to_path_buf();
+        Ok(cx.new(|cx| Self::new(Some(path), text, Some(container), mode, palette, cx)))
+    }
+
+    pub fn title(&self) -> String {
+        match &self.path {
+            Some(path) => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Note".into()),
+            None => "Untitled".into(),
+        }
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.text != self.saved_text
+    }
+
+    pub fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
+        let key = palette_key(&palette);
+        if key != self.palette_key {
+            self.palette = palette;
+            self.palette_key = key;
+            cx.notify();
+        }
+    }
+
+    pub fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == mode {
+            return;
+        }
+        // Keep the reading place: the editor's top line maps to Read's block.
+        self.mode = mode;
+        if mode == Mode::Read {
+            self.reader.scroll = self.editor.scroll;
+        } else {
+            self.editor.scroll = self.editor.scroll.max(0.0);
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub fn focus_handle_ref(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    // ---- Pictures landing from the drawing thread ---------------------------
+
+    fn watch_pictures(&mut self, cx: &mut Context<Self>) {
+        // While pictures are being drawn, look a few times a second and draw
+        // the page again when any land.
+        self._pictures = Some(cx.spawn(async move |this, cx| {
+            let mut seen = crate::render_cache::landed();
+            loop {
+                cx.background_executor().timer(Duration::from_millis(60)).await;
+                let now = crate::render_cache::landed();
+                if now != seen {
+                    seen = now;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }));
+    }
+
+    // ---- Caret blink ------------------------------------------------------
+
+    fn restart_blink(&mut self, cx: &mut Context<Self>) {
+        self.caret_visible = true;
+        self.blink_epoch += 1;
+        let epoch = self.blink_epoch;
+        self._blink = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(600)).await;
+            loop {
+                let alive = this
+                    .update(cx, |view, cx| {
+                        if view.blink_epoch != epoch {
+                            return false;
+                        }
+                        view.caret_visible = !view.caret_visible;
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !alive {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(530)).await;
+            }
+        }));
+    }
+
+    // ---- Selection --------------------------------------------------------
+
+    pub fn caret(&self) -> usize {
+        if self.reversed { self.selection.start } else { self.selection.end }
+    }
+
+    pub fn selection(&self) -> Range<usize> {
+        self.selection.clone()
+    }
+
+    fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let offset = self.clamp(offset);
+        self.selection = offset..offset;
+        self.reversed = false;
+        self.after_move(cx);
+    }
+
+    fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let offset = self.clamp(offset);
+        if self.reversed {
+            self.selection.start = offset;
+        } else {
+            self.selection.end = offset;
+        }
+        if self.selection.end < self.selection.start {
+            self.reversed = !self.reversed;
+            self.selection = self.selection.end..self.selection.start;
+        }
+        self.after_move(cx);
+    }
+
+    pub fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        let (start, end) = (self.clamp(range.start), self.clamp(range.end));
+        self.selection = start.min(end)..start.max(end);
+        self.reversed = false;
+        self.after_move(cx);
+    }
+
+    fn after_move(&mut self, cx: &mut Context<Self>) {
+        self.reveal_caret();
+        self.restart_blink(cx);
+        cx.notify();
+    }
+
+    fn clamp(&self, offset: usize) -> usize {
+        let mut offset = offset.min(self.text.len());
+        while !self.text.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        offset
+    }
+
+    fn previous_boundary(&self, offset: usize) -> usize {
+        self.text[..offset].grapheme_indices(true).next_back().map_or(0, |(at, _)| at)
+    }
+
+    fn next_boundary(&self, offset: usize) -> usize {
+        self.text[offset..].grapheme_indices(true).nth(1).map_or(self.text.len(), |(at, _)| offset + at)
+    }
+
+    fn previous_word(&self, offset: usize) -> usize {
+        let before = &self.text[..offset];
+        let mut at = offset;
+        for (index, word) in before.split_word_bound_indices().rev() {
+            at = index;
+            if word.chars().any(|c| c.is_alphanumeric()) {
+                break;
+            }
+        }
+        at
+    }
+
+    fn next_word(&self, offset: usize) -> usize {
+        let after = &self.text[offset..];
+        for (index, word) in after.split_word_bound_indices() {
+            if word.chars().any(|c| c.is_alphanumeric()) {
+                return offset + index + word.len();
+            }
+        }
+        self.text.len()
+    }
+
+    fn line_start(&self, offset: usize) -> usize {
+        self.text[..offset].rfind('\n').map_or(0, |at| at + 1)
+    }
+
+    fn line_end(&self, offset: usize) -> usize {
+        self.text[offset..].find('\n').map_or(self.text.len(), |at| offset + at)
+    }
+
+    fn word_at(&self, offset: usize) -> Range<usize> {
+        for (index, word) in self.text.split_word_bound_indices() {
+            if offset >= index && offset <= index + word.len() && word.chars().any(|c| c.is_alphanumeric()) {
+                return index..index + word.len();
+            }
+            if index > offset {
+                break;
+            }
+        }
+        offset..offset
+    }
+
+    // ---- Editing ----------------------------------------------------------
+
+    fn editable(&self) -> bool {
+        self.mode != Mode::Read
+    }
+
+    /// Replace `range` with `new`, select `select` (absolute offsets after
+    /// the edit), and record it for undo (`kind` merges typing).
+    pub fn edit(&mut self, range: Range<usize>, new: &str, select: Option<Range<usize>>, kind: &'static str, cx: &mut Context<Self>) {
+        let range = self.clamp(range.start)..self.clamp(range.end);
+        let merge = matches!(self.last_edit, Some((at, last)) if last == kind && kind == "type" && at.elapsed() < Duration::from_millis(900));
+        if !merge {
+            self.undo.push(UndoStep { text: self.text.clone(), selection: self.selection.clone() });
+            if self.undo.len() > 400 {
+                self.undo.remove(0);
+            }
+        }
+        self.redo.clear();
+        self.last_edit = Some((Instant::now(), kind));
+        self.text.replace_range(range.clone(), new);
+        let caret = range.start + new.len();
+        let select = select.unwrap_or(caret..caret);
+        self.selection = self.clamp(select.start)..self.clamp(select.end);
+        self.reversed = false;
+        self.goal_x = None;
+        self.revision += 1;
+        self.marked = None;
+        self.refresh_find();
+        self.schedule_autosave(cx);
+        cx.emit(NoteEvent::Edited);
+        self.after_move(cx);
+    }
+
+    fn replace_selection(&mut self, new: &str, kind: &'static str, cx: &mut Context<Self>) {
+        let range = self.selection.clone();
+        self.edit(range, new, None, kind, cx);
+    }
+
+    pub fn undo(&mut self, cx: &mut Context<Self>) {
+        if let Some(step) = self.undo.pop() {
+            self.redo.push(UndoStep { text: std::mem::replace(&mut self.text, step.text), selection: self.selection.clone() });
+            self.selection = step.selection;
+            self.reversed = false;
+            self.revision += 1;
+            self.last_edit = None;
+            self.refresh_find();
+            self.schedule_autosave(cx);
+            cx.emit(NoteEvent::Edited);
+            self.after_move(cx);
+        }
+    }
+
+    pub fn redo(&mut self, cx: &mut Context<Self>) {
+        if let Some(step) = self.redo.pop() {
+            self.undo.push(UndoStep { text: std::mem::replace(&mut self.text, step.text), selection: self.selection.clone() });
+            self.selection = step.selection;
+            self.reversed = false;
+            self.revision += 1;
+            self.last_edit = None;
+            self.refresh_find();
+            self.schedule_autosave(cx);
+            cx.emit(NoteEvent::Edited);
+            self.after_move(cx);
+        }
+    }
+
+    /// Replace the whole text (a reload from disk), as one undo step.
+    pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
+        let len = self.text.len();
+        self.edit(0..len, &text, Some(0..0), "reload", cx);
+    }
+
+    // ---- Saving -----------------------------------------------------------
+
+    /// GTK's autosave: a note with a file is written 900 ms after its last edit.
+    fn schedule_autosave(&mut self, cx: &mut Context<Self>) {
+        if self.path.is_none() || !crate::settings::autosave() {
+            return;
+        }
+        self.autosave = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(900)).await;
+            let _ = this.update(cx, |view, cx| {
+                if view.dirty() {
+                    if let Err(error) = view.save(cx) {
+                        eprintln!("reze: autosave failed: {error:#}");
+                    }
+                }
+            });
+        }));
+    }
+
+    pub fn save(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        let Some(path) = self.path.clone() else { anyhow::bail!("no file yet") };
+        // Never write over a version another program saved meanwhile.
+        if let (Some(known), Some(now)) = (&self.disk, crate::note::Disk::read(&path)) {
+            if &now != known && self.saved_text != std::fs::read_to_string(&path).unwrap_or_default() {
+                anyhow::bail!("{} changed on disk", path.display());
+            }
+        }
+        let mut container = self.container.take().unwrap_or(Container::Markdown { bom: false });
+        let result = crate::note::save(&path, &mut container, &self.text);
+        self.container = Some(container);
+        result?;
+        self.saved_text = self.text.clone();
+        self.disk = crate::note::Disk::read(&path);
+        crate::recent::add(&path);
+        cx.emit(NoteEvent::Saved);
+        cx.notify();
+        Ok(())
+    }
+
+    pub fn save_as(&mut self, path: PathBuf, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        let from = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        let (container, text) = crate::note::save_as(&path, from.as_deref(), self.container.as_ref(), &self.text)?;
+        self.container = Some(container);
+        if text != self.text {
+            self.text = text;
+            self.revision += 1;
+        }
+        self.saved_text = self.text.clone();
+        self.path = Some(path.clone());
+        self.disk = crate::note::Disk::read(&path);
+        crate::recent::add(&path);
+        cx.emit(NoteEvent::Saved);
+        cx.notify();
+        Ok(())
+    }
+
+    // ---- Find ---------------------------------------------------------------
+
+    pub fn set_find(&mut self, term: String, options: crate::find::Options, cx: &mut Context<Self>) {
+        let state = self.find.get_or_insert_with(FindState::default);
+        state.term = term;
+        state.options = options;
+        self.refresh_find();
+        if let Some(found) = self.find.as_ref().and_then(|f| f.current.map(|i| f.ranges[i].clone())) {
+            self.select_range(found, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn close_find(&mut self, cx: &mut Context<Self>) {
+        self.find = None;
+        cx.notify();
+    }
+
+    fn refresh_find(&mut self) {
+        let caret = self.selection.start;
+        let Some(state) = self.find.as_mut() else { return };
+        state.ranges.clear();
+        state.current = None;
+        if state.term.is_empty() {
+            return;
+        }
+        if let Ok(regex) = crate::find::find_regex(&state.term, state.options) {
+            state.ranges = regex.find_iter(&self.text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
+        }
+        state.current = state.ranges.iter().position(|r| r.start >= caret).or((!state.ranges.is_empty()).then_some(0));
+    }
+
+    pub fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(state) = self.find.as_mut() else { return };
+        if state.ranges.is_empty() {
+            return;
+        }
+        let count = state.ranges.len();
+        let next = match state.current {
+            Some(index) if forward => (index + 1) % count,
+            Some(index) => (index + count - 1) % count,
+            None => 0,
+        };
+        state.current = Some(next);
+        let range = state.ranges[next].clone();
+        self.select_range(range, cx);
+    }
+
+    pub fn replace(&mut self, with: &str, all: bool, cx: &mut Context<Self>) {
+        let Some(state) = self.find.clone() else { return };
+        let Ok(regex) = crate::find::find_regex(&state.term, state.options) else { return };
+        if all {
+            let replaced = if state.options.regex { regex.replace_all(&self.text, with).into_owned() } else { regex.replace_all(&self.text, regex::NoExpand(with)).into_owned() };
+            if replaced != self.text {
+                let len = self.text.len();
+                self.edit(0..len, &replaced, Some(0..0), "replace", cx);
+            }
+        } else if let Some(range) = state.current.map(|i| state.ranges[i].clone()) {
+            let found = &self.text[range.clone()];
+            let new = if state.options.regex { regex.replace(found, with).into_owned() } else { with.to_owned() };
+            let end = range.start + new.len();
+            self.edit(range.clone(), &new, Some(end..end), "replace", cx);
+            self.find_step(true, cx);
+        }
+    }
+
+    pub fn find_status(&self) -> String {
+        match &self.find {
+            Some(state) if !state.term.is_empty() => match (state.ranges.len(), state.current) {
+                (0, _) => "No results".into(),
+                (count, Some(index)) => format!("{} of {count}", index + 1),
+                (count, None) => format!("{count} found"),
+            },
+            _ => String::new(),
+        }
+    }
+
+    // ---- Panes ------------------------------------------------------------
+
+    fn active_region(&self) -> Range<usize> {
+        let start = self.line_start(self.selection.start);
+        let end = self.line_end(self.selection.end);
+        start..end
+    }
+
+    /// Build and lay out `kind`'s page for the column `width` wide.
+    fn prepare(&mut self, kind: PaneKind, width: f32, window: &mut Window) {
+        let size = crate::style::body_size() * self.zoom;
+        let scale = window.scale_factor();
+        let flavor = match (kind, self.mode) {
+            (PaneKind::Reader, _) => None,
+            (_, Mode::Source | Mode::Split) => Some(Flavor::Source),
+            _ => Some(Flavor::Live),
+        };
+        let key = BuildKey {
+            revision: self.revision,
+            active: (flavor == Some(Flavor::Live)).then(|| self.active_region()),
+            flavor,
+            palette: self.palette_key,
+            size: (size * 100.0) as u32,
+            landed: crate::render_cache::landed(),
+        };
+        let folder = read::folder_of(self.path.as_deref());
+        let pane = match kind {
+            PaneKind::Editor => &mut self.editor,
+            PaneKind::Reader => &mut self.reader,
+        };
+        let mut rebuilt = false;
+        if pane.built.as_ref() != Some(&key) {
+            let mut cx = BuildContext::new(&self.palette, size, scale, folder);
+            pane.page = match flavor {
+                Some(flavor) => live::build(&self.text, flavor, key.active.clone().unwrap_or(0..0), &mut cx),
+                None => read::build(&self.text, &mut cx),
+            };
+            if !cx.jobs.is_empty() {
+                crate::render_cache::submit(std::mem::take(&mut cx.jobs));
+            }
+            // While pictures are still drawing, the landed count changes the key.
+            let mut stored = key.clone();
+            if !cx.waiting {
+                stored.landed = key.landed;
+            }
+            pane.built = Some(stored);
+            rebuilt = true;
+        }
+        let width_key = (width * 4.0) as u32;
+        if rebuilt || pane.laid_out != Some((key.revision, width_key)) {
+            pane.layout = pane.page.layout(width, window);
+            pane.laid_out = Some((key.revision, width_key));
+            pane.column = width;
+        }
+    }
+
+    fn pane(&self, kind: PaneKind) -> &Pane {
+        match kind {
+            PaneKind::Editor => &self.editor,
+            PaneKind::Reader => &self.reader,
+        }
+    }
+
+    fn pane_mut(&mut self, kind: PaneKind) -> &mut Pane {
+        match kind {
+            PaneKind::Editor => &mut self.editor,
+            PaneKind::Reader => &mut self.reader,
+        }
+    }
+
+    /// Keep the caret on screen after it moves.
+    fn reveal_caret(&mut self) {
+        if !self.editable() {
+            return;
+        }
+        let caret = self.caret();
+        let pane = &mut self.editor;
+        if pane.page.items.is_empty() {
+            return;
+        }
+        let (_, y, h) = pane.layout.caret(&pane.page, caret);
+        let view = f32::from(pane.viewport.size.height) - 2.0 * TOP_PAD;
+        if view <= 0.0 {
+            return;
+        }
+        if y < pane.scroll {
+            pane.scroll = (y - 24.0).max(0.0);
+        } else if y + h > pane.scroll + view {
+            pane.scroll = y + h - view + 24.0;
+        }
+    }
+
+    fn page_point(&self, kind: PaneKind, position: Point<Pixels>) -> Point<f32> {
+        let pane = self.pane(kind);
+        point(f32::from(position.x - pane.origin.x), f32::from(position.y - pane.origin.y) + pane.scroll)
+    }
+
+    fn offset_for(&self, kind: PaneKind, position: Point<Pixels>) -> usize {
+        let at = self.page_point(kind, position);
+        let pane = self.pane(kind);
+        pane.layout.offset_at(&pane.page, at)
+    }
+
+    // ---- Mouse ------------------------------------------------------------
+
+    fn mouse_down(&mut self, kind: PaneKind, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        let at = self.page_point(kind, event.position);
+        let pane = self.pane(kind);
+        // Links: a click in Read, or with Ctrl/Cmd in the editor.
+        let follow = kind == PaneKind::Reader || event.modifiers.secondary(cx);
+        if follow {
+            if let Some(link) = pane.layout.link_at(&pane.page, at) {
+                cx.emit(NoteEvent::OpenLink(link.to_string()));
+                return;
+            }
+        }
+        let offset = pane.layout.offset_at(&pane.page, at);
+        self.selecting = Some(kind);
+        if kind == PaneKind::Reader {
+            if self.mode == Mode::Split && event.click_count >= 1 {
+                // In Split, a click in Read puts the caret at that block in the source.
+            }
+            self.read_selection = offset..offset;
+            cx.notify();
+            return;
+        }
+        match event.click_count {
+            2 => {
+                let word = self.word_at(offset);
+                self.select_range(word, cx);
+            }
+            3 => {
+                let (start, end) = (self.line_start(offset), self.line_end(offset));
+                self.select_range(start..(end + 1).min(self.text.len()), cx);
+            }
+            _ if event.modifiers.shift => self.select_to(offset, cx),
+            _ => self.move_to(offset, cx),
+        }
+        self.goal_x = None;
+    }
+
+    fn mouse_move(&mut self, kind: PaneKind, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.selecting != Some(kind) || event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        let offset = self.offset_for(kind, event.position);
+        if kind == PaneKind::Reader {
+            self.read_selection.end = offset;
+            cx.notify();
+        } else {
+            self.select_to(offset, cx);
+        }
+    }
+
+    fn mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, _cx: &mut Context<Self>) {
+        self.selecting = None;
+    }
+
+    fn scroll_wheel(&mut self, kind: PaneKind, event: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let line = window.line_height();
+        let delta = match event.delta {
+            ScrollDelta::Pixels(delta) => f32::from(delta.y),
+            ScrollDelta::Lines(lines) => lines.y * f32::from(line) * 3.0,
+        };
+        let pane = self.pane_mut(kind);
+        let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(pane.viewport.size.height)).max(0.0);
+        pane.scroll = (pane.scroll - delta).clamp(0.0, max);
+        pane.scroll_target = None;
+        cx.notify();
+    }
+
+    // ---- Keyboard actions -------------------------------------------------
+
+    fn vertical(&mut self, lines: f32, extend: bool, cx: &mut Context<Self>) {
+        let caret = self.caret();
+        let pane = &self.editor;
+        let (x, y, h) = pane.layout.caret(&pane.page, caret);
+        let goal = self.goal_x.unwrap_or(x);
+        let target_y = if lines < 0.0 { y - 2.0 } else { y + h + 2.0 };
+        let target_y = target_y + (lines.abs() - 1.0).max(0.0) * h * lines.signum();
+        let offset = if target_y < 0.0 {
+            0
+        } else if target_y > pane.layout.height {
+            self.text.len()
+        } else {
+            pane.layout.offset_at(&pane.page, point(goal, target_y))
+        };
+        if extend {
+            self.select_to(offset, cx);
+        } else {
+            self.move_to(offset, cx);
+        }
+        self.goal_x = Some(goal);
+    }
+
+    fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
+        if self.selection.is_empty() {
+            self.move_to(self.previous_boundary(self.caret()), cx);
+        } else {
+            self.move_to(self.selection.start, cx);
+        }
+    }
+
+    fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
+        if self.selection.is_empty() {
+            self.move_to(self.next_boundary(self.caret()), cx);
+        } else {
+            self.move_to(self.selection.end, cx);
+        }
+    }
+
+    fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(-1.0, false, cx);
+    }
+
+    fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(1.0, false, cx);
+    }
+
+    fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.previous_boundary(self.caret()), cx);
+    }
+
+    fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.next_boundary(self.caret()), cx);
+    }
+
+    fn select_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(-1.0, true, cx);
+    }
+
+    fn select_down(&mut self, _: &SelectDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(1.0, true, cx);
+    }
+
+    fn word_left(&mut self, _: &WordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.previous_word(self.caret()), cx);
+    }
+
+    fn word_right(&mut self, _: &WordRight, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.next_word(self.caret()), cx);
+    }
+
+    fn select_word_left(&mut self, _: &SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.previous_word(self.caret()), cx);
+    }
+
+    fn select_word_right(&mut self, _: &SelectWordRight, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.next_word(self.caret()), cx);
+    }
+
+    fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
+        let caret = self.caret();
+        let start = self.line_start(caret);
+        // Home stops at the line's text first (after its list marker), as GTK.
+        let prefix = start + crate::hang::prefix(&self.text[start..self.line_end(caret)]);
+        self.move_to(if caret != prefix && prefix > start { prefix } else { start }, cx);
+    }
+
+    fn end(&mut self, _: &End, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.line_end(self.caret()), cx);
+    }
+
+    fn select_home(&mut self, _: &SelectHome, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.line_start(self.caret()), cx);
+    }
+
+    fn select_end(&mut self, _: &SelectEnd, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.line_end(self.caret()), cx);
+    }
+
+    fn doc_start(&mut self, _: &DocStart, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(0, cx);
+    }
+
+    fn doc_end(&mut self, _: &DocEnd, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.text.len(), cx);
+    }
+
+    fn page_up(&mut self, _: &PageUp, _: &mut Window, cx: &mut Context<Self>) {
+        let lines = (f32::from(self.editor.viewport.size.height) / (crate::style::body_size() * 1.6)).max(3.0);
+        self.vertical(-lines, false, cx);
+    }
+
+    fn page_down(&mut self, _: &PageDown, _: &mut Window, cx: &mut Context<Self>) {
+        let lines = (f32::from(self.editor.viewport.size.height) / (crate::style::body_size() * 1.6)).max(3.0);
+        self.vertical(lines, false, cx);
+    }
+
+    fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::Read {
+            self.read_selection = 0..self.reader.page.text.len();
+            cx.notify();
+            return;
+        }
+        self.selection = 0..self.text.len();
+        self.reversed = false;
+        cx.notify();
+    }
+
+    fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        if self.selection.is_empty() {
+            let caret = self.caret();
+            if caret == 0 {
+                return;
+            }
+            let start = self.line_start(caret);
+            let line = &self.text[start..self.line_end(caret)];
+            // A list marker goes in one step, as GTK.
+            if let Some(chars) = smd_document::editing::backspace_marker(line, self.text[start..caret].chars().count()) {
+                let marker_bytes: usize = self.text[..caret].chars().rev().take(chars).map(char::len_utf8).sum();
+                self.edit(caret - marker_bytes..caret, "", None, "delete", cx);
+                return;
+            }
+            // An empty pair goes together: (|) → |.
+            if let Some((before, after)) = smd_document::editing::backspace_pair(&self.text[..caret], &self.text[caret..]) {
+                let back: usize = self.text[..caret].chars().rev().take(before).map(char::len_utf8).sum();
+                let forward: usize = self.text[caret..].chars().take(after).map(char::len_utf8).sum();
+                self.edit(caret - back..caret + forward, "", None, "delete", cx);
+                return;
+            }
+            let previous = self.previous_boundary(caret);
+            self.edit(previous..caret, "", None, "delete", cx);
+        } else {
+            self.replace_selection("", "delete", cx);
+        }
+    }
+
+    fn delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        if self.selection.is_empty() {
+            let caret = self.caret();
+            let next = self.next_boundary(caret);
+            self.edit(caret..next, "", None, "delete", cx);
+        } else {
+            self.replace_selection("", "delete", cx);
+        }
+    }
+
+    fn delete_word_left(&mut self, _: &DeleteWordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if self.editable() {
+            let caret = self.caret();
+            let start = if self.selection.is_empty() { self.previous_word(caret) } else { self.selection.start };
+            let end = if self.selection.is_empty() { caret } else { self.selection.end };
+            self.edit(start..end, "", None, "delete", cx);
+        }
+    }
+
+    fn delete_word_right(&mut self, _: &DeleteWordRight, _: &mut Window, cx: &mut Context<Self>) {
+        if self.editable() {
+            let caret = self.caret();
+            let end = if self.selection.is_empty() { self.next_word(caret) } else { self.selection.end };
+            let start = if self.selection.is_empty() { caret } else { self.selection.start };
+            self.edit(start..end, "", None, "delete", cx);
+        }
+    }
+
+    fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        let caret = self.selection.start;
+        let start = self.line_start(caret);
+        let end = self.line_end(caret);
+        let line = self.text[start..end].to_owned();
+        let column = self.text[start..caret].chars().count();
+        if self.selection.is_empty() {
+            match smd_document::editing::enter(&line, column) {
+                smd_document::editing::Enter::Insert(insert) => {
+                    self.edit(caret..caret, &insert, None, "enter", cx);
+                    return;
+                }
+                smd_document::editing::Enter::Replace { len, with } => {
+                    let bytes: usize = line.chars().take(len).map(char::len_utf8).sum();
+                    let at = start + with.len();
+                    self.edit(start..start + bytes, &with, Some(at..at), "enter", cx);
+                    return;
+                }
+                smd_document::editing::Enter::Default => {}
+            }
+        }
+        self.replace_selection("\n", "enter", cx);
+    }
+
+    fn tab(&mut self, _: &Tab, _: &mut Window, cx: &mut Context<Self>) {
+        self.indent(false, cx);
+    }
+
+    fn untab(&mut self, _: &Untab, _: &mut Window, cx: &mut Context<Self>) {
+        self.indent(true, cx);
+    }
+
+    fn indent(&mut self, out: bool, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        let start = self.line_start(self.selection.start);
+        let end = self.line_end(self.selection.end);
+        let before = self.text[..start].to_owned();
+        let lines = self.text[start..end].to_owned();
+        let after = self.text[end..].to_owned();
+        let selection = (self.text[start..self.selection.start].chars().count(), self.text[start..self.selection.end].chars().count());
+        match smd_document::editing::indent_lines(&before, &lines, &after, selection, out) {
+            Some(edit) => {
+                // `Edit` offsets are characters within the block.
+                let to_bytes = |text: &str, chars: usize| text.char_indices().nth(chars).map_or(text.len(), |(at, _)| at);
+                let s = start + to_bytes(&lines, edit.start);
+                let e = start + to_bytes(&lines, edit.end);
+                let mut next = self.text.clone();
+                next.replace_range(s..e, &edit.text);
+                let new_block = &next[start..];
+                let sel = (start + to_bytes(new_block, edit.select.0), start + to_bytes(new_block, edit.select.1));
+                self.edit(s..e, &edit.text, Some(sel.0..sel.1), "indent", cx);
+            }
+            None if !out => self.replace_selection("    ", "type", cx),
+            None => {}
+        }
+    }
+
+    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        let text = if self.mode == Mode::Read || self.focus_is_reader() {
+            let range = ordered(self.read_selection.clone());
+            self.reader.page.text.get(range).map(str::to_owned)
+        } else {
+            self.text.get(self.selection.clone()).map(str::to_owned)
+        };
+        if let Some(text) = text.filter(|t| !t.is_empty()) {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn cut(&mut self, action: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() || self.selection.is_empty() {
+            return;
+        }
+        self.copy(&Copy, window, cx);
+        let _ = action;
+        self.replace_selection("", "cut", cx);
+    }
+
+    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            let selection = self.text[self.selection.clone()].to_owned();
+            let before = self.text[..self.selection.start].to_owned();
+            // A pasted address over selected words becomes a link, as GTK.
+            let text = smd_document::editing::paste_text(&text, &selection, &before, true).unwrap_or(text);
+            self.replace_selection(&text.replace("\r\n", "\n"), "paste", cx);
+        }
+    }
+
+    fn undo_action(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
+        self.undo(cx);
+    }
+
+    fn redo_action(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
+        self.redo(cx);
+    }
+
+    fn toggle(&mut self, marker: &str, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        let (start, end) = (self.selection.start, self.selection.end);
+        let to_char = |text: &str, byte: usize| text[..byte].chars().count();
+        let edit = smd_document::editing::toggle_inline(&self.text, to_char(&self.text, start), to_char(&self.text, end), marker);
+        let byte = |chars: usize, text: &str| text.char_indices().nth(chars).map_or(text.len(), |(at, _)| at);
+        let s = byte(edit.start, &self.text);
+        let e = byte(edit.end, &self.text);
+        let mut next = self.text.clone();
+        next.replace_range(s..e, &edit.text);
+        let sel = byte(edit.select.0, &next)..byte(edit.select.1, &next);
+        self.edit(s..e, &edit.text, Some(sel), "format", cx);
+    }
+
+    fn bold(&mut self, _: &Bold, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle("**", cx);
+    }
+
+    fn italic(&mut self, _: &Italic, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle("*", cx);
+    }
+
+    fn inline_code(&mut self, _: &InlineCode, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle("`", cx);
+    }
+
+    fn strike(&mut self, _: &Strikethrough, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle("~~", cx);
+    }
+
+    fn link(&mut self, _: &InsertLink, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        let to_char = |text: &str, byte: usize| text[..byte].chars().count();
+        let edit = smd_document::editing::make_link(&self.text, to_char(&self.text, self.selection.start), to_char(&self.text, self.selection.end));
+        let byte = |chars: usize, text: &str| text.char_indices().nth(chars).map_or(text.len(), |(at, _)| at);
+        let s = byte(edit.start, &self.text);
+        let e = byte(edit.end, &self.text);
+        let mut next = self.text.clone();
+        next.replace_range(s..e, &edit.text);
+        let sel = byte(edit.select.0, &next)..byte(edit.select.1, &next);
+        self.edit(s..e, &edit.text, Some(sel), "format", cx);
+    }
+
+    fn heading(&mut self, level: usize, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        let start = self.line_start(self.caret());
+        let end = self.line_end(self.caret());
+        let line = smd_document::editing::set_heading(&self.text[start..end], level);
+        let at = start + line.len();
+        self.edit(start..end, &line, Some(at..at), "format", cx);
+    }
+
+    fn heading_1(&mut self, _: &Heading1, _: &mut Window, cx: &mut Context<Self>) {
+        self.heading(1, cx);
+    }
+    fn heading_2(&mut self, _: &Heading2, _: &mut Window, cx: &mut Context<Self>) {
+        self.heading(2, cx);
+    }
+    fn heading_3(&mut self, _: &Heading3, _: &mut Window, cx: &mut Context<Self>) {
+        self.heading(3, cx);
+    }
+    fn paragraph_action(&mut self, _: &Paragraph, _: &mut Window, cx: &mut Context<Self>) {
+        self.heading(0, cx);
+    }
+
+    fn toggle_task(&mut self, _: &ToggleTask, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        let start = self.line_start(self.caret());
+        let end = self.line_end(self.caret());
+        let line = smd_document::editing::toggle_task(&self.text[start..end]);
+        let caret = (self.caret() + line.len()).saturating_sub(end - start).max(start);
+        self.edit(start..end, &line, Some(caret..caret), "format", cx);
+    }
+
+    fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
+        self.zoom = (self.zoom + 0.1).min(3.0);
+        cx.notify();
+    }
+
+    fn zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
+        self.zoom = (self.zoom - 0.1).max(0.5);
+        cx.notify();
+    }
+
+    fn zoom_reset(&mut self, _: &ZoomReset, _: &mut Window, cx: &mut Context<Self>) {
+        self.zoom = 1.0;
+        cx.notify();
+    }
+
+    fn focus_is_reader(&self) -> bool {
+        self.mode == Mode::Read
+    }
+
+    /// Scroll the active pane so `offset` (a source offset) is near the top.
+    pub fn reveal_source_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
+        match self.mode {
+            Mode::Read => {
+                // Read's items keep their source blocks in order: find the
+                // heading by its text instead.
+                let heading = self.text[offset..self.line_end(offset)].trim_start_matches('#').trim().to_owned();
+                let pane = &mut self.reader;
+                if let Some(index) = pane.page.items.iter().position(|item| pane.page.text.get(item.source.clone()).is_some_and(|t| t.trim() == heading)) {
+                    if let Some(placed) = pane.layout.items.get(index) {
+                        pane.scroll_target = Some((placed.y - 12.0).max(0.0));
+                    }
+                }
+            }
+            _ => {
+                self.move_to(offset, cx);
+                let (_, y, _) = self.editor.layout.caret(&self.editor.page, offset);
+                self.editor.scroll_target = Some((y - 12.0).max(0.0));
+            }
+        }
+        cx.notify();
+    }
+
+    // ---- UTF-16 for the platform's input methods ---------------------------
+
+    fn to_utf16(&self, offset: usize) -> usize {
+        self.text[..offset.min(self.text.len())].encode_utf16().count()
+    }
+
+    fn from_utf16(&self, units: usize) -> usize {
+        let mut count = 0;
+        for (at, ch) in self.text.char_indices() {
+            if count >= units {
+                return at;
+            }
+            count += ch.len_utf16();
+        }
+        self.text.len()
+    }
+
+    fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.to_utf16(range.start)..self.to_utf16(range.end)
+    }
+
+    fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.from_utf16(range.start)..self.from_utf16(range.end)
+    }
+}
+
+fn ordered(range: Range<usize>) -> Range<usize> {
+    range.start.min(range.end)..range.start.max(range.end)
+}
+
+fn palette_key(palette: &Palette) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{palette:?}").hash(&mut hasher);
+    hasher.finish()
+}
+
+impl EntityInputHandler for NoteView {
+    fn text_for_range(&mut self, range: Range<usize>, actual: &mut Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+        let range = self.range_from_utf16(&range);
+        actual.replace(self.range_to_utf16(&range));
+        Some(self.text[range].to_owned())
+    }
+
+    fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
+        Some(UTF16Selection { range: self.range_to_utf16(&self.selection), reversed: self.reversed })
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        self.marked.as_ref().map(|range| self.range_to_utf16(range))
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        self.marked = None;
+    }
+
+    fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        let range = range.map(|r| self.range_from_utf16(&r)).or(self.marked.clone()).unwrap_or(self.selection.clone());
+        // Typed pairs: ( → (|), and stepping over a typed closer.
+        let mut chars = text.chars();
+        if let (Some(ch), None) = (chars.next(), chars.next()) {
+            if range.is_empty() && self.marked.is_none() {
+                let (before, after) = (&self.text[..range.start], &self.text[range.start..]);
+                if let Some(pair) = smd_document::editing::type_pair(ch, before, after) {
+                    let back: usize = before.chars().rev().take(pair.delete_before).map(char::len_utf8).sum();
+                    let forward: usize = after.chars().take(pair.delete_after).map(char::len_utf8).sum();
+                    let start = range.start - back;
+                    let caret = start + pair.insert.chars().take(pair.caret).map(char::len_utf8).sum::<usize>();
+                    self.edit(start..range.start + forward, &pair.insert, Some(caret..caret), "type", cx);
+                    return;
+                }
+            }
+        }
+        self.edit(range, text, None, "type", cx);
+    }
+
+    fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, selected: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        let range = range.map(|r| self.range_from_utf16(&r)).or(self.marked.clone()).unwrap_or(self.selection.clone());
+        self.text.replace_range(range.clone(), text);
+        self.revision += 1;
+        self.marked = (!text.is_empty()).then(|| range.start..range.start + text.len());
+        let start16 = self.to_utf16(range.start);
+        self.selection = selected
+            .map(|s| self.range_from_utf16(&(start16 + s.start..start16 + s.end)))
+            .unwrap_or(range.start + text.len()..range.start + text.len());
+        self.reversed = false;
+        cx.emit(NoteEvent::Edited);
+        cx.notify();
+    }
+
+    fn bounds_for_range(&mut self, range: Range<usize>, _bounds: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+        let range = self.range_from_utf16(&range);
+        let pane = &self.editor;
+        let (x, y, h) = pane.layout.caret(&pane.page, range.start);
+        let origin = point(pane.origin.x + px(x), pane.origin.y + px(y - pane.scroll));
+        Some(Bounds::new(origin, size(px(2.0), px(h))))
+    }
+
+    fn character_index_for_point(&mut self, at: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+        let offset = self.offset_for(PaneKind::Editor, at);
+        Some(self.to_utf16(offset))
+    }
+}
+
+impl Focusable for NoteView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+/// Space above the page's first line and below its last.
+pub const TOP_PAD: f32 = 36.0;
+
+impl Render for NoteView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Smooth scrolling toward a target (outline jumps), Expressive motion.
+        for kind in [PaneKind::Editor, PaneKind::Reader] {
+            let pane = self.pane_mut(kind);
+            if let Some(target) = pane.scroll_target {
+                let next = if crate::theme::expressive() { pane.scroll + (target - pane.scroll) * 0.22 } else { target };
+                if (next - target).abs() < 0.5 {
+                    pane.scroll = target;
+                    pane.scroll_target = None;
+                } else {
+                    pane.scroll = next;
+                    window.request_animation_frame();
+                }
+            }
+        }
+        let palette = self.palette.clone();
+        let entity = cx.entity();
+        let pane = |kind: PaneKind, cx: &mut Context<Self>| {
+            gpui::div()
+                .flex_1()
+                .h_full()
+                .min_w(px(0.0))
+                .cursor(CursorStyle::IBeam)
+                .on_mouse_down(MouseButton::Left, cx.listener(move |view, event, window, cx| view.mouse_down(kind, event, window, cx)))
+                .on_mouse_move(cx.listener(move |view, event, window, cx| view.mouse_move(kind, event, window, cx)))
+                .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
+                .on_scroll_wheel(cx.listener(move |view, event, window, cx| view.scroll_wheel(kind, event, window, cx)))
+                .child(PageElement { view: entity.clone(), kind })
+        };
+        let mut body = gpui::div().flex().flex_row().size_full();
+        match self.mode {
+            Mode::Live | Mode::Source => body = body.child(pane(PaneKind::Editor, cx)),
+            Mode::Read => body = body.child(pane(PaneKind::Reader, cx)),
+            Mode::Split => {
+                body = body
+                    .child(pane(PaneKind::Editor, cx))
+                    .child(gpui::div().w(px(1.0)).h_full().bg(palette.outline))
+                    .child(pane(PaneKind::Reader, cx));
+            }
+        }
+        gpui::div()
+            .key_context("Editor")
+            .track_focus(&self.focus)
+            .size_full()
+            .on_action(cx.listener(Self::left))
+            .on_action(cx.listener(Self::right))
+            .on_action(cx.listener(Self::up))
+            .on_action(cx.listener(Self::down))
+            .on_action(cx.listener(Self::select_left))
+            .on_action(cx.listener(Self::select_right))
+            .on_action(cx.listener(Self::select_up))
+            .on_action(cx.listener(Self::select_down))
+            .on_action(cx.listener(Self::word_left))
+            .on_action(cx.listener(Self::word_right))
+            .on_action(cx.listener(Self::select_word_left))
+            .on_action(cx.listener(Self::select_word_right))
+            .on_action(cx.listener(Self::home))
+            .on_action(cx.listener(Self::end))
+            .on_action(cx.listener(Self::select_home))
+            .on_action(cx.listener(Self::select_end))
+            .on_action(cx.listener(Self::doc_start))
+            .on_action(cx.listener(Self::doc_end))
+            .on_action(cx.listener(Self::page_up))
+            .on_action(cx.listener(Self::page_down))
+            .on_action(cx.listener(Self::select_all))
+            .on_action(cx.listener(Self::backspace))
+            .on_action(cx.listener(Self::delete))
+            .on_action(cx.listener(Self::delete_word_left))
+            .on_action(cx.listener(Self::delete_word_right))
+            .on_action(cx.listener(Self::enter))
+            .on_action(cx.listener(Self::tab))
+            .on_action(cx.listener(Self::untab))
+            .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::cut))
+            .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(Self::undo_action))
+            .on_action(cx.listener(Self::redo_action))
+            .on_action(cx.listener(Self::bold))
+            .on_action(cx.listener(Self::italic))
+            .on_action(cx.listener(Self::inline_code))
+            .on_action(cx.listener(Self::strike))
+            .on_action(cx.listener(Self::link))
+            .on_action(cx.listener(Self::heading_1))
+            .on_action(cx.listener(Self::heading_2))
+            .on_action(cx.listener(Self::heading_3))
+            .on_action(cx.listener(Self::paragraph_action))
+            .on_action(cx.listener(Self::toggle_task))
+            .on_action(cx.listener(Self::zoom_in))
+            .on_action(cx.listener(Self::zoom_out))
+            .on_action(cx.listener(Self::zoom_reset))
+            .child(body)
+    }
+}
+
+/// Paints one pane: the page, selection, find highlights, caret and
+/// scrollbar, and takes the platform's text input for the editor.
+struct PageElement {
+    view: Entity<NoteView>,
+    kind: PaneKind,
+}
+
+impl Element for PageElement {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+        let mut style = Style::default();
+        style.size.width = gpui::relative(1.).into();
+        style.size.height = gpui::relative(1.).into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        let kind = self.kind;
+        self.view.update(cx, |view, _cx| {
+            let pane_width = f32::from(bounds.size.width);
+            let share = crate::reading::width(&crate::theme::load()) as f32 / 100.0;
+            let column = (pane_width * share - 2.0 * SIDE_PAD).clamp(200.0, 1100.0 * view.zoom).min(pane_width - 2.0 * SIDE_PAD).max(120.0);
+            view.prepare(kind, column, window);
+            let pane = view.pane_mut(kind);
+            let left = bounds.origin.x + px(((pane_width - column) / 2.0).max(SIDE_PAD));
+            pane.origin = point(left, bounds.origin.y + px(TOP_PAD));
+            pane.viewport = bounds;
+            let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(bounds.size.height)).max(0.0);
+            pane.scroll = pane.scroll.clamp(0.0, max);
+        });
+    }
+
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        let kind = self.kind;
+        let focused = self.view.read(cx).focus.is_focused(window);
+        if kind == PaneKind::Editor {
+            let focus = self.view.read(cx).focus.clone();
+            window.handle_input(&focus, ElementInputHandler::new(bounds, self.view.clone()), cx);
+        }
+        self.view.update(cx, |view, cx| {
+        let pane = view.pane(kind);
+        let palette = &view.palette;
+        let origin = point(pane.origin.x, pane.origin.y - px(pane.scroll));
+        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+            if let Some(pattern) = &palette.pattern {
+                paint_pattern(pattern, bounds, pane.scroll, window);
+            }
+            // Find matches under the text.
+            if kind == PaneKind::Editor {
+                if let Some(find) = &view.find {
+                    for (index, range) in find.ranges.iter().enumerate() {
+                        let color = if Some(index) == find.current { Palette::alpha(palette.primary, 0.42) } else { palette.find };
+                        for (x, y, w, h) in pane.layout.range_rects(&pane.page, range.clone()) {
+                            window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
+                        }
+                    }
+                }
+            }
+            crate::page::paint(&pane.page, &pane.layout, origin, bounds, window, cx);
+            // Selection.
+            let selection = match kind {
+                PaneKind::Editor => view.selection.clone(),
+                PaneKind::Reader => ordered(view.read_selection.clone()),
+            };
+            if !selection.is_empty() {
+                for (x, y, w, h) in pane.layout.range_rects(&pane.page, selection) {
+                    window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), palette.selection));
+                }
+            }
+            // Caret.
+            if kind == PaneKind::Editor && focused && view.caret_visible && view.selection.is_empty() {
+                let (x, y, h) = pane.layout.caret(&pane.page, view.caret());
+                let caret = Bounds::new(point(origin.x + px(x - 1.0), origin.y + px(y + h * 0.12)), size(px(2.0), px(h * 0.76)));
+                window.paint_quad(gpui::fill(caret, palette.primary).corner_radii(px(1.0)));
+            }
+            // Scrollbar: a thin pill on the right while there is more to see.
+            let view_h = f32::from(bounds.size.height);
+            let content_h = pane.layout.height + 2.0 * TOP_PAD;
+            if content_h > view_h + 1.0 {
+                let track = view_h - 16.0;
+                let thumb = (track * view_h / content_h).max(36.0);
+                let top = 8.0 + (track - thumb) * pane.scroll / (content_h - view_h);
+                let bar = Bounds::new(point(bounds.right() - px(9.0), bounds.top() + px(top)), size(px(5.0), px(thumb)));
+                window.paint_quad(gpui::fill(bar, Palette::alpha(palette.muted, 0.35)).corner_radii(px(2.5)));
+            }
+        });
+        });
+    }
+}
+
+const SIDE_PAD: f32 = 28.0;
+
+fn paint_pattern(pattern: &crate::palette::Pattern, bounds: Bounds<Pixels>, scroll: f32, window: &mut Window) {
+    let step = pattern.spacing.max(8.0);
+    let offset = scroll % step;
+    match pattern.kind.as_str() {
+        "dots" => {
+            let mut y = f32::from(bounds.top()) - offset;
+            while y < f32::from(bounds.bottom()) {
+                let mut x = f32::from(bounds.left());
+                while x < f32::from(bounds.right()) {
+                    window.paint_quad(gpui::fill(Bounds::new(point(px(x), px(y)), size(px(2.0), px(2.0))), pattern.color).corner_radii(px(1.0)));
+                    x += step;
+                }
+                y += step;
+            }
+        }
+        _ => {
+            // Diagonal and other patterns: thin diagonal hairlines.
+            let h = f32::from(bounds.size.height);
+            let mut x = f32::from(bounds.left()) - h - offset;
+            while x < f32::from(bounds.right()) {
+                let mut builder = gpui::PathBuilder::stroke(px(1.0));
+                builder.move_to(point(px(x), bounds.bottom()));
+                builder.line_to(point(px(x + h), bounds.top()));
+                if let Ok(path) = builder.build() {
+                    window.paint_path(path, pattern.color);
+                }
+                x += step;
+            }
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn _unused(_: Hsla, _: SharedString) {}

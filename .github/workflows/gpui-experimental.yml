@@ -1,0 +1,120 @@
+name: GPUI app
+
+# Builds, tests and runs the GPUI desktop app (desktop/gpui) on Linux and
+# macOS: unit tests, a release build, a smoke run in every mode with
+# screenshots, and idle memory beside the GTK app's. Screenshots and
+# memory numbers are uploaded as artifacts.
+on:
+  push:
+    branches: [GPUI-experimental]
+  pull_request:
+    paths:
+      - desktop/gpui/**
+      - desktop/macos-native/src/**
+      - smd-core/**
+      - .github/workflows/gpui-experimental.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpui-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  linux:
+    name: Linux (X11 on Xvfb, software Vulkan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GPUI's build dependencies, a virtual display and software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers \
+            libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libfontconfig-dev libfreetype-dev libasound2-dev \
+            xvfb imagemagick x11-utils
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/gpui -> ../../target
+          shared-key: gpui-linux
+      - name: Unit tests
+        run: cargo test --locked --manifest-path desktop/gpui/Cargo.toml
+      - name: Release build
+        run: cargo build --locked --release --manifest-path desktop/gpui/Cargo.toml
+      - name: Smoke run in every mode, with screenshots
+        run: |
+          Xvfb :99 -screen 0 1600x1000x24 &
+          sleep 2
+          DISPLAY=:99 sh desktop/gpui/scripts/smoke.sh target/release/reze gpui-linux
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpui-linux-screenshots
+          path: gpui-linux
+
+  gtk-memory:
+    name: GTK app's idle memory, for comparison
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 60
+    steps:
+      - name: Install build dependencies and a virtual display
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git pkg-config \
+            libgtk-4-dev libenchant-2-dev librsvg2-bin xvfb xauth dbus-x11 fonts-dejavu-core adwaita-icon-theme imagemagick procps
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            desktop/linux-gtk -> ../../target
+            smd-core -> ../target
+          shared-key: gpui-gtk-memory
+      - name: Build the GTK app and the engine (release)
+        run: |
+          export CARGO_TARGET_DIR="$PWD/target"
+          cargo build --locked --release --manifest-path desktop/linux-gtk/Cargo.toml
+          cargo build --locked --release --manifest-path smd-core/Cargo.toml --bin smd-engine
+      - name: Idle memory with the smoke test's note
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- sh desktop/gpui/scripts/gtk-memory.sh target/release/reze target/release/smd-engine gtk-memory
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gtk-memory
+          path: gtk-memory
+
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/gpui -> ../../target
+          shared-key: gpui-macos
+      - name: Unit tests
+        run: cargo test --locked --manifest-path desktop/gpui/Cargo.toml
+      - name: Release build
+        run: cargo build --locked --release --manifest-path desktop/gpui/Cargo.toml
+      - name: Smoke run in every mode, with screenshots
+        run: sh desktop/gpui/scripts/smoke.sh target/release/reze gpui-macos
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpui-macos-screenshots
+          path: gpui-macos

@@ -1,0 +1,54 @@
+[package]
+name = "reze-gpui"
+version = "0.8.0-beta.3"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Reze on GPUI: one desktop app for macOS and Linux (Windows later), on the shared Rust document engine"
+# GPUI tracks the newest stable Rust.
+rust-version = "1.98"
+
+# The app binary is `reze`, so system monitors list it by name.
+[[bin]]
+name = "reze"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["x11", "wayland"] }
+reze-services = { path = "../../smd-core/services" }
+smd-document = { path = "../../smd-core/document", features = ["mermaid", "visuals"] }
+smd-core = { path = "../../smd-core" }
+smd-portable = { path = "../../smd-core/portable" }
+anyhow = "1"
+base64 = "0.22"
+regex = "1"
+serde_json = "1"
+sha2 = "0.10"
+libc = "0.2"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
+resvg = { version = "0.47", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+roxmltree = "0.21"
+svgtypes = "0.16"
+simplecss = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+smallvec = "1"
+unicode-segmentation = "1"
+unicode-linebreak = "0.1"
+env_logger = { version = "0.11", default-features = false }
+log = "0.4"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[features]
+# Lets CI save what a window drew (`REZE_SCREENSHOT`), through GPUI's renderer.
+capture = ["gpui_platform/test-support"]

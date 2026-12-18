@@ -1,0 +1,688 @@
+//! Read: the note drawn from the shared document model
+//! (`smd_document::rich_presentation_html`), as the GTK reader lays it
+//! out: headings by GTK's scale and weight table, lists with hanging
+//! markers, callout and quote cards, code wells with syntax colours,
+//! tables, rules, display formulas and pictures, and the properties card.
+//!
+//! Read's offsets are its own shown text (`Page::text`), so selection and
+//! copy give what is on screen.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui::{FontWeight, Hsla, SharedString, TextAlign};
+use smd_document::{Block, BlockKind, Run, RunKind, BOLD, ITALIC, KBD, STRIKE, SUB, SUP};
+
+use crate::page::{Card, CardKind, Cell, Item, ItemKind, Page, Table};
+use crate::palette::Palette;
+use crate::render_cache::{self, FormulaKey, Got, Job};
+use crate::richtext::{BoxContent, Look, Paragraph, Piece};
+
+/// GTK's heading styles: (scale, weight, leading, space above, below) in ems.
+pub const HEADINGS: [(f32, u16, f32, f32, f32); 6] = [
+    (2.0, 800, 1.23, 0.25, 0.67),
+    (1.5, 700, 1.23, 1.75, 0.83),
+    (1.17, 700, 1.23, 1.75, 1.0),
+    (1.0, 700, 1.5, 1.33, 1.33),
+    (0.83, 700, 1.5, 1.67, 1.67),
+    (0.67, 700, 1.5, 2.33, 2.33),
+];
+
+/// What a page is built with.
+pub struct Context<'a> {
+    pub palette: &'a Palette,
+    /// The reading size in pixels.
+    pub size: f32,
+    pub leading: f32,
+    /// The screen's scale (device pixels per pixel).
+    pub scale: f32,
+    pub family: SharedString,
+    /// The note's folder, for relative pictures.
+    pub folder: Option<PathBuf>,
+    /// Pictures still being drawn: the page is built again when they land.
+    pub waiting: bool,
+    pub jobs: Vec<Job>,
+}
+
+impl<'a> Context<'a> {
+    pub fn new(palette: &'a Palette, size: f32, scale: f32, folder: Option<PathBuf>) -> Self {
+        Self {
+            palette,
+            size,
+            leading: crate::reading::line_height() as f32,
+            scale,
+            family: crate::fonts::reading().into(),
+            folder,
+            waiting: false,
+            jobs: Vec::new(),
+        }
+    }
+
+    pub fn body(&self) -> Look {
+        Look::new(self.family.clone(), self.size, self.palette.text)
+    }
+
+    pub fn mono(&self, scale: f32) -> Look {
+        Look::new(crate::fonts::MONO, self.size * scale, self.palette.code_text)
+    }
+
+    /// A formula as an inline box (or, `display`, a figure size), drawn by
+    /// the shared engine off the main thread.
+    pub fn formula(&mut self, tex: &str, display: bool, ink: Hsla, size: f32) -> (BoxContent, f32, f32, f32) {
+        let ink_bytes = Palette::bytes(ink);
+        let key = FormulaKey::new(tex, display, f64::from(size), f64::from(self.scale), ink_bytes);
+        let metrics = match render_cache::lookup_engine(tex, display) {
+            Got::Ready(image) => Some(render_cache::metrics(&image, f64::from(size))),
+            Got::Failed => None,
+            Got::Missing => Some(render_cache::estimate(tex, display, f64::from(size))),
+        };
+        let Some(metrics) = metrics else {
+            return (BoxContent::Empty, 0.0, 0.0, 0.0);
+        };
+        let content = match render_cache::lookup_formula(&key) {
+            Got::Ready(png) => BoxContent::Image(crate::pictures::png(&png)),
+            Got::Failed => BoxContent::Empty,
+            Got::Missing => {
+                self.waiting = true;
+                self.jobs.push(Job::Formula(key));
+                BoxContent::Empty
+            }
+        };
+        (content, metrics.width as f32, metrics.height as f32, metrics.descent as f32)
+    }
+
+    /// Whether the engine could not typeset `tex`.
+    pub fn formula_failed(&self, tex: &str, display: bool) -> bool {
+        matches!(render_cache::lookup_engine(tex, display), Got::Failed)
+    }
+
+    /// A picture by its target: its image and natural size, when it can be read.
+    pub fn picture(&mut self, target: &str) -> Option<(BoxContent, (f32, f32))> {
+        let path = crate::layout::picture_path(target, self.folder.as_deref())?;
+        let stamp = render_cache::Stamp::of(&path)?;
+        let key = render_cache::FileKey { path, stamp };
+        match render_cache::lookup_file(&key) {
+            Got::Ready(bytes) => {
+                let image = crate::pictures::file(&bytes)?;
+                let (w, h) = crate::pictures::pixel_size(&image);
+                // Pictures are drawn at their own size in points (2× ones halve).
+                let density = if w > 1600.0 { 2.0 } else { 1.0 };
+                Some((BoxContent::Image(Some(image)), (w / density, h / density)))
+            }
+            Got::Failed => None,
+            Got::Missing => {
+                self.waiting = true;
+                self.jobs.push(Job::File(key));
+                Some((BoxContent::Empty, (320.0, 180.0)))
+            }
+        }
+    }
+
+    /// A fenced figure (SVG, Mermaid, chart): its image and size at `width`.
+    pub fn figure(&mut self, language: &str, source: &str, width: f32) -> Option<(BoxContent, (f32, f32))> {
+        let palette = self.palette;
+        let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
+        let key = render_cache::SvgKey::Block { language: language.to_owned(), source: source.to_owned(), look };
+        match render_cache::lookup_svg(&key) {
+            Got::Ready(svg) => {
+                let natural = (svg.natural.0, svg.natural.1);
+                let (w, h) = crate::visual::fit_block(language, natural, f64::from(width), 1400.0);
+                let raster = render_cache::RasterKey::new(svg.id, (w, h), f64::from(self.scale));
+                match render_cache::lookup_raster(&raster) {
+                    Got::Ready(png) => Some((BoxContent::Image(crate::pictures::png(&png)), (w as f32, h as f32))),
+                    Got::Failed => None,
+                    Got::Missing => {
+                        self.waiting = true;
+                        self.jobs.push(Job::Raster(raster));
+                        Some((BoxContent::Empty, (w as f32, h as f32)))
+                    }
+                }
+            }
+            Got::Failed => None,
+            Got::Missing => {
+                self.waiting = true;
+                self.jobs.push(Job::Svg(key));
+                Some((BoxContent::Empty, (width.min(480.0), 200.0)))
+            }
+        }
+    }
+}
+
+/// The callout family GTK colours and icons by.
+pub fn callout_family(kind: &str) -> &'static str {
+    match kind.to_ascii_lowercase().as_str() {
+        "tip" | "hint" => "tip",
+        "success" | "check" | "done" => "success",
+        "warning" | "caution" | "attention" => "warning",
+        "error" | "danger" | "failure" | "fail" | "missing" | "bug" => "error",
+        "question" | "faq" | "help" => "question",
+        "answer" | "solution" => "answer",
+        "example" | "abstract" | "summary" | "tldr" => "example",
+        "quote" | "cite" => "quote",
+        _ => "info",
+    }
+}
+
+pub fn callout_icon(kind: &str) -> &'static str {
+    match callout_family(kind) {
+        "tip" => include_str!("../../../public/icons/CalloutTip.svg"),
+        "warning" => include_str!("../../../public/icons/CalloutWarning.svg"),
+        "error" => include_str!("../../../public/icons/CalloutError.svg"),
+        "success" => include_str!("../../../public/icons/CalloutSuccess.svg"),
+        "question" => include_str!("../../../public/icons/CalloutQuestion.svg"),
+        "answer" => include_str!("../../../public/icons/CalloutAnswer.svg"),
+        "example" => include_str!("../../../public/icons/CalloutExample.svg"),
+        "quote" => include_str!("../../../public/icons/CalloutQuote.svg"),
+        _ => include_str!("../../../public/icons/CalloutInfo.svg"),
+    }
+}
+
+/// A callout's fill: its accent over the paper.
+pub fn callout_fill(palette: &Palette, accent: Hsla) -> Hsla {
+    mix(palette.surface, accent, if palette.dark { 0.12 } else { 0.08 })
+}
+
+pub fn mix(a: Hsla, b: Hsla, amount: f32) -> Hsla {
+    let (a, b) = (a.to_rgb(), b.to_rgb());
+    let channel = |x: f32, y: f32| x * (1.0 - amount) + y * amount;
+    gpui::Rgba { r: channel(a.r, b.r), g: channel(a.g, b.g), b: channel(a.b, b.b), a: 1.0 }.into()
+}
+
+struct Builder<'c, 'p> {
+    cx: &'c mut Context<'p>,
+    page: Page,
+    /// The card open now (callout or quote), with its index.
+    card: Option<usize>,
+    callout_title: bool,
+}
+
+impl Builder<'_, '_> {
+    fn push_text(&mut self, text: &str) -> std::ops::Range<usize> {
+        let start = self.page.text.len();
+        self.page.text.push_str(text);
+        start..self.page.text.len()
+    }
+
+    fn text_piece(&mut self, text: &str, look: Look, link: Option<SharedString>) -> Piece {
+        let source = self.push_text(text);
+        Piece::Text { text: SharedString::from(text.to_owned()), source, look, replaced: false, link }
+    }
+
+    fn item(&mut self, kind: ItemKind, source: std::ops::Range<usize>, above: f32, below: f32, left: f32) -> &mut Item {
+        let mut item = Item::new(kind, source);
+        item.above = above;
+        item.below = below;
+        item.left = left;
+        item.card = self.card;
+        if self.card.is_some() {
+            item.left += 22.0;
+            item.right += 8.0;
+        }
+        self.page.items.push(item);
+        self.page.items.last_mut().unwrap()
+    }
+
+    fn newline(&mut self) {
+        self.page.text.push('\n');
+    }
+}
+
+/// Build Read's page for `markdown`.
+pub fn build(markdown: &str, cx: &mut Context) -> Page {
+    let blocks = smd_document::rich_presentation_html(markdown);
+    let mut builder = Builder { cx, page: Page::default(), card: None, callout_title: false };
+    if let Some(properties) = crate::properties::parse(markdown) {
+        properties_card(&mut builder, &properties);
+    }
+    let em = builder.cx.size;
+    let mut index = 0;
+    while index < blocks.len() {
+        let block = &blocks[index];
+        // Cards: a callout runs to its end; a plain quote while quoted.
+        if let Some(kind) = &block.callout_start {
+            let accent = callout_accent(builder.cx.palette, kind);
+            let fill = callout_fill(builder.cx.palette, accent);
+            builder.page.cards.push(Card { kind: CardKind::Callout { accent, icon: Some(callout_icon(kind)) }, fill });
+            builder.card = Some(builder.page.cards.len() - 1);
+            builder.callout_title = true;
+        } else if block.quote_depth > 0 && builder.card.is_none() {
+            let palette = builder.cx.palette;
+            let fill = mix(palette.surface, palette.muted, if palette.dark { 0.10 } else { 0.06 });
+            builder.page.cards.push(Card { kind: CardKind::Quote { accent: Palette::alpha(palette.muted, 0.7) }, fill });
+            builder.card = Some(builder.page.cards.len() - 1);
+        } else if block.quote_depth == 0 && builder.card.is_some() && !matches!(builder.page.cards[builder.card.unwrap()].kind, CardKind::Callout { .. }) {
+            builder.card = None;
+        }
+        match block.kind {
+            BlockKind::TableRow if block.table_header || index + 1 < blocks.len() => {
+                let end = blocks[index + 1..].iter().take_while(|next| next.kind == BlockKind::TableRow && !next.table_header).count() + index + 1;
+                table(&mut builder, &blocks[index..end]);
+                if blocks[end - 1].callout_end {
+                    builder.card = None;
+                }
+                index = end;
+                continue;
+            }
+            BlockKind::Rule => {
+                let source = builder.push_text("\u{2014}\n");
+                let color = builder.cx.palette.outline;
+                builder.item(ItemKind::Rule { color }, source, 0.9 * em, 0.9 * em, 0.0);
+            }
+            BlockKind::Code => code_block(&mut builder, block),
+            _ => paragraph(&mut builder, block),
+        }
+        if block.callout_end {
+            builder.card = None;
+        }
+        index += 1;
+    }
+    builder.page
+}
+
+fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
+    // GTK's callout colours, by family (`decorations::callout_color`).
+    let (dark, light): (u32, u32) = match callout_family(kind) {
+        "tip" | "success" => (0x39aa7a, 0x1b6948),
+        "warning" => (0xd49a3d, 0x7d520d),
+        "error" => (0xdf6f72, 0xa52b30),
+        "info" | "question" => (0x65a7e6, 0x245d92),
+        "example" => (0xad8be3, 0x6b3998),
+        _ => return palette.primary,
+    };
+    gpui::rgb(if palette.dark { dark } else { light }).into()
+}
+
+fn properties_card(builder: &mut Builder, properties: &crate::properties::Properties) {
+    let palette = builder.cx.palette;
+    let fill = palette.surface_low;
+    builder.page.cards.push(Card { kind: CardKind::Properties { fill }, fill });
+    builder.card = Some(builder.page.cards.len() - 1);
+    let em = builder.cx.size;
+    if let Some(title) = &properties.title {
+        let mut look = builder.cx.body();
+        look.size = em * 1.35;
+        look.weight = FontWeight(800.0);
+        look.color = palette.heading;
+        let piece = builder.text_piece(title, look, None);
+        let source = piece.source();
+        builder.newline();
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.25, em)]), source, 0.0, 0.3 * em, 0.0);
+    }
+    let mut rows: Vec<(String, String)> = Vec::new();
+    if let Some(subtitle) = &properties.subtitle {
+        rows.push((String::new(), subtitle.clone()));
+    }
+    if !properties.authors.is_empty() {
+        rows.push(("Author".into(), properties.authors.join(", ")));
+    }
+    if let Some(date) = &properties.date {
+        rows.push(("Date".into(), date.clone()));
+    }
+    if let Some(description) = &properties.description {
+        rows.push(("Description".into(), description.clone()));
+    }
+    if !properties.tags.is_empty() {
+        rows.push(("Tags".into(), properties.tags.iter().map(|tag| format!("#{tag}")).collect::<Vec<_>>().join("  ")));
+    }
+    if !properties.aliases.is_empty() {
+        rows.push(("Aliases".into(), properties.aliases.join(", ")));
+    }
+    for (label, value) in rows {
+        let mut pieces = Vec::new();
+        if !label.is_empty() {
+            let mut look = builder.cx.body();
+            look.size = em * 0.82;
+            look.weight = FontWeight(700.0);
+            look.color = palette.muted;
+            pieces.push(builder.text_piece(&format!("{label}  "), look, None));
+        }
+        let mut look = builder.cx.body();
+        look.size = em * 0.86;
+        pieces.push(builder.text_piece(&value, look, None));
+        let source = pieces[0].source().start..pieces.last().unwrap().source().end;
+        builder.newline();
+        builder.item(ItemKind::Text(vec![para(pieces, 1.45, em)]), source, 0.0, 0.0, 0.0);
+    }
+    builder.card = None;
+    if let Some(last) = builder.page.items.last_mut() {
+        last.below = 1.4 * em;
+    }
+}
+
+fn para(pieces: Vec<Piece>, leading: f32, size: f32) -> Paragraph {
+    Paragraph { pieces, leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: size }
+}
+
+/// A run's look: marks, code, links, sub/superscript.
+fn run_look(cx: &Context, base: &Look, run: &Run) -> (Look, Option<SharedString>) {
+    let mut look = base.clone();
+    if run.marks & BOLD != 0 {
+        look.weight = FontWeight(look.weight.0.max(700.0));
+    }
+    if run.marks & ITALIC != 0 {
+        look.italic = true;
+    }
+    if run.marks & STRIKE != 0 {
+        look.strike = true;
+    }
+    if run.marks & (SUB | SUP) != 0 {
+        look.size *= 0.75;
+        look.shift = if run.marks & SUP != 0 { base.size * 0.36 } else { -base.size * 0.2 };
+    }
+    if run.kind == RunKind::Code || run.marks & KBD != 0 {
+        look.family = crate::fonts::MONO.into();
+        look.size *= 0.9;
+        look.background = Some(cx.palette.code_bg);
+        look.color = cx.palette.code_text;
+    }
+    let link = run.target.as_ref().filter(|_| run.kind != RunKind::Image).map(|t| SharedString::from(t.clone()));
+    if link.is_some() {
+        look.color = cx.palette.link;
+        look.underline = true;
+    }
+    (look, link)
+}
+
+fn paragraph(builder: &mut Builder, block: &Block) {
+    let em = builder.cx.size;
+    let palette = builder.cx.palette;
+    let mut base = builder.cx.body();
+    let (mut above, mut below, mut leading) = (0.0, 1.0 * em, builder.cx.leading);
+    if block.kind == BlockKind::Heading {
+        let (scale, weight, heading_leading, a, b) = HEADINGS[(block.level.clamp(1, 6) - 1) as usize];
+        base.size = em * scale;
+        base.weight = FontWeight(f32::from(weight));
+        base.color = palette.heading;
+        above = a * base.size;
+        below = b * base.size;
+        leading = heading_leading;
+    }
+    let list_indent = 36.0 * f32::from(block.list_depth);
+    if block.list_depth > 0 {
+        below = 0.35 * em;
+    }
+    // Callout titles: the first line of the callout's first block.
+    let title = std::mem::take(&mut builder.callout_title);
+    let mut lines: Vec<Paragraph> = vec![para(Vec::new(), leading, base.size)];
+    let start = builder.page.text.len();
+    let mut first_text = true;
+    let mut in_title = title;
+    let flush_figures: Vec<(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>)> = Vec::new();
+    let mut figures = flush_figures;
+    let mut done = false;
+    for run in &block.runs {
+        match run.kind {
+            RunKind::DisplayMath => {
+                let tex = run.text.trim().to_owned();
+                let ink = palette.text;
+                let (content, w, h, _) = builder.cx.formula(&tex, true, ink, em);
+                let source = builder.push_text(&format!("{tex}\n"));
+                if builder.cx.formula_failed(&tex, true) {
+                    let look = builder.cx.mono(0.9);
+                    lines.push(para(vec![Piece::Text { text: tex.clone().into(), source: source.start..source.end - 1, look, replaced: false, link: None }], 1.4, em));
+                } else {
+                    figures.push((content, (w, h), None, source));
+                }
+            }
+            RunKind::Image => {
+                let target = run.target.clone().unwrap_or_default();
+                let picture = builder.cx.picture(&target);
+                let label = if run.text.is_empty() { "[Image]".to_owned() } else { format!("[{}]", run.text) };
+                let source = builder.push_text(&format!("{label}\n"));
+                match picture {
+                    Some((content, natural)) => figures.push((content, natural, run.link.clone().map(Into::into), source)),
+                    None => {
+                        let mut look = base.clone();
+                        look.color = palette.muted;
+                        lines.last_mut().unwrap().pieces.push(Piece::Text { text: label.into(), source: source.start..source.end - 1, look, replaced: false, link: None });
+                    }
+                }
+            }
+            RunKind::Math => {
+                let (look, link) = run_look(builder.cx, &base, run);
+                let (content, w, h, d) = builder.cx.formula(&run.text, false, look.color, base.size);
+                let source = builder.push_text(&run.text);
+                if builder.cx.formula_failed(&run.text, false) {
+                    let mut code = builder.cx.mono(0.9);
+                    code.size = base.size * 0.9;
+                    lines.last_mut().unwrap().pieces.push(Piece::Text { text: run.text.clone().into(), source, look: code, replaced: false, link });
+                } else {
+                    lines.last_mut().unwrap().pieces.push(Piece::Box { width: w, height: h, descent: d, source, content, link });
+                }
+            }
+            RunKind::Text | RunKind::Code => {
+                let (mut look, link) = run_look(builder.cx, &base, run);
+                for (part_index, part) in run.text.split('\n').enumerate() {
+                    if part_index > 0 {
+                        builder.newline();
+                        if in_title {
+                            in_title = false;
+                            done = true;
+                        }
+                        lines.push(para(Vec::new(), leading, base.size));
+                        look = run_look(builder.cx, &base, run).0;
+                    }
+                    if part.is_empty() {
+                        continue;
+                    }
+                    let mut text = part;
+                    // List markers hang in the margin.
+                    if first_text && block.list_depth > 0 && run.kind == RunKind::Text {
+                        if let Some(marker) = crate::hang::list_marker(text) {
+                            let marker_source = builder.push_text(marker);
+                            let line = lines.last_mut().unwrap();
+                            let pieces = marker_pieces(marker, marker_source, &base, palette);
+                            line.pieces.extend(pieces);
+                            if marker.contains('☑') {
+                                look.color = palette.muted;
+                                look.strike = false;
+                            }
+                            text = &text[marker.len()..];
+                        }
+                    }
+                    first_text = false;
+                    if text.is_empty() {
+                        continue;
+                    }
+                    let mut part_look = look.clone();
+                    if in_title {
+                        part_look.weight = FontWeight(820.0);
+                        part_look.size = base.size * 0.92;
+                        if let Some(card) = builder.card {
+                            if let CardKind::Callout { accent, .. } = builder.page.cards[card].kind {
+                                part_look.color = accent;
+                            }
+                        }
+                    }
+                    let piece = builder.text_piece(text, part_look, link.clone());
+                    lines.last_mut().unwrap().pieces.push(piece);
+                }
+            }
+        }
+    }
+    let _ = done;
+    let end = builder.page.text.len();
+    builder.newline();
+    lines.retain(|line| !line.pieces.is_empty());
+    // Hanging indents for list items.
+    let marker_width = if block.list_depth > 0 { 28.0 } else { 0.0 };
+    for line in &mut lines {
+        line.first_indent = 0.0;
+        line.indent = 0.0;
+        if block.align != smd_document::Align::Start {
+            line.align = match block.align {
+                smd_document::Align::Center => TextAlign::Center,
+                smd_document::Align::End => TextAlign::Right,
+                _ => TextAlign::Left,
+            };
+        }
+        let _ = marker_width;
+    }
+    if title {
+        if let Some(first) = lines.first_mut() {
+            first.first_indent = 28.0;
+        }
+    }
+    let left = if block.list_depth > 0 { list_indent - 8.0 } else { 0.0 };
+    if !lines.is_empty() {
+        // The marker hangs: wrapped lines line up with the text after it.
+        if block.list_depth > 0 {
+            for line in &mut lines {
+                line.indent = marker_width;
+            }
+        }
+        let item = builder.item(ItemKind::Text(lines), start..end, above, below, left);
+        if block.kind == BlockKind::Heading && block.level <= 2 && block.level == 2 {
+            item.underline = Some(palette.outline);
+        }
+    }
+    for (content, natural, link, source) in figures {
+        builder.item(ItemKind::Figure { content, natural, caption: None, link }, source, 0.7 * em, 0.7 * em, left);
+    }
+}
+
+fn marker_pieces(marker: &str, source: std::ops::Range<usize>, base: &Look, palette: &Palette) -> Vec<Piece> {
+    let size = base.size;
+    let mut pieces = Vec::new();
+    let trimmed = marker.trim_end();
+    if trimmed == "•" {
+        pieces.push(Piece::Box { width: 28.0, height: size, descent: size * 0.25, source, content: BoxContent::Bullet(palette.primary), link: None });
+    } else if trimmed.ends_with('☐') || trimmed.ends_with('☑') {
+        let done = trimmed.ends_with('☑');
+        let number = trimmed.trim_end_matches(['☐', '☑']).trim_end();
+        let box_start = source.start + number.len() + usize::from(!number.is_empty());
+        if !number.is_empty() {
+            let mut look = base.clone();
+            look.color = palette.muted;
+            pieces.push(Piece::Text { text: format!("{number} ").into(), source: source.start..box_start, look, replaced: false, link: None });
+        }
+        pieces.push(Piece::Box { width: 28.0, height: size, descent: size * 0.22, source: box_start..source.end, content: BoxContent::Task { done, color: palette.primary }, link: None });
+    } else {
+        let mut look = base.clone();
+        look.color = palette.muted;
+        pieces.push(Piece::Text { text: SharedString::from(marker.to_owned()), source, look, replaced: false, link: None });
+    }
+    pieces
+}
+
+fn code_block(builder: &mut Builder, block: &Block) {
+    let em = builder.cx.size;
+    let palette = builder.cx.palette;
+    let language = smd_document::fence_language(&block.language);
+    let body: String = block.runs.iter().map(|run| run.text.as_str()).collect();
+    // Figures: SVG, Mermaid and the engine's charts, trees and diagrams.
+    if crate::visual::kind(&language).is_some_and(|kind| kind != crate::visual::Kind::Steps) {
+        let column = 720.0;
+        if let Some((content, natural)) = builder.cx.figure(&language, &body, column) {
+            let label = if language == "mermaid" { "Mermaid diagram" } else { "Diagram" };
+            let source = builder.push_text(&format!("{label}\n"));
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None }, source, 1.2 * em, 1.2 * em, 0.0);
+            return;
+        }
+    }
+    let fill = palette.code_bg;
+    let card_was = builder.card;
+    builder.page.cards.push(Card { kind: CardKind::Code { fill, border: palette.code_border }, fill });
+    builder.card = Some(builder.page.cards.len() - 1);
+    let mut look = builder.cx.mono(0.88);
+    look.color = palette.code_text;
+    let dark = palette.dark;
+    let spans = smd_document::syntax::spans(&language, &body);
+    let start = builder.page.text.len();
+    let mut lines = Vec::new();
+    let mut offset = 0usize;
+    let body = body.strip_suffix('\n').unwrap_or(&body).to_owned();
+    for line in body.split('\n') {
+        let line_start = offset;
+        let mut pieces = Vec::new();
+        // Syntax colours for the spans inside this line.
+        let mut at = line_start;
+        let line_end = line_start + line.len();
+        for &(s, e, kind) in spans.iter().filter(|(s, e, _)| *e > line_start && *s < line_end) {
+            let (s, e) = (s.max(line_start), e.min(line_end));
+            if s > at {
+                pieces.push(builder.text_piece(&body[at..s], look.clone(), None));
+            }
+            let mut colored = look.clone();
+            let hex = smd_document::syntax::rgb(smd_document::syntax::color(kind, dark));
+            colored.color = gpui::rgb(u32::from(hex[0]) << 16 | u32::from(hex[1]) << 8 | u32::from(hex[2])).into();
+            if kind == smd_document::syntax::Kind::Comment {
+                colored.italic = true;
+                colored.color = palette.muted;
+            }
+            pieces.push(builder.text_piece(&body[s..e], colored, None));
+            at = e;
+        }
+        if line_end > at {
+            pieces.push(builder.text_piece(&body[at..line_end], look.clone(), None));
+        }
+        builder.newline();
+        let mut paragraph = para(pieces, 1.5, look.size);
+        paragraph.indent = 16.0;
+        lines.push(paragraph);
+        offset = line_end + 1;
+    }
+    let end = builder.page.text.len();
+    builder.item(ItemKind::Text(lines), start..end, 1.1 * em, 1.1 * em, 4.0);
+    builder.card = card_was;
+}
+
+fn table(builder: &mut Builder, rows: &[Block]) {
+    let em = builder.cx.size;
+    let palette = builder.cx.palette;
+    let start = builder.page.text.len();
+    let mut table = Table { rows: Vec::new(), border: palette.outline, header_fill: Palette::alpha(palette.primary_container, if palette.dark { 0.35 } else { 0.55 }) };
+    for row in rows {
+        let mut cells = Vec::new();
+        for (column, runs) in crate::layout::cells(&row.runs).into_iter().enumerate() {
+            if column > 0 {
+                builder.page.text.push('\t');
+            }
+            let mut base = builder.cx.body();
+            base.size = em * 0.94;
+            if row.table_header {
+                base.weight = FontWeight(700.0);
+            }
+            let mut pieces = Vec::new();
+            for run in &runs {
+                let (look, link) = run_look(builder.cx, &base, run);
+                match run.kind {
+                    RunKind::Math | RunKind::DisplayMath => {
+                        let (content, w, h, d) = builder.cx.formula(&run.text, false, look.color, base.size);
+                        let source = builder.push_text(&run.text);
+                        pieces.push(Piece::Box { width: w, height: h, descent: d, source, content, link });
+                    }
+                    _ => {
+                        let text = run.text.replace('\n', " ");
+                        pieces.push(builder.text_piece(&text, look, link));
+                    }
+                }
+            }
+            cells.push(Cell { paragraph: para(pieces, 1.4, base.size), header: row.table_header });
+        }
+        builder.newline();
+        table.rows.push(cells);
+    }
+    let end = builder.page.text.len();
+    builder.item(ItemKind::Table(table), start..end, 1.2 * em, 1.2 * em, 0.0);
+}
+
+/// The headings of a page, for the outline: (level, title, offset).
+pub fn outline(markdown: &str) -> Vec<(u8, String, usize)> {
+    smd_document::rich_presentation_html(markdown)
+        .iter()
+        .filter(|block| block.kind == BlockKind::Heading)
+        .map(|block| {
+            let title: String = block.runs.iter().map(|run| run.text.as_str()).collect();
+            (block.level, title, block.source_start.unwrap_or(0))
+        })
+        .collect()
+}
+
+/// The folder a note's relative pictures live in.
+pub fn folder_of(path: Option<&Path>) -> Option<PathBuf> {
+    path.and_then(Path::parent).map(Path::to_path_buf)
+}
+
+#[allow(dead_code)]
+fn keep(_: Arc<()>) {}

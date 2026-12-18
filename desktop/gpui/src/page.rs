@@ -1,0 +1,500 @@
+//! A page of blocks, as Read and the editor show a note: paragraphs,
+//! headings, code, figures, tables and rules, with callout and quote
+//! cards drawn behind groups of them. `read` and `live` build pages; this
+//! lays them out at a width and paints them, and maps points to text
+//! offsets and back for carets, selection and links.
+
+use std::ops::Range;
+
+use gpui::{point, px, size, App, Bounds, Hsla, Pixels, Point, SharedString, Window};
+
+use crate::richtext::{self, BoxContent, Layout, Paragraph};
+
+#[derive(Clone)]
+pub enum CardKind {
+    /// A callout: its accent, icon (an SVG string) and title-less body.
+    Callout { accent: Hsla, icon: Option<&'static str> },
+    /// A plain quote, drawn as a muted callout without an icon.
+    Quote { accent: Hsla },
+    /// A code block's well.
+    Code { fill: Hsla, border: Hsla },
+    /// The properties (front matter) card.
+    Properties { fill: Hsla },
+}
+
+#[derive(Clone)]
+pub struct Card {
+    pub kind: CardKind,
+    pub fill: Hsla,
+}
+
+#[derive(Clone)]
+pub struct Cell {
+    pub paragraph: Paragraph,
+    pub header: bool,
+}
+
+#[derive(Clone)]
+pub struct Table {
+    pub rows: Vec<Vec<Cell>>,
+    pub border: Hsla,
+    pub header_fill: Hsla,
+}
+
+#[derive(Clone)]
+pub enum ItemKind {
+    /// Lines stacked without gaps (a paragraph with hard breaks, code).
+    Text(Vec<Paragraph>),
+    /// A picture as wide as `natural` allows (scaled down to the column),
+    /// centred. `None` while it is drawn.
+    Figure { content: BoxContent, natural: (f32, f32), caption: Option<SharedString>, link: Option<SharedString> },
+    Table(Table),
+    Rule { color: Hsla },
+}
+
+#[derive(Clone)]
+pub struct Item {
+    pub kind: ItemKind,
+    /// The text offsets the item stands for.
+    pub source: Range<usize>,
+    /// Space above and below, collapsing with neighbours (the larger wins).
+    pub above: f32,
+    pub below: f32,
+    /// Insets from the column's left and right.
+    pub left: f32,
+    pub right: f32,
+    /// The card (by index in `Page::cards`) the item sits on.
+    pub card: Option<usize>,
+    /// A hairline under the item (level 1 and 2 headings).
+    pub underline: Option<Hsla>,
+}
+
+impl Item {
+    pub fn new(kind: ItemKind, source: Range<usize>) -> Self {
+        Self { kind, source, above: 0.0, below: 0.0, left: 0.0, right: 0.0, card: None, underline: None }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Page {
+    /// The offsets' text: the note in the editor, the shown text in Read.
+    pub text: String,
+    pub items: Vec<Item>,
+    pub cards: Vec<Card>,
+}
+
+pub enum Placed {
+    Text(Vec<(f32, Layout)>),
+    Figure { width: f32, height: f32 },
+    Table { columns: Vec<(f32, f32)>, rows: Vec<(f32, f32, Vec<Layout>)> },
+    Rule,
+}
+
+pub struct PlacedItem {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub placed: Placed,
+}
+
+/// A page laid out at a width.
+#[derive(Default)]
+pub struct PageLayout {
+    pub width: f32,
+    pub height: f32,
+    pub items: Vec<PlacedItem>,
+    /// Card rectangles (x, y, w, h) with the card's index.
+    pub cards: Vec<(usize, f32, f32, f32, f32)>,
+}
+
+pub const CARD_PAD: f32 = 16.0;
+const CELL_PAD_X: f32 = 14.0;
+const CELL_PAD_Y: f32 = 9.0;
+
+impl Page {
+    pub fn layout(&self, width: f32, window: &mut Window) -> PageLayout {
+        let mut out = PageLayout { width, ..Default::default() };
+        let mut y = 0.0f32;
+        let mut previous_below = 0.0f32;
+        let mut previous_card: Option<usize> = None;
+        for (index, item) in self.items.iter().enumerate() {
+            // A card's padding opens above its first item and closes below its last.
+            let opens = item.card.is_some() && item.card != previous_card;
+            let closes = previous_card.is_some() && item.card != previous_card;
+            let mut gap = if index == 0 { item.above.min(8.0) } else { previous_below.max(item.above) };
+            if opens || closes {
+                gap = gap.max(12.0);
+            }
+            if closes {
+                y += CARD_PAD;
+            }
+            y += gap;
+            if opens {
+                y += CARD_PAD;
+            }
+            let x = item.left;
+            let inner = (width - item.left - item.right).max(40.0);
+            let start = item.source.start;
+            let (placed, height) = match &item.kind {
+                ItemKind::Text(paragraphs) => {
+                    let mut lines = Vec::with_capacity(paragraphs.len());
+                    let mut h = 0.0;
+                    for paragraph in paragraphs {
+                        let first = paragraph.pieces.first().map_or(start, |p| p.source().start);
+                        let layout = richtext::layout(paragraph, inner, first, window);
+                        lines.push((h, layout));
+                        h += lines.last().unwrap().1.height;
+                    }
+                    (Placed::Text(lines), h)
+                }
+                ItemKind::Figure { natural, .. } => {
+                    let (w, h) = fit(*natural, inner);
+                    (Placed::Figure { width: w, height: h }, h)
+                }
+                ItemKind::Rule { .. } => (Placed::Rule, 1.0),
+                ItemKind::Table(table) => {
+                    let (columns, rows, h) = layout_table(table, inner, start, window);
+                    (Placed::Table { columns, rows }, h)
+                }
+            };
+            out.items.push(PlacedItem { x, y, width: inner, height, placed });
+            y += height;
+            if item.underline.is_some() {
+                y += 10.0;
+            }
+            previous_below = item.below;
+            previous_card = item.card;
+        }
+        if previous_card.is_some() {
+            y += CARD_PAD;
+        }
+        out.height = y + previous_below.min(24.0);
+        // Cards: the run of items sharing one.
+        let mut index = 0;
+        while index < self.items.len() {
+            let Some(card) = self.items[index].card else {
+                index += 1;
+                continue;
+            };
+            let first = index;
+            while index < self.items.len() && self.items[index].card == Some(card) {
+                index += 1;
+            }
+            let top = out.items[first].y - CARD_PAD;
+            let last = &out.items[index - 1];
+            let bottom = last.y + last.height + CARD_PAD;
+            let left = self.items[first..index].iter().map(|i| i.left).fold(f32::MAX, f32::min) - CARD_PAD;
+            out.cards.push((card, left.max(0.0), top, width - left.max(0.0), bottom - top));
+        }
+        out
+    }
+}
+
+/// A picture's size in a column: its own size, smaller to fit.
+pub fn fit(natural: (f32, f32), width: f32) -> (f32, f32) {
+    let (w, h) = natural;
+    if w <= 0.0 || h <= 0.0 {
+        return (width.min(240.0), 24.0);
+    }
+    if w <= width {
+        (w, h)
+    } else {
+        (width, h * width / w)
+    }
+}
+
+fn layout_table(table: &Table, width: f32, start: usize, window: &mut Window) -> (Vec<(f32, f32)>, Vec<(f32, f32, Vec<Layout>)>, f32) {
+    let columns = table.rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
+    // Natural widths: each column's widest cell laid out without wrapping.
+    let mut natural = vec![0.0f32; columns];
+    for row in &table.rows {
+        for (column, cell) in row.iter().enumerate() {
+            let layout = richtext::layout(&cell.paragraph, 10_000.0, start, window);
+            let used = layout.lines.iter().map(|l| l.fragments.last().map_or(0.0, |f| f.x + f.width)).fold(0.0, f32::max);
+            natural[column] = natural[column].max(used + 2.0 * CELL_PAD_X);
+        }
+    }
+    let total: f32 = natural.iter().sum();
+    let widths: Vec<f32> = if total <= width {
+        natural
+    } else {
+        // Share the room by each column's natural width, at least 60 px.
+        let floor = 60.0f32.min(width / columns as f32);
+        natural.iter().map(|w| (w / total * width).max(floor)).collect()
+    };
+    let mut x = 0.0;
+    let mut placed_columns = Vec::with_capacity(columns);
+    for w in &widths {
+        placed_columns.push((x, *w));
+        x += w;
+    }
+    let mut rows = Vec::with_capacity(table.rows.len());
+    let mut y = 0.0;
+    for row in &table.rows {
+        let mut layouts = Vec::with_capacity(row.len());
+        let mut tallest = 0.0f32;
+        for (column, cell) in row.iter().enumerate() {
+            let layout = richtext::layout(&cell.paragraph, (widths[column] - 2.0 * CELL_PAD_X).max(10.0), start, window);
+            tallest = tallest.max(layout.height);
+            layouts.push(layout);
+        }
+        let h = tallest + 2.0 * CELL_PAD_Y;
+        rows.push((y, h, layouts));
+        y += h;
+    }
+    (placed_columns, rows, y)
+}
+
+impl PageLayout {
+    /// The item under page point `at` (or the nearest one above it).
+    pub fn item_at(&self, y: f32) -> Option<usize> {
+        if self.items.is_empty() {
+            return None;
+        }
+        let mut best = 0;
+        for (index, item) in self.items.iter().enumerate() {
+            if y >= item.y {
+                best = index;
+            }
+            if y < item.y + item.height {
+                // In the gap above an item, the nearer of it and the one before.
+                if y < item.y && index > 0 {
+                    let above = &self.items[index - 1];
+                    return Some(if item.y - y < y - (above.y + above.height) { index } else { index - 1 });
+                }
+                return Some(index);
+            }
+        }
+        Some(best)
+    }
+
+    /// The text offset at page point `at`.
+    pub fn offset_at(&self, page: &Page, at: Point<f32>) -> usize {
+        let Some(index) = self.item_at(at.y) else { return 0 };
+        let placed = &self.items[index];
+        let item = &page.items[index];
+        let local = point(at.x - placed.x, at.y - placed.y);
+        match &placed.placed {
+            Placed::Text(lines) => {
+                if local.y < 0.0 {
+                    return lines.first().map_or(item.source.start, |(_, l)| l.offset_at(point(local.x, 0.0)));
+                }
+                let line = lines.iter().rposition(|(top, _)| local.y >= *top).unwrap_or(0);
+                let (top, layout) = &lines[line];
+                layout.offset_at(point(local.x, local.y - top))
+            }
+            Placed::Table { columns, rows } => {
+                let row = rows.iter().rposition(|(top, ..)| local.y >= *top).unwrap_or(0);
+                let column = columns.iter().rposition(|(left, _)| local.x >= *left).unwrap_or(0);
+                match rows.get(row).and_then(|(top, _, cells)| cells.get(column).map(|cell| (top, cell))) {
+                    Some((top, cell)) => cell.offset_at(point(local.x - columns[column].0 - CELL_PAD_X, local.y - top - CELL_PAD_Y)),
+                    None => item.source.start,
+                }
+            }
+            Placed::Figure { .. } | Placed::Rule => {
+                if local.y < placed.height / 2.0 {
+                    item.source.start
+                } else {
+                    item.source.end
+                }
+            }
+        }
+    }
+
+    /// The link at page point `at`.
+    pub fn link_at(&self, page: &Page, at: Point<f32>) -> Option<SharedString> {
+        let index = self.item_at(at.y)?;
+        let placed = &self.items[index];
+        if at.y < placed.y || at.y > placed.y + placed.height {
+            return None;
+        }
+        let local = point(at.x - placed.x, at.y - placed.y);
+        match (&placed.placed, &page.items[index].kind) {
+            (Placed::Text(lines), _) => {
+                let line = lines.iter().rposition(|(top, _)| local.y >= *top)?;
+                let (top, layout) = &lines[line];
+                layout.link_at(point(local.x, local.y - top))
+            }
+            (Placed::Figure { width, .. }, ItemKind::Figure { link, .. }) => {
+                let left = (placed.width - width) / 2.0;
+                (local.x >= left && local.x <= left + width).then(|| link.clone()).flatten()
+            }
+            (Placed::Table { columns, rows }, _) => {
+                let row = rows.iter().rposition(|(top, ..)| local.y >= *top)?;
+                let column = columns.iter().rposition(|(left, _)| local.x >= *left)?;
+                let (top, _, cells) = &rows[row];
+                cells.get(column)?.link_at(point(local.x - columns[column].0 - CELL_PAD_X, local.y - top - CELL_PAD_Y))
+            }
+            _ => None,
+        }
+    }
+
+    /// Where the caret for `offset` is drawn: (x, y, height) on the page.
+    pub fn caret(&self, page: &Page, offset: usize) -> (f32, f32, f32) {
+        // The item holding the offset: the last one starting at or before it.
+        let index = page
+            .items
+            .iter()
+            .rposition(|item| item.source.start <= offset)
+            .unwrap_or(0);
+        let Some(placed) = self.items.get(index) else { return (0.0, 0.0, 20.0) };
+        let item = &page.items[index];
+        match &placed.placed {
+            Placed::Text(lines) => {
+                let line = lines
+                    .iter()
+                    .rposition(|(_, layout)| layout.source.start <= offset)
+                    .unwrap_or(0);
+                let (top, layout) = &lines[line];
+                let caret = layout.caret(offset, false);
+                (placed.x + caret.x, placed.y + top + caret.y, caret.height)
+            }
+            Placed::Table { columns, rows } => {
+                for (top, _, cells) in rows {
+                    for (column, cell) in cells.iter().enumerate() {
+                        if offset >= cell.source.start && offset <= cell.source.end {
+                            let caret = cell.caret(offset, false);
+                            return (placed.x + columns[column].0 + CELL_PAD_X + caret.x, placed.y + top + CELL_PAD_Y + caret.y, caret.height);
+                        }
+                    }
+                }
+                (placed.x, placed.y, placed.height.min(24.0))
+            }
+            Placed::Figure { width, height } => {
+                let left = placed.x + (placed.width - width) / 2.0;
+                let x = if offset >= item.source.end { left + width } else { left };
+                (x, placed.y, *height)
+            }
+            Placed::Rule => (placed.x, placed.y - 8.0, 16.0),
+        }
+    }
+
+    /// Rectangles (page coordinates) covering `range`.
+    pub fn range_rects(&self, page: &Page, range: Range<usize>) -> Vec<(f32, f32, f32, f32)> {
+        let mut out = Vec::new();
+        if range.is_empty() {
+            return out;
+        }
+        for (index, placed) in self.items.iter().enumerate() {
+            let item = &page.items[index];
+            if item.source.end < range.start || item.source.start > range.end {
+                continue;
+            }
+            match &placed.placed {
+                Placed::Text(lines) => {
+                    for (top, layout) in lines {
+                        for (x, y, w, h) in richtext::range_rects(layout, range.clone()) {
+                            out.push((placed.x + x, placed.y + top + y, w, h));
+                        }
+                    }
+                }
+                Placed::Table { columns, rows } => {
+                    for (top, _, cells) in rows {
+                        for (column, cell) in cells.iter().enumerate() {
+                            for (x, y, w, h) in richtext::range_rects(cell, range.clone()) {
+                                out.push((placed.x + columns[column].0 + CELL_PAD_X + x, placed.y + top + CELL_PAD_Y + y, w, h));
+                            }
+                        }
+                    }
+                }
+                Placed::Figure { width, height } => {
+                    if range.start <= item.source.start && range.end >= item.source.end {
+                        out.push((placed.x + (placed.width - width) / 2.0, placed.y, *width, *height));
+                    }
+                }
+                Placed::Rule => {}
+            }
+        }
+        out
+    }
+}
+
+/// Paint the page with its top left at `origin`, only what meets `clip`.
+pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
+    let visible = |y: f32, h: f32| !(origin.y + px(y) > clip.bottom() || origin.y + px(y + h) < clip.top());
+    for (card, x, y, w, h) in &layout.cards {
+        if !visible(*y, *h) {
+            continue;
+        }
+        let card = &page.cards[*card];
+        let bounds = Bounds::new(at(*x, *y), size(px(*w), px(*h)));
+        match &card.kind {
+            CardKind::Callout { accent, icon } => {
+                window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(Hsla { a: 0.35, ..*accent }));
+                let bar = Bounds::new(bounds.origin, size(px(4.0), bounds.size.height));
+                window.paint_quad(gpui::fill(bar, *accent).corner_radii(gpui::Corners { top_left: px(14.0), bottom_left: px(14.0), ..Default::default() }));
+                if let Some(svg) = icon {
+                    let ink = crate::palette::Palette::bytes(*accent);
+                    let scale = window.scale_factor();
+                    if let Some(image) = crate::pictures::icon(svg, ink, (18.0 * scale).round() as u32) {
+                        let icon_bounds = Bounds::new(at(x + CARD_PAD + 8.0, y + CARD_PAD + 5.0), size(px(18.0), px(18.0)));
+                        let _ = window.paint_image(icon_bounds, icon_bounds, Default::default(), image, 0, false);
+                    }
+                }
+            }
+            CardKind::Quote { accent } => {
+                window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)));
+                let bar = Bounds::new(bounds.origin, size(px(4.0), bounds.size.height));
+                window.paint_quad(gpui::fill(bar, *accent).corner_radii(gpui::Corners { top_left: px(14.0), bottom_left: px(14.0), ..Default::default() }));
+            }
+            CardKind::Code { fill, border } => {
+                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(*border));
+            }
+            CardKind::Properties { fill } => {
+                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)));
+            }
+        }
+    }
+    for (index, placed) in layout.items.iter().enumerate() {
+        if !visible(placed.y, placed.height + 12.0) {
+            continue;
+        }
+        let item = &page.items[index];
+        match (&placed.placed, &item.kind) {
+            (Placed::Text(lines), _) => {
+                for (top, text) in lines {
+                    richtext::paint(text, at(placed.x, placed.y + top), clip, window, cx);
+                }
+            }
+            (Placed::Figure { width, height }, ItemKind::Figure { content, .. }) => {
+                let bounds = Bounds::new(at(placed.x + (placed.width - width) / 2.0, placed.y), size(px(*width), px(*height)));
+                if matches!(content, BoxContent::Image(None) | BoxContent::Empty) {
+                    window.paint_quad(gpui::fill(bounds, gpui::hsla(0.0, 0.0, 0.5, 0.08)).corner_radii(px(8.0)));
+                }
+                richtext::paint_box(content, bounds, window);
+            }
+            (Placed::Rule, ItemKind::Rule { color }) => {
+                window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(1.0))), *color));
+            }
+            (Placed::Table { columns, rows }, ItemKind::Table(table)) => {
+                let total_w = columns.last().map_or(0.0, |(x, w)| x + w);
+                let total_h = rows.last().map_or(0.0, |(y, h, _)| y + h);
+                let frame = Bounds::new(at(placed.x, placed.y), size(px(total_w), px(total_h)));
+                for (row_index, (top, h, cells)) in rows.iter().enumerate() {
+                    let header = table.rows[row_index].first().is_some_and(|cell| cell.header);
+                    if header {
+                        window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y + top), size(px(total_w), px(*h))), table.header_fill));
+                    }
+                    if row_index > 0 {
+                        window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y + top), size(px(total_w), px(1.0))), table.border));
+                    }
+                    for (column, cell) in cells.iter().enumerate() {
+                        let (left, _) = columns[column];
+                        richtext::paint(cell, at(placed.x + left + CELL_PAD_X, placed.y + top + CELL_PAD_Y), clip, window, cx);
+                    }
+                }
+                for (left, _) in columns.iter().skip(1) {
+                    window.paint_quad(gpui::fill(Bounds::new(at(placed.x + left, placed.y), size(px(1.0), px(total_h))), table.border));
+                }
+                window.paint_quad(gpui::outline(frame, table.border, gpui::BorderStyle::Solid));
+            }
+            _ => {}
+        }
+        if let Some(color) = item.underline {
+            let y = placed.y + placed.height + 6.0;
+            window.paint_quad(gpui::fill(Bounds::new(at(placed.x, y), size(px(placed.width), px(1.0))), color));
+        }
+    }
+}

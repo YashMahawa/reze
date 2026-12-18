@@ -1,0 +1,290 @@
+//! Settings, as GTK's dialog: pages on the left (Appearance, Reading,
+//! Writing, Language, Accessibility, Python, Updates, Storage, AI agents,
+//! Keyboard shortcuts, About) and the chosen page's cards on the right.
+//! Choices are written to the shared settings file, so the GTK and AppKit
+//! apps see them too.
+
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{div, px, svg, Animation, AnimationExt, AnyElement, ClickEvent, Context, FontWeight, SharedString, Window};
+use serde_json::{json, Value};
+
+use crate::motion;
+use crate::palette::Palette;
+use crate::workspace::Workspace;
+
+const PAGES: [(&str, &str); 11] = [
+    ("Appearance", "Palette"),
+    ("Reading", "MenuBook"),
+    ("Writing", "EditNote"),
+    ("Language", "Translate"),
+    ("Accessibility", "Accessibility"),
+    ("Python", "Code"),
+    ("Updates", "DownloadSimple"),
+    ("Storage", "HardDrive"),
+    ("AI agents", "SmartToy"),
+    ("Keyboard shortcuts", "Keyboard"),
+    ("About", "Info"),
+];
+
+pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
+    let p = workspace.palette.clone();
+    let page = workspace.settings_page();
+    let mut nav = div().w(px(260.0)).flex_none().h_full().flex().flex_col().gap(px(4.0)).p(px(18.0)).border_r_1().border_color(Palette::alpha(p.outline, 0.6));
+    nav = nav.child(div().px(px(12.0)).pt(px(14.0)).pb(px(18.0)).text_size(px(28.0)).font_weight(FontWeight(800.0)).child("Settings"));
+    for (index, (label, icon)) in PAGES.iter().enumerate() {
+        let on = index == page;
+        nav = nav.child(
+            div()
+                .id(("settings-page", index))
+                .h(px(48.0))
+                .px(px(16.0))
+                .flex()
+                .items_center()
+                .gap(px(14.0))
+                .rounded_full()
+                .cursor_pointer()
+                .when(on, |d| d.bg(p.primary_container).text_color(p.on_primary_container))
+                .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(20.0)).text_color(if on { p.on_primary_container } else { p.text }))
+                .child(*label)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings_page(index, cx))),
+        );
+    }
+    let content = match page {
+        0 => appearance(&p, cx),
+        1 => reading(&p, cx),
+        9 => shortcuts(&p),
+        10 => about(&p),
+        _ => section(&p, PAGES[page].0, "This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply.", Vec::new()),
+    };
+    let dialog = div()
+        .id("settings")
+        .w(px(1060.0))
+        .h(px(740.0))
+        .max_w(gpui::relative(0.94))
+        .max_h(gpui::relative(0.92))
+        .flex()
+        .rounded(px(28.0))
+        .bg(p.surface)
+        .border_1()
+        .border_color(Palette::alpha(p.outline, 0.7))
+        .shadow_2xl()
+        .overflow_hidden()
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(nav)
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .h_full()
+                .child(div().id("settings-scroll").size_full().overflow_y_scroll().px(px(52.0)).py(px(40.0)).child(content))
+                .child(
+                    div().absolute().top(px(16.0)).right(px(16.0)).child(
+                        crate::workspace::icon_button("settings-close", "X", "Close", &p)
+                            .bg(Palette::alpha(p.primary_container, 0.8))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_settings(cx))),
+                    ),
+                ),
+        )
+        .with_animation("settings-in", Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta).mt(px(24.0 * (1.0 - delta))));
+    div()
+        .id("settings-scrim")
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui::hsla(0.0, 0.0, 0.0, 0.32))
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_settings(cx)))
+        .child(dialog)
+        .into_any_element()
+}
+
+fn section(p: &Palette, title: &str, intro: &str, cards: Vec<AnyElement>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(div().text_size(px(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(title.to_owned()))
+        .child(div().text_color(p.muted).pb(px(12.0)).child(intro.to_owned()))
+        .children(cards)
+        .into_any_element()
+}
+
+fn card(p: &Palette, title: &str, body: impl IntoElement) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .p(px(20.0))
+        .rounded(px(22.0))
+        .bg(p.surface_low)
+        .child(div().font_weight(FontWeight(600.0)).child(title.to_owned()))
+        .child(body)
+        .into_any_element()
+}
+
+fn save(key: &str, value: Value, cx: &mut Context<Workspace>, window_refresh: bool) {
+    let _ = crate::theme::save(key, value);
+    if window_refresh {
+        // Every window reads the new choice.
+        cx.notify();
+    }
+}
+
+fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static str)], chosen: &str, key: &'static str, cx: &mut Context<Workspace>) -> AnyElement {
+    let mut row = div().flex().gap(px(4.0));
+    for (index, (value, label)) in options.iter().enumerate() {
+        let on = *value == chosen;
+        let value = *value;
+        row = row.child(
+            div()
+                .id((id, index))
+                .flex_1()
+                .h(px(46.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
+                .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)).hover(|s| s.bg(Palette::alpha(p.text, 0.1))))
+                .child(*label)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    save(key, json!(value), cx, true);
+                    this.settings_changed(window, cx);
+                })),
+        );
+    }
+    row.into_any_element()
+}
+
+fn appearance(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    let value = crate::theme::load();
+    let scheme = crate::theme::chosen_scheme(&value).to_owned();
+    let accent = crate::theme::accent(&value).to_owned();
+    let schemes = segmented(p, "scheme", &crate::theme::SCHEMES, &scheme, "scheme", cx);
+    let mut swatches = div().flex().flex_wrap().gap(px(12.0));
+    for (index, (id, _label)) in crate::theme::ACCENTS.iter().enumerate() {
+        let on = *id == accent;
+        let sample = Palette::resolve(&json!({ "accent": id, "scheme": if p.dark { "dark" } else { "light" } }), p.dark);
+        let id = *id;
+        swatches = swatches.child(
+            div()
+                .id(("accent", index))
+                .size(px(48.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .border_2()
+                .border_color(if on { p.text } else { gpui::transparent_black() })
+                .child(
+                    div()
+                        .size(px(40.0))
+                        .rounded_full()
+                        .overflow_hidden()
+                        .flex()
+                        .child(div().w_1_2().h_full().bg(sample.primary))
+                        .child(div().w_1_2().h_full().bg(sample.primary_container)),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    save("accent", json!(id), cx, true);
+                    this.settings_changed(window, cx);
+                })),
+        );
+    }
+    let accent_name = crate::theme::ACCENTS.iter().find(|(id, _)| *id == accent).map_or("Custom", |(_, label)| label);
+    let motion_on = crate::theme::expressive();
+    let toggle = div()
+        .id("motion")
+        .w(px(58.0))
+        .h(px(34.0))
+        .rounded_full()
+        .p(px(4.0))
+        .flex()
+        .cursor_pointer()
+        .when(motion_on, |d| d.bg(p.primary).justify_end())
+        .when(!motion_on, |d| d.bg(Palette::alpha(p.text, 0.18)).justify_start())
+        .child(div().size(px(26.0)).rounded_full().bg(if motion_on { p.on_primary } else { p.muted }))
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            let _ = crate::theme::set_expressive(!motion_on);
+            this.settings_changed(window, cx);
+        }));
+    section(
+        p,
+        "Appearance",
+        "System follows your desktop colors. Fullscreen can have a different theme.",
+        vec![
+            card(p, "Workspace theme", schemes),
+            card(p, "Theme color", div().flex().flex_col().gap(px(10.0)).child(swatches).child(div().text_color(p.muted).child(accent_name.to_owned()))),
+            card(p, "Expressive motion", div().flex().items_center().justify_between().child(div().text_color(p.muted).child("Springy transitions. Off when the desktop turns animations off.")).child(toggle)),
+        ],
+    )
+}
+
+fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    let value = crate::theme::load();
+    let size = crate::reading::text_percent_of(&value);
+    let width = crate::reading::width(&value);
+    let line = crate::reading::line_height_of(&value);
+    let stepper = |id: &'static str, label: String, key: &'static str, current: f64, step: f64, range: (f64, f64), cx: &mut Context<Workspace>| {
+        let button = |sub: &'static str, delta: f64, icon: &'static str, cx: &mut Context<Workspace>| {
+            crate::workspace::icon_button(sub, icon, "Change", p).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                let next = (current + delta).clamp(range.0, range.1);
+                let next = (next * 100.0).round() / 100.0;
+                save(key, json!(next), cx, true);
+                this.settings_changed(window, cx);
+            }))
+        };
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(button(if id == "size" { "size-down" } else if id == "width" { "width-down" } else { "line-down" }, -step, "Minimize", cx))
+            .child(div().min_w(px(90.0)).flex().justify_center().text_size(px(18.0)).font_weight(FontWeight(650.0)).child(label))
+            .child(button(if id == "size" { "size-up" } else if id == "width" { "width-up" } else { "line-up" }, step, "Plus", cx))
+    };
+    let size_row = stepper("size", format!("{size:.0}%"), "textSize", size, 10.0, crate::reading::TEXT_RANGE, cx);
+    let width_row = stepper("width", format!("{width:.0}%"), "readingWidth", width, 5.0, crate::reading::WIDTH_RANGE, cx);
+    let line_row = stepper("line", format!("{line:.2}"), "lineHeight", line, 0.05, crate::reading::LINE_RANGE, cx);
+    section(
+        p,
+        "Reading",
+        "How notes read in every mode.",
+        vec![card(p, "Text size", size_row), card(p, "Reading width", width_row), card(p, "Vertical spacing", line_row)],
+    )
+}
+
+fn shortcuts(p: &Palette) -> AnyElement {
+    let bindings = reze_services::shortcuts::Bindings::default();
+    let rows = reze_services::shortcuts::SHORTCUTS.iter().map(|shortcut| {
+        let label = bindings.label(shortcut.id);
+        let label = if cfg!(target_os = "macos") { label.replace("Ctrl+", "⌘") } else { label };
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .h(px(44.0))
+            .px(px(14.0))
+            .rounded(px(14.0))
+            .hover(|s| s.bg(Palette::alpha(p.text, 0.04)))
+            .child(shortcut.label)
+            .child(div().px(px(12.0)).py(px(4.0)).rounded(px(10.0)).bg(p.surface_high).font_family(crate::fonts::MONO).text_size(px(13.0)).child(label))
+            .into_any_element()
+    });
+    section(p, "Keyboard shortcuts", "Shortcuts shared with Reze on Linux and Windows. Ctrl is ⌘ on macOS.", rows.collect())
+}
+
+fn about(p: &Palette) -> AnyElement {
+    section(
+        p,
+        "About",
+        concat!("Reze ", env!("CARGO_PKG_VERSION"), " (GPUI experimental build)"),
+        vec![card(p, "One app, every desktop", div().text_color(p.muted).child("Drawn with GPUI on the GPU, on the same Rust document engine as Reze for Linux, Windows, macOS and Android."))],
+    )
+}
