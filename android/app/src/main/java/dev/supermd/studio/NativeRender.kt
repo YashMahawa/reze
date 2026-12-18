@@ -111,12 +111,17 @@ internal object Pictures {
         return pictures.asList()
     }
 
-    /** A Mermaid diagram or SVG source, fitted to [width] pixels. */
-    suspend fun vector(source: String, mermaid: Boolean, dark: Boolean, width: Int): Drawn? {
-        val key = "v|$mermaid|$dark|$width|${source.hashCode()}|${source.length}"
+    /**
+     * A Mermaid diagram or SVG source, fitted to [width] pixels. [sharp] draws
+     * it that many times finer (a zoomed page): its natural size times the
+     * screen density is the cap, so a small diagram re-drawn only wider came
+     * back the same size and blurred when magnified.
+     */
+    suspend fun vector(source: String, mermaid: Boolean, dark: Boolean, width: Int, sharp: Float = 1f): Drawn? {
+        val key = "v|$mermaid|$dark|$width|$sharp|${source.hashCode()}|${source.length}"
         cache.get(key)?.let { return it }
         return withContext(worker) {
-            unpack(NativeRender.picture(source, mermaid, dark, width.toFloat(), density)).firstOrNull()?.also { cache.put(key, it) }
+            unpack(NativeRender.picture(source, mermaid, dark, width.toFloat(), density * sharp)).firstOrNull()?.also { cache.put(key, it) }
         }
     }
 
@@ -126,11 +131,12 @@ internal object Pictures {
      * no recolouring: recolouring a diagram drawn in the warm built-in palette
      * left half-tinted text on half-tinted node fills in dark themes.
      */
-    suspend fun mermaid(source: String, paper: Int, accent: Int, width: Int): Drawn? {
-        val key = "m|$paper|$accent|$width|${source.hashCode()}|${source.length}"
+    suspend fun mermaid(source: String, paper: Int, accent: Int, width: Int, sharp: Float = 1f): Drawn? {
+        val key = "m|$paper|$accent|$width|$sharp|${source.hashCode()}|${source.length}"
         cache.get(key)?.let { return it }
         return withContext(worker) {
-            unpack(NativeRender.themedDiagram(source, paper, accent, width.toFloat(), density)).firstOrNull()?.also { cache.put(key, it) }
+            // [sharp] as for [vector]: a zoomed page draws the diagram finer, not only wider.
+            unpack(NativeRender.themedDiagram(source, paper, accent, width.toFloat(), density * sharp)).firstOrNull()?.also { cache.put(key, it) }
         }
     }
 

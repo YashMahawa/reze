@@ -96,7 +96,77 @@ pub fn render_with(markdown: &str, palette: &Palette) -> Option<String> {
         * 1000.0;
     let rendered = ondine::render(markdown, r#"{"fontSize":18,"links":false,"images":false,"responsive":false,"autoDirection":false,"outputLimit":1000000}"#, now).ok()?;
     // resvg ignores `rx` given as CSS, so node corners would come out square.
-    inline_theme(&rendered.svg, palette).map(|svg| svg.replace("style=\"rx:8px;\"", "rx=\"8\""))
+    let svg = inline_theme(&rendered.svg, palette).map(|svg| svg.replace("style=\"rx:8px;\"", "rx=\"8\""))?;
+    Some(readable_labels(&svg, palette))
+}
+
+/// A node the note fills itself (`style`/`classDef` `fill:`) keeps the
+/// theme's text colour only where that reads on the fill: otherwise its
+/// label takes the page colour, or black or white, whichever reads best
+/// (light text on an orange box in a dark theme was all but invisible). A
+/// label with its own colour (`color:`) is left alone.
+fn readable_labels(svg: &str, palette: &Palette) -> String {
+    let Ok(document) = roxmltree::Document::parse(svg) else { return svg.to_owned() };
+    let (Some(foreground), Some(background)) = (parse_color(&palette.foreground), parse_color(&palette.background)) else {
+        return svg.to_owned();
+    };
+    let mut inserts: Vec<(usize, String)> = Vec::new();
+    for node in document.descendants().filter(|n| n.has_tag_name("g") && n.attribute("class").is_some_and(|c| c.split(' ').any(|c| c == "ondine-node"))) {
+        let Some(fill) = node
+            .children()
+            .filter(|child| child.is_element() && !child.has_tag_name("text"))
+            .find_map(|shape| style_value(shape.attribute("style")?, "fill"))
+            .and_then(parse_color)
+        else {
+            continue;
+        };
+        if contrast(foreground, fill) >= 4.5 {
+            continue;
+        }
+        let ink = [foreground, background, [0; 3], [255; 3]]
+            .into_iter()
+            .max_by(|a, b| contrast(*a, fill).total_cmp(&contrast(*b, fill)))
+            .unwrap_or(foreground);
+        let ink = format!("#{:02x}{:02x}{:02x}", ink[0], ink[1], ink[2]);
+        for text in node.descendants().filter(|n| n.has_tag_name("text")) {
+            let own = text.attribute("fill").is_some() || text.attribute("style").is_some_and(|s| style_value(s, "fill").is_some());
+            if !own {
+                // Right after `<text`.
+                inserts.push((text.range().start + 5, format!(" fill=\"{ink}\"")));
+            }
+        }
+    }
+    let mut out = svg.to_owned();
+    inserts.sort_by(|a, b| b.0.cmp(&a.0));
+    for (at, attribute) in inserts {
+        out.insert_str(at, &attribute);
+    }
+    out
+}
+
+/// The value of `name` in an inline `style` (`fill:#f00;stroke:…`).
+fn style_value<'a>(style: &'a str, name: &str) -> Option<&'a str> {
+    style.split(';').find_map(|declaration| {
+        let (key, value) = declaration.split_once(':')?;
+        (key.trim() == name).then(|| value.trim().trim_end_matches("!important").trim()).filter(|v| !v.is_empty())
+    })
+}
+
+/// `#rgb`, `#rrggbb` or `rgb(r, g, b)`; anything else is not read.
+fn parse_color(value: &str) -> Option<[u8; 3]> {
+    let value = value.trim();
+    if let Some(hex) = value.strip_prefix('#') {
+        let hex = match hex.len() {
+            3 => hex.chars().flat_map(|c| [c, c]).collect::<String>(),
+            6 => hex.to_owned(),
+            _ => return None,
+        };
+        let v = u32::from_str_radix(&hex, 16).ok()?;
+        return Some([(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+    }
+    let inner = value.strip_prefix("rgb(")?.strip_suffix(')')?;
+    let parts: Vec<u8> = inner.split(',').map(|p| p.trim().parse::<f64>().ok().map(|v| v.clamp(0.0, 255.0).round() as u8)).collect::<Option<_>>()?;
+    (parts.len() == 3).then(|| [parts[0], parts[1], parts[2]])
 }
 
 fn inline_theme(source: &str, palette: &Palette) -> Option<String> {
@@ -289,6 +359,32 @@ mod tests {
         // GTK's numbers for its dark default page (the Linux reader matches).
         let gtk = Palette::themed([23, 18, 14], [244, 232, 219]);
         assert_eq!((gtk.foreground.as_str(), gtk.surface.as_str()), ("#d5d4d4", "#2a2521"));
+    }
+
+    #[test]
+    fn labels_read_on_the_fills_a_note_gives_its_nodes() {
+        let source = "flowchart TD\nA[Site A adapter] --> S[Shared shard]\nS --> C[Own colour]\n\
+            classDef site fill:#ffb36b,stroke:#e8892f\nclass A site\nstyle S fill:#33505c\n\
+            classDef own fill:#ffb36b,color:#123456\nclass C own";
+        let dark = Palette::themed([0x1d, 0x1b, 0x20], [0xd0, 0xbc, 0xff]);
+        let svg = render_with(source, &dark).unwrap();
+        let xml = roxmltree::Document::parse(&svg).unwrap();
+        let label = |text: &str| {
+            let node = xml.descendants().find(|n| n.has_tag_name("text") && n.text() == Some(text)).unwrap();
+            (node.attribute("fill").map(str::to_owned), node.attribute("style").map(str::to_owned))
+        };
+        // Light theme text on an orange box would not read: it turns dark.
+        let (fill, _) = label("Site A adapter");
+        let fill = parse_color(&fill.expect("a fill on the orange node's label")).unwrap();
+        assert!(contrast(fill, [0xff, 0xb3, 0x6b]) >= 4.5);
+        // On a dark teal box the theme's light text already reads: unchanged.
+        assert_eq!(label("Shared shard").0, None);
+        // A label with its own colour keeps it.
+        let (fill, style) = label("Own colour");
+        assert_eq!(fill, None);
+        assert!(style.unwrap().contains("#123456"));
+        // Nodes the note does not fill keep the theme's text.
+        assert!(!render_with("graph TD; A --> B", &dark).unwrap().contains("<text fill="));
     }
 
     #[test]

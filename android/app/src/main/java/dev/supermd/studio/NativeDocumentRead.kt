@@ -964,11 +964,13 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             "a|$width|${context.dark}|${mermaid != null}|${context.imageMode}|${context.svgMode}|${context.paper.toArgb()}|${context.ink.toArgb()}|${context.accent.toArgb()}|${vector?.hashCode() ?: 0}|${vector?.length ?: 0}|$source"
         }
         suspend fun load(at: Int): Drawn? {
+            // A zoomed page asks for `at` wider than the column: vectors are drawn that much finer too.
+            val sharp = (at.toFloat() / width.coerceAtLeast(1)).coerceAtLeast(1f)
             // Mermaid is drawn in the theme's colours and shown as drawn, as on GTK.
-            if (mermaid != null) return runCatching { Pictures.mermaid(mermaid, context.paper.toArgb(), context.accent.toArgb(), at) }.getOrNull()
+            if (mermaid != null) return runCatching { Pictures.mermaid(mermaid, context.paper.toArgb(), context.accent.toArgb(), at, sharp) }.getOrNull()
             var isSvg = vector != null
             val plain = runCatching {
-                if (vector != null) Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at)
+                if (vector != null) Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at, sharp)
                 else context.openAsset(source)?.let { asset ->
                     raster = !asset.mime.contains("svg")
                     PictureSizes.markRaster(source, raster)
