@@ -129,9 +129,11 @@ The installer adds the signed package repository for your distribution, or
 installs an AppImage in `~/.local` elsewhere. Uninstall with
 `curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh -s -- --uninstall`.
 
-The native Linux app ([0.7.0 beta](https://github.com/YashMahawa/reze/releases/tag/v0.7.0-beta.3), x86-64) needs GTK 4.14 and Pango 1.56:
-Debian 13, Ubuntu 25.04, Fedora 41, Arch, or newer. On older systems use the
-0.6.34 AppImage from [Releases](https://github.com/YashMahawa/reze/releases).
+The native Linux app ([0.8.0 beta.3](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.3), x86-64)
+comes as packages that use the system's GTK 4.14 or newer: Ubuntu 24.04,
+Debian 13, Fedora 40, Arch, or newer. On older systems the installer picks the
+AppImage instead, which carries its own GTK and runs on Ubuntu 22.04, Debian 12,
+Fedora 39, AlmaLinux 9, openSUSE Leap 15.6 and newer.
 
 The manual steps below do what the installer does. Each first downloads the
 repository key and checks it: go on only if the second command prints
@@ -393,7 +395,7 @@ preparation should also cover the engine.
 <details>
 <summary>Linux app quick start</summary>
 
-Rust stable and the GTK 4.14 and Pango 1.56 development packages are required.
+Rust stable and the GTK 4.14 and Pango 1.50 (or newer) development packages are required.
 
 ```sh
 cargo run --release --manifest-path desktop/linux-gtk/Cargo.toml
