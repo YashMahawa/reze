@@ -50,6 +50,7 @@ pub struct Workspace {
     more_open: bool,
     repair: Option<(Entity<crate::repair_panel::RepairPanel>, Subscription)>,
     export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
+    pdf_review: Option<(usize, serde_json::Value)>,
     snackbars: Entity<gpui_material_components::SnackbarHost>,
     _subscriptions: Vec<Subscription>,
 }
@@ -91,6 +92,7 @@ impl Workspace {
             more_open: false,
             repair: None,
             export: None,
+            pdf_review: None,
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
         };
@@ -478,7 +480,108 @@ impl Workspace {
             if let Err(error) = crate::export::save_options(&options) {
                 self.notify_text(format!("Could not save PDF settings. {error}"), window, cx);
             }
+            // GTK's review before typesetting: broken delimiters otherwise
+            // print as raw TeX or fail the export.
+            let count = smd_document::repair::suggest_repairs(&view.read(cx).text).len();
+            if count > 0 {
+                self.pdf_review = Some((count, options));
+                cx.notify();
+                return;
+            }
         }
+        self.pick_and_export(format, options, sharing, window, cx);
+    }
+
+    /// GTK's "N LaTeX issues found" before a PDF: repair and export, export
+    /// as it is, or cancel.
+    fn finish_pdf_review(&mut self, choice: u8, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, options)) = self.pdf_review.take() else { return };
+        cx.notify();
+        if choice == 0 {
+            return;
+        }
+        if choice == 2 {
+            if let Some(view) = self.current().cloned() {
+                view.update(cx, |view, cx| {
+                    let text = view.text.clone();
+                    let repairs = smd_document::repair::suggest_repairs(&text);
+                    let all: Vec<&smd_document::repair::Repair> = repairs.iter().collect();
+                    view.apply_repairs(&text, &all, cx);
+                });
+            }
+        }
+        self.pick_and_export(crate::export::Format::Pdf, options, false, window, cx);
+    }
+
+    fn pdf_review_prompt(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (count, _) = self.pdf_review.as_ref()?;
+        let p = &self.palette;
+        let title = if *count == 1 { "1 LaTeX issue found".to_owned() } else { format!("{count} LaTeX issues found") };
+        let button = |id: &'static str, label: &'static str, kind: u8| {
+            let (bg, fg) = match kind {
+                2 => (Some(p.primary), p.on_primary),
+                1 => (Some(p.secondary_container), p.on_secondary_container),
+                _ => (None, p.primary),
+            };
+            div()
+                .id(id)
+                .h(px(44.0))
+                .px(px(20.0))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .when_some(bg, |d, bg| d.bg(bg))
+                .text_color(fg)
+                .font_weight(FontWeight(650.0))
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.92))
+                .child(label)
+        };
+        Some(
+            div()
+                .id("pdf-review-scrim")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(Palette::alpha(gpui::black(), 0.32))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.finish_pdf_review(0, window, cx)))
+                .child(
+                    div()
+                        .w(px(490.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(20.0))
+                        .p(px(24.0))
+                        .rounded(px(28.0))
+                        .bg(p.surface_high)
+                        .shadow_lg()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(div().text_size(px(22.0)).font_weight(FontWeight(700.0)).child(title))
+                        .child("Some formulas may print as raw TeX. Repair them before exporting, or export the note as it is.")
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .child(button("pdf-review-cancel", "Cancel", 0).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.finish_pdf_review(0, window, cx))))
+                                .child(button("pdf-review-anyway", "Export anyway", 1).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.finish_pdf_review(1, window, cx))))
+                                .child(button("pdf-review-repair", "Repair & Export", 2).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.finish_pdf_review(2, window, cx)))),
+                        )
+                        .with_animation(
+                            "pdf-review-in",
+                            Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
+                            |el, delta| el.opacity(delta),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn pick_and_export(&mut self, format: crate::export::Format, options: serde_json::Value, sharing: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::export::Format;
+        let Some(view) = self.current().cloned() else { return };
         let source = {
             let view = view.read(cx);
             let held = match &view.container {
@@ -1022,6 +1125,7 @@ impl Render for Workspace {
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());
         let repair = self.repair.as_ref().map(|(view, _)| view.clone());
         let export = self.export.as_ref().map(|(view, _)| view.clone());
+        let pdf_review = self.pdf_review_prompt(cx);
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
@@ -1158,6 +1262,7 @@ impl Render for Workspace {
             .children(folder_search)
             .children(repair)
             .children(export)
+            .children(pdf_review)
             .child(self.snackbars.clone())
     }
 }
