@@ -29,6 +29,11 @@ static LANDED: AtomicU64 = AtomicU64::new(0);
 static FAILED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 static FETCHING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Something fetched from the web arrived (a web picture): lay out again.
+pub fn arrived() {
+    LANDED.fetch_add(1, Ordering::AcqRel);
+}
+
 /// Bumped when a thumbnail arrives, so open notes lay out again.
 pub fn landed() -> u64 {
     LANDED.load(Ordering::Acquire)
@@ -46,7 +51,7 @@ pub fn cache_root() -> Option<PathBuf> {
 /// The shared thumbnail cache: GTK's on Linux, the AppKit app's on macOS.
 pub fn cache_folder() -> Option<PathBuf> {
     let root = cache_root()?;
-    Some(if cfg!(target_os = "macos") { root.join("Reze/youtube") } else { root.join("super-md/youtube") })
+    Some(if cfg!(target_os = "macos") { root.join("Reze/youtube") } else { root.join("reze/youtube") })
 }
 
 fn folder() -> Option<PathBuf> {

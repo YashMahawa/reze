@@ -587,6 +587,14 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             cx,
         ))
         .child(tile(
+            "writing-web-images",
+            "webImages",
+            crate::i18n::tr("Show web images"),
+            crate::i18n::tr("Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched."),
+            crate::web_images::enabled(),
+            cx,
+        ))
+        .child(tile(
             "writing-spell",
             crate::spell::SPELL_KEY,
             "Check spelling",

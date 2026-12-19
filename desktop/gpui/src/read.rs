@@ -177,7 +177,11 @@ impl<'a> Context<'a> {
         if let Some((png, natural)) = crate::youtube::card(target, title) {
             return Some((BoxContent::Image(crate::pictures::png(&png)), natural));
         }
-        self.picture(target)
+        match crate::web_images::shown(target, title, self.palette, self.size) {
+            Some(crate::web_images::Shown::File(path)) => self.picture(&path.to_string_lossy()),
+            Some(crate::web_images::Shown::Card(png, natural)) => Some((BoxContent::Image(crate::pictures::png(&png)), natural)),
+            None => self.picture(target),
+        }
     }
 
     /// A picture by its target: its image and natural size, when it can be read.

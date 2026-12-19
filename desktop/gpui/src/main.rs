@@ -35,6 +35,7 @@ mod switcher;
 mod text_field;
 mod theme;
 mod tooltip;
+mod web_images;
 mod workspace;
 mod youtube;
 
