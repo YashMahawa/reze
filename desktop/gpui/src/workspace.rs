@@ -1051,6 +1051,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &QuickSwitcher, window, cx| this.open_switcher(window, cx)))
             .on_action(cx.listener(|this, _: &SearchFolder, window, cx| this.open_folder_search(window, cx)))
             .on_action(cx.listener(|this, _: &ReviewRepairs, window, cx| this.open_repairs(window, cx)))
+            .on_action(cx.listener(|this, _: &TypewriterScroll, window, cx| {
+                let on = !crate::settings::typewriter();
+                crate::settings::set_typewriter(on);
+                this.notify_text(if on { "Typewriter scrolling on" } else { "Typewriter scrolling off" }, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &About, _, cx| {
                 this.settings_page = crate::settings_panel::ABOUT;
                 this.settings_open = true;

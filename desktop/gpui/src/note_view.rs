@@ -804,6 +804,15 @@ impl NoteView {
         if view <= 0.0 {
             return;
         }
+        if crate::settings::typewriter() {
+            // GTK's typewriter scrolling: the line being written stays in
+            // the middle of the page.
+            let target = (y + h / 2.0 - view / 2.0).max(0.0);
+            if (target - pane.scroll).abs() > 0.5 {
+                pane.scroll_target = Some(target);
+            }
+            return;
+        }
         if y < pane.scroll {
             pane.scroll = (y - 24.0).max(0.0);
         } else if y + h > pane.scroll + view {

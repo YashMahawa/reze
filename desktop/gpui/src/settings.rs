@@ -28,3 +28,26 @@ pub fn set_default_mode(mode: crate::note_view::Mode) {
     };
     let _ = crate::theme::save("gpuiMode", serde_json::Value::String(name.into()));
 }
+
+/// Typewriter scrolling: the line being written stays mid-page (GTK's
+/// View menu toggle, shared key with the AppKit app).
+/// Read once, then kept: the caret asks on every move.
+static TYPEWRITER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn typewriter() -> bool {
+    use std::sync::atomic::Ordering;
+    match TYPEWRITER.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => {
+            let on = crate::theme::load()["typewriter"].as_bool().unwrap_or(false);
+            TYPEWRITER.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+            on
+        }
+    }
+}
+
+pub fn set_typewriter(on: bool) {
+    TYPEWRITER.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+    let _ = crate::theme::save("typewriter", serde_json::Value::Bool(on));
+}
