@@ -349,6 +349,12 @@ impl NoteView {
         self.text != self.saved_text
     }
 
+    pub fn invalidate_reading(&mut self, cx: &mut Context<Self>) {
+        self.reader.built = None;
+        self.editor.built = None;
+        cx.notify();
+    }
+
     pub fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
         let key = palette_key(&palette);
         if key != self.palette_key {
@@ -1443,7 +1449,7 @@ impl NoteView {
         self.hover_link = None;
         let line = window.line_height();
         let delta = match event.delta {
-            ScrollDelta::Pixels(delta) => f32::from(delta.y),
+            ScrollDelta::Pixels(delta) => f32::from(delta.y) * crate::reading::touchpad_speed(),
             ScrollDelta::Lines(lines) => lines.y * f32::from(line) * 3.0,
         };
         let pane = self.pane_mut(kind);

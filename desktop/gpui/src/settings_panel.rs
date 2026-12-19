@@ -632,11 +632,11 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     use gpui_material_components::SwitchTile;
     let tile = |id: &'static str, key: &'static str, title: &'static str, about: &'static str, on: bool, cx: &mut Context<Workspace>| {
         let weak = cx.entity().downgrade();
-        SwitchTile::new(id, title, on)
-            .supporting(about)
-            .on_change(move |next, _, cx| {
+        SwitchTile::new(id, crate::i18n::tr(title), on)
+            .supporting(crate::i18n::tr(about))
+            .on_change(move |next, window, cx| {
                 crate::settings::set_flag(key, next);
-                let _ = weak.update(cx, |_, cx| cx.notify());
+                let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
             })
             .into_any_element()
     };
@@ -695,6 +695,14 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             cx,
         ))
         .child(tile(
+            "writing-thumbnails",
+            crate::youtube::PREVIEWS,
+            "Show YouTube thumbnails",
+            "YouTube cards download their thumbnails from YouTube when shown. Off, they show a placeholder and nothing is fetched.",
+            crate::youtube::web_previews(),
+            cx,
+        ))
+        .child(tile(
             "writing-web-images",
             "webImages",
             crate::i18n::tr("Show web images"),
@@ -743,12 +751,25 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
 
 fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let value = crate::theme::load();
+    use gpui_material_components::{ChoiceOption, ChoiceTile};
+    let mut families = cx.text_system().all_font_names();
+    families.sort_unstable();
+    families.dedup();
+    let mut options = vec![ChoiceOption::new("", crate::i18n::tr("Use default font"))];
+    options.extend(families.into_iter().filter(|name| !name.starts_with('.')).map(|name| ChoiceOption::new(name.clone(), name)));
+    let weak = cx.entity().downgrade();
+    let family = ChoiceTile::new("reading-font", crate::i18n::tr("Reading font"), options, crate::reading::family(&value).unwrap_or_default())
+        .on_select(move |name, window, cx| {
+            let _ = crate::theme::save("readingFont", json!(name.as_ref()));
+            let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+        });
     let size = crate::reading::text_percent_of(&value);
     let width = crate::reading::width(&value);
     let line = crate::reading::line_height_of(&value);
     let stepper = |id: &'static str, label: String, key: &'static str, current: f64, step: f64, range: (f64, f64), cx: &mut Context<Workspace>| {
         let button = |sub: &'static str, delta: f64, icon: &'static str, cx: &mut Context<Workspace>| {
             crate::chrome::icon_button(sub, icon, "Change", p, crate::chrome::act(cx, move |this, window, cx| {
+                let delta = if id == "speed" && (current > 150.0 || (current == 150.0 && delta > 0.0)) { delta.signum() * 25.0 } else { delta };
                 let next = (current + delta).clamp(range.0, range.1);
                 let next = (next * 100.0).round() / 100.0;
                 save(key, json!(next), cx, true);
@@ -760,10 +781,12 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             .ui_row()
             .items_center()
             .gap(px(12.0))
-            .child(button(if id == "size" { "size-down" } else if id == "width" { "width-down" } else { "line-down" }, -step, "Minimize", cx))
+            .child(button(if id == "size" { "size-down" } else if id == "width" { "width-down" } else if id == "speed" { "speed-down" } else { "line-down" }, -step, "Minimize", cx))
             .child(div().min_w(px(90.0)).ui_row().justify_center().text_size(crate::theme::ui(18.0)).font_weight(FontWeight(650.0)).child(label))
-            .child(button(if id == "size" { "size-up" } else if id == "width" { "width-up" } else { "line-up" }, step, "Plus", cx))
+            .child(button(if id == "size" { "size-up" } else if id == "width" { "width-up" } else if id == "speed" { "speed-up" } else { "line-up" }, step, "Plus", cx))
     };
+    let speed = crate::reading::speed_percent(&value);
+    let speed_row = stepper("speed", format!("{speed:.0}%"), "touchpadScrollSpeed", speed, 5.0, (50.0, 500.0), cx);
     let size_row = stepper("size", format!("{size:.0}%"), "textSize", size, 10.0, crate::reading::TEXT_RANGE, cx);
     let width_row = stepper("width", format!("{width:.0}%"), "readingWidth", width, 5.0, crate::reading::WIDTH_RANGE, cx);
     let line_row = stepper("line", format!("{line:.2}"), "lineHeight", line, 0.05, crate::reading::LINE_RANGE, cx);
@@ -771,7 +794,7 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         p,
         crate::i18n::tr("Reading"),
         "How notes read in every mode.",
-        vec![card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), card(p, crate::i18n::tr("Vertical spacing"), line_row)],
+        vec![family.into_any_element(), card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), card(p, crate::i18n::tr("Vertical spacing"), line_row), card(p, crate::i18n::tr("Touchpad scroll speed"), speed_row)],
     )
 }
 

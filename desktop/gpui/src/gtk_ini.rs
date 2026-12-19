@@ -23,6 +23,7 @@ pub const KEYS: &[(&str, &str, &str, Kind)] = &[
     ("pythonInterpreter", "Python", "Interpreter", Kind::Text),
     ("interfaceScale", "Accessibility", "TextScale", Kind::Number),
     ("strongFocus", "Accessibility", "StrongFocus", Kind::Bool),
+    ("touchpadScrollSpeed", "Reading", "TouchpadScrollSpeed", Kind::Number),
     ("readingWidth", "Reading", "WidthPercent", Kind::Number),
     ("lineHeight", "Reading", "LineHeight", Kind::Number),
     ("readingFont", "Reading", "FontFamily", Kind::Text),

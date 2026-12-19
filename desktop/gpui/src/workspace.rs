@@ -917,7 +917,7 @@ impl Workspace {
 
     fn tab_strip(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
-        let mut strip = div().id("tabs").ui_row().items_center().gap(px(8.0)).h(px(54.0)).px(px(18.0)).bg(p.surface).overflow_x_scroll();
+        let mut strip = div().id("tabs").ui_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll();
         for (index, tab) in self.tabs.iter().enumerate() {
             let view = tab.read(cx);
             let active = index == self.active;
@@ -956,8 +956,10 @@ impl Workspace {
                     ),
             );
         }
-        strip = strip.child(crate::chrome::icon_button("new-tab", "Plus", crate::i18n::tr("New note"), &p, crate::chrome::act(cx, |this, window, cx| this.new_note(window, cx))));
-        strip.into_any_element()
+        div().ui_row().items_center().gap(px(8.0)).h(px(54.0)).flex_none().px(px(18.0)).bg(p.surface)
+            .child(strip)
+            .child(crate::chrome::icon_button("new-tab", "Plus", crate::i18n::tr("New note"), &p, crate::chrome::act(cx, |this, window, cx| this.new_note(window, cx))))
+            .into_any_element()
     }
 
     fn mode_bar(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
@@ -2020,7 +2022,7 @@ impl Workspace {
         self.palette.scheme = "";
         self.refresh_palette(window, cx);
         for tab in &self.tabs {
-            tab.update(cx, |_, cx| cx.notify());
+            tab.update(cx, |view, cx| view.invalidate_reading(cx));
         }
         cx.notify();
     }

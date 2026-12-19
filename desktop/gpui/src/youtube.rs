@@ -19,7 +19,7 @@ const SIZE: (f64, f64) = (640.0, 360.0);
 
 /// The settings key for Writing › Load web previews (GTK's ini key on
 /// Linux; the AppKit app's own name on macOS).
-const PREVIEWS: &str = if cfg!(target_os = "macos") { "web_previews" } else { "webPreviews" };
+pub const PREVIEWS: &str = if cfg!(target_os = "macos") { "web_previews" } else { "webPreviews" };
 
 pub fn web_previews() -> bool {
     crate::settings::flag(PREVIEWS, true)

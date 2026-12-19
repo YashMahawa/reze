@@ -24,6 +24,7 @@ pub fn center_lock(value: &Value) -> bool {
 }
 
 thread_local! {
+    static SPEED: std::cell::Cell<f32> = const { std::cell::Cell::new(1.25) };
     static WIDTH: std::cell::Cell<f64> = const { std::cell::Cell::new(DEFAULT_WIDTH) };
     static FAMILY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     static TEXT: std::cell::Cell<f64> = const { std::cell::Cell::new(100.0) };
@@ -56,6 +57,7 @@ pub fn line_height() -> f64 {
 
 /// Take the saved choices for the reading text drawn from now on.
 pub fn apply(value: &Value) {
+    SPEED.with(|slot| slot.set(speed_percent(value) as f32 / 100.0));
     WIDTH.with(|slot| slot.set(width(value)));
     FAMILY.with(|slot| *slot.borrow_mut() = family(value));
     TEXT.with(|text| text.set(text_percent_of(value)));
@@ -88,4 +90,21 @@ mod tests {
 
 pub fn column_share() -> f32 {
     WIDTH.with(std::cell::Cell::get) as f32 / 100.0
+}
+
+pub fn speed_percent(value: &Value) -> f64 {
+    let value = value["touchpadScrollSpeed"].as_f64().unwrap_or(125.0).clamp(50.0, 500.0);
+    let step = if value <= 150.0 { 5.0 } else { 25.0 };
+    (value / step).round() * step
+}
+
+pub fn touchpad_speed() -> f32 {
+    SPEED.with(std::cell::Cell::get)
+}
+
+#[test]
+fn touchpad_speed_matches_gtk_steps() {
+    for (input, expected) in [(5,50), (122,120), (163,175), (222,225), (600,500)] {
+        assert_eq!(speed_percent(&serde_json::json!({"touchpadScrollSpeed":input})), expected as f64);
+    }
 }
