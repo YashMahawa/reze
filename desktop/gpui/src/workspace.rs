@@ -69,6 +69,8 @@ pub struct Workspace {
     pub storage_bytes: Option<u64>,
     pub storage_rows: Option<(Vec<(&'static str, crate::app_pages::Class, u64, u64)>, bool)>,
     pub storage_message: Option<SharedString>,
+    /// Settings › AI agents, made when the page first opens.
+    pub agents_page: Option<Entity<crate::agents_page::AgentsPage>>,
     /// Settings › Python, made when the page first opens.
     pub python_page: Option<Entity<crate::python_page::PythonPage>>,
     /// Settings › Appearance's custom colour picker, while Custom is chosen.
@@ -124,6 +126,7 @@ impl Workspace {
             storage_rows: None,
             storage_message: None,
             python_page: None,
+            agents_page: None,
             seed_picker: None,
             pending_settings: false,
             more_open: false,

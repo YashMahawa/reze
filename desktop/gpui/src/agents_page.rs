@@ -1,0 +1,607 @@
+//! Settings › AI agents, as GTK's `agent_setup.rs`: connect Claude, Codex,
+//! Antigravity, Gemini CLI and Cursor to the notes open in Reze, locally
+//! (Live Agent Access and the `reze` MCP server) or from the cloud (the same
+//! server behind a Cloudflare tunnel), with one-click Add, configs to copy,
+//! step-by-step guides and the skill .zip. Commands run off the UI thread.
+
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+use gpui::{div, prelude::*, px, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window};
+use reze_services::agent_setup::{self, Guide, CLOUD_GUIDE, GUIDE_BUTTON, LOCAL_GUIDE};
+use reze_services::cloud_mcp::{self, Mode, Status};
+
+use crate::agent_clients::{Client, CLIENTS};
+use crate::i18n::{tr, trf};
+use crate::palette::Palette;
+use crate::text_field::{FieldEvent, TextField};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TabKind {
+    Local,
+    Cloud,
+}
+
+pub struct AgentsPage {
+    pub palette: Palette,
+    tab: TabKind,
+    launcher: Option<String>,
+    runtime: Option<&'static str>,
+    added: HashSet<&'static str>,
+    adding: HashSet<&'static str>,
+    copied: Option<(SharedString, Instant)>,
+    guide: Option<TabKind>,
+    message: Option<SharedString>,
+    status: Status,
+    token_shown: bool,
+    advanced: bool,
+    host: gpui::Entity<TextField>,
+    _host_events: gpui::Subscription,
+}
+
+fn short(path: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match path.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() => format!("~{rest}"),
+        _ => path.to_owned(),
+    }
+}
+
+impl AgentsPage {
+    pub fn new(palette: Palette, cx: &mut Context<Self>) -> Self {
+        let host = cx.new(|cx| TextField::new(tr("Public hostname, e.g. notes.example.com"), cx));
+        host.update(cx, |field, cx| {
+            field.set_colors(palette.text, palette.muted, palette.primary);
+            field.show_text(&cloud_mcp::hostname(), cx);
+        });
+        let events = cx.subscribe(&host, |page: &mut Self, _, event: &FieldEvent, cx| {
+            if let FieldEvent::Changed(text) = event {
+                let value = text.trim().trim_start_matches("https://").trim_end_matches('/').to_ascii_lowercase();
+                cloud_mcp::set_hostname(&value);
+                page.message = (!value.is_empty() && !cloud_mcp::valid_hostname(&value)).then(|| tr("Use a hostname like notes.example.com.").into());
+                cx.notify();
+            }
+        });
+        // Follow the tunnel's progress while the page lives.
+        let weak = cx.entity().downgrade();
+        cloud_mcp::subscribe(move |status| {
+            let status = status.clone();
+            crate::agents::with_app(|cx| {
+                weak.update(cx, |page, cx| {
+                    page.status = status;
+                    cx.notify();
+                })
+                .is_ok()
+            })
+            .unwrap_or(false)
+        });
+        let mut page = Self {
+            palette,
+            tab: TabKind::Local,
+            launcher: crate::agent_clients::launcher_found(),
+            runtime: None,
+            added: HashSet::new(),
+            adding: HashSet::new(),
+            copied: None,
+            guide: None,
+            message: None,
+            status: cloud_mcp::status(),
+            token_shown: false,
+            advanced: cloud_mcp::mode() == Mode::Named,
+            host,
+            _host_events: events,
+        };
+        page.probe(cx);
+        page
+    }
+
+    /// The runtime's state and which agents already have Reze.
+    fn probe(&mut self, cx: &mut Context<Self>) {
+        if self.launcher.is_none() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let (runtime, detected) = cx
+                .background_executor()
+                .spawn(async move {
+                    let runtime = crate::agent_clients::runtime_status();
+                    let detected = crate::agent_clients::launcher_path()
+                        .and_then(|launcher| {
+                            let mut command = std::process::Command::new(launcher);
+                            for name in ["SUPERMD_MCP_TOKEN", "REZE_MCP_TOKEN", "TUNNEL_TOKEN"] {
+                                command.env_remove(name);
+                            }
+                            command.args(["agent", "integrations", "detect"]).output().ok()
+                        })
+                        .and_then(|out| serde_json::from_slice::<serde_json::Value>(&out.stdout).ok());
+                    (runtime, detected)
+                })
+                .await;
+            let _ = this.update(cx, |page, cx| {
+                page.runtime = Some(runtime);
+                if let Some(items) = detected.as_ref().and_then(|value| value["result"].as_array()) {
+                    for client in CLIENTS {
+                        if items.iter().any(|item| item["client"] == client.key() && item["installed"] == true) {
+                            page.added.insert(client.key());
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn copy(&mut self, id: SharedString, text: Option<String>, cx: &mut Context<Self>) {
+        let Some(text) = text else { return };
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        self.copied = Some((id, Instant::now()));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1600)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn add(&mut self, client: Client, cx: &mut Context<Self>) {
+        if !self.adding.insert(client.key()) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let outcome = cx.background_executor().spawn(async move { crate::agent_clients::add(client) }).await;
+            let _ = this.update(cx, |page, cx| {
+                page.adding.remove(client.key());
+                match outcome {
+                    Ok(message) => {
+                        page.added.insert(client.key());
+                        page.message = Some(message.into());
+                    }
+                    Err(error) => page.message = Some(error.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn export_skill(&mut self, cx: &mut Context<Self>) {
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| ".".into());
+        let chosen = cx.prompt_for_new_path(&home, Some("super-md-skill.zip"));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut path))) = chosen.await else { return };
+            if path.extension().is_none_or(|ext| !ext.eq_ignore_ascii_case("zip")) {
+                path.set_extension("zip");
+            }
+            let result = crate::agent_clients::export_skill(&path);
+            let _ = this.update(cx, |page, cx| {
+                page.message = Some(match result {
+                    Ok(()) => trf("Exported the skill to {file}", &[("file", &short(&path.display().to_string()))]).into(),
+                    Err(error) => error.into(),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn switch_live(&mut self, cx: &mut Context<Self>) {
+        let on = !reze_services::agent_bridge::is_running();
+        if let Err(error) = crate::agents::access_switched(on) {
+            self.message = Some(error.into());
+        }
+        cx.notify();
+    }
+
+    fn paste_tunnel_token(&mut self, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            self.message = Some(tr("Copy the tunnel token from the Cloudflare dashboard first.").into());
+            return cx.notify();
+        };
+        if text.trim().is_empty() {
+            return;
+        }
+        self.message = Some(match cloud_mcp::set_tunnel_token(&text) {
+            Ok(()) => tr("Saved the tunnel token.").into(),
+            Err(error) => trf("Could not save the tunnel token: {error}", &[("error", &error.to_string())]).into(),
+        });
+        cx.notify();
+    }
+
+    // ---- Pieces ---------------------------------------------------------------
+
+    fn pill(&self, id: impl Into<SharedString>, label: impl Into<SharedString>, enabled: bool, primary: bool, on: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let p = &self.palette;
+        let (fill, ink) = if primary { (p.primary, p.on_primary) } else { (p.secondary_container, p.on_secondary_container) };
+        div()
+            .id(id.into())
+            .h(px(36.0))
+            .px(px(16.0))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(fill)
+            .text_color(ink)
+            .text_size(crate::theme::ui(14.0))
+            .font_weight(FontWeight(600.0))
+            .when(!enabled, |d| d.opacity(0.45))
+            .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)).on_click(cx.listener(move |page, _: &ClickEvent, window, cx| on(page, window, cx))))
+            .child(label.into())
+    }
+
+    fn copy_pill(&self, id: &str, text: impl Fn() -> Option<String> + 'static, enabled: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let id = SharedString::from(id.to_owned());
+        let done = self.copied.as_ref().is_some_and(|(copied, at)| *copied == id && at.elapsed() < Duration::from_millis(1500));
+        let key = id.clone();
+        self.pill(id, tr(if done { "Copied" } else { "Copy" }), enabled, false, move |page, _, cx| page.copy(key.clone(), text(), cx), cx)
+    }
+
+    fn toggle(&self, id: &'static str, on: bool, act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let p = &self.palette;
+        div()
+            .id(id)
+            .w(px(52.0))
+            .h(px(32.0))
+            .flex_none()
+            .rounded_full()
+            .p(px(4.0))
+            .flex()
+            .cursor_pointer()
+            .when(on, |d| d.bg(p.primary).justify_end())
+            .when(!on, |d| d.bg(Palette::alpha(p.text, 0.18)).justify_start())
+            .child(div().size(px(24.0)).rounded_full().bg(if on { p.on_primary } else { p.muted }))
+            .on_click(cx.listener(move |page, _: &ClickEvent, window, cx| act(page, window, cx)))
+    }
+
+    fn dot(&self, state: &str) -> gpui::Div {
+        let color = match state {
+            "on" => gpui::hsla(0.36, 0.6, 0.48, 1.0),
+            "busy" => gpui::hsla(0.12, 0.85, 0.55, 1.0),
+            "error" => gpui::hsla(0.0, 0.7, 0.58, 1.0),
+            _ => Palette::alpha(self.palette.text, 0.3),
+        };
+        div().size(px(10.0)).flex_none().rounded_full().bg(color)
+    }
+
+    fn text_block(&self, title: impl Into<SharedString>, detail: impl Into<SharedString>) -> gpui::Div {
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(div().font_weight(FontWeight(600.0)).child(title.into()))
+            .child(div().text_size(crate::theme::ui(13.0)).text_color(self.palette.muted).child(detail.into()))
+    }
+
+    fn card(&self) -> gpui::Div {
+        div().w_full().flex().flex_col().gap(px(14.0)).p(px(18.0)).rounded(px(22.0)).bg(self.palette.surface_low)
+    }
+
+    fn row(&self) -> gpui::Div {
+        div().w_full().flex().items_center().gap(px(12.0))
+    }
+
+    fn guide(&self, guide: &'static Guide, kind: TabKind, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = self.palette.clone();
+        let open = self.guide == Some(kind);
+        let button = self.pill(if kind == TabKind::Local { "guide-local" } else { "guide-cloud" }, tr(GUIDE_BUTTON), true, false, move |page, _, cx| {
+            page.guide = if page.guide == Some(kind) { None } else { Some(kind) };
+            cx.notify();
+        }, cx);
+        if !open {
+            return div().flex().child(button).into_any_element();
+        }
+        let (title, steps) = guide.localized(&|text| crate::i18n::tr_dynamic(text));
+        let mut body = div().flex().flex_col().gap(px(12.0)).child(div().font_weight(FontWeight(700.0)).child(title));
+        for (index, (text, commands)) in steps.into_iter().enumerate() {
+            let mut column = div().flex_1().flex().flex_col().gap(px(6.0)).child(text);
+            for command in commands {
+                column = column.child(div().px(px(10.0)).py(px(6.0)).rounded(px(8.0)).bg(Palette::alpha(p.text, 0.06)).font_family(crate::fonts::MONO).text_size(crate::theme::ui(13.0)).child(command));
+            }
+            body = body.child(
+                div()
+                    .flex()
+                    .gap(px(12.0))
+                    .child(div().size(px(24.0)).flex_none().rounded_full().bg(p.primary_container).text_color(p.on_primary_container).flex().items_center().justify_center().text_size(crate::theme::ui(13.0)).font_weight(FontWeight(700.0)).child((index + 1).to_string()))
+                    .child(column),
+            );
+        }
+        div().flex().flex_col().gap(px(10.0)).items_start().child(button).child(div().w_full().p(px(16.0)).rounded(px(18.0)).bg(p.surface_high).border_1().border_color(Palette::alpha(p.text, 0.12)).child(body)).into_any_element()
+    }
+
+    // ---- Tabs -----------------------------------------------------------------
+
+    fn local(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = self.palette.clone();
+        let running = reze_services::agent_bridge::is_running();
+        let mut command_detail = self.launcher.clone().unwrap_or_else(|| tr("Not found. Install Reze with the one-line installer or a package to get the reze command.").to_owned());
+        if let Some(extra) = match self.runtime {
+            Some("ready") => Some(tr("MCP runtime ready.")),
+            Some("missing") => Some(tr("The MCP runtime installs itself on first use (about 30 MB).")),
+            Some("no-python") => Some(tr("Python 3.10 or newer is needed for the MCP server.")),
+            _ => None,
+        } {
+            command_detail = format!("{command_detail}\n{extra}");
+        }
+        let status = self
+            .card()
+            .child(self.row().child(self.dot(if running { "on" } else { "off" })).child(self.text_block(tr("Live Agent Access"), tr("Share open tabs with MCP clients configured for Reze"))).child(self.toggle("live-access", running, |page, _, cx| page.switch_live(cx), cx)))
+            .child(self.row().child(self.text_block(tr("MCP command"), command_detail)));
+        let have = self.launcher.is_some();
+        let mut agents = self.card();
+        for client in CLIENTS {
+            let added = self.added.contains(client.key());
+            let busy = self.adding.contains(client.key());
+            let label = if added { tr("Added") } else { tr("Add") };
+            agents = agents.child(
+                self.row()
+                    .child(self.text_block(client.name(), crate::agent_clients::config_path_hint(client)))
+                    .child(self.pill(SharedString::from(format!("add-{}", client.key())), label, have && !added && !busy, false, move |page, _, cx| page.add(client, cx), cx))
+                    .child(self.copy_pill(&format!("copy-local-{}", client.key()), move || crate::agent_clients::config_text(client), have, cx)),
+            );
+        }
+        let skill = self.card().child(
+            self.row()
+                .child(self.text_block(tr("Reze skill"), tr("Teaches agents to write Reze notes, diagrams and slides, with its example images. Upload the .zip in Claude (Settings › Capabilities › Skills) or unzip it into ~/.codex/skills.")))
+                .child(self.pill("export-skill", tr("Export skill .zip…"), true, false, |page, _, cx| page.export_skill(cx), cx)),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(status)
+            .child(self.row().child(div().flex_1().font_weight(FontWeight(600.0)).child(tr("Connect an agent"))))
+            .child(self.guide(&LOCAL_GUIDE, TabKind::Local, cx))
+            .child(agents)
+            .child(skill)
+            .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(trf("MCP clients find this session in {folder}.", &[("folder", &short(&crate::agent_clients::sessions_dir().display().to_string()))])))
+            .into_any_element()
+    }
+
+    fn cloud(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = self.palette.clone();
+        let named = cloud_mcp::mode() == Mode::Named;
+        let status = self.status.clone();
+        let (state, title, detail) = match &status {
+            Status::Off => (
+                "off",
+                tr(if named { "Named tunnel" } else { "Quick link" }).to_owned(),
+                match cloud_mcp::expired_quick_url() {
+                    Some(url) if !named => trf("Your last link ({host}) stopped working when Reze quit. Quick links change every time: get a new one and give it to your agents.", &[("host", url.trim_start_matches("https://"))]),
+                    _ if named && cloud_mcp::hostname().trim().is_empty() => tr("Add the tunnel’s hostname and token below.").to_owned(),
+                    _ if named => trf("Publishes this computer at {host}.", &[("host", &cloud_mcp::hostname())]),
+                    _ => tr("Get a public MCP link in a few seconds. No account needed.").to_owned(),
+                },
+            ),
+            Status::Starting(step, _) => ("busy", tr("Getting your link…").to_owned(), step.clone()),
+            Status::Online { url } => (
+                "on",
+                tr("Online").to_owned(),
+                if named {
+                    trf("Agents can reach the notes open here at {host}.", &[("host", url.trim_start_matches("https://").trim_end_matches("/mcp"))])
+                } else {
+                    tr("Agents can reach the notes open here until you press Stop or quit Reze.").to_owned()
+                },
+            ),
+            Status::Failed(reason) => ("error", tr("Could not get a link").to_owned(), reason.clone()),
+        };
+        let running = matches!(status, Status::Starting(..) | Status::Online { .. });
+        let action = match (running, named, &status) {
+            (true, ..) => tr("Stop"),
+            (false, _, Status::Failed(_)) => tr("Try again"),
+            (false, true, _) => tr("Start tunnel"),
+            (false, false, _) => tr("Get a link"),
+        };
+        let mut hero = self.card().child(
+            self.row()
+                .child(self.dot(state))
+                .child(self.text_block(title, detail))
+                .child(self.pill("cloud-action", action, true, !running, |page, _, cx| {
+                    match cloud_mcp::status() {
+                        Status::Off | Status::Failed(_) => cloud_mcp::start(),
+                        _ => cloud_mcp::stop_by_user(),
+                    }
+                    page.status = cloud_mcp::status();
+                    cx.notify();
+                }, cx)),
+        );
+        if let Status::Starting(_, fraction) = &status {
+            let width = fraction.map_or(0.35, |f| f.clamp(0.02, 1.0)) as f32;
+            hero = hero.child(div().w_full().h(px(4.0)).rounded_full().bg(Palette::alpha(p.primary, 0.18)).child(div().h_full().w(gpui::relative(width)).rounded_full().bg(p.primary)));
+        }
+        if let Status::Online { url } = &status {
+            let link = cloud_mcp::share_link(url);
+            let note = if named {
+                tr("This address stays the same. Keep the link private: it can read and edit your open notes.")
+            } else if cloud_mcp::token_in_link() {
+                tr("Paste it as a custom connector in claude.ai or ChatGPT, or copy a config below. It contains your token, so keep it private. The address changes each time you get a link and ends when Reze quits.")
+            } else {
+                tr("This link alone is refused: agents must send the token, which the configs below include. The address changes each time you get a link and ends when Reze quits.")
+            };
+            let shown = link.clone();
+            hero = hero
+                .child(self.row().child(div().flex_1().min_w(px(0.0)).px(px(12.0)).py(px(8.0)).rounded(px(10.0)).border_1().border_color(p.outline).truncate().child(shown)).child(self.copy_pill("cloud-link", move || Some(link.clone()), true, cx)))
+                .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(note));
+        }
+        hero = hero.child(
+            self.row()
+                .child(self.text_block(tr("Put the access token in the link"), tr("A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, only the configs below send it, as a header.")))
+                .child(self.toggle("token-in-link", cloud_mcp::token_in_link(), |page, _, cx| {
+                    cloud_mcp::set_token_in_link(!cloud_mcp::token_in_link());
+                    // The server accepts the in-link token only when started with it.
+                    if matches!(cloud_mcp::status(), Status::Online { .. } | Status::Starting(..)) {
+                        cloud_mcp::start();
+                    }
+                    page.status = cloud_mcp::status();
+                    cx.notify();
+                }, cx)),
+        );
+        let online = matches!(status, Status::Online { .. });
+        let mut agents = self.card();
+        for client in CLIENTS {
+            let detail = match client {
+                Client::ClaudeDesktop => tr("Claude Desktop and claude.ai: Settings › Connectors › Add custom connector, then paste the connector URL").to_owned(),
+                Client::ClaudeCode => tr("Run the copied command in a terminal").to_owned(),
+                _ => crate::agent_clients::config_path_hint(client),
+            };
+            // The connector form needs the token in the link.
+            let usable = online && !(client == Client::ClaudeDesktop && !cloud_mcp::token_in_link());
+            agents = agents.child(
+                self.row().child(self.text_block(client.name(), detail)).child(self.copy_pill(
+                    &format!("copy-cloud-{}", client.key()),
+                    move || match (cloud_mcp::status(), cloud_mcp::token()) {
+                        (Status::Online { url }, Ok(token)) => Some(crate::agent_clients::remote_config(client, &url, &token)),
+                        _ => None,
+                    },
+                    usable,
+                    cx,
+                )),
+            );
+        }
+        let advanced = self.pill("cloud-advanced", tr("Advanced: use a named tunnel"), true, false, |page, _, cx| {
+            page.advanced = !page.advanced;
+            cx.notify();
+        }, cx);
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(div().text_color(p.muted).child(tr("Reach the notes open here from claude.ai, ChatGPT or an agent on another computer. Press Get a link: Reze opens a free Cloudflare quick tunnel on this computer, with no account and no Reze server.")))
+            .child(hero)
+            .child(self.row().child(div().flex_1().font_weight(FontWeight(600.0)).child(tr("Connect an agent"))))
+            .child(self.guide(&CLOUD_GUIDE, TabKind::Cloud, cx))
+            .child(agents)
+            .child(div().flex().child(advanced));
+        if self.advanced {
+            page = page.child(self.advanced_view(cx));
+        }
+        page.into_any_element()
+    }
+
+    fn advanced_view(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = self.palette.clone();
+        let mode = cloud_mcp::mode();
+        let mut modes = div().flex().gap(px(4.0));
+        for (choice, label) in [(Mode::Quick, tr("Quick tunnel")), (Mode::Named, tr("Named tunnel"))] {
+            let on = choice == mode;
+            modes = modes.child(
+                div()
+                    .id(if choice == Mode::Quick { "mode-quick" } else { "mode-named" })
+                    .flex_1()
+                    .h(px(40.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
+                    .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)))
+                    .child(label)
+                    .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| {
+                        if cloud_mcp::mode() != choice {
+                            cloud_mcp::set_mode(choice);
+                            cloud_mcp::stop_by_user();
+                            page.status = cloud_mcp::status();
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        let describe = match mode {
+            Mode::Quick => tr("Free, no account. A new trycloudflare.com address each time you turn Cloud MCP on, so agents need the new address.").to_owned(),
+            Mode::Named => trf("Your own domain on a free Cloudflare account: a stable address. Point the tunnel’s public hostname at http://localhost:{port}.", &[("port", &cloud_mcp::NAMED_PORT.to_string())]),
+        };
+        let mut tunnel = self.card().child(div().child(tr("Tunnel"))).child(modes).child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(describe));
+        if mode == Mode::Named {
+            let saved = cloud_mcp::has_tunnel_token();
+            tunnel = tunnel
+                .child(div().h(px(42.0)).px(px(14.0)).flex().items_center().rounded(px(12.0)).border_1().border_color(p.outline).child(self.host.clone()))
+                .child(
+                    self.row()
+                        .child(self.text_block(tr("Tunnel token"), tr(if saved { "Tunnel token saved; paste to replace" } else { "Tunnel token from the Cloudflare dashboard" })))
+                        .child(self.pill("paste-tunnel-token", tr("Paste"), true, false, |page, _, cx| page.paste_tunnel_token(cx), cx)),
+                );
+        }
+        let tool = cloud_mcp::cloudflared().map_or_else(
+            || tr("Not installed yet. Get a link downloads Cloudflare’s official build into Reze’s folder, no sudo needed.").to_owned(),
+            |path| short(&path.display().to_string()),
+        );
+        tunnel = tunnel.child(self.row().child(self.text_block("cloudflared", tool)));
+        let token = if self.token_shown { cloud_mcp::token().unwrap_or_default() } else { "••••••••••••••••".to_owned() };
+        let access = self
+            .card()
+            .child(
+                self.row()
+                    .child(self.text_block(tr("Access token"), token))
+                    .child(self.pill("token-show", tr(if self.token_shown { "Hide" } else { "Show" }), true, false, |page, _, cx| {
+                        page.token_shown = !page.token_shown;
+                        cx.notify();
+                    }, cx))
+                    .child(self.copy_pill("token-copy", || cloud_mcp::token().ok(), true, cx)),
+            )
+            .child(
+                self.row()
+                    .child(self.text_block(tr("New token"), tr("Every agent that has the old token or connector URL loses access.")))
+                    .child(self.pill("token-replace", tr("Replace token"), true, false, |page, _, cx| {
+                        page.token_shown = false;
+                        page.message = Some(match cloud_mcp::new_token() {
+                            Ok(_) => {
+                                if matches!(cloud_mcp::status(), Status::Online { .. } | Status::Starting(..)) {
+                                    cloud_mcp::start();
+                                }
+                                tr("Made a new token. Update your agents’ configurations.").into()
+                            }
+                            Err(error) => trf("Could not make a new token: {error}", &[("error", &error.to_string())]).into(),
+                        });
+                        cx.notify();
+                    }, cx)),
+            );
+        div().flex().flex_col().gap(px(12.0)).child(tunnel).child(access).into_any_element()
+    }
+}
+
+impl Render for AgentsPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette.clone();
+        let mut tabs = div().flex().gap(px(4.0)).p(px(4.0)).rounded_full().bg(p.surface_low);
+        for (kind, label) in [(TabKind::Local, tr("Local MCP")), (TabKind::Cloud, tr("Cloud MCP"))] {
+            let on = kind == self.tab;
+            tabs = tabs.child(
+                div()
+                    .id(if kind == TabKind::Local { "agents-local" } else { "agents-cloud" })
+                    .flex_1()
+                    .h(px(42.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
+                    .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                    .child(label)
+                    .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| {
+                        page.tab = kind;
+                        page.guide = None;
+                        cx.notify();
+                    })),
+            );
+        }
+        let body = if self.tab == TabKind::Local { self.local(cx) } else { self.cloud(cx) };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(tr("AI agents")))
+            .child(div().text_color(p.muted).child(tr("Let AI agents read and edit the notes open in Reze through its MCP server: on this computer, or from the web through your own Cloudflare tunnel.")))
+            .children(self.message.clone().map(|message| div().px(px(14.0)).py(px(10.0)).rounded(px(14.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(message)))
+            .child(tabs)
+            .child(body)
+    }
+}
+
+#[allow(dead_code)]
+fn unused(_: &agent_setup::AddOutcome) {}

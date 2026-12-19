@@ -5,6 +5,7 @@
 mod actions;
 mod agent_clients;
 mod agents;
+mod agents_page;
 mod app_pages;
 mod chrome;
 mod assets;
@@ -159,6 +160,13 @@ fn main() {
         viewer::bind(cx);
         agents::install(cx);
         agents::restore();
+        // The bridge's discovery record and any tunnel go with the app.
+        cx.on_app_quit(|_| {
+            reze_services::cloud_mcp::shutdown();
+            reze_services::agent_bridge::stop();
+            async {}
+        })
+        .detach();
         cx.on_action(|_: &actions::Quit, cx| cx.quit());
         cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Vec::new(), cx));
         // Bring back the last session's notes, with their unsaved words,

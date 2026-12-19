@@ -63,6 +63,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
         5 => python(&p, workspace, cx),
         6 => updates(&p, workspace, cx),
         7 => storage(&p, workspace, cx),
+        8 => agents(&p, workspace, cx),
         9 => shortcuts(&p, workspace, cx),
         10 => about(&p),
         _ => section(&p, PAGES[page].0, "This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply.", Vec::new()),
@@ -361,6 +362,14 @@ fn media_card(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         ))
         .child(tiles)
         .into_any_element()
+}
+
+/// GTK's AI agents page, kept as its own view (it runs `reze agent` and
+/// follows the tunnel).
+fn agents(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    let page = workspace.agents_page.get_or_insert_with(|| cx.new(|cx| crate::agents_page::AgentsPage::new(p.clone(), cx))).clone();
+    page.update(cx, |page, _| page.palette = p.clone());
+    page.into_any_element()
 }
 
 /// GTK's Python page, kept as its own view (it discovers and runs pip).

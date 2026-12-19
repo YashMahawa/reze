@@ -35,7 +35,7 @@ pub fn register(workspace: WeakEntity<Workspace>, window: AnyWindowHandle) {
     });
 }
 
-fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     let app = APP.with(|slot| slot.borrow().clone())?;
     Some(app.update(f))
 }
