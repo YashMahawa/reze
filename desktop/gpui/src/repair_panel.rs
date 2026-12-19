@@ -54,7 +54,7 @@ impl RepairPanel {
             .bg(p.code_bg)
             .text_color(p.code_text)
             .font_family(crate::fonts::MONO)
-            .text_size(px(14.0))
+            .text_size(crate::theme::ui(14.0))
             .child(text.to_owned())
     }
 
@@ -69,7 +69,7 @@ impl RepairPanel {
             .rounded_full()
             .bg(p.secondary_container)
             .text_color(p.on_secondary_container)
-            .text_size(px(14.0))
+            .text_size(crate::theme::ui(14.0))
             .cursor_pointer()
             .hover(|s| s.opacity(0.9))
             .child(label)
@@ -120,15 +120,15 @@ impl Render for RepairPanel {
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.0))
-                                .child(div().font_weight(FontWeight(650.0)).text_size(px(15.0)).child(repair.reason))
-                                .child(div().text_size(px(13.0)).text_color(p.muted).child(format!("Line {line}"))),
+                                .child(div().font_weight(FontWeight(650.0)).text_size(crate::theme::ui(15.0)).child(repair.reason))
+                                .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(format!("Line {line}"))),
                         ),
                 )
                 .child(self.code(&repair.after))
                 .child(
                     div()
                         .id(("repair-original", index))
-                        .text_size(px(13.0))
+                        .text_size(crate::theme::ui(13.0))
                         .text_color(p.primary)
                         .font_weight(FontWeight(650.0))
                         .cursor_pointer()
@@ -166,9 +166,9 @@ impl Render for RepairPanel {
             .border_color(p.outline)
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(22.0)).font_weight(FontWeight(700.0)).child("Review LaTeX repairs"))
-            .child(div().text_size(px(14.0)).text_color(p.muted).child(format!("{selected} of {total} selected")))
-            .child(div().text_size(px(15.0)).child(
+            .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child("Review LaTeX repairs"))
+            .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(format!("{selected} of {total} selected")))
+            .child(div().text_size(crate::theme::ui(15.0)).child(
                 "Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected.",
             ))
             .child(div().flex().gap(px(8.0)).child(self.pill("repair-all", "Select all", cx, true)).child(self.pill("repair-none", "Select none", cx, false)))
@@ -178,7 +178,7 @@ impl Render for RepairPanel {
                     .flex()
                     .items_center()
                     .gap(px(12.0))
-                    .child(div().flex_1().text_size(px(13.0)).text_color(p.muted).child("No changes until you apply"))
+                    .child(div().flex_1().text_size(crate::theme::ui(13.0)).text_color(p.muted).child("No changes until you apply"))
                     .child(
                         div()
                             .id("repair-cancel")

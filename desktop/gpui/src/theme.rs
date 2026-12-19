@@ -162,6 +162,13 @@ pub fn interface_scale() -> f64 {
     })
 }
 
+/// A chrome text size grown by the interface text size (GTK scales every
+/// `font-size` in its stylesheet the same way, never below 14 px).
+pub fn ui(size: f32) -> gpui::Pixels {
+    let scale = interface_scale() as f32;
+    gpui::px(if scale > 1.0 { (size * scale).max(14.0) } else { size })
+}
+
 pub fn set_interface_scale(scale: f64) -> std::io::Result<Value> {
     INTERFACE.with(|cell| cell.set(Some(scale)));
     save("interfaceScale", serde_json::json!(scale))

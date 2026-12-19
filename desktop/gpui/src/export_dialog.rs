@@ -140,7 +140,7 @@ impl ExportDialog {
             .rounded(px(20.0))
             .overflow_hidden()
             .bg(self.palette.surface_low)
-            .child(div().px(px(16.0)).pt(px(14.0)).pb(px(4.0)).text_size(px(14.0)).font_weight(FontWeight(700.0)).text_color(self.palette.primary).child(title))
+            .child(div().px(px(16.0)).pt(px(14.0)).pb(px(4.0)).text_size(crate::theme::ui(14.0)).font_weight(FontWeight(700.0)).text_color(self.palette.primary).child(title))
             .children(rows)
     }
 }
@@ -231,9 +231,9 @@ impl Render for ExportDialog {
             .border_color(p.outline)
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(22.0)).font_weight(FontWeight(700.0)).child(if self.sharing { "Share note" } else { "Export note" }))
+            .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(if self.sharing { "Share note" } else { "Export note" }))
             .child(formats)
-            .child(div().text_size(px(14.0)).text_color(p.muted).child(hint))
+            .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(hint))
             .children(pdf)
             .child(
                 div()

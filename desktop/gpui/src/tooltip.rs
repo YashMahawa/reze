@@ -13,7 +13,7 @@ impl Render for Tooltip {
             .rounded(px(8.0))
             .bg(gpui::hsla(0.0, 0.0, 0.18, 0.96))
             .text_color(gpui::hsla(0.0, 0.0, 0.96, 1.0))
-            .text_size(px(13.0))
+            .text_size(crate::theme::ui(13.0))
             .font_family(crate::fonts::READING)
             .child(self.0.clone())
     }

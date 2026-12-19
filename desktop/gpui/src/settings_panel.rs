@@ -33,8 +33,8 @@ const PAGES: [(&str, &str); 11] = [
 pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let p = workspace.palette.clone();
     let page = workspace.settings_page();
-    let mut nav = div().w(px(260.0)).flex_none().h_full().flex().flex_col().gap(px(4.0)).p(px(18.0)).border_r_1().border_color(Palette::alpha(p.outline, 0.6));
-    nav = nav.child(div().px(px(12.0)).pt(px(14.0)).pb(px(18.0)).text_size(px(28.0)).font_weight(FontWeight(800.0)).child("Settings"));
+    let mut nav = div().w(crate::theme::ui(260.0)).flex_none().h_full().flex().flex_col().gap(px(4.0)).p(px(18.0)).border_r_1().border_color(Palette::alpha(p.outline, 0.6));
+    nav = nav.child(div().px(px(12.0)).pt(px(14.0)).pb(px(18.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child("Settings"));
     for (index, (label, icon)) in PAGES.iter().enumerate() {
         let on = index == page;
         nav = nav.child(
@@ -58,6 +58,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
         0 => appearance(&p, cx),
         1 => reading(&p, cx),
         2 => writing(&p, cx),
+        4 => accessibility(&p, cx),
         9 => shortcuts(&p, workspace, cx),
         10 => about(&p),
         _ => section(&p, PAGES[page].0, "This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply.", Vec::new()),
@@ -110,7 +111,7 @@ fn section(p: &Palette, title: &str, intro: &str, cards: Vec<AnyElement>) -> Any
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(div().text_size(px(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(title.to_owned()))
+        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(title.to_owned()))
         .child(div().text_color(p.muted).pb(px(12.0)).child(intro.to_owned()))
         .children(cards)
         .into_any_element()
@@ -259,12 +260,82 @@ fn media_card(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .child(div().pt(px(8.0)).text_size(px(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Images & diagrams"))
-        .child(div().text_size(px(14.0)).text_color(p.muted).child(
+        .child(div().pt(px(8.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Images & diagrams"))
+        .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(
             "Auto adapts neutral ink and paper, preserving readable colours. Theme monochrome recolours the whole image. Separation keeps original colours and adds a readable backing. Original files and PDF exports are unchanged.",
         ))
         .child(tiles)
         .into_any_element()
+}
+
+/// GTK's Accessibility page: interface text size, strong focus rings and
+/// reduce motion, kept in the same settings as GTK.
+fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    use gpui_material_components::SwitchTile;
+    let current = crate::theme::interface_scale();
+    let mut sizes = div().flex().gap(px(4.0));
+    for (index, (scale, label)) in crate::theme::TEXT_SCALES.iter().enumerate() {
+        let on = (scale - current).abs() < 0.01;
+        let scale = *scale;
+        sizes = sizes.child(
+            div()
+                .id(("text-scale", index))
+                .flex_1()
+                .h(px(46.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
+                .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)).hover(|s| s.bg(Palette::alpha(p.text, 0.1))))
+                .child(*label)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    let _ = crate::theme::set_interface_scale(scale);
+                    this.settings_changed(window, cx);
+                })),
+        );
+    }
+    let size_card = card(
+        p,
+        "Interface text size",
+        div().flex().flex_col().gap(px(10.0)).child(sizes).child(
+            div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child("Menus, buttons and settings grow with this. Note text follows Reading › Text size."),
+        ),
+    );
+    let weak = cx.entity().downgrade();
+    let focus = SwitchTile::new("a11y-focus", "Strong focus rings", crate::theme::strong_focus())
+        .supporting("A thicker, fully opaque outline around whatever the keyboard focus is on.")
+        .on_change({
+            let weak = weak.clone();
+            move |next, window, cx| {
+                let _ = crate::theme::set_strong_focus(next);
+                let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+            }
+        });
+    let reduce = SwitchTile::new("a11y-motion", "Reduce motion", !crate::theme::expressive())
+        .supporting("Turns off springs, slides and fades.")
+        .on_change(move |next, window, cx| {
+            let _ = crate::theme::set_expressive(!next);
+            let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+        });
+    let switches = div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(focus).child(reduce);
+    let shortcut = if cfg!(target_os = "macos") { "⌘," } else { "Ctrl+," };
+    section(
+        p,
+        "Accessibility",
+        "Larger interface text, clearer focus and calmer motion.",
+        vec![
+            size_card,
+            switches.into_any_element(),
+            div()
+                .pt(px(6.0))
+                .text_size(crate::theme::ui(14.0))
+                .text_color(p.muted)
+                .child(format!("{shortcut} opens Settings. Screen readers announce buttons, switches and messages where the platform lets GPUI apps take part."))
+                .into_any_element(),
+        ],
+    )
 }
 
 /// GTK's Writing page: the switches this app acts on, as Material switch
@@ -348,11 +419,11 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .child(div().text_size(px(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Writing"))
+        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Writing"))
         .child(list)
-        .child(div().pt(px(18.0)).text_size(px(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Writing assistance"))
+        .child(div().pt(px(18.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Writing assistance"))
         .child(assistance)
-        .child(div().pt(px(6.0)).text_size(px(14.0)).text_color(p.muted).child(
+        .child(div().pt(px(6.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(
             "Review LaTeX repairs (the wrench button in the toolbar) lists every suggested fix in the open note before anything changes.",
         ))
         .into_any_element()
@@ -378,7 +449,7 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             .items_center()
             .gap(px(12.0))
             .child(button(if id == "size" { "size-down" } else if id == "width" { "width-down" } else { "line-down" }, -step, "Minimize", cx))
-            .child(div().min_w(px(90.0)).flex().justify_center().text_size(px(18.0)).font_weight(FontWeight(650.0)).child(label))
+            .child(div().min_w(px(90.0)).flex().justify_center().text_size(crate::theme::ui(18.0)).font_weight(FontWeight(650.0)).child(label))
             .child(button(if id == "size" { "size-up" } else if id == "width" { "width-up" } else { "line-up" }, step, "Plus", cx))
     };
     let size_row = stepper("size", format!("{size:.0}%"), "textSize", size, 10.0, crate::reading::TEXT_RANGE, cx);
@@ -419,7 +490,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
             .justify_center()
             .rounded_full()
             .cursor_pointer()
-            .text_size(px(13.0))
+            .text_size(crate::theme::ui(13.0))
             .when(on, |d| d.bg(p.primary_container).text_color(p.on_primary_container).border_2().border_color(p.primary))
             .when(!on, |d| d.bg(p.surface_high).font_family(crate::fonts::MONO).hover(|s| s.bg(Palette::alpha(p.text, 0.12))))
             .child(label)
@@ -432,7 +503,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
             .rounded(px(14.0))
             .hover(|s| s.bg(Palette::alpha(p.text, 0.04)))
             .child(div().flex().items_center().justify_between().gap(px(12.0)).min_h(px(44.0)).child(shortcut.label).child(recorder))
-            .when_some(message, |d, text| d.child(div().pb(px(6.0)).text_size(px(13.0)).text_color(gpui::rgb(0xffb4ab)).child(text)))
+            .when_some(message, |d, text| d.child(div().pb(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(gpui::rgb(0xffb4ab)).child(text)))
             .into_any_element()
     });
     let reset = crate::chrome::labeled_button(

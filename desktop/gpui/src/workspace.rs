@@ -668,7 +668,7 @@ impl Workspace {
                     .bg(p.surface_high)
                     .shadow_lg()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(div().text_size(px(22.0)).font_weight(FontWeight(700.0)).child(title))
+                    .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(title))
                     .child(body)
                     .child(div().flex().justify_end().gap(px(8.0)).child(button(0, 0)).child(button(1, 1)).child(button(2, 2)))
                     .with_animation(
@@ -845,7 +845,7 @@ impl Workspace {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.activate(index, window, cx)))
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx)))
-                    .child(div().text_size(px(16.0)).child(title))
+                    .child(div().text_size(crate::theme::ui(16.0)).child(title))
                     .child(
                         div()
                             .id(("close-tab", index))
@@ -881,7 +881,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .rounded_full()
-                .text_size(px(16.0))
+                .text_size(crate::theme::ui(16.0))
                 .cursor_pointer()
                 .when(active, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
                 .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
@@ -991,7 +991,7 @@ impl Workspace {
             .pt(px(18.0))
             .pb(px(12.0))
             .gap(px(12.0))
-            .child(div().px(px(6.0)).text_size(px(21.0)).font_weight(FontWeight(750.0)).text_color(p.text).child("Your files"))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(21.0)).font_weight(FontWeight(750.0)).text_color(p.text).child("Your files"))
             .child(chips)
             .child(div().flex_1().min_h(px(0.0)).child(body))
             .child(
@@ -1040,7 +1040,7 @@ impl Workspace {
                     .pr(px(12.0))
                     .rounded_full()
                     .cursor_pointer()
-                    .text_size(px(16.0))
+                    .text_size(crate::theme::ui(16.0))
                     .when(selected, |d| d.bg(p.primary_container).text_color(p.on_primary_container).font_weight(FontWeight(650.0)))
                     .when(!selected, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                     .when(is_dir, |d| d.child(svg().path("icons/CaretDown.svg").size(px(14.0)).text_color(p.muted).when(!open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(-std::f32::consts::FRAC_PI_2))))))
@@ -1070,7 +1070,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(div().px(px(6.0)).text_size(px(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
             .child(
                 div()
                     .flex()
@@ -1162,7 +1162,7 @@ impl Workspace {
                     .items_center()
                     .gap(px(6.0))
                     .child(field_box(self.find.clone()))
-                    .child(div().min_w(px(70.0)).text_size(px(14.0)).text_color(p.muted).child(status))
+                    .child(div().min_w(px(70.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(status))
                     .child(toggle("case", "MatchCase", options.case).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(0, cx))))
                     .child(toggle("word", "WholeWord", options.word).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(1, cx))))
                     .child(toggle("regex", "Regex", options.regex).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(2, cx))))
@@ -1225,6 +1225,8 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Accessibility › Interface text size: unsized chrome text grows too.
+        window.set_rem_size(crate::theme::ui(16.0));
         let p = self.palette.clone();
         if let Some(view) = self.current() {
             let title = view.read(cx).title();
@@ -1262,7 +1264,7 @@ impl Render for Workspace {
             .bg(p.surface)
             .text_color(p.text)
             .font_family(crate::fonts::READING)
-            .text_size(px(16.0))
+            .text_size(crate::theme::ui(16.0))
             .on_action(cx.listener(|this, _: &NewNote, window, cx| this.new_note(window, cx)))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder_dialog(window, cx)))
@@ -1483,7 +1485,7 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_col()
-                            .text_size(px(13.0))
+                            .text_size(crate::theme::ui(13.0))
                             .text_color(muted)
                             .child(div().whitespace_nowrap().child(stats.clone()))
                             .child(reading.clone())

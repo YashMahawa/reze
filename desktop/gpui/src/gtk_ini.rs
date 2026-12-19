@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 /// JSON key (the AppKit app's) → GTK group and key, and the value's kind.
 pub const KEYS: &[(&str, &str, &str, Kind)] = &[
     ("textSize", "Reading", "TextPercent", Kind::Number),
+    ("interfaceScale", "Accessibility", "TextScale", Kind::Number),
+    ("strongFocus", "Accessibility", "StrongFocus", Kind::Bool),
     ("readingWidth", "Reading", "WidthPercent", Kind::Number),
     ("lineHeight", "Reading", "LineHeight", Kind::Number),
     ("readingFont", "Reading", "FontFamily", Kind::Text),

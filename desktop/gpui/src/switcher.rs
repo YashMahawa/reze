@@ -201,7 +201,7 @@ fn marked_name(name: &str, letters: &[usize], p: &Palette) -> impl IntoElement {
         run.push(letter);
     }
     row = flush(row, &mut run, bold);
-    row.text_color(p.text).text_size(px(16.0))
+    row.text_color(p.text).text_size(crate::theme::ui(16.0))
 }
 
 impl Render for QuickSwitcher {
@@ -248,7 +248,7 @@ impl Render for QuickSwitcher {
                         .gap(px(2.0))
                         .child(marked_name(&item.name, letters, &p))
                         .when(!under.is_empty(), |d| {
-                            d.child(div().text_size(px(13.0)).text_color(p.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(under))
+                            d.child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(under))
                         }),
                 )
                 .when(!badge.is_empty(), |d| {
@@ -260,7 +260,7 @@ impl Render for QuickSwitcher {
                             .rounded_full()
                             .bg(p.primary_container)
                             .text_color(p.on_primary_container)
-                            .text_size(px(12.0))
+                            .text_size(crate::theme::ui(12.0))
                             .font_weight(FontWeight(650.0))
                             .child(badge),
                     )
@@ -297,9 +297,9 @@ impl Render for QuickSwitcher {
                     .child(svg().path("icons/MagnifyingGlass.svg").size(px(20.0)).text_color(p.muted))
                     .child(div().flex_1().child(self.field.clone())),
             )
-            .child(div().px(px(6.0)).text_size(px(13.0)).text_color(p.muted).child(status))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(p.muted).child(status))
             .child(list)
-            .child(div().px(px(6.0)).text_size(px(12.0)).text_color(p.muted).child(hint))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(12.0)).text_color(p.muted).child(hint))
             .with_animation(
                 "switcher-in",
                 Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),

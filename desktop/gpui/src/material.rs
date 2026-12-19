@@ -44,7 +44,8 @@ pub fn theme(palette: &Palette) -> MaterialTheme {
     let mut typography = Typography::default();
     typography.brand = families();
     typography.plain = families();
-    theme.typography = typography;
+    // Accessibility › Interface text size grows the controls' text too.
+    theme.typography = typography.with_text_scale(crate::theme::interface_scale() as f32);
     theme.motion = if crate::theme::expressive() { MotionScheme::Expressive } else { MotionScheme::Standard };
     theme
 }
