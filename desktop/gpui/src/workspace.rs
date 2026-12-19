@@ -100,7 +100,7 @@ impl Workspace {
         let mut this = Self {
             tabs: Vec::new(),
             active: 0,
-            sidebar: true,
+            sidebar: false,
             sidebar_tab: SidebarTab::Folder,
             folder: None,
             tree: None,
@@ -857,6 +857,7 @@ impl Workspace {
     fn header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mac = cfg!(target_os = "macos");
+        let layout = HeaderLayout::for_width(window.viewport_size().width.into(), crate::theme::interface_scale() as f32);
         let left = div()
             .ui_row()
             .items_center()
@@ -867,30 +868,31 @@ impl Workspace {
                         cx.notify();
                     })),
             )
-            .child(crate::chrome::icon_button("open-folder", "FolderOpen", crate::i18n::tr("Open folder"), &p, crate::chrome::act(cx, |this, window, cx| this.open_folder_dialog(window, cx))))
-            .child(crate::chrome::labeled_button("open-note", "File", crate::i18n::tr("Open note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx))))
-            .child(crate::chrome::icon_button("save", "FloppyDisk", crate::i18n::tr("Save note"), &p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx))))
-            .child(crate::chrome::icon_button("undo", "Undo", crate::i18n::tr("Undo"), &p, crate::chrome::act(cx, |this, _, cx| this.undo(cx))))
-            .child(crate::chrome::icon_button("redo", "Redo", crate::i18n::tr("Redo"), &p, crate::chrome::act(cx, |this, _, cx| this.redo(cx))));
+            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("open-folder", "FolderOpen", crate::i18n::tr("Open folder"), &p, crate::chrome::act(cx, |this, window, cx| this.open_folder_dialog(window, cx)))))
+            .when(!layout.tiny, |d| d.when(!layout.icons, |d| d.child(crate::chrome::labeled_button("open-note", "File", crate::i18n::tr("Open note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx)))))
+            .when(layout.icons, |d| d.child(crate::chrome::icon_button("open-note", "File", crate::i18n::tr("Open note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx))))))
+            .when(!layout.tiny, |d| d.child(crate::chrome::icon_button("save", "FloppyDisk", crate::i18n::tr("Save note"), &p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx)))))
+            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("undo", "Undo", crate::i18n::tr("Undo"), &p, crate::chrome::act(cx, |this, _, cx| this.undo(cx)))))
+            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("redo", "Redo", crate::i18n::tr("Redo"), &p, crate::chrome::act(cx, |this, _, cx| this.redo(cx)))));
         let right = div()
             .ui_row()
             .items_center()
             .gap(px(6.0))
-            .child(crate::chrome::icon_button("find", "MagnifyingGlass", crate::i18n::tr("Find in note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))))
-            .child(crate::chrome::icon_button("repair", "Wrench", crate::i18n::tr("Fix LaTeX"), &p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))))
-            .child(crate::chrome::icon_button("share", "ShareNetwork", crate::i18n::tr("Share note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx))))
-            .child(self.more_menu(&p, cx))
-            .child(crate::chrome::filled_button("export", "Export", crate::i18n::tr("Export"), &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx))))
-            .child(crate::chrome::icon_button("settings", "GearSix", crate::i18n::tr("Settings"), &p, crate::chrome::act(cx, |this, _, cx| {
+            .when(!layout.tiny, |d| d.child(crate::chrome::icon_button("find", "MagnifyingGlass", crate::i18n::tr("Find in note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx)))))
+            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("repair", "Wrench", crate::i18n::tr("Fix LaTeX"), &p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx)))))
+            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("share", "ShareNetwork", crate::i18n::tr("Share note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx)))))
+            .child(self.more_menu(&p, layout, cx))
+            .when(!layout.icons, |d| d.child(crate::chrome::filled_button("export", "Export", crate::i18n::tr("Export"), &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx)))))
+            .when(layout.icons, |d| d.child(crate::chrome::round_button("export", "Export", crate::i18n::tr("Export"), &p, true, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx)))))
+            .when(!layout.tiny, |d| d.child(crate::chrome::icon_button("settings", "GearSix", crate::i18n::tr("Settings"), &p, crate::chrome::act(cx, |this, _, cx| {
                 this.settings_open = true;
                 cx.notify();
-            })))
+            }))))
             .when(!mac, |d| {
                 d.child(crate::chrome::icon_button("minimize", "Minimize", crate::i18n::tr("Minimize"), &p, |window: &mut Window, _: &mut App| window.minimize_window()))
                     .child(crate::chrome::icon_button("maximize", "Maximize", crate::i18n::tr("Maximize"), &p, |window: &mut Window, _: &mut App| window.zoom_window()))
                     .child(crate::chrome::icon_button("close", "X", crate::i18n::tr("Close"), &p, |window: &mut Window, _: &mut App| window.remove_window()))
             });
-        let _ = window;
         div()
             .id("header")
             .ui_row()
@@ -956,17 +958,19 @@ impl Workspace {
         strip.into_any_element()
     }
 
-    fn mode_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn mode_bar(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
         let zoom = self.current().map(|view| view.read(cx).zoom).unwrap_or(1.0);
-        let mut modes = div().ui_row().items_center().gap(px(6.0));
+        let compact = width < 930.0 * crate::theme::interface_scale() as f32;
+        let stacked = width < 600.0 * crate::theme::interface_scale() as f32;
+        let mut modes = div().id("mode-strip").min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(6.0));
         for (index, each) in Mode::ALL.into_iter().enumerate() {
             let active = each == mode;
             let pill = div()
-                .id(("mode", index))
+                .id(("mode", index)).flex_none().whitespace_nowrap()
                 .h(px(40.0))
-                .px(px(20.0))
+                .px(px(if compact { 10.0 } else { 20.0 }))
                 .ui_row()
                 .items_center()
                 .rounded_full()
@@ -984,12 +988,12 @@ impl Workspace {
             modes = modes.child(pill);
         }
         let percent = format!("{}%", (zoom * 100.0).round());
-        let zoom_bar = div()
+        let zoom_bar = div().flex_none()
             .ui_row()
             .items_center()
             .gap(px(10.0))
             .child(crate::chrome::icon_button("zoom-out", "Minimize", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
-            .child(div().w(px(170.0)).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider)))
+            .when(!compact, |d| d.child(div().w(px(170.0)).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider))))
             .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
             .child(div().h(px(40.0)).px(px(22.0)).ui_row().items_center().rounded(px(12.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(percent))
             .child(crate::chrome::icon_button("fullscreen", "Fullscreen", "Fullscreen", &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()));
@@ -997,7 +1001,8 @@ impl Workspace {
             .ui_row()
             .items_center()
             .justify_between()
-            .h(px(64.0))
+            .h(px(if stacked { 100.0 } else { 64.0 })).flex_none()
+            .when(stacked, |d| d.flex_col().py(px(6.0)))
             .px(px(18.0))
             .bg(Palette::alpha(p.surface_low, 1.0))
             .border_b_1()
@@ -1337,7 +1342,7 @@ impl Render for Workspace {
         }
         let header = self.header(window, cx);
         let tabs = self.tab_strip(cx);
-        let modes = self.mode_bar(cx);
+        let modes = self.mode_bar(window.viewport_size().width.into(), cx);
         let sidebar = self.sidebar.then(|| self.sidebar(cx));
         let note = self.current().cloned();
         let find = self.find_open.then(|| self.find_bar(cx));
@@ -1550,16 +1555,51 @@ impl Workspace {
 
     /// GTK's note menu: insert, reopen a closed tab, save as, the quick
     /// switcher, then the note's counts.
-    fn more_menu(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn more_menu(&self, p: &Palette, layout: HeaderLayout, cx: &mut Context<Self>) -> impl IntoElement {
         use crate::chrome::{act, menu_item};
         use crate::actions::keys;
-        let text = self.current().map(|view| view.read(cx).text.clone()).unwrap_or_default();
-        let words = text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count();
-        let characters = text.chars().filter(|c| *c != '\n' && *c != '\r').count();
-        let minutes = if words == 0 { 0 } else { words.div_ceil(200) };
+        // Avoid scanning and copying the whole note on every workspace redraw.
+        let (words, characters) = if self.more_open {
+            self.current().map(|view| {
+                let text = &view.read(cx).text;
+                (text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count(),
+                 text.chars().filter(|c| !matches!(c, '\n' | '\r')).count())
+            }).unwrap_or_default()
+        } else { (0, 0) };
         let stats = format!("{words} words · {characters} characters");
-        let reading = format!("{minutes} min read");
-        let items = vec![
+        let reading = format!("{} min read", words.div_ceil(200));
+        let mut items = Vec::new();
+        if layout.compact {
+            items.push(menu_item("more-open-folder", crate::i18n::tr("Open folder"), Some("FolderOpen"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_folder_dialog(window, cx))));
+        }
+        if layout.tiny {
+            items.push(menu_item("more-open-note", crate::i18n::tr("Open note"), Some("File"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx))));
+        }
+        if layout.tiny {
+            items.push(menu_item("more-save", crate::i18n::tr("Save note"), Some("FloppyDisk"), None, p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx))));
+        }
+        if layout.compact {
+            items.push(menu_item("more-undo", crate::i18n::tr("Undo"), Some("Undo"), None, p, crate::chrome::act(cx, |this, _, cx| this.undo(cx))));
+        }
+        if layout.compact {
+            items.push(menu_item("more-redo", crate::i18n::tr("Redo"), Some("Redo"), None, p, crate::chrome::act(cx, |this, _, cx| this.redo(cx))));
+        }
+        if layout.tiny {
+            items.push(menu_item("more-find", crate::i18n::tr("Find in note"), Some("MagnifyingGlass"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))));
+        }
+        if layout.compact {
+            items.push(menu_item("more-repair", crate::i18n::tr("Fix LaTeX"), Some("Wrench"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))));
+        }
+        if layout.compact {
+            items.push(menu_item("more-share", crate::i18n::tr("Share note"), Some("ShareNetwork"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx))));
+        }
+        if layout.tiny {
+            items.push(menu_item("more-settings", crate::i18n::tr("Settings"), Some("GearSix"), None, p, crate::chrome::act(cx, |this, _, cx| {
+                this.settings_open = true;
+                cx.notify();
+            })));
+        }
+        items.extend([
             menu_item("more-insert", crate::i18n::tr("Insert image or file…"), Some("Image"), None, p, act(cx, |this, window, cx| this.insert_media(window, cx))),
             menu_item("more-reopen", crate::i18n::tr("Reopen closed tab"), Some("Undo"), Some(keys("reopen_tab")), p, act(cx, |this, window, cx| {
                 if let Some(path) = crate::closed_tabs::take() {
@@ -1585,7 +1625,7 @@ impl Workspace {
                             .child(reading.clone())
                     })
             },
-        ];
+        ]);
         let weak = cx.entity().downgrade();
         crate::chrome::menu_button("more", "More", crate::i18n::tr("More note actions"), p, self.more_open, items, move |open, _, cx| {
             let _ = weak.update(cx, |this, cx| {
@@ -1955,3 +1995,24 @@ impl Workspace {
 
 #[allow(dead_code)]
 fn unused(_: Hsla) {}
+
+/// Compact headers move secondary actions into More. Reserve room for
+/// three window controls and a drag region even at the 360px minimum.
+#[derive(Clone, Copy)]
+struct HeaderLayout { tiny: bool, compact: bool, icons: bool }
+
+impl HeaderLayout {
+    fn for_width(width: f32, scale: f32) -> Self {
+        Self { tiny: width < 560.0, compact: width < 820.0, icons: width < 820.0 + 280.0 * scale }
+    }
+}
+
+#[test]
+fn header_fits_without_shrinking_touch_targets() {
+    for width in [360, 559, 560, 634, 819, 820, 1099] {
+        let layout = HeaderLayout::for_width(width as f32, 1.0);
+        let buttons = if layout.tiny { 6 } else if layout.compact { 10 } else { 15 };
+        assert!(layout.icons && buttons * 50 + 28 <= width);
+    }
+    assert!(!HeaderLayout::for_width(1440.0, 1.0).icons);
+}
