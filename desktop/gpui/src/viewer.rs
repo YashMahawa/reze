@@ -58,7 +58,7 @@ pub struct Viewer {
     /// The picture's own pixels, for 1:1 and the readout.
     natural: (f32, f32),
     /// A sharper drawing of a vector at a zoom.
-    detail: Option<(f32, Arc<RenderImage>)>,
+    detail: Option<((u32, u32), Arc<RenderImage>)>,
     detail_task: Option<Task<()>>,
     zoom: f32,
     pan: Point<f32>,
@@ -67,6 +67,7 @@ pub struct Viewer {
     pointer: Option<Point<Pixels>>,
     active_at: Instant,
     over_controls: bool,
+    hide_scheduled: bool,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     focus: FocusHandle,
     /// The picture is the note's own: offer Replace and Remove.
@@ -102,6 +103,7 @@ impl Viewer {
             pointer: None,
             active_at: Instant::now(),
             over_controls: false,
+            hide_scheduled: false,
             bounds: Rc::new(Cell::new(Bounds::default())),
             focus: cx.focus_handle(),
             editable,
@@ -120,14 +122,7 @@ impl Viewer {
     /// The picture's size at zoom 1: vectors fill the window; bitmaps fit
     /// without enlarging past their own pixels.
     fn fitted(&self, scale: f32) -> (f32, f32) {
-        let (width, height) = self.canvas_size();
-        let (width, height) = ((width - 2.0 * FIT_MARGIN).max(1.0), (height - 2.0 * FIT_MARGIN).max(1.0));
-        let aspect = (self.natural.0 / self.natural.1.max(1.0)).max(0.01);
-        let mut h = height.min(width / aspect);
-        if !self.vector() {
-            h = h.min(self.natural.1 / scale.max(1.0)).max(1.0);
-        }
-        (h * aspect, h)
+        fit_size(self.canvas_size(), self.natural, self.vector(), scale)
     }
 
     fn actual_zoom(&self, scale: f32) -> f32 {
@@ -218,14 +213,16 @@ impl Viewer {
         if self.spring.is_some() || self.bounds.get().size.width < px(40.0) {
             return;
         }
-        if self.detail.as_ref().is_some_and(|(zoom, _)| (*zoom - self.zoom).abs() < 0.01) || self.detail_task.is_some() {
+        if self.detail_task.is_some() {
             return;
         }
         let scale = f64::from(window.scale_factor());
         let (w, h) = self.fitted(window.scale_factor());
         let (w, h) = (f64::from(w * self.zoom), f64::from(h * self.zoom));
         let fit = (DETAIL_LIMIT / (w.max(h) * scale)).min(1.0);
-        let (zoom, pass) = (self.zoom, self.view.pass);
+        let pixels = ((w * fit * scale).round() as u32, (h * fit * scale).round() as u32);
+        if self.detail.as_ref().is_some_and(|(size, _)| *size == pixels) { return; }
+        let pass = self.view.pass;
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(140)).await;
             let image = cx
@@ -238,9 +235,9 @@ impl Viewer {
             let _ = this.update(cx, |viewer, cx| {
                 viewer.detail_task = None;
                 if let Some(image) = image {
-                    viewer.detail = Some((zoom, image));
+                    viewer.detail = Some((pixels, image));
+                    cx.notify();
                 }
-                cx.notify();
             });
         }));
     }
@@ -364,12 +361,13 @@ impl Render for Viewer {
         let p = self.palette.clone();
         let scale = window.scale_factor();
         let idle = !self.over_controls && self.drag.is_none() && self.active_at.elapsed() >= IDLE;
-        if !idle {
-            // Look again when the controls are due to fade.
+        // One timer per viewer, independent of frame rate and pointer traffic.
+        if !idle && !self.hide_scheduled && !self.over_controls && self.drag.is_none() {
+            self.hide_scheduled = true;
             let wait = IDLE.saturating_sub(self.active_at.elapsed()) + Duration::from_millis(30);
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
-                let _ = this.update(cx, |_, cx| cx.notify());
+                let _ = this.update(cx, |viewer, cx| { viewer.hide_scheduled = false; cx.notify(); });
             })
             .detach();
         }
@@ -377,10 +375,15 @@ impl Render for Viewer {
         let on_page = self.view.pass.is_some_and(|look| look.touches()) || self.vector();
         let backdrop = if on_page { p.surface } else { p.surface.blend(Palette::alpha(p.text, 0.045)) };
         let (image, zoom, pan, bounds_cell) = (self.detail.as_ref().map(|(_, image)| image.clone()).or_else(|| self.image.clone()), self.zoom, self.pan, self.bounds.clone());
-        let fitted = self.fitted(scale);
+        let (natural, vector) = (self.natural, self.vector());
         let picture = canvas(
-            move |area, _, _| bounds_cell.set(area),
-            move |area, _, window, _| {
+            move |area, window, _| {
+                if bounds_cell.replace(area).size != area.size {
+                    window.request_animation_frame();
+                }
+                fit_size((area.size.width.into(), area.size.height.into()), natural, vector, scale)
+            },
+            move |area, fitted, window, _| {
                 let Some(image) = image else { return };
                 let (w, h) = (fitted.0 * zoom, fitted.1 * zoom);
                 let origin = point(area.center().x - px(w / 2.0) + px(pan.x), area.center().y - px(h / 2.0) + px(pan.y));
@@ -500,4 +503,28 @@ impl Render for Viewer {
             .child(top)
             .child(div().absolute().bottom(px(18.0)).left_0().right_0().ui_row().justify_center().child(controls))
     }
+}
+
+/// Compute from the current canvas, including the first frame after a resize.
+fn fit_size(canvas: (f32, f32), natural: (f32, f32), vector: bool, scale: f32) -> (f32, f32) {
+    let width = (canvas.0 - 2.0 * FIT_MARGIN).max(1.0);
+    let height = (canvas.1 - 2.0 * FIT_MARGIN).max(1.0);
+    let (w, h) = (natural.0.max(1.0), natural.1.max(1.0));
+    let fit = (width / w).min(height / h);
+    let fit = if vector { fit } else { fit.min(1.0 / scale.max(1.0)) };
+    (w * fit, h * fit)
+}
+
+#[test]
+fn vectors_fit_one_axis_without_clipping_or_distortion() {
+    for viewport in [(360.0, 420.0), (634.0, 1072.0), (3840.0, 2160.0)] {
+        for (w, h) in [(10.0, 12000.0), (4000.0, 20.0), (100.0, 100.0)] {
+            let (x, y) = fit_size(viewport, (w, h), true, 2.0);
+            let dx = viewport.0 - 2.0 * FIT_MARGIN - x;
+            let dy = viewport.1 - 2.0 * FIT_MARGIN - y;
+            assert!(dx >= -0.001 && dy >= -0.001 && dx.min(dy).abs() < 0.001);
+            assert!((x * h / (y * w) - 1.0).abs() < 0.0001);
+        }
+    }
+    assert_eq!(fit_size((1200.0, 800.0), (80.0, 40.0), false, 2.0), (40.0, 20.0));
 }
