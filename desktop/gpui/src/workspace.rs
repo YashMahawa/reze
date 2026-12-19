@@ -192,7 +192,10 @@ impl Workspace {
             }
             NoteEvent::OpenLink(target) => this.follow_link(view.clone(), target.clone(), window, cx),
             NoteEvent::Notify(message, file) => this.notify_with_file(message.clone(), file.clone(), window, cx),
-            NoteEvent::View(view, image) => this.open_viewer(view.clone(), image.clone(), window, cx),
+            NoteEvent::View(viewable, image, editable) => {
+                let note = editable.then(|| view.downgrade());
+                this.open_viewer(viewable.clone(), image.clone(), note, window, cx)
+            }
         });
         self._subscriptions.push(subscription);
         // The startup Untitled gives way to the first opened note, as GTK.
@@ -388,8 +391,8 @@ impl Workspace {
                 if let Some(path) = crate::links::resolve_file(&source, &root, &relative) {
                     let image = std::fs::read(&path).ok().and_then(|bytes| crate::pictures::decode(&bytes));
                     let title = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    let viewable = std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: None, pass: None, path: Some(path) });
-                    self.open_viewer(viewable, image, window, cx);
+                    let viewable = std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: None, pass: None, path: Some(path), target: None });
+                    self.open_viewer(viewable, image, None, window, cx);
                     return;
                 }
                 let handle = window.window_handle();
@@ -1594,14 +1597,34 @@ impl Workspace {
     }
 
     /// The immersive viewer over the whole window, as GTK's.
-    fn open_viewer(&mut self, view: std::sync::Arc<crate::page::Viewable>, image: Option<std::sync::Arc<gpui::RenderImage>>, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_viewer(&mut self, view: std::sync::Arc<crate::page::Viewable>, image: Option<std::sync::Arc<gpui::RenderImage>>, note: Option<gpui::WeakEntity<NoteView>>, window: &mut Window, cx: &mut Context<Self>) {
         let palette = self.palette.clone();
-        let viewer = cx.new(|cx| crate::viewer::Viewer::new(palette, view, image, cx));
-        let subscription = cx.subscribe_in(&viewer, window, |this, _, event: &crate::viewer::ViewerEvent, window, cx| match event {
+        let target = view.target.clone().filter(|_| note.is_some());
+        let viewer = cx.new(|cx| crate::viewer::Viewer::new(palette, view, image, target.is_some(), cx));
+        let subscription = cx.subscribe_in(&viewer, window, move |this, _, event: &crate::viewer::ViewerEvent, window, cx| match event {
             crate::viewer::ViewerEvent::Close => {
                 this.viewer = None;
                 this.focus_note(window, cx);
                 cx.notify();
+            }
+            crate::viewer::ViewerEvent::Edit(action) => {
+                this.viewer = None;
+                this.focus_note(window, cx);
+                cx.notify();
+                let (Some((target, occurrence)), Some(note)) = (target.clone(), note.clone().and_then(|note| note.upgrade())) else { return };
+                if *action == "remove" {
+                    note.update(cx, |note, cx| note.remove_image(&target, occurrence, cx));
+                    return;
+                }
+                let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(crate::i18n::tr("Replace image").into()) });
+                cx.spawn(async move |_, cx| {
+                    if let Ok(Ok(Some(mut paths))) = paths.await {
+                        if let Some(file) = paths.pop() {
+                            let _ = note.update(cx, |note, cx| note.replace_image(&target, occurrence, &file, cx));
+                        }
+                    }
+                })
+                .detach();
             }
             crate::viewer::ViewerEvent::Notify(message) => this.notify_text(message.clone(), window, cx),
         });

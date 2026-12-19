@@ -39,6 +39,8 @@ pub fn bind(cx: &mut gpui::App) {
 
 pub enum ViewerEvent {
     Close,
+    /// Replace or Remove the note's own picture ("replace", "remove").
+    Edit(&'static str),
     Notify(String),
 }
 
@@ -66,6 +68,8 @@ pub struct Viewer {
     over_controls: bool,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     focus: FocusHandle,
+    /// The picture is the note's own: offer Replace and Remove.
+    editable: bool,
 }
 
 impl EventEmitter<ViewerEvent> for Viewer {}
@@ -77,7 +81,7 @@ impl Focusable for Viewer {
 }
 
 impl Viewer {
-    pub fn new(palette: Palette, view: Arc<Viewable>, image: Option<Arc<RenderImage>>, cx: &mut Context<Self>) -> Self {
+    pub fn new(palette: Palette, view: Arc<Viewable>, image: Option<Arc<RenderImage>>, editable: bool, cx: &mut Context<Self>) -> Self {
         let natural = match (&view.svg, &image) {
             (Some(svg), _) => (svg.natural.0 as f32, svg.natural.1 as f32),
             (None, Some(image)) => crate::pictures::pixel_size(image),
@@ -99,6 +103,7 @@ impl Viewer {
             over_controls: false,
             bounds: Rc::new(Cell::new(Bounds::default())),
             focus: cx.focus_handle(),
+            editable,
         }
     }
 
@@ -443,6 +448,11 @@ impl Render for Viewer {
             .child(divider())
             .child(self.button("viewer-copy", tr("Copy picture"), Some("ContentCopy"), |this, _, cx| this.copy(cx), cx))
             .child(self.button("viewer-save", tr("Save a copy…"), Some("DownloadSimple"), |this, _, cx| this.save(cx), cx))
+            .when(self.editable, |d| {
+                d.child(divider())
+                    .child(self.button("viewer-replace", tr("Replace"), None, |_, _, cx| cx.emit(ViewerEvent::Edit("replace")), cx))
+                    .child(self.button("viewer-remove", tr("Remove"), None, |_, _, cx| cx.emit(ViewerEvent::Edit("remove")), cx))
+            })
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 this.over_controls = *over;
                 this.wake(cx);

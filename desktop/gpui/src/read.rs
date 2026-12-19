@@ -54,6 +54,8 @@ pub struct Context<'a> {
     /// What the last picture or diagram made opens in the viewer as; taken
     /// by the item that shows it.
     pub viewable: Option<std::sync::Arc<crate::page::Viewable>>,
+    /// How often each picture target has been shown so far in this build.
+    pub image_uses: std::collections::HashMap<String, usize>,
 }
 
 /// A deck's Previous, Next and dot links: `reze-step:<deck>:<step>`.
@@ -135,6 +137,7 @@ impl<'a> Context<'a> {
             code: Vec::new(),
             steps: Default::default(),
             viewable: None,
+            image_uses: Default::default(),
         }
     }
 
@@ -179,10 +182,13 @@ impl<'a> Context<'a> {
     /// `picture`, with a YouTube thumbnail drawn as GTK's video card.
     pub fn picture_titled(&mut self, target: &str, title: &str) -> Option<(BoxContent, (f32, f32))> {
         self.viewable = None;
+        let uses = self.image_uses.entry(target.to_owned()).or_default();
+        let occurrence = *uses;
+        *uses += 1;
         let shown = self.picture_titled_inner(target, title);
         if let Some(view) = self.viewable.take() {
             let title = if title.trim().is_empty() { view.title.clone() } else { title.trim().to_owned().into() };
-            self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title, svg: view.svg.clone(), pass: view.pass, path: view.path.clone() }));
+            self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title, svg: view.svg.clone(), pass: view.pass, path: view.path.clone(), target: Some((target.to_owned(), occurrence)) }));
         }
         shown
     }
@@ -210,7 +216,7 @@ impl<'a> Context<'a> {
                 let image = crate::pictures::file(&bytes, look)?;
                 let (w, h) = crate::pictures::pixel_size(&image);
                 let name = key.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Picture").to_owned());
-                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: Some(key.path.clone()) }));
+                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: Some(key.path.clone()), target: None }));
                 // Pictures are drawn at their own size in points (2× ones halve).
                 let density = if w > 1600.0 { 2.0 } else { 1.0 };
                 Some((BoxContent::Image(Some(image)), (w / density, h / density)))
@@ -236,7 +242,7 @@ impl<'a> Context<'a> {
         match render_cache::lookup_svg(&key) {
             Got::Ready(svg) => {
                 let title = crate::i18n::tr(if language.eq_ignore_ascii_case("mermaid") { "Mermaid diagram" } else { "Diagram" });
-                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: Some(svg.clone()), pass, path: None }));
+                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: Some(svg.clone()), pass, path: None, target: None }));
                 let natural = (svg.natural.0, svg.natural.1);
                 let (w, h) = crate::visual::fit_block(language, natural, f64::from(width), 1400.0);
                 let raster = render_cache::RasterKey::new(svg.id, (w, h), f64::from(self.scale));

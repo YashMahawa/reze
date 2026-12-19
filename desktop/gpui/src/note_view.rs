@@ -110,7 +110,8 @@ pub enum NoteEvent {
     /// A message for the window, with a file it can offer to open.
     Notify(String, Option<PathBuf>),
     /// A picture or diagram was clicked: open it in the viewer.
-    View(std::sync::Arc<crate::page::Viewable>, Option<std::sync::Arc<gpui::RenderImage>>),
+    /// Read's pictures can be replaced or removed from the viewer.
+    View(std::sync::Arc<crate::page::Viewable>, Option<std::sync::Arc<gpui::RenderImage>>, bool),
 }
 
 impl EventEmitter<NoteEvent> for NoteView {}
@@ -939,19 +940,8 @@ impl NoteView {
             let extension = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
             let relative = folder.as_deref().and_then(|folder| file.strip_prefix(folder).ok()).map(Path::to_path_buf);
             if smd_portable::asset_mime(&extension).is_some() {
-                let markdown_note = !matches!(self.container, Some(Container::Portable { .. }));
-                let target = match relative.filter(|_| markdown_note && self.path.is_some()) {
-                    Some(relative) => Some(link_target(&relative.to_string_lossy())),
-                    None => match self.store_picture(&file, &extension, &name) {
-                        Ok(target) => Some(target),
-                        Err(error) => {
-                            cx.emit(NoteEvent::Notify(format!("Could not save the image. {error}"), None));
-                            None
-                        }
-                    },
-                };
-                if let Some(target) = target {
-                    links.push(format!("![{name}]({target})"));
+                if let Some(markdown) = self.picture_markdown(&file, cx) {
+                    links.push(markdown);
                 }
             } else {
                 let target = relative.unwrap_or_else(|| file.clone());
@@ -961,6 +951,53 @@ impl NoteView {
         if !links.is_empty() {
             self.insert_block(&links.join("\n\n"), cx);
         }
+    }
+
+    /// The Markdown for a picture file: linked in place when it sits beside
+    /// a Markdown note, else copied into the note (GTK's insert_files).
+    fn picture_markdown(&mut self, file: &Path, cx: &mut Context<Self>) -> Option<String> {
+        let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let extension = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        smd_portable::asset_mime(&extension)?;
+        let relative = folder.as_deref().and_then(|folder| file.strip_prefix(folder).ok()).map(Path::to_path_buf);
+        let markdown_note = !matches!(self.container, Some(Container::Portable { .. }));
+        let target = match relative.filter(|_| markdown_note && self.path.is_some()) {
+            Some(relative) => link_target(&relative.to_string_lossy()),
+            None => match self.store_picture(file, &extension, &name) {
+                Ok(target) => target,
+                Err(error) => {
+                    cx.emit(NoteEvent::Notify(format!("Could not save the image. {error}"), None));
+                    return None;
+                }
+            },
+        };
+        Some(format!("![{name}]({target})"))
+    }
+
+    /// The viewer's Remove: take the picture (its whole line when it stood
+    /// alone) out of the note, as one undoable edit.
+    pub fn remove_image(&mut self, target: &str, occurrence: usize, cx: &mut Context<Self>) {
+        let Some(link) = smd_document::editing::image_links(&self.text, target).into_iter().nth(occurrence) else {
+            cx.emit(NoteEvent::Notify(crate::i18n::tr("Couldn't locate this image in the source. Use Source mode to edit its reference.").to_owned(), None));
+            return;
+        };
+        let taken = smd_document::editing::image_removal(&self.text, link);
+        self.edit(taken, "", None, "image", cx);
+        cx.emit(NoteEvent::Notify(crate::i18n::tr("Removed the image. Undo brings it back.").to_owned(), None));
+    }
+
+    /// The viewer's Replace: point the picture at `file` instead, keeping
+    /// its description.
+    pub fn replace_image(&mut self, target: &str, occurrence: usize, file: &Path, cx: &mut Context<Self>) {
+        let Some(link) = smd_document::editing::image_links(&self.text, target).into_iter().nth(occurrence) else {
+            cx.emit(NoteEvent::Notify(crate::i18n::tr("The note changed; the image was not replaced.").to_owned(), None));
+            return;
+        };
+        let expected = self.text[link.clone()].to_owned();
+        let Some(markdown) = self.picture_markdown(file, cx) else { return };
+        let markdown = smd_document::editing::replaced_image(&expected, markdown);
+        self.edit(link, &markdown, None, "image", cx);
     }
 
     /// A picture copied into the note: held in a portable note, else in
@@ -1347,7 +1384,7 @@ impl NoteView {
         // Live (as GTK); the caret stays put.
         if event.click_count == 1 && !event.modifiers.shift && (kind == PaneKind::Reader || self.mode == Mode::Live) {
             if let Some((view, image)) = pane.layout.figure_at(&pane.page, at) {
-                cx.emit(NoteEvent::View(view, image));
+                cx.emit(NoteEvent::View(view, image, kind == PaneKind::Reader));
                 return;
             }
         }

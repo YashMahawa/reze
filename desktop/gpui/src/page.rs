@@ -60,6 +60,9 @@ pub struct Viewable {
     pub svg: Option<std::sync::Arc<crate::render_cache::Svg>>,
     pub pass: Option<crate::media::Look>,
     pub path: Option<std::path::PathBuf>,
+    /// The note's own picture: its link target and which use of that
+    /// target it is, for the viewer's Replace and Remove.
+    pub target: Option<(String, usize)>,
 }
 
 #[derive(Clone)]
