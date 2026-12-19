@@ -67,11 +67,14 @@ pub struct Item {
     pub card: Option<usize>,
     /// A hairline under the item (level 1 and 2 headings).
     pub underline: Option<Hsla>,
+    /// In Read: where the block it shows starts in the note's Markdown,
+    /// for Split's scroll sync.
+    pub anchor: Option<usize>,
 }
 
 impl Item {
     pub fn new(kind: ItemKind, source: Range<usize>) -> Self {
-        Self { kind, source, above: 0.0, below: 0.0, left: 0.0, right: 0.0, card: None, underline: None }
+        Self { kind, source, above: 0.0, below: 0.0, left: 0.0, right: 0.0, card: None, underline: None, anchor: None }
     }
 }
 

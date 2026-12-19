@@ -90,3 +90,8 @@ pub fn youtube_cards() -> bool {
 pub fn line_numbers() -> bool {
     flag("lineNumbers", true)
 }
+
+/// Split's rendered side follows the source as either scrolls (GTK's).
+pub fn split_scroll_sync() -> bool {
+    flag("splitScrollSync", true)
+}

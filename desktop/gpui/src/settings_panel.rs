@@ -289,6 +289,14 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             cx,
         ))
         .child(tile(
+            "writing-sync",
+            "splitScrollSync",
+            "Sync scrolling in Split",
+            "The rendered side follows the source as you scroll either one.",
+            crate::settings::split_scroll_sync(),
+            cx,
+        ))
+        .child(tile(
             "writing-pairs",
             "autoPair",
             "Auto-pair brackets and quotes",

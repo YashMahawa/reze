@@ -194,6 +194,8 @@ struct Builder<'c, 'p> {
     /// The card open now (callout or quote), with its index.
     card: Option<usize>,
     callout_title: bool,
+    /// The Markdown offset of the block being built.
+    anchor: Option<usize>,
 }
 
 impl Builder<'_, '_> {
@@ -214,6 +216,7 @@ impl Builder<'_, '_> {
         item.below = below;
         item.left = left;
         item.card = self.card;
+        item.anchor = self.anchor;
         if self.card.is_some() {
             item.left += 22.0;
             item.right += 8.0;
@@ -230,7 +233,7 @@ impl Builder<'_, '_> {
 /// Build Read's page for `markdown`.
 pub fn build(markdown: &str, cx: &mut Context) -> Page {
     let blocks = smd_document::rich_presentation_html(markdown);
-    let mut builder = Builder { cx, page: Page::default(), card: None, callout_title: false };
+    let mut builder = Builder { cx, page: Page::default(), card: None, callout_title: false, anchor: None };
     if let Some(properties) = crate::properties::parse(markdown) {
         properties_card(&mut builder, &properties);
     }
@@ -238,6 +241,7 @@ pub fn build(markdown: &str, cx: &mut Context) -> Page {
     let mut index = 0;
     while index < blocks.len() {
         let block = &blocks[index];
+        builder.anchor = block.source_start;
         // Cards: a callout runs to its end; a plain quote while quoted.
         if let Some(kind) = &block.callout_start {
             let accent = callout_accent(builder.cx.palette, kind);

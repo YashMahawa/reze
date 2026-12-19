@@ -897,7 +897,53 @@ impl NoteView {
         let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(pane.viewport.size.height)).max(0.0);
         pane.scroll = (pane.scroll - delta).clamp(0.0, max);
         pane.scroll_target = None;
+        if self.mode == Mode::Split && crate::settings::split_scroll_sync() {
+            self.sync_split(kind);
+        }
         cx.notify();
+    }
+
+    /// GTK's Split scroll sync: the other side shows the block at the top
+    /// of the side being scrolled.
+    fn sync_split(&mut self, from: PaneKind) {
+        match from {
+            PaneKind::Editor => {
+                let pane = &self.editor;
+                if pane.page.items.is_empty() || self.reader.page.items.is_empty() {
+                    return;
+                }
+                let offset = pane.layout.offset_at(&pane.page, Point { x: 0.0, y: pane.scroll });
+                let reader = &mut self.reader;
+                let Some(index) = reader.page.items.iter().rposition(|item| item.anchor.is_some_and(|anchor| anchor <= offset)) else {
+                    reader.scroll = 0.0;
+                    return;
+                };
+                let Some(placed) = reader.layout.items.get(index) else { return };
+                // Within the block, as far as the source side is through it.
+                let next = reader.page.items.iter().skip(index + 1).find_map(|item| item.anchor).unwrap_or(self.text.len());
+                let start = reader.page.items[index].anchor.unwrap_or(0);
+                let (_, start_y, _) = pane.layout.caret(&pane.page, start);
+                let (_, next_y, _) = pane.layout.caret(&pane.page, next.min(self.text.len()));
+                let through = if next_y > start_y { ((pane.scroll - start_y) / (next_y - start_y)).clamp(0.0, 1.0) } else { 0.0 };
+                let end_y = reader.page.items.iter().enumerate().skip(index + 1).find(|(_, item)| item.anchor.is_some()).and_then(|(i, _)| reader.layout.items.get(i)).map_or(placed.y + placed.height, |p| p.y);
+                let max = (reader.layout.height + 2.0 * TOP_PAD - f32::from(reader.viewport.size.height)).max(0.0);
+                reader.scroll = (placed.y + (end_y - placed.y) * through).clamp(0.0, max);
+                reader.scroll_target = None;
+            }
+            PaneKind::Reader => {
+                let reader = &self.reader;
+                let Some(index) = reader.layout.item_at(reader.scroll) else { return };
+                let Some(anchor) = reader.page.items[..=index.min(reader.page.items.len().saturating_sub(1))].iter().rev().find_map(|item| item.anchor) else { return };
+                let editor = &mut self.editor;
+                if editor.page.items.is_empty() {
+                    return;
+                }
+                let (_, y, _) = editor.layout.caret(&editor.page, anchor.min(self.text.len()));
+                let max = (editor.layout.height + 2.0 * TOP_PAD - f32::from(editor.viewport.size.height)).max(0.0);
+                editor.scroll = y.clamp(0.0, max);
+                editor.scroll_target = None;
+            }
+        }
     }
 
     // ---- Keyboard actions -------------------------------------------------
