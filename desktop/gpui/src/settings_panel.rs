@@ -515,6 +515,22 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             cx,
         ))
         .child(tile(
+            "writing-spell",
+            crate::spell::SPELL_KEY,
+            "Check spelling",
+            "Misspelled words get a red wavy underline in Source and Live; right-click one for suggestions. Code, maths and links are skipped.",
+            crate::spell::settings().0,
+            cx,
+        ))
+        .child(tile(
+            "writing-grammar",
+            crate::spell::GRAMMAR_KEY,
+            "Check grammar",
+            "English only: a repeated word or a wrong a/an gets a blue wavy underline.",
+            crate::spell::settings().1,
+            cx,
+        ))
+        .child(tile(
             "writing-pairs",
             "autoPair",
             "Auto-pair brackets and quotes",

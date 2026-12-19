@@ -148,6 +148,14 @@ pub struct NoteView {
     code: Vec<String>,
     /// The step each deck in Read shows.
     steps: std::collections::HashMap<usize, usize>,
+    /// Misspellings and grammar slips (byte ranges) for the revision
+    /// they were found in, and the pending check.
+    spelling: Vec<Range<usize>>,
+    grammar: Vec<Range<usize>>,
+    proofread_for: Option<(u64, (bool, bool))>,
+    _proofread: Option<Task<()>>,
+    /// Right-click on a misspelling: the word's range, where, suggestions.
+    pub spell_menu: Option<(Range<usize>, Point<Pixels>, Vec<String>)>,
     autosave: Option<Task<()>>,
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
@@ -198,6 +206,11 @@ impl NoteView {
             cells_generation: 0,
             code: Vec::new(),
             steps: Default::default(),
+            spelling: Vec::new(),
+            grammar: Vec::new(),
+            proofread_for: None,
+            _proofread: None,
+            spell_menu: None,
             autosave: None,
             disk: None,
             zoom: 1.0,
@@ -338,6 +351,126 @@ impl NoteView {
 
     pub fn focus_handle_ref(&self) -> &FocusHandle {
         &self.focus
+    }
+
+    // ---- Spelling and grammar -----------------------------------------------
+
+    /// Check the note a moment after typing stops (GTK's pause), in the
+    /// modes that edit; nothing while both checks are off.
+    fn schedule_proofread(&mut self, cx: &mut Context<Self>) {
+        let wanted = (self.revision, crate::spell::settings());
+        if self.proofread_for == Some(wanted) || !self.editable() {
+            return;
+        }
+        self.proofread_for = Some(wanted);
+        if wanted.1 == (false, false) {
+            self.spelling.clear();
+            self.grammar.clear();
+            self._proofread = None;
+            return;
+        }
+        self._proofread = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(450)).await;
+            let _ = this.update(cx, |view, cx| {
+                let (spelling, grammar) = crate::spell::proofread(&view.text);
+                view.spelling = spelling;
+                view.grammar = grammar;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Right-click in the editor: suggestions for a misspelled word.
+    fn right_click(&mut self, kind: PaneKind, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if kind != PaneKind::Editor {
+            return;
+        }
+        let offset = self.offset_for(kind, event.position);
+        let Some(range) = self.spelling.iter().find(|range| range.start <= offset && offset <= range.end).cloned() else {
+            self.spell_menu = None;
+            cx.notify();
+            return;
+        };
+        let word = self.text.get(range.clone()).unwrap_or_default().to_owned();
+        let guesses = crate::spell::suggestions(&word, &self.text);
+        self.spell_menu = Some((range, event.position, guesses));
+        cx.notify();
+    }
+
+    fn spell_choice(&mut self, guess: Option<String>, cx: &mut Context<Self>) {
+        let Some((range, _, _)) = self.spell_menu.take() else { return };
+        let word = self.text.get(range.clone()).unwrap_or_default().to_owned();
+        match guess {
+            Some(guess) => {
+                let caret = range.start + guess.len();
+                self.edit(range, &guess, Some(caret..caret), "spell", cx);
+            }
+            None => {
+                crate::spell::learn(&word, &self.text);
+                self.proofread_for = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn spell_menu_view(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let (range, at, guesses) = self.spell_menu.clone()?;
+        let p = self.palette.clone();
+        let word = self.text.get(range).unwrap_or_default().to_owned();
+        let row = |id: SharedString, label: String, muted: bool| {
+            gpui::div()
+                .id(id)
+                .h(px(36.0))
+                .px(px(14.0))
+                .flex()
+                .items_center()
+                .rounded(px(8.0))
+                .when(muted, |d| d.text_color(p.muted))
+                .when(!muted, |d| d.cursor_pointer().hover(|s| s.bg(Palette::alpha(p.text, 0.08))))
+                .child(label)
+        };
+        let mut menu = gpui::div()
+            .occlude()
+            .min_w(px(220.0))
+            .p(px(6.0))
+            .flex()
+            .flex_col()
+            .rounded(px(14.0))
+            .bg(p.surface_high)
+            .border_1()
+            .border_color(Palette::alpha(p.outline, 0.6))
+            .shadow_lg()
+            .text_size(crate::theme::ui(14.0))
+            .text_color(p.text);
+        if guesses.is_empty() {
+            menu = menu.child(row("spell-none".into(), "No suggestions".into(), true));
+        }
+        for (index, guess) in guesses.into_iter().enumerate() {
+            let chosen = guess.clone();
+            menu = menu.child(
+                row(SharedString::from(format!("spell-{index}")), guess, false)
+                    .font_weight(gpui::FontWeight(600.0))
+                    .on_click(cx.listener(move |view, _: &gpui::ClickEvent, _, cx| view.spell_choice(Some(chosen.clone()), cx))),
+            );
+        }
+        menu = menu.child(gpui::div().h(px(1.0)).my(px(4.0)).bg(Palette::alpha(p.outline, 0.6)));
+        menu = menu.child(
+            row("spell-learn".into(), format!("Add “{word}” to dictionary"), false)
+                .on_click(cx.listener(|view, _: &gpui::ClickEvent, _, cx| view.spell_choice(None, cx))),
+        );
+        Some(
+            gpui::deferred(
+                gpui::anchored()
+                    .position(at)
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(menu.on_mouse_down_out(cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                        view.spell_menu = None;
+                        cx.notify();
+                    }))),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
     }
 
     // ---- Python cells -------------------------------------------------------
@@ -1694,6 +1827,7 @@ pub const TOP_PAD: f32 = 36.0;
 
 impl Render for NoteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.schedule_proofread(cx);
         // Smooth scrolling toward a target (outline jumps), Expressive motion.
         for kind in [PaneKind::Editor, PaneKind::Reader] {
             let pane = self.pane_mut(kind);
@@ -1717,6 +1851,7 @@ impl Render for NoteView {
                 .min_w(px(0.0))
                 .cursor(CursorStyle::IBeam)
                 .on_mouse_down(MouseButton::Left, cx.listener(move |view, event, window, cx| view.mouse_down(kind, event, window, cx)))
+                .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, _, cx| view.right_click(kind, event, cx)))
                 .on_mouse_move(cx.listener(move |view, event, window, cx| view.mouse_move(kind, event, window, cx)))
                 .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
@@ -1794,6 +1929,27 @@ impl Render for NoteView {
                     .children(self.conflict.is_some().then(|| self.conflict_banner(cx)))
                     .child(gpui::div().flex_1().min_h(px(0.0)).child(body)),
             )
+            .children(self.spell_menu_view(cx))
+    }
+}
+
+/// GTK's error underline: a small wave from `from` to `to` at `y`.
+fn paint_wave(window: &mut Window, from: Pixels, to: Pixels, y: Pixels, color: Hsla) {
+    if to <= from {
+        return;
+    }
+    let mut path = gpui::PathBuilder::stroke(px(1.1));
+    path.move_to(point(from, y));
+    let mut x = from;
+    let mut up = true;
+    while x < to {
+        let next = (x + px(2.0)).min(to);
+        path.line_to(point(next, if up { y - px(1.2) } else { y + px(1.2) }));
+        x = next;
+        up = !up;
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
     }
 }
 
@@ -1866,6 +2022,18 @@ impl Element for PageElement {
                 }
             }
             crate::page::paint(&pane.page, &pane.layout, origin, bounds, window, cx);
+            // Proofreading: GTK's red wave under misspellings, blue under grammar.
+            if kind == PaneKind::Editor {
+                let red: Hsla = gpui::rgb(0xed5c5c).into();
+                let blue: Hsla = gpui::rgb(0x6ba8fa).into();
+                for (ranges, color) in [(&view.spelling, red), (&view.grammar, blue)] {
+                    for range in ranges.iter() {
+                        for (x, y, w, h) in pane.layout.range_rects(&pane.page, range.clone()) {
+                            paint_wave(window, origin.x + px(x), origin.x + px(x + w), origin.y + px(y + h - 2.0), color);
+                        }
+                    }
+                }
+            }
             // GTK's line numbers in Source (and Split's source side).
             if kind == PaneKind::Editor && matches!(view.mode, Mode::Source | Mode::Split) && crate::settings::line_numbers() {
                 paint_line_numbers(view, origin, bounds, window, cx);

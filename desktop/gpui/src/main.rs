@@ -28,6 +28,7 @@ mod repair_panel;
 mod richtext;
 mod settings;
 mod settings_panel;
+mod spell;
 mod style;
 mod switcher;
 mod text_field;
@@ -58,6 +59,9 @@ mod seed;
 #[path = "../../macos-native/src/render_cache.rs"]
 #[allow(dead_code)]
 mod render_cache;
+#[path = "../../macos-native/src/proofread.rs"]
+#[allow(dead_code)]
+mod proofread;
 #[path = "../../macos-native/src/python.rs"]
 #[allow(dead_code)]
 mod python;
