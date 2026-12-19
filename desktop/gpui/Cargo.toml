@@ -44,6 +44,7 @@ unicode-segmentation = "1"
 unicode-linebreak = "0.1"
 env_logger = { version = "0.11", default-features = false }
 log = "0.4"
+spellbook = "0.4.2"
 
 # macOS's own spelling dictionaries (NSSpellChecker), as the AppKit app uses.
 [target.'cfg(target_os = "macos")'.dependencies]

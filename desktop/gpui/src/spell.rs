@@ -244,8 +244,10 @@ fn language_script(tag: &str) -> Script {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-mod backend {
+mod backend;
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod native {
     //! Enchant 2, as GTK uses it, opened with dlopen so a system without it
     //! still runs (spelling then simply finds no dictionary).
     use std::cell::RefCell;
@@ -420,7 +422,7 @@ mod backend {
             .map(|value| value.split(['.', '@']).next().unwrap_or("").to_owned())
             .find(|value| !value.is_empty() && value != "C" && value != "POSIX");
         let mut list = Vec::new();
-        list.extend(system.filter(|tag| Dictionary::open(tag).is_some()));
+        list.extend(system.filter(|tag| super::backend::Dictionary::open(tag).is_some()));
         if list.is_empty() {
             list.push("en_US".to_owned());
         }
@@ -429,7 +431,7 @@ mod backend {
 }
 
 #[cfg(target_os = "macos")]
-mod backend {
+mod native {
     //! The Mac's own dictionaries, through NSSpellChecker.
     use objc2::rc::Retained;
     use objc2_app_kit::NSSpellChecker;
@@ -514,5 +516,22 @@ mod tests {
         assert_eq!(script_of('漢'), Script::Unchecked);
         assert_eq!(language_script("ru_RU"), Script::Cyrillic);
         assert_eq!(language_script("hi"), Script::Devanagari);
+    }
+}
+
+#[cfg(windows)]
+mod native {
+    pub const CHOSEN_KEY: &str = "spellLanguages";
+    pub fn installed() -> Vec<String> { Vec::new() }
+    pub fn default_languages() -> Vec<String> {
+        let chosen = super::chosen();
+        if chosen.is_empty() { vec![crate::i18n::current().to_owned()] } else { chosen }
+    }
+    pub enum Dictionary {}
+    impl Dictionary {
+        pub fn open(_: &str) -> Option<Self> { None }
+        pub fn check(&self, _: &str) -> bool { match *self {} }
+        pub fn suggest(&self, _: &str) -> Vec<String> { match *self {} }
+        pub fn add(&self, _: &str) { match *self {} }
     }
 }
