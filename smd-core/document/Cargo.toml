@@ -6,7 +6,8 @@ license = "MIT"
 description = "Super MD document data for native readers and editors"
 
 [features]
-visuals = ["dep:anyhow", "dep:roxmltree", "dep:smd-portable", "dep:svgtypes", "dep:simplecss"]
+visuals = ["dep:anyhow", "dep:roxmltree", "dep:smd-portable", "svg-theme"]
+svg-theme = ["dep:roxmltree", "dep:svgtypes", "dep:simplecss"]
 mermaid = ["dep:ondine", "dep:roxmltree"]
 
 [dependencies]

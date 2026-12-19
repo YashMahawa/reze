@@ -55,7 +55,7 @@ mod step_layout;
 mod step_track;
 mod settings;
 mod sidebar_icon;
-mod svg_theme;
+use smd_document::svg_theme;
 mod choice;
 mod context_menu;
 mod repair_panel;

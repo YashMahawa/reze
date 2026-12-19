@@ -16,8 +16,8 @@ pub use live::{
 pub mod mermaid;
 #[cfg(feature = "visuals")]
 pub mod visual;
-/// Per-element recolouring of SVG pictures for the theme (GTK and Android).
-#[cfg(feature = "visuals")]
+/// Per-element recolouring of SVG pictures for the theme (every app).
+#[cfg(feature = "svg-theme")]
 pub mod svg_theme;
 pub mod repair;
 pub mod editing;
