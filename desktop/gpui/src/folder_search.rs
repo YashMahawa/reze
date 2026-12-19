@@ -5,6 +5,7 @@
 //! snippet cleaned of Markdown, at most 500 matches and 50 a note. The
 //! scan runs in the background; a newer query cancels an older one.
 
+use crate::i18n::UiLayout;
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
@@ -323,7 +324,7 @@ impl FolderSearch {
         let p = &self.palette;
         div()
             .id(id)
-            .flex()
+            .ui_row()
             .items_center()
             .gap(px(6.0))
             .h(px(36.0))
@@ -364,7 +365,7 @@ impl Render for FolderSearch {
                 list = list.child(
                     div()
                         .id(("search-note", index))
-                        .flex()
+                        .ui_row()
                         .items_center()
                         .gap(px(10.0))
                         .px(px(12.0))
@@ -383,7 +384,7 @@ impl Render for FolderSearch {
             list = list.child(
                 div()
                     .id(("search-hit", index))
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(14.0))
                     .px(px(12.0))
@@ -394,7 +395,7 @@ impl Render for FolderSearch {
                     .child(div().w(px(34.0)).flex_none().text_right().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(hit.line.to_string()))
                     .child(
                         div()
-                            .flex()
+                            .ui_row()
                             .flex_1()
                             .min_w(px(0.0))
                             .overflow_hidden()
@@ -431,7 +432,7 @@ impl Render for FolderSearch {
             .child(div().px(px(6.0)).text_size(crate::theme::ui(20.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Search across notes")))
             .child(
                 div()
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(10.0))
                     .h(px(52.0))
@@ -445,7 +446,7 @@ impl Render for FolderSearch {
             )
             .child(
                 div()
-                    .flex()
+                    .ui_row()
                     .gap(px(8.0))
                     .child(self.chip("search-case", crate::i18n::tr("Match case"), self.case, cx, |this| this.case = !this.case))
                     .child(self.chip("search-diagrams", crate::i18n::tr("Diagram source"), self.diagrams, cx, |this| this.diagrams = !this.diagrams)),
@@ -462,7 +463,7 @@ impl Render for FolderSearch {
             .occlude()
             .absolute()
             .inset_0()
-            .flex()
+            .ui_row()
             .justify_center()
             .items_start()
             .pt(px(96.0))

@@ -4,6 +4,7 @@
 //! slim title bar and a floating pill of controls that fade when idle.
 //! Vector diagrams are drawn again, sharper, once the zoom settles.
 
+use crate::i18n::UiLayout;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -337,7 +338,7 @@ impl Viewer {
             .id(id)
             .h(px(40.0))
             .min_w(px(40.0))
-            .flex()
+            .ui_row()
             .items_center()
             .justify_center()
             .rounded_full()
@@ -399,9 +400,8 @@ impl Render for Viewer {
             .right_0()
             .pt(px(8.0))
             .pb(px(26.0))
-            .pl(px(18.0))
-            .pr(px(10.0))
-            .flex()
+            .ui_padding(px(18.0), px(10.0))
+            .ui_row()
             .items_center()
             .justify_between()
             .opacity(fade)
@@ -412,7 +412,7 @@ impl Render for Viewer {
                     .id("viewer-close")
                     .size(px(34.0))
                     .rounded(px(8.0))
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
@@ -428,7 +428,7 @@ impl Render for Viewer {
         let divider = || div().w(px(1.0)).h(px(24.0)).mx(px(4.0)).bg(Palette::alpha(p.text, 0.16));
         let controls = div()
             .id("viewer-controls")
-            .flex()
+            .ui_row()
             .items_center()
             .gap(px(4.0))
             .px(px(6.0))
@@ -440,7 +440,7 @@ impl Render for Viewer {
             .shadow_sm()
             .opacity(fade)
             .child(self.button("viewer-out", tr("Zoom out (−)"), Some("Minimize"), |this, _, cx| this.animate_to(this.zoom / 1.25, None, false, cx), cx))
-            .child(div().min_w(px(56.0)).flex().justify_center().text_size(px(15.0)).font_weight(FontWeight(600.0)).child(self.percent(scale)))
+            .child(div().min_w(px(56.0)).ui_row().justify_center().text_size(px(15.0)).font_weight(FontWeight(600.0)).child(self.percent(scale)))
             .child(self.button("viewer-in", tr("Zoom in (+)"), Some("Plus"), |this, _, cx| this.animate_to(this.zoom * 1.25, None, false, cx), cx))
             .child(divider())
             .child(self.button("viewer-fit", tr("Fit"), None, |this, _, cx| this.fit(cx), cx))
@@ -498,6 +498,6 @@ impl Render for Viewer {
             }))
             .child(picture)
             .child(top)
-            .child(div().absolute().bottom(px(18.0)).left_0().right_0().flex().justify_center().child(controls))
+            .child(div().absolute().bottom(px(18.0)).left_0().right_0().ui_row().justify_center().child(controls))
     }
 }

@@ -4,6 +4,7 @@
 //! request. Nothing changes until they're applied, and applying is one
 //! undo step.
 
+use crate::i18n::UiLayout;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -64,7 +65,7 @@ impl RepairPanel {
             .id(id)
             .h(px(36.0))
             .px(px(16.0))
-            .flex()
+            .ui_row()
             .items_center()
             .rounded_full()
             .bg(p.secondary_container)
@@ -102,7 +103,7 @@ impl Render for RepairPanel {
                 .border_color(if self.chosen[index] { Palette::alpha(p.primary, 0.45) } else { p.outline })
                 .child(
                     div()
-                        .flex()
+                        .ui_row()
                         .items_start()
                         .gap(px(10.0))
                         .child(
@@ -171,11 +172,11 @@ impl Render for RepairPanel {
             .child(div().text_size(crate::theme::ui(15.0)).child(
                 crate::i18n::tr("Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected."),
             ))
-            .child(div().flex().gap(px(8.0)).child(self.pill("repair-all", crate::i18n::tr("Select all"), cx, true)).child(self.pill("repair-none", crate::i18n::tr("Select none"), cx, false)))
+            .child(div().ui_row().gap(px(8.0)).child(self.pill("repair-all", crate::i18n::tr("Select all"), cx, true)).child(self.pill("repair-none", crate::i18n::tr("Select none"), cx, false)))
             .child(list)
             .child(
                 div()
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(12.0))
                     .child(div().flex_1().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(crate::i18n::tr("No changes until you apply")))
@@ -184,7 +185,7 @@ impl Render for RepairPanel {
                             .id("repair-cancel")
                             .h(px(44.0))
                             .px(px(20.0))
-                            .flex()
+                            .ui_row()
                             .items_center()
                             .rounded_full()
                             .text_color(p.primary)
@@ -197,7 +198,7 @@ impl Render for RepairPanel {
                             .id("repair-apply")
                             .h(px(44.0))
                             .px(px(22.0))
-                            .flex()
+                            .ui_row()
                             .items_center()
                             .rounded_full()
                             .bg(if selected > 0 { p.primary } else { Palette::alpha(p.text, 0.12) })
@@ -219,7 +220,7 @@ impl Render for RepairPanel {
             .occlude()
             .absolute()
             .inset_0()
-            .flex()
+            .ui_row()
             .justify_center()
             .items_start()
             .pt(px(80.0))

@@ -3,6 +3,7 @@
 //! and the chosen one's packages with pip, the popular ones a click away.
 //! Discovery, listing and pip run off the main thread.
 
+use crate::i18n::UiLayout;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -207,7 +208,7 @@ impl Render for PythonPage {
                     list = list.child(
                         div()
                             .id(("python", index))
-                            .flex()
+                            .ui_row()
                             .items_center()
                             .gap(px(14.0))
                             .min_h(px(56.0))
@@ -222,7 +223,7 @@ impl Render for PythonPage {
                                     .rounded_full()
                                     .border_2()
                                     .border_color(if on { p.primary } else { p.muted })
-                                    .flex()
+                                    .ui_row()
                                     .items_center()
                                     .justify_center()
                                     .when(on, |d| d.child(div().size(px(10.0)).rounded_full().bg(p.primary))),
@@ -253,7 +254,7 @@ impl Render for PythonPage {
         let busy = self.busy.as_ref().map(|(_, line)| line.lock().map(|line| line.clone()).unwrap_or_default());
         if let Some(current) = &current {
             let installed: Vec<String> = self.packages.iter().flatten().map(|(name, _)| name.to_ascii_lowercase()).collect();
-            let mut popular = div().flex().flex_wrap().gap(px(8.0)).p(px(8.0));
+            let mut popular = div().ui_row().flex_wrap().gap(px(8.0)).p(px(8.0));
             for name in python::POPULAR {
                 if installed.iter().any(|have| have == name) {
                     continue;
@@ -263,7 +264,7 @@ impl Render for PythonPage {
                         .id(SharedString::from(format!("popular-{name}")))
                         .px(px(14.0))
                         .h(px(34.0))
-                        .flex()
+                        .ui_row()
                         .items_center()
                         .rounded(px(10.0))
                         .border_1()
@@ -275,11 +276,11 @@ impl Render for PythonPage {
                 );
             }
             let install_row = div()
-                .flex()
+                .ui_row()
                 .items_center()
                 .gap(px(8.0))
                 .p(px(8.0))
-                .child(div().flex_1().h(px(44.0)).px(px(14.0)).flex().items_center().rounded(px(14.0)).border_1().border_color(p.outline).child(self.spec.clone()))
+                .child(div().flex_1().h(px(44.0)).px(px(14.0)).ui_row().items_center().rounded(px(14.0)).border_1().border_color(p.outline).child(self.spec.clone()))
                 .child(if busy.is_some() {
                     crate::chrome::text_button("python-stop", crate::i18n::tr("Stop"), &p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
                         page.stop();
@@ -305,7 +306,7 @@ impl Render for PythonPage {
                         let spec = name.clone();
                         packages = packages.child(
                             div()
-                                .flex()
+                                .ui_row()
                                 .items_center()
                                 .gap(px(10.0))
                                 .min_h(px(40.0))

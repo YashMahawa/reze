@@ -8,6 +8,7 @@
 //! colours change once a slider is let go, a swatch is picked, or typing in
 //! the hex field pauses, as in GTK.
 
+use crate::i18n::UiLayout;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -252,7 +253,7 @@ impl SeedPicker {
     fn slider(&self, part: usize, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
         let stops = self.stops(part);
-        let mut track = div().absolute().left_0().right_0().top(px((36.0 - TRACK) / 2.0)).h(px(TRACK)).rounded_full().overflow_hidden().flex();
+        let mut track = div().absolute().left_0().right_0().top(px((36.0 - TRACK) / 2.0)).h(px(TRACK)).rounded_full().overflow_hidden().ui_row();
         let last = stops.len().saturating_sub(2);
         for (index, pair) in stops.windows(2).enumerate() {
             // Content isn't clipped to the rounded track, so the ends round themselves.
@@ -309,7 +310,7 @@ impl SeedPicker {
             .flex_col()
             .child(
                 div()
-                    .flex()
+                    .ui_row()
                     .justify_between()
                     .text_size(crate::theme::ui(14.0))
                     .child(div().text_color(p.text).child(tr(SLIDERS[part].0)))
@@ -335,7 +336,7 @@ impl SeedPicker {
         let card = |dark: bool| {
             let s = seed::colors(shown, dark);
             let pill = |fill: Rgb, ink: Rgb| {
-                div().w(px(52.0)).h(px(30.0)).rounded_full().bg(color(fill)).flex().items_center().justify_center().text_size(px(14.0)).font_weight(FontWeight(600.0)).text_color(color(ink)).child("Aa")
+                div().w(px(52.0)).h(px(30.0)).rounded_full().bg(color(fill)).ui_row().items_center().justify_center().text_size(px(14.0)).font_weight(FontWeight(600.0)).text_color(color(ink)).child("Aa")
             };
             div()
                 .flex_1()
@@ -351,7 +352,7 @@ impl SeedPicker {
                 .child(div().text_size(px(15.0)).font_weight(FontWeight(600.0)).text_color(color(s.on_surface)).child(tr(if dark { "Dark" } else { "Light" })))
                 .child(
                     div()
-                        .flex()
+                        .ui_row()
                         .items_center()
                         .gap(px(6.0))
                         .child(pill(s.primary, s.on_primary))
@@ -360,7 +361,7 @@ impl SeedPicker {
                 )
                 .child(div().text_size(px(17.0)).font_weight(FontWeight(600.0)).text_color(color(s.primary)).child("Aa"))
         };
-        div().flex().gap(px(8.0)).child(card(false)).child(card(true))
+        div().ui_row().gap(px(8.0)).child(card(false)).child(card(true))
     }
 }
 
@@ -369,7 +370,7 @@ impl Render for SeedPicker {
         let p = self.palette.clone();
         let adjusted = seed::primary_tone(self.hct.tone, false);
         let moved = (adjusted - self.hct.tone).abs() >= 1.0;
-        let mut swatches = div().flex().flex_wrap().gap(px(6.0));
+        let mut swatches = div().ui_row().flex_wrap().gap(px(6.0));
         for (index, hex) in seed::SUGGESTED.iter().enumerate() {
             let value = seed::seed_of(hex).unwrap_or(0);
             let ink = if seed::contrast(0xffffff, value) >= 4.5 { gpui::white() } else { gpui::black() };
@@ -380,7 +381,7 @@ impl Render for SeedPicker {
                     .size(px(40.0))
                     .rounded_full()
                     .bg(color(value))
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
@@ -393,7 +394,7 @@ impl Render for SeedPicker {
             .id("seed-reset")
             .h(px(40.0))
             .px(px(18.0))
-            .flex()
+            .ui_row()
             .items_center()
             .rounded_full()
             .border_1()
@@ -422,7 +423,7 @@ impl Render for SeedPicker {
             .child(swatches)
             .child(
                 div()
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(8.0))
                     .child(div().text_size(crate::theme::ui(14.0)).child(tr("Hex color")))
@@ -431,7 +432,7 @@ impl Render for SeedPicker {
                             .flex_1()
                             .h(px(40.0))
                             .px(px(14.0))
-                            .flex()
+                            .ui_row()
                             .items_center()
                             .rounded(px(12.0))
                             .border_1()

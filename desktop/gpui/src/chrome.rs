@@ -23,7 +23,12 @@ pub fn act<T: 'static>(
 }
 
 fn icon(name: &str, size: f32) -> gpui::Svg {
-    svg().path(SharedString::from(format!("icons/{name}.svg"))).size(px(size))
+    let image = svg().path(SharedString::from(format!("icons/{name}.svg"))).size(px(size));
+    if crate::i18n::rtl() && matches!(name, "SidebarSimple" | "SidebarClosed" | "Undo" | "Redo") {
+        image.with_transformation(gpui::Transformation::scale(gpui::size(-1.0, 1.0)))
+    } else {
+        image
+    }
 }
 
 /// A transparent round icon button, as in the GTK header bar.
@@ -139,7 +144,7 @@ pub fn menu_button(
     gpui_material_components::Menu::new(SharedString::from(format!("{id}-menu")), trigger, items)
         .open(open)
         .on_open_change(move |open, window, cx| set_open(open, window, cx))
-        .anchor(gpui::Anchor::TopRight)
+        .anchor(if crate::i18n::rtl() { gpui::Anchor::TopLeft } else { gpui::Anchor::TopRight })
 }
 
 /// A menu row with an icon and, on the right, its keys.

@@ -4,6 +4,7 @@
 //! (Live, Source, Read, Split; zoom), the side pane (the folder's files or
 //! the note's contents) and the note itself, with the find bar over it.
 
+use crate::i18n::UiLayout;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -726,7 +727,7 @@ impl Workspace {
                 .id((id, index))
                 .h(px(44.0))
                 .px(px(20.0))
-                .flex()
+                .ui_row()
                 .items_center()
                 .rounded_full()
                 .when_some(bg, |d, bg| d.bg(bg))
@@ -742,7 +743,7 @@ impl Workspace {
             .occlude()
             .absolute()
             .inset_0()
-            .flex()
+            .ui_row()
             .items_center()
             .justify_center()
             .bg(Palette::alpha(gpui::black(), 0.32))
@@ -760,7 +761,7 @@ impl Workspace {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(title))
                     .child(body)
-                    .child(div().flex().justify_end().gap(px(8.0)).child(button(0, 0)).child(button(1, 1)).child(button(2, 2)))
+                    .child(div().ui_row().justify_end().gap(px(8.0)).child(button(0, 0)).child(button(1, 1)).child(button(2, 2)))
                     .with_animation(
                         (id, 9usize),
                         Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
@@ -857,10 +858,9 @@ impl Workspace {
         let p = self.palette.clone();
         let mac = cfg!(target_os = "macos");
         let left = div()
-            .flex()
+            .ui_row()
             .items_center()
             .gap(px(6.0))
-            .when(mac, |d| d.pl(px(76.0)))
             .child(
                 crate::chrome::round_button("sidebar", if self.sidebar { "SidebarSimple" } else { "SidebarClosed" }, crate::i18n::tr("Workspace folders"), &p, self.sidebar, crate::chrome::act(cx, |this, _, cx| {
                         this.sidebar = !this.sidebar;
@@ -873,7 +873,7 @@ impl Workspace {
             .child(crate::chrome::icon_button("undo", "Undo", crate::i18n::tr("Undo"), &p, crate::chrome::act(cx, |this, _, cx| this.undo(cx))))
             .child(crate::chrome::icon_button("redo", "Redo", crate::i18n::tr("Redo"), &p, crate::chrome::act(cx, |this, _, cx| this.redo(cx))));
         let right = div()
-            .flex()
+            .ui_row()
             .items_center()
             .gap(px(6.0))
             .child(crate::chrome::icon_button("find", "MagnifyingGlass", crate::i18n::tr("Find in note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))))
@@ -893,11 +893,11 @@ impl Workspace {
         let _ = window;
         div()
             .id("header")
-            .flex()
+            .ui_row()
             .items_center()
             .justify_between()
             .h(px(74.0))
-            .px(px(14.0))
+            .px(px(14.0)).when(mac, |d| d.pl(px(90.0)))
             .bg(p.surface_low)
             .on_mouse_down(MouseButton::Left, |event, window, _| {
                 if event.click_count == 2 {
@@ -913,7 +913,7 @@ impl Workspace {
 
     fn tab_strip(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
-        let mut strip = div().id("tabs").flex().items_center().gap(px(8.0)).h(px(54.0)).px(px(18.0)).bg(p.surface).overflow_x_scroll();
+        let mut strip = div().id("tabs").ui_row().items_center().gap(px(8.0)).h(px(54.0)).px(px(18.0)).bg(p.surface).overflow_x_scroll();
         for (index, tab) in self.tabs.iter().enumerate() {
             let view = tab.read(cx);
             let active = index == self.active;
@@ -921,12 +921,11 @@ impl Workspace {
             strip = strip.child(
                 div()
                     .id(("tab", index))
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(10.0))
                     .h(px(44.0))
-                    .pl(px(28.0))
-                    .pr(px(12.0))
+                    .ui_padding(px(28.0), px(12.0))
                     .min_w(px(180.0))
                     .justify_between()
                     .rounded_full()
@@ -940,7 +939,7 @@ impl Workspace {
                         div()
                             .id(("close-tab", index))
                             .size(px(28.0))
-                            .flex()
+                            .ui_row()
                             .items_center()
                             .justify_center()
                             .rounded_full()
@@ -961,14 +960,14 @@ impl Workspace {
         let p = self.palette.clone();
         let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
         let zoom = self.current().map(|view| view.read(cx).zoom).unwrap_or(1.0);
-        let mut modes = div().flex().items_center().gap(px(6.0));
+        let mut modes = div().ui_row().items_center().gap(px(6.0));
         for (index, each) in Mode::ALL.into_iter().enumerate() {
             let active = each == mode;
             let pill = div()
                 .id(("mode", index))
                 .h(px(40.0))
                 .px(px(20.0))
-                .flex()
+                .ui_row()
                 .items_center()
                 .rounded_full()
                 .text_size(crate::theme::ui(16.0))
@@ -986,16 +985,16 @@ impl Workspace {
         }
         let percent = format!("{}%", (zoom * 100.0).round());
         let zoom_bar = div()
-            .flex()
+            .ui_row()
             .items_center()
             .gap(px(10.0))
             .child(crate::chrome::icon_button("zoom-out", "Minimize", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
             .child(div().w(px(170.0)).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider)))
             .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
-            .child(div().h(px(40.0)).px(px(22.0)).flex().items_center().rounded(px(12.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(percent))
+            .child(div().h(px(40.0)).px(px(22.0)).ui_row().items_center().rounded(px(12.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(percent))
             .child(crate::chrome::icon_button("fullscreen", "Fullscreen", "Fullscreen", &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()));
         div()
-            .flex()
+            .ui_row()
             .items_center()
             .justify_between()
             .h(px(64.0))
@@ -1045,7 +1044,7 @@ impl Workspace {
                 .id(id)
                 .h(px(42.0))
                 .px(px(20.0))
-                .flex()
+                .ui_row()
                 .items_center()
                 .rounded_full()
                 .cursor_pointer()
@@ -1054,7 +1053,7 @@ impl Workspace {
                 .child(label)
         };
         let chips = div()
-            .flex()
+            .ui_row()
             .gap(px(6.0))
             .child(chip("chip-folder", crate::i18n::tr("Folder"), tab == SidebarTab::Folder).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.sidebar_tab = SidebarTab::Folder;
@@ -1070,12 +1069,13 @@ impl Workspace {
         };
         div()
             .w(px(320.0))
+            .when(crate::i18n::rtl(), |d| d.text_right())
             .h_full()
             .flex()
             .flex_col()
             .flex_none()
             .bg(p.surface_low)
-            .border_r_1()
+            .ui_divider()
             .border_color(Palette::alpha(p.outline, 0.6))
             .px(px(12.0))
             .pt(px(18.0))
@@ -1088,7 +1088,7 @@ impl Workspace {
                 div()
                     .id("new-window")
                     .h(px(44.0))
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .justify_center()
                     .rounded_full()
@@ -1122,18 +1122,17 @@ impl Workspace {
                 let path = entry.path.clone();
                 let row = div()
                     .id(SharedString::from(format!("row-{}", entry.path.display())))
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(10.0))
                     .h(px(46.0))
-                    .pl(px(8.0 + 20.0 * depth as f32))
-                    .pr(px(12.0))
+                    .ui_padding(px(8.0 + 20.0 * depth as f32), px(12.0))
                     .rounded_full()
                     .cursor_pointer()
                     .text_size(crate::theme::ui(16.0))
                     .when(selected, |d| d.bg(p.primary_container).text_color(p.on_primary_container).font_weight(FontWeight(650.0)))
                     .when(!selected, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
-                    .when(is_dir, |d| d.child(svg().path("icons/CaretDown.svg").size(px(14.0)).text_color(p.muted).when(!open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(-std::f32::consts::FRAC_PI_2))))))
+                    .when(is_dir, |d| d.child(svg().path("icons/CaretDown.svg").size(px(14.0)).text_color(p.muted).when(!open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(if crate::i18n::rtl() { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 }))))))
                     .when(!is_dir, |d| d.child(div().w(px(14.0))))
                     .child(svg().path(if is_dir { "icons/FolderOpen.svg" } else { "icons/File.svg" }).size(px(18.0)).text_color(if is_dir { p.tertiary } else { p.muted }))
                     .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(name))
@@ -1163,7 +1162,7 @@ impl Workspace {
             .child(div().px(px(6.0)).text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
             .child(
                 div()
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(8.0))
                     .h(px(48.0))
@@ -1177,7 +1176,7 @@ impl Workspace {
             .child(
                 div()
                     .id("search-notes")
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(10.0))
                     .h(px(44.0))
@@ -1203,9 +1202,8 @@ impl Workspace {
             div()
                 .id(("heading", index))
                 .h(px(40.0))
-                .pl(px(10.0 + 16.0 * f32::from(level.saturating_sub(1))))
-                .pr(px(10.0))
-                .flex()
+                .ui_padding(px(10.0 + 16.0 * f32::from(level.saturating_sub(1))), px(10.0))
+                .ui_row()
                 .items_center()
                 .rounded_full()
                 .cursor_pointer()
@@ -1226,7 +1224,7 @@ impl Workspace {
             div()
                 .id(id)
                 .size(px(36.0))
-                .flex()
+                .ui_row()
                 .items_center()
                 .justify_center()
                 .rounded_full()
@@ -1235,7 +1233,7 @@ impl Workspace {
                 .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
                 .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(18.0)).text_color(if on { p.on_primary_container } else { p.text }))
         };
-        let field_box = |child: Entity<TextField>| div().flex().items_center().h(px(42.0)).w(px(300.0)).px(px(16.0)).rounded_full().bg(p.surface_high).child(child);
+        let field_box = |child: Entity<TextField>| div().ui_row().items_center().h(px(42.0)).w(px(300.0)).px(px(16.0)).rounded_full().bg(p.surface_high).child(child);
         let mut bar = div()
             .flex()
             .flex_col()
@@ -1248,7 +1246,7 @@ impl Workspace {
             .shadow_lg()
             .child(
                 div()
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(6.0))
                     .child(field_box(self.find.clone()))
@@ -1275,7 +1273,7 @@ impl Workspace {
         if self.replace_open {
             bar = bar.child(
                 div()
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(6.0))
                     .child(field_box(self.replace.clone()))
@@ -1466,8 +1464,7 @@ impl Render for Workspace {
             .child(modes)
             .child(
                 div()
-                    .flex()
-                    .flex_row()
+                    .ui_row()
                     .flex_1()
                     .min_h(px(0.0))
                     .children(sidebar)
@@ -1478,7 +1475,7 @@ impl Render for Workspace {
                             .min_w(px(0.0))
                             .h_full()
                             .children(note)
-                            .children(find.map(|bar| div().absolute().top(px(14.0)).right(px(24.0)).child(bar))),
+                            .children(find.map(|bar| div().absolute().top(px(14.0)).ui_end(px(24.0)).child(bar))),
                     ),
             )
             .children(settings)

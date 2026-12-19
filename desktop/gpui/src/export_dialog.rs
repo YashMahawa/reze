@@ -4,6 +4,7 @@
 //! PDF options file. Share opens it on Portable and offers the copy to
 //! other apps when it's ready.
 
+use crate::i18n::UiLayout;
 use std::time::Duration;
 
 use gpui::{
@@ -111,7 +112,7 @@ impl ExportDialog {
             .id(("export-format", index))
             .flex_1()
             .h(px(48.0))
-            .flex()
+            .ui_row()
             .items_center()
             .justify_center()
             .gap(px(8.0))
@@ -165,7 +166,7 @@ impl Render for ExportDialog {
             Format::Zip => (crate::i18n::tr("Markdown, images and SVG diagrams in one archive."), crate::i18n::tr("Export ZIP…")),
             Format::Pdf => (crate::i18n::tr("A print-ready PDF with vector maths and diagrams."), crate::i18n::tr("Export PDF…")),
         };
-        let mut formats = div().flex().gap(px(4.0));
+        let mut formats = div().ui_row().gap(px(4.0));
         for (index, format) in Format::ALL.into_iter().enumerate() {
             formats = formats.child(self.format_button(index, format, cx));
         }
@@ -237,7 +238,7 @@ impl Render for ExportDialog {
             .children(pdf)
             .child(
                 div()
-                    .flex()
+                    .ui_row()
                     .justify_end()
                     .gap(px(8.0))
                     .child(
@@ -245,7 +246,7 @@ impl Render for ExportDialog {
                             .id("export-cancel")
                             .h(px(44.0))
                             .px(px(20.0))
-                            .flex()
+                            .ui_row()
                             .items_center()
                             .rounded_full()
                             .text_color(p.primary)
@@ -258,7 +259,7 @@ impl Render for ExportDialog {
                             .id("export-go")
                             .h(px(44.0))
                             .px(px(22.0))
-                            .flex()
+                            .ui_row()
                             .items_center()
                             .rounded_full()
                             .bg(p.primary)
@@ -283,7 +284,7 @@ impl Render for ExportDialog {
             .occlude()
             .absolute()
             .inset_0()
-            .flex()
+            .ui_row()
             .justify_center()
             .items_start()
             .pt(px(70.0))

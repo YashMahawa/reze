@@ -2,6 +2,7 @@
 //! commands, as the GTK build's (`linux-gtk/src/quick_switcher.rs`). The
 //! ranking and the folder walk are smd-document's, shared by every desktop.
 
+use crate::i18n::UiLayout;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -181,7 +182,7 @@ fn search_keys() -> String {
 
 /// The name with matched letters in bold and underlined.
 fn marked_name(name: &str, letters: &[usize], p: &Palette) -> impl IntoElement {
-    let mut row = div().flex().flex_row().min_w(px(0.0)).overflow_hidden().whitespace_nowrap();
+    let mut row = div().ui_row().min_w(px(0.0)).overflow_hidden().whitespace_nowrap();
     let mut run = String::new();
     let mut bold = false;
     let flush = |row: gpui::Div, run: &mut String, bold: bool| {
@@ -229,7 +230,7 @@ impl Render for QuickSwitcher {
             };
             let entry = div()
                 .id(("switcher-row", row))
-                .flex()
+                .ui_row()
                 .items_center()
                 .gap(px(12.0))
                 .px(px(14.0))
@@ -285,7 +286,7 @@ impl Render for QuickSwitcher {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(10.0))
                     .h(px(52.0))
@@ -310,7 +311,7 @@ impl Render for QuickSwitcher {
             .occlude()
             .absolute()
             .inset_0()
-            .flex()
+            .ui_row()
             .justify_center()
             .items_start()
             .pt(px(110.0))

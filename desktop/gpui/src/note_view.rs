@@ -4,6 +4,7 @@
 //! (`page`, `richtext`): caret, selection, IME, clipboard, undo, list
 //! continuation and the Markdown shortcuts, as the GTK editor has them.
 
+use crate::i18n::UiLayout;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -526,7 +527,7 @@ impl NoteView {
                 .id(id)
                 .h(px(36.0))
                 .px(px(14.0))
-                .flex()
+                .ui_row()
                 .items_center()
                 .rounded(px(8.0))
                 .when(muted, |d| d.text_color(p.muted))
@@ -2109,7 +2110,7 @@ impl Render for NoteView {
                 .on_scroll_wheel(cx.listener(move |view, event, window, cx| view.scroll_wheel(kind, event, window, cx)))
                 .child(PageElement { view: entity.clone(), kind })
         };
-        let mut body = gpui::div().flex().flex_row().size_full();
+        let mut body = gpui::div().ui_row().size_full();
         match self.mode {
             Mode::Live | Mode::Source => body = body.child(pane(PaneKind::Editor, cx)),
             Mode::Read => body = body.child(pane(PaneKind::Reader, cx)),
@@ -2419,7 +2420,7 @@ impl NoteView {
                 .id(id)
                 .h(px(40.0))
                 .px(px(18.0))
-                .flex()
+                .ui_row()
                 .items_center()
                 .rounded_full()
                 .flex_none()
@@ -2432,7 +2433,7 @@ impl NoteView {
                 .child(label)
         };
         gpui::div()
-            .flex()
+            .ui_row()
             .items_center()
             .gap(px(14.0))
             .mx(px(16.0))

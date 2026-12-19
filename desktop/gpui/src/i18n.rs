@@ -178,3 +178,28 @@ mod tests {
         }
     }
 }
+
+/// Interface direction is separate from the first strong character in a
+/// paragraph. It must never reorder source bytes, charts or math.
+pub fn rtl() -> bool {
+    current() == "ar"
+}
+
+pub trait UiLayout: gpui::Styled + Sized {
+    fn ui_row(self) -> Self {
+        if rtl() { self.flex().flex_row_reverse() } else { self.flex().flex_row() }
+    }
+
+    fn ui_padding(self, start: gpui::Pixels, end: gpui::Pixels) -> Self {
+        if rtl() { self.pr(start).pl(end) } else { self.pl(start).pr(end) }
+    }
+
+    fn ui_end(self, distance: gpui::Pixels) -> Self {
+        if rtl() { self.left(distance) } else { self.right(distance) }
+    }
+
+    fn ui_divider(self) -> Self {
+        if rtl() { self.border_l_1() } else { self.border_r_1() }
+    }
+}
+impl<T: gpui::Styled> UiLayout for T {}

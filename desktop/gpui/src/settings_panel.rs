@@ -4,6 +4,7 @@
 //! Choices are written to the shared settings file, so the GTK and AppKit
 //! apps see them too.
 
+use crate::i18n::UiLayout;
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -33,7 +34,7 @@ const PAGES: [(&str, &str); 11] = [
 pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let p = workspace.palette.clone();
     let page = workspace.settings_page();
-    let mut nav = div().w(crate::theme::ui(260.0)).flex_none().h_full().flex().flex_col().gap(px(4.0)).p(px(18.0)).border_r_1().border_color(Palette::alpha(p.outline, 0.6));
+    let mut nav = div().w(crate::theme::ui(260.0)).flex_none().h_full().flex().flex_col().gap(px(4.0)).p(px(18.0)).ui_divider().border_color(Palette::alpha(p.outline, 0.6));
     nav = nav.child(div().px(px(12.0)).pt(px(14.0)).pb(px(18.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child(crate::i18n::tr("Settings")));
     for (index, (label, icon)) in PAGES.iter().enumerate() {
         let on = index == page;
@@ -42,7 +43,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
                 .id(("settings-page", index))
                 .h(px(48.0))
                 .px(px(16.0))
-                .flex()
+                .ui_row()
                 .items_center()
                 .gap(px(14.0))
                 .rounded_full()
@@ -70,11 +71,12 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
     };
     let dialog = div()
         .id("settings")
+        .when(crate::i18n::rtl(), |d| d.text_right())
         .w(px(1060.0))
         .h(px(740.0))
         .max_w(gpui::relative(0.94))
         .max_h(gpui::relative(0.92))
-        .flex()
+        .ui_row()
         .rounded(px(28.0))
         .bg(p.surface)
         .border_1()
@@ -91,7 +93,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
                 .h_full()
                 .child(div().id("settings-scroll").size_full().overflow_y_scroll().overflow_x_hidden().px(px(52.0)).py(px(40.0)).child(div().w_full().min_w(px(0.0)).child(content)))
                 .child(
-                    div().absolute().top(px(16.0)).right(px(16.0)).child(
+                    div().absolute().top(px(16.0)).ui_end(px(16.0)).child(
                         crate::chrome::icon_button("settings-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, _, cx| this.close_settings(cx))),
                     ),
                 ),
@@ -102,7 +104,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
             .occlude()
         .absolute()
         .inset_0()
-        .flex()
+        .ui_row()
         .items_center()
         .justify_center()
         .bg(gpui::hsla(0.0, 0.0, 0.0, 0.32))
@@ -144,7 +146,7 @@ fn save(key: &str, value: Value, cx: &mut Context<Workspace>, window_refresh: bo
 }
 
 fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static str)], chosen: &str, key: &'static str, cx: &mut Context<Workspace>) -> AnyElement {
-    let mut row = div().flex().gap(px(4.0));
+    let mut row = div().ui_row().gap(px(4.0));
     for (index, (value, label)) in options.iter().enumerate() {
         let on = *value == chosen;
         let value = *value;
@@ -153,7 +155,7 @@ fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static s
                 .id((id, index))
                 .flex_1()
                 .h(px(46.0))
-                .flex()
+                .ui_row()
                 .items_center()
                 .justify_center()
                 .rounded_full()
@@ -178,7 +180,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
     // A theme document chooses its own colours, as GTK greys the swatches.
     let themed = value["theme"]["variants"].is_object();
     let schemes = segmented(p, "scheme", &crate::theme::SCHEMES, &scheme, "scheme", cx);
-    let mut swatches = div().flex().flex_wrap().gap(px(8.0)).when(themed, |d| d.opacity(0.42));
+    let mut swatches = div().ui_row().flex_wrap().gap(px(8.0)).when(themed, |d| d.opacity(0.42));
     for (index, (id, label)) in crate::theme::ACCENTS.iter().enumerate() {
         let on = if *id == "custom" { custom_seed.is_some() } else { *id == accent };
         let id = *id;
@@ -226,7 +228,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         .h(px(34.0))
         .rounded_full()
         .p(px(4.0))
-        .flex()
+        .ui_row()
         .cursor_pointer()
         .when(motion_on, |d| d.bg(p.primary).justify_end())
         .when(!motion_on, |d| d.bg(Palette::alpha(p.text, 0.18)).justify_start())
@@ -252,7 +254,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         vec![
             card(p, crate::i18n::tr("Workspace theme"), schemes),
             card(p, crate::i18n::tr("Theme color"), colors),
-            card(p, crate::i18n::tr("Expressive motion"), div().flex().items_center().justify_between().child(div().text_color(p.muted).child(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))).child(toggle)),
+            card(p, crate::i18n::tr("Expressive motion"), div().ui_row().items_center().justify_between().child(div().text_color(p.muted).child(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))).child(toggle)),
             custom_theme(p, &value, cx),
             media_card(p, cx),
         ],
@@ -291,7 +293,7 @@ fn custom_theme(p: &Palette, value: &serde_json::Value, cx: &mut Context<Workspa
     });
     let active_name = if active { crate::theme_controls::name(theme).to_owned() } else { crate::i18n::tr("Built-in appearance").to_owned() };
     let actions = div()
-        .flex()
+        .ui_row()
         .flex_wrap()
         .gap(px(8.0))
         .child(crate::chrome::text_button("theme-import", crate::i18n::tr("Import theme…"), p, crate::chrome::act(cx, |this, window, cx| this.import_theme(window, cx))))
@@ -316,7 +318,7 @@ fn custom_theme(p: &Palette, value: &serde_json::Value, cx: &mut Context<Workspa
                     div()
                         .px(px(20.0))
                         .py(px(14.0))
-                        .flex()
+                        .ui_row()
                         .justify_between()
                         .gap(px(12.0))
                         .child(div().child(crate::i18n::tr("Active theme")))
@@ -402,7 +404,7 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
             .text_color(p.muted)
             .child("This is an experimental GPUI build from the GPUI-experimental branch. Release builds come from the release page.")
             .into_any_element(),
-        div().pt(px(8.0)).flex().gap(px(8.0)).child(check).child(open).into_any_element(),
+        div().pt(px(8.0)).ui_row().gap(px(8.0)).child(check).child(open).into_any_element(),
     ];
     if let Some(message) = workspace.update_message.clone() {
         cards.push(div().pt(px(8.0)).child(message).into_any_element());
@@ -445,7 +447,7 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
             .text_color(p.muted)
             .child(crate::i18n::tr("YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed."))
             .into_any_element(),
-        div().pt(px(8.0)).flex().gap(px(8.0)).child(clear).child(details).into_any_element(),
+        div().pt(px(8.0)).ui_row().gap(px(8.0)).child(clear).child(details).into_any_element(),
     ];
     if let Some(message) = workspace.storage_message.clone() {
         cards.push(div().text_color(p.muted).child(message).into_any_element());
@@ -459,7 +461,7 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
             let count = if *files == 1 { crate::i18n::tr("1 file").to_owned() } else { format!("{files} files") };
             list = list.child(
                 div()
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .gap(px(12.0))
                     .min_h(px(48.0))
@@ -553,7 +555,7 @@ fn language(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
 fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     use gpui_material_components::SwitchTile;
     let current = crate::theme::interface_scale();
-    let mut sizes = div().flex().gap(px(4.0));
+    let mut sizes = div().ui_row().gap(px(4.0));
     for (index, (scale, label)) in crate::theme::TEXT_SCALES.iter().enumerate() {
         let on = (scale - current).abs() < 0.01;
         let scale = *scale;
@@ -562,7 +564,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 .id(("text-scale", index))
                 .flex_1()
                 .h(px(46.0))
-                .flex()
+                .ui_row()
                 .items_center()
                 .justify_center()
                 .rounded_full()
@@ -749,11 +751,11 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         };
         div()
             .id(id)
-            .flex()
+            .ui_row()
             .items_center()
             .gap(px(12.0))
             .child(button(if id == "size" { "size-down" } else if id == "width" { "width-down" } else { "line-down" }, -step, "Minimize", cx))
-            .child(div().min_w(px(90.0)).flex().justify_center().text_size(crate::theme::ui(18.0)).font_weight(FontWeight(650.0)).child(label))
+            .child(div().min_w(px(90.0)).ui_row().justify_center().text_size(crate::theme::ui(18.0)).font_weight(FontWeight(650.0)).child(label))
             .child(button(if id == "size" { "size-up" } else if id == "width" { "width-up" } else { "line-up" }, step, "Plus", cx))
     };
     let size_row = stepper("size", format!("{size:.0}%"), "textSize", size, 10.0, crate::reading::TEXT_RANGE, cx);
@@ -789,7 +791,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
             .w(px(230.0))
             .h(px(36.0))
             .px(px(12.0))
-            .flex()
+            .ui_row()
             .items_center()
             .justify_center()
             .rounded_full()
@@ -806,7 +808,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
             .py(px(4.0))
             .rounded(px(14.0))
             .hover(|s| s.bg(Palette::alpha(p.text, 0.04)))
-            .child(div().flex().items_center().justify_between().gap(px(12.0)).min_h(px(44.0)).child(crate::i18n::tr(shortcut.label)).child(recorder))
+            .child(div().ui_row().items_center().justify_between().gap(px(12.0)).min_h(px(44.0)).child(crate::i18n::tr(shortcut.label)).child(recorder))
             .when_some(message, |d, text| d.child(div().pb(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(gpui::rgb(0xffb4ab)).child(text)))
             .into_any_element()
     });

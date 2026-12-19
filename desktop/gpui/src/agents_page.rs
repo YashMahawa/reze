@@ -4,6 +4,7 @@
 //! server behind a Cloudflare tunnel), with one-click Add, configs to copy,
 //! step-by-step guides and the skill .zip. Commands run off the UI thread.
 
+use crate::i18n::UiLayout;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -218,7 +219,7 @@ impl AgentsPage {
             .id(id.into())
             .h(px(36.0))
             .px(px(16.0))
-            .flex()
+            .ui_row()
             .flex_none()
             .items_center()
             .justify_center()
@@ -248,7 +249,7 @@ impl AgentsPage {
             .flex_none()
             .rounded_full()
             .p(px(4.0))
-            .flex()
+            .ui_row()
             .cursor_pointer()
             .when(on, |d| d.bg(p.primary).justify_end())
             .when(!on, |d| d.bg(Palette::alpha(p.text, 0.18)).justify_start())
@@ -282,7 +283,7 @@ impl AgentsPage {
     }
 
     fn row(&self) -> gpui::Div {
-        div().w_full().flex().items_center().gap(px(12.0))
+        div().w_full().ui_row().items_center().gap(px(12.0))
     }
 
     fn guide(&self, guide: &'static Guide, kind: TabKind, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -293,7 +294,7 @@ impl AgentsPage {
             cx.notify();
         }, cx);
         if !open {
-            return div().flex().child(button).into_any_element();
+            return div().ui_row().child(button).into_any_element();
         }
         let (title, steps) = guide.localized(&|text| crate::i18n::tr_dynamic(text));
         let mut body = div().flex().flex_col().gap(px(12.0)).child(div().font_weight(FontWeight(700.0)).child(title));
@@ -304,9 +305,9 @@ impl AgentsPage {
             }
             body = body.child(
                 div()
-                    .flex()
+                    .ui_row()
                     .gap(px(12.0))
-                    .child(div().size(px(24.0)).flex_none().rounded_full().bg(p.primary_container).text_color(p.on_primary_container).flex().items_center().justify_center().text_size(crate::theme::ui(13.0)).font_weight(FontWeight(700.0)).child((index + 1).to_string()))
+                    .child(div().size(px(24.0)).flex_none().rounded_full().bg(p.primary_container).text_color(p.on_primary_container).ui_row().items_center().justify_center().text_size(crate::theme::ui(13.0)).font_weight(FontWeight(700.0)).child((index + 1).to_string()))
                     .child(column),
             );
         }
@@ -475,7 +476,7 @@ impl AgentsPage {
             .child(self.row().child(div().flex_1().font_weight(FontWeight(600.0)).child(tr("Connect an agent"))))
             .child(self.guide(&CLOUD_GUIDE, TabKind::Cloud, cx))
             .child(agents)
-            .child(div().flex().child(advanced));
+            .child(div().ui_row().child(advanced));
         if self.advanced {
             page = page.child(self.advanced_view(cx));
         }
@@ -485,7 +486,7 @@ impl AgentsPage {
     fn advanced_view(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette.clone();
         let mode = cloud_mcp::mode();
-        let mut modes = div().flex().gap(px(4.0));
+        let mut modes = div().ui_row().gap(px(4.0));
         for (choice, label) in [(Mode::Quick, tr("Quick tunnel")), (Mode::Named, tr("Named tunnel"))] {
             let on = choice == mode;
             modes = modes.child(
@@ -493,7 +494,7 @@ impl AgentsPage {
                     .id(if choice == Mode::Quick { "mode-quick" } else { "mode-named" })
                     .flex_1()
                     .h(px(40.0))
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .justify_center()
                     .rounded_full()
@@ -519,7 +520,7 @@ impl AgentsPage {
         if mode == Mode::Named {
             let saved = cloud_mcp::has_tunnel_token();
             tunnel = tunnel
-                .child(div().h(px(42.0)).px(px(14.0)).flex().items_center().rounded(px(12.0)).border_1().border_color(p.outline).child(self.host.clone()))
+                .child(div().h(px(42.0)).px(px(14.0)).ui_row().items_center().rounded(px(12.0)).border_1().border_color(p.outline).child(self.host.clone()))
                 .child(
                     self.row()
                         .child(self.text_block(tr("Tunnel token"), tr(if saved { "Tunnel token saved; paste to replace" } else { "Tunnel token from the Cloudflare dashboard" })))
@@ -567,7 +568,7 @@ impl AgentsPage {
 impl Render for AgentsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette.clone();
-        let mut tabs = div().flex().gap(px(4.0)).p(px(4.0)).rounded_full().bg(p.surface_low);
+        let mut tabs = div().ui_row().gap(px(4.0)).p(px(4.0)).rounded_full().bg(p.surface_low);
         for (kind, label) in [(TabKind::Local, tr("Local MCP")), (TabKind::Cloud, tr("Cloud MCP"))] {
             let on = kind == self.tab;
             tabs = tabs.child(
@@ -575,7 +576,7 @@ impl Render for AgentsPage {
                     .id(if kind == TabKind::Local { "agents-local" } else { "agents-cloud" })
                     .flex_1()
                     .h(px(42.0))
-                    .flex()
+                    .ui_row()
                     .items_center()
                     .justify_center()
                     .rounded_full()
