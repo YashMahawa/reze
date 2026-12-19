@@ -31,16 +31,22 @@ const PAGES: [(&str, &str); 11] = [
     ("About", "Info"),
 ];
 
-pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
+pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let p = workspace.palette.clone();
     let page = workspace.settings_page();
-    let mut nav = div().w(crate::theme::ui(260.0)).flex_none().h_full().flex().flex_col().gap(px(4.0)).p(px(18.0)).ui_divider().border_color(Palette::alpha(p.outline, 0.6));
-    nav = nav.child(div().px(px(12.0)).pt(px(14.0)).pb(px(18.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child(crate::i18n::tr("Settings")));
+    let compact = window.viewport_size().width < crate::theme::ui(900.0);
+    let mut nav = div().id("settings-nav").overflow_y_scroll()
+        .w(if compact { px(68.0) } else { crate::theme::ui(260.0) }).flex_none().h_full().flex().flex_col().gap(px(4.0)).p(px(if compact { 8.0 } else { 18.0 })).ui_divider().border_color(Palette::alpha(p.outline, 0.6));
+    if !compact {
+        nav = nav.child(div().px(px(12.0)).pt(px(14.0)).pb(px(18.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child(crate::i18n::tr("Settings")));
+    }
     for (index, (label, icon)) in PAGES.iter().enumerate() {
         let on = index == page;
+        let title = crate::i18n::tr(label);
         nav = nav.child(
             div()
-                .id(("settings-page", index))
+                .id(("settings-page", index)).flex_none()
+                .when(compact, |d| d.justify_center().tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(title.into())).into()))
                 .h(px(48.0))
                 .px(px(16.0))
                 .ui_row()
@@ -51,7 +57,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
                 .when(on, |d| d.bg(p.primary_container).text_color(p.on_primary_container))
                 .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                 .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(20.0)).text_color(if on { p.on_primary_container } else { p.text }))
-                .child(crate::i18n::tr(label))
+                .when(!compact, |d| d.child(title))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings_page(index, cx))),
         );
     }
@@ -91,7 +97,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
                 .flex_1()
                 .min_w(px(0.0))
                 .h_full()
-                .child(div().id("settings-scroll").size_full().overflow_y_scroll().overflow_x_hidden().px(px(52.0)).py(px(40.0)).child(div().w_full().min_w(px(0.0)).child(content)))
+                .child(div().id("settings-scroll").size_full().overflow_y_scroll().overflow_x_hidden().px(px(if compact { 18.0 } else { 52.0 })).pt(px(if compact { 68.0 } else { 40.0 })).pb(px(40.0)).child(div().w_full().min_w(px(0.0)).child(content)))
                 .child(
                     div().absolute().top(px(16.0)).ui_end(px(16.0)).child(
                         crate::chrome::icon_button("settings-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, _, cx| this.close_settings(cx))),
@@ -119,7 +125,7 @@ fn section(p: &Palette, title: &str, intro: &str, cards: Vec<AnyElement>) -> Any
         .flex_col()
         .gap(px(8.0))
         .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(title.to_owned()))
-        .child(div().text_color(p.muted).pb(px(12.0)).child(intro.to_owned()))
+        .child(div().w_full().min_w(px(0.0)).text_color(p.muted).pb(px(12.0)).child(intro.to_owned()))
         .children(cards)
         .into_any_element()
 }
@@ -146,14 +152,14 @@ fn save(key: &str, value: Value, cx: &mut Context<Workspace>, window_refresh: bo
 }
 
 fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static str)], chosen: &str, key: &'static str, cx: &mut Context<Workspace>) -> AnyElement {
-    let mut row = div().ui_row().gap(px(4.0));
+    let mut row = div().ui_row().flex_wrap().gap(px(4.0));
     for (index, (value, label)) in options.iter().enumerate() {
         let on = *value == chosen;
         let value = *value;
         row = row.child(
             div()
                 .id((id, index))
-                .flex_1()
+                .flex_none().flex_grow(1.0).px(px(12.0)).whitespace_nowrap()
                 .h(px(46.0))
                 .ui_row()
                 .items_center()

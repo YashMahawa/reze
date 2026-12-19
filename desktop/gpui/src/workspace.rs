@@ -922,7 +922,7 @@ impl Workspace {
             let title = if view.dirty() { format!("{} •", view.title()) } else { view.title() };
             strip = strip.child(
                 div()
-                    .id(("tab", index))
+                    .id(("tab", index)).flex_none().max_w(px(290.0))
                     .ui_row()
                     .items_center()
                     .gap(px(10.0))
@@ -936,10 +936,10 @@ impl Workspace {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.activate(index, window, cx)))
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx)))
-                    .child(div().text_size(crate::theme::ui(16.0)).child(title))
+                    .child(div().min_w(px(0.0)).truncate().text_size(crate::theme::ui(16.0)).child(title))
                     .child(
                         div()
-                            .id(("close-tab", index))
+                            .id(("close-tab", index)).flex_none()
                             .size(px(28.0))
                             .ui_row()
                             .items_center()
