@@ -126,3 +126,33 @@ jobs:
         with:
           name: gpui-macos-screenshots
           path: gpui-macos
+
+  windows:
+    name: Windows (Direct3D 11)
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/gpui -> ../../target
+          shared-key: gpui-windows
+      - name: Unit tests
+        run: cargo test --locked --manifest-path desktop/gpui/Cargo.toml
+      - name: Release build
+        run: cargo build --locked --release --manifest-path desktop/gpui/Cargo.toml
+      - name: Run all modes and record working set
+        run: |
+          rustc --edition=2021 desktop/gpui/scripts/smoke.rs -o target/smoke.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./target/smoke.exe target/release/reze.exe gpui-windows
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpui-windows
+          path: |
+            gpui-windows/
+            target/release/reze.exe
