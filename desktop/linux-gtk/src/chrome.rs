@@ -313,6 +313,9 @@ mod icon_tests {
         step(&format!("{setup}: all found and tinted"));
     }
 
+    /// Needs the SVG loader for gdk-pixbuf (librsvg2-common), as every
+    /// desktop has: without it GTK 4.18 finds no SVG icon at all.
+    ///
     /// Looks every bundled icon up in a fresh process per setup: with the
     /// installed themes as they are, and with a hicolor index.theme in
     /// ~/.local/share/icons/hicolor that shadows the system one (GTK reads
