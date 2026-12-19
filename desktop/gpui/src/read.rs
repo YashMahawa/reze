@@ -42,6 +42,57 @@ pub struct Context<'a> {
     /// Pictures still being drawn: the page is built again when they land.
     pub waiting: bool,
     pub jobs: Vec<Job>,
+    /// `<details>` sections and foldable callouts toggled against how they
+    /// start (GTK's numbering: callouts from `CALLOUT_FOLDS`).
+    pub toggled: std::collections::HashSet<usize>,
+}
+
+/// The link a `<details>` summary or a foldable callout's title carries;
+/// following it toggles that section (GTK's `reze-details:`).
+pub const DETAILS_LINK: &str = "reze-details:";
+/// Foldable callouts share the details toggles, numbered from here.
+pub const CALLOUT_FOLDS: usize = 1 << 20;
+
+/// A foldable callout's title runs with its chevron, folded to the title.
+fn fold_callout_title(runs: &[smd_document::Run], open: bool) -> Vec<smd_document::Run> {
+    let chevron = if open { "\u{2002}▾" } else { "\u{2002}▸" };
+    let mut out = Vec::with_capacity(runs.len() + 1);
+    for (index, run) in runs.iter().enumerate() {
+        if let Some(at) = run.text.find('\n') {
+            let mut title = run.clone();
+            title.text = format!("{}{chevron}", &run.text[..at]);
+            out.push(title);
+            if open {
+                let mut rest = run.clone();
+                rest.text = run.text[at..].to_string();
+                out.push(rest);
+                out.extend(runs[index + 1..].iter().cloned());
+            }
+            return out;
+        }
+        out.push(run.clone());
+    }
+    if let Some(last) = out.last_mut() {
+        last.text.push_str(chevron);
+    }
+    out
+}
+
+/// Make the first line of the items from `from` on follow `link`.
+fn link_title(builder: &mut Builder, from: usize, link: &str) {
+    let link = SharedString::from(link.to_owned());
+    for item in &mut builder.page.items[from..] {
+        if let ItemKind::Text(paragraphs) = &mut item.kind {
+            if let Some(first) = paragraphs.first_mut() {
+                for piece in &mut first.pieces {
+                    if let Piece::Text { link: target, .. } | Piece::Box { link: target, .. } = piece {
+                        *target = Some(link.clone());
+                    }
+                }
+            }
+            return;
+        }
+    }
 }
 
 impl<'a> Context<'a> {
@@ -55,6 +106,7 @@ impl<'a> Context<'a> {
             folder,
             waiting: false,
             jobs: Vec::new(),
+            toggled: Default::default(),
         }
     }
 
@@ -239,8 +291,35 @@ pub fn build(markdown: &str, cx: &mut Context) -> Page {
     }
     let em = builder.cx.size;
     let mut index = 0;
+    let (mut details_seen, mut callouts_seen, mut hidden_until) = (0usize, 0usize, 0usize);
     while index < blocks.len() {
         let block = &blocks[index];
+        // Numbered in order, hidden or not, so toggles stay put.
+        let details = block.details.map(|details| {
+            details_seen += 1;
+            (details_seen - 1, details.open != builder.cx.toggled.contains(&(details_seen - 1)), details.body)
+        });
+        let fold = block.callout_start.as_ref().and(block.callout_fold).map(|initial| {
+            callouts_seen += 1;
+            let number = CALLOUT_FOLDS + callouts_seen - 1;
+            (number, initial != builder.cx.toggled.contains(&number))
+        });
+        if index < hidden_until {
+            // Inside a closed section; a callout ending there ends here.
+            if block.callout_end {
+                builder.card = None;
+            }
+            index += 1;
+            continue;
+        }
+        if let Some((_, false, body)) = details {
+            hidden_until = index + 1 + body;
+        }
+        if let Some((_, false)) = fold {
+            if !block.callout_end {
+                hidden_until = blocks[index..].iter().position(|next| next.callout_end).map_or(blocks.len(), |at| index + at + 1);
+            }
+        }
         builder.anchor = block.source_start;
         // Cards: a callout runs to its end; a plain quote while quoted.
         if let Some(kind) = &block.callout_start {
@@ -273,10 +352,31 @@ pub fn build(markdown: &str, cx: &mut Context) -> Page {
                 builder.item(ItemKind::Rule { color }, source, 0.9 * em, 0.9 * em, 0.0);
             }
             BlockKind::Code => code_block(&mut builder, block),
+            _ if details.is_some() || fold.is_some() => {
+                let from = builder.page.items.len();
+                let mut runs = block.runs.clone();
+                let number = match (details, fold) {
+                    (Some((number, open, _)), _) => {
+                        let chevron = if open { "▾\u{2002}" } else { "▸\u{2002}" };
+                        if let Some(first) = runs.first_mut() {
+                            first.text.insert_str(0, chevron);
+                        }
+                        number
+                    }
+                    (_, Some((number, open))) => {
+                        runs = fold_callout_title(&block.runs, open);
+                        number
+                    }
+                    _ => unreachable!(),
+                };
+                paragraph_runs(&mut builder, block, &runs);
+                link_title(&mut builder, from, &format!("{DETAILS_LINK}{number}"));
+            }
             _ => paragraph(&mut builder, block),
         }
-        if block.callout_end {
-            builder.card = None;
+        let folded_end = matches!(fold, Some((_, false))) && hidden_until > index + 1;
+        if block.callout_end || folded_end {
+            builder.card = if folded_end { builder.card } else { None };
         }
         index += 1;
     }
@@ -388,6 +488,11 @@ fn run_look(cx: &Context, base: &Look, run: &Run) -> (Look, Option<SharedString>
 }
 
 fn paragraph(builder: &mut Builder, block: &Block) {
+    paragraph_runs(builder, block, &block.runs);
+}
+
+/// A paragraph of `block` showing `runs` (its own, or a folded title's).
+fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Run]) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
     let mut base = builder.cx.body();
@@ -414,7 +519,7 @@ fn paragraph(builder: &mut Builder, block: &Block) {
     let flush_figures: Vec<(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>)> = Vec::new();
     let mut figures = flush_figures;
     let mut done = false;
-    for run in &block.runs {
+    for run in runs {
         match run.kind {
             RunKind::DisplayMath => {
                 let tex = run.text.trim().to_owned();

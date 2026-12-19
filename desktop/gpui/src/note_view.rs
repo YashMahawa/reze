@@ -72,6 +72,8 @@ pub struct Pane {
 #[derive(Clone, PartialEq)]
 struct BuildKey {
     revision: u64,
+    /// The `<details>` and callout toggles, in Read.
+    toggles: u64,
     active: Option<Range<usize>>,
     flavor: Option<Flavor>,
     palette: u64,
@@ -130,6 +132,9 @@ pub struct NoteView {
     /// The file's state another program wrote under unsaved edits, until
     /// the writer reloads it or keeps theirs. Autosave waits meanwhile.
     pub conflict: Option<crate::note::Disk>,
+    /// Read's `<details>` sections and foldable callouts toggled against
+    /// how they start.
+    toggled: std::collections::HashSet<usize>,
     autosave: Option<Task<()>>,
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
@@ -174,6 +179,7 @@ impl NoteView {
             _pictures: None,
             _disk_watch: None,
             conflict: None,
+            toggled: Default::default(),
             autosave: None,
             disk: None,
             zoom: 1.0,
@@ -834,8 +840,19 @@ impl NoteView {
             (_, Mode::Source | Mode::Split) => Some(Flavor::Source),
             _ => Some(Flavor::Live),
         };
+        let toggles = if flavor.is_none() {
+            use std::hash::{Hash, Hasher};
+            let mut sorted: Vec<usize> = self.toggled.iter().copied().collect();
+            sorted.sort_unstable();
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            sorted.hash(&mut hasher);
+            hasher.finish()
+        } else {
+            0
+        };
         let key = BuildKey {
             revision: self.revision,
+            toggles,
             active: (flavor == Some(Flavor::Live)).then(|| self.active_region()),
             flavor,
             palette: self.palette_key,
@@ -850,6 +867,7 @@ impl NoteView {
         let mut rebuilt = false;
         if pane.built.as_ref() != Some(&key) {
             let mut cx = BuildContext::new(&self.palette, size, scale, folder);
+            cx.toggled = self.toggled.clone();
             pane.page = match flavor {
                 Some(flavor) => live::build(&self.text, flavor, key.active.clone().unwrap_or(0..0), &mut cx),
                 None => read::build(&self.text, &mut cx),
@@ -939,6 +957,14 @@ impl NoteView {
         let follow = kind == PaneKind::Reader || event.modifiers.secondary(cx);
         if follow {
             if let Some(link) = pane.layout.link_at(&pane.page, at) {
+                if let Some(number) = link.strip_prefix(crate::read::DETAILS_LINK).and_then(|n| n.parse::<usize>().ok()) {
+                    // A summary or a foldable callout's title: show or hide it.
+                    if !self.toggled.remove(&number) {
+                        self.toggled.insert(number);
+                    }
+                    cx.notify();
+                    return;
+                }
                 cx.emit(NoteEvent::OpenLink(link.to_string()));
                 return;
             }
