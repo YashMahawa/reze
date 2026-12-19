@@ -31,6 +31,7 @@ pub struct Workspace {
     tabs: Vec<Entity<NoteView>>,
     active: usize,
     sidebar: bool,
+    sidebar_slide: Option<(std::time::Instant, f32)>,
     sidebar_tab: SidebarTab,
     folder: Option<PathBuf>,
     tree: Option<crate::workspace_tree::Entry>,
@@ -101,6 +102,7 @@ impl Workspace {
             tabs: Vec::new(),
             active: 0,
             sidebar: false,
+            sidebar_slide: None,
             sidebar_tab: SidebarTab::Folder,
             folder: None,
             tree: None,
@@ -578,7 +580,7 @@ impl Workspace {
             if let Ok(Ok(Some(mut paths))) = paths.await {
                 if let Some(folder) = paths.pop() {
                     let _ = this.update(cx, |this, cx| {
-                        this.sidebar = true;
+                        this.set_sidebar(true);
                         this.sidebar_tab = SidebarTab::Folder;
                         this.set_folder(folder, cx);
                     });
@@ -864,7 +866,7 @@ impl Workspace {
             .gap(px(6.0))
             .child(
                 crate::chrome::round_button("sidebar", if self.sidebar { "SidebarSimple" } else { "SidebarClosed" }, crate::i18n::tr("Workspace folders"), &p, self.sidebar, crate::chrome::act(cx, |this, _, cx| {
-                        this.sidebar = !this.sidebar;
+                        this.set_sidebar(!this.sidebar);
                         cx.notify();
                     })),
             )
@@ -1041,6 +1043,25 @@ impl Workspace {
         cx.notify();
     }
 
+    fn set_sidebar(&mut self, open: bool) {
+        if self.sidebar == open { return; }
+        let now = std::time::Instant::now();
+        let position = self.slide_position(now);
+        self.sidebar = open;
+        self.sidebar_slide = crate::theme::expressive().then_some((now, position));
+    }
+
+    fn slide_position(&mut self, now: std::time::Instant) -> f32 {
+        let destination = if self.sidebar { 1.0 } else { 0.0 };
+        let Some((start, from)) = self.sidebar_slide else { return destination };
+        let progress = now.duration_since(start).as_secs_f32() * 1000.0 / motion::MEDIUM as f32;
+        if progress >= 1.0 {
+            self.sidebar_slide = None;
+            return destination;
+        }
+        from + (destination - from) * motion::emphasized(progress)
+    }
+
     fn sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let tab = self.sidebar_tab;
@@ -1079,7 +1100,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .flex_none()
-            .bg(p.surface_low)
+            .bg(p.surface)
             .ui_divider()
             .border_color(Palette::alpha(p.outline, 0.6))
             .px(px(12.0))
@@ -1104,7 +1125,6 @@ impl Workspace {
                     .child(crate::i18n::tr("New window"))
                     .on_click(|_, _, cx| cx.dispatch_action(&NewWindow)),
             )
-            .with_animation("sidebar-in", Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta))
             .into_any_element()
     }
 
@@ -1343,7 +1363,17 @@ impl Render for Workspace {
         let header = self.header(window, cx);
         let tabs = self.tab_strip(cx);
         let modes = self.mode_bar(window.viewport_size().width.into(), cx);
-        let sidebar = self.sidebar.then(|| self.sidebar(cx));
+        // Move an overlay, never reflow a long document on every animation frame.
+        let slide = self.slide_position(std::time::Instant::now());
+        if self.sidebar_slide.is_some() { window.request_animation_frame(); }
+        let docked = self.sidebar && window.viewport_size().width >= px(800.0);
+        let sidebar = (slide > 0.0).then(|| {
+            let offset = px(320.0 * (slide - 1.0));
+            div().id("sidebar-drawer").occlude().absolute().top_0().bottom_0()
+                .when(crate::i18n::rtl(), |d| d.right(offset))
+                .when(!crate::i18n::rtl(), |d| d.left(offset))
+                .w(px(320.0)).child(self.sidebar(cx))
+        });
         let note = self.current().cloned();
         let find = self.find_open.then(|| self.find_bar(cx));
         let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
@@ -1442,7 +1472,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ModeRead, window, cx| this.set_mode(Mode::Read, window, cx)))
             .on_action(cx.listener(|this, _: &ModeSplit, window, cx| this.set_mode(Mode::Split, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-                this.sidebar = !this.sidebar;
+                this.set_sidebar(!this.sidebar);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ExportPdf, window, cx| this.export_pdf(window, cx)))
@@ -1474,7 +1504,9 @@ impl Render for Workspace {
                     .ui_row()
                     .flex_1()
                     .min_h(px(0.0))
-                    .children(sidebar)
+                    .relative()
+                    .overflow_hidden()
+                    .when(docked, |d| d.child(div().w(px(320.0)).flex_none()))
                     .child(
                         div()
                             .relative()
@@ -1483,7 +1515,8 @@ impl Render for Workspace {
                             .h_full()
                             .children(note)
                             .children(find.map(|bar| div().absolute().top(px(14.0)).ui_end(px(24.0)).child(bar))),
-                    ),
+                    )
+                    .children(sidebar),
             )
             .children(settings)
             .children(switcher)
