@@ -350,6 +350,16 @@ impl NoteView {
         self.text != self.saved_text
     }
 
+    /// Large inactive documents can retain hundreds of MiB in shaped text.
+    /// Drop only reconstructible page data, keeping the edit and scroll state.
+    pub fn release_large_layout(&mut self) {
+        if self.text.len() < 256 * 1024 { return; }
+        for pane in [&mut self.reader, &mut self.editor] {
+            *pane = Pane { scroll: pane.scroll, ..Pane::default() };
+        }
+        self._pictures = None;
+    }
+
     pub fn invalidate_reading(&mut self, cx: &mut Context<Self>) {
         self.reader.built = None;
         self.editor.built = None;

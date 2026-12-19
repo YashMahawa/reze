@@ -104,7 +104,8 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         out.push(line_start..text.len());
         out
     };
-    for line in lines {
+    let indexed = spans_by_line(&lines, &spans);
+    for (line, line_spans) in lines.into_iter().zip(indexed) {
         if line.start < skip_until {
             continue;
         }
@@ -139,7 +140,6 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             page.items.push(item);
             continue;
         }
-        let line_spans: Vec<&smd_document::LiveSpan> = spans.iter().filter(|s| s.bytes.start < line.end.max(line.start + 1) && s.bytes.end > line.start).collect();
         let mut paragraph = Paragraph { pieces: Vec::new(), leading: cx.leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: em };
         let mut base = cx.body();
         let mut above = 0.0;
@@ -514,5 +514,35 @@ mod tests {
     #[test]
     fn characters_map_to_bytes() {
         assert_eq!(super::char_to_byte("aé$x$", &[0, 2, 5]), vec![0, 3, 6]);
+    }
+}
+
+/// Index once per build instead of rescanning every span on every line.
+/// Preserve parser order for overlapping styles and the newline of an empty row.
+fn spans_by_line<'a>(lines: &[Range<usize>], spans: &'a [smd_document::LiveSpan]) -> Vec<Vec<&'a smd_document::LiveSpan>> {
+    let mut indexed = vec![Vec::new(); lines.len()];
+    for span in spans {
+        let start = lines.partition_point(|line| line.end.max(line.start + 1) <= span.bytes.start);
+        for index in start..lines.len() {
+            if lines[index].start >= span.bytes.end { break; }
+            indexed[index].push(span);
+        }
+    }
+    indexed
+}
+
+#[test]
+fn style_index_matches_intersection_in_parser_order() {
+    let text = "# عربي\n\n- **one**\n  - two _italic_\n\n> quoted\n> second\n";
+    let (spans, _) = smd_document::live_layout(text, true);
+    let mut start = 0;
+    let lines: Vec<_> = text.split('\n').map(|line| {
+        let range = start..start + line.len();
+        start = range.end + 1;
+        range
+    }).collect();
+    for (line, actual) in lines.iter().zip(spans_by_line(&lines, &spans)) {
+        let expected: Vec<_> = spans.iter().filter(|s| s.bytes.start < line.end.max(line.start + 1) && s.bytes.end > line.start).collect();
+        assert_eq!(actual, expected);
     }
 }

@@ -205,6 +205,7 @@ impl Workspace {
         if self.tabs.len() == 1 && self.tabs[0].read(cx).path.is_none() && !self.tabs[0].read(cx).dirty() && self.tabs[0].read(cx).text.is_empty() {
             self.tabs.clear();
         }
+        self.release_inactive(cx);
         self.tabs.push(view);
         self.active = self.tabs.len() - 1;
         self.focus_note(window, cx);
@@ -222,9 +223,7 @@ impl Workspace {
     pub fn open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let same = |other: &Path| other == path || (other.canonicalize().ok().is_some() && other.canonicalize().ok() == path.canonicalize().ok());
         if let Some(index) = self.tabs.iter().position(|tab| tab.read(cx).path.as_deref().is_some_and(same)) {
-            self.active = index;
-            self.focus_note(window, cx);
-            cx.notify();
+            self.activate(index, window, cx);
             return;
         }
         let palette = self.palette.clone();
@@ -369,8 +368,15 @@ impl Workspace {
         self.activate(index, window, cx);
     }
 
+    fn release_inactive(&self, cx: &mut Context<Self>) {
+        if let Some(view) = self.current() {
+            view.update(cx, |view, _| view.release_large_layout());
+        }
+    }
+
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index < self.tabs.len() {
+            if index != self.active { self.release_inactive(cx); }
             self.active = index;
             self.focus_note(window, cx);
             cx.notify();
