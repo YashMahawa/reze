@@ -58,7 +58,8 @@ jobs:
         run: |
           Xvfb :99 -screen 0 1600x1000x24 &
           sleep 2
-          DISPLAY=:99 sh desktop/gpui/scripts/smoke.sh target/release/reze gpui-linux
+          rustc --edition=2021 desktop/gpui/scripts/smoke.rs -o target/smoke
+          DISPLAY=:99 target/smoke target/release/reze gpui-linux
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -90,7 +91,9 @@ jobs:
           cargo build --locked --release --manifest-path desktop/linux-gtk/Cargo.toml
           cargo build --locked --release --manifest-path smd-core/Cargo.toml --bin smd-engine
       - name: Idle memory with the smoke test's note
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- sh desktop/gpui/scripts/gtk-memory.sh target/release/reze target/release/smd-engine gtk-memory
+        run: |
+          rustc --edition=2021 desktop/gpui/scripts/smoke.rs -o target/smoke
+          xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- target/smoke target/release/reze gtk-memory target/release/smd-engine
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -115,7 +118,9 @@ jobs:
       - name: Release build
         run: cargo build --locked --release --manifest-path desktop/gpui/Cargo.toml
       - name: Smoke run in every mode, with screenshots
-        run: sh desktop/gpui/scripts/smoke.sh target/release/reze gpui-macos
+        run: |
+          rustc --edition=2021 desktop/gpui/scripts/smoke.rs -o target/smoke
+          target/smoke target/release/reze gpui-macos
       - uses: actions/upload-artifact@v4
         if: always()
         with:
