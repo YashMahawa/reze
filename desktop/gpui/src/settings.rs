@@ -2,7 +2,7 @@
 
 /// Whether notes with a file save themselves after edits (on unless turned off).
 pub fn autosave() -> bool {
-    crate::theme::load()["autosave"].as_bool().unwrap_or(true)
+    flag("autosave", true)
 }
 
 /// The mode new notes open in: the one last chosen (GTK keeps it too).
@@ -52,4 +52,36 @@ pub fn typewriter() -> bool {
 pub fn set_typewriter(on: bool) {
     TYPEWRITER.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
     let _ = crate::theme::save("typewriter", serde_json::Value::Bool(on));
+}
+
+/// On/off settings read once and kept (they're asked on every key press),
+/// until changed here.
+static FLAGS: std::sync::Mutex<Option<std::collections::HashMap<&'static str, bool>>> = std::sync::Mutex::new(None);
+
+pub fn flag(key: &'static str, default: bool) -> bool {
+    let mut flags = FLAGS.lock().unwrap();
+    *flags.get_or_insert_with(Default::default).entry(key).or_insert_with(|| crate::theme::load()[key].as_bool().unwrap_or(default))
+}
+
+pub fn set_flag(key: &'static str, on: bool) {
+    let _ = crate::theme::save(key, serde_json::Value::Bool(on));
+    FLAGS.lock().unwrap().get_or_insert_with(Default::default).insert(key, on);
+    if key == "typewriter" {
+        set_typewriter(on);
+    }
+}
+
+/// Typed brackets, quotes, backticks and $ get their partner (GTK's AutoPair).
+pub fn auto_pair() -> bool {
+    flag("autoPair", true)
+}
+
+/// Pasted text has validated LaTeX and escaped Markdown repaired (GTK's LatexAutofix).
+pub fn latex_autofix() -> bool {
+    flag("latexAutofix", true)
+}
+
+/// A pasted YouTube link becomes a thumbnail card (GTK's YouTubeCards).
+pub fn youtube_cards() -> bool {
+    flag("youtubeCards", true)
 }

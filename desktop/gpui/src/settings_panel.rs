@@ -57,6 +57,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
     let content = match page {
         0 => appearance(&p, cx),
         1 => reading(&p, cx),
+        2 => writing(&p, cx),
         9 => shortcuts(&p),
         10 => about(&p),
         _ => section(&p, PAGES[page].0, "This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply.", Vec::new()),
@@ -80,8 +81,9 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
             div()
                 .relative()
                 .flex_1()
+                .min_w(px(0.0))
                 .h_full()
-                .child(div().id("settings-scroll").size_full().overflow_y_scroll().px(px(52.0)).py(px(40.0)).child(content))
+                .child(div().id("settings-scroll").size_full().overflow_y_scroll().overflow_x_hidden().px(px(52.0)).py(px(40.0)).child(div().w_full().min_w(px(0.0)).child(content)))
                 .child(
                     div().absolute().top(px(16.0)).right(px(16.0)).child(
                         crate::chrome::icon_button("settings-close", "X", "Close", &p, crate::chrome::act(cx, |this, _, cx| this.close_settings(cx))),
@@ -224,6 +226,81 @@ fn appearance(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             card(p, "Expressive motion", div().flex().items_center().justify_between().child(div().text_color(p.muted).child("Springy transitions. Off when the desktop turns animations off.")).child(toggle)),
         ],
     )
+}
+
+/// GTK's Writing page: the switches this app acts on, as Material switch
+/// tiles, kept in the same settings as the GTK app.
+fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    use gpui_material_components::SwitchTile;
+    let tile = |id: &'static str, key: &'static str, title: &'static str, about: &'static str, on: bool, cx: &mut Context<Workspace>| {
+        let weak = cx.entity().downgrade();
+        SwitchTile::new(id, title, on)
+            .supporting(about)
+            .on_change(move |next, _, cx| {
+                crate::settings::set_flag(key, next);
+                let _ = weak.update(cx, |_, cx| cx.notify());
+            })
+            .into_any_element()
+    };
+    let list = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(22.0))
+        .overflow_hidden()
+        .bg(p.surface_low)
+        .child(tile(
+            "writing-autosave",
+            "autosave",
+            "Autosave",
+            "Notes with a file are saved a moment after you stop typing.",
+            crate::settings::autosave(),
+            cx,
+        ))
+        .child(tile(
+            "writing-typewriter",
+            "typewriter",
+            "Typewriter scrolling",
+            "The line you're writing stays in the middle of the page.",
+            crate::settings::typewriter(),
+            cx,
+        ));
+    let assistance = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(22.0))
+        .overflow_hidden()
+        .bg(p.surface_low)
+        .child(tile(
+            "writing-autofix",
+            "latexAutofix",
+            "LaTeX autofix on paste",
+            "Repairs validated LaTeX and escaped Markdown in pasted text (ChatGPT-style \\( \\) and \\[ \\] delimiters). Code, links and currency are protected; Undo restores the paste.",
+            crate::settings::latex_autofix(),
+            cx,
+        ))
+        .child(tile(
+            "writing-pairs",
+            "autoPair",
+            "Auto-pair brackets and quotes",
+            "Typing an opening bracket, quote, backtick or $ adds its partner.",
+            crate::settings::auto_pair(),
+            cx,
+        ));
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(div().text_size(px(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Writing"))
+        .child(list)
+        .child(div().pt(px(18.0)).text_size(px(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Writing assistance"))
+        .child(assistance)
+        .child(div().pt(px(6.0)).text_size(px(14.0)).text_color(p.muted).child(
+            "Review LaTeX repairs (the wrench button in the toolbar) lists every suggested fix in the open note before anything changes.",
+        ))
+        .into_any_element()
 }
 
 fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {

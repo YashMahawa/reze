@@ -1181,8 +1181,13 @@ impl NoteView {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             let selection = self.text[self.selection.clone()].to_owned();
             let before = self.text[..self.selection.start].to_owned();
-            // A pasted address over selected words becomes a link, as GTK.
-            let text = smd_document::editing::paste_text(&text, &selection, &before, true).unwrap_or(text);
+            // A pasted address over selected words becomes a link, and
+            // pasted LaTeX is repaired, as GTK does.
+            let text = match smd_document::editing::paste_text(&text, &selection, &before, crate::settings::youtube_cards()) {
+                Some(link) => link,
+                None if crate::settings::latex_autofix() => smd_document::repair::repair_pasted(&text, &before),
+                None => text,
+            };
             self.replace_selection(&text.replace("\r\n", "\n"), "paste", cx);
         }
     }
@@ -1383,7 +1388,7 @@ impl EntityInputHandler for NoteView {
         // Typed pairs: ( → (|), and stepping over a typed closer.
         let mut chars = text.chars();
         if let (Some(ch), None) = (chars.next(), chars.next()) {
-            if range.is_empty() && self.marked.is_none() {
+            if range.is_empty() && self.marked.is_none() && crate::settings::auto_pair() {
                 let (before, after) = (&self.text[..range.start], &self.text[range.start..]);
                 if let Some(pair) = smd_document::editing::type_pair(ch, before, after) {
                     let back: usize = before.chars().rev().take(pair.delete_before).map(char::len_utf8).sum();
