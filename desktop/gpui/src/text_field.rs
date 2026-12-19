@@ -91,6 +91,14 @@ impl TextField {
         cx.notify();
     }
 
+    /// Replace the text with the caret at its end (a value shown, not typed).
+    pub fn show_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.text = text.to_owned();
+        self.selection = self.text.len()..self.text.len();
+        self.reversed = false;
+        cx.notify();
+    }
+
     pub fn set_colors(&mut self, ink: Hsla, muted: Hsla, accent: Hsla) {
         self.ink = ink;
         self.muted = muted;

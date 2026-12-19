@@ -23,9 +23,9 @@ const LIMIT: u64 = 2 * 1024 * 1024 + 256;
 pub const SCHEMES: [(&str, &str); 4] =
     [("system", "System"), ("light", "Light"), ("dark", "Dark"), ("black", "Pure black")];
 
-/// Theme colours in Settings order, as the GTK app offers them (without its
-/// custom seed picker; a custom seed in the file is still honoured).
-pub const ACCENTS: [(&str, &str); 10] = [
+/// Theme colours in Settings order, as the GTK app offers them, ending with a
+/// custom seed whose picker opens under the swatches.
+pub const ACCENTS: [(&str, &str); 11] = [
     ("system", "System accent"),
     ("red", "Reze red"),
     ("blue", "Blue"),
@@ -36,10 +36,11 @@ pub const ACCENTS: [(&str, &str); 10] = [
     ("fuchsia", "Fuchsia"),
     ("marigold", "Marigold"),
     ("lazy-sunday", "Lazy Sunday"),
+    ("custom", "Custom"),
 ];
 
 /// The named accents as Material seeds (the GTK app's `ACCENT_SEEDS`).
-const ACCENT_SEEDS: &[(&str, &str)] = &[
+pub const ACCENT_SEEDS: &[(&str, &str)] = &[
     ("red", "#c42424"),
     ("blue", "#386aaf"),
     ("green", "#386a57"),
@@ -49,7 +50,7 @@ const ACCENT_SEEDS: &[(&str, &str)] = &[
 ];
 
 /// Reze red: the accent when nothing else gives one.
-const DEFAULT_SEED: &str = "#c42424";
+pub const DEFAULT_SEED: &str = "#c42424";
 
 /// Multicolour palettes and the one preset theme, Lazy Sunday.
 const PALETTE_SOURCES: [(&str, &str); 5] = [
@@ -61,7 +62,7 @@ const PALETTE_SOURCES: [(&str, &str); 5] = [
 ];
 
 /// A palette's document, parsed the first time it is asked for.
-fn palette(id: &str) -> Option<&'static Value> {
+pub fn palette(id: &str) -> Option<&'static Value> {
     static DOCS: [OnceLock<Value>; 5] = [const { OnceLock::new() }; 5];
     let index = PALETTE_SOURCES.iter().position(|(name, _)| *name == id)?;
     let doc = DOCS[index].get_or_init(|| serde_json::from_str(PALETTE_SOURCES[index].1).unwrap_or(Value::Null));

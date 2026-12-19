@@ -55,7 +55,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
         );
     }
     let content = match page {
-        0 => appearance(&p, cx),
+        0 => appearance(&p, workspace, cx),
         1 => reading(&p, cx),
         2 => writing(&p, cx),
         3 => language(&p, cx),
@@ -169,43 +169,55 @@ fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static s
     row.into_any_element()
 }
 
-fn appearance(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let value = crate::theme::load();
     let scheme = crate::theme::chosen_scheme(&value).to_owned();
     let accent = crate::theme::accent(&value).to_owned();
+    let custom_seed = crate::seed::seed_of(&accent);
+    // A theme document chooses its own colours, as GTK greys the swatches.
+    let themed = value["theme"]["variants"].is_object();
     let schemes = segmented(p, "scheme", &crate::theme::SCHEMES, &scheme, "scheme", cx);
-    let mut swatches = div().flex().flex_wrap().gap(px(12.0));
-    for (index, (id, _label)) in crate::theme::ACCENTS.iter().enumerate() {
-        let on = *id == accent;
-        let sample = Palette::resolve(&json!({ "accent": id, "scheme": if p.dark { "dark" } else { "light" } }), p.dark);
+    let mut swatches = div().flex().flex_wrap().gap(px(8.0)).when(themed, |d| d.opacity(0.42));
+    for (index, (id, label)) in crate::theme::ACCENTS.iter().enumerate() {
+        let on = if *id == "custom" { custom_seed.is_some() } else { *id == accent };
         let id = *id;
+        let primary = p.primary;
         swatches = swatches.child(
-            div()
+            crate::theme_controls::swatch(id, on, p.dark, p)
                 .id(("accent", index))
-                .size(px(48.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .border_2()
-                .border_color(if on { p.text } else { gpui::transparent_black() })
-                .child(
-                    div()
-                        .size(px(40.0))
-                        .rounded_full()
-                        .overflow_hidden()
-                        .flex()
-                        .child(div().w_1_2().h_full().bg(sample.primary))
-                        .child(div().w_1_2().h_full().bg(sample.primary_container)),
-                )
+                .when(!themed, |d| d.cursor_pointer())
+                .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr(label).into())).into())
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    save("accent", json!(id), cx, true);
-                    this.settings_changed(window, cx);
+                    if themed {
+                        return;
+                    }
+                    let current = crate::theme::accent(&crate::theme::load()).to_owned();
+                    let next = if id == "custom" {
+                        if crate::seed::seed_of(&current).is_some() {
+                            current.clone()
+                        } else {
+                            let rgba = primary.to_rgb();
+                            let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
+                            crate::seed::hex(crate::seed::near((channel(rgba.r) << 16) | (channel(rgba.g) << 8) | channel(rgba.b)))
+                        }
+                    } else {
+                        id.to_owned()
+                    };
+                    if next != current {
+                        save("accent", json!(next), cx, true);
+                        this.settings_changed(window, cx);
+                    } else {
+                        cx.notify();
+                    }
                 })),
         );
     }
-    let accent_name = crate::theme::ACCENTS.iter().find(|(id, _)| *id == accent).map_or(crate::i18n::tr("Custom"), |(_, label)| crate::i18n::tr(label));
+    let accent_name = if custom_seed.is_some() {
+        crate::i18n::tr("Custom")
+    } else {
+        crate::theme::ACCENTS.iter().find(|(id, _)| *id == accent).map_or(crate::i18n::tr("Custom"), |(_, label)| crate::i18n::tr(label))
+    };
+    let picker = custom_seed.filter(|_| !themed).map(|seed| workspace.seed_picker(seed, cx));
     let motion_on = crate::theme::expressive();
     let toggle = div()
         .id("motion")
@@ -222,17 +234,96 @@ fn appearance(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             let _ = crate::theme::set_expressive(!motion_on);
             this.settings_changed(window, cx);
         }));
+    let colors = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(swatches)
+        .child(div().text_color(p.muted).child(accent_name.to_owned()))
+        .children(picker)
+        .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
+            "Each color tints the whole app, paper included. System follows your desktop accent; multicolor palettes add a quiet background pattern.",
+        )));
     section(
         p,
         crate::i18n::tr("Appearance"),
         crate::i18n::tr("System follows your desktop colors. Fullscreen can have a different theme."),
         vec![
             card(p, crate::i18n::tr("Workspace theme"), schemes),
-            card(p, crate::i18n::tr("Theme color"), div().flex().flex_col().gap(px(10.0)).child(swatches).child(div().text_color(p.muted).child(accent_name.to_owned()))),
+            card(p, crate::i18n::tr("Theme color"), colors),
             card(p, crate::i18n::tr("Expressive motion"), div().flex().items_center().justify_between().child(div().text_color(p.muted).child(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))).child(toggle)),
+            custom_theme(p, &value, cx),
             media_card(p, cx),
         ],
     )
+}
+
+/// GTK's Custom theme: a preset or an imported theme document, which wins
+/// over the theme colour, and the files to make one.
+fn custom_theme(p: &Palette, value: &serde_json::Value, cx: &mut Context<Workspace>) -> AnyElement {
+    use gpui_material_components::{ChoiceOption, ChoiceTile};
+    let presets = crate::theme_controls::presets();
+    let theme = &value["theme"];
+    let active = theme.is_object() && theme["variants"].is_object();
+    let mut options = vec![ChoiceOption::new("builtin", crate::i18n::tr("Built-in appearance"))];
+    for (index, preset) in presets.iter().enumerate() {
+        options.push(ChoiceOption::new(SharedString::from(format!("preset-{index}")), crate::theme_controls::name(preset).to_owned()));
+    }
+    let chosen = if !active {
+        "builtin".to_owned()
+    } else if let Some(index) = presets.iter().position(|preset| preset == theme) {
+        format!("preset-{index}")
+    } else {
+        // An imported theme shows as its own choice, as GTK's show_custom.
+        options.push(ChoiceOption::new("imported", crate::theme_controls::name(theme).to_owned()));
+        "imported".to_owned()
+    };
+    let weak = cx.entity().downgrade();
+    let tile = ChoiceTile::new("theme-preset", crate::i18n::tr("Theme preset"), options, SharedString::from(chosen)).on_select(move |id, window, cx| {
+        let next = match id.as_ref() {
+            "builtin" => serde_json::Value::Null,
+            "imported" => return,
+            other => other.strip_prefix("preset-").and_then(|n| n.parse::<usize>().ok()).and_then(|n| presets.get(n)).cloned().unwrap_or_default(),
+        };
+        let _ = crate::theme::save("theme", next);
+        let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+    });
+    let active_name = if active { crate::theme_controls::name(theme).to_owned() } else { crate::i18n::tr("Built-in appearance").to_owned() };
+    let actions = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(8.0))
+        .child(crate::chrome::text_button("theme-import", crate::i18n::tr("Import theme…"), p, crate::chrome::act(cx, |this, window, cx| this.import_theme(window, cx))))
+        .child(crate::chrome::text_button("theme-export", crate::i18n::tr("Export template…"), p, crate::chrome::act(cx, |this, window, cx| this.export_theme(window, cx))))
+        .child(crate::chrome::text_button("theme-guide", crate::i18n::tr("Authoring guide"), p, crate::chrome::act(cx, |this, window, cx| this.open_theme_guide(window, cx))));
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(div().pt(px(8.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Custom theme")))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .rounded(px(22.0))
+                .overflow_hidden()
+                .bg(p.surface_low)
+                .child(tile)
+                .child(
+                    div()
+                        .px(px(20.0))
+                        .py(px(14.0))
+                        .flex()
+                        .justify_between()
+                        .gap(px(12.0))
+                        .child(div().child(crate::i18n::tr("Active theme")))
+                        .child(div().text_color(p.muted).child(active_name)),
+                ),
+        )
+        .child(actions)
+        .into_any_element()
 }
 
 /// GTK's Images & diagrams: how pictures and diagrams meet the theme, as

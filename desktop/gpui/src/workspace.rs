@@ -69,6 +69,10 @@ pub struct Workspace {
     pub storage_message: Option<SharedString>,
     /// Settings › Python, made when the page first opens.
     pub python_page: Option<Entity<crate::python_page::PythonPage>>,
+    /// Settings › Appearance's custom colour picker, while Custom is chosen.
+    pub seed_picker: Option<(Entity<crate::seed_picker::SeedPicker>, Subscription)>,
+    /// A setting saved where no window was at hand: applied on next render.
+    pending_settings: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -116,6 +120,8 @@ impl Workspace {
             storage_rows: None,
             storage_message: None,
             python_page: None,
+            seed_picker: None,
+            pending_settings: false,
             more_open: false,
             repair: None,
             export: None,
@@ -1243,6 +1249,9 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Accessibility › Interface text size: unsized chrome text grows too.
         window.set_rem_size(crate::theme::ui(16.0));
+        if std::mem::take(&mut self.pending_settings) {
+            self.settings_changed(window, cx);
+        }
         let p = self.palette.clone();
         if let Some(view) = self.current() {
             let title = view.read(cx).title();
@@ -1740,6 +1749,86 @@ impl Workspace {
         self.recording = None;
         self.settings_open = false;
         cx.notify();
+    }
+
+    /// The custom colour picker for `seed`, made the first time Custom is
+    /// shown; its choices save the accent as GTK's picker does.
+    pub fn seed_picker(&mut self, seed: crate::seed::Rgb, cx: &mut Context<Self>) -> Entity<crate::seed_picker::SeedPicker> {
+        if let Some((picker, _)) = &self.seed_picker {
+            let palette = self.palette.clone();
+            picker.update(cx, |picker, cx| {
+                picker.palette = palette;
+                picker.show(seed, cx);
+            });
+            return picker.clone();
+        }
+        let palette = self.palette.clone();
+        let picker = cx.new(|cx| crate::seed_picker::SeedPicker::new(palette, seed, cx));
+        let events = cx.subscribe(&picker, |this: &mut Self, _, event: &crate::seed_picker::SeedEvent, cx| {
+            let accent = match event {
+                crate::seed_picker::SeedEvent::Apply(rgb) => crate::seed::hex(*rgb),
+                crate::seed_picker::SeedEvent::Reset => "red".to_owned(),
+            };
+            let _ = crate::theme::save("accent", serde_json::json!(accent));
+            if matches!(event, crate::seed_picker::SeedEvent::Reset) {
+                this.seed_picker = None;
+            }
+            this.pending_settings = true;
+            cx.notify();
+        });
+        self.seed_picker = Some((picker.clone(), events));
+        picker
+    }
+
+    /// Import theme…: a theme file checked by the shared validator.
+    pub fn import_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(crate::i18n::tr("Import Reze theme").into()) });
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut paths))) = paths.await else { return };
+            let Some(path) = paths.pop() else { return };
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| match crate::theme_controls::import(&path) {
+                    Ok(theme) => {
+                        let _ = crate::theme::save("theme", theme);
+                        this.settings_changed(window, cx);
+                    }
+                    Err(message) => this.notify_text(message, window, cx),
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Export template…: the active theme, or a starter file.
+    pub fn export_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (theme, name) = crate::theme_controls::export_target(&crate::theme::load());
+        let directory = self.folder.clone().or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
+        let chosen = cx.prompt_for_new_path(&directory, Some(&name));
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = chosen.await else { return };
+            let text = serde_json::to_string_pretty(&theme).unwrap_or_default() + "\n";
+            let message = match std::fs::write(&path, text) {
+                Ok(()) => crate::i18n::trf("Exported {name}", &[("name", &path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())]),
+                Err(error) => crate::i18n::trf("Could not export the note. {error}", &[("error", &error.to_string())]),
+            };
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| this.notify_text(message, window, cx));
+            });
+        })
+        .detach();
+    }
+
+    /// The theme authoring reference, opened as a note tab.
+    pub fn open_theme_guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match crate::theme_controls::guide_path() {
+            Ok(path) => {
+                self.close_settings(cx);
+                self.open_path(&path, window, cx);
+            }
+            Err(error) => self.notify_text(crate::i18n::trf("Could not open link. {error}", &[("error", &error.to_string())]), window, cx),
+        }
     }
 
     /// Settings changed something every window shows: read them again.
