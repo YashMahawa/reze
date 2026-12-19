@@ -280,6 +280,7 @@ impl Render for ExportDialog {
             );
         div()
             .id("export-scrim")
+            .occlude()
             .absolute()
             .inset_0()
             .flex()

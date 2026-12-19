@@ -12,6 +12,7 @@ mod fonts;
 mod gtk_ini;
 mod live;
 mod material;
+mod media;
 mod menus;
 mod motion;
 mod note_view;

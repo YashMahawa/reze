@@ -36,11 +36,61 @@ pub struct Look {
     pub paper: [u8; 3],
     pub ink: [u8; 3],
     pub dark: bool,
+    /// GTK's Diagram appearance (Settings › Appearance); Auto here.
+    pub mode: Mode,
+}
+
+/// GTK's `MediaMode`: how pictures and diagrams meet the theme. Auto and
+/// Monochrome recolour an SVG paint by paint; Invert and Contrast are
+/// pixel passes the app applies after rasterising.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Mode {
+    Original,
+    Invert,
+    #[default]
+    Auto,
+    Monochrome,
+    Contrast,
+}
+
+impl Mode {
+    /// GTK's choices: the label it shows and the id it keeps.
+    pub const CHOICES: [(&'static str, &'static str); 5] = [
+        ("Original", "original"),
+        ("Invert in dark themes", "invert"),
+        ("Auto adapt to theme", "auto"),
+        ("Theme monochrome", "monochrome"),
+        ("Separate from theme", "contrast"),
+    ];
+
+    pub fn read(value: &str) -> Self {
+        match value {
+            "original" => Self::Original,
+            "invert" => Self::Invert,
+            "monochrome" => Self::Monochrome,
+            "contrast" => Self::Contrast,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Original => "original",
+            Self::Invert => "invert",
+            Self::Auto => "auto",
+            Self::Monochrome => "monochrome",
+            Self::Contrast => "contrast",
+        }
+    }
 }
 
 impl Look {
     pub fn new(paper: [u8; 3], accent: [u8; 3], dark: bool) -> Self {
-        Self { paper, ink: media_ink(paper, accent), dark }
+        Self { paper, ink: media_ink(paper, accent), dark, mode: Mode::Auto }
+    }
+
+    pub fn with_mode(self, mode: Mode) -> Self {
+        Self { mode, ..self }
     }
 
     /// GTK's `Look::mermaid`: greys stepped from the paper toward the text.
@@ -82,7 +132,13 @@ fn media_ink(paper: [u8; 3], accent: [u8; 3]) -> [u8; 3] {
 /// An SVG recoloured for the page; the source as is when the themer
 /// declines it (too large, unsupported stylesheet).
 pub fn themed(svg: &str, look: &Look) -> String {
-    crate::svg_theme::adapt(svg, look.paper, look.ink, false).unwrap_or_else(|| svg.to_owned())
+    let monochrome = match look.mode {
+        Mode::Auto => false,
+        Mode::Monochrome => true,
+        // Original keeps the file; Invert and Contrast work on pixels.
+        Mode::Original | Mode::Invert | Mode::Contrast => return svg.to_owned(),
+    };
+    crate::svg_theme::adapt(svg, look.paper, look.ink, monochrome).unwrap_or_else(|| svg.to_owned())
 }
 
 /// The picture a fenced block draws, as SVG, or `None` when it does not
@@ -174,7 +230,7 @@ pub fn fit_block(language: &str, natural: (f64, f64), width: f64, max_height: f6
 mod tests {
     use super::*;
 
-    const LIGHT: Look = Look { paper: [255, 255, 255], ink: [56, 106, 175], dark: false };
+    const LIGHT: Look = Look { paper: [255, 255, 255], ink: [56, 106, 175], dark: false, mode: Mode::Auto };
 
     fn dark() -> Look {
         Look::new([28, 22, 18], [242, 196, 146], true)

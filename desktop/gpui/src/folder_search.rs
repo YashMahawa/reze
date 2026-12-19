@@ -459,6 +459,7 @@ impl Render for FolderSearch {
             );
         div()
             .id("search-scrim")
+            .occlude()
             .absolute()
             .inset_0()
             .flex()

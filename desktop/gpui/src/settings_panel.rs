@@ -93,6 +93,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
         .with_animation("settings-in", Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta).mt(px(24.0 * (1.0 - delta))));
     div()
         .id("settings-scrim")
+            .occlude()
         .absolute()
         .inset_0()
         .flex()
@@ -224,8 +225,46 @@ fn appearance(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             card(p, "Workspace theme", schemes),
             card(p, "Theme color", div().flex().flex_col().gap(px(10.0)).child(swatches).child(div().text_color(p.muted).child(accent_name.to_owned()))),
             card(p, "Expressive motion", div().flex().items_center().justify_between().child(div().text_color(p.muted).child("Springy transitions. Off when the desktop turns animations off.")).child(toggle)),
+            media_card(p, cx),
         ],
     )
+}
+
+/// GTK's Images & diagrams: how pictures and diagrams meet the theme, as
+/// two Material choice tiles kept in the same settings as GTK.
+fn media_card(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    use gpui_material_components::{ChoiceOption, ChoiceTile};
+    use crate::media::Mode;
+    let tile = |vector: bool, title: &'static str, cx: &mut Context<Workspace>| {
+        let weak = cx.entity().downgrade();
+        let options = Mode::CHOICES.iter().map(|(label, id)| ChoiceOption::new(*id, *label));
+        ChoiceTile::new(if vector { "media-diagrams" } else { "media-images" }, title, options, crate::media::mode(vector).id())
+            .on_select(move |id, window, cx| {
+                crate::media::set_mode(vector, Mode::read(&id));
+                let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+            })
+            .into_any_element()
+    };
+    let tiles = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(22.0))
+        .overflow_hidden()
+        .bg(p.surface_low)
+        .child(tile(false, "Image appearance", cx))
+        .child(tile(true, "Diagram appearance", cx));
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(div().pt(px(8.0)).text_size(px(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Images & diagrams"))
+        .child(div().text_size(px(14.0)).text_color(p.muted).child(
+            "Auto adapts neutral ink and paper, preserving readable colours. Theme monochrome recolours the whole image. Separation keeps original colours and adds a readable backing. Original files and PDF exports are unchanged.",
+        ))
+        .child(tiles)
+        .into_any_element()
 }
 
 /// GTK's Writing page: the switches this app acts on, as Material switch

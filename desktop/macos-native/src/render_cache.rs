@@ -513,12 +513,47 @@ thread_local! {
     static OPTIONS: usvg::Options<'static> = {
         let mut options = usvg::Options::default();
         options.image_href_resolver.resolve_string = Box::new(|_, _| None);
-        options.font_family = "Helvetica Neue".to_owned();
-        let fonts = options.fontdb_mut();
-        fonts.load_system_fonts();
-        fonts.set_sans_serif_family("Helvetica Neue");
-        fonts.set_serif_family("Times New Roman");
-        fonts.set_monospace_family("Menlo");
+        #[cfg(target_os = "macos")]
+        {
+            options.font_family = "Helvetica Neue".to_owned();
+            let fonts = options.fontdb_mut();
+            fonts.load_system_fonts();
+            fonts.set_sans_serif_family("Helvetica Neue");
+            fonts.set_serif_family("Times New Roman");
+            fonts.set_monospace_family("Menlo");
+        }
+        // Elsewhere (the GPUI build on Linux) the generic families as
+        // fontconfig resolves them, as the GTK app picks them, so unstyled
+        // SVG text draws in the serif face a browser would use.
+        #[cfg(not(target_os = "macos"))]
+        {
+            let fonts = options.fontdb_mut();
+            fonts.load_system_fonts();
+            let pick = |fonts: &usvg::fontdb::Database, generic: &str, fallbacks: &[&str]| {
+                std::process::Command::new("fc-match")
+                    .args(["-f", "%{family[0]}", generic])
+                    .output()
+                    .ok()
+                    .and_then(|output| String::from_utf8(output.stdout).ok())
+                    .filter(|family| !family.trim().is_empty())
+                    .into_iter()
+                    .chain(fallbacks.iter().map(|family| (*family).to_owned()))
+                    .find(|family| fonts.faces().any(|face| face.families.iter().any(|(name, _)| name == family)))
+            };
+            let serif = pick(fonts, "serif", &["Noto Serif", "DejaVu Serif", "Liberation Serif"]);
+            let sans = pick(fonts, "sans-serif", &["Noto Sans", "DejaVu Sans", "Liberation Sans"]);
+            let mono = pick(fonts, "monospace", &["Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono"]);
+            if let Some(family) = &serif {
+                fonts.set_serif_family(family.clone());
+            }
+            if let Some(family) = &sans {
+                fonts.set_sans_serif_family(family.clone());
+            }
+            if let Some(family) = mono {
+                fonts.set_monospace_family(family);
+            }
+            options.font_family = serif.or(sans).unwrap_or_else(|| "serif".to_owned());
+        }
         options
     };
 }
@@ -653,7 +688,7 @@ mod tests {
 
     #[test]
     fn svg_blocks_get_their_natural_size_then_rasterise_at_any_size() {
-        let look = crate::visual::Look { paper: [255, 255, 255], ink: [0, 0, 0], dark: false };
+        let look = crate::visual::Look { paper: [255, 255, 255], ink: [0, 0, 0], dark: false, mode: crate::visual::Mode::Auto };
         let key = SvgKey::Block { language: "svg".into(), source: r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>"#.into(), look };
         run_now(vec![Job::Svg(key.clone())]);
         let Got::Ready(svg) = lookup_svg(&key) else { panic!("svg") };

@@ -79,6 +79,8 @@ struct BuildKey {
     palette: u64,
     size: u32,
     landed: u64,
+    /// Settings › Images & diagrams, so a new choice redraws pictures.
+    media: u64,
 }
 
 struct UndoStep {
@@ -858,6 +860,7 @@ impl NoteView {
             palette: self.palette_key,
             size: (size * 100.0) as u32,
             landed: crate::render_cache::landed(),
+            media: crate::media::generation(),
         };
         let folder = read::folder_of(self.path.as_deref());
         let pane = match kind {

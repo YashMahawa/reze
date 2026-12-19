@@ -642,6 +642,7 @@ impl Workspace {
         };
         div()
             .id(id)
+            .occlude()
             .absolute()
             .inset_0()
             .flex()

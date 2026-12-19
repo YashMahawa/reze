@@ -307,6 +307,7 @@ impl Render for QuickSwitcher {
             );
         div()
             .id("switcher-scrim")
+            .occlude()
             .absolute()
             .inset_0()
             .flex()

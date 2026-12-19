@@ -12,8 +12,8 @@ use resvg::{tiny_skia, usvg};
 use crate::render_cache::Png;
 
 thread_local! {
-    static DECODED: RefCell<HashMap<usize, (Weak<Png>, Arc<RenderImage>)>> = RefCell::new(HashMap::new());
-    static FILES: RefCell<HashMap<usize, (Weak<Vec<u8>>, Option<Arc<RenderImage>>)>> = RefCell::new(HashMap::new());
+    static DECODED: RefCell<HashMap<(usize, Option<crate::media::Look>), (Weak<Png>, Arc<RenderImage>)>> = RefCell::new(HashMap::new());
+    static FILES: RefCell<HashMap<(usize, crate::media::Look), (Weak<Vec<u8>>, Option<Arc<RenderImage>>)>> = RefCell::new(HashMap::new());
     static ICONS: RefCell<HashMap<(usize, [u8; 3], u32), Option<Arc<RenderImage>>>> = RefCell::new(HashMap::new());
 }
 
@@ -26,13 +26,28 @@ fn frame(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
 
 /// Decode bytes (PNG, JPEG, GIF, WebP, BMP) into an image GPUI can draw.
 pub fn decode(bytes: &[u8]) -> Option<Arc<RenderImage>> {
-    let image = image::load_from_memory(bytes).ok()?;
-    Some(frame(image.into_rgba8()))
+    decode_with(bytes, None)
+}
+
+/// `decode`, through GTK's appearance pass when a look is given.
+fn decode_with(bytes: &[u8], look: Option<&crate::media::Look>) -> Option<Arc<RenderImage>> {
+    let mut rgba = image::load_from_memory(bytes).ok()?.into_rgba8();
+    if let Some(look) = look {
+        let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+        crate::media::apply(look, &mut rgba, w, h);
+    }
+    Some(frame(rgba))
 }
 
 /// A render-cache PNG as a GPUI image (decoded once while it lives).
 pub fn png(png: &Arc<Png>) -> Option<Arc<RenderImage>> {
-    let key = Arc::as_ptr(png) as usize;
+    png_with(png, None)
+}
+
+/// A figure's PNG through the Invert or Contrast pass its look asks for.
+pub fn png_with(png: &Arc<Png>, look: Option<crate::media::Look>) -> Option<Arc<RenderImage>> {
+    let look = look.filter(crate::media::Look::touches);
+    let key = (Arc::as_ptr(png) as usize, look);
     DECODED.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some((weak, image)) = cache.get(&key) {
@@ -40,7 +55,7 @@ pub fn png(png: &Arc<Png>) -> Option<Arc<RenderImage>> {
                 return Some(image.clone());
             }
         }
-        let image = decode(&png.png)?;
+        let image = decode_with(&png.png, look.as_ref())?;
         if cache.len() > 4096 {
             cache.retain(|_, (weak, _)| weak.strong_count() > 0);
         }
@@ -49,10 +64,14 @@ pub fn png(png: &Arc<Png>) -> Option<Arc<RenderImage>> {
     })
 }
 
-/// A picture file's bytes as a GPUI image (decoded once while they live).
-/// SVG files are rasterised at their own size.
-pub fn file(bytes: &Arc<Vec<u8>>) -> Option<Arc<RenderImage>> {
-    let key = Arc::as_ptr(bytes) as usize;
+/// A picture file's bytes as a GPUI image (decoded once while they live),
+/// in GTK's image or diagram appearance. SVG files are rasterised at their
+/// own size, recoloured first in Auto and Monochrome.
+pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look) -> Option<Arc<RenderImage>> {
+    let vector = image::guess_format(bytes).is_err() && std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg"));
+    let mode = crate::media::mode(vector);
+    let look = crate::media::Look::new(figure.with_mode(mode), vector);
+    let key = (Arc::as_ptr(bytes) as usize, look);
     FILES.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some((weak, image)) = cache.get(&key) {
@@ -60,12 +79,16 @@ pub fn file(bytes: &Arc<Vec<u8>>) -> Option<Arc<RenderImage>> {
                 return image.clone();
             }
         }
-        let image = decode(bytes).or_else(|| {
-            let text = std::str::from_utf8(bytes).ok()?;
-            let (w, h) = crate::render_cache::natural_size(text)?;
-            let png = crate::render_cache::svg_png(text, (w, h), 2.0)?;
-            decode(&png.png)
-        });
+        let image = if vector {
+            (|| {
+                let text = crate::visual::themed(std::str::from_utf8(bytes).ok()?, &figure.with_mode(mode));
+                let (w, h) = crate::render_cache::natural_size(&text)?;
+                let png = crate::render_cache::svg_png(&text, (w, h), 2.0)?;
+                decode_with(&png.png, Some(&look))
+            })()
+        } else {
+            decode_with(bytes, Some(&look))
+        };
         if cache.len() > 512 {
             cache.retain(|_, (weak, _)| weak.strong_count() > 0);
         }

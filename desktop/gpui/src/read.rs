@@ -155,7 +155,9 @@ impl<'a> Context<'a> {
         let key = render_cache::FileKey { path, stamp };
         match render_cache::lookup_file(&key) {
             Got::Ready(bytes) => {
-                let image = crate::pictures::file(&bytes)?;
+                let palette = self.palette;
+                let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
+                let image = crate::pictures::file(&bytes, look)?;
                 let (w, h) = crate::pictures::pixel_size(&image);
                 // Pictures are drawn at their own size in points (2× ones halve).
                 let density = if w > 1600.0 { 2.0 } else { 1.0 };
@@ -173,7 +175,10 @@ impl<'a> Context<'a> {
     /// A fenced figure (SVG, Mermaid, chart): its image and size at `width`.
     pub fn figure(&mut self, language: &str, source: &str, width: f32) -> Option<(BoxContent, (f32, f32))> {
         let palette = self.palette;
-        let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
+        // Mermaid is drawn in the theme's colours, so it keeps them (GTK).
+        let mode = if language.eq_ignore_ascii_case("mermaid") { crate::media::Mode::Original } else { crate::media::mode(true) };
+        let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark).with_mode(mode);
+        let pass = Some(crate::media::Look::new(look, true));
         let key = render_cache::SvgKey::Block { language: language.to_owned(), source: source.to_owned(), look };
         match render_cache::lookup_svg(&key) {
             Got::Ready(svg) => {
@@ -181,7 +186,7 @@ impl<'a> Context<'a> {
                 let (w, h) = crate::visual::fit_block(language, natural, f64::from(width), 1400.0);
                 let raster = render_cache::RasterKey::new(svg.id, (w, h), f64::from(self.scale));
                 match render_cache::lookup_raster(&raster) {
-                    Got::Ready(png) => Some((BoxContent::Image(crate::pictures::png(&png)), (w as f32, h as f32))),
+                    Got::Ready(png) => Some((BoxContent::Image(crate::pictures::png_with(&png, pass)), (w as f32, h as f32))),
                     Got::Failed => None,
                     Got::Missing => {
                         self.waiting = true;

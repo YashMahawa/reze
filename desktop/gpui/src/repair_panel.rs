@@ -216,6 +216,7 @@ impl Render for RepairPanel {
             );
         div()
             .id("repair-scrim")
+            .occlude()
             .absolute()
             .inset_0()
             .flex()
