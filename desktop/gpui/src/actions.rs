@@ -194,3 +194,26 @@ pub fn bind(cx: &mut App) {
         ]);
     }
 }
+
+/// The first keys bound to a shared-table command, as a menu shows them:
+/// "⇧⌘T" on macOS, "Ctrl+Shift+T" elsewhere. Empty when none.
+pub fn keys(id: &str) -> String {
+    let table = reze_services::shortcuts::Bindings::default();
+    let Some(combo) = table.combos(id).into_iter().next() else { return String::new() };
+    if cfg!(target_os = "macos") {
+        let mut text = String::new();
+        if combo.alt {
+            text.push('⌥');
+        }
+        if combo.shift {
+            text.push('⇧');
+        }
+        if combo.ctrl {
+            text.push('⌘');
+        }
+        text.push_str(&combo.key);
+        text
+    } else {
+        combo.label()
+    }
+}

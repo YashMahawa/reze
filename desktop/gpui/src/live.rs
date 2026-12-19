@@ -163,8 +163,10 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                     base.color = palette.heading;
                 }
                 LiveStyle::Properties => {
-                    base.size = em * 0.86;
+                    // GTK: the YAML stays as source, small and monospaced.
+                    base = cx.mono(0.8);
                     base.color = palette.muted;
+                    paragraph.leading = 1.45;
                 }
                 LiveStyle::Blank if flavor == Flavor::Live => {
                     paragraph.empty_size = em * 0.55;
@@ -230,7 +232,8 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                     }
                 }
             }
-            if marker && flavor == Flavor::Live && !is_active && !in_code {
+            let properties = line_spans.iter().any(|s| s.style == LiveStyle::Properties);
+            if marker && flavor == Flavor::Live && !is_active && !in_code && !properties {
                 // The bullet stands where "- " was.
                 if let Some((at, _)) = bullet {
                     if to == at && segment.trim() == "-" || to == at && segment.trim() == "*" || to == at && segment.trim() == "+" {

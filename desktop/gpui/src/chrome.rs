@@ -115,3 +115,49 @@ pub fn filled_button(
         .leading_icon(icon(name, 20.0).text_color(p.on_primary))
         .on_activate(on)
 }
+
+/// An icon button that opens a Material menu below it ("More note
+/// actions"). The caller keeps whether it's open: the button opens it and
+/// the menu asks to close it.
+pub fn menu_button(
+    id: &'static str,
+    name: &'static str,
+    label: &'static str,
+    p: &Palette,
+    open: bool,
+    items: Vec<gpui_material_components::MenuItem>,
+    set_open: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let set_open = std::rc::Rc::new(set_open);
+    let opener = set_open.clone();
+    let trigger = ButtonPart::new(id, label, px(44.0))
+        .height(px(44.0))
+        .variant(ButtonVariant::Text)
+        .colors(ButtonColors { content: Some(p.text), ..Default::default() })
+        .icon(icon(name, 22.0).text_color(p.text))
+        .on_activate(move |window, cx| opener(true, window, cx));
+    gpui_material_components::Menu::new(SharedString::from(format!("{id}-menu")), trigger, items)
+        .open(open)
+        .on_open_change(move |open, window, cx| set_open(open, window, cx))
+        .anchor(gpui::Anchor::TopRight)
+}
+
+/// A menu row with an icon and, on the right, its keys.
+pub fn menu_item(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    name: Option<&'static str>,
+    keys: Option<String>,
+    p: &Palette,
+    on: impl Fn(&mut Window, &mut App) + 'static,
+) -> gpui_material_components::MenuItem {
+    let tint = p.muted;
+    let mut item = gpui_material_components::MenuItem::new(id, label).on_activate(on);
+    if let Some(name) = name {
+        item = item.leading(move || icon(name, 20.0).text_color(tint));
+    }
+    if let Some(keys) = keys.filter(|keys| !keys.is_empty() && keys != "Disabled") {
+        item = item.shortcut(keys);
+    }
+    item
+}

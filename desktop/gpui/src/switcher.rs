@@ -44,7 +44,6 @@ pub fn is_note(path: &Path) -> bool {
 /// Commands for the `>` list: the shared shortcut table's actions this app
 /// answers, with their keys.
 pub fn commands() -> Vec<Candidate> {
-    let table = reze_services::shortcuts::Bindings::default();
     let mut commands = vec![
         Candidate::command("Export PDF…", "export_pdf", String::new()),
         Candidate::command("Open folder…", "open_folder", String::new()),
@@ -57,7 +56,7 @@ pub fn commands() -> Vec<Candidate> {
                 && !shortcut.id.starts_with("tab_")
                 && crate::actions::app_action(shortcut.id).is_some()
         })
-        .map(|shortcut| Candidate::command(shortcut.label, shortcut.id, table.label(shortcut.id))));
+        .map(|shortcut| Candidate::command(shortcut.label, shortcut.id, crate::actions::keys(shortcut.id))));
     commands
 }
 
@@ -175,7 +174,7 @@ impl QuickSwitcher {
 }
 
 fn search_keys() -> String {
-    reze_services::shortcuts::Bindings::default().label("search_folder")
+    crate::actions::keys("search_folder")
 }
 
 /// The name with matched letters in bold and underlined.

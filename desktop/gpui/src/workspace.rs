@@ -47,6 +47,7 @@ pub struct Workspace {
     untitled: usize,
     switcher: Option<(Entity<crate::switcher::QuickSwitcher>, Subscription)>,
     folder_search: Option<(Entity<crate::folder_search::FolderSearch>, Subscription)>,
+    more_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -84,6 +85,7 @@ impl Workspace {
             untitled: 0,
             switcher: None,
             folder_search: None,
+            more_open: false,
             _subscriptions: subscriptions,
         };
         for path in paths {
@@ -480,7 +482,7 @@ impl Workspace {
             .child(crate::chrome::icon_button("find", "MagnifyingGlass", "Find in note", &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))))
             .child(crate::chrome::icon_button("repair", "Wrench", "Fix LaTeX", &p, crate::chrome::nothing))
             .child(crate::chrome::icon_button("share", "ShareNetwork", "Share note", &p, crate::chrome::nothing))
-            .child(crate::chrome::icon_button("more", "More", "More note actions", &p, crate::chrome::nothing))
+            .child(self.more_menu(&p, cx))
             .child(crate::chrome::filled_button("export", "Export", "Export", &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx))))
             .child(crate::chrome::icon_button("settings", "GearSix", "Settings", &p, crate::chrome::act(cx, |this, _, cx| {
                 this.settings_open = true;
@@ -1045,6 +1047,52 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    /// GTK's note menu: insert, reopen a closed tab, save as, the quick
+    /// switcher, then the note's counts.
+    fn more_menu(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::chrome::{act, menu_item};
+        use crate::actions::keys;
+        let text = self.current().map(|view| view.read(cx).text.clone()).unwrap_or_default();
+        let words = text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count();
+        let characters = text.chars().filter(|c| *c != '\n' && *c != '\r').count();
+        let minutes = if words == 0 { 0 } else { words.div_ceil(200) };
+        let stats = format!("{words} words · {characters} characters");
+        let reading = format!("{minutes} min read");
+        let items = vec![
+            menu_item("more-reopen", "Reopen closed tab", Some("Undo"), Some(keys("reopen_tab")), p, act(cx, |this, window, cx| {
+                if let Some(path) = crate::closed_tabs::take() {
+                    this.open_path(&path, window, cx);
+                }
+            }))
+            .disabled(!crate::closed_tabs::any()),
+            menu_item("more-save-as", "Save as", Some("FloppyDisk"), Some(keys("save_as")), p, act(cx, |this, window, cx| this.save_as(window, cx))),
+            menu_item("more-switcher", "Quick switcher", Some("File"), Some(keys("quick_switcher")), p, act(cx, |this, window, cx| this.open_switcher(window, cx))),
+            gpui_material_components::MenuItem::divider("more-divider"),
+            {
+                let muted = p.muted;
+                let (stats, reading) = (SharedString::from(stats), SharedString::from(reading));
+                gpui_material_components::MenuItem::new("more-stats", format!("{stats} · {reading}"))
+                    .disabled(true)
+                    .content(move || {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .text_size(px(13.0))
+                            .text_color(muted)
+                            .child(div().whitespace_nowrap().child(stats.clone()))
+                            .child(reading.clone())
+                    })
+            },
+        ];
+        let weak = cx.entity().downgrade();
+        crate::chrome::menu_button("more", "More", "More note actions", p, self.more_open, items, move |open, _, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                this.more_open = open;
+                cx.notify();
+            });
+        })
+    }
+
     fn open_folder_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.folder_search.is_some() {
             return;
