@@ -12,8 +12,8 @@ use resvg::{tiny_skia, usvg};
 use crate::render_cache::Png;
 
 thread_local! {
-    static DECODED: RefCell<HashMap<(usize, Option<crate::media::Look>), (Weak<Png>, Arc<RenderImage>)>> = RefCell::new(HashMap::new());
-    static FILES: RefCell<HashMap<(usize, crate::media::Look), (Weak<Vec<u8>>, Option<Arc<RenderImage>>)>> = RefCell::new(HashMap::new());
+    static DECODED: RefCell<HashMap<(usize, Option<crate::media::Look>), (Weak<Png>, Weak<RenderImage>)>> = RefCell::new(HashMap::new());
+    static FILES: RefCell<HashMap<(usize, crate::media::Look), (Weak<Vec<u8>>, Option<Weak<RenderImage>>)>> = RefCell::new(HashMap::new());
     static ICONS: RefCell<HashMap<(usize, [u8; 3], u32), Option<Arc<RenderImage>>>> = RefCell::new(HashMap::new());
 }
 
@@ -52,14 +52,14 @@ pub fn png_with(png: &Arc<Png>, look: Option<crate::media::Look>) -> Option<Arc<
         let mut cache = cache.borrow_mut();
         if let Some((weak, image)) = cache.get(&key) {
             if weak.upgrade().is_some_and(|alive| Arc::ptr_eq(&alive, png)) {
-                return Some(image.clone());
+                if let Some(image) = image.upgrade() { return Some(image); }
             }
         }
         let image = decode_with(&png.png, look.as_ref())?;
         if cache.len() > 4096 {
-            cache.retain(|_, (weak, _)| weak.strong_count() > 0);
+            cache.retain(|_, (source, pixels)| source.strong_count() > 0 && pixels.strong_count() > 0);
         }
-        cache.insert(key, (Arc::downgrade(png), image.clone()));
+        cache.insert(key, (Arc::downgrade(png), Arc::downgrade(&image)));
         Some(image)
     })
 }
@@ -76,7 +76,10 @@ pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look) -> Option<Arc<Ren
         let mut cache = cache.borrow_mut();
         if let Some((weak, image)) = cache.get(&key) {
             if weak.upgrade().is_some_and(|alive| Arc::ptr_eq(&alive, bytes)) {
-                return image.clone();
+                match image {
+                    None => return None,
+                    Some(weak) => if let Some(image) = weak.upgrade() { return Some(image); },
+                }
             }
         }
         let image = if vector {
@@ -90,9 +93,9 @@ pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look) -> Option<Arc<Ren
             decode_with(bytes, Some(&look))
         };
         if cache.len() > 512 {
-            cache.retain(|_, (weak, _)| weak.strong_count() > 0);
+            cache.retain(|_, (source, pixels)| source.strong_count() > 0 && pixels.as_ref().is_some_and(|p| p.strong_count() > 0));
         }
-        cache.insert(key, (Arc::downgrade(bytes), image.clone()));
+        cache.insert(key, (Arc::downgrade(bytes), image.as_ref().map(Arc::downgrade)));
         image
     })
 }
