@@ -15,6 +15,7 @@ use gpui::{
     SharedString, Style, Task, UTF16Selection, Window, Entity, EventEmitter,
 };
 use gpui::prelude::*;
+use gpui::AnimationExt;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::actions::*;
@@ -90,6 +91,8 @@ pub enum NoteEvent {
     Saved,
     /// A link was followed: the target as written.
     OpenLink(String),
+    /// A message for the window, with a file it can offer to open.
+    Notify(String, Option<PathBuf>),
 }
 
 impl EventEmitter<NoteEvent> for NoteView {}
@@ -123,6 +126,10 @@ pub struct NoteView {
     blink_epoch: usize,
     _blink: Option<Task<()>>,
     _pictures: Option<Task<()>>,
+    _disk_watch: Option<Task<()>>,
+    /// The file's state another program wrote under unsaved edits, until
+    /// the writer reloads it or keeps theirs. Autosave waits meanwhile.
+    pub conflict: Option<crate::note::Disk>,
     autosave: Option<Task<()>>,
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
@@ -165,6 +172,8 @@ impl NoteView {
             blink_epoch: 0,
             _blink: None,
             _pictures: None,
+            _disk_watch: None,
+            conflict: None,
             autosave: None,
             disk: None,
             zoom: 1.0,
@@ -173,7 +182,86 @@ impl NoteView {
             view.disk = crate::note::Disk::read(path);
         }
         view.watch_pictures(cx);
+        view.watch_disk(cx);
         view
+    }
+
+    /// GTK's check_disk, once a second: a note another program changed
+    /// reloads when it has no unsaved edits; with edits, the conflict banner
+    /// offers "Reload from disk" or "Keep mine" and stays until one is chosen.
+    fn watch_disk(&mut self, cx: &mut Context<Self>) {
+        self._disk_watch = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(1000)).await;
+            let Ok(()) = this.update(cx, |view, cx| view.check_disk(cx)) else { break };
+        }));
+    }
+
+    pub fn check_disk(&mut self, cx: &mut Context<Self>) {
+        let (Some(path), Some(known)) = (self.path.clone(), self.disk) else { return };
+        let Some(now) = known.changed(&path) else { return };
+        if self.dirty() {
+            if self.conflict != Some(now) {
+                self.autosave = None;
+                self.conflict = Some(now);
+                cx.notify();
+            }
+            return;
+        }
+        self.reload(cx);
+    }
+
+    /// Read the file again, replacing the words (as one undo step).
+    fn reload(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(path) = self.path.clone() else { return false };
+        let Ok((text, container)) = crate::note::open(&path) else { return false };
+        self.container = Some(container);
+        self.disk = crate::note::Disk::read(&path);
+        self.saved_text = text.clone();
+        self.conflict = None;
+        if text != self.text {
+            let caret = self.caret().min(text.len());
+            let caret = (0..=caret).rev().find(|&at| text.is_char_boundary(at)).unwrap_or(0);
+            let len = self.text.len();
+            self.edit(0..len, &text, Some(caret..caret), "reload", cx);
+            // The edit scheduled an autosave of what is already on disk.
+            self.autosave = None;
+        }
+        cx.emit(NoteEvent::Saved);
+        cx.notify();
+        true
+    }
+
+    /// "Reload from disk": the other program's version replaces the
+    /// unsaved edits, which are first kept as a recovered copy.
+    pub fn reload_from_disk(&mut self, cx: &mut Context<Self>) {
+        let copy = if self.dirty() {
+            match recover_copy(self.path.as_deref(), &self.text) {
+                Ok(copy) => Some(copy),
+                Err(error) => {
+                    cx.emit(NoteEvent::Notify(format!("Could not keep a copy of your edits, so the note was not reloaded. {error}"), None));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        if !self.reload(cx) {
+            cx.emit(NoteEvent::Notify("Could not reload the note from disk.".into(), None));
+            return;
+        }
+        if let Some(copy) = copy {
+            cx.emit(NoteEvent::Notify("Reloaded from disk. Your edits are kept in a recovered copy.".into(), Some(copy)));
+        }
+    }
+
+    /// "Keep mine": the next save writes over the other program's version.
+    pub fn keep_mine(&mut self, cx: &mut Context<Self>) {
+        let Some(version) = self.conflict.take() else { return };
+        self.disk = Some(version);
+        if self.dirty() {
+            self.schedule_autosave(cx);
+        }
+        cx.notify();
     }
 
     /// Open `path` (Markdown or a portable note).
@@ -473,6 +561,22 @@ impl NoteView {
         Some(applied)
     }
 
+    /// Unsaved words kept from the last session, over the file's own. They
+    /// stay unsaved (and so are saved by autosave) and can't be undone away.
+    pub fn apply_draft(&mut self, draft: String, cx: &mut Context<Self>) {
+        if draft == self.text {
+            return;
+        }
+        self.text = draft;
+        self.selection = 0..0;
+        self.revision += 1;
+        self.undo.clear();
+        self.redo.clear();
+        self.schedule_autosave(cx);
+        cx.emit(NoteEvent::Edited);
+        cx.notify();
+    }
+
     /// Replace the whole text (a reload from disk), as one undo step.
     pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
         let len = self.text.len();
@@ -483,7 +587,7 @@ impl NoteView {
 
     /// GTK's autosave: a note with a file is written 900 ms after its last edit.
     fn schedule_autosave(&mut self, cx: &mut Context<Self>) {
-        if self.path.is_none() || !crate::settings::autosave() {
+        if self.path.is_none() || self.conflict.is_some() || !crate::settings::autosave() {
             return;
         }
         self.autosave = Some(cx.spawn(async move |this, cx| {
@@ -501,6 +605,9 @@ impl NoteView {
     pub fn save(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
         let Some(path) = self.path.clone() else { anyhow::bail!("no file yet") };
         // Never write over a version another program saved meanwhile.
+        if self.conflict.is_some() {
+            anyhow::bail!("{} changed on disk", path.display());
+        }
         if let (Some(known), Some(now)) = (&self.disk, crate::note::Disk::read(&path)) {
             if &now != known && self.saved_text != std::fs::read_to_string(&path).unwrap_or_default() {
                 anyhow::bail!("{} changed on disk", path.display());
@@ -1414,7 +1521,14 @@ impl Render for NoteView {
             .on_action(cx.listener(Self::zoom_in))
             .on_action(cx.listener(Self::zoom_out))
             .on_action(cx.listener(Self::zoom_reset))
-            .child(body)
+            .child(
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .children(self.conflict.is_some().then(|| self.conflict_banner(cx)))
+                    .child(gpui::div().flex_1().min_h(px(0.0)).child(body)),
+            )
     }
 }
 
@@ -1554,3 +1668,75 @@ fn paint_pattern(pattern: &crate::palette::Pattern, bounds: Bounds<Pixels>, scro
 
 #[allow(dead_code)]
 fn _unused(_: Hsla, _: SharedString) {}
+
+/// Keep unsaved edits that "Reload from disk" replaces, in the data
+/// folder's `recovered` folder, named after the note and the time (GTK's).
+fn recover_copy(path: Option<&Path>, text: &str) -> Result<PathBuf, String> {
+    let folder = crate::theme::data_dir().ok_or("no data folder")?.join("recovered");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let stem = path.and_then(Path::file_stem).map_or_else(|| "Note".into(), |stem| stem.to_string_lossy().into_owned());
+    let stamp = crate::theme::local_stamp();
+    let mut target = folder.join(format!("{stem} (edits {stamp}).md"));
+    let mut n = 2;
+    while target.exists() {
+        target = folder.join(format!("{stem} (edits {stamp} {n}).md"));
+        n += 1;
+    }
+    std::fs::write(&target, text).map_err(|error| error.to_string())?;
+    Ok(target)
+}
+
+impl NoteView {
+    fn conflict_banner(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = &self.palette;
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            gpui::div()
+                .id(id)
+                .h(px(40.0))
+                .px(px(18.0))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .flex_none()
+                .bg(if primary { p.primary } else { p.secondary_container })
+                .text_color(if primary { p.on_primary } else { p.on_secondary_container })
+                .font_weight(gpui::FontWeight(650.0))
+                .text_size(px(14.0))
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.9))
+                .child(label)
+        };
+        gpui::div()
+            .flex()
+            .items_center()
+            .gap(px(14.0))
+            .mx(px(16.0))
+            .mt(px(10.0))
+            .px(px(18.0))
+            .py(px(12.0))
+            .rounded(px(20.0))
+            .bg(p.primary_container)
+            .text_color(p.on_primary_container)
+            .child(gpui::svg().path("icons/Info.svg").size(px(22.0)).flex_none().text_color(p.on_primary_container))
+            .child(
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap(px(2.0))
+                    .child(gpui::div().font_weight(gpui::FontWeight(700.0)).text_size(px(15.0)).child("Changed on disk"))
+                    .child(gpui::div().text_size(px(14.0)).child(
+                        "Another program changed this note while you were editing. Reload its version, or keep yours and save over it.",
+                    )),
+            )
+            .child(button("conflict-keep", "Keep mine", false).on_click(cx.listener(|view, _: &gpui::ClickEvent, _, cx| view.keep_mine(cx))))
+            .child(button("conflict-reload", "Reload from disk", true).on_click(cx.listener(|view, _: &gpui::ClickEvent, _, cx| view.reload_from_disk(cx))))
+            .with_animation(
+                "conflict-in",
+                gpui::Animation::new(Duration::from_millis(crate::motion::MEDIUM)).with_easing(crate::motion::emphasized_decelerate),
+                |el, delta| el.opacity(delta).mt(px(10.0 - 12.0 * (1.0 - delta))),
+            )
+            .into_any_element()
+    }
+}

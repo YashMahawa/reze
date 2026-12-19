@@ -402,3 +402,35 @@ mod chrome_roles {
         }
     }
 }
+
+/// Where Reze keeps data it makes (recovered edits): GTK's
+/// `~/.local/share/reze` (XDG_DATA_HOME), or Application Support on macOS.
+pub fn data_dir() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        return config_dir();
+    }
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
+    std::env::var_os("XDG_DATA_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.map(|home| home.join(".local/share")))
+        .map(|dir| dir.join("reze"))
+}
+
+/// The local time as GTK names recovered copies: "2026-12-19 08.04.05".
+pub fn local_stamp() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as libc::time_t;
+    let mut parts: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&now, &mut parts) }.is_null() {
+        return "edits".into();
+    }
+    format!(
+        "{:04}-{:02}-{:02} {:02}.{:02}.{:02}",
+        parts.tm_year + 1900,
+        parts.tm_mon + 1,
+        parts.tm_mday,
+        parts.tm_hour,
+        parts.tm_min,
+        parts.tm_sec
+    )
+}

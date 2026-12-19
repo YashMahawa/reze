@@ -94,7 +94,7 @@ fn arguments() -> (Vec<PathBuf>, Option<PathBuf>) {
     (notes, folder)
 }
 
-pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, cx: &mut App) {
+pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<crate::session::Tab>, cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -109,7 +109,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, cx: &mut App) {
         ..Default::default()
     };
     let opening = gpui_material_foundation::MaterialRoot::open_window(options, cx, move |window, cx| {
-        let view = cx.new(|cx| workspace::Workspace::new(notes, folder, window, cx));
+        let view = cx.new(|cx| workspace::Workspace::new(notes, folder, restore, window, cx));
         let palette = view.read(cx).palette.clone();
         material::apply(&palette, window, cx);
         view
@@ -134,14 +134,15 @@ fn main() {
         menus::set(cx);
         text_field::bind(cx);
         cx.on_action(|_: &actions::Quit, cx| cx.quit());
-        cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, cx));
-        // Bring back the last session's notes when none were named.
-        let notes = if notes.is_empty() && folder.is_none() {
-            crate::session::read().into_iter().next().map(|window| window.tabs.into_iter().filter_map(|tab| tab.path).filter(|p| p.is_file()).collect()).unwrap_or_default()
+        cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Vec::new(), cx));
+        // Bring back the last session's notes, with their unsaved words,
+        // when none were named.
+        let restore = if notes.is_empty() && folder.is_none() {
+            crate::session::read().into_iter().next().map(|window| window.tabs).unwrap_or_default()
         } else {
-            notes
+            Vec::new()
         };
-        open_window(notes, folder, cx);
+        open_window(notes, folder, restore, cx);
         cx.activate(true);
     });
 }

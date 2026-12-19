@@ -54,7 +54,7 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn new(paths: Vec<PathBuf>, folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(paths: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<crate::session::Tab>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let palette = Palette::resolve(&crate::theme::load(), is_dark(window.appearance()));
         let filter = cx.new(|cx| TextField::new("Filter this folder", cx));
         let find = cx.new(|cx| TextField::new("Find in note", cx));
@@ -95,6 +95,7 @@ impl Workspace {
         for path in paths {
             this.open_path(&path, window, cx);
         }
+        this.restore(restore, window, cx);
         if this.tabs.is_empty() {
             this.new_note(window, cx);
         }
@@ -142,6 +143,7 @@ impl Workspace {
                 cx.notify();
             }
             NoteEvent::OpenLink(target) => this.follow_link(view.clone(), target.clone(), window, cx),
+            NoteEvent::Notify(message, file) => this.notify_with_file(message.clone(), file.clone(), window, cx),
         });
         self._subscriptions.push(subscription);
         // The startup Untitled gives way to the first opened note, as GTK.
@@ -180,6 +182,34 @@ impl Workspace {
                 self.add_tab(view, window, cx);
             }
             Err(error) => eprintln!("reze: could not open {}: {error:#}", path.display()),
+        }
+    }
+
+    /// The last session's tabs: notes reopened with any unsaved words over
+    /// the file's, and Untitled notes that had words, as GTK does.
+    fn restore(&mut self, tabs: Vec<crate::session::Tab>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut restored = 0;
+        for tab in tabs {
+            match (tab.path, tab.draft) {
+                (Some(path), draft) if path.is_file() => {
+                    self.open_path(&path, window, cx);
+                    if let (Some(draft), Some(view)) = (draft, self.current().cloned()) {
+                        view.update(cx, |view, cx| view.apply_draft(draft, cx));
+                    }
+                    restored += 1;
+                }
+                (None, Some(draft)) if !draft.is_empty() => {
+                    self.new_note(window, cx);
+                    if let Some(view) = self.current().cloned() {
+                        view.update(cx, |view, cx| view.apply_draft(draft, cx));
+                    }
+                    restored += 1;
+                }
+                _ => {}
+            }
+        }
+        if restored > 0 {
+            self.persist(cx);
         }
     }
 
@@ -1063,6 +1093,18 @@ impl Workspace {
         self.snackbars.update(cx, |host, cx| {
             host.push_message(message, window, cx);
         });
+    }
+
+    /// A message that offers to open a file ("Open copy").
+    fn notify_with_file(&mut self, message: String, file: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(file) = file else { return self.notify_text(message, window, cx) };
+        let weak = cx.entity().downgrade();
+        let snackbar = gpui_material_components::Snackbar::new(message)
+            .action("Open copy", move |window, cx| {
+                let _ = weak.update(cx, |this, cx| this.open_path(&file, window, cx));
+            })
+            .timeout(Some(std::time::Duration::from_secs(12)));
+        self.snackbars.update(cx, |host, cx| host.push(snackbar, window, cx));
     }
 
     fn open_repairs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
