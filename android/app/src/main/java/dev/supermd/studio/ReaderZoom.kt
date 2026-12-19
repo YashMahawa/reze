@@ -61,6 +61,18 @@ internal object PageZoom {
     fun scrollAfter(old: Float, new: Float, focusY: Float, top: Float = 0f): Float =
         (focusY - lift(old, top)) / old - (focusY - lift(new, top)) / new
 
+    /**
+     * The page height to lay out: [needed] once the zoom rests; while a pinch
+     * moves, the [last] height while it still covers the view, else [needed]
+     * plus a quarter of the view [height], so the list is laid out again a
+     * few times per pinch, not every frame.
+     */
+    fun pinchHeight(needed: Int, last: Int, height: Int, pinching: Boolean): Int = when {
+        !pinching -> needed
+        last >= needed -> last
+        else -> needed + height / 4
+    }
+
     /** Vertical shift that keeps the page's top inset (the toolbar gap) the same size at any zoom. */
     fun lift(zoom: Float, top: Float): Float = top * (1f - zoom)
 }
@@ -78,6 +90,8 @@ internal object PageZoom {
     var pan by remember { mutableFloatStateOf(0f) }
     var width by remember { mutableFloatStateOf(0f) }
     var pinching by remember { mutableFloatStateOf(0f) }
+    // The page height last laid out (not state: written while measuring).
+    val laidOut = remember { IntArray(1) }
     val report by rememberUpdatedState(onZoom)
     val locked by rememberUpdatedState(centerLock)
     // Centre lock (as on the desktop apps): a magnified page stays centred and
@@ -131,7 +145,13 @@ internal object PageZoom {
             width = w.toFloat()
             // Laid out at the column width, as tall as the magnified view shows.
             val lift = PageZoom.lift(scale, inset)
-            val page = measurable.measure(Constraints.fixed(w, ceil((h - lift) / scale).toInt().coerceAtLeast(1)))
+            val needed = ceil((h - lift) / scale).toInt().coerceAtLeast(1)
+            // Mid-pinch the page keeps the height it has, growing in quarter
+            // screens when zooming out: a new height every frame laid the
+            // whole list (step cards and all) out again on every frame.
+            val tall = PageZoom.pinchHeight(needed, laidOut[0], h, pinching != 0f)
+            laidOut[0] = tall
+            val page = measurable.measure(Constraints.fixed(w, tall))
             layout(w, h) {
                 page.placeWithLayer(0, 0) {
                     scaleX = scale; scaleY = scale

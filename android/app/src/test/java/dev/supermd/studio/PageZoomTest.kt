@@ -19,4 +19,17 @@ class PageZoomTest {
         assertEquals(1000f, PageZoom.panAfter(1f, 2f, 0f, 2000f, 1000f), 0.01f)
         assertEquals(250f, PageZoom.translation(0.5f, 0f, 1000f), 0.01f)
     }
+
+    /** Mid-pinch the page is laid out again a few times per pinch, not every frame. */
+    @Test fun aPinchKeepsTheLaidOutHeightUntilItRunsShort() {
+        val view = 2000
+        // Zooming in: the taller page already covers the view.
+        assertEquals(2000, PageZoom.pinchHeight(1800, 2000, view, pinching = true))
+        assertEquals(2000, PageZoom.pinchHeight(1000, 2000, view, pinching = true))
+        // Zooming out past it: a quarter of the view to spare.
+        assertEquals(2600, PageZoom.pinchHeight(2100, 2000, view, pinching = true))
+        assertEquals(2600, PageZoom.pinchHeight(2500, 2600, view, pinching = true))
+        // At rest, exactly what the zoom needs.
+        assertEquals(1000, PageZoom.pinchHeight(1000, 2600, view, pinching = false))
+    }
 }
