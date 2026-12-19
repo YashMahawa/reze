@@ -281,7 +281,19 @@ internal class NativeLiveEditor(
         val codes = HashSet<Int>()
         // A step deck's card is drawn here with the other cards; its span
         // draws what is inside it.
-        val fences = if (sourceMode) emptyList() else fencesFor(layout, source)
+        // A diagram fence (Mermaid, SVG, tree, diagram) shown as its picture
+        // sits on the page with no code card, as Read draws it; its card comes
+        // back with its source. Charts keep theirs, as Read's chart card.
+        val pictured = if (sourceMode) emptyList() else layout.elements.filter { element ->
+            element.kind == "diagram" && near(element.start, element.end) && !onCaretLine(element.start, element.end) &&
+                Pictures.cached(pictureKey(element)) != null
+        }
+        val fences = if (sourceMode) emptyList() else fencesFor(layout, source).filterNot { fence ->
+            val opening = source.indexOf('\n', fence.first).let { if (it < 0 || it > fence.last) fence.last + 1 else it }
+            val language = source.substring(fence.first, opening).trim().trimStart('`', '~').trim()
+                .substringBefore(' ').substringBefore('{').lowercase().replace("reze-", "smd-")
+            language in CARDLESS_FENCES && pictured.any { it.start <= fence.last && fence.first < it.end }
+        }
         fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) { codes += fence.first; cards += fence } }
         // Each callout in its type's colour, as Read and the desktops draw it.
         val accents = HashMap<Int, Int>()
@@ -378,7 +390,12 @@ internal class NativeLiveEditor(
             } else {
                 if (element.kind == "steps") return@forEach
                 val drawn = Pictures.cached(pictureKey(element)) ?: return@forEach
-                want(Picture(drawn, display(element), column), element.start, firstBreak)
+                // Inside a list, quote or card the line starts further in: the
+                // picture fits what is left, as in Read, never past the edge.
+                val inset = wanted.values.sumOf { (span, start, end) ->
+                    if (span is Indent && element.start in start until maxOf(end, start + 1)) span.margin else 0
+                }
+                want(Picture(drawn, display(element), (column - inset).coerceAtLeast(1)), element.start, firstBreak)
             }
             drawnRanges += element.start until element.end
             // Later lines of a multi-line element fold away under the picture.
@@ -818,6 +835,8 @@ internal class NativeLiveEditor(
                     val cancel = android.view.MotionEvent.obtain(event).apply { action = android.view.MotionEvent.ACTION_CANCEL }
                     super.onTouchEvent(cancel)
                     cancel.recycle()
+                    // A tap that caught the gliding page only stops it, as in Read.
+                    if (stoppedGlide) return true
                     // Live edits on a double tap (reading stays a tap away);
                     // Source is plain Markdown, so one tap places the caret; so
                     // does a tap on an empty note, which has nothing to read.
@@ -1410,6 +1429,8 @@ internal class NativeLiveEditor(
         const val CARD_OUT = 10f
         const val CARD_END_EXTRA = 6f
         const val CARD_INSET = 8f
+        /** Fences Read draws as a bare picture, with no card around it. */
+        private val CARDLESS_FENCES = setOf("mermaid", "svg", "smd-tree", "smd-diagram")
         /** Read's callout padding (12 dp above the title, 14 dp plus 0.3 em below). */
         fun cardPadTop(density: Float): Int = (12 * density).toInt()
         fun cardPadBottom(density: Float, textSize: Float): Int = (14 * density + 0.3f * textSize).toInt()
