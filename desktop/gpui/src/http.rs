@@ -19,10 +19,14 @@ fn bounded(body: impl Read, limit: u64) -> Option<Vec<u8>> {
 }
 
 pub fn get(url: &str, limit: u64, seconds: u64, accept: &str) -> Option<Vec<u8>> {
-    let response = CLIENT.as_ref().ok()?.get(url)
+    let response = CLIENT
+        .as_ref()
+        .ok()?
+        .get(url)
         .header(reqwest::header::ACCEPT, accept)
         .timeout(Duration::from_secs(seconds))
-        .send().ok()?;
+        .send()
+        .ok()?;
     if !response.status().is_success() || response.content_length().is_some_and(|len| len > limit) {
         return None;
     }
@@ -43,7 +47,12 @@ mod tests {
 
     #[test]
     fn reject_plaintext_before_connecting() {
-        let error = CLIENT.as_ref().unwrap().get("http://example.invalid").send().unwrap_err();
+        let error = CLIENT
+            .as_ref()
+            .unwrap()
+            .get("http://example.invalid")
+            .send()
+            .unwrap_err();
         assert!(error.is_builder());
     }
 }
