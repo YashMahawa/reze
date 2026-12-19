@@ -1991,6 +1991,29 @@ impl Workspace {
         .detach();
     }
 
+    pub fn import_font(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(crate::i18n::tr("Import font…").into()) });
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut paths))) = paths.await else { return };
+            let Some(path) = paths.pop() else { return };
+            let loaded = cx.background_executor().spawn(async move { crate::fonts::import(&path) }).await;
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    let result = loaded.and_then(|(family, bytes)| {
+                        cx.text_system().add_fonts(vec![std::borrow::Cow::Owned(bytes)])?;
+                        crate::theme::save("readingFont", serde_json::json!(family))?;
+                        Ok(())
+                    });
+                    match result {
+                        Ok(()) => this.settings_changed(window, cx),
+                        Err(error) => this.notify_text(error.to_string(), window, cx),
+                    }
+                });
+            });
+        }).detach();
+    }
+
     /// Export template…: the active theme, or a starter file.
     pub fn export_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, name) = crate::theme_controls::export_target(&crate::theme::load());

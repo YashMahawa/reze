@@ -794,7 +794,9 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         p,
         crate::i18n::tr("Reading"),
         "How notes read in every mode.",
-        vec![family.into_any_element(), card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), card(p, crate::i18n::tr("Vertical spacing"), line_row), card(p, crate::i18n::tr("Touchpad scroll speed"), speed_row)],
+        vec![family.into_any_element(),
+            crate::chrome::text_button("font-import", crate::i18n::tr("Import font…"), p, crate::chrome::act(cx, |this, window, cx| this.import_font(window, cx))).into_any_element(),
+            card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), card(p, crate::i18n::tr("Vertical spacing"), line_row), card(p, crate::i18n::tr("Touchpad scroll speed"), speed_row)],
     )
 }
 
