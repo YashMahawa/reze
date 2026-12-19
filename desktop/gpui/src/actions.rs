@@ -110,7 +110,7 @@ pub fn key<A: gpui::Action>(cx: &App, keys: &str, action: A, context: Option<&st
 }
 
 pub fn bind(cx: &mut App) {
-    let table = reze_services::shortcuts::Bindings::default();
+    let table = crate::keymap::current();
     let mut keys = Vec::new();
     for shortcut in reze_services::shortcuts::SHORTCUTS {
         for combo in table.combos(shortcut.id) {
@@ -200,7 +200,7 @@ pub fn bind(cx: &mut App) {
 /// The first keys bound to a shared-table command, as a menu shows them:
 /// "⇧⌘T" on macOS, "Ctrl+Shift+T" elsewhere. Empty when none.
 pub fn keys(id: &str) -> String {
-    let table = reze_services::shortcuts::Bindings::default();
+    let table = crate::keymap::current();
     let Some(combo) = table.combos(id).into_iter().next() else { return String::new() };
     if cfg!(target_os = "macos") {
         let mut text = String::new();

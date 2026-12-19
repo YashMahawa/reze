@@ -54,6 +54,11 @@ pub struct Workspace {
     close_prompt: Option<Entity<NoteView>>,
     zoom_slider: Entity<gpui_material_components::SliderState>,
     snackbars: Entity<gpui_material_components::SnackbarHost>,
+    /// Settings › Keyboard shortcuts: the row waiting for keys, and the
+    /// interceptor that takes them before any action does.
+    pub recording: Option<(&'static str, Subscription)>,
+    /// A row's message (a refused combination), as GTK shows under it.
+    pub shortcut_note: Option<(&'static str, SharedString)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -93,6 +98,8 @@ impl Workspace {
             untitled: 0,
             switcher: None,
             folder_search: None,
+            recording: None,
+            shortcut_note: None,
             more_open: false,
             repair: None,
             export: None,
@@ -1591,7 +1598,76 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Start listening for a new combination for `id` (GTK's recorder).
+    pub fn record_shortcut(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        let subscription = cx.intercept_keystrokes(move |event, window, cx| {
+            let keystroke = event.keystroke.clone();
+            let handled = weak.update(cx, |this, cx| this.recorded_key(&keystroke, window, cx)).unwrap_or(false);
+            if handled {
+                cx.stop_propagation();
+            }
+        });
+        self.shortcut_note = None;
+        self.recording = Some((id, subscription));
+        cx.notify();
+    }
+
+    /// A key while a row records: Esc cancels, Backspace disables, a usable
+    /// combination is bound unless another action has it (as GTK refuses).
+    fn recorded_key(&mut self, keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((id, _)) = &self.recording else { return false };
+        let id = *id;
+        let m = &keystroke.modifiers;
+        let plain = !(m.control || m.alt || m.platform || m.shift);
+        let outcome = if plain && keystroke.key == "escape" {
+            None
+        } else if plain && matches!(keystroke.key.as_str(), "backspace" | "delete") {
+            Some(None)
+        } else {
+            let Some(combo) = crate::keymap::from_keystroke(keystroke) else {
+                // A bare modifier: keep listening.
+                return true;
+            };
+            if !combo.usable() || m.platform && !cfg!(target_os = "macos") {
+                self.shortcut_note = Some((id, "Use Ctrl, Alt or a function key.".into()));
+                cx.notify();
+                return true;
+            }
+            Some(Some(combo))
+        };
+        self.recording = None;
+        if let Some(combo) = outcome {
+            let mut bindings = crate::keymap::current();
+            let taken = combo.as_ref().and_then(|combo| {
+                reze_services::shortcuts::SHORTCUTS
+                    .iter()
+                    .find(|other| other.id != id && bindings.combos(other.id).contains(combo))
+            });
+            if let Some(other) = taken {
+                self.shortcut_note = Some((id, format!("That shortcut conflicts with {}.", other.label).into()));
+            } else {
+                bindings.set(id, combo);
+                self.apply_shortcuts(bindings, window, cx);
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    /// Keep and bind new shortcuts.
+    pub fn apply_shortcuts(&mut self, bindings: reze_services::shortcuts::Bindings, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(error) = crate::keymap::store(bindings) {
+            self.notify_text(format!("Could not save shortcuts. {error}"), window, cx);
+        }
+        cx.clear_key_bindings();
+        crate::actions::bind(cx);
+        crate::menus::set(cx);
+        cx.notify();
+    }
+
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        self.recording = None;
         self.settings_open = false;
         cx.notify();
     }

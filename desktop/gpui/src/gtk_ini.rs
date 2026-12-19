@@ -103,6 +103,26 @@ pub fn set(text: &str, group: &str, key: &str, value: &str) -> String {
     lines.join("\n") + "\n"
 }
 
+/// `text` without `[group] key`, every other line kept.
+pub fn remove(text: &str, group: &str, key: &str) -> String {
+    let mut current = String::new();
+    let mut kept = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(name) = trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+            current = name.to_owned();
+        } else if current == group && trimmed.split_once('=').is_some_and(|(name, _)| name.trim() == key) {
+            continue;
+        }
+        kept.push(line);
+    }
+    if kept.is_empty() {
+        String::new()
+    } else {
+        kept.join("\n") + "\n"
+    }
+}
+
 fn unescape(value: &str) -> String {
     let mut out = String::new();
     let mut chars = value.chars();

@@ -58,7 +58,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
         0 => appearance(&p, cx),
         1 => reading(&p, cx),
         2 => writing(&p, cx),
-        9 => shortcuts(&p),
+        9 => shortcuts(&p, workspace, cx),
         10 => about(&p),
         _ => section(&p, PAGES[page].0, "This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply.", Vec::new()),
     };
@@ -392,24 +392,72 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     )
 }
 
-fn shortcuts(p: &Palette) -> AnyElement {
-    let bindings = reze_services::shortcuts::Bindings::default();
-    let rows = reze_services::shortcuts::SHORTCUTS.iter().map(|shortcut| {
-        let label = bindings.label(shortcut.id);
-        let label = if cfg!(target_os = "macos") { label.replace("Ctrl+", "⌘") } else { label };
-        div()
+/// GTK's Keyboard shortcuts page: select a row, press the combination;
+/// Backspace disables it, Esc cancels, and Reset restores the defaults.
+fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    let bindings = crate::keymap::current();
+    let recording = workspace.recording.as_ref().map(|(id, _)| *id);
+    let note = workspace.shortcut_note.clone();
+    let rows = reze_services::shortcuts::SHORTCUTS.iter().enumerate().map(|(index, shortcut)| {
+        let id = shortcut.id;
+        let on = recording == Some(id);
+        let label = if on {
+            "Press a shortcut · Esc to cancel".to_owned()
+        } else if cfg!(target_os = "macos") {
+            bindings.label(id).replace("Ctrl+", "⌘")
+        } else {
+            bindings.label(id)
+        };
+        let message = note.as_ref().filter(|(row, _)| *row == id).map(|(_, text)| text.clone());
+        let recorder = div()
+            .id(("shortcut", index))
+            .w(px(230.0))
+            .h(px(36.0))
+            .px(px(12.0))
             .flex()
             .items_center()
-            .justify_between()
-            .h(px(44.0))
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .text_size(px(13.0))
+            .when(on, |d| d.bg(p.primary_container).text_color(p.on_primary_container).border_2().border_color(p.primary))
+            .when(!on, |d| d.bg(p.surface_high).font_family(crate::fonts::MONO).hover(|s| s.bg(Palette::alpha(p.text, 0.12))))
+            .child(label)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.record_shortcut(id, cx)));
+        div()
+            .flex()
+            .flex_col()
             .px(px(14.0))
+            .py(px(4.0))
             .rounded(px(14.0))
             .hover(|s| s.bg(Palette::alpha(p.text, 0.04)))
-            .child(shortcut.label)
-            .child(div().px(px(12.0)).py(px(4.0)).rounded(px(10.0)).bg(p.surface_high).font_family(crate::fonts::MONO).text_size(px(13.0)).child(label))
+            .child(div().flex().items_center().justify_between().gap(px(12.0)).min_h(px(44.0)).child(shortcut.label).child(recorder))
+            .when_some(message, |d, text| d.child(div().pb(px(6.0)).text_size(px(13.0)).text_color(gpui::rgb(0xffb4ab)).child(text)))
             .into_any_element()
     });
-    section(p, "Keyboard shortcuts", "Shortcuts shared with Reze on Linux and Windows. Ctrl is ⌘ on macOS.", rows.collect())
+    let reset = crate::chrome::labeled_button(
+        "shortcuts-reset",
+        "Undo",
+        "Reset shortcuts to defaults",
+        p,
+        crate::chrome::act(cx, |this, window, cx| {
+            this.recording = None;
+            this.shortcut_note = None;
+            this.apply_shortcuts(reze_services::shortcuts::Bindings::default(), window, cx);
+        }),
+    );
+    let mut cards: Vec<AnyElement> = rows.collect();
+    cards.push(div().pt(px(12.0)).child(reset).into_any_element());
+    section(
+        p,
+        "Keyboard shortcuts",
+        if cfg!(target_os = "macos") {
+            "Select a shortcut, then press the combination you want. ⌘, ⌥ and function keys are supported. Delete disables a shortcut."
+        } else {
+            "Select a shortcut, then press the combination you want. Ctrl, Alt and function keys are supported. Backspace disables a shortcut."
+        },
+        cards,
+    )
 }
 
 fn about(p: &Palette) -> AnyElement {

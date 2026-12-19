@@ -10,6 +10,7 @@ mod export_dialog;
 mod folder_search;
 mod fonts;
 mod gtk_ini;
+mod keymap;
 mod live;
 mod material;
 mod media;
