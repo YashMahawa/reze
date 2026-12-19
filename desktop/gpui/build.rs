@@ -1,7 +1,13 @@
 //! Embeds the shared icon set (`desktop/icons`) as GPUI assets.
 use std::fmt::Write;
 
+use std::env;
+use std::path::PathBuf;
+
+include!("../embed_skill.rs");
+
 fn main() {
+    embed_skill(&PathBuf::from(env::var_os("OUT_DIR").unwrap()));
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../icons");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut names: Vec<String> = std::fs::read_dir(&dir)

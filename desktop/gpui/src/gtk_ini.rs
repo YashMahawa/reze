@@ -13,6 +13,11 @@ use std::path::{Path, PathBuf};
 /// JSON key (the AppKit app's) → GTK group and key, and the value's kind.
 pub const KEYS: &[(&str, &str, &str, Kind)] = &[
     ("textSize", "Reading", "TextPercent", Kind::Number),
+    ("agentAccess", "Agent", "LiveAccess", Kind::Bool),
+    ("cloudMode", "Agent", "CloudMode", Kind::Text),
+    ("cloudHostname", "Agent", "CloudHostname", Kind::Text),
+    ("cloudTokenInLink", "Agent", "CloudTokenInLink", Kind::Bool),
+    ("cloudQuickUrl", "Agent", "CloudLastQuickUrl", Kind::Text),
     ("language", "Interface", "Language", Kind::Text),
     ("spellLanguages", "Writing", "SpellLanguages", Kind::Text),
     ("pythonInterpreter", "Python", "Interpreter", Kind::Text),

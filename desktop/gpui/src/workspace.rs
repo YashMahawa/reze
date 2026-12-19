@@ -80,6 +80,7 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn new(paths: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<crate::session::Tab>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::agents::register(cx.entity().downgrade(), window.window_handle());
         let palette = Palette::resolve(&crate::theme::load(), is_dark(window.appearance()));
         let filter = cx.new(|cx| TextField::new(crate::i18n::tr("Filter this folder"), cx));
         let find = cx.new(|cx| TextField::new(crate::i18n::tr("Find in note"), cx));
@@ -343,6 +344,20 @@ impl Workspace {
         self.persist(cx);
         cx.notify();
         crate::open_window(Vec::new(), folder, vec![tab], cx);
+    }
+
+    /// The open notes, in tab order (for agents).
+    pub fn tab_views(&self) -> &[Entity<NoteView>] {
+        &self.tabs
+    }
+
+    pub fn active_index(&self) -> usize {
+        self.active
+    }
+
+    /// Bring tab `index` forward (an agent's activate_tab).
+    pub fn show_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.activate(index, window, cx);
     }
 
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {

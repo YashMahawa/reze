@@ -142,6 +142,18 @@ pub fn tr(source: &'static str) -> &'static str {
         .unwrap_or(source)
 }
 
+/// `tr` for text known only at run time (shared services' messages).
+pub fn tr_dynamic(source: &str) -> String {
+    let Some(catalog) = ACTIVE.get() else { return source.to_owned() };
+    catalog
+        .exact
+        .get(source)
+        .filter(|text| !text.is_empty())
+        .or_else(|| catalog.loose.get(&loose(source)))
+        .cloned()
+        .unwrap_or_else(|| source.to_owned())
+}
+
 /// `tr` for text with `{name}` placeholders, filled in after translating.
 pub fn trf(source: &'static str, values: &[(&str, &str)]) -> String {
     let mut text = tr(source).to_owned();

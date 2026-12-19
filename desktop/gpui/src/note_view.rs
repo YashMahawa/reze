@@ -34,6 +34,16 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// The mode's name in the agent bridge.
+    pub fn agent_name(self) -> &'static str {
+        match self {
+            Mode::Live => "live",
+            Mode::Source => "source",
+            Mode::Read => "read",
+            Mode::Split => "split",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Mode::Live => crate::i18n::tr("Live"),
@@ -654,6 +664,51 @@ impl NoteView {
 
     pub fn selection(&self) -> Range<usize> {
         self.selection.clone()
+    }
+
+    /// The note's Markdown shown on screen (byte range), for agents'
+    /// reading context: the editor's lines in view, or Read's blocks.
+    pub fn visible_source(&self) -> Range<usize> {
+        let reading = self.mode == Mode::Read;
+        let pane = if reading { &self.reader } else { &self.editor };
+        let height = f32::from(pane.viewport.size.height).max(1.0);
+        let (top, bottom) = (pane.scroll, pane.scroll + height);
+        if reading {
+            let anchors: Vec<usize> = pane
+                .layout
+                .items
+                .iter()
+                .zip(&pane.page.items)
+                .filter(|(placed, _)| placed.y + placed.height >= top && placed.y <= bottom)
+                .filter_map(|(_, item)| item.anchor)
+                .collect();
+            let start = anchors.iter().min().copied().unwrap_or(0).min(self.text.len());
+            let after = pane.page.items.iter().filter_map(|item| item.anchor).filter(|at| *at > anchors.iter().max().copied().unwrap_or(0)).min();
+            return start..after.unwrap_or(self.text.len()).max(start);
+        }
+        let start = pane.layout.offset_at(&pane.page, gpui::point(0.0, top)).min(self.text.len());
+        let end = pane.layout.offset_at(&pane.page, gpui::point(f32::MAX / 4.0, bottom)).min(self.text.len()).max(start);
+        start..end
+    }
+
+    /// Replace the whole note with `next` as one undoable edit of only the
+    /// part that changed (an agent's write).
+    pub fn replace_text(&mut self, next: &str, cx: &mut Context<Self>) {
+        if self.text == next {
+            return;
+        }
+        let old = self.text.clone();
+        let prefix = old.bytes().zip(next.bytes()).take_while(|(a, b)| a == b).count();
+        let mut prefix = prefix;
+        while !old.is_char_boundary(prefix) || !next.is_char_boundary(prefix) {
+            prefix -= 1;
+        }
+        let max_suffix = (old.len() - prefix).min(next.len() - prefix);
+        let mut suffix = old.bytes().rev().zip(next.bytes().rev()).take(max_suffix).take_while(|(a, b)| a == b).count();
+        while !old.is_char_boundary(old.len() - suffix) || !next.is_char_boundary(next.len() - suffix) {
+            suffix -= 1;
+        }
+        self.edit(prefix..old.len() - suffix, &next[prefix..next.len() - suffix], None, "agent", cx);
     }
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
