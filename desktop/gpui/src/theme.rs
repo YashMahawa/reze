@@ -443,3 +443,44 @@ pub fn data_dir() -> Option<PathBuf> {
 pub fn local_stamp() -> String {
     chrono::Local::now().format("%Y-%m-%d %H.%M.%S").to_string()
 }
+
+#[cfg(target_os = "linux")]
+pub fn desktop_dark() -> bool {
+    // Compositors without an appearance portal leave GPUI at Light.
+    // Read GTK preferences without loading GTK or starting a subprocess.
+    if let Ok(theme) = std::env::var("GTK_THEME") {
+        if !theme.is_empty() {
+            return dark_name(&theme);
+        }
+    }
+    let config = std::env::var_os("XDG_CONFIG_HOME").filter(|s| !s.is_empty()).map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
+    let Some(config) = config else { return false };
+    ["gtk-4.0", "gtk-3.0"].iter().find_map(|version| {
+        let settings = std::fs::read_to_string(config.join(version).join("settings.ini")).ok()?;
+        gtk_dark(&settings)
+    }).unwrap_or(false)
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn dark_name(name: &str) -> bool {
+    name.split(['-', ':', '_']).any(|part| part.trim().eq_ignore_ascii_case("dark"))
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn gtk_dark(settings: &str) -> Option<bool> {
+    let value = |key| crate::gtk_ini::get(settings, "Settings", key);
+    let prefer = value("gtk-application-prefer-dark-theme");
+    let theme = value("gtk-theme-name");
+    if prefer.is_none() && theme.is_none() { return None; }
+    Some(prefer.is_some_and(|s| s == "1" || s.eq_ignore_ascii_case("true")) || theme.is_some_and(|s| dark_name(&s)))
+}
+
+#[test]
+fn desktop_preference_is_only_a_system_default() {
+    assert!(dark_name("adw-gtk3-dark") && dark_name("Adwaita:dark"));
+    assert_eq!(gtk_dark("[Settings]\ngtk-application-prefer-dark-theme=1\n"), Some(true));
+    assert_eq!(gtk_dark("[Settings]\ngtk-theme-name=Adwaita\n"), Some(false));
+    assert_eq!(gtk_dark("[Settings]\n"), None);
+    assert_eq!(scheme(&serde_json::json!({"scheme":"light"}), true), "light");
+}

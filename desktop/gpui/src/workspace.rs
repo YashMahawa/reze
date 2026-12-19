@@ -1301,6 +1301,8 @@ fn dirs_home() -> Option<PathBuf> {
 }
 
 pub fn is_dark(appearance: WindowAppearance) -> bool {
+    #[cfg(target_os = "linux")]
+    if crate::theme::desktop_dark() { return true; }
     matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark)
 }
 
