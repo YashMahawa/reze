@@ -51,6 +51,9 @@ pub struct Context<'a> {
     pub code: Vec<String>,
     /// The step each deck shows, by deck number (first step otherwise).
     pub steps: std::collections::HashMap<usize, usize>,
+    /// What the last picture or diagram made opens in the viewer as; taken
+    /// by the item that shows it.
+    pub viewable: Option<std::sync::Arc<crate::page::Viewable>>,
 }
 
 /// A deck's Previous, Next and dot links: `reze-step:<deck>:<step>`.
@@ -131,6 +134,7 @@ impl<'a> Context<'a> {
             cells: Default::default(),
             code: Vec::new(),
             steps: Default::default(),
+            viewable: None,
         }
     }
 
@@ -174,6 +178,16 @@ impl<'a> Context<'a> {
 
     /// `picture`, with a YouTube thumbnail drawn as GTK's video card.
     pub fn picture_titled(&mut self, target: &str, title: &str) -> Option<(BoxContent, (f32, f32))> {
+        self.viewable = None;
+        let shown = self.picture_titled_inner(target, title);
+        if let Some(view) = self.viewable.take() {
+            let title = if title.trim().is_empty() { view.title.clone() } else { title.trim().to_owned().into() };
+            self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title, svg: view.svg.clone(), pass: view.pass, path: view.path.clone() }));
+        }
+        shown
+    }
+
+    fn picture_titled_inner(&mut self, target: &str, title: &str) -> Option<(BoxContent, (f32, f32))> {
         if let Some((png, natural)) = crate::youtube::card(target, title) {
             return Some((BoxContent::Image(crate::pictures::png(&png)), natural));
         }
@@ -195,6 +209,8 @@ impl<'a> Context<'a> {
                 let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
                 let image = crate::pictures::file(&bytes, look)?;
                 let (w, h) = crate::pictures::pixel_size(&image);
+                let name = key.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Picture").to_owned());
+                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: Some(key.path.clone()) }));
                 // Pictures are drawn at their own size in points (2× ones halve).
                 let density = if w > 1600.0 { 2.0 } else { 1.0 };
                 Some((BoxContent::Image(Some(image)), (w / density, h / density)))
@@ -210,6 +226,7 @@ impl<'a> Context<'a> {
 
     /// A fenced figure (SVG, Mermaid, chart): its image and size at `width`.
     pub fn figure(&mut self, language: &str, source: &str, width: f32) -> Option<(BoxContent, (f32, f32))> {
+        self.viewable = None;
         let palette = self.palette;
         // Mermaid is drawn in the theme's colours, so it keeps them (GTK).
         let mode = if language.eq_ignore_ascii_case("mermaid") { crate::media::Mode::Original } else { crate::media::mode(true) };
@@ -218,6 +235,8 @@ impl<'a> Context<'a> {
         let key = render_cache::SvgKey::Block { language: language.to_owned(), source: source.to_owned(), look };
         match render_cache::lookup_svg(&key) {
             Got::Ready(svg) => {
+                let title = crate::i18n::tr(if language.eq_ignore_ascii_case("mermaid") { "Mermaid diagram" } else { "Diagram" });
+                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: Some(svg.clone()), pass, path: None }));
                 let natural = (svg.natural.0, svg.natural.1);
                 let (w, h) = crate::visual::fit_block(language, natural, f64::from(width), 1400.0);
                 let raster = render_cache::RasterKey::new(svg.id, (w, h), f64::from(self.scale));
@@ -570,7 +589,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     let start = builder.page.text.len();
     let mut first_text = true;
     let mut in_title = title;
-    let flush_figures: Vec<(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>)> = Vec::new();
+    let flush_figures: Vec<(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>)> = Vec::new();
     let mut figures = flush_figures;
     let mut done = false;
     for run in runs {
@@ -584,7 +603,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     let look = builder.cx.mono(0.9);
                     lines.push(para(vec![Piece::Text { text: tex.clone().into(), source: source.start..source.end - 1, look, replaced: false, link: None }], 1.4, em));
                 } else {
-                    figures.push((content, (w, h), None, source));
+                    figures.push((content, (w, h), None, source, None));
                 }
             }
             RunKind::Image => {
@@ -593,7 +612,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 let label = if run.text.is_empty() { "[Image]".to_owned() } else { format!("[{}]", run.text) };
                 let source = builder.push_text(&format!("{label}\n"));
                 match picture {
-                    Some((content, natural)) => figures.push((content, natural, run.link.clone().map(Into::into), source)),
+                    Some((content, natural)) => figures.push((content, natural, run.link.clone().map(Into::into), source, builder.cx.viewable.take())),
                     None => {
                         let mut look = base.clone();
                         look.color = palette.muted;
@@ -699,8 +718,8 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
             item.underline = Some(palette.outline);
         }
     }
-    for (content, natural, link, source) in figures {
-        builder.item(ItemKind::Figure { content, natural, caption: None, link }, source, 0.7 * em, 0.7 * em, left);
+    for (content, natural, link, source, view) in figures {
+        builder.item(ItemKind::Figure { content, natural, caption: None, link, view }, source, 0.7 * em, 0.7 * em, left);
     }
 }
 
@@ -745,7 +764,8 @@ fn code_block(builder: &mut Builder, block: &Block) {
         if let Some((content, natural)) = builder.cx.figure(&language, &body, column) {
             let label = if language == "mermaid" { "Mermaid diagram" } else { "Diagram" };
             let source = builder.push_text(&format!("{label}\n"));
-            builder.item(ItemKind::Figure { content, natural, caption: None, link: None }, source, 1.2 * em, 1.2 * em, 0.0);
+            let view = builder.cx.viewable.take();
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view }, source, 1.2 * em, 1.2 * em, 0.0);
             return;
         }
     }
@@ -975,7 +995,8 @@ fn cell_output(builder: &mut Builder, cell: &PyCell, code_look: &Look) {
     for svg in figures {
         if let Some((content, natural)) = builder.cx.figure("svg", &svg, 680.0) {
             let source = builder.push_text("Figure\n");
-            builder.item(ItemKind::Figure { content, natural, caption: None, link: None }, source, 0.6 * em, 0.6 * em, 0.0);
+            let view = builder.cx.viewable.take();
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view }, source, 0.6 * em, 0.6 * em, 0.0);
         }
     }
     if let Some(last) = builder.page.items.last_mut() {

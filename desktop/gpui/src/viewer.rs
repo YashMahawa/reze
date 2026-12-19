@@ -1,0 +1,493 @@
+//! The immersive picture and diagram viewer, as GTK's `diagram_viewer.rs`:
+//! an edge-to-edge canvas that zooms (wheel, Ctrl+wheel or pinch, buttons,
+//! keys, double-click) and pans (drag, two-finger scroll, arrows), with a
+//! slim title bar and a floating pill of controls that fade when idle.
+//! Vector diagrams are drawn again, sharper, once the zoom settles.
+
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    canvas, div, point, prelude::*, px, size, Bounds, ClickEvent, ContentMask, Context, EventEmitter, FocusHandle,
+    Focusable, FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Point, RenderImage, ScrollDelta, ScrollEvent, SharedString, Task, Window,
+};
+
+use crate::i18n::tr;
+use crate::page::Viewable;
+use crate::palette::Palette;
+
+const MIN_ZOOM: f32 = 0.25;
+const MAX_ZOOM: f32 = 16.0;
+/// Room left around a fitted picture.
+const FIT_MARGIN: f32 = 16.0;
+/// The controls fade this long after the pointer stops.
+const IDLE: Duration = Duration::from_millis(1500);
+const SPRING: Duration = Duration::from_millis(420);
+/// The largest side a sharper redraw may have, in device pixels.
+const DETAIL_LIMIT: f64 = 6000.0;
+
+gpui::actions!(viewer, [CloseViewer]);
+
+/// Esc closes the viewer before the window's own Esc bindings see it.
+pub fn bind(cx: &mut gpui::App) {
+    cx.bind_keys([crate::actions::key(cx, "escape", CloseViewer, Some("Viewer"))]);
+}
+
+pub enum ViewerEvent {
+    Close,
+    Notify(String),
+}
+
+struct Spring {
+    start: Instant,
+    from: (f32, Point<f32>),
+    to: (f32, Point<f32>),
+}
+
+pub struct Viewer {
+    pub palette: Palette,
+    view: Arc<Viewable>,
+    image: Option<Arc<RenderImage>>,
+    /// The picture's own pixels, for 1:1 and the readout.
+    natural: (f32, f32),
+    /// A sharper drawing of a vector at a zoom.
+    detail: Option<(f32, Arc<RenderImage>)>,
+    detail_task: Option<Task<()>>,
+    zoom: f32,
+    pan: Point<f32>,
+    spring: Option<Spring>,
+    drag: Option<(Point<Pixels>, Point<f32>)>,
+    pointer: Option<Point<Pixels>>,
+    active_at: Instant,
+    over_controls: bool,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    focus: FocusHandle,
+}
+
+impl EventEmitter<ViewerEvent> for Viewer {}
+
+impl Focusable for Viewer {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Viewer {
+    pub fn new(palette: Palette, view: Arc<Viewable>, image: Option<Arc<RenderImage>>, cx: &mut Context<Self>) -> Self {
+        let natural = match (&view.svg, &image) {
+            (Some(svg), _) => (svg.natural.0 as f32, svg.natural.1 as f32),
+            (None, Some(image)) => crate::pictures::pixel_size(image),
+            _ => (400.0, 300.0),
+        };
+        Self {
+            palette,
+            view,
+            image,
+            natural,
+            detail: None,
+            detail_task: None,
+            zoom: 1.0,
+            pan: point(0.0, 0.0),
+            spring: None,
+            drag: None,
+            pointer: None,
+            active_at: Instant::now(),
+            over_controls: false,
+            bounds: Rc::new(Cell::new(Bounds::default())),
+            focus: cx.focus_handle(),
+        }
+    }
+
+    fn vector(&self) -> bool {
+        self.view.svg.is_some()
+    }
+
+    fn canvas_size(&self) -> (f32, f32) {
+        let bounds = self.bounds.get();
+        (f32::from(bounds.size.width), f32::from(bounds.size.height))
+    }
+
+    /// The picture's size at zoom 1: vectors fill the window; bitmaps fit
+    /// without enlarging past their own pixels.
+    fn fitted(&self, scale: f32) -> (f32, f32) {
+        let (width, height) = self.canvas_size();
+        let (width, height) = ((width - 2.0 * FIT_MARGIN).max(1.0), (height - 2.0 * FIT_MARGIN).max(1.0));
+        let aspect = (self.natural.0 / self.natural.1.max(1.0)).max(0.01);
+        let mut h = height.min(width / aspect);
+        if !self.vector() {
+            h = h.min(self.natural.1 / scale.max(1.0)).max(1.0);
+        }
+        (h * aspect, h)
+    }
+
+    fn actual_zoom(&self, scale: f32) -> f32 {
+        let (fitted, _) = self.fitted(scale);
+        let device = if self.vector() { self.natural.0 } else { self.natural.0 / scale.max(1.0) };
+        if fitted > 1.0 { (device / fitted).clamp(MIN_ZOOM, MAX_ZOOM) } else { 2.0 }
+    }
+
+    fn percent(&self, scale: f32) -> String {
+        let (fitted, _) = self.fitted(scale);
+        let natural = if self.vector() { self.natural.0 } else { self.natural.0 / scale.max(1.0) };
+        format!("{:.0}%", self.zoom * fitted / natural.max(1.0) * 100.0)
+    }
+
+    fn wake(&mut self, cx: &mut Context<Self>) {
+        self.active_at = Instant::now();
+        cx.notify();
+    }
+
+    /// Zoom to `value` keeping the canvas point `focal` still.
+    fn zoom_at(&mut self, value: f32, focal: Option<Point<Pixels>>) {
+        let value = value.clamp(MIN_ZOOM, MAX_ZOOM);
+        let ratio = value / self.zoom;
+        self.zoom = value;
+        let bounds = self.bounds.get();
+        let (dx, dy) = match focal {
+            Some(at) => (f32::from(at.x - bounds.center().x), f32::from(at.y - bounds.center().y)),
+            None => (0.0, 0.0),
+        };
+        self.pan = point(dx - (dx - self.pan.x) * ratio, dy - (dy - self.pan.y) * ratio);
+    }
+
+    /// Spring to `value` (about `focal`), or back to fit and centre.
+    fn animate_to(&mut self, value: f32, focal: Option<Point<Pixels>>, fit: bool, cx: &mut Context<Self>) {
+        let from = (self.zoom, self.pan);
+        let (zoom, pan) = (self.zoom, self.pan);
+        if fit {
+            self.zoom = 1.0;
+            self.pan = point(0.0, 0.0);
+        } else {
+            self.zoom_at(value, focal);
+        }
+        let to = (self.zoom, self.pan);
+        self.zoom = zoom;
+        self.pan = pan;
+        if crate::theme::expressive() {
+            self.spring = Some(Spring { start: Instant::now(), from, to });
+        } else {
+            self.zoom = to.0;
+            self.pan = to.1;
+        }
+        self.wake(cx);
+    }
+
+    fn step(&mut self, window: &mut Window) {
+        let Some(spring) = &self.spring else { return };
+        let t = spring.start.elapsed().as_secs_f32() / SPRING.as_secs_f32();
+        if t >= 1.0 {
+            (self.zoom, self.pan) = spring.to;
+            self.spring = None;
+            return;
+        }
+        let k = crate::motion::spring(t);
+        let mix = |a: f32, b: f32| a + (b - a) * k;
+        self.zoom = mix(spring.from.0, spring.to.0).clamp(MIN_ZOOM, MAX_ZOOM);
+        self.pan = point(mix(spring.from.1.x, spring.to.1.x), mix(spring.from.1.y, spring.to.1.y));
+        window.request_animation_frame();
+    }
+
+    fn fit(&mut self, cx: &mut Context<Self>) {
+        self.animate_to(1.0, None, true, cx);
+    }
+
+    fn actual(&mut self, focal: Option<Point<Pixels>>, window: &Window, cx: &mut Context<Self>) {
+        let target = self.actual_zoom(window.scale_factor());
+        self.animate_to(target, focal, false, cx);
+    }
+
+    fn pan_by(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        self.spring = None;
+        self.pan = point(self.pan.x + dx, self.pan.y + dy);
+        self.wake(cx);
+    }
+
+    /// A vector drawn again at the zoom it is shown at, once it settles.
+    fn want_detail(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(svg) = self.view.svg.clone() else { return };
+        if self.spring.is_some() || self.bounds.get().size.width < px(40.0) {
+            return;
+        }
+        if self.detail.as_ref().is_some_and(|(zoom, _)| (*zoom - self.zoom).abs() < 0.01) || self.detail_task.is_some() {
+            return;
+        }
+        let scale = f64::from(window.scale_factor());
+        let (w, h) = self.fitted(window.scale_factor());
+        let (w, h) = (f64::from(w * self.zoom), f64::from(h * self.zoom));
+        let fit = (DETAIL_LIMIT / (w.max(h) * scale)).min(1.0);
+        let (zoom, pass) = (self.zoom, self.view.pass);
+        self.detail_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(140)).await;
+            let image = cx
+                .background_executor()
+                .spawn(async move {
+                    let png = crate::render_cache::svg_png(&svg.text, (w * fit, h * fit), scale)?;
+                    crate::pictures::png_with(&Arc::new(png), pass)
+                })
+                .await;
+            let _ = this.update(cx, |viewer, cx| {
+                viewer.detail_task = None;
+                if let Some(image) = image {
+                    viewer.detail = Some((zoom, image));
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// The picture as PNG bytes: the file itself when it is one, else drawn.
+    fn png(&self) -> Option<Vec<u8>> {
+        if let Some(svg) = &self.view.svg {
+            let (w, h) = (f64::from(self.natural.0) * 2.0, f64::from(self.natural.1) * 2.0);
+            return crate::render_cache::svg_png(&svg.text, (w, h), 1.0).map(|png| png.png);
+        }
+        let image = self.image.as_ref()?;
+        let size = image.size(0);
+        let mut rgba = image.as_bytes(0)?.to_vec();
+        for pixel in rgba.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        let buffer = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, rgba)?;
+        let mut out = std::io::Cursor::new(Vec::new());
+        buffer.write_to(&mut out, image::ImageFormat::Png).ok()?;
+        Some(out.into_inner())
+    }
+
+    fn copy(&mut self, cx: &mut Context<Self>) {
+        match self.png() {
+            Some(bytes) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
+                cx.emit(ViewerEvent::Notify(tr("Copied").to_owned()));
+            }
+            None => cx.emit(ViewerEvent::Notify(tr("Could not copy the picture.").to_owned())),
+        }
+    }
+
+    /// Save a copy…: the picture's own file, or a PNG of it.
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let (extension, bytes) = match self.view.path.as_ref().and_then(|path| Some((path.extension()?.to_string_lossy().to_lowercase(), std::fs::read(path).ok()?))) {
+            Some(found) => found,
+            None => match self.png() {
+                Some(bytes) => ("png".to_owned(), bytes),
+                None => return cx.emit(ViewerEvent::Notify(tr("Could not save the picture.").to_owned())),
+            },
+        };
+        let stem: String = self.view.title.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '-' }).collect::<String>().trim().chars().take(60).collect();
+        let stem = if stem.is_empty() { tr("Picture").to_owned() } else { stem };
+        let directory = self.view.path.as_ref().and_then(|path| path.parent().map(PathBuf::from)).or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
+        let chosen = cx.prompt_for_new_path(&directory, Some(&format!("{stem}.{extension}")));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = chosen.await else { return };
+            let saved = std::fs::write(&path, &bytes).is_ok();
+            let _ = this.update(cx, |_, cx| cx.emit(ViewerEvent::Notify(tr(if saved { "Saved" } else { "Could not save the picture." }).to_owned())));
+        })
+        .detach();
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let step = if event.keystroke.modifiers.shift { 240.0 } else { 60.0 };
+        match event.keystroke.key.as_str() {
+            "escape" => cx.emit(ViewerEvent::Close),
+            "+" | "=" => self.animate_to(self.zoom * 1.25, None, false, cx),
+            "-" | "_" => self.animate_to(self.zoom / 1.25, None, false, cx),
+            "0" => self.fit(cx),
+            "1" => self.actual(None, window, cx),
+            "left" => self.pan_by(step, 0.0, cx),
+            "right" => self.pan_by(-step, 0.0, cx),
+            "up" => self.pan_by(0.0, step, cx),
+            "down" => self.pan_by(0.0, -step, cx),
+            _ => return self.wake(cx),
+        }
+        cx.stop_propagation();
+    }
+
+    fn scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.spring = None;
+        let zooming = event.modifiers.secondary(cx) || event.modifiers.control;
+        match event.delta {
+            // Two-finger touchpad movement pans; Ctrl zooms (a pinch arrives so).
+            ScrollDelta::Pixels(delta) if !zooming => self.pan_by(f32::from(delta.x), f32::from(delta.y), cx),
+            ScrollDelta::Pixels(delta) => {
+                let value = self.zoom * (f32::from(delta.y) * 0.006).exp();
+                self.zoom_at(value, Some(event.position));
+                self.wake(cx);
+            }
+            ScrollDelta::Lines(delta) => {
+                let value = self.zoom * (delta.y * 0.15).exp();
+                self.zoom_at(value, Some(event.position));
+                self.wake(cx);
+            }
+        }
+        let _ = window;
+    }
+
+    fn button(&self, id: &'static str, label: impl Into<SharedString>, icon: Option<&'static str>, on: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let p = &self.palette;
+        let label: SharedString = label.into();
+        let mut button = div()
+            .id(id)
+            .h(px(40.0))
+            .min_w(px(40.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .text_color(p.text)
+            .font_weight(FontWeight(600.0))
+            .cursor_pointer()
+            .hover(|style| style.bg(Palette::alpha(p.text, 0.09)))
+            .active(|style| style.bg(Palette::alpha(p.primary, 0.24)))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| on(this, window, cx)));
+        button = match icon {
+            Some(icon) => button.child(gpui::svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(20.0)).text_color(p.text)),
+            None => button.px(px(14.0)).child(label.clone()),
+        };
+        let tip = label.clone();
+        button.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into())
+    }
+}
+
+impl Render for Viewer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.step(window);
+        self.want_detail(window, cx);
+        let p = self.palette.clone();
+        let scale = window.scale_factor();
+        let idle = !self.over_controls && self.drag.is_none() && self.active_at.elapsed() >= IDLE;
+        if !idle {
+            // Look again when the controls are due to fade.
+            let wait = IDLE.saturating_sub(self.active_at.elapsed()) + Duration::from_millis(30);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
+        // Recoloured for the page (as Read), a diagram keeps the page's paper.
+        let on_page = self.view.pass.is_some_and(|look| look.touches()) || self.vector();
+        let backdrop = if on_page { p.surface } else { p.surface.blend(Palette::alpha(p.text, 0.045)) };
+        let (image, zoom, pan, bounds_cell) = (self.detail.as_ref().map(|(_, image)| image.clone()).or_else(|| self.image.clone()), self.zoom, self.pan, self.bounds.clone());
+        let fitted = self.fitted(scale);
+        let picture = canvas(
+            move |area, _, _| bounds_cell.set(area),
+            move |area, _, window, _| {
+                let Some(image) = image else { return };
+                let (w, h) = (fitted.0 * zoom, fitted.1 * zoom);
+                let origin = point(area.center().x - px(w / 2.0) + px(pan.x), area.center().y - px(h / 2.0) + px(pan.y));
+                let placed = Bounds::new(origin, size(px(w), px(h)));
+                window.with_content_mask(Some(ContentMask { bounds: area }), |window| {
+                    let _ = window.paint_image(placed, placed, Default::default(), image, 0, false);
+                });
+            },
+        )
+        .size_full();
+        let fade = if idle { 0.0 } else { 1.0 };
+        let top = div()
+            .id("viewer-top")
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .pt(px(8.0))
+            .pb(px(26.0))
+            .pl(px(18.0))
+            .pr(px(10.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .opacity(fade)
+            .bg(gpui::linear_gradient(180.0, gpui::linear_color_stop(Palette::alpha(p.surface, 0.82), 0.0), gpui::linear_color_stop(Palette::alpha(p.surface, 0.0), 1.0)))
+            .child(div().text_size(px(15.0)).font_weight(FontWeight(600.0)).text_color(Palette::alpha(p.text, 0.86)).max_w(px(640.0)).truncate().child(self.view.title.clone()))
+            .child(
+                div()
+                    .id("viewer-close")
+                    .size(px(34.0))
+                    .rounded(px(8.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(Palette::alpha(p.text, 0.09)))
+                    .child(gpui::svg().path("icons/X.svg").size(px(20.0)).text_color(p.text))
+                    .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Close (Esc)").into())).into())
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ViewerEvent::Close))),
+            )
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                this.over_controls = *over;
+                this.wake(cx);
+            }));
+        let divider = || div().w(px(1.0)).h(px(24.0)).mx(px(4.0)).bg(Palette::alpha(p.text, 0.16));
+        let controls = div()
+            .id("viewer-controls")
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .px(px(6.0))
+            .py(px(4.0))
+            .rounded(px(26.0))
+            .bg(p.surface_high)
+            .border_1()
+            .border_color(Palette::alpha(p.text, 0.14))
+            .shadow_sm()
+            .opacity(fade)
+            .child(self.button("viewer-out", tr("Zoom out (−)"), Some("Minimize"), |this, _, cx| this.animate_to(this.zoom / 1.25, None, false, cx), cx))
+            .child(div().min_w(px(56.0)).flex().justify_center().text_size(px(15.0)).font_weight(FontWeight(600.0)).child(self.percent(scale)))
+            .child(self.button("viewer-in", tr("Zoom in (+)"), Some("Plus"), |this, _, cx| this.animate_to(this.zoom * 1.25, None, false, cx), cx))
+            .child(divider())
+            .child(self.button("viewer-fit", tr("Fit"), None, |this, _, cx| this.fit(cx), cx))
+            .child(self.button("viewer-actual", "1:1", None, |this, window, cx| this.actual(None, window, cx), cx))
+            .child(divider())
+            .child(self.button("viewer-copy", tr("Copy picture"), Some("ContentCopy"), |this, _, cx| this.copy(cx), cx))
+            .child(self.button("viewer-save", tr("Save a copy…"), Some("DownloadSimple"), |this, _, cx| this.save(cx), cx))
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                this.over_controls = *over;
+                this.wake(cx);
+            }));
+        div()
+            .id("viewer")
+            .track_focus(&self.focus)
+            .key_context("Viewer")
+            .on_action(cx.listener(|_, _: &CloseViewer, _, cx| cx.emit(ViewerEvent::Close)))
+            .occlude()
+            .absolute()
+            .inset_0()
+            .bg(backdrop)
+            .cursor(if self.drag.is_some() { gpui::CursorStyle::ClosedHand } else { gpui::CursorStyle::OpenHand })
+            .capture_key_down(cx.listener(Self::key))
+            .on_scroll(cx.listener(Self::scroll))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                this.pointer = Some(event.position);
+                if let Some((start, pan)) = this.drag {
+                    this.pan = point(pan.x + f32::from(event.position.x - start.x), pan.y + f32::from(event.position.y - start.y));
+                }
+                this.wake(cx);
+            }))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                if event.click_count == 2 {
+                    // Double-click: in to actual size (or 2.5×) where clicked, or back to fit.
+                    if this.zoom > 1.01 {
+                        this.fit(cx);
+                    } else {
+                        let actual = this.actual_zoom(window.scale_factor());
+                        let target = if actual > 1.05 { actual } else { 2.5 };
+                        this.animate_to(target, Some(event.position), false, cx);
+                    }
+                    return;
+                }
+                this.spring = None;
+                this.drag = Some((event.position, this.pan));
+                this.wake(cx);
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                this.drag = None;
+                this.wake(cx);
+            }))
+            .child(picture)
+            .child(top)
+            .child(div().absolute().bottom(px(18.0)).left_0().right_0().flex().justify_center().child(controls))
+    }
+}

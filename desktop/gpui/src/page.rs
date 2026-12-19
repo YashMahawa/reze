@@ -47,9 +47,19 @@ pub enum ItemKind {
     Text(Vec<Paragraph>),
     /// A picture as wide as `natural` allows (scaled down to the column),
     /// centred. `None` while it is drawn.
-    Figure { content: BoxContent, natural: (f32, f32), caption: Option<SharedString>, link: Option<SharedString> },
+    Figure { content: BoxContent, natural: (f32, f32), caption: Option<SharedString>, link: Option<SharedString>, view: Option<std::sync::Arc<Viewable>> },
     Table(Table),
     Rule { color: Hsla },
+}
+
+/// What a picture or diagram opens in the viewer as: its title, the SVG it
+/// was drawn from (drawn again sharper when zoomed) with its appearance
+/// pass, and its file.
+pub struct Viewable {
+    pub title: SharedString,
+    pub svg: Option<std::sync::Arc<crate::render_cache::Svg>>,
+    pub pass: Option<crate::media::Look>,
+    pub path: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone)]
@@ -331,6 +341,28 @@ impl PageLayout {
             }
             _ => None,
         }
+    }
+
+    /// The picture or diagram at page point `at` that opens in the viewer
+    /// (one inside a link follows the link instead), with what it shows.
+    pub fn figure_at(&self, page: &Page, at: Point<f32>) -> Option<(std::sync::Arc<Viewable>, Option<std::sync::Arc<gpui::RenderImage>>)> {
+        let index = self.item_at(at.y)?;
+        let placed = &self.items[index];
+        if at.y < placed.y || at.y > placed.y + placed.height {
+            return None;
+        }
+        let (Placed::Figure { width, .. }, ItemKind::Figure { content, link: None, view: Some(view), .. }) = (&placed.placed, &page.items[index].kind) else {
+            return None;
+        };
+        let left = placed.x + (placed.width - width) / 2.0;
+        if at.x < left || at.x > left + width {
+            return None;
+        }
+        let image = match content {
+            BoxContent::Image(image) => image.clone(),
+            _ => None,
+        };
+        Some((view.clone(), image))
     }
 
     /// Where the caret for `offset` is drawn: (x, y, height) on the page.

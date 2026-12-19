@@ -99,6 +99,8 @@ pub enum NoteEvent {
     OpenLink(String),
     /// A message for the window, with a file it can offer to open.
     Notify(String, Option<PathBuf>),
+    /// A picture or diagram was clicked: open it in the viewer.
+    View(std::sync::Arc<crate::page::Viewable>, Option<std::sync::Arc<gpui::RenderImage>>),
 }
 
 impl EventEmitter<NoteEvent> for NoteView {}
@@ -1178,6 +1180,14 @@ impl NoteView {
                     return;
                 }
                 cx.emit(NoteEvent::OpenLink(link.to_string()));
+                return;
+            }
+        }
+        // One click on a picture or diagram opens the viewer, in Read and in
+        // Live (as GTK); the caret stays put.
+        if event.click_count == 1 && !event.modifiers.shift && (kind == PaneKind::Reader || self.mode == Mode::Live) {
+            if let Some((view, image)) = pane.layout.figure_at(&pane.page, at) {
+                cx.emit(NoteEvent::View(view, image));
                 return;
             }
         }

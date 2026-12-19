@@ -37,6 +37,7 @@ mod text_field;
 mod theme;
 mod theme_controls;
 mod tooltip;
+mod viewer;
 mod web_images;
 mod workspace;
 mod youtube;
@@ -152,6 +153,7 @@ fn main() {
         actions::bind(cx);
         menus::set(cx);
         text_field::bind(cx);
+        viewer::bind(cx);
         cx.on_action(|_: &actions::Quit, cx| cx.quit());
         cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Vec::new(), cx));
         // Bring back the last session's notes, with their unsaved words,

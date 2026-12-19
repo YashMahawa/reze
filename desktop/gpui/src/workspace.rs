@@ -49,6 +49,8 @@ pub struct Workspace {
     folder_search: Option<(Entity<crate::folder_search::FolderSearch>, Subscription)>,
     more_open: bool,
     repair: Option<(Entity<crate::repair_panel::RepairPanel>, Subscription)>,
+    /// The picture and diagram viewer, while open.
+    viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
     export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
     pdf_review: Option<(usize, serde_json::Value)>,
     close_prompt: Option<Entity<NoteView>>,
@@ -112,6 +114,7 @@ impl Workspace {
             untitled: 0,
             switcher: None,
             folder_search: None,
+            viewer: None,
             recording: None,
             shortcut_note: None,
             update_message: None,
@@ -183,6 +186,7 @@ impl Workspace {
             }
             NoteEvent::OpenLink(target) => this.follow_link(view.clone(), target.clone(), window, cx),
             NoteEvent::Notify(message, file) => this.notify_with_file(message.clone(), file.clone(), window, cx),
+            NoteEvent::View(view, image) => this.open_viewer(view.clone(), image.clone(), window, cx),
         });
         self._subscriptions.push(subscription);
         // The startup Untitled gives way to the first opened note, as GTK.
@@ -1276,6 +1280,7 @@ impl Render for Workspace {
         let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());
+        let viewer = self.viewer.as_ref().map(|(view, _)| view.clone());
         let repair = self.repair.as_ref().map(|(view, _)| view.clone());
         let export = self.export.as_ref().map(|(view, _)| view.clone());
         let pdf_review = self.pdf_review_prompt(cx);
@@ -1419,6 +1424,7 @@ impl Render for Workspace {
             .children(export)
             .children(pdf_review)
             .children(close_prompt)
+            .children(viewer)
             .child(self.snackbars.clone())
     }
 }
@@ -1524,6 +1530,24 @@ impl Workspace {
                 cx.notify();
             });
         })
+    }
+
+    /// The immersive viewer over the whole window, as GTK's.
+    fn open_viewer(&mut self, view: std::sync::Arc<crate::page::Viewable>, image: Option<std::sync::Arc<gpui::RenderImage>>, window: &mut Window, cx: &mut Context<Self>) {
+        let palette = self.palette.clone();
+        let viewer = cx.new(|cx| crate::viewer::Viewer::new(palette, view, image, cx));
+        let subscription = cx.subscribe_in(&viewer, window, |this, _, event: &crate::viewer::ViewerEvent, window, cx| match event {
+            crate::viewer::ViewerEvent::Close => {
+                this.viewer = None;
+                this.focus_note(window, cx);
+                cx.notify();
+            }
+            crate::viewer::ViewerEvent::Notify(message) => this.notify_text(message.clone(), window, cx),
+        });
+        let focus = viewer.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.viewer = Some((viewer, subscription));
+        cx.notify();
     }
 
     fn open_folder_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1742,6 +1766,9 @@ impl Workspace {
         cx.clear_key_bindings();
         crate::actions::bind(cx);
         crate::menus::set(cx);
+        // Clearing took the text fields' and viewer's own keys too.
+        crate::text_field::bind(cx);
+        crate::viewer::bind(cx);
         cx.notify();
     }
 

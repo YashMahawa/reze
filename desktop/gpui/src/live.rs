@@ -394,17 +394,19 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
             if cx.formula_failed(formula.tex.trim(), true) {
                 return None;
             }
-            Item::new(ItemKind::Figure { content, natural: (w, h), caption: None, link: None }, range.clone())
+            Item::new(ItemKind::Figure { content, natural: (w, h), caption: None, link: None, view: None }, range.clone())
         }
         LiveElement::Image { target, title, .. } => {
             let (content, natural) = cx.picture_titled(target, title)?;
-            Item::new(ItemKind::Figure { content, natural, caption: None, link: None }, range.clone())
+            let view = cx.viewable.take();
+            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view }, range.clone())
         }
         LiveElement::Diagram { source, mermaid } => {
             let language = if *mermaid { "mermaid".to_owned() } else { diagram_language(source) };
             let body = fenced_body(source);
             let (content, natural) = cx.figure(&language, &body, 720.0)?;
-            Item::new(ItemKind::Figure { content, natural, caption: None, link: None }, range.clone())
+            let view = cx.viewable.take();
+            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view }, range.clone())
         }
         LiveElement::Table(blocks) => {
             // The table as Read draws it; any click goes back to its Markdown.
