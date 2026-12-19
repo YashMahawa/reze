@@ -24,6 +24,7 @@ pub(super) fn settings_page(notify: Notify) -> gtk::Widget {
     )));
     let stack = gtk::Stack::builder()
         .vhomogeneous(false)
+        .hhomogeneous(false)
         .transition_type(gtk::StackTransitionType::Crossfade)
         .transition_duration(160)
         .build();
@@ -832,4 +833,5 @@ fn show_cloud(widgets: &CloudWidgets, status: &Status) {
         }));
     }
 }
+
 

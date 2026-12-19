@@ -156,7 +156,7 @@ pub(super) fn present(
     rail.append(&gtk::Label::builder().label(tr("Settings")).xalign(0.0).css_classes(["settings-title"]).build());
     let stack = gtk::Stack::builder()
         .vhomogeneous(false)
-        .hhomogeneous(true)
+        .hhomogeneous(false)
         .transition_type(gtk::StackTransitionType::Crossfade)
         .transition_duration(160)
         .build();
