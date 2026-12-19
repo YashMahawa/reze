@@ -128,13 +128,26 @@ pub struct Fragment {
     pub source: Range<usize>,
     pub kind: FragmentKind,
     pub link: Option<SharedString>,
+    /// Left-to-right text (a Latin word, a number, a web address) inside a
+    /// right-to-left paragraph, kept in reading order when lines are mirrored.
+    pub ltr: bool,
 }
 
 #[derive(Clone)]
 pub enum FragmentKind {
-    Text { shaped: ShapedLine, ascent: f32, descent: f32, shift: f32, identity: bool },
+    /// `rules` are an underline and strike line drawn by hand: a
+    /// right-to-left word's glyphs are in visual order, where the shaper's
+    /// own decoration lands in the wrong place.
+    Text { shaped: ShapedLine, ascent: f32, descent: f32, shift: f32, identity: bool, rules: Option<Rules> },
     Box { height: f32, descent: f32, content: BoxContent },
     Hidden,
+}
+
+#[derive(Clone, Copy)]
+pub struct Rules {
+    pub color: Hsla,
+    pub underline: bool,
+    pub strike: bool,
 }
 
 #[derive(Clone)]
@@ -173,8 +186,61 @@ fn break_opportunities(text: &str) -> Vec<usize> {
 
 /// Lay `paragraph` out `width` pixels wide. `start` is where the paragraph's
 /// source begins (for an empty paragraph's offsets).
+/// Whether text's first letter is from a right-to-left script (Arabic,
+/// Hebrew, Syriac, Thaana, N'Ko and their presentation forms), as GTK's
+/// `starts_right_to_left`: such a paragraph runs from the right.
+pub fn starts_right_to_left(text: &str) -> bool {
+    text.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(right_to_left_char)
+}
+
+fn right_to_left_char(c: char) -> bool {
+    matches!(c as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF)
+}
+
+/// A letter's or digit's direction: `Some(true)` right to left.
+fn strong_char(c: char) -> Option<bool> {
+    (c.is_alphanumeric()).then(|| right_to_left_char(c))
+}
+
+/// The direction of text's first letter or digit, if it has one.
+fn strong_direction(text: &str) -> Option<bool> {
+    text.chars().find_map(strong_char)
+}
+
+/// Brackets turned round, as they show in right-to-left text.
+fn mirror_brackets(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '(' => ')',
+            ')' => '(',
+            '[' => ']',
+            ']' => '[',
+            '{' => '}',
+            '}' => '{',
+            '<' => '>',
+            '>' => '<',
+            c => c,
+        })
+        .collect()
+}
+
 pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Window) -> Layout {
     let text_system = window.text_system().clone();
+    // The paragraph's text in reading order, each text piece's place in it,
+    // and whether it starts in a right-to-left script.
+    let mut whole = String::new();
+    let mut piece_at = Vec::with_capacity(paragraph.pieces.len());
+    for piece in &paragraph.pieces {
+        piece_at.push(whole.len());
+        match piece {
+            Piece::Text { text, .. } => whole.push_str(text),
+            Piece::Box { .. } => whole.push('\u{FFFC}'),
+            Piece::Hidden { .. } => {}
+        }
+    }
+    let rtl = starts_right_to_left(&whole);
     // 1. Shape each text piece whole, then cut it into fragments at the
     // places a line may break.
     struct Atom {
@@ -186,9 +252,11 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         breaks_after: bool,
         /// Trailing white space, which may hang past the line's end.
         space: bool,
+        /// Left-to-right text in a right-to-left paragraph.
+        ltr: bool,
     }
     let mut atoms: Vec<Atom> = Vec::new();
-    for piece in &paragraph.pieces {
+    for (piece_index, piece) in paragraph.pieces.iter().enumerate() {
         match piece {
             Piece::Hidden { source } => atoms.push(Atom {
                 width: 0.0,
@@ -197,6 +265,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 link: None,
                 breaks_after: false,
                 space: false,
+                ltr: false,
             }),
             Piece::Box { width, height, descent, source, content, link } => atoms.push(Atom {
                 width: *width,
@@ -205,35 +274,81 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 link: link.clone(),
                 breaks_after: true,
                 space: false,
+                ltr: false,
             }),
             Piece::Text { text, source, look, replaced, link } => {
                 if text.is_empty() {
                     continue;
                 }
-                let run = look.run(text.len());
-                let shaped = text_system.shape_line(text.clone(), px(look.size), &[run], None);
-                let ascent = f32::from(shaped.ascent);
-                let descent = f32::from(shaped.descent);
                 let identity = !replaced && text.len() == source.len();
-                let mut cuts = break_opportunities(text);
-                cuts.push(text.len());
-                let mut cursor = shaped.cursor();
-                let mut from = 0;
-                for cut in cuts {
-                    if cut <= from {
+                let mut breaks = break_opportunities(text);
+                breaks.push(text.len());
+                // (cut, a line may break there). A right-to-left word and its
+                // trailing space are kept apart, since its space sits on its
+                // left once shaped.
+                let mut cuts: Vec<(usize, bool)> = Vec::new();
+                let mut last = 0;
+                for cut in breaks {
+                    if cut <= last {
                         continue;
                     }
-                    let piece = cursor.take_until(cut);
-                    let segment = &text[from..cut];
+                    let word_end = last + text[last..cut].trim_end().len();
+                    if rtl && word_end > last && word_end < cut {
+                        cuts.push((word_end, false));
+                    }
+                    cuts.push((cut, true));
+                    last = cut;
+                }
+                // A right-to-left word's glyphs come out in visual order, which
+                // can't be cut by byte, so there each word is shaped alone.
+                let shaped = (!rtl).then(|| {
+                    let run = look.run(text.len());
+                    text_system.shape_line(text.clone(), px(look.size), &[run], None)
+                });
+                let mut cursor = shaped.as_ref().map(|shaped| shaped.cursor());
+                let mut from = 0;
+                for (cut, breaks_after) in cuts {
+                    let mut segment = std::borrow::Cow::Borrowed(&text[from..cut]);
+                    let ltr = rtl && {
+                        let at = piece_at[piece_index];
+                        match strong_direction(&segment) {
+                            Some(right) => !right,
+                            // Spaces and marks between two left-to-right
+                            // words go with them; elsewhere they read from
+                            // the right, where brackets face the other way.
+                            None => {
+                                let before = whole[..at + from].chars().rev().find_map(strong_char);
+                                let after = whole[at + cut..].chars().find_map(strong_char);
+                                let ltr = before == Some(false) && after == Some(false);
+                                if !ltr {
+                                    segment = std::borrow::Cow::Owned(mirror_brackets(&segment));
+                                }
+                                ltr
+                            }
+                        }
+                    };
+                    let rules = (rtl && (look.underline || look.strike)).then_some(Rules { color: look.color, underline: look.underline, strike: look.strike });
+                    let piece = match &mut cursor {
+                        Some(cursor) => cursor.take_until(cut),
+                        None => {
+                            let mut run = look.run(segment.len());
+                            run.underline = None;
+                            run.strikethrough = None;
+                            text_system.shape_line(SharedString::from(segment.to_string()), px(look.size), &[run], None)
+                        }
+                    };
+                    let ascent = f32::from(piece.ascent);
+                    let descent = f32::from(piece.descent);
                     let piece_source = if identity { source.start + from..source.start + cut } else if from == 0 { source.clone() } else { source.end..source.end };
                     let space = segment.ends_with(char::is_whitespace);
                     atoms.push(Atom {
                         width: f32::from(piece.width()),
                         source: piece_source,
-                        kind: FragmentKind::Text { shaped: piece, ascent, descent, shift: look.shift, identity },
+                        kind: FragmentKind::Text { shaped: piece, ascent, descent, shift: look.shift, identity, rules },
                         link: link.clone(),
-                        breaks_after: true,
+                        breaks_after,
                         space,
+                        ltr,
                     });
                     from = cut;
                 }
@@ -258,7 +373,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     };
     let limit = width.max(1.0);
     let mut place = |atom: Atom, x: &mut f32, current: &mut Vec<Fragment>| {
-        current.push(Fragment { x: *x, width: atom.width, source: atom.source, kind: atom.kind, link: atom.link });
+        current.push(Fragment { x: *x, width: atom.width, source: atom.source, kind: atom.kind, link: atom.link, ltr: atom.ltr });
         *x += atom.width;
     };
     let total = atoms.len();
@@ -280,13 +395,14 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         if x + pending_width - hanging > limit && pending.len() == 1 && matches!(pending[0].kind, FragmentKind::Text { .. }) {
             // A word wider than the line: cut it by characters.
             let atom = pending.pop().unwrap();
+            let ltr = atom.ltr;
             for piece in split_long(atom.width, atom.source, atom.kind, atom.link, limit - x, limit - paragraph.indent) {
                 if x + piece.width > limit + 0.5 && x > line_start + 0.5 {
                     flush_line(&mut current, &mut lines);
                     x = paragraph.indent;
                     line_start = paragraph.indent;
                 }
-                current.push(Fragment { x, ..piece });
+                current.push(Fragment { x, ltr, ..piece });
                 x += current.last().map_or(0.0, |f| f.width);
             }
         }
@@ -300,6 +416,29 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     }
     if !current.is_empty() || lines.is_empty() {
         flush_line(&mut current, &mut lines);
+    }
+    if rtl {
+        // Laid out from the left in reading order; a right-to-left
+        // paragraph reads from the right, so each line is mirrored.
+        for line in &mut lines {
+            let mut index = 0;
+            while index < line.fragments.len() {
+                // A run of left-to-right fragments moves as one block and
+                // keeps its order inside.
+                let mut end = index + 1;
+                if line.fragments[index].ltr {
+                    while end < line.fragments.len() && line.fragments[end].ltr {
+                        end += 1;
+                    }
+                }
+                let left = line.fragments[index].x;
+                let right = line.fragments[end - 1].x + line.fragments[end - 1].width;
+                for fragment in &mut line.fragments[index..end] {
+                    fragment.x = width - right + (fragment.x - left);
+                }
+                index = end;
+            }
+        }
     }
 
     // 3. Heights and baselines.
@@ -341,10 +480,19 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         previous_end = line.source.end;
         let used = line.fragments.last().map_or(0.0, |f| f.x + f.width);
         let trailing = line.fragments.last().map_or(0.0, trailing_space_fragment);
-        line.align_shift = match paragraph.align {
+        line.align_shift = if rtl {
+            // Mirrored lines already hug the right; centring moves them back.
+            let left = line.fragments.iter().map(|f| f.x).fold(width, f32::min);
+            match paragraph.align {
+                TextAlign::Center => -(left / 2.0).max(0.0),
+                _ => 0.0,
+            }
+        } else {
+            match paragraph.align {
             TextAlign::Center => ((width - (used - trailing)) / 2.0).max(0.0),
             TextAlign::Right => (width - (used - trailing)).max(0.0),
             _ => 0.0,
+            }
         };
         y += height;
     }
@@ -370,8 +518,8 @@ fn kind_trailing_space(kind: &FragmentKind) -> f32 {
 /// A word longer than the line, cut where it overflows (first piece
 /// `first` wide, the rest `rest`).
 fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option<SharedString>, first: f32, rest: f32) -> Vec<Fragment> {
-    let FragmentKind::Text { shaped, ascent, descent, shift, identity } = kind else {
-        return vec![Fragment { x: 0.0, width, source, kind, link }];
+    let FragmentKind::Text { shaped, ascent, descent, shift, identity, rules } = kind else {
+        return vec![Fragment { x: 0.0, width, source, kind, link, ltr: false }];
     };
     let text = shaped.text.clone();
     let mut out = Vec::new();
@@ -396,8 +544,9 @@ fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option
             x: 0.0,
             width: piece_width,
             source: piece_source,
-            kind: FragmentKind::Text { shaped: piece, ascent, descent, shift, identity },
+            kind: FragmentKind::Text { shaped: piece, ascent, descent, shift, identity, rules },
             link: link.clone(),
+            ltr: false,
         });
         used_x = f32::from(shaped.x_for_index(cut));
         from = cut;
@@ -511,10 +660,22 @@ pub fn paint(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, windo
         for fragment in &line.fragments {
             let left = origin.x + px(fragment.x + line.align_shift);
             match &fragment.kind {
-                FragmentKind::Text { shaped, ascent, descent, shift, .. } => {
+                FragmentKind::Text { shaped, ascent, descent, shift, rules, .. } => {
                     let y = baseline - px(*ascent) - px(*shift);
                     let _ = shaped.paint_background(point(left, y), px(ascent + descent), TextAlign::Left, None, window, cx);
                     let _ = shaped.paint(point(left, y), px(ascent + descent), TextAlign::Left, None, window, cx);
+                    if let Some(rules) = rules.filter(|_| !shaped.text.trim().is_empty()) {
+                        // Right-to-left words carry no trailing space.
+                        let ink = fragment.width;
+                        let start = left;
+                        let baseline = baseline - px(*shift);
+                        if rules.underline {
+                            window.paint_quad(gpui::fill(Bounds::new(point(start, baseline + px(descent * 0.35)), size(px(ink), px(1.0))), rules.color));
+                        }
+                        if rules.strike {
+                            window.paint_quad(gpui::fill(Bounds::new(point(start, baseline - px(ascent * 0.3)), size(px(ink), px(1.0))), rules.color));
+                        }
+                    }
                 }
                 FragmentKind::Box { height, descent, content } => {
                     let bounds = Bounds::new(point(left, baseline - px(height - descent)), size(px(fragment.width), px(*height)));
@@ -596,5 +757,17 @@ mod tests {
     fn break_opportunities_follow_spaces() {
         assert_eq!(super::break_opportunities("one two three"), vec![4, 8]);
         assert!(super::break_opportunities("word").is_empty());
+    }
+
+    #[test]
+    fn right_to_left_paragraphs_are_found_by_their_first_letter() {
+        assert!(super::starts_right_to_left("- هذه فقرة"));
+        assert!(super::starts_right_to_left("12 זוהי פסקה"));
+        assert!(!super::starts_right_to_left("Reze في العمل"));
+        assert!(!super::starts_right_to_left("..."));
+        assert_eq!(super::strong_direction("(https://"), Some(false));
+        assert_eq!(super::strong_direction("(كل"), Some(true));
+        assert_eq!(super::strong_direction("]( "), None);
+        assert_eq!(super::mirror_brackets("](x)"), "[)x(");
     }
 }
