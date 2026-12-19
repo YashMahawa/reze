@@ -1,0 +1,325 @@
+//! Quick switcher (Ctrl/Cmd+P): jump to any note by name, or type `>` for
+//! commands, as the GTK build's (`linux-gtk/src/quick_switcher.rs`). The
+//! ranking and the folder walk are smd-document's, shared by every desktop.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use gpui::{
+    div, prelude::*, px, svg, Animation, AnimationExt, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, FontWeight, IntoElement, MouseButton, ScrollHandle, SharedString, Subscription, Window,
+};
+use smd_document::switcher::{rank, walk_with, Candidate, MAX_RESULTS};
+
+use crate::motion;
+use crate::palette::Palette;
+use crate::text_field::{FieldEvent, TextField};
+
+pub enum Choice {
+    Note(PathBuf),
+    Command(String),
+}
+
+pub enum SwitcherEvent {
+    Chosen(Choice),
+    Dismissed,
+}
+
+pub struct QuickSwitcher {
+    field: Entity<TextField>,
+    items: Vec<Candidate>,
+    shown: Vec<(usize, Vec<usize>)>,
+    selected: usize,
+    palette: Palette,
+    scroll: ScrollHandle,
+    _subscription: Subscription,
+}
+
+impl EventEmitter<SwitcherEvent> for QuickSwitcher {}
+
+pub fn is_note(path: &Path) -> bool {
+    crate::workspace_tree::note_path(path)
+}
+
+/// Commands for the `>` list: the shared shortcut table's actions this app
+/// answers, with their keys.
+pub fn commands() -> Vec<Candidate> {
+    let table = reze_services::shortcuts::Bindings::default();
+    let mut commands = vec![
+        Candidate::command("Export PDF…", "export_pdf", String::new()),
+        Candidate::command("Open folder…", "open_folder", String::new()),
+        Candidate::command("Show or hide the sidebar", "toggle_sidebar", String::new()),
+    ];
+    commands.extend(reze_services::shortcuts::SHORTCUTS
+        .iter()
+        .filter(|shortcut| {
+            !matches!(shortcut.id, "quick_switcher" | "find_next" | "find_previous" | "redo")
+                && !shortcut.id.starts_with("tab_")
+                && crate::actions::app_action(shortcut.id).is_some()
+        })
+        .map(|shortcut| Candidate::command(shortcut.label, shortcut.id, table.label(shortcut.id))));
+    commands
+}
+
+impl QuickSwitcher {
+    pub fn new(known: Vec<Candidate>, folder: Option<PathBuf>, palette: Palette, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let field = cx.new(|cx| {
+            let mut field = TextField::new("Go to note… (> for commands)", cx);
+            field.set_colors(palette.text, palette.muted, palette.primary);
+            field.size = 17.0;
+            field
+        });
+        let subscription = cx.subscribe_in(&field, window, Self::field_event);
+        // Open tabs and recent notes come first; the folder walk joins them.
+        let mut known = known;
+        known.sort_by_key(|item| !item.open);
+        let mut items: Vec<Candidate> = Vec::new();
+        for item in known {
+            match items.iter_mut().find(|other| other.path == item.path) {
+                Some(other) => {
+                    other.open |= item.open;
+                    other.active |= item.active;
+                    other.recent = other.recent.or(item.recent);
+                }
+                None => items.push(item),
+            }
+        }
+        items.extend(commands());
+        if let Some(folder) = folder {
+            cx.spawn(async move |this, cx| {
+                let root = folder.clone();
+                let walked = cx
+                    .background_executor()
+                    .spawn(async move {
+                        walk_with(&root, is_note, |_| {}).into_iter().map(|path| path.canonicalize().unwrap_or(path)).collect::<Vec<_>>()
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    for path in walked {
+                        if !this.items.iter().any(|item| item.action.is_none() && item.path == path) {
+                            this.items.push(Candidate::new(path, Some(&folder)));
+                        }
+                    }
+                    this.refresh(cx);
+                });
+            })
+            .detach();
+        }
+        let mut this = Self { field, items, shown: Vec::new(), selected: 0, palette, scroll: ScrollHandle::new(), _subscription: subscription };
+        this.refresh(cx);
+        window.focus(&this.field.focus_handle(cx), cx);
+        this
+    }
+
+    fn query(&self, cx: &App) -> String {
+        self.field.read(cx).text.clone()
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let query = self.query(cx);
+        self.shown = rank(&self.items, &query);
+        self.selected = 0;
+        self.scroll.scroll_to_item(0);
+        cx.notify();
+    }
+
+    fn field_event(&mut self, _: &Entity<TextField>, event: &FieldEvent, _: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            FieldEvent::Changed(_) => self.refresh(cx),
+            FieldEvent::Submit { .. } => self.choose(self.selected, cx),
+            FieldEvent::Escape => cx.emit(SwitcherEvent::Dismissed),
+            FieldEvent::Up => self.step(-1, cx),
+            FieldEvent::Down => self.step(1, cx),
+        }
+    }
+
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        if self.shown.is_empty() {
+            return;
+        }
+        let last = self.shown.len() as isize - 1;
+        self.selected = (self.selected as isize + by).clamp(0, last) as usize;
+        self.scroll.scroll_to_item(self.selected);
+        cx.notify();
+    }
+
+    fn choose(&mut self, row: usize, cx: &mut Context<Self>) {
+        let Some(item) = self.shown.get(row).and_then(|(index, _)| self.items.get(*index)) else { return };
+        let choice = match &item.action {
+            Some(action) => Choice::Command(action.clone()),
+            None => Choice::Note(item.path.clone()),
+        };
+        cx.emit(SwitcherEvent::Chosen(choice));
+    }
+
+    fn status(&self, cx: &App) -> String {
+        let query = self.query(cx);
+        let rows = self.shown.len();
+        if query.trim_start().starts_with('>') {
+            return match rows {
+                0 => "No command matches.".into(),
+                1 => "1 command".into(),
+                count => format!("{count} commands"),
+            };
+        }
+        let total = self.items.iter().filter(|item| item.action.is_none()).count();
+        match (query.trim().is_empty(), rows) {
+            (true, _) if total == 1 => "1 note · open and recent first".into(),
+            (true, _) => format!("{total} notes · open and recent first"),
+            (false, 0) => format!("No note name matches. {} searches inside notes.", search_keys()),
+            (false, 1) => "1 note".into(),
+            (false, count) if count >= MAX_RESULTS => format!("Best {MAX_RESULTS} of many"),
+            (false, count) => format!("{count} notes"),
+        }
+    }
+}
+
+fn search_keys() -> String {
+    reze_services::shortcuts::Bindings::default().label("search_folder")
+}
+
+/// The name with matched letters in bold and underlined.
+fn marked_name(name: &str, letters: &[usize], p: &Palette) -> impl IntoElement {
+    let mut row = div().flex().flex_row().min_w(px(0.0)).overflow_hidden().whitespace_nowrap();
+    let mut run = String::new();
+    let mut bold = false;
+    let flush = |row: gpui::Div, run: &mut String, bold: bool| {
+        if run.is_empty() {
+            return row;
+        }
+        let text = std::mem::take(run);
+        let piece = div().child(text);
+        row.child(if bold { piece.font_weight(FontWeight(800.0)).underline() } else { piece })
+    };
+    for (index, letter) in name.chars().enumerate() {
+        let hit = letters.contains(&index);
+        if hit != bold {
+            row = flush(row, &mut run, bold);
+            bold = hit;
+        }
+        run.push(letter);
+    }
+    row = flush(row, &mut run, bold);
+    row.text_color(p.text).text_size(px(16.0))
+}
+
+impl Render for QuickSwitcher {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette.clone();
+        let status = self.status(cx);
+        let mut list = div().id("switcher-list").track_scroll(&self.scroll).flex().flex_col().max_h(px(380.0)).overflow_y_scroll();
+        for (row, (index, letters)) in self.shown.iter().enumerate() {
+            let Some(item) = self.items.get(*index) else { continue };
+            let selected = row == self.selected;
+            let (icon, under, badge) = if item.action.is_some() {
+                ("Keyboard", item.hint.clone(), "")
+            } else {
+                let under = if item.parent.is_empty() { "Workspace folder".to_owned() } else { item.parent.clone() };
+                let badge = if item.active {
+                    "Current"
+                } else if item.open {
+                    "Open"
+                } else if item.recent.is_some() {
+                    "Recent"
+                } else {
+                    ""
+                };
+                ("File", under, badge)
+            };
+            let entry = div()
+                .id(("switcher-row", row))
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .px(px(14.0))
+                .py(px(9.0))
+                .rounded(px(18.0))
+                .cursor_pointer()
+                .when(selected, |d| d.bg(p.secondary_container))
+                .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
+                .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(20.0)).flex_none().text_color(if selected { p.on_secondary_container } else { p.muted }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(2.0))
+                        .child(marked_name(&item.name, letters, &p))
+                        .when(!under.is_empty(), |d| {
+                            d.child(div().text_size(px(13.0)).text_color(p.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(under))
+                        }),
+                )
+                .when(!badge.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .px(px(10.0))
+                            .py(px(3.0))
+                            .rounded_full()
+                            .bg(p.primary_container)
+                            .text_color(p.on_primary_container)
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight(650.0))
+                            .child(badge),
+                    )
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(row, cx)));
+            list = list.child(entry);
+        }
+        let hint = format!("↑↓ choose · Enter opens · {} searches inside notes", search_keys());
+        let card = div()
+            .id("quick-switcher")
+            .w(px(640.0))
+            .max_w(gpui::relative(0.92))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(18.0))
+            .rounded(px(28.0))
+            .bg(p.surface_high)
+            .border_1()
+            .border_color(p.outline)
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .h(px(52.0))
+                    .px(px(16.0))
+                    .rounded_full()
+                    .bg(p.surface)
+                    .border_1()
+                    .border_color(p.primary)
+                    .child(svg().path("icons/MagnifyingGlass.svg").size(px(20.0)).text_color(p.muted))
+                    .child(div().flex_1().child(self.field.clone())),
+            )
+            .child(div().px(px(6.0)).text_size(px(13.0)).text_color(p.muted).child(status))
+            .child(list)
+            .child(div().px(px(6.0)).text_size(px(12.0)).text_color(p.muted).child(hint))
+            .with_animation(
+                "switcher-in",
+                Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
+                |el, delta| el.opacity(delta).mt(px(-18.0 * (1.0 - delta))),
+            );
+        div()
+            .id("switcher-scrim")
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .items_start()
+            .pt(px(110.0))
+            .bg(Palette::alpha(gpui::black(), 0.28))
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(SwitcherEvent::Dismissed)))
+            .child(card)
+    }
+}
+
+impl Focusable for QuickSwitcher {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.field.focus_handle(cx)
+    }
+}

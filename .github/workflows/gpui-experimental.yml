@@ -11,6 +11,9 @@ on:
     paths:
       - desktop/gpui/**
       - desktop/macos-native/src/**
+      - desktop/linux-gtk/src/svg_theme.rs
+      - desktop/windows-native/src/workspace.rs
+      - desktop/services/**
       - smd-core/**
       - .github/workflows/gpui-experimental.yml
   workflow_dispatch:

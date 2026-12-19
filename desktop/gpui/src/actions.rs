@@ -26,7 +26,7 @@ actions!(
     ]
 );
 
-fn app_action(id: &str) -> Option<Box<dyn gpui::Action>> {
+pub fn app_action(id: &str) -> Option<Box<dyn gpui::Action>> {
     Some(match id {
         "new_window" => Box::new(NewWindow),
         "new_note" => Box::new(NewNote),
@@ -68,6 +68,9 @@ fn app_action(id: &str) -> Option<Box<dyn gpui::Action>> {
         "mode_editor" => Box::new(ModeSource),
         "mode_reader" => Box::new(ModeRead),
         "mode_split" => Box::new(ModeSplit),
+        "export_pdf" => Box::new(ExportPdf),
+        "toggle_sidebar" => Box::new(ToggleSidebar),
+        "open_folder" => Box::new(OpenFolder),
         _ => return None,
     })
 }

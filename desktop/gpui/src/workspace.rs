@@ -45,6 +45,7 @@ pub struct Workspace {
     settings_open: bool,
     settings_page: usize,
     untitled: usize,
+    switcher: Option<(Entity<crate::switcher::QuickSwitcher>, Subscription)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -80,6 +81,7 @@ impl Workspace {
             settings_open: false,
             settings_page: 0,
             untitled: 0,
+            switcher: None,
             _subscriptions: subscriptions,
         };
         for path in paths {
@@ -907,6 +909,7 @@ impl Render for Workspace {
         let note = self.current().cloned();
         let find = self.find_open.then(|| self.find_bar(cx));
         let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
+        let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
@@ -1001,6 +1004,12 @@ impl Render for Workspace {
                 this.settings_open = true;
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &QuickSwitcher, window, cx| this.open_switcher(window, cx)))
+            .on_action(cx.listener(|this, _: &About, _, cx| {
+                this.settings_page = crate::settings_panel::ABOUT;
+                this.settings_open = true;
+                cx.notify();
+            }))
             .on_action(|_: &Fullscreen, window, _| window.toggle_fullscreen())
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .child(header)
@@ -1024,6 +1033,53 @@ impl Render for Workspace {
                     ),
             )
             .children(settings)
+            .children(switcher)
+    }
+}
+
+impl Workspace {
+    fn open_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.switcher.is_some() {
+            return;
+        }
+        use smd_document::switcher::Candidate;
+        let root = self.folder.clone().map(|folder| folder.canonicalize().unwrap_or(folder));
+        let mut known = Vec::new();
+        for (index, tab) in self.tabs.iter().enumerate() {
+            if let Some(path) = tab.read(cx).path.clone() {
+                let mut item = Candidate::new(path.canonicalize().unwrap_or(path), root.as_deref());
+                item.open = true;
+                item.active = index == self.active;
+                known.push(item);
+            }
+        }
+        for (rank, path) in crate::recent::list().into_iter().enumerate() {
+            if path.is_file() {
+                let mut item = Candidate::new(path.canonicalize().unwrap_or(path), root.as_deref());
+                item.recent = Some(rank);
+                known.push(item);
+            }
+        }
+        let palette = self.palette.clone();
+        let view = cx.new(|cx| crate::switcher::QuickSwitcher::new(known, root, palette, window, cx));
+        let subscription = cx.subscribe_in(&view, window, |this, _, event: &crate::switcher::SwitcherEvent, window, cx| {
+            use crate::switcher::{Choice, SwitcherEvent};
+            this.switcher = None;
+            window.focus(&this.focus, cx);
+            if let SwitcherEvent::Chosen(choice) = event {
+                match choice {
+                    Choice::Note(path) => this.open_path(path, window, cx),
+                    Choice::Command(id) => {
+                        if let Some(action) = crate::actions::app_action(id) {
+                            window.dispatch_action(action, cx);
+                        }
+                    }
+                }
+            }
+            cx.notify();
+        });
+        self.switcher = Some((view, subscription));
+        cx.notify();
     }
 }
 

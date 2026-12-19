@@ -14,6 +14,8 @@ use crate::motion;
 use crate::palette::Palette;
 use crate::workspace::Workspace;
 
+pub const ABOUT: usize = 10;
+
 const PAGES: [(&str, &str); 11] = [
     ("Appearance", "Palette"),
     ("Reading", "MenuBook"),

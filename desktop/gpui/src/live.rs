@@ -260,7 +260,12 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         // Wrapped lines of list items and quotes hang under their text.
         let prefix = crate::hang::prefix(line_text);
         if prefix > 0 && flavor == Flavor::Live {
-            paragraph.indent = em * 1.2;
+            // Quote and callout markers are hidden, so only a list marker
+            // under them leaves text to hang beneath.
+            let unquoted = line_text.trim_start_matches(|c: char| c == '>' || c == ' ' || c == '\t');
+            if crate::hang::prefix(unquoted) > 0 {
+                paragraph.indent = em * 1.2;
+            }
         } else if prefix > 0 {
             paragraph.indent = em * 0.55 * text[line.start..line.start + prefix].chars().count() as f32;
         }
