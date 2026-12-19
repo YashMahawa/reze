@@ -6,6 +6,7 @@ mod actions;
 mod chrome;
 mod assets;
 mod export;
+mod export_dialog;
 mod folder_search;
 mod fonts;
 mod gtk_ini;

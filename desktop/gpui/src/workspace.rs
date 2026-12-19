@@ -49,6 +49,7 @@ pub struct Workspace {
     folder_search: Option<(Entity<crate::folder_search::FolderSearch>, Subscription)>,
     more_open: bool,
     repair: Option<(Entity<crate::repair_panel::RepairPanel>, Subscription)>,
+    export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
     snackbars: Entity<gpui_material_components::SnackbarHost>,
     _subscriptions: Vec<Subscription>,
 }
@@ -89,6 +90,7 @@ impl Workspace {
             folder_search: None,
             more_open: false,
             repair: None,
+            export: None,
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
         };
@@ -447,23 +449,90 @@ impl Workspace {
         .detach();
     }
 
-    fn export_pdf(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(view) = self.current().cloned() else { return };
-        let (text, path) = {
-            let view = view.read(cx);
-            (view.text.clone(), view.path.clone())
-        };
-        let directory = path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
-        let stem = path.as_deref().and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
-        let chosen = cx.prompt_for_new_path(&directory, Some(&format!("{stem}.pdf")));
-        cx.spawn(async move |_, cx| {
-            if let Ok(Ok(Some(target))) = chosen.await {
-                let folder = path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-                let result = cx.background_executor().spawn(async move { crate::export::pdf(&text, folder.as_deref(), &target) }).await;
-                if let Err(error) = result {
-                    eprintln!("reze: PDF export failed: {error:#}");
-                }
+    fn export_pdf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_export(false, window, cx);
+    }
+
+    /// GTK's export sheet; Share opens it on the portable format.
+    fn open_export(&mut self, sharing: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.export.is_some() || self.current().is_none() {
+            return;
+        }
+        let palette = self.palette.clone();
+        let dialog = cx.new(|cx| crate::export_dialog::ExportDialog::new(sharing, palette, window, cx));
+        let subscription = cx.subscribe_in(&dialog, window, |this, _, event: &crate::export_dialog::ExportEvent, window, cx| {
+            this.export = None;
+            if let crate::export_dialog::ExportEvent::Export { format, options, sharing } = event {
+                this.export_to(*format, options.clone(), *sharing, window, cx);
             }
+            cx.notify();
+        });
+        self.export = Some((dialog, subscription));
+        cx.notify();
+    }
+
+    fn export_to(&mut self, format: crate::export::Format, options: serde_json::Value, sharing: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::export::Format;
+        let Some(view) = self.current().cloned() else { return };
+        if format == Format::Pdf {
+            if let Err(error) = crate::export::save_options(&options) {
+                self.notify_text(format!("Could not save PDF settings. {error}"), window, cx);
+            }
+        }
+        let source = {
+            let view = view.read(cx);
+            let held = match &view.container {
+                Some(crate::note::Container::Portable { note: smd_portable::Note::Portable { document, .. } }) => document.assets.clone(),
+                _ => Default::default(),
+            };
+            crate::export::Source {
+                text: view.text.clone(),
+                held,
+                folder: view.path.as_deref().and_then(Path::parent).map(Path::to_path_buf),
+                stem: view.path.as_deref().and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Note".into()),
+            }
+        };
+        let own = view.read(cx).path.clone();
+        let extension = format.extension();
+        let directory = source.folder.clone().or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
+        let same_kind = own.as_deref().and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case(extension));
+        let name = format!("{}{}.{extension}", source.stem, if same_kind { " (export)" } else { "" });
+        let chosen = cx.prompt_for_new_path(&directory, Some(&name));
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(target))) = chosen.await else { return };
+            let refuse = |this: &gpui::WeakEntity<Self>, message: String, cx: &mut gpui::AsyncWindowContext| {
+                let _ = this.update_in(cx, |this, window, cx| this.notify_text(message, window, cx));
+            };
+            if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension)) {
+                return refuse(&this, format!("Choose a filename ending in .{extension}."), cx);
+            }
+            if own.as_deref().is_some_and(|own| own == target) {
+                return refuse(&this, "Choose a different path to preserve the original note.".into(), cx);
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.notify_text(if format == Format::Pdf { "Typesetting PDF…" } else { "Exporting note…" }, window, cx)
+            });
+            let written = target.clone();
+            let result = cx.background_executor().spawn(async move { crate::export::run(format, &source, &options, &written) }).await;
+            let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(()) if sharing => {
+                    let path = target.clone();
+                    let snackbar = gpui_material_components::Snackbar::new(format!("Share copy ready: {name}"))
+                        .action("Open with…", move |_, cx| cx.open_with_system(&path))
+                        .timeout(Some(std::time::Duration::from_secs(12)));
+                    this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
+                }
+                Ok(()) => {
+                    let snackbar = gpui_material_components::Snackbar::new(format!("Exported {name}")).timeout(Some(std::time::Duration::from_secs(6)));
+                    this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
+                }
+                Err(error) => {
+                    let what = if format == Format::Pdf { "the PDF" } else { "the note" };
+                    let snackbar = gpui_material_components::Snackbar::new(format!("Could not export {what}. {error}"));
+                    this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
+                }
+            });
         })
         .detach();
     }
@@ -515,7 +584,7 @@ impl Workspace {
             .gap(px(6.0))
             .child(crate::chrome::icon_button("find", "MagnifyingGlass", "Find in note", &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))))
             .child(crate::chrome::icon_button("repair", "Wrench", "Fix LaTeX", &p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))))
-            .child(crate::chrome::icon_button("share", "ShareNetwork", "Share note", &p, crate::chrome::nothing))
+            .child(crate::chrome::icon_button("share", "ShareNetwork", "Share note", &p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx))))
             .child(self.more_menu(&p, cx))
             .child(crate::chrome::filled_button("export", "Export", "Export", &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx))))
             .child(crate::chrome::icon_button("settings", "GearSix", "Settings", &p, crate::chrome::act(cx, |this, _, cx| {
@@ -952,6 +1021,7 @@ impl Render for Workspace {
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());
         let repair = self.repair.as_ref().map(|(view, _)| view.clone());
+        let export = self.export.as_ref().map(|(view, _)| view.clone());
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
@@ -982,7 +1052,7 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.repair.take().is_some() {
+                if this.repair.take().is_some() || this.export.take().is_some() {
                     cx.notify();
                 } else if this.settings_open {
                     this.settings_open = false;
@@ -1087,6 +1157,7 @@ impl Render for Workspace {
             .children(switcher)
             .children(folder_search)
             .children(repair)
+            .children(export)
             .child(self.snackbars.clone())
     }
 }
