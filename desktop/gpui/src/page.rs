@@ -277,6 +277,21 @@ impl PageLayout {
         Some(i)
     }
 
+    /// Preserve the same fraction of the block under the viewport centre
+    /// when zoom or a resize changes wrapping. Edits use the caret instead.
+    pub fn reflow_scroll(&self, next: &Self, scroll: f32, centre: f32) -> f32 {
+        if scroll <= 0.0 || self.items.len() != next.items.len() {
+            return scroll;
+        }
+        let Some(i) = self.item_at(scroll + centre) else { return scroll };
+        let old = &self.items[i];
+        let new = &next.items[i];
+        let offset = scroll + centre - old.y;
+        let inside = offset.clamp(0.0, old.height.max(0.0));
+        let fraction = inside / old.height.max(1.0);
+        (new.y + fraction * new.height + (offset - inside) - centre).max(0.0)
+    }
+
     /// Page items are ordered by vertical position, even when Markdown
     /// source ranges are out of order (figures and tables).
     pub fn visible_items(&self, top: f32, bottom: f32) -> Range<usize> {
@@ -547,4 +562,19 @@ fn viewport_search_includes_partial_lines_and_resolves_gaps() {
     assert_eq!(layout.visible_items(300_010.0, 300_060.0), 10_000..10_003);
     assert_eq!(layout.visible_items(21.0, 29.0), 1..1);
     assert_eq!(layout.item_at(f32::MAX), Some(11_013));
+}
+
+#[test]
+fn zoom_holds_the_same_block_under_the_viewport_centre() {
+    let layout = |h| PageLayout {
+        items: (0..10).map(|i| PlacedItem {
+            x: 0.0, y: h * i as f32, width: 100.0, height: h, placed: Placed::Rule,
+        }).collect(),
+        ..PageLayout::default()
+    };
+    let small = layout(100.0);
+    let large = layout(200.0);
+    assert_eq!(small.reflow_scroll(&large, 0.0, 200.0), 0.0);
+    assert_eq!(small.reflow_scroll(&large, 250.0, 200.0), 700.0);
+    assert_eq!(large.reflow_scroll(&small, 700.0, 200.0), 250.0);
 }

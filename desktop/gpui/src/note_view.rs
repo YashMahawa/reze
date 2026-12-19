@@ -1274,6 +1274,10 @@ impl NoteView {
             PaneKind::Editor => &mut self.editor,
             PaneKind::Reader => &mut self.reader,
         };
+        let reflow = pane.built.as_ref().is_some_and(|old| {
+            old.revision == key.revision && old.flavor == key.flavor
+                && old.active == key.active && (old.size != key.size || (pane.column - width).abs() >= 0.25)
+        });
         let mut rebuilt = false;
         if pane.built.as_ref() != Some(&key) {
             let mut cx = BuildContext::new(&self.palette, size, scale, read::folder_of(self.path.as_deref()));
@@ -1304,7 +1308,12 @@ impl NoteView {
         }
         let width_key = (width * 4.0) as u32;
         if rebuilt || pane.laid_out != Some((key.revision, width_key)) {
-            pane.layout = pane.page.layout(width, window);
+            let layout = pane.page.layout(width, window);
+            if reflow && pane.scroll_target.is_none() {
+                let centre = f32::from(pane.viewport.size.height) * 0.5 - TOP_PAD;
+                pane.scroll = pane.layout.reflow_scroll(&layout, pane.scroll, centre);
+            }
+            pane.layout = layout;
             pane.laid_out = Some((key.revision, width_key));
             pane.column = width;
         }
