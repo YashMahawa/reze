@@ -263,15 +263,15 @@ mod icon_tests {
 
     const APPS_ONLY: &str = "[Icon Theme]\nName=Hicolor\nHidden=true\n\
         Directories=16x16/apps,256x256/apps,512x512/apps,scalable/apps\n\n\
-        [16x16/apps]\nSize=16\nType=Threshold\n\n\
-        [256x256/apps]\nSize=256\nType=Threshold\n\n\
-        [512x512/apps]\nSize=512\nType=Threshold\n\n\
-        [scalable/apps]\nSize=128\nMinSize=1\nMaxSize=512\nType=Scalable\n";
+        [16x16/apps]\nSize=16\nContext=Applications\nType=Threshold\n\n\
+        [256x256/apps]\nSize=256\nContext=Applications\nType=Threshold\n\n\
+        [512x512/apps]\nSize=512\nContext=Applications\nType=Threshold\n\n\
+        [scalable/apps]\nSize=128\nMinSize=1\nMaxSize=512\nContext=Applications\nType=Scalable\n";
 
     const ACTIONS_ONLY: &str = "[Icon Theme]\nName=Hicolor\nHidden=true\n\
         Directories=16x16/actions,scalable/actions\n\n\
-        [16x16/actions]\nSize=16\nType=Threshold\n\n\
-        [scalable/actions]\nSize=128\nMinSize=1\nMaxSize=512\nType=Scalable\n";
+        [16x16/actions]\nSize=16\nContext=Actions\nType=Threshold\n\n\
+        [scalable/actions]\nSize=128\nMinSize=1\nMaxSize=512\nContext=Actions\nType=Scalable\n";
 
     /// Notes each step on the real stderr (not captured by the test
     /// harness), so a crash inside GTK still shows where it happened.
