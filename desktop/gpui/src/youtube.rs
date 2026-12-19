@@ -213,3 +213,7 @@ mod tests {
         assert!(off.contains("Thumbnails off") && off.contains(">YouTube<"));
     }
 }
+
+pub fn pending() -> bool {
+    FETCHING.lock().is_ok_and(|files| !files.is_empty())
+}

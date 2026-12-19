@@ -10,6 +10,12 @@ use std::sync::Arc;
 
 use crate::render_cache::Png;
 
+static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn pending() -> bool {
+    PENDING.load(std::sync::atomic::Ordering::Acquire) != 0
+}
+
 pub fn enabled() -> bool {
     crate::settings::flag("webImages", true)
 }
@@ -33,9 +39,11 @@ pub fn shown(target: &str, alt: &str, palette: &crate::palette::Palette, em: f32
     let url = smd_portable::web_image_url(target)?;
     let dir = smd_portable::web_image_dir()?;
     let failed = match smd_portable::request_web_image(dir, &url, enabled(), |job| {
+        PENDING.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         std::thread::spawn(move || {
             job.run(fetch);
             crate::youtube::arrived();
+            PENDING.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         });
     }) {
         smd_portable::WebImage::Cached(path) => return Some(Shown::File(path)),

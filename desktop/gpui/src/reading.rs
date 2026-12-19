@@ -24,6 +24,7 @@ pub fn center_lock(value: &Value) -> bool {
 }
 
 thread_local! {
+    static WIDTH: std::cell::Cell<f64> = const { std::cell::Cell::new(DEFAULT_WIDTH) };
     static FAMILY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     static TEXT: std::cell::Cell<f64> = const { std::cell::Cell::new(100.0) };
     static LINE: std::cell::Cell<f64> = const { std::cell::Cell::new(DEFAULT_LINE) };
@@ -55,6 +56,7 @@ pub fn line_height() -> f64 {
 
 /// Take the saved choices for the reading text drawn from now on.
 pub fn apply(value: &Value) {
+    WIDTH.with(|slot| slot.set(width(value)));
     FAMILY.with(|slot| *slot.borrow_mut() = family(value));
     TEXT.with(|text| text.set(text_percent_of(value)));
     LINE.with(|line| line.set(line_height_of(value)));
@@ -81,4 +83,9 @@ mod tests {
         assert!(center_lock(&json!({})));
         assert!(!center_lock(&json!({"centerLock": false})));
     }
+}
+
+
+pub fn column_share() -> f32 {
+    WIDTH.with(std::cell::Cell::get) as f32 / 100.0
 }

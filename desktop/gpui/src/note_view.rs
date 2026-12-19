@@ -91,6 +91,7 @@ struct BuildKey {
     palette: u64,
     size: u32,
     landed: u64,
+    scale: u32,
     /// Settings › Images & diagrams, so a new choice redraws pictures.
     media: u64,
     /// Python cells starting, stopping and finishing.
@@ -242,7 +243,6 @@ impl NoteView {
         if let Some(path) = &view.path {
             view.disk = crate::note::Disk::read(path);
         }
-        view.watch_pictures(cx);
         view.watch_disk(cx);
         view
     }
@@ -614,19 +614,22 @@ impl NoteView {
 
     // ---- Pictures landing from the drawing thread ---------------------------
 
-    fn watch_pictures(&mut self, cx: &mut Context<Self>) {
-        // While pictures are being drawn, look a few times a second and draw
-        // the page again when any land.
+    /// Arm only when a page requests an outstanding picture. Rebuilding a
+    /// settled tab must not require a permanent 60ms polling task.
+    fn watch_pictures(&mut self, mut seen: u64, cx: &mut Context<Self>) {
+        if self._pictures.is_some() { return; }
         self._pictures = Some(cx.spawn(async move |this, cx| {
-            let mut seen = crate::render_cache::landed() + crate::youtube::landed();
             loop {
                 cx.background_executor().timer(Duration::from_millis(60)).await;
+                let pending = crate::render_cache::waiting() != 0 || crate::web_images::pending() || crate::youtube::pending();
                 let now = crate::render_cache::landed() + crate::youtube::landed();
-                if now != seen {
+                if now != seen || !pending {
+                    let changed = now != seen;
+                    if this.update(cx, |view, cx| {
+                        if !pending { view._pictures = None; }
+                        if changed { cx.notify(); }
+                    }).is_err() || !pending { break; }
                     seen = now;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
-                        break;
-                    }
                 }
             }
         }));
@@ -1216,7 +1219,7 @@ impl NoteView {
     }
 
     /// Build and lay out `kind`'s page for the column `width` wide.
-    fn prepare(&mut self, kind: PaneKind, width: f32, window: &mut Window) {
+    fn prepare(&mut self, kind: PaneKind, width: f32, window: &mut Window) -> Option<u64> {
         let size = crate::style::body_size() * self.zoom;
         let scale = window.scale_factor();
         let flavor = match (kind, self.mode) {
@@ -1244,18 +1247,19 @@ impl NoteView {
             flavor,
             palette: self.palette_key,
             size: (size * 100.0) as u32,
+            scale: scale.to_bits(),
             landed: crate::render_cache::landed() + crate::youtube::landed(),
             media: crate::media::generation(),
             cells: self.cells_generation,
         };
-        let folder = read::folder_of(self.path.as_deref());
+        let mut watch = None;
         let pane = match kind {
             PaneKind::Editor => &mut self.editor,
             PaneKind::Reader => &mut self.reader,
         };
         let mut rebuilt = false;
         if pane.built.as_ref() != Some(&key) {
-            let mut cx = BuildContext::new(&self.palette, size, scale, folder);
+            let mut cx = BuildContext::new(&self.palette, size, scale, read::folder_of(self.path.as_deref()));
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
@@ -1269,12 +1273,11 @@ impl NoteView {
             if flavor.is_none() {
                 self.code = std::mem::take(&mut cx.code);
             }
-            // While pictures are still drawing, the landed count changes the key.
-            let mut stored = key.clone();
-            if !cx.waiting {
-                stored.landed = key.landed;
+            if cx.waiting || crate::youtube::pending() || crate::web_images::pending()
+                || key.landed != crate::render_cache::landed() + crate::youtube::landed() {
+                watch = Some(key.landed);
             }
-            pane.built = Some(stored);
+            pane.built = Some(key.clone());
             rebuilt = true;
         }
         let width_key = (width * 4.0) as u32;
@@ -1283,6 +1286,7 @@ impl NoteView {
             pane.laid_out = Some((key.revision, width_key));
             pane.column = width;
         }
+        watch
     }
 
     fn pane(&self, kind: PaneKind) -> &Pane {
@@ -2241,9 +2245,9 @@ impl Element for PageElement {
         let kind = self.kind;
         self.view.update(cx, |view, _cx| {
             let pane_width = f32::from(bounds.size.width);
-            let share = crate::reading::width(&crate::theme::load()) as f32 / 100.0;
+            let share = crate::reading::column_share();
             let column = (pane_width * share - 2.0 * SIDE_PAD).clamp(200.0, 1100.0 * view.zoom).min(pane_width - 2.0 * SIDE_PAD).max(120.0);
-            view.prepare(kind, column, window);
+            if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
             let pane = view.pane_mut(kind);
             let left = bounds.origin.x + px(((pane_width - column) / 2.0).max(SIDE_PAD));
             pane.origin = point(left, bounds.origin.y + px(TOP_PAD));
