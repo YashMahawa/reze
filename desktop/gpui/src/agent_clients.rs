@@ -8,6 +8,7 @@ use std::process::Command;
 
 include!("../../agent_clients_common.rs");
 use reze_services::agent_setup::{add_args, read_add_reply};
+#[cfg(unix)]
 use reze_services::cloud_mcp::trusted_program;
 
 /// The agent and tunnel secrets the app may have inherited: `reze agent`
@@ -27,6 +28,11 @@ fn env_path(key: &str, fallback: PathBuf) -> PathBuf {
 /// The private folder the live bridge advertises its sessions in (the same
 /// on every platform, as `agent_integrations.py`).
 pub fn sessions_dir() -> PathBuf {
+    #[cfg(windows)]
+    if std::env::var_os("XDG_DATA_HOME").is_none() {
+        let local = env_path("LOCALAPPDATA", home().join("AppData/Local"));
+        return local.join("Reze/agent-sessions");
+    }
     env_path("XDG_DATA_HOME", home().join(".local/share")).join("SuperMD/super-md/qt-studio/agent-sessions")
 }
 
@@ -39,6 +45,7 @@ fn launcher_name(name: &str) -> bool {
 /// The `reze` command for this install: the bundled launcher on macOS; on
 /// Linux the AppImage, the packaged launcher or a trusted one on PATH.
 /// Never this app's own binary (a development copy is itself `reze`).
+#[cfg(unix)]
 pub fn launcher_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     if cfg!(target_os = "macos") {
@@ -79,6 +86,12 @@ pub fn launcher_path() -> Option<PathBuf> {
         .find(|path| path.is_file() && not_self(path) && trusted_program(path, launcher_name))
 }
 
+#[cfg(windows)]
+pub fn launcher_path() -> Option<PathBuf> {
+    let bundled = std::env::current_exe().ok()?.with_file_name("super-md-cli.exe");
+    bundled.is_file().then_some(bundled)
+}
+
 /// The launcher as shown (with ~), if there is one.
 pub fn launcher_found() -> Option<String> {
     let found = launcher_path()?;
@@ -102,7 +115,9 @@ pub fn config_text(client: Client) -> Option<String> {
 pub fn config_path_hint(client: Client) -> String {
     let home = home();
     let gemini = env_path("GEMINI_CLI_HOME", home.clone()).join(".gemini");
-    let claude = if cfg!(target_os = "macos") {
+    let claude = if cfg!(windows) {
+        env_path("APPDATA", home.join("AppData/Roaming")).join("Claude/claude_desktop_config.json")
+    } else if cfg!(target_os = "macos") {
         home.join("Library/Application Support/Claude/claude_desktop_config.json")
     } else {
         env_path("XDG_CONFIG_HOME", home.join(".config")).join("Claude/claude_desktop_config.json")
