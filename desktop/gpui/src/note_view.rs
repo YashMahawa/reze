@@ -79,6 +79,7 @@ pub struct Pane {
     /// A spring toward a scroll target (Expressive motion).
     scroll_target: Option<f32>,
     scroll_frame: Option<Instant>,
+    source_lines: Vec<usize>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -1273,6 +1274,11 @@ impl NoteView {
                 Some(flavor) => live::build(&self.text, flavor, key.active.clone().unwrap_or(0..0), &mut cx),
                 None => read::build(&self.text, &mut cx),
             };
+            if flavor == Some(Flavor::Source) && pane.built.as_ref().is_none_or(|previous| previous.revision != key.revision || previous.flavor != flavor) {
+                pane.source_lines.clear();
+                pane.source_lines.push(0);
+                pane.source_lines.extend(self.text.match_indices('\n').map(|(at, _)| at + 1));
+            }
             if !cx.jobs.is_empty() {
                 crate::render_cache::submit(std::mem::take(&mut cx.jobs));
             }
@@ -2347,23 +2353,22 @@ fn paint_line_numbers(view: &NoteView, origin: Point<Pixels>, bounds: Bounds<Pix
     let font = gpui::Font { family: crate::fonts::MONO.into(), ..gpui::font(crate::fonts::MONO) };
     let caret = view.caret();
     let (top, bottom) = (f32::from(bounds.top()), f32::from(bounds.bottom()));
-    let mut line = 1usize;
-    let mut counted = 0usize;
-    let mut last_start = usize::MAX;
-    for item in &pane.page.items {
+    for index in pane.layout.visible_items(top - f32::from(origin.y), bottom - f32::from(origin.y)) {
+        let item = &pane.page.items[index];
         let start = item.source.start.min(view.text.len());
-        if start == last_start || (start > 0 && view.text.as_bytes().get(start - 1) != Some(&b'\n')) {
-            continue;
-        }
-        last_start = start;
-        line += view.text[counted..start].bytes().filter(|&b| b == b'\n').count();
-        counted = start;
-        let (_, y, h) = pane.layout.caret(&pane.page, start);
+        let Ok(number) = pane.source_lines.binary_search(&start) else { continue };
+        let line = number + 1;
+        let placed = &pane.layout.items[index];
+        let y = placed.y;
+        let h = match &placed.placed {
+            crate::page::Placed::Text(lines) => lines.first().and_then(|(_, layout)| layout.lines.first()).map_or(placed.height, |row| row.height),
+            _ => placed.height,
+        };
         let y = f32::from(origin.y) + y;
         if y + h < top || y > bottom {
             continue;
         }
-        let end = view.text[start..].find('\n').map_or(view.text.len(), |at| start + at);
+        let end = pane.source_lines.get(line).map_or(view.text.len(), |next| next - 1);
         let current = (start..=end).contains(&caret);
         let color = if current { view.palette.primary } else { Palette::alpha(view.palette.muted, 0.7) };
         let text = SharedString::from(line.to_string());

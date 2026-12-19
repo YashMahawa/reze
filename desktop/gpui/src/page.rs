@@ -268,21 +268,21 @@ impl PageLayout {
         if self.items.is_empty() {
             return None;
         }
-        let mut best = 0;
-        for (index, item) in self.items.iter().enumerate() {
-            if y >= item.y {
-                best = index;
-            }
-            if y < item.y + item.height {
-                // In the gap above an item, the nearer of it and the one before.
-                if y < item.y && index > 0 {
-                    let above = &self.items[index - 1];
-                    return Some(if item.y - y < y - (above.y + above.height) { index } else { index - 1 });
-                }
-                return Some(index);
-            }
+        let i = self.items.partition_point(|item| item.y + item.height <= y);
+        let Some(item) = self.items.get(i) else { return self.items.len().checked_sub(1) };
+        if y < item.y && i > 0 {
+            let above = &self.items[i - 1];
+            if y - (above.y + above.height) <= item.y - y { return Some(i - 1); }
         }
-        Some(best)
+        Some(i)
+    }
+
+    /// Page items are ordered by vertical position, even when Markdown
+    /// source ranges are out of order (figures and tables).
+    pub fn visible_items(&self, top: f32, bottom: f32) -> Range<usize> {
+        let first = self.items.partition_point(|item| item.y + item.height < top);
+        let after = self.items.partition_point(|item| item.y <= bottom);
+        first..after.max(first)
     }
 
     /// The text offset at page point `at`.
@@ -485,10 +485,8 @@ pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Boun
             }
         }
     }
-    for (index, placed) in layout.items.iter().enumerate() {
-        if !visible(placed.y, placed.height + 12.0) {
-            continue;
-        }
+    for index in layout.visible_items(f32::from(clip.top() - origin.y) - 12.0, f32::from(clip.bottom() - origin.y)) {
+        let placed = &layout.items[index];
         let item = &page.items[index];
         match (&placed.placed, &item.kind) {
             (Placed::Text(lines), _) => {
@@ -535,4 +533,18 @@ pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Boun
             window.paint_quad(gpui::fill(Bounds::new(at(placed.x, y), size(px(placed.width), px(1.0))), color));
         }
     }
+}
+
+#[test]
+fn viewport_search_includes_partial_lines_and_resolves_gaps() {
+    let mut layout = PageLayout::default();
+    assert_eq!(layout.item_at(0.0), None);
+    layout.items = (0..11_014).map(|i| PlacedItem {
+        x: 0.0, y: 30.0 * i as f32, width: 100.0, height: 20.0, placed: Placed::Rule,
+    }).collect();
+    assert_eq!(layout.item_at(25.0), Some(0));
+    assert_eq!(layout.item_at(25.1), Some(1));
+    assert_eq!(layout.visible_items(300_010.0, 300_060.0), 10_000..10_003);
+    assert_eq!(layout.visible_items(21.0, 29.0), 1..1);
+    assert_eq!(layout.item_at(f32::MAX), Some(11_013));
 }
