@@ -37,16 +37,28 @@ pub(super) struct Header {
     pub end: gtk::Box,
 }
 
+pub(super) const ICON_PATH: &str = "/dev/supermd/icons";
+
+fn register_icons() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        gio::resources_register_include!("supermd-icons.gresource")
+            .expect("could not register the bundled Reze icons");
+    });
+}
+
 pub(super) fn load_icons(display: &gdk::Display) {
-    gio::resources_register_include!("supermd-icons.gresource")
-        .expect("could not register the bundled Reze icons");
-    let theme = gtk::IconTheme::for_display(display);
-    // The icons sit in a theme layout (`scalable/actions`, which GTK looks
-    // up under the hicolor fallback every theme inherits), not at the root
-    // of this path: GTK before 4.16 treats root icons as unthemed and never
-    // marks those symbolic, so they drew in their own black instead of the
-    // text colour (the AppImage carries GTK 4.14: black icons in dark mode).
-    theme.add_resource_path("/dev/supermd/icons");
+    register_icons();
+    // The bundle holds each icon three times (see icons.gresource.xml).
+    // GTK before 4.16 never marks icons at the root of a resource path as
+    // symbolic, so they draw in their own black instead of the text colour
+    // (the AppImage carries GTK 4.14: black icons in dark mode). Themed
+    // copies are tinted, but GTK only looks for them in the folders that the
+    // hicolor index.theme it finds lists, and that index differs between
+    // machines: the full one lists scalable/actions, while some setups have
+    // one that lists only the */apps folders. So the icons sit under both,
+    // and the root copy stays as the last fallback.
+    gtk::IconTheme::for_display(display).add_resource_path(ICON_PATH);
 }
 
 pub(super) fn action_button(icon: &str, label: &str) -> gtk::Button {
@@ -228,6 +240,117 @@ mod caption_tests {
         assert_eq!(caption_buttons(Some("icon:minimize,maximize,close"), "sway"), (false, false));
         assert_eq!(caption_buttons(None, "Hyprland"), (false, false));
         assert_eq!(caption_buttons(None, "niri:GNOME"), (false, false));
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use gtk::prelude::*;
+
+    /// Every icon name in the bundle, from its aliases.
+    fn names() -> Vec<String> {
+        let manifest = include_str!("icons.gresource.xml");
+        let mut names: Vec<String> = manifest
+            .split("alias=\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .map(|alias| alias.split('.').next().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    const APPS_ONLY: &str = "[Icon Theme]\nName=Hicolor\nHidden=true\n\
+        Directories=16x16/apps,256x256/apps,512x512/apps,scalable/apps\n\n\
+        [16x16/apps]\nSize=16\nType=Threshold\n\n\
+        [256x256/apps]\nSize=256\nType=Threshold\n\n\
+        [512x512/apps]\nSize=512\nType=Threshold\n\n\
+        [scalable/apps]\nSize=128\nMinSize=1\nMaxSize=512\nType=Scalable\n";
+
+    const ACTIONS_ONLY: &str = "[Icon Theme]\nName=Hicolor\nHidden=true\n\
+        Directories=16x16/actions,scalable/actions\n\n\
+        [16x16/actions]\nSize=16\nType=Threshold\n\n\
+        [scalable/actions]\nSize=128\nMinSize=1\nMaxSize=512\nType=Scalable\n";
+
+    /// Looks every bundled icon up the way the app does, with only the given
+    /// hicolor index.theme (or none, so GTK's built-in copy) on the search
+    /// path, and with a theme that does not exist in front of it.
+    fn lookups(index: Option<&str>) -> Vec<(String, bool, String)> {
+        super::register_icons();
+        let dir = tempfile::tempdir().unwrap();
+        if let Some(index) = index {
+            let hicolor = dir.path().join("hicolor");
+            std::fs::create_dir_all(&hicolor).unwrap();
+            std::fs::write(hicolor.join("index.theme"), index).unwrap();
+        }
+        let theme = gtk::IconTheme::new();
+        theme.set_search_path(&[dir.path()]);
+        theme.set_theme_name(Some("NoSuchTheme"));
+        theme.add_resource_path(super::ICON_PATH);
+        names()
+            .into_iter()
+            .map(|name| {
+                let icon = theme.lookup_icon(
+                    &name,
+                    &[],
+                    24,
+                    1,
+                    gtk::TextDirection::Ltr,
+                    gtk::IconLookupFlags::empty(),
+                );
+                let uri = icon.file().map(|file| file.uri().to_string()).unwrap_or_default();
+                (name, icon.is_symbolic(), uri)
+            })
+            .collect()
+    }
+
+    fn assert_tinted(index: Option<&str>, setup: &str) {
+        let found = lookups(index);
+        assert!(found.len() > 40, "only {} icon names", found.len());
+        for (name, symbolic, uri) in found {
+            assert!(
+                uri.starts_with("resource:///dev/supermd/icons/") && uri.contains(&name),
+                "{setup}: {name} resolved to {uri:?}"
+            );
+            assert!(symbolic, "{setup}: {name} ({uri}) is not drawn as symbolic");
+        }
+    }
+
+    #[gtk::test]
+    fn icons_are_tinted_when_hicolor_lists_only_the_apps_folders() {
+        assert_tinted(Some(APPS_ONLY), "apps-only hicolor index");
+    }
+
+    #[gtk::test]
+    fn icons_are_tinted_when_hicolor_lists_the_actions_folders() {
+        assert_tinted(Some(ACTIONS_ONLY), "actions hicolor index");
+    }
+
+    #[gtk::test]
+    fn icons_are_tinted_with_gtks_built_in_hicolor_index() {
+        assert_tinted(None, "built-in hicolor index");
+    }
+
+    /// The installed themes (Adwaita and hicolor in CI), as the app sees them.
+    #[gtk::test]
+    fn icons_are_tinted_with_the_installed_icon_themes() {
+        let display = gtk::gdk::Display::default().expect("a display");
+        super::load_icons(&display);
+        let theme = gtk::IconTheme::for_display(&display);
+        for name in names() {
+            let icon = theme.lookup_icon(
+                &name,
+                &[],
+                24,
+                1,
+                gtk::TextDirection::Ltr,
+                gtk::IconLookupFlags::empty(),
+            );
+            let uri = icon.file().map(|file| file.uri().to_string()).unwrap_or_default();
+            assert!(uri.contains(&name), "{name} resolved to {uri:?}");
+            assert!(icon.is_symbolic(), "{name} ({uri}) is not drawn as symbolic");
+        }
     }
 }
 
