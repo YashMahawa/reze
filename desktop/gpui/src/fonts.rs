@@ -11,7 +11,7 @@ pub const EMOJI: &str = "Noto Emoji";
 
 pub static FONTS: [&[u8]; 12] = [
     // Static weights of the variable Manrope and JetBrains Mono (see
-    // `fonts/make_static.py`): GPUI on Linux draws a variable font at its
+    // `examples/static_fonts.rs`): GPUI on Linux draws a variable font at its
     // default weight only.
     include_bytes!("../fonts/Manrope-Regular.ttf"),
     include_bytes!("../fonts/Manrope-Medium.ttf"),

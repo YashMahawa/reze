@@ -45,6 +45,7 @@ unicode-linebreak = "0.1"
 env_logger = { version = "0.11", default-features = false }
 log = "0.4"
 spellbook = "0.4.2"
+ttf-parser = "0.25"
 tempfile = "3"
 toml_edit = "0.25"
 rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io"] }
@@ -70,3 +71,10 @@ strip = true
 [features]
 # Lets CI save what a window drew (`REZE_SCREENSHOT`), through GPUI's renderer.
 capture = ["gpui_platform/test-support"]
+
+[dev-dependencies]
+# Offline font preparation only. The app embeds the checked-in weights.
+sigilbuzz = "0.24"
+sigilbuzz-subset = "0.14"
+read-fonts = "0.39"
+write-fonts = "0.48"

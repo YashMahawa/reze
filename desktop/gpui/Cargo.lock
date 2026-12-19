@@ -6392,6 +6392,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "read-fonts 0.39.2",
  "regex",
  "reqwest",
  "resvg 0.47.0",
@@ -6402,6 +6403,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sigilbuzz",
+ "sigilbuzz-subset",
  "simplecss",
  "smallvec",
  "smd-core",
@@ -6412,8 +6415,10 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml_edit 0.25.22+spec-1.1.0",
+ "ttf-parser",
  "unicode-linebreak",
  "unicode-segmentation",
+ "write-fonts",
  "zip",
 ]
 
@@ -6941,6 +6946,21 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "sigilbuzz"
+version = "0.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4463da420ce7f5b9d17966649b56a976bb62b4882ccf44f0d151d1fc9f7713c"
+
+[[package]]
+name = "sigilbuzz-subset"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "438620bedf23bfb61560eee8212a907cc275ec65dc973966ac83800858f755d2"
+dependencies = [
+ "sigilbuzz",
+]
 
 [[package]]
 name = "signal-hook-registry"
