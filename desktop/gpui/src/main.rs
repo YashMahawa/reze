@@ -11,6 +11,7 @@ mod export_dialog;
 mod folder_search;
 mod fonts;
 mod gtk_ini;
+mod i18n;
 mod keymap;
 mod live;
 mod material;
@@ -139,6 +140,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<cr
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().filter_or("REZE_LOG", "warn")).init();
     let (notes, folder) = arguments();
+    i18n::init();
     crate::reading::apply(&crate::theme::load());
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
         fonts::register(cx);

@@ -132,7 +132,7 @@ impl Render for RepairPanel {
                         .text_color(p.primary)
                         .font_weight(FontWeight(650.0))
                         .cursor_pointer()
-                        .child(if open { "Hide original" } else { "Original source" })
+                        .child(if open { crate::i18n::tr("Hide original") } else { crate::i18n::tr("Original source") })
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             if !this.originals.remove(&index) {
                                 this.originals.insert(index);
@@ -151,7 +151,7 @@ impl Render for RepairPanel {
                 });
             list = list.child(item);
         }
-        let apply_label = if selected == 1 { "Apply 1 repair".to_owned() } else { format!("Apply {selected} repairs") };
+        let apply_label = if selected == 1 { crate::i18n::tr("Apply 1 repair").to_owned() } else { format!("Apply {selected} repairs") };
         let card = div()
             .id("repair-panel")
             .w(px(760.0))
@@ -166,19 +166,19 @@ impl Render for RepairPanel {
             .border_color(p.outline)
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child("Review LaTeX repairs"))
+            .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Review LaTeX repairs")))
             .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(format!("{selected} of {total} selected")))
             .child(div().text_size(crate::theme::ui(15.0)).child(
-                "Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected.",
+                crate::i18n::tr("Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected."),
             ))
-            .child(div().flex().gap(px(8.0)).child(self.pill("repair-all", "Select all", cx, true)).child(self.pill("repair-none", "Select none", cx, false)))
+            .child(div().flex().gap(px(8.0)).child(self.pill("repair-all", crate::i18n::tr("Select all"), cx, true)).child(self.pill("repair-none", crate::i18n::tr("Select none"), cx, false)))
             .child(list)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(12.0))
-                    .child(div().flex_1().text_size(crate::theme::ui(13.0)).text_color(p.muted).child("No changes until you apply"))
+                    .child(div().flex_1().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(crate::i18n::tr("No changes until you apply")))
                     .child(
                         div()
                             .id("repair-cancel")
@@ -189,7 +189,7 @@ impl Render for RepairPanel {
                             .rounded_full()
                             .text_color(p.primary)
                             .cursor_pointer()
-                            .child("Cancel")
+                            .child(crate::i18n::tr("Cancel"))
                             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RepairEvent::Dismissed))),
                     )
                     .child(

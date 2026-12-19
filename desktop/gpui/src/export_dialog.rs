@@ -49,10 +49,10 @@ impl ExportDialog {
         let mut numbers = Vec::new();
         let mut subscriptions = Vec::new();
         for (key, title, suffix, digits, (min, max, step), default) in [
-            ("margin", "Margins", " mm", 0, (4.0, 60.0, 1.0), 14.0),
-            ("fontSize", "Text size", " pt", 1, (5.0, 24.0, 0.5), 10.5),
-            ("lineHeight", "Line spacing", "×", 2, (0.9, 2.2, 0.05), 1.5),
-            ("paragraphSpacing", "Paragraph spacing", " em", 2, (0.0, 3.0, 0.1), 0.65),
+            ("margin", crate::i18n::tr("Margins"), " mm", 0, (4.0, 60.0, 1.0), 14.0),
+            ("fontSize", crate::i18n::tr("Text size"), " pt", 1, (5.0, 24.0, 0.5), 10.5),
+            ("lineHeight", crate::i18n::tr("Line spacing"), "×", 2, (0.9, 2.2, 0.05), 1.5),
+            ("paragraphSpacing", crate::i18n::tr("Paragraph spacing"), " em", 2, (0.0, 3.0, 0.1), 0.65),
         ] {
             let value = saved[key].as_f64().filter(|v| (min..=max).contains(v)).unwrap_or(default) as f32;
             let state = cx.new(|_| SliderState::new().min(min as f32).max(max as f32).step(step as f32).default_value(value));
@@ -98,7 +98,7 @@ impl ExportDialog {
         let on = format == self.format;
         let (label, icon) = match format {
             Format::Pdf => ("PDF", "File"),
-            Format::Portable => ("Portable", "ShareNetwork"),
+            Format::Portable => (crate::i18n::tr("Portable"), "ShareNetwork"),
             Format::Markdown => ("Markdown", "File"),
             Format::Zip => ("ZIP", "Folder"),
         };
@@ -160,10 +160,10 @@ impl Render for ExportDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette.clone();
         let (hint, action) = match self.format {
-            Format::Portable => ("Editable Markdown and its images in one .reze file.", if self.sharing { "Prepare share copy" } else { "Export Reze…" }),
-            Format::Markdown => ("Editable Markdown with an accompanying assets folder.", "Export Markdown…"),
-            Format::Zip => ("Markdown, images and SVG diagrams in one archive.", "Export ZIP…"),
-            Format::Pdf => ("A print-ready PDF with vector maths and diagrams.", "Export PDF…"),
+            Format::Portable => (crate::i18n::tr("Editable Markdown and its images in one .reze file."), if self.sharing { crate::i18n::tr("Prepare share copy") } else { crate::i18n::tr("Export Reze…") }),
+            Format::Markdown => (crate::i18n::tr("Editable Markdown with an accompanying assets folder."), crate::i18n::tr("Export Markdown…")),
+            Format::Zip => (crate::i18n::tr("Markdown, images and SVG diagrams in one archive."), crate::i18n::tr("Export ZIP…")),
+            Format::Pdf => (crate::i18n::tr("A print-ready PDF with vector maths and diagrams."), crate::i18n::tr("Export PDF…")),
         };
         let mut formats = div().flex().gap(px(4.0));
         for (index, format) in Format::ALL.into_iter().enumerate() {
@@ -171,7 +171,7 @@ impl Render for ExportDialog {
         }
         let pdf = (self.format == Format::Pdf).then(|| {
             let weak = cx.entity().downgrade();
-            let paper = ChoiceTile::new("export-paper", "Page size", PAPER.iter().map(|(key, name)| ChoiceOption::new(*key, *name)), self.paper.clone())
+            let paper = ChoiceTile::new("export-paper", crate::i18n::tr("Page size"), PAPER.iter().map(|(key, name)| ChoiceOption::new(*key, crate::i18n::tr(name))), self.paper.clone())
                 .on_select(move |key, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         this.paper = key.to_string();
@@ -187,8 +187,8 @@ impl Render for ExportDialog {
                     .into_any_element()
             };
             let weak = cx.entity().downgrade();
-            let numbers_on = SwitchTile::new("export-page-numbers", "Page numbers", self.page_numbers)
-                .supporting("Centred in the footer of every page.")
+            let numbers_on = SwitchTile::new("export-page-numbers", crate::i18n::tr("Page numbers"), self.page_numbers)
+                .supporting(crate::i18n::tr("Centred in the footer of every page."))
                 .on_change(move |on, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         this.page_numbers = on;
@@ -197,8 +197,8 @@ impl Render for ExportDialog {
                 })
                 .into_any_element();
             let weak = cx.entity().downgrade();
-            let themed = SwitchTile::new("export-themed", "Light Material theme", self.themed)
-                .supporting("Page, code and callouts tinted with the theme accent instead of plain white.")
+            let themed = SwitchTile::new("export-themed", crate::i18n::tr("Light Material theme"), self.themed)
+                .supporting(crate::i18n::tr("Page, code and callouts tinted with the theme accent instead of plain white."))
                 .on_change(move |on, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         this.themed = on;
@@ -213,9 +213,9 @@ impl Render for ExportDialog {
                 .gap(px(12.0))
                 .max_h(px(420.0))
                 .overflow_y_scroll()
-                .child(self.card("Page", vec![paper, slider(&self.numbers[0], cx)]))
-                .child(self.card("Text", vec![slider(&self.numbers[1], cx), slider(&self.numbers[2], cx), slider(&self.numbers[3], cx)]))
-                .child(self.card("Extras", vec![numbers_on, themed]))
+                .child(self.card(crate::i18n::tr("Page"), vec![paper, slider(&self.numbers[0], cx)]))
+                .child(self.card(crate::i18n::tr("Text"), vec![slider(&self.numbers[1], cx), slider(&self.numbers[2], cx), slider(&self.numbers[3], cx)]))
+                .child(self.card(crate::i18n::tr("Extras"), vec![numbers_on, themed]))
         });
         let card = div()
             .id("export-dialog")
@@ -231,7 +231,7 @@ impl Render for ExportDialog {
             .border_color(p.outline)
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(if self.sharing { "Share note" } else { "Export note" }))
+            .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(if self.sharing { crate::i18n::tr("Share note") } else { crate::i18n::tr("Export note") }))
             .child(formats)
             .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(hint))
             .children(pdf)
@@ -250,7 +250,7 @@ impl Render for ExportDialog {
                             .rounded_full()
                             .text_color(p.primary)
                             .cursor_pointer()
-                            .child("Cancel")
+                            .child(crate::i18n::tr("Cancel"))
                             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExportEvent::Dismissed))),
                     )
                     .child(

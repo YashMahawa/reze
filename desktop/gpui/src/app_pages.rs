@@ -33,7 +33,7 @@ fn categories() -> Vec<Category> {
     let config = crate::theme::config_dir().unwrap_or_default();
     let settings = ["native-gtk.ini", "native-gtk-theme.json", "native-gtk-pdf.json", "native-gtk-recent.json", "session.json"];
     let mut kept = vec![Category {
-        label: "Settings and session",
+        label: crate::i18n::tr("Settings and session"),
         class: Class::Protected,
         paths: settings.iter().map(|name| config.join(name)).collect(),
     }];
@@ -42,7 +42,7 @@ fn categories() -> Vec<Category> {
         drafts.push(data.join("recovered"));
     }
     kept.push(Category { label: "Drafts and recovered copies", class: Class::Protected, paths: drafts });
-    kept.push(Category { label: "Cached previews and thumbnails", class: Class::Clearable, paths: caches() });
+    kept.push(Category { label: crate::i18n::tr("Cached previews and thumbnails"), class: Class::Clearable, paths: caches() });
     kept
 }
 
@@ -172,10 +172,10 @@ fn newer(release: &serde_json::Value, current: &str) -> Result<Option<String>, S
     if release.get("draft").and_then(|v| v.as_bool()) == Some(true) || release.get("prerelease").and_then(|v| v.as_bool()) == Some(true) {
         return Ok(None);
     }
-    let tag = release.get("tag_name").and_then(|tag| tag.as_str()).ok_or("The release has no version.")?;
+    let tag = release.get("tag_name").and_then(|tag| tag.as_str()).ok_or(crate::i18n::tr("The release has no version."))?;
     let (latest, here) = (
-        version(tag).ok_or("The release version is not valid.")?,
-        version(current).ok_or("This build's version is not valid.")?,
+        version(tag).ok_or(crate::i18n::tr("The release version is not valid."))?,
+        version(current).ok_or(crate::i18n::tr("This build's version is not valid."))?,
     );
     Ok((latest > here).then(|| tag.trim_start_matches('v').to_owned()))
 }
@@ -193,9 +193,9 @@ pub fn check() -> String {
         .map(|output| output.stdout);
     let current = env!("CARGO_PKG_VERSION");
     match reply {
-        None => "Could not reach the update service. Check your connection and try again.".to_owned(),
+        None => crate::i18n::tr("Could not reach the update service. Check your connection and try again.").to_owned(),
         Some(body) => match serde_json::from_slice::<serde_json::Value>(&body)
-            .map_err(|_| "The update service sent an unreadable reply.".to_owned())
+            .map_err(|_| crate::i18n::tr("The update service sent an unreadable reply.").to_owned())
             .and_then(|release| newer(&release, current))
         {
             Ok(Some(latest)) => format!("Reze {latest} is available. Open the release page to download it."),

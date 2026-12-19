@@ -34,7 +34,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
     let p = workspace.palette.clone();
     let page = workspace.settings_page();
     let mut nav = div().w(crate::theme::ui(260.0)).flex_none().h_full().flex().flex_col().gap(px(4.0)).p(px(18.0)).border_r_1().border_color(Palette::alpha(p.outline, 0.6));
-    nav = nav.child(div().px(px(12.0)).pt(px(14.0)).pb(px(18.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child("Settings"));
+    nav = nav.child(div().px(px(12.0)).pt(px(14.0)).pb(px(18.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child(crate::i18n::tr("Settings")));
     for (index, (label, icon)) in PAGES.iter().enumerate() {
         let on = index == page;
         nav = nav.child(
@@ -50,7 +50,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
                 .when(on, |d| d.bg(p.primary_container).text_color(p.on_primary_container))
                 .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                 .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(20.0)).text_color(if on { p.on_primary_container } else { p.text }))
-                .child(*label)
+                .child(crate::i18n::tr(label))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings_page(index, cx))),
         );
     }
@@ -58,6 +58,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
         0 => appearance(&p, cx),
         1 => reading(&p, cx),
         2 => writing(&p, cx),
+        3 => language(&p, cx),
         4 => accessibility(&p, cx),
         5 => python(&p, workspace, cx),
         6 => updates(&p, workspace, cx),
@@ -90,7 +91,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
                 .child(div().id("settings-scroll").size_full().overflow_y_scroll().overflow_x_hidden().px(px(52.0)).py(px(40.0)).child(div().w_full().min_w(px(0.0)).child(content)))
                 .child(
                     div().absolute().top(px(16.0)).right(px(16.0)).child(
-                        crate::chrome::icon_button("settings-close", "X", "Close", &p, crate::chrome::act(cx, |this, _, cx| this.close_settings(cx))),
+                        crate::chrome::icon_button("settings-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, _, cx| this.close_settings(cx))),
                     ),
                 ),
         )
@@ -158,7 +159,7 @@ fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static s
                 .cursor_pointer()
                 .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
                 .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)).hover(|s| s.bg(Palette::alpha(p.text, 0.1))))
-                .child(*label)
+                .child(crate::i18n::tr(label))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     save(key, json!(value), cx, true);
                     this.settings_changed(window, cx);
@@ -204,7 +205,7 @@ fn appearance(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 })),
         );
     }
-    let accent_name = crate::theme::ACCENTS.iter().find(|(id, _)| *id == accent).map_or("Custom", |(_, label)| label);
+    let accent_name = crate::theme::ACCENTS.iter().find(|(id, _)| *id == accent).map_or(crate::i18n::tr("Custom"), |(_, label)| crate::i18n::tr(label));
     let motion_on = crate::theme::expressive();
     let toggle = div()
         .id("motion")
@@ -223,12 +224,12 @@ fn appearance(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         }));
     section(
         p,
-        "Appearance",
-        "System follows your desktop colors. Fullscreen can have a different theme.",
+        crate::i18n::tr("Appearance"),
+        crate::i18n::tr("System follows your desktop colors. Fullscreen can have a different theme."),
         vec![
-            card(p, "Workspace theme", schemes),
-            card(p, "Theme color", div().flex().flex_col().gap(px(10.0)).child(swatches).child(div().text_color(p.muted).child(accent_name.to_owned()))),
-            card(p, "Expressive motion", div().flex().items_center().justify_between().child(div().text_color(p.muted).child("Springy transitions. Off when the desktop turns animations off.")).child(toggle)),
+            card(p, crate::i18n::tr("Workspace theme"), schemes),
+            card(p, crate::i18n::tr("Theme color"), div().flex().flex_col().gap(px(10.0)).child(swatches).child(div().text_color(p.muted).child(accent_name.to_owned()))),
+            card(p, crate::i18n::tr("Expressive motion"), div().flex().items_center().justify_between().child(div().text_color(p.muted).child(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))).child(toggle)),
             media_card(p, cx),
         ],
     )
@@ -241,7 +242,7 @@ fn media_card(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     use crate::media::Mode;
     let tile = |vector: bool, title: &'static str, cx: &mut Context<Workspace>| {
         let weak = cx.entity().downgrade();
-        let options = Mode::CHOICES.iter().map(|(label, id)| ChoiceOption::new(*id, *label));
+        let options = Mode::CHOICES.iter().map(|(label, id)| ChoiceOption::new(*id, crate::i18n::tr(label)));
         ChoiceTile::new(if vector { "media-diagrams" } else { "media-images" }, title, options, crate::media::mode(vector).id())
             .on_select(move |id, window, cx| {
                 crate::media::set_mode(vector, Mode::read(&id));
@@ -256,16 +257,16 @@ fn media_card(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .rounded(px(22.0))
         .overflow_hidden()
         .bg(p.surface_low)
-        .child(tile(false, "Image appearance", cx))
-        .child(tile(true, "Diagram appearance", cx));
+        .child(tile(false, crate::i18n::tr("Image appearance"), cx))
+        .child(tile(true, crate::i18n::tr("Diagram appearance"), cx));
     div()
         .w_full()
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .child(div().pt(px(8.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Images & diagrams"))
+        .child(div().pt(px(8.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Images & diagrams")))
         .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(
-            "Auto adapts neutral ink and paper, preserving readable colours. Theme monochrome recolours the whole image. Separation keeps original colours and adds a readable backing. Original files and PDF exports are unchanged.",
+            crate::i18n::tr("Auto adapts neutral ink and paper, preserving readable colours. Theme monochrome recolours the whole image. Separation keeps original colours and adds a readable backing. Original files and PDF exports are unchanged."),
         ))
         .child(tiles)
         .into_any_element()
@@ -289,11 +290,11 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
     let check = crate::chrome::filled_button(
         "updates-check",
         "ArrowClockwise",
-        if checking { "Checking…" } else { "Check for updates" },
+        if checking { crate::i18n::tr("Checking…") } else { crate::i18n::tr("Check for updates") },
         p,
         crate::chrome::act(cx, |this, _, cx| this.check_updates(cx)),
     );
-    let open = crate::chrome::labeled_button("updates-open", "Export", "Open latest release on GitHub", p, |_, cx| {
+    let open = crate::chrome::labeled_button("updates-open", "Export", crate::i18n::tr("Open latest release on GitHub"), p, |_, cx| {
         cx.open_url(crate::app_pages::RELEASES);
     });
     let mut cards = vec![
@@ -308,7 +309,7 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
     }
     section(
         p,
-        "Updates",
+        crate::i18n::tr("Updates"),
         &format!("Reze {} (GPUI). Checking asks GitHub for the latest published release; nothing is downloaded or installed.", env!("CARGO_PKG_VERSION")),
         cards,
     )
@@ -323,11 +324,11 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
     }
     let bytes = workspace.storage_bytes.unwrap_or(0);
     let shown = workspace.storage_rows.is_some();
-    let clear = crate::chrome::filled_button("storage-clear", "X", "Clear cache", p, crate::chrome::act(cx, |this, _, cx| this.clear_storage(cx)));
+    let clear = crate::chrome::filled_button("storage-clear", "X", crate::i18n::tr("Clear cache"), p, crate::chrome::act(cx, |this, _, cx| this.clear_storage(cx)));
     let details = crate::chrome::labeled_button(
         "storage-details",
         "Contents",
-        if shown { "Hide details" } else { "Show details" },
+        if shown { crate::i18n::tr("Hide details") } else { crate::i18n::tr("Show details") },
         p,
         crate::chrome::act(cx, move |this, _, cx| {
             if shown {
@@ -342,7 +343,7 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
         div().font_weight(FontWeight(600.0)).child(format!("Cached previews and thumbnails: {}", crate::app_pages::format_bytes(bytes))).into_any_element(),
         div()
             .text_color(p.muted)
-            .child("YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.")
+            .child(crate::i18n::tr("YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed."))
             .into_any_element(),
         div().pt(px(8.0)).flex().gap(px(8.0)).child(clear).child(details).into_any_element(),
     ];
@@ -351,11 +352,11 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
     }
     if let Some((rows, complete)) = &workspace.storage_rows {
         if !complete {
-            cards.push(div().text_color(p.muted).child("Some folders could not be measured fully.").into_any_element());
+            cards.push(div().text_color(p.muted).child(crate::i18n::tr("Some folders could not be measured fully.")).into_any_element());
         }
         let mut list = div().w_full().flex().flex_col().rounded(px(22.0)).bg(p.surface_low).p(px(8.0));
         for (label, class, bytes, files) in rows {
-            let count = if *files == 1 { "1 file".to_owned() } else { format!("{files} files") };
+            let count = if *files == 1 { crate::i18n::tr("1 file").to_owned() } else { format!("{files} files") };
             list = list.child(
                 div()
                     .flex()
@@ -363,17 +364,88 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
                     .gap(px(12.0))
                     .min_h(px(48.0))
                     .px(px(12.0))
-                    .child(div().flex_1().font_weight(FontWeight(600.0)).child(*label))
+                    .child(div().flex_1().font_weight(FontWeight(600.0)).child(crate::i18n::tr(label)))
                     .child(div().text_color(p.muted).child(match class {
-                        crate::app_pages::Class::Protected => "Protected",
-                        crate::app_pages::Class::Clearable => "Clearable",
+                        crate::app_pages::Class::Protected => crate::i18n::tr("Protected"),
+                        crate::app_pages::Class::Clearable => crate::i18n::tr("Clearable"),
                     }))
                     .child(div().text_color(p.muted).child(format!("{} · {count}", crate::app_pages::format_bytes(*bytes)))),
             );
         }
         cards.push(list.into_any_element());
     }
-    section(p, "App storage", "What Reze keeps on this computer.", cards)
+    section(p, crate::i18n::tr("App storage"), "What Reze keeps on this computer.", cards)
+}
+
+/// GTK's Language page: the interface language (after a restart) and the
+/// spell-check dictionaries, kept with GTK's (or the AppKit app's) keys.
+fn language(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    use gpui_material_components::{ChoiceOption, ChoiceTile, SwitchTile};
+    use crate::i18n::tr;
+    let weak = cx.entity().downgrade();
+    let system = crate::i18n::system_language();
+    let mut options = vec![ChoiceOption::new("system", format!("{} ({})", tr("System"), crate::i18n::native(system)))];
+    options.extend(crate::i18n::LANGUAGES.iter().map(|(code, native, _)| ChoiceOption::new(*code, *native)));
+    let chosen = crate::i18n::chosen();
+    let interface = ChoiceTile::new("ui-language", tr("Interface language"), options, chosen.clone()).on_select({
+        let weak = weak.clone();
+        move |code, _, cx| {
+            crate::i18n::choose(&code);
+            let _ = weak.update(cx, |_, cx| cx.notify());
+        }
+    });
+    let restart = (crate::i18n::resolve(&chosen) != crate::i18n::current())
+        .then(|| div().px(px(16.0)).pb(px(12.0)).font_weight(FontWeight(600.0)).child(tr("Restart Reze to apply.")));
+    let interface_card = div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(interface).children(restart);
+    let installed = crate::spell::installed();
+    let picked = crate::spell::effective();
+    let mut dictionaries = div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low);
+    if installed.is_empty() {
+        dictionaries = dictionaries.child(div().p(px(16.0)).text_color(p.muted).child(tr("No dictionaries are installed.")));
+    } else if cfg!(target_os = "macos") {
+        let mut options = vec![ChoiceOption::new("", tr("Automatic"))];
+        options.extend(installed.iter().map(|tag| ChoiceOption::new(tag.clone(), crate::spell::dictionary_name(tag))));
+        let current = picked.first().cloned().unwrap_or_default();
+        dictionaries = dictionaries.child(ChoiceTile::new("spell-language", tr("Spell-check dictionaries"), options, current).on_select({
+            let weak = weak.clone();
+            move |tag, _, cx| {
+                crate::spell::set_chosen(&[tag.to_string()].into_iter().filter(|tag| !tag.is_empty()).collect::<Vec<_>>());
+                let _ = weak.update(cx, |_, cx| cx.notify());
+            }
+        }));
+    } else {
+        for (index, tag) in installed.iter().enumerate() {
+            let on = picked.iter().any(|known| known.eq_ignore_ascii_case(tag));
+            let key = tag.clone();
+            let weak = weak.clone();
+            dictionaries = dictionaries.child(
+                SwitchTile::new(SharedString::from(format!("dictionary-{index}")), crate::spell::dictionary_name(tag), on)
+                    .supporting(tag.clone())
+                    .on_change(move |next, _, cx| {
+                        let mut list = crate::spell::effective();
+                        list.retain(|known| !known.eq_ignore_ascii_case(&key));
+                        if next {
+                            list.push(key.clone());
+                        }
+                        crate::spell::set_chosen(&list);
+                        let _ = weak.update(cx, |_, cx| cx.notify());
+                    }),
+            );
+        }
+    }
+    let heading = |text: &'static str| div().pt(px(14.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(tr(text));
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(heading("Language"))
+        .child(interface_card)
+        .child(div().text_color(p.muted).child(tr("Notes can be written in any language and script. Right-to-left paragraphs (Arabic, Hebrew, Urdu) align on their own.")))
+        .child(heading("Spell-check dictionaries"))
+        .child(dictionaries)
+        .child(div().text_color(p.muted).child(tr("Words are checked against every chosen dictionary that covers their script. Add hunspell or aspell dictionaries for more languages. A note’s lang property (for example lang: de) overrides this choice.")))
+        .into_any_element()
 }
 
 /// GTK's Accessibility page: interface text size, strong focus rings and
@@ -397,7 +469,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 .cursor_pointer()
                 .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
                 .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)).hover(|s| s.bg(Palette::alpha(p.text, 0.1))))
-                .child(*label)
+                .child(crate::i18n::tr(label))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     let _ = crate::theme::set_interface_scale(scale);
                     this.settings_changed(window, cx);
@@ -406,14 +478,14 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     }
     let size_card = card(
         p,
-        "Interface text size",
+        crate::i18n::tr("Interface text size"),
         div().flex().flex_col().gap(px(10.0)).child(sizes).child(
             div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child("Menus, buttons and settings grow with this. Note text follows Reading › Text size."),
         ),
     );
     let weak = cx.entity().downgrade();
-    let focus = SwitchTile::new("a11y-focus", "Strong focus rings", crate::theme::strong_focus())
-        .supporting("A thicker, fully opaque outline around whatever the keyboard focus is on.")
+    let focus = SwitchTile::new("a11y-focus", crate::i18n::tr("Strong focus rings"), crate::theme::strong_focus())
+        .supporting(crate::i18n::tr("A thicker, fully opaque outline around whatever the keyboard focus is on."))
         .on_change({
             let weak = weak.clone();
             move |next, window, cx| {
@@ -421,7 +493,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
             }
         });
-    let reduce = SwitchTile::new("a11y-motion", "Reduce motion", !crate::theme::expressive())
+    let reduce = SwitchTile::new("a11y-motion", crate::i18n::tr("Reduce motion"), !crate::theme::expressive())
         .supporting("Turns off springs, slides and fades.")
         .on_change(move |next, window, cx| {
             let _ = crate::theme::set_expressive(!next);
@@ -431,7 +503,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let shortcut = if cfg!(target_os = "macos") { "⌘," } else { "Ctrl+," };
     section(
         p,
-        "Accessibility",
+        crate::i18n::tr("Accessibility"),
         "Larger interface text, clearer focus and calmer motion.",
         vec![
             size_card,
@@ -478,7 +550,7 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .child(tile(
             "writing-typewriter",
             "typewriter",
-            "Typewriter scrolling",
+            crate::i18n::tr("Typewriter scrolling"),
             "The line you're writing stays in the middle of the page.",
             crate::settings::typewriter(),
             cx,
@@ -493,7 +565,7 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .child(tile(
             "writing-autofix",
             "latexAutofix",
-            "LaTeX autofix on paste",
+            crate::i18n::tr("LaTeX autofix on paste"),
             "Repairs validated LaTeX and escaped Markdown in pasted text (ChatGPT-style \\( \\) and \\[ \\] delimiters). Code, links and currency are protected; Undo restores the paste.",
             crate::settings::latex_autofix(),
             cx,
@@ -501,7 +573,7 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .child(tile(
             "writing-numbers",
             "lineNumbers",
-            "Line numbers in Source",
+            crate::i18n::tr("Line numbers in Source"),
             "Number every line in Source and Split.",
             crate::settings::line_numbers(),
             cx,
@@ -509,8 +581,8 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .child(tile(
             "writing-sync",
             "splitScrollSync",
-            "Sync scrolling in Split",
-            "The rendered side follows the source as you scroll either one.",
+            crate::i18n::tr("Sync scrolling in Split"),
+            crate::i18n::tr("The rendered side follows the source as you scroll either one."),
             crate::settings::split_scroll_sync(),
             cx,
         ))
@@ -533,7 +605,7 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .child(tile(
             "writing-pairs",
             "autoPair",
-            "Auto-pair brackets and quotes",
+            crate::i18n::tr("Auto-pair brackets and quotes"),
             "Typing an opening bracket, quote, backtick or $ adds its partner.",
             crate::settings::auto_pair(),
             cx,
@@ -543,9 +615,9 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Writing"))
+        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Writing")))
         .child(list)
-        .child(div().pt(px(18.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child("Writing assistance"))
+        .child(div().pt(px(18.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Writing assistance")))
         .child(assistance)
         .child(div().pt(px(6.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(
             "Review LaTeX repairs (the wrench button in the toolbar) lists every suggested fix in the open note before anything changes.",
@@ -581,9 +653,9 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let line_row = stepper("line", format!("{line:.2}"), "lineHeight", line, 0.05, crate::reading::LINE_RANGE, cx);
     section(
         p,
-        "Reading",
+        crate::i18n::tr("Reading"),
         "How notes read in every mode.",
-        vec![card(p, "Text size", size_row), card(p, "Reading width", width_row), card(p, "Vertical spacing", line_row)],
+        vec![card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), card(p, crate::i18n::tr("Vertical spacing"), line_row)],
     )
 }
 
@@ -597,7 +669,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
         let id = shortcut.id;
         let on = recording == Some(id);
         let label = if on {
-            "Press a shortcut · Esc to cancel".to_owned()
+            crate::i18n::tr("Press a shortcut · Esc to cancel").to_owned()
         } else if cfg!(target_os = "macos") {
             bindings.label(id).replace("Ctrl+", "⌘")
         } else {
@@ -626,14 +698,14 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
             .py(px(4.0))
             .rounded(px(14.0))
             .hover(|s| s.bg(Palette::alpha(p.text, 0.04)))
-            .child(div().flex().items_center().justify_between().gap(px(12.0)).min_h(px(44.0)).child(shortcut.label).child(recorder))
+            .child(div().flex().items_center().justify_between().gap(px(12.0)).min_h(px(44.0)).child(crate::i18n::tr(shortcut.label)).child(recorder))
             .when_some(message, |d, text| d.child(div().pb(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(gpui::rgb(0xffb4ab)).child(text)))
             .into_any_element()
     });
     let reset = crate::chrome::labeled_button(
         "shortcuts-reset",
         "Undo",
-        "Reset shortcuts to defaults",
+        crate::i18n::tr("Reset shortcuts to defaults"),
         p,
         crate::chrome::act(cx, |this, window, cx| {
             this.recording = None;
@@ -645,11 +717,11 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
     cards.push(div().pt(px(12.0)).child(reset).into_any_element());
     section(
         p,
-        "Keyboard shortcuts",
+        crate::i18n::tr("Keyboard shortcuts"),
         if cfg!(target_os = "macos") {
             "Select a shortcut, then press the combination you want. ⌘, ⌥ and function keys are supported. Delete disables a shortcut."
         } else {
-            "Select a shortcut, then press the combination you want. Ctrl, Alt and function keys are supported. Backspace disables a shortcut."
+            crate::i18n::tr("Select a shortcut, then press the combination you want. Ctrl, Alt and function keys are supported. Backspace disables a shortcut.")
         },
         cards,
     )
@@ -658,7 +730,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
 fn about(p: &Palette) -> AnyElement {
     section(
         p,
-        "About",
+        crate::i18n::tr("About"),
         concat!("Reze ", env!("CARGO_PKG_VERSION"), " (GPUI experimental build)"),
         vec![card(p, "One app, every desktop", div().text_color(p.muted).child("Drawn with GPUI on the GPU, on the same Rust document engine as Reze for Linux, Windows, macOS and Android."))],
     )

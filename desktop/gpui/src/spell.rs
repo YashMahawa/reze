@@ -109,6 +109,70 @@ pub fn learn(word: &str, text: &str) {
     }
 }
 
+/// The dictionaries this computer has, for Settings › Language.
+pub fn installed() -> Vec<String> {
+    backend::installed()
+}
+
+/// The dictionaries chosen (empty: the system's language).
+pub fn chosen() -> Vec<String> {
+    let saved = crate::theme::load()[backend::CHOSEN_KEY].as_str().map(str::to_owned).unwrap_or_default();
+    saved.split(';').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_owned).collect()
+}
+
+/// The dictionaries in use: the chosen ones, else the system's language.
+pub fn effective() -> Vec<String> {
+    let chosen = chosen();
+    if chosen.is_empty() { backend::default_languages() } else { chosen }
+}
+
+/// Keep the chosen dictionaries (macOS takes one; empty lets it tell).
+pub fn set_chosen(tags: &[String]) {
+    let value = if cfg!(target_os = "macos") { tags.first().cloned().unwrap_or_default() } else { tags.join(";") };
+    let _ = crate::theme::save(backend::CHOSEN_KEY, serde_json::Value::String(value));
+}
+
+/// GTK's name for a dictionary: "English (US)" for `en_US`.
+pub fn dictionary_name(tag: &str) -> String {
+    let tag = tag.replace('-', "_");
+    let (language, region) = tag.split_once('_').unwrap_or((tag.as_str(), ""));
+    let name = match language {
+        "en" => "English",
+        "es" => "Español",
+        "fr" => "Français",
+        "de" => "Deutsch",
+        "pt" => "Português",
+        "it" => "Italiano",
+        "nl" => "Nederlands",
+        "pl" => "Polski",
+        "ru" => "Русский",
+        "uk" => "Українська",
+        "tr" => "Türkçe",
+        "id" => "Bahasa Indonesia",
+        "vi" => "Tiếng Việt",
+        "ar" => "العربية",
+        "he" => "עברית",
+        "fa" => "فارسی",
+        "ur" => "اردو",
+        "hi" => "हिन्दी",
+        "mr" => "मराठी",
+        "bn" => "বাংলা",
+        "ta" => "தமிழ்",
+        "te" => "తెలుగు",
+        "ko" => "한국어",
+        "el" => "Ελληνικά",
+        "sv" => "Svenska",
+        "da" => "Dansk",
+        "nb" => "Norsk bokmål",
+        "fi" => "Suomi",
+        "cs" => "Čeština",
+        "hu" => "Magyar",
+        "ro" => "Română",
+        other => other,
+    };
+    if region.is_empty() { name.to_owned() } else { format!("{name} ({region})") }
+}
+
 /// Whether any dictionary can be used at all (for Settings' note).
 pub fn available() -> bool {
     backend::default_languages().iter().any(|tag| backend::Dictionary::open(tag).is_some())
@@ -195,6 +259,8 @@ mod backend {
     type Suggest = unsafe extern "C" fn(*mut c_void, *const c_char, isize, *mut usize) -> *mut *mut c_char;
     type Free = unsafe extern "C" fn(*mut c_void, *mut *mut c_char);
     type Add = unsafe extern "C" fn(*mut c_void, *const c_char, isize);
+    type Describe = unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, *const c_char, *mut c_void);
+    type List = unsafe extern "C" fn(*mut c_void, Describe, *mut c_void);
 
     struct Enchant {
         broker: *mut c_void,
@@ -204,6 +270,7 @@ mod backend {
         suggest: Suggest,
         free: Free,
         add: Add,
+        list: Option<List>,
     }
 
     fn enchant() -> Option<&'static Enchant> {
@@ -241,6 +308,7 @@ mod backend {
                 suggest: std::mem::transmute::<*mut c_void, Suggest>(symbol("enchant_dict_suggest")?),
                 free: std::mem::transmute::<*mut c_void, Free>(symbol("enchant_dict_free_string_list")?),
                 add: std::mem::transmute::<*mut c_void, Add>(symbol("enchant_dict_add")?),
+                list: symbol("enchant_broker_list_dicts").map(|found| std::mem::transmute::<*mut c_void, List>(found)),
             })))
         }
     }
@@ -310,6 +378,34 @@ mod backend {
             }
         }
     }
+
+    unsafe extern "C" fn collect(tag: *const c_char, _: *const c_char, _: *const c_char, _: *const c_char, data: *mut c_void) {
+        // SAFETY: Enchant passes a NUL-terminated tag and our Vec as `data`.
+        unsafe {
+            if let (false, Ok(tag)) = (tag.is_null(), CStr::from_ptr(tag).to_str()) {
+                (*data.cast::<Vec<String>>()).push(tag.to_owned());
+            }
+        }
+    }
+
+    /// Installed dictionaries as plain tags (`en_US`, `de_DE`, `hi`), GTK's list.
+    pub fn installed() -> Vec<String> {
+        let Some(library) = enchant() else { return Vec::new() };
+        let Some(list) = library.list else { return Vec::new() };
+        let mut tags: Vec<String> = Vec::new();
+        // SAFETY: the callback runs only during this call; `tags` outlives it.
+        unsafe { list(library.broker, collect, (&mut tags as *mut Vec<String>).cast()) };
+        static PLAIN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let plain = PLAIN.get_or_init(|| regex::Regex::new(r"^[a-z]{2,3}(_[A-Z]{2})?$").unwrap());
+        tags.retain(|tag| plain.is_match(tag));
+        tags.sort();
+        tags.dedup();
+        let regional: Vec<String> = tags.iter().filter(|tag| tag.contains('_')).cloned().collect();
+        tags.retain(|tag| tag.contains('_') || !regional.iter().any(|other| other.starts_with(&format!("{tag}_"))));
+        tags
+    }
+
+    pub const CHOSEN_KEY: &str = "spellLanguages";
 
     /// The desktop's language (LANG), else English, as GTK falls back.
     pub fn default_languages() -> Vec<String> {
@@ -392,6 +488,13 @@ mod backend {
             NSSpellChecker::sharedSpellChecker().learnWord(&NSString::from_str(word));
         }
     }
+
+    /// The languages macOS can check.
+    pub fn installed() -> Vec<String> {
+        NSSpellChecker::sharedSpellChecker().availableLanguages().iter().map(|code| code.to_string()).collect()
+    }
+
+    pub const CHOSEN_KEY: &str = "spelllanguage";
 
     /// Settings' choice, else "" so macOS tells the language itself.
     pub fn default_languages() -> Vec<String> {

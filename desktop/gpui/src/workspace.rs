@@ -75,9 +75,9 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(paths: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<crate::session::Tab>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let palette = Palette::resolve(&crate::theme::load(), is_dark(window.appearance()));
-        let filter = cx.new(|cx| TextField::new("Filter this folder", cx));
-        let find = cx.new(|cx| TextField::new("Find in note", cx));
-        let replace = cx.new(|cx| TextField::new("Replace with", cx));
+        let filter = cx.new(|cx| TextField::new(crate::i18n::tr("Filter this folder"), cx));
+        let find = cx.new(|cx| TextField::new(crate::i18n::tr("Find in note"), cx));
+        let replace = cx.new(|cx| TextField::new(crate::i18n::tr("Replace with"), cx));
         let zoom_slider = cx.new(|_| gpui_material_components::SliderState::new().min(0.5).max(3.0).step(0.05).default_value(1.0f32));
         let mut subscriptions = vec![
             cx.subscribe_in(&zoom_slider, window, Self::zoom_dragged),
@@ -481,7 +481,7 @@ impl Workspace {
     }
 
     fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Open".into()) });
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(crate::i18n::tr("Open").into()) });
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
@@ -498,7 +498,7 @@ impl Workspace {
     }
 
     fn open_folder_dialog(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Open folder".into()) });
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(crate::i18n::tr("Open folder").into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(mut paths))) = paths.await {
                 if let Some(folder) = paths.pop() {
@@ -611,7 +611,7 @@ impl Workspace {
             "close-prompt",
             title,
             "Your words will be lost if you don't save them.",
-            ["Cancel", "Don't Save", "Save…"],
+            [crate::i18n::tr("Cancel"), "Don't Save", "Save…"],
             cx,
             |this, choice, window, cx| this.finish_close_prompt(choice, window, cx),
         ))
@@ -619,12 +619,12 @@ impl Workspace {
 
     fn pdf_review_prompt(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (count, _) = self.pdf_review.as_ref()?;
-        let title = if *count == 1 { "1 LaTeX issue found".to_owned() } else { format!("{count} LaTeX issues found") };
+        let title = if *count == 1 { crate::i18n::tr("1 LaTeX issue found").to_owned() } else { format!("{count} LaTeX issues found") };
         Some(self.choice_modal(
             "pdf-review",
             title,
-            "Some formulas may print as raw TeX. Repair them before exporting, or export the note as it is.",
-            ["Cancel", "Export anyway", "Repair & Export"],
+            crate::i18n::tr("Some formulas may print as raw TeX. Repair them before exporting, or export the note as it is."),
+            [crate::i18n::tr("Cancel"), crate::i18n::tr("Export anyway"), crate::i18n::tr("Repair & Export")],
             cx,
             |this, choice, window, cx| this.finish_pdf_review(choice, window, cx),
         ))
@@ -709,14 +709,14 @@ impl Workspace {
                 text: view.text.clone(),
                 held,
                 folder: view.path.as_deref().and_then(Path::parent).map(Path::to_path_buf),
-                stem: view.path.as_deref().and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Note".into()),
+                stem: view.path.as_deref().and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Note").into()),
             }
         };
         let own = view.read(cx).path.clone();
         let extension = format.extension();
         let directory = source.folder.clone().or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
         let same_kind = own.as_deref().and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case(extension));
-        let name = format!("{}{}.{extension}", source.stem, if same_kind { " (export)" } else { "" });
+        let name = format!("{}{}.{extension}", source.stem, if same_kind { crate::i18n::tr(" (export)") } else { "" });
         let chosen = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(target))) = chosen.await else { return };
@@ -727,10 +727,10 @@ impl Workspace {
                 return refuse(&this, format!("Choose a filename ending in .{extension}."), cx);
             }
             if own.as_deref().is_some_and(|own| own == target) {
-                return refuse(&this, "Choose a different path to preserve the original note.".into(), cx);
+                return refuse(&this, crate::i18n::tr("Choose a different path to preserve the original note.").into(), cx);
             }
             let _ = this.update_in(cx, |this, window, cx| {
-                this.notify_text(if format == Format::Pdf { "Typesetting PDF…" } else { "Exporting note…" }, window, cx)
+                this.notify_text(if format == Format::Pdf { crate::i18n::tr("Typesetting PDF…") } else { crate::i18n::tr("Exporting note…") }, window, cx)
             });
             let written = target.clone();
             let result = cx.background_executor().spawn(async move { crate::export::run(format, &source, &options, &written) }).await;
@@ -739,7 +739,7 @@ impl Workspace {
                 Ok(()) if sharing => {
                     let path = target.clone();
                     let snackbar = gpui_material_components::Snackbar::new(format!("Share copy ready: {name}"))
-                        .action("Open with…", move |_, cx| cx.open_with_system(&path))
+                        .action(crate::i18n::tr("Open with…"), move |_, cx| cx.open_with_system(&path))
                         .timeout(Some(std::time::Duration::from_secs(12)));
                     this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
                 }
@@ -788,33 +788,33 @@ impl Workspace {
             .gap(px(6.0))
             .when(mac, |d| d.pl(px(76.0)))
             .child(
-                crate::chrome::round_button("sidebar", if self.sidebar { "SidebarSimple" } else { "SidebarClosed" }, "Workspace folders", &p, self.sidebar, crate::chrome::act(cx, |this, _, cx| {
+                crate::chrome::round_button("sidebar", if self.sidebar { "SidebarSimple" } else { "SidebarClosed" }, crate::i18n::tr("Workspace folders"), &p, self.sidebar, crate::chrome::act(cx, |this, _, cx| {
                         this.sidebar = !this.sidebar;
                         cx.notify();
                     })),
             )
-            .child(crate::chrome::icon_button("open-folder", "FolderOpen", "Open folder", &p, crate::chrome::act(cx, |this, window, cx| this.open_folder_dialog(window, cx))))
-            .child(crate::chrome::labeled_button("open-note", "File", "Open note", &p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx))))
-            .child(crate::chrome::icon_button("save", "FloppyDisk", "Save note", &p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx))))
-            .child(crate::chrome::icon_button("undo", "Undo", "Undo", &p, crate::chrome::act(cx, |this, _, cx| this.undo(cx))))
-            .child(crate::chrome::icon_button("redo", "Redo", "Redo", &p, crate::chrome::act(cx, |this, _, cx| this.redo(cx))));
+            .child(crate::chrome::icon_button("open-folder", "FolderOpen", crate::i18n::tr("Open folder"), &p, crate::chrome::act(cx, |this, window, cx| this.open_folder_dialog(window, cx))))
+            .child(crate::chrome::labeled_button("open-note", "File", crate::i18n::tr("Open note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx))))
+            .child(crate::chrome::icon_button("save", "FloppyDisk", crate::i18n::tr("Save note"), &p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx))))
+            .child(crate::chrome::icon_button("undo", "Undo", crate::i18n::tr("Undo"), &p, crate::chrome::act(cx, |this, _, cx| this.undo(cx))))
+            .child(crate::chrome::icon_button("redo", "Redo", crate::i18n::tr("Redo"), &p, crate::chrome::act(cx, |this, _, cx| this.redo(cx))));
         let right = div()
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(crate::chrome::icon_button("find", "MagnifyingGlass", "Find in note", &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))))
-            .child(crate::chrome::icon_button("repair", "Wrench", "Fix LaTeX", &p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))))
-            .child(crate::chrome::icon_button("share", "ShareNetwork", "Share note", &p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx))))
+            .child(crate::chrome::icon_button("find", "MagnifyingGlass", crate::i18n::tr("Find in note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))))
+            .child(crate::chrome::icon_button("repair", "Wrench", crate::i18n::tr("Fix LaTeX"), &p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))))
+            .child(crate::chrome::icon_button("share", "ShareNetwork", crate::i18n::tr("Share note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx))))
             .child(self.more_menu(&p, cx))
-            .child(crate::chrome::filled_button("export", "Export", "Export", &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx))))
-            .child(crate::chrome::icon_button("settings", "GearSix", "Settings", &p, crate::chrome::act(cx, |this, _, cx| {
+            .child(crate::chrome::filled_button("export", "Export", crate::i18n::tr("Export"), &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx))))
+            .child(crate::chrome::icon_button("settings", "GearSix", crate::i18n::tr("Settings"), &p, crate::chrome::act(cx, |this, _, cx| {
                 this.settings_open = true;
                 cx.notify();
             })))
             .when(!mac, |d| {
-                d.child(crate::chrome::icon_button("minimize", "Minimize", "Minimize", &p, |window: &mut Window, _: &mut App| window.minimize_window()))
-                    .child(crate::chrome::icon_button("maximize", "Maximize", "Maximize", &p, |window: &mut Window, _: &mut App| window.zoom_window()))
-                    .child(crate::chrome::icon_button("close", "X", "Close", &p, |window: &mut Window, _: &mut App| window.remove_window()))
+                d.child(crate::chrome::icon_button("minimize", "Minimize", crate::i18n::tr("Minimize"), &p, |window: &mut Window, _: &mut App| window.minimize_window()))
+                    .child(crate::chrome::icon_button("maximize", "Maximize", crate::i18n::tr("Maximize"), &p, |window: &mut Window, _: &mut App| window.zoom_window()))
+                    .child(crate::chrome::icon_button("close", "X", crate::i18n::tr("Close"), &p, |window: &mut Window, _: &mut App| window.remove_window()))
             });
         let _ = window;
         div()
@@ -879,7 +879,7 @@ impl Workspace {
                     ),
             );
         }
-        strip = strip.child(crate::chrome::icon_button("new-tab", "Plus", "New note", &p, crate::chrome::act(cx, |this, window, cx| this.new_note(window, cx))));
+        strip = strip.child(crate::chrome::icon_button("new-tab", "Plus", crate::i18n::tr("New note"), &p, crate::chrome::act(cx, |this, window, cx| this.new_note(window, cx))));
         strip.into_any_element()
     }
 
@@ -901,7 +901,7 @@ impl Workspace {
                 .cursor_pointer()
                 .when(active, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
                 .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
-                .child(each.label())
+                .child(crate::i18n::tr(each.label()))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_mode(each, window, cx)));
             let pill = if active {
                 pill.with_animation(("mode-in", index + 10 * (mode as usize)), Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized), |el, delta| el.opacity(0.4 + 0.6 * delta)).into_any_element()
@@ -915,9 +915,9 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(crate::chrome::icon_button("zoom-out", "Minimize", "Zoom out", &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
+            .child(crate::chrome::icon_button("zoom-out", "Minimize", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
             .child(div().w(px(170.0)).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider)))
-            .child(crate::chrome::icon_button("zoom-in", "Plus", "Zoom in", &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
+            .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
             .child(div().h(px(40.0)).px(px(22.0)).flex().items_center().rounded(px(12.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(percent))
             .child(crate::chrome::icon_button("fullscreen", "Fullscreen", "Fullscreen", &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()));
         div()
@@ -982,11 +982,11 @@ impl Workspace {
         let chips = div()
             .flex()
             .gap(px(6.0))
-            .child(chip("chip-folder", "Folder", tab == SidebarTab::Folder).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .child(chip("chip-folder", crate::i18n::tr("Folder"), tab == SidebarTab::Folder).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.sidebar_tab = SidebarTab::Folder;
                 cx.notify();
             })))
-            .child(chip("chip-contents", "Contents", tab == SidebarTab::Contents).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .child(chip("chip-contents", crate::i18n::tr("Contents"), tab == SidebarTab::Contents).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.sidebar_tab = SidebarTab::Contents;
                 cx.notify();
             })));
@@ -1007,7 +1007,7 @@ impl Workspace {
             .pt(px(18.0))
             .pb(px(12.0))
             .gap(px(12.0))
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(21.0)).font_weight(FontWeight(750.0)).text_color(p.text).child("Your files"))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(21.0)).font_weight(FontWeight(750.0)).text_color(p.text).child(crate::i18n::tr("Your files")))
             .child(chips)
             .child(div().flex_1().min_h(px(0.0)).child(body))
             .child(
@@ -1022,7 +1022,7 @@ impl Workspace {
                     .text_color(p.on_secondary_container)
                     .cursor_pointer()
                     .hover(|s| s.opacity(0.9))
-                    .child("New window")
+                    .child(crate::i18n::tr("New window"))
                     .on_click(|_, _, cx| cx.dispatch_action(&NewWindow)),
             )
             .with_animation("sidebar-in", Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta))
@@ -1113,7 +1113,7 @@ impl Workspace {
                     .text_color(p.on_secondary_container)
                     .cursor_pointer()
                     .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.on_secondary_container))
-                    .child("Search across notes")
+                    .child(crate::i18n::tr("Search across notes"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_search(window, cx))),
             )
             .child(div().id("tree").flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows))
@@ -1192,11 +1192,11 @@ impl Workspace {
                             view.update(cx, |view, cx| view.find_step(true, cx));
                         }
                     })))
-                    .child(crate::chrome::icon_button("find-replace", "FindReplace", "Replace", &p, crate::chrome::act(cx, |this, _, cx| {
+                    .child(crate::chrome::icon_button("find-replace", "FindReplace", crate::i18n::tr("Replace"), &p, crate::chrome::act(cx, |this, _, cx| {
                         this.replace_open = !this.replace_open;
                         cx.notify();
                     })))
-                    .child(crate::chrome::icon_button("find-close", "X", "Close", &p, crate::chrome::act(cx, |this, window, cx| this.close_find(window, cx)))),
+                    .child(crate::chrome::icon_button("find-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, window, cx| this.close_find(window, cx)))),
             );
         if self.replace_open {
             bar = bar.child(
@@ -1205,13 +1205,13 @@ impl Workspace {
                     .items_center()
                     .gap(px(6.0))
                     .child(field_box(self.replace.clone()))
-                    .child(crate::chrome::text_button("replace-one", "Replace", &p, crate::chrome::act(cx, |this, _, cx| {
+                    .child(crate::chrome::text_button("replace-one", crate::i18n::tr("Replace"), &p, crate::chrome::act(cx, |this, _, cx| {
                         let with = this.replace.read(cx).text.clone();
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.replace(&with, false, cx));
                         }
                     })))
-                    .child(crate::chrome::text_button("replace-all", "Replace all", &p, crate::chrome::act(cx, |this, _, cx| {
+                    .child(crate::chrome::text_button("replace-all", crate::i18n::tr("Replace all"), &p, crate::chrome::act(cx, |this, _, cx| {
                         let with = this.replace.read(cx).text.clone();
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.replace(&with, true, cx));
@@ -1428,7 +1428,7 @@ impl Workspace {
         let Some(file) = file else { return self.notify_text(message, window, cx) };
         let weak = cx.entity().downgrade();
         let snackbar = gpui_material_components::Snackbar::new(message)
-            .action("Open copy", move |window, cx| {
+            .action(crate::i18n::tr("Open copy"), move |window, cx| {
                 let _ = weak.update(cx, |this, cx| this.open_path(&file, window, cx));
             })
             .timeout(Some(std::time::Duration::from_secs(12)));
@@ -1456,8 +1456,8 @@ impl Workspace {
                     view.update(cx, |view, cx| view.apply_repairs(&text, &selected, cx))
                 });
                 let message = match applied {
-                    None => "The note changed. Open the review again to see current repairs.".to_owned(),
-                    Some(1) => "Applied 1 repair.".to_owned(),
+                    None => crate::i18n::tr("The note changed. Open the review again to see current repairs.").to_owned(),
+                    Some(1) => crate::i18n::tr("Applied 1 repair.").to_owned(),
                     Some(count) => format!("Applied {count} repairs."),
                 };
                 this.notify_text(message, window, cx);
@@ -1482,15 +1482,15 @@ impl Workspace {
         let stats = format!("{words} words · {characters} characters");
         let reading = format!("{minutes} min read");
         let items = vec![
-            menu_item("more-insert", "Insert image or file…", Some("Image"), None, p, act(cx, |this, window, cx| this.insert_media(window, cx))),
-            menu_item("more-reopen", "Reopen closed tab", Some("Undo"), Some(keys("reopen_tab")), p, act(cx, |this, window, cx| {
+            menu_item("more-insert", crate::i18n::tr("Insert image or file…"), Some("Image"), None, p, act(cx, |this, window, cx| this.insert_media(window, cx))),
+            menu_item("more-reopen", crate::i18n::tr("Reopen closed tab"), Some("Undo"), Some(keys("reopen_tab")), p, act(cx, |this, window, cx| {
                 if let Some(path) = crate::closed_tabs::take() {
                     this.open_path(&path, window, cx);
                 }
             }))
             .disabled(!crate::closed_tabs::any()),
-            menu_item("more-save-as", "Save as", Some("FloppyDisk"), Some(keys("save_as")), p, act(cx, |this, window, cx| this.save_as(window, cx))),
-            menu_item("more-switcher", "Quick switcher", Some("File"), Some(keys("quick_switcher")), p, act(cx, |this, window, cx| this.open_switcher(window, cx))),
+            menu_item("more-save-as", crate::i18n::tr("Save as"), Some("FloppyDisk"), Some(keys("save_as")), p, act(cx, |this, window, cx| this.save_as(window, cx))),
+            menu_item("more-switcher", crate::i18n::tr("Quick switcher"), Some("File"), Some(keys("quick_switcher")), p, act(cx, |this, window, cx| this.open_switcher(window, cx))),
             gpui_material_components::MenuItem::divider("more-divider"),
             {
                 let muted = p.muted;
@@ -1509,7 +1509,7 @@ impl Workspace {
             },
         ];
         let weak = cx.entity().downgrade();
-        crate::chrome::menu_button("more", "More", "More note actions", p, self.more_open, items, move |open, _, cx| {
+        crate::chrome::menu_button("more", "More", crate::i18n::tr("More note actions"), p, self.more_open, items, move |open, _, cx| {
             let _ = weak.update(cx, |this, cx| {
                 this.more_open = open;
                 cx.notify();
@@ -1627,7 +1627,7 @@ impl Workspace {
             return;
         }
         self.update_checking = true;
-        self.update_message = Some("Asking GitHub for the latest release…".into());
+        self.update_message = Some(crate::i18n::tr("Asking GitHub for the latest release…").into());
         cx.notify();
         cx.spawn(async move |this, cx| {
             let message = cx.background_executor().spawn(async { crate::app_pages::check() }).await;
@@ -1660,7 +1660,7 @@ impl Workspace {
 
     pub fn clear_storage(&mut self, cx: &mut Context<Self>) {
         self.storage_message = Some(match crate::app_pages::clear_caches() {
-            Ok(()) => "Cleared. The cache is rebuilt when needed.".into(),
+            Ok(()) => crate::i18n::tr("Cleared. The cache is rebuilt when needed.").into(),
             Err(error) => format!("Could not clear it: {error}").into(),
         });
         let details = self.storage_rows.is_some();
@@ -1700,7 +1700,7 @@ impl Workspace {
                 return true;
             };
             if !combo.usable() || m.platform && !cfg!(target_os = "macos") {
-                self.shortcut_note = Some((id, "Use Ctrl, Alt or a function key.".into()));
+                self.shortcut_note = Some((id, crate::i18n::tr("Use Ctrl, Alt or a function key.").into()));
                 cx.notify();
                 return true;
             }

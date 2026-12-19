@@ -45,9 +45,9 @@ pub fn is_note(path: &Path) -> bool {
 /// answers, with their keys.
 pub fn commands() -> Vec<Candidate> {
     let mut commands = vec![
-        Candidate::command("Export PDF…", "export_pdf", String::new()),
-        Candidate::command("Review LaTeX repairs", "review_repairs", String::new()),
-        Candidate::command("Move to new window", "detach_tab", String::new()),
+        Candidate::command(crate::i18n::tr("Export PDF…"), "export_pdf", String::new()),
+        Candidate::command(crate::i18n::tr("Review LaTeX repairs"), "review_repairs", String::new()),
+        Candidate::command(crate::i18n::tr("Move to new window"), "detach_tab", String::new()),
         Candidate::command("Open folder…", "open_folder", String::new()),
         Candidate::command("Show or hide the sidebar", "toggle_sidebar", String::new()),
     ];
@@ -58,14 +58,14 @@ pub fn commands() -> Vec<Candidate> {
                 && !shortcut.id.starts_with("tab_")
                 && crate::actions::app_action(shortcut.id).is_some()
         })
-        .map(|shortcut| Candidate::command(shortcut.label, shortcut.id, crate::actions::keys(shortcut.id))));
+        .map(|shortcut| Candidate::command(crate::i18n::tr(shortcut.label), shortcut.id, crate::actions::keys(shortcut.id))));
     commands
 }
 
 impl QuickSwitcher {
     pub fn new(known: Vec<Candidate>, folder: Option<PathBuf>, palette: Palette, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let field = cx.new(|cx| {
-            let mut field = TextField::new("Go to note… (> for commands)", cx);
+            let mut field = TextField::new(crate::i18n::tr("Go to note… (> for commands)"), cx);
             field.set_colors(palette.text, palette.muted, palette.primary);
             field.size = 17.0;
             field
@@ -158,17 +158,17 @@ impl QuickSwitcher {
         let rows = self.shown.len();
         if query.trim_start().starts_with('>') {
             return match rows {
-                0 => "No command matches.".into(),
+                0 => crate::i18n::tr("No command matches.").into(),
                 1 => "1 command".into(),
                 count => format!("{count} commands"),
             };
         }
         let total = self.items.iter().filter(|item| item.action.is_none()).count();
         match (query.trim().is_empty(), rows) {
-            (true, _) if total == 1 => "1 note · open and recent first".into(),
+            (true, _) if total == 1 => crate::i18n::tr("1 note · open and recent first").into(),
             (true, _) => format!("{total} notes · open and recent first"),
             (false, 0) => format!("No note name matches. {} searches inside notes.", search_keys()),
-            (false, 1) => "1 note".into(),
+            (false, 1) => crate::i18n::tr("1 note").into(),
             (false, count) if count >= MAX_RESULTS => format!("Best {MAX_RESULTS} of many"),
             (false, count) => format!("{count} notes"),
         }
@@ -215,13 +215,13 @@ impl Render for QuickSwitcher {
             let (icon, under, badge) = if item.action.is_some() {
                 ("Keyboard", item.hint.clone(), "")
             } else {
-                let under = if item.parent.is_empty() { "Workspace folder".to_owned() } else { item.parent.clone() };
+                let under = if item.parent.is_empty() { crate::i18n::tr("Workspace folder").to_owned() } else { item.parent.clone() };
                 let badge = if item.active {
-                    "Current"
+                    crate::i18n::tr("Current")
                 } else if item.open {
-                    "Open"
+                    crate::i18n::tr("Open")
                 } else if item.recent.is_some() {
-                    "Recent"
+                    crate::i18n::tr("Recent")
                 } else {
                     ""
                 };

@@ -191,7 +191,7 @@ impl Render for PythonPage {
                         .flex()
                         .flex_col()
                         .gap(px(4.0))
-                        .child(div().font_weight(FontWeight(600.0)).child("No Python found"))
+                        .child(div().font_weight(FontWeight(600.0)).child(crate::i18n::tr("No Python found")))
                         .child(div().text_color(p.muted).child(if cfg!(target_os = "macos") {
                             "Install Python from python.org or Homebrew, or let Reze install its own."
                         } else {
@@ -281,13 +281,13 @@ impl Render for PythonPage {
                 .p(px(8.0))
                 .child(div().flex_1().h(px(44.0)).px(px(14.0)).flex().items_center().rounded(px(14.0)).border_1().border_color(p.outline).child(self.spec.clone()))
                 .child(if busy.is_some() {
-                    crate::chrome::text_button("python-stop", "Stop", &p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
+                    crate::chrome::text_button("python-stop", crate::i18n::tr("Stop"), &p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
                         page.stop();
                         cx.notify();
                     }))
                     .into_any_element()
                 } else {
-                    crate::chrome::filled_button("python-install", "DownloadSimple", "Install", &p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
+                    crate::chrome::filled_button("python-install", "DownloadSimple", crate::i18n::tr("Install"), &p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
                         let spec = page.spec.read(cx).text.trim().to_owned();
                         page.pip("install", spec, cx);
                     }))
@@ -321,7 +321,7 @@ impl Render for PythonPage {
                                         .cursor_pointer()
                                         .text_color(p.primary)
                                         .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
-                                        .child("Remove")
+                                        .child(crate::i18n::tr("Remove"))
                                         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.pip("uninstall", spec.clone(), cx))),
                                 ),
                         );
@@ -340,13 +340,13 @@ impl Render for PythonPage {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(heading(&p, "Python"))
-            .child(div().text_color(p.muted).child("Run Python code blocks in your notes. Reze uses a Python you already have, or installs one only if you ask."))
-            .child(heading(&p, "Python to use"))
+            .child(heading(&p, crate::i18n::tr("Python")))
+            .child(div().text_color(p.muted).child(crate::i18n::tr("Run Python code blocks in your notes. Reze uses a Python you already have, or installs one only if you ask.")))
+            .child(heading(&p, crate::i18n::tr("Python to use")))
             .child(list)
-            .child(heading(&p, "Packages"))
+            .child(heading(&p, crate::i18n::tr("Packages")))
             .child(packages)
             .children(status)
-            .child(div().pt(px(8.0)).text_color(p.muted).child("Local Python is not sandboxed. Only run cells from notes you trust."))
+            .child(div().pt(px(8.0)).text_color(p.muted).child(crate::i18n::tr("Local Python is not sandboxed. Only run cells from notes you trust.")))
     }
 }

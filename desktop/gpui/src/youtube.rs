@@ -142,7 +142,7 @@ pub fn card_svg(id: &str, title: &str, picture: Option<&[u8]>, previews: bool) -
             base64::engine::general_purpose::STANDARD.encode(bytes)
         ),
         None => {
-            let note = if previews { "Offline" } else { "Thumbnails off" };
+            let note = if previews { crate::i18n::tr("Offline") } else { crate::i18n::tr("Thumbnails off") };
             format!(
                 r##"<rect width="{width}" height="{height}" fill="#1f2229"/><text x="24" y="{}" font-family="Manrope, sans-serif" font-size="17" fill="#aab0bd">{} · youtu.be/{}</text>"##,
                 height - 28.0,

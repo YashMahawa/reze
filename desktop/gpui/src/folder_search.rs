@@ -218,7 +218,7 @@ impl FolderSearch {
         cx: &mut Context<Self>,
     ) -> Self {
         let field = cx.new(|cx| {
-            let mut field = TextField::new("Find text in notes", cx);
+            let mut field = TextField::new(crate::i18n::tr("Find text in notes"), cx);
             field.set_colors(palette.text, palette.muted, palette.primary);
             field.size = 17.0;
             field.set_text(&initial, cx);
@@ -294,10 +294,10 @@ impl FolderSearch {
 
     fn status(&self, cx: &App) -> String {
         if self.field.read(cx).text.len() > 1000 {
-            return "Search text is too long.".into();
+            return crate::i18n::tr("Search text is too long.").into();
         }
         if self.searching {
-            return "Searching…".into();
+            return crate::i18n::tr("Searching…").into();
         }
         if self.field.read(cx).text.trim().is_empty() {
             return match &self.root {
@@ -306,8 +306,8 @@ impl FolderSearch {
             };
         }
         let mut message = match self.results.hits.len() {
-            0 => "No matches".to_owned(),
-            1 => "1 match".to_owned(),
+            0 => crate::i18n::tr("No matches").to_owned(),
+            1 => crate::i18n::tr("1 match").to_owned(),
             count => format!("{count} matches"),
         };
         if self.results.limited {
@@ -359,7 +359,7 @@ impl Render for FolderSearch {
                     .to_string_lossy()
                     .into_owned();
                 let count = hits[index..].iter().take_while(|other| other.path == hit.path).count();
-                let count = if count == 1 { "1 match".to_owned() } else { format!("{count} matches") };
+                let count = if count == 1 { crate::i18n::tr("1 match").to_owned() } else { format!("{count} matches") };
                 let first = hit.clone();
                 list = list.child(
                     div()
@@ -428,7 +428,7 @@ impl Render for FolderSearch {
             .border_color(p.outline)
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(20.0)).font_weight(FontWeight(700.0)).child("Search across notes"))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(20.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Search across notes")))
             .child(
                 div()
                     .flex()
@@ -447,8 +447,8 @@ impl Render for FolderSearch {
                 div()
                     .flex()
                     .gap(px(8.0))
-                    .child(self.chip("search-case", "Match case", self.case, cx, |this| this.case = !this.case))
-                    .child(self.chip("search-diagrams", "Diagram source", self.diagrams, cx, |this| this.diagrams = !this.diagrams)),
+                    .child(self.chip("search-case", crate::i18n::tr("Match case"), self.case, cx, |this| this.case = !this.case))
+                    .child(self.chip("search-diagrams", crate::i18n::tr("Diagram source"), self.diagrams, cx, |this| this.diagrams = !this.diagrams)),
             )
             .child(div().px(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(p.muted).child(SharedString::from(status)))
             .child(list)

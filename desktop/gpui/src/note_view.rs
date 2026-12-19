@@ -36,10 +36,10 @@ pub enum Mode {
 impl Mode {
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Live => "Live",
-            Mode::Source => "Source",
-            Mode::Read => "Read",
-            Mode::Split => "Split",
+            Mode::Live => crate::i18n::tr("Live"),
+            Mode::Source => crate::i18n::tr("Source"),
+            Mode::Read => crate::i18n::tr("Read"),
+            Mode::Split => crate::i18n::tr("Split"),
         }
     }
 
@@ -283,11 +283,11 @@ impl NoteView {
             None
         };
         if !self.reload(cx) {
-            cx.emit(NoteEvent::Notify("Could not reload the note from disk.".into(), None));
+            cx.emit(NoteEvent::Notify(crate::i18n::tr("Could not reload the note from disk.").into(), None));
             return;
         }
         if let Some(copy) = copy {
-            cx.emit(NoteEvent::Notify("Reloaded from disk. Your edits are kept in a recovered copy.".into(), Some(copy)));
+            cx.emit(NoteEvent::Notify(crate::i18n::tr("Reloaded from disk. Your edits are kept in a recovered copy.").into(), Some(copy)));
         }
     }
 
@@ -316,8 +316,8 @@ impl NoteView {
 
     pub fn title(&self) -> String {
         match &self.path {
-            Some(path) => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Note".into()),
-            None => "Untitled".into(),
+            Some(path) => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Note").into()),
+            None => crate::i18n::tr("Untitled").into(),
         }
     }
 
@@ -443,7 +443,7 @@ impl NoteView {
             .text_size(crate::theme::ui(14.0))
             .text_color(p.text);
         if guesses.is_empty() {
-            menu = menu.child(row("spell-none".into(), "No suggestions".into(), true));
+            menu = menu.child(row("spell-none".into(), crate::i18n::tr("No suggestions").into(), true));
         }
         for (index, guess) in guesses.into_iter().enumerate() {
             let chosen = guess.clone();
@@ -2147,7 +2147,7 @@ fn _unused(_: Hsla, _: SharedString) {}
 fn recover_copy(path: Option<&Path>, text: &str) -> Result<PathBuf, String> {
     let folder = crate::theme::data_dir().ok_or("no data folder")?.join("recovered");
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let stem = path.and_then(Path::file_stem).map_or_else(|| "Note".into(), |stem| stem.to_string_lossy().into_owned());
+    let stem = path.and_then(Path::file_stem).map_or_else(|| crate::i18n::tr("Note").into(), |stem| stem.to_string_lossy().into_owned());
     let stamp = crate::theme::local_stamp();
     let mut target = folder.join(format!("{stem} (edits {stamp}).md"));
     let mut n = 2;
@@ -2198,13 +2198,13 @@ impl NoteView {
                     .flex_1()
                     .min_w(px(0.0))
                     .gap(px(2.0))
-                    .child(gpui::div().font_weight(gpui::FontWeight(700.0)).text_size(crate::theme::ui(15.0)).child("Changed on disk"))
+                    .child(gpui::div().font_weight(gpui::FontWeight(700.0)).text_size(crate::theme::ui(15.0)).child(crate::i18n::tr("Changed on disk")))
                     .child(gpui::div().text_size(crate::theme::ui(14.0)).child(
-                        "Another program changed this note while you were editing. Reload its version, or keep yours and save over it.",
+                        crate::i18n::tr("Another program changed this note while you were editing. Reload its version, or keep yours and save over it."),
                     )),
             )
-            .child(button("conflict-keep", "Keep mine", false).on_click(cx.listener(|view, _: &gpui::ClickEvent, _, cx| view.keep_mine(cx))))
-            .child(button("conflict-reload", "Reload from disk", true).on_click(cx.listener(|view, _: &gpui::ClickEvent, _, cx| view.reload_from_disk(cx))))
+            .child(button("conflict-keep", crate::i18n::tr("Keep mine"), false).on_click(cx.listener(|view, _: &gpui::ClickEvent, _, cx| view.keep_mine(cx))))
+            .child(button("conflict-reload", crate::i18n::tr("Reload from disk"), true).on_click(cx.listener(|view, _: &gpui::ClickEvent, _, cx| view.reload_from_disk(cx))))
             .with_animation(
                 "conflict-in",
                 gpui::Animation::new(Duration::from_millis(crate::motion::MEDIUM)).with_easing(crate::motion::emphasized_decelerate),
