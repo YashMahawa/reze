@@ -577,6 +577,104 @@ impl NoteView {
         cx.notify();
     }
 
+    /// GTK's insert_files: pictures inside the note's folder are linked in
+    /// place, others copied into its `assets/` folder (or into a portable
+    /// note); other files are linked. Each goes in as its own paragraph.
+    pub fn insert_files(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        let mut links = Vec::new();
+        for file in files.into_iter().take(24) {
+            let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+            let extension = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+            let relative = folder.as_deref().and_then(|folder| file.strip_prefix(folder).ok()).map(Path::to_path_buf);
+            if smd_portable::asset_mime(&extension).is_some() {
+                let markdown_note = !matches!(self.container, Some(Container::Portable { .. }));
+                let target = match relative.filter(|_| markdown_note && self.path.is_some()) {
+                    Some(relative) => Some(link_target(&relative.to_string_lossy())),
+                    None => match self.store_picture(&file, &extension, &name) {
+                        Ok(target) => Some(target),
+                        Err(error) => {
+                            cx.emit(NoteEvent::Notify(format!("Could not save the image. {error}"), None));
+                            None
+                        }
+                    },
+                };
+                if let Some(target) = target {
+                    links.push(format!("![{name}]({target})"));
+                }
+            } else {
+                let target = relative.unwrap_or_else(|| file.clone());
+                links.push(format!("[{name}]({})", link_target(&target.to_string_lossy())));
+            }
+        }
+        if !links.is_empty() {
+            self.insert_block(&links.join("\n\n"), cx);
+        }
+    }
+
+    /// A picture copied into the note: held in a portable note, else in
+    /// `assets/` beside it. Returns the link target.
+    fn store_picture(&mut self, file: &Path, extension: &str, stem: &str) -> anyhow::Result<String> {
+        let bytes = std::fs::read(file)?;
+        if bytes.len() > smd_portable::MAX_IMAGE {
+            anyhow::bail!("Images up to 25 MB can be added to a note.");
+        }
+        // A kept SVG is made inert first, as exports make theirs.
+        let bytes = if extension == "svg" {
+            smd_portable::inert_svg_bytes(&bytes).ok_or_else(|| anyhow::anyhow!("It is not a self-contained SVG image."))?
+        } else {
+            bytes
+        };
+        let extension = if extension == "jpeg" { "jpg" } else { extension };
+        let stamp = crate::theme::local_stamp().replace([' ', '.'], "").replace('-', "");
+        let unique = |taken: &dyn Fn(&str) -> bool| {
+            let mut name = smd_document::editing::asset_file_name(stem, &stamp, extension);
+            let mut count = 2;
+            while taken(&name) {
+                name = smd_document::editing::asset_file_name(&format!("{stem}-{count}"), &stamp, extension);
+                count += 1;
+            }
+            name
+        };
+        if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = &mut self.container {
+            let name = unique(&|name: &str| document.assets.contains_key(&format!("assets/{name}")));
+            let key = format!("assets/{name}");
+            document.assets.insert(key.clone(), smd_portable::asset_data(&key, &bytes)?);
+            // The note changed even before its words do.
+            self.saved_text.clear();
+            return Ok(key);
+        }
+        let folder = self
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .ok_or_else(|| anyhow::anyhow!("Save the note first, so its pictures have a folder."))?
+            .join("assets");
+        let name = unique(&|name: &str| folder.join(name).exists());
+        std::fs::create_dir_all(&folder)?;
+        std::fs::write(folder.join(&name), bytes)?;
+        Ok(format!("assets/{name}"))
+    }
+
+    /// Insert `markdown` at the caret as a paragraph of its own (in Read,
+    /// at the end of the note).
+    pub fn insert_block(&mut self, markdown: &str, cx: &mut Context<Self>) {
+        let at = if self.mode == Mode::Read { self.text.len() } else { self.selection.start };
+        let end = if self.mode == Mode::Read { at } else { self.selection.end };
+        let before = &self.text[..at];
+        let after = &self.text[end..];
+        let mut text = String::new();
+        if at > 0 && !before.ends_with("\n\n") {
+            text.push_str(if before.ends_with('\n') { "\n" } else { "\n\n" });
+        }
+        text.push_str(markdown);
+        if !after.starts_with("\n\n") {
+            text.push_str(if after.starts_with('\n') || after.is_empty() { "\n" } else { "\n\n" });
+        }
+        let caret = at + text.len();
+        self.edit(at..end, &text, Some(caret..caret), "insert", cx);
+    }
+
     /// Replace the whole text (a reload from disk), as one undo step.
     pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
         let len = self.text.len();
@@ -1534,6 +1632,8 @@ impl Render for NoteView {
         gpui::div()
             .key_context("Editor")
             .track_focus(&self.focus)
+            // Files dropped on the note go in as GTK's drop does.
+            .on_drop(cx.listener(|view, paths: &gpui::ExternalPaths, _, cx| view.insert_files(paths.paths().to_vec(), cx)))
             .size_full()
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))
@@ -1839,4 +1939,9 @@ impl NoteView {
             )
             .into_any_element()
     }
+}
+
+fn link_target(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    if path.contains([' ', '(', ')', '<', '>']) { format!("<{path}>") } else { path }
 }

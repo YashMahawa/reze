@@ -389,6 +389,19 @@ impl Workspace {
 
     // ---- Commands ---------------------------------------------------------------
 
+    /// GTK's "Insert image or file…": pictures are copied into the note
+    /// (or linked when already beside it), other files linked.
+    fn insert_media(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.current().cloned() else { return };
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Insert".into()) });
+        cx.spawn(async move |_, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await {
+                let _ = view.update(cx, |view, cx| view.insert_files(paths, cx));
+            }
+        })
+        .detach();
+    }
+
     fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Open".into()) });
         let handle = window.window_handle();
@@ -1335,6 +1348,7 @@ impl Workspace {
         let stats = format!("{words} words · {characters} characters");
         let reading = format!("{minutes} min read");
         let items = vec![
+            menu_item("more-insert", "Insert image or file…", Some("Image"), None, p, act(cx, |this, window, cx| this.insert_media(window, cx))),
             menu_item("more-reopen", "Reopen closed tab", Some("Undo"), Some(keys("reopen_tab")), p, act(cx, |this, window, cx| {
                 if let Some(path) = crate::closed_tabs::take() {
                     this.open_path(&path, window, cx);
