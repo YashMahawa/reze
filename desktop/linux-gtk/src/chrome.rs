@@ -273,24 +273,44 @@ mod icon_tests {
         [16x16/actions]\nSize=16\nType=Threshold\n\n\
         [scalable/actions]\nSize=128\nMinSize=1\nMaxSize=512\nType=Scalable\n";
 
+    /// Notes each step on the real stderr (not captured by the test
+    /// harness), so a crash inside GTK still shows where it happened.
+    fn step(what: &str) {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "icon_tests: {what}");
+    }
+
     /// Looks every bundled icon up the way the app does, with only the given
     /// hicolor index.theme (or none, so GTK's built-in copy) on the search
     /// path, and with a theme that does not exist in front of it.
-    fn lookups(index: Option<&str>) -> Vec<(String, bool, String)> {
+    fn lookups(index: Option<&str>, setup: &str) -> Vec<(String, bool, String)> {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         super::register_icons();
-        let dir = tempfile::tempdir().unwrap();
+        // Kept, with the theme, until the process ends: GTK may still read
+        // them from its loader threads after the lookups return.
+        let dir = std::env::temp_dir().join(format!(
+            "reze-icon-tests-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
         if let Some(index) = index {
-            let hicolor = dir.path().join("hicolor");
+            let hicolor = dir.join("hicolor");
             std::fs::create_dir_all(&hicolor).unwrap();
             std::fs::write(hicolor.join("index.theme"), index).unwrap();
         }
-        let theme = gtk::IconTheme::new();
-        theme.set_search_path(&[dir.path()]);
+        step(&format!("{setup}: making the theme"));
+        let display = gtk::gdk::Display::default().expect("a display");
+        let theme: gtk::IconTheme = gtk::glib::Object::builder()
+            .property("display", &display)
+            .build();
+        theme.set_search_path(&[dir.as_path()]);
         theme.set_theme_name(Some("NoSuchTheme"));
         theme.add_resource_path(super::ICON_PATH);
-        names()
+        let found = names()
             .into_iter()
             .map(|name| {
+                step(&format!("{setup}: {name}"));
                 let icon = theme.lookup_icon(
                     &name,
                     &[],
@@ -302,11 +322,14 @@ mod icon_tests {
                 let uri = icon.file().map(|file| file.uri().to_string()).unwrap_or_default();
                 (name, icon.is_symbolic(), uri)
             })
-            .collect()
+            .collect();
+        std::mem::forget(theme);
+        step(&format!("{setup}: done"));
+        found
     }
 
     fn assert_tinted(index: Option<&str>, setup: &str) {
-        let found = lookups(index);
+        let found = lookups(index, setup);
         assert!(found.len() > 40, "only {} icon names", found.len());
         for (name, symbolic, uri) in found {
             assert!(
@@ -339,6 +362,7 @@ mod icon_tests {
         super::load_icons(&display);
         let theme = gtk::IconTheme::for_display(&display);
         for name in names() {
+            step(&format!("installed themes: {name}"));
             let icon = theme.lookup_icon(
                 &name,
                 &[],
