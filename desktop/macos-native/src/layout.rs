@@ -34,6 +34,12 @@ pub fn picture_path(target: &str, folder: Option<&Path>) -> Option<PathBuf> {
     let target = target.strip_prefix("file://").unwrap_or(target);
     let target = target.split(['#', '?']).next().unwrap_or(target);
     let decoded = percent_decode(target);
+    // Windows file URLs spell a local drive as file:///C:/...
+    #[cfg(windows)]
+    let decoded = match decoded.as_bytes() {
+        [b'/', drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => decoded[1..].to_owned(),
+        _ => decoded,
+    };
     let path = PathBuf::from(&decoded);
     if path.is_absolute() {
         return Some(path);
@@ -97,8 +103,13 @@ mod tests {
         let folder = Path::new("/notes/physics");
         assert_eq!(picture_path("img/a%20b.png", Some(folder)), Some(PathBuf::from("/notes/physics/img/a b.png")));
         assert_eq!(picture_path("./pic.png", Some(folder)), Some(PathBuf::from("/notes/physics/pic.png")));
-        assert_eq!(picture_path("/abs/pic.png", None), Some(PathBuf::from("/abs/pic.png")));
-        assert_eq!(picture_path("file:///abs/pic.png", None), Some(PathBuf::from("/abs/pic.png")));
+        let (absolute, url) = if cfg!(windows) {
+            ("C:/abs/pic.png", "file:///C:/abs/pic.png")
+        } else {
+            ("/abs/pic.png", "file:///abs/pic.png")
+        };
+        assert_eq!(picture_path(absolute, None), Some(PathBuf::from(absolute)));
+        assert_eq!(picture_path(url, None), Some(PathBuf::from(absolute)));
         assert_eq!(picture_path("https://example.com/a.png", Some(folder)), None);
         assert_eq!(picture_path("pic.png", None), None);
         assert_eq!(picture_path("100%.png", Some(folder)), Some(PathBuf::from("/notes/physics/100%.png")));
