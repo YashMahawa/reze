@@ -18,6 +18,7 @@ mod palette;
 mod pictures;
 mod read;
 mod reading;
+mod repair_panel;
 mod richtext;
 mod settings;
 mod settings_panel;

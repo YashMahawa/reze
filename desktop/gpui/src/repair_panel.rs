@@ -1,0 +1,229 @@
+//! "Review LaTeX repairs", as the GTK build's (`linux-gtk/src/repair_panel.rs`):
+//! smd-document's validated formula, delimiter and Markdown fixes listed
+//! for review, each with its line, the repaired source and the original on
+//! request. Nothing changes until they're applied, and applying is one
+//! undo step.
+
+use std::collections::HashSet;
+use std::time::Duration;
+
+use gpui::{
+    div, prelude::*, px, Animation, AnimationExt, App, ClickEvent, Context, EventEmitter, FontWeight, IntoElement,
+    MouseButton, SharedString, Window,
+};
+use gpui_material_components::{Checkbox, CheckboxState};
+use smd_document::repair::Repair;
+
+use crate::motion;
+use crate::palette::Palette;
+
+pub const NOTHING_TO_FIX: &str = "Nothing to fix: the formulas and Markdown in this note look fine.";
+
+pub enum RepairEvent {
+    /// Apply these repairs (indices into `repairs`), made against `text`.
+    Apply,
+    Dismissed,
+}
+
+pub struct RepairPanel {
+    pub text: String,
+    pub repairs: Vec<Repair>,
+    pub chosen: Vec<bool>,
+    originals: HashSet<usize>,
+    palette: Palette,
+}
+
+impl EventEmitter<RepairEvent> for RepairPanel {}
+
+impl RepairPanel {
+    pub fn new(text: String, repairs: Vec<Repair>, palette: Palette) -> Self {
+        let chosen = vec![true; repairs.len()];
+        Self { text, repairs, chosen, originals: HashSet::new(), palette }
+    }
+
+    pub fn selected(&self) -> Vec<&Repair> {
+        self.repairs.iter().zip(&self.chosen).filter_map(|(repair, &on)| on.then_some(repair)).collect()
+    }
+
+    fn code(&self, text: &str) -> impl IntoElement {
+        let p = &self.palette;
+        div()
+            .px(px(14.0))
+            .py(px(10.0))
+            .rounded(px(12.0))
+            .bg(p.code_bg)
+            .text_color(p.code_text)
+            .font_family(crate::fonts::MONO)
+            .text_size(px(14.0))
+            .child(text.to_owned())
+    }
+
+    fn pill(&self, id: &'static str, label: &'static str, cx: &mut Context<Self>, on: bool) -> impl IntoElement {
+        let p = &self.palette;
+        div()
+            .id(id)
+            .h(px(36.0))
+            .px(px(16.0))
+            .flex()
+            .items_center()
+            .rounded_full()
+            .bg(p.secondary_container)
+            .text_color(p.on_secondary_container)
+            .text_size(px(14.0))
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.9))
+            .child(label)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.chosen.iter_mut().for_each(|value| *value = on);
+                cx.notify();
+            }))
+    }
+}
+
+impl Render for RepairPanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette.clone();
+        let total = self.repairs.len();
+        let selected = self.chosen.iter().filter(|&&on| on).count();
+        let mut list = div().id("repair-list").flex().flex_col().gap(px(10.0)).max_h(px(520.0)).overflow_y_scroll();
+        for (index, repair) in self.repairs.iter().enumerate() {
+            let line = self.text[..repair.from.min(self.text.len())].matches('\n').count() + 1;
+            let state = if self.chosen[index] { CheckboxState::Checked } else { CheckboxState::Unchecked };
+            let weak = cx.entity().downgrade();
+            let open = self.originals.contains(&index);
+            let item = div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .p(px(14.0))
+                .rounded(px(18.0))
+                .bg(p.surface)
+                .border_1()
+                .border_color(if self.chosen[index] { Palette::alpha(p.primary, 0.45) } else { p.outline })
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(10.0))
+                        .child(
+                            Checkbox::new(("repair-check", index), SharedString::from(format!("Apply repair {}", index + 1)), state)
+                                .show_label(false)
+                                .on_change(move |next, _, cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.chosen[index] = next == CheckboxState::Checked;
+                                        cx.notify();
+                                    });
+                                }),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(div().font_weight(FontWeight(650.0)).text_size(px(15.0)).child(repair.reason))
+                                .child(div().text_size(px(13.0)).text_color(p.muted).child(format!("Line {line}"))),
+                        ),
+                )
+                .child(self.code(&repair.after))
+                .child(
+                    div()
+                        .id(("repair-original", index))
+                        .text_size(px(13.0))
+                        .text_color(p.primary)
+                        .font_weight(FontWeight(650.0))
+                        .cursor_pointer()
+                        .child(if open { "Hide original" } else { "Original source" })
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if !this.originals.remove(&index) {
+                                this.originals.insert(index);
+                            }
+                            cx.notify();
+                        })),
+                )
+                .when(open, |d| {
+                    d.child(
+                        div().child(self.code(&repair.before)).with_animation(
+                            ("repair-reveal", index),
+                            Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized_decelerate),
+                            |el, delta| el.opacity(delta),
+                        ),
+                    )
+                });
+            list = list.child(item);
+        }
+        let apply_label = if selected == 1 { "Apply 1 repair".to_owned() } else { format!("Apply {selected} repairs") };
+        let card = div()
+            .id("repair-panel")
+            .w(px(760.0))
+            .max_w(gpui::relative(0.92))
+            .flex()
+            .flex_col()
+            .gap(px(14.0))
+            .p(px(24.0))
+            .rounded(px(28.0))
+            .bg(p.surface_high)
+            .border_1()
+            .border_color(p.outline)
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(div().text_size(px(22.0)).font_weight(FontWeight(700.0)).child("Review LaTeX repairs"))
+            .child(div().text_size(px(14.0)).text_color(p.muted).child(format!("{selected} of {total} selected")))
+            .child(div().text_size(px(15.0)).child(
+                "Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected.",
+            ))
+            .child(div().flex().gap(px(8.0)).child(self.pill("repair-all", "Select all", cx, true)).child(self.pill("repair-none", "Select none", cx, false)))
+            .child(list)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(div().flex_1().text_size(px(13.0)).text_color(p.muted).child("No changes until you apply"))
+                    .child(
+                        div()
+                            .id("repair-cancel")
+                            .h(px(44.0))
+                            .px(px(20.0))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .text_color(p.primary)
+                            .cursor_pointer()
+                            .child("Cancel")
+                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RepairEvent::Dismissed))),
+                    )
+                    .child(
+                        div()
+                            .id("repair-apply")
+                            .h(px(44.0))
+                            .px(px(22.0))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .bg(if selected > 0 { p.primary } else { Palette::alpha(p.text, 0.12) })
+                            .text_color(if selected > 0 { p.on_primary } else { Palette::alpha(p.text, 0.38) })
+                            .font_weight(FontWeight(650.0))
+                            .when(selected > 0, |d| {
+                                d.cursor_pointer().hover(|s| s.opacity(0.92)).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RepairEvent::Apply)))
+                            })
+                            .child(apply_label),
+                    ),
+            )
+            .with_animation(
+                "repair-in",
+                Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
+                |el, delta| el.opacity(delta).mt(px(-18.0 * (1.0 - delta))),
+            );
+        div()
+            .id("repair-scrim")
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .items_start()
+            .pt(px(80.0))
+            .bg(Palette::alpha(gpui::black(), 0.32))
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(RepairEvent::Dismissed)))
+            .child(card)
+    }
+}

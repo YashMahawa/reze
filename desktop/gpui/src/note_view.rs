@@ -443,6 +443,36 @@ impl NoteView {
         }
     }
 
+    /// Apply LaTeX repairs made against `snapshot` as one undo step; `None`
+    /// when the note has changed since. Each repair whose text no longer
+    /// matches is skipped. Returns how many were applied.
+    pub fn apply_repairs(&mut self, snapshot: &str, repairs: &[&smd_document::repair::Repair], cx: &mut Context<Self>) -> Option<usize> {
+        if self.text != snapshot {
+            return None;
+        }
+        let mut ordered: Vec<&&smd_document::repair::Repair> = repairs.iter().collect();
+        ordered.sort_by_key(|repair| std::cmp::Reverse(repair.from));
+        let mut text = self.text.clone();
+        let mut applied = 0;
+        let mut floor = usize::MAX;
+        for repair in ordered {
+            // Overlapping repairs: the later one wins, the earlier is skipped.
+            if repair.to > floor || text.get(repair.from..repair.to) != Some(repair.before.as_str()) {
+                continue;
+            }
+            text.replace_range(repair.from..repair.to, &repair.after);
+            floor = repair.from;
+            applied += 1;
+        }
+        if applied > 0 {
+            let caret = self.caret().min(text.len());
+            let caret = (0..=caret).rev().find(|&at| text.is_char_boundary(at)).unwrap_or(0);
+            let len = self.text.len();
+            self.edit(0..len, &text, Some(caret..caret), "repair", cx);
+        }
+        Some(applied)
+    }
+
     /// Replace the whole text (a reload from disk), as one undo step.
     pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
         let len = self.text.len();

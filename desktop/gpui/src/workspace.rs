@@ -48,6 +48,8 @@ pub struct Workspace {
     switcher: Option<(Entity<crate::switcher::QuickSwitcher>, Subscription)>,
     folder_search: Option<(Entity<crate::folder_search::FolderSearch>, Subscription)>,
     more_open: bool,
+    repair: Option<(Entity<crate::repair_panel::RepairPanel>, Subscription)>,
+    snackbars: Entity<gpui_material_components::SnackbarHost>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -86,6 +88,8 @@ impl Workspace {
             switcher: None,
             folder_search: None,
             more_open: false,
+            repair: None,
+            snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
         };
         for path in paths {
@@ -480,7 +484,7 @@ impl Workspace {
             .items_center()
             .gap(px(6.0))
             .child(crate::chrome::icon_button("find", "MagnifyingGlass", "Find in note", &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))))
-            .child(crate::chrome::icon_button("repair", "Wrench", "Fix LaTeX", &p, crate::chrome::nothing))
+            .child(crate::chrome::icon_button("repair", "Wrench", "Fix LaTeX", &p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))))
             .child(crate::chrome::icon_button("share", "ShareNetwork", "Share note", &p, crate::chrome::nothing))
             .child(self.more_menu(&p, cx))
             .child(crate::chrome::filled_button("export", "Export", "Export", &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx))))
@@ -917,6 +921,7 @@ impl Render for Workspace {
         let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());
+        let repair = self.repair.as_ref().map(|(view, _)| view.clone());
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
@@ -947,7 +952,9 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.settings_open {
+                if this.repair.take().is_some() {
+                    cx.notify();
+                } else if this.settings_open {
                     this.settings_open = false;
                     cx.notify();
                 } else if this.find_open {
@@ -1013,6 +1020,7 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &QuickSwitcher, window, cx| this.open_switcher(window, cx)))
             .on_action(cx.listener(|this, _: &SearchFolder, window, cx| this.open_folder_search(window, cx)))
+            .on_action(cx.listener(|this, _: &ReviewRepairs, window, cx| this.open_repairs(window, cx)))
             .on_action(cx.listener(|this, _: &About, _, cx| {
                 this.settings_page = crate::settings_panel::ABOUT;
                 this.settings_open = true;
@@ -1043,10 +1051,55 @@ impl Render for Workspace {
             .children(settings)
             .children(switcher)
             .children(folder_search)
+            .children(repair)
+            .child(self.snackbars.clone())
     }
 }
 
 impl Workspace {
+    /// A short message at the bottom of the window (GTK's notify_text).
+    pub fn notify_text(&mut self, message: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
+        let message = message.into();
+        self.snackbars.update(cx, |host, cx| {
+            host.push_message(message, window, cx);
+        });
+    }
+
+    fn open_repairs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.repair.is_some() {
+            return;
+        }
+        let Some(view) = self.current().cloned() else { return };
+        let text = view.read(cx).text.clone();
+        let repairs = smd_document::repair::suggest_repairs(&text);
+        if repairs.is_empty() {
+            self.notify_text(crate::repair_panel::NOTHING_TO_FIX, window, cx);
+            return;
+        }
+        let palette = self.palette.clone();
+        let panel = cx.new(|_| crate::repair_panel::RepairPanel::new(text, repairs, palette));
+        let subscription = cx.subscribe_in(&panel, window, move |this, panel, event: &crate::repair_panel::RepairEvent, window, cx| {
+            if let crate::repair_panel::RepairEvent::Apply = event {
+                let applied = panel.update(cx, |panel, cx| {
+                    let (text, selected) = (panel.text.clone(), panel.selected().into_iter().cloned().collect::<Vec<_>>());
+                    let selected: Vec<&smd_document::repair::Repair> = selected.iter().collect();
+                    view.update(cx, |view, cx| view.apply_repairs(&text, &selected, cx))
+                });
+                let message = match applied {
+                    None => "The note changed. Open the review again to see current repairs.".to_owned(),
+                    Some(1) => "Applied 1 repair.".to_owned(),
+                    Some(count) => format!("Applied {count} repairs."),
+                };
+                this.notify_text(message, window, cx);
+            }
+            this.repair = None;
+            this.focus_note(window, cx);
+            cx.notify();
+        });
+        self.repair = Some((panel, subscription));
+        cx.notify();
+    }
+
     /// GTK's note menu: insert, reopen a closed tab, save as, the quick
     /// switcher, then the note's counts.
     fn more_menu(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
