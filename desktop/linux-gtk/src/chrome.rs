@@ -280,88 +280,21 @@ mod icon_tests {
         let _ = writeln!(std::io::stderr(), "icon_tests: {what}");
     }
 
-    /// Looks every bundled icon up the way the app does, with the given
-    /// hicolor index.theme in a folder ahead of the usual ones (GTK reads the
-    /// first hicolor index.theme on its search path, as a stray one in
-    /// ~/.local/share/icons/hicolor would be), and with a theme that does not
-    /// exist in front of hicolor.
-    fn lookups(index: &str, setup: &str) -> Vec<(String, bool, String)> {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        super::register_icons();
-        // Kept, with the theme, until the process ends: GTK may still read
-        // them from its loader threads after the lookups return.
-        let dir = std::env::temp_dir().join(format!(
-            "reze-icon-tests-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let hicolor = dir.join("hicolor");
-        std::fs::create_dir_all(&hicolor).unwrap();
-        std::fs::write(hicolor.join("index.theme"), index).unwrap();
-        step(&format!("{setup}: making the theme"));
-        let display = gtk::gdk::Display::default().expect("a display");
-        let theme: gtk::IconTheme = gtk::glib::Object::builder()
-            .property("display", &display)
-            .build();
-        let mut search = vec![dir.clone()];
-        search.extend(theme.search_path());
-        let search: Vec<&std::path::Path> = search.iter().map(|path| path.as_path()).collect();
-        theme.set_search_path(&search);
-        theme.set_theme_name(Some("NoSuchTheme"));
-        theme.add_resource_path(super::ICON_PATH);
-        let found = names()
-            .into_iter()
-            .map(|name| {
-                step(&format!("{setup}: {name}"));
-                let icon = theme.lookup_icon(
-                    &name,
-                    &[],
-                    24,
-                    1,
-                    gtk::TextDirection::Ltr,
-                    gtk::IconLookupFlags::empty(),
-                );
-                let uri = icon.file().map(|file| file.uri().to_string()).unwrap_or_default();
-                (name, icon.is_symbolic(), uri)
-            })
-            .collect();
-        std::mem::forget(theme);
-        step(&format!("{setup}: done"));
-        found
-    }
-
-    fn assert_tinted(index: &str, setup: &str) {
-        let found = lookups(index, setup);
-        assert!(found.len() > 40, "only {} icon names", found.len());
-        for (name, symbolic, uri) in found {
-            assert!(
-                uri.starts_with("resource:///dev/supermd/icons/") && uri.contains(&name),
-                "{setup}: {name} resolved to {uri:?}"
-            );
-            assert!(symbolic, "{setup}: {name} ({uri}) is not drawn as symbolic");
-        }
-    }
-
+    /// Run in its own process by `bundled_icons_are_found_and_tinted`, with
+    /// the environment of one setup: loads the icons the way the app does
+    /// and checks that every one is found and drawn symbolic (tinted).
     #[gtk::test]
-    fn icons_are_tinted_when_hicolor_lists_only_the_apps_folders() {
-        assert_tinted(APPS_ONLY, "apps-only hicolor index");
-    }
-
-    #[gtk::test]
-    fn icons_are_tinted_when_hicolor_lists_the_actions_folders() {
-        assert_tinted(ACTIONS_ONLY, "actions hicolor index");
-    }
-
-
-    /// The installed themes (Adwaita and hicolor in CI), as the app sees them.
-    #[gtk::test]
-    fn icons_are_tinted_with_the_installed_icon_themes() {
+    #[ignore = "run in a child process by bundled_icons_are_found_and_tinted"]
+    fn icon_lookup_child() {
+        let setup = std::env::var("REZE_ICON_SETUP").unwrap_or_default();
         let display = gtk::gdk::Display::default().expect("a display");
         super::load_icons(&display);
         let theme = gtk::IconTheme::for_display(&display);
-        for name in names() {
-            step(&format!("installed themes: {name}"));
+        step(&format!("{setup}: theme {:?}", theme.theme_name()));
+        let names = names();
+        assert!(names.len() > 40, "only {} icon names", names.len());
+        for name in names {
+            step(&format!("{setup}: {name}"));
             let icon = theme.lookup_icon(
                 &name,
                 &[],
@@ -371,9 +304,65 @@ mod icon_tests {
                 gtk::IconLookupFlags::empty(),
             );
             let uri = icon.file().map(|file| file.uri().to_string()).unwrap_or_default();
-            assert!(uri.contains(&name), "{name} resolved to {uri:?}");
-            assert!(icon.is_symbolic(), "{name} ({uri}) is not drawn as symbolic");
+            assert!(
+                uri.starts_with("resource:///dev/supermd/icons/") && uri.contains(&name),
+                "{setup}: {name} resolved to {uri:?}"
+            );
+            assert!(icon.is_symbolic(), "{setup}: {name} ({uri}) is not drawn as symbolic");
         }
+        step(&format!("{setup}: all found and tinted"));
+    }
+
+    /// Looks every bundled icon up in a fresh process per setup: with the
+    /// installed themes as they are, and with a hicolor index.theme in
+    /// ~/.local/share/icons/hicolor that shadows the system one (GTK reads
+    /// the first it finds) under an icon theme that does not exist, as on a
+    /// desktop whose icon theme lacks our icons.
+    #[test]
+    fn bundled_icons_are_found_and_tinted() {
+        let setups = [
+            ("installed themes", None),
+            ("apps-only hicolor index", Some(APPS_ONLY)),
+            ("actions hicolor index", Some(ACTIONS_ONLY)),
+        ];
+        let mut failures = Vec::new();
+        for (setup, index) in setups {
+            let dir = tempfile::tempdir().unwrap();
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", "chrome::icon_tests::icon_lookup_child"])
+                .args(["--ignored", "--nocapture", "--test-threads=1"])
+                .env("REZE_ICON_SETUP", setup);
+            if let Some(index) = index {
+                let hicolor = dir.path().join("data/icons/hicolor");
+                std::fs::create_dir_all(&hicolor).unwrap();
+                std::fs::write(hicolor.join("index.theme"), index).unwrap();
+                let gtk = dir.path().join("config/gtk-4.0");
+                std::fs::create_dir_all(&gtk).unwrap();
+                std::fs::write(
+                    gtk.join("settings.ini"),
+                    "[Settings]\ngtk-icon-theme-name=NoSuchTheme\n",
+                )
+                .unwrap();
+                child
+                    .env("XDG_DATA_HOME", dir.path().join("data"))
+                    .env("XDG_CONFIG_HOME", dir.path().join("config"));
+            }
+            let out = child.output().unwrap();
+            let log = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let passed = out.status.success() && log.contains("all found and tinted");
+            eprintln!("{setup}: {}", if passed { "ok" } else { "FAILED" });
+            if !passed {
+                let tail: Vec<&str> = log.lines().rev().take(12).collect();
+                let tail: Vec<&str> = tail.into_iter().rev().collect();
+                failures.push(format!("{setup} ({}):\n{}", out.status, tail.join("\n")));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n\n"));
     }
 }
 
