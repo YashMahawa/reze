@@ -203,8 +203,10 @@ impl agent_bridge::Tab for Tab {
         agent_bridge::reading_context(&note.source, chars(visible.start), chars(visible.end), limit, selection)
     }
 
-    fn capture(&self, _width: u32, _jpeg: bool) -> Result<Capture, String> {
-        Err(crate::i18n::tr("Pictures of the window are not available in this version of Reze yet.").to_owned())
+    fn capture(&self, width: u32, jpeg: bool) -> Result<Capture, String> {
+        let shot = with_app(|cx| self.view.read(cx).snapshot(width, jpeg)).flatten().ok_or("The window cannot render a picture right now")?;
+        let (data, width, height) = shot;
+        Ok(Capture { data, width, height, mime_type: if jpeg { "image/jpeg" } else { "image/png" } })
     }
 
     fn activate(&self) {

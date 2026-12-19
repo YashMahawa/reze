@@ -1,0 +1,234 @@
+//! A picture of what a note pane shows, for agents' render_tab (GTK takes
+//! it from its widgets). GPUI cannot read its window back, so the laid-out
+//! page is drawn again as SVG (text at its laid-out places and widths,
+//! pictures, cards, tables and rules, on the paper) and rasterised with the
+//! app's own fonts.
+
+use std::fmt::Write;
+use std::sync::Arc;
+
+use base64::Engine;
+use gpui::{Hsla, RenderImage};
+
+use crate::page::{CardKind, ItemKind, Page, PageLayout, Placed};
+use crate::richtext::{BoxContent, FragmentKind, Layout, Paragraph, Piece};
+
+fn color(color: Hsla) -> (String, f32) {
+    let rgba = color.to_rgb();
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    (format!("#{:02x}{:02x}{:02x}", channel(rgba.r), channel(rgba.g), channel(rgba.b)), rgba.a)
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// A decoded picture as a PNG data address.
+fn data_url(image: &Arc<RenderImage>) -> Option<String> {
+    let size = image.size(0);
+    let mut rgba = image.as_bytes(0)?.to_vec();
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let buffer = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, rgba)?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    buffer.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
+}
+
+fn rect(svg: &mut String, x: f32, y: f32, w: f32, h: f32, fill: Hsla, radius: f32) {
+    let (fill, alpha) = color(fill);
+    let _ = write!(svg, r#"<rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" rx="{radius}" fill="{fill}" fill-opacity="{alpha:.3}"/>"#);
+}
+
+fn image(svg: &mut String, x: f32, y: f32, w: f32, h: f32, picture: &Arc<RenderImage>) {
+    if let Some(url) = data_url(picture) {
+        let _ = write!(svg, r#"<image x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" preserveAspectRatio="none" href="{url}"/>"#);
+    }
+}
+
+/// One paragraph's lines, its text in the looks its pieces give.
+fn paragraph(svg: &mut String, layout: &Layout, paragraph: Option<&Paragraph>, x: f32, y: f32, ink: Hsla) {
+    let look_at = |at: usize| {
+        paragraph?.pieces.iter().find_map(|piece| match piece {
+            Piece::Text { source, look, .. } if source.start <= at && (at < source.end || source.is_empty()) => Some(look.clone()),
+            _ => None,
+        })
+    };
+    for line in &layout.lines {
+        let baseline = y + line.y + line.baseline;
+        for fragment in &line.fragments {
+            let left = x + fragment.x + line.align_shift;
+            match &fragment.kind {
+                FragmentKind::Text { shaped, shift, .. } => {
+                    let text = shaped.text.to_string();
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    let look = look_at(fragment.source.start);
+                    let (fill, alpha) = color(look.as_ref().map_or(ink, |look| look.color));
+                    let mut family = look.as_ref().map_or("Manrope".to_owned(), |look| look.family.to_string());
+                    let weight_value = look.as_ref().map_or(400.0, |look| look.weight.0);
+                    // The static Manrope weights name themselves apart.
+                    if family == "Manrope" {
+                        let named = match weight_value.round() as u32 {
+                            450..=549 => Some("Manrope Medium"),
+                            550..=649 => Some("Manrope SemiBold"),
+                            750.. => Some("Manrope ExtraBold"),
+                            _ => None,
+                        };
+                        if let Some(named) = named {
+                            family = format!("{named}, Manrope");
+                        }
+                    }
+                    let size = look.as_ref().map_or(16.0, |look| look.size);
+                    let weight = look.as_ref().map_or(400.0, |look| look.weight.0);
+                    let italic = if look.as_ref().is_some_and(|look| look.italic) { "italic" } else { "normal" };
+                    if let Some(background) = look.as_ref().and_then(|look| look.background) {
+                        rect(svg, left, baseline - size, fragment.width, size * 1.3, background, 3.0);
+                    }
+                    let decoration = match &look {
+                        Some(look) if look.underline => " text-decoration=\"underline\"",
+                        Some(look) if look.strike => " text-decoration=\"line-through\"",
+                        _ => "",
+                    };
+                    let _ = write!(
+                        svg,
+                        r#"<text x="{left:.1}" y="{:.1}" font-family="{}, Noto Sans, Noto Emoji" font-size="{size:.1}" font-weight="{weight:.0}" font-style="{italic}" fill="{fill}" fill-opacity="{alpha:.3}" textLength="{:.1}" lengthAdjust="spacingAndGlyphs" xml:space="preserve"{decoration}>{}</text>"#,
+                        baseline - shift,
+                        family.replace('"', ""),
+                        fragment.width.max(1.0),
+                        escape(&text)
+                    );
+                }
+                FragmentKind::Box { height, descent, content } => {
+                    let top = baseline - (height - descent);
+                    match content {
+                        BoxContent::Image(Some(picture)) => image(svg, left, top, fragment.width, *height, picture),
+                        BoxContent::Bullet(dot) => {
+                            let d = (fragment.width.min(*height) * 0.32).max(4.0);
+                            let (fill, _) = color(*dot);
+                            let _ = write!(svg, r#"<circle cx="{:.1}" cy="{:.1}" r="{:.1}" fill="{fill}"/>"#, left + fragment.width / 2.0, top + height / 2.0, d / 2.0);
+                        }
+                        BoxContent::Task { done, color: tick } => {
+                            let d = fragment.width.min(*height) * 0.78;
+                            let (cx, cy) = (left + fragment.width / 2.0, top + height / 2.0);
+                            let (stroke, _) = color(*tick);
+                            let fill = if *done { stroke.clone() } else { "none".to_owned() };
+                            let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{d:.1}" height="{d:.1}" rx="{:.1}" fill="{fill}" stroke="{stroke}"/>"#, cx - d / 2.0, cy - d / 2.0, d * 0.25);
+                            if *done {
+                                let _ = write!(svg, r#"<path d="M{:.1} {:.1} L{:.1} {:.1} L{:.1} {:.1}" fill="none" stroke="white" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round"/>"#, cx - d * 0.28, cy, cx - d * 0.06, cy + d * 0.22, cx + d * 0.3, cy - d * 0.2, d * 0.14);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                FragmentKind::Hidden => {}
+            }
+        }
+    }
+}
+
+/// The part of `page` from `top` down `height` points, `width` wide with
+/// the column `left` points in, as SVG.
+pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, height: f32, paper: Hsla, ink: Hsla) -> String {
+    let mut svg = String::new();
+    let (fill, _) = color(paper);
+    let _ = write!(svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0}" height="{height:.0}" viewBox="0 {top:.1} {width:.1} {height:.1}"><rect x="0" y="{top:.1}" width="{width:.1}" height="{height:.1}" fill="{fill}"/>"#);
+    let shown = |y: f32, h: f32| y + h >= top && y <= top + height;
+    let offset = left;
+    for (card, x, y, w, h) in &layout.cards {
+        if !shown(*y, *h) {
+            continue;
+        }
+        let card = &page.cards[*card];
+        let x = x + offset;
+        match &card.kind {
+            CardKind::Callout { accent, icon } => {
+                rect(&mut svg, x, *y, *w, *h, card.fill, 14.0);
+                let (stroke, _) = color(*accent);
+                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="14" fill="none" stroke="{stroke}" stroke-opacity="0.35"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
+                rect(&mut svg, x, *y, 4.0, *h, *accent, 2.0);
+                if let Some(picture) = icon.and_then(|icon| crate::pictures::icon(icon, crate::palette::Palette::bytes(*accent), 36)) {
+                    image(&mut svg, x + crate::page::CARD_PAD + 8.0, y + crate::page::CARD_PAD + 5.0, 18.0, 18.0, &picture);
+                }
+            }
+            CardKind::Quote { accent } => {
+                rect(&mut svg, x, *y, *w, *h, card.fill, 14.0);
+                rect(&mut svg, x, *y, 4.0, *h, *accent, 2.0);
+            }
+            CardKind::Code { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 14.0),
+            CardKind::Properties { fill } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),
+        }
+    }
+    for (index, placed) in layout.items.iter().enumerate() {
+        if !shown(placed.y, placed.height + 12.0) {
+            continue;
+        }
+        let item = &page.items[index];
+        let x = placed.x + offset;
+        match (&placed.placed, &item.kind) {
+            (Placed::Text(lines), ItemKind::Text(paragraphs)) => {
+                for (number, (line_top, text)) in lines.iter().enumerate() {
+                    paragraph(&mut svg, text, paragraphs.get(number), x, placed.y + line_top, ink);
+                }
+            }
+            (Placed::Figure { width: w, height: h }, ItemKind::Figure { content: BoxContent::Image(Some(picture)), .. }) => {
+                image(&mut svg, x + (placed.width - w) / 2.0, placed.y, *w, *h, picture);
+            }
+            (Placed::Rule, ItemKind::Rule { color: line }) => rect(&mut svg, x, placed.y, placed.width, 1.0, *line, 0.0),
+            (Placed::Table { columns, rows }, ItemKind::Table(table)) => {
+                let total_w = columns.last().map_or(0.0, |(left, w)| left + w);
+                let total_h = rows.last().map_or(0.0, |(row_top, h, _)| row_top + h);
+                for (row_index, (row_top, h, cells)) in rows.iter().enumerate() {
+                    if table.rows[row_index].first().is_some_and(|cell| cell.header) {
+                        rect(&mut svg, x, placed.y + row_top, total_w, *h, table.header_fill, 0.0);
+                    }
+                    if row_index > 0 {
+                        rect(&mut svg, x, placed.y + row_top, total_w, 1.0, table.border, 0.0);
+                    }
+                    for (column, cell) in cells.iter().enumerate() {
+                        let source = table.rows[row_index].get(column).map(|cell| &cell.paragraph);
+                        paragraph(&mut svg, cell, source, x + columns[column].0 + 14.0, placed.y + row_top + 9.0, ink);
+                    }
+                }
+                for (column_left, _) in columns.iter().skip(1) {
+                    rect(&mut svg, x + column_left, placed.y, 1.0, total_h, table.border, 0.0);
+                }
+                let (stroke, alpha) = color(table.border);
+                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{total_w:.1}" height="{total_h:.1}" fill="none" stroke="{stroke}" stroke-opacity="{alpha:.3}"/>"#, x + 0.5, placed.y + 0.5);
+            }
+            _ => {}
+        }
+        if let Some(line) = item.underline {
+            rect(&mut svg, x, placed.y + placed.height + 6.0, placed.width, 1.0, line, 0.0);
+        }
+    }
+    svg.push_str("</svg>");
+    svg
+}
+
+/// Draw `svg` at `scale`, with the app's own fonts, as PNG or JPEG bytes.
+pub fn raster(svg: &str, scale: f32, jpeg: bool) -> Option<(Vec<u8>, u32, u32)> {
+    let mut options = resvg::usvg::Options::default();
+    {
+        let fonts = options.fontdb_mut();
+        fonts.load_system_fonts();
+        for bytes in crate::fonts::FONTS {
+            fonts.load_font_data(bytes.to_vec());
+        }
+        fonts.set_sans_serif_family("Noto Sans");
+    }
+    let tree = resvg::usvg::Tree::from_str(svg, &options).ok()?;
+    let (w, h) = ((tree.size().width() * scale).ceil() as u32, (tree.size().height() * scale).ceil() as u32);
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w.max(1), h.max(1))?;
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    if !jpeg {
+        return Some((pixmap.encode_png().ok()?, w, h));
+    }
+    let rgba = image::RgbaImage::from_raw(w, h, pixmap.data().to_vec())?;
+    let rgb = image::DynamicImage::ImageRgba8(rgba).to_rgb8();
+    let mut out = std::io::Cursor::new(Vec::new());
+    rgb.write_to(&mut out, image::ImageFormat::Jpeg).ok()?;
+    Some((out.into_inner(), w, h))
+}

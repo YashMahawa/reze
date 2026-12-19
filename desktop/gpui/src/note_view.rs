@@ -691,6 +691,19 @@ impl NoteView {
         start..end
     }
 
+    /// A picture of the pane on screen (Read in Read and Split), `width`
+    /// pixels wide, for agents.
+    pub fn snapshot(&self, width: u32, jpeg: bool) -> Option<(Vec<u8>, u32, u32)> {
+        let pane = if matches!(self.mode, Mode::Read | Mode::Split) { &self.reader } else { &self.editor };
+        let (w, h) = (f32::from(pane.viewport.size.width), f32::from(pane.viewport.size.height));
+        if w < 10.0 || h < 10.0 || pane.layout.items.is_empty() {
+            return None;
+        }
+        let left = f32::from(pane.origin.x - pane.viewport.origin.x);
+        let svg = crate::snapshot::svg(&pane.page, &pane.layout, left, pane.scroll, w, h, self.palette.surface, self.palette.text);
+        crate::snapshot::raster(&svg, width as f32 / w, jpeg)
+    }
+
     /// Replace the whole note with `next` as one undoable edit of only the
     /// part that changed (an agent's write).
     pub fn replace_text(&mut self, next: &str, cx: &mut Context<Self>) {

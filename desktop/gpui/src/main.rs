@@ -34,6 +34,7 @@ mod richtext;
 mod settings;
 mod seed_picker;
 mod settings_panel;
+mod snapshot;
 mod spell;
 mod style;
 mod switcher;
