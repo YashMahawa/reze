@@ -330,10 +330,10 @@ impl NoteView {
         // While pictures are being drawn, look a few times a second and draw
         // the page again when any land.
         self._pictures = Some(cx.spawn(async move |this, cx| {
-            let mut seen = crate::render_cache::landed();
+            let mut seen = crate::render_cache::landed() + crate::youtube::landed();
             loop {
                 cx.background_executor().timer(Duration::from_millis(60)).await;
-                let now = crate::render_cache::landed();
+                let now = crate::render_cache::landed() + crate::youtube::landed();
                 if now != seen {
                     seen = now;
                     if this.update(cx, |_, cx| cx.notify()).is_err() {
@@ -859,7 +859,7 @@ impl NoteView {
             flavor,
             palette: self.palette_key,
             size: (size * 100.0) as u32,
-            landed: crate::render_cache::landed(),
+            landed: crate::render_cache::landed() + crate::youtube::landed(),
             media: crate::media::generation(),
         };
         let folder = read::folder_of(self.path.as_deref());

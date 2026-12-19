@@ -148,6 +148,14 @@ impl<'a> Context<'a> {
         matches!(render_cache::lookup_engine(tex, display), Got::Failed)
     }
 
+    /// `picture`, with a YouTube thumbnail drawn as GTK's video card.
+    pub fn picture_titled(&mut self, target: &str, title: &str) -> Option<(BoxContent, (f32, f32))> {
+        if let Some((png, natural)) = crate::youtube::card(target, title) {
+            return Some((BoxContent::Image(crate::pictures::png(&png)), natural));
+        }
+        self.picture(target)
+    }
+
     /// A picture by its target: its image and natural size, when it can be read.
     pub fn picture(&mut self, target: &str) -> Option<(BoxContent, (f32, f32))> {
         let path = crate::layout::picture_path(target, self.folder.as_deref())?;
@@ -540,7 +548,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
             }
             RunKind::Image => {
                 let target = run.target.clone().unwrap_or_default();
-                let picture = builder.cx.picture(&target);
+                let picture = builder.cx.picture_titled(&target, &run.text);
                 let label = if run.text.is_empty() { "[Image]".to_owned() } else { format!("[{}]", run.text) };
                 let source = builder.push_text(&format!("{label}\n"));
                 match picture {

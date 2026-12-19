@@ -376,8 +376,8 @@ fn inline_piece(element: &LiveElement, range: Range<usize>, base: &Look, cx: &mu
             }
             Some(Piece::Box { width: w, height: h, descent: d, source: range, content, link: None })
         }
-        LiveElement::Image { target, .. } => {
-            let (content, natural) = cx.picture(target)?;
+        LiveElement::Image { target, title, .. } => {
+            let (content, natural) = cx.picture_titled(target, title)?;
             let (w, h) = crate::page::fit(natural, 480.0);
             Some(Piece::Box { width: w, height: h, descent: 0.0, source: range, content, link: None })
         }
@@ -396,8 +396,8 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
             }
             Item::new(ItemKind::Figure { content, natural: (w, h), caption: None, link: None }, range.clone())
         }
-        LiveElement::Image { target, .. } => {
-            let (content, natural) = cx.picture(target)?;
+        LiveElement::Image { target, title, .. } => {
+            let (content, natural) = cx.picture_titled(target, title)?;
             Item::new(ItemKind::Figure { content, natural, caption: None, link: None }, range.clone())
         }
         LiveElement::Diagram { source, mermaid } => {

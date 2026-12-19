@@ -32,6 +32,7 @@ mod text_field;
 mod theme;
 mod tooltip;
 mod workspace;
+mod youtube;
 
 // Platform-free pieces shared with the AppKit app, by path.
 #[path = "../../macos-native/src/note.rs"]
