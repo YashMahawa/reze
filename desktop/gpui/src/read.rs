@@ -49,7 +49,12 @@ pub struct Context<'a> {
     pub cells: std::collections::HashMap<usize, (String, PyCell)>,
     /// Every code block's text, by number, for Run and Copy.
     pub code: Vec<String>,
+    /// The step each deck shows, by deck number (first step otherwise).
+    pub steps: std::collections::HashMap<usize, usize>,
 }
+
+/// A deck's Previous, Next and dot links: `reze-step:<deck>:<step>`.
+pub const STEP_LINK: &str = "reze-step:";
 
 /// A Python cell's state in Read (GTK's Run button and output area).
 #[derive(Clone)]
@@ -125,6 +130,7 @@ impl<'a> Context<'a> {
             toggled: Default::default(),
             cells: Default::default(),
             code: Vec::new(),
+            steps: Default::default(),
         }
     }
 
@@ -279,6 +285,11 @@ struct Builder<'c, 'p> {
     callout_title: bool,
     /// The Markdown offset of the block being built.
     anchor: Option<usize>,
+    /// `<details>` and foldable callouts numbered so far (step bodies too).
+    details_seen: usize,
+    callouts_seen: usize,
+    /// Step decks numbered so far.
+    decks: usize,
 }
 
 impl Builder<'_, '_> {
@@ -316,13 +327,20 @@ impl Builder<'_, '_> {
 /// Build Read's page for `markdown`.
 pub fn build(markdown: &str, cx: &mut Context) -> Page {
     let blocks = smd_document::rich_presentation_html(markdown);
-    let mut builder = Builder { cx, page: Page::default(), card: None, callout_title: false, anchor: None };
+    let mut builder = Builder { cx, page: Page::default(), card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0 };
     if let Some(properties) = crate::properties::parse(markdown) {
         properties_card(&mut builder, &properties);
     }
+    render_blocks(&mut builder, &blocks, None);
+    builder.page
+}
+
+/// Lay out `blocks`; `base` is the card they sit in (a step deck's), which
+/// a callout or quote inside them returns to when it ends.
+fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
     let em = builder.cx.size;
     let mut index = 0;
-    let (mut details_seen, mut callouts_seen, mut hidden_until) = (0usize, 0usize, 0usize);
+    let (mut details_seen, mut callouts_seen, mut hidden_until) = (builder.details_seen, builder.callouts_seen, 0usize);
     while index < blocks.len() {
         let block = &blocks[index];
         // Numbered in order, hidden or not, so toggles stay put.
@@ -338,7 +356,7 @@ pub fn build(markdown: &str, cx: &mut Context) -> Page {
         if index < hidden_until {
             // Inside a closed section; a callout ending there ends here.
             if block.callout_end {
-                builder.card = None;
+                builder.card = base;
             }
             index += 1;
             continue;
@@ -359,20 +377,20 @@ pub fn build(markdown: &str, cx: &mut Context) -> Page {
             builder.page.cards.push(Card { kind: CardKind::Callout { accent, icon: Some(callout_icon(kind)) }, fill });
             builder.card = Some(builder.page.cards.len() - 1);
             builder.callout_title = true;
-        } else if block.quote_depth > 0 && builder.card.is_none() {
+        } else if block.quote_depth > 0 && builder.card == base {
             let palette = builder.cx.palette;
             let fill = mix(palette.surface, palette.muted, if palette.dark { 0.10 } else { 0.06 });
             builder.page.cards.push(Card { kind: CardKind::Quote { accent: Palette::alpha(palette.muted, 0.7) }, fill });
             builder.card = Some(builder.page.cards.len() - 1);
-        } else if block.quote_depth == 0 && builder.card.is_some() && !matches!(builder.page.cards[builder.card.unwrap()].kind, CardKind::Callout { .. }) {
-            builder.card = None;
+        } else if block.quote_depth == 0 && builder.card.is_some() && builder.card != base && !matches!(builder.page.cards[builder.card.unwrap()].kind, CardKind::Callout { .. }) {
+            builder.card = base;
         }
         match block.kind {
             BlockKind::TableRow if block.table_header || index + 1 < blocks.len() => {
                 let end = blocks[index + 1..].iter().take_while(|next| next.kind == BlockKind::TableRow && !next.table_header).count() + index + 1;
-                table(&mut builder, &blocks[index..end]);
+                table(builder, &blocks[index..end]);
                 if blocks[end - 1].callout_end {
-                    builder.card = None;
+                    builder.card = base;
                 }
                 index = end;
                 continue;
@@ -382,7 +400,7 @@ pub fn build(markdown: &str, cx: &mut Context) -> Page {
                 let color = builder.cx.palette.outline;
                 builder.item(ItemKind::Rule { color }, source, 0.9 * em, 0.9 * em, 0.0);
             }
-            BlockKind::Code => code_block(&mut builder, block),
+            BlockKind::Code => code_block(builder, block),
             _ if details.is_some() || fold.is_some() => {
                 let from = builder.page.items.len();
                 let mut runs = block.runs.clone();
@@ -400,18 +418,19 @@ pub fn build(markdown: &str, cx: &mut Context) -> Page {
                     }
                     _ => unreachable!(),
                 };
-                paragraph_runs(&mut builder, block, &runs);
-                link_title(&mut builder, from, &format!("{DETAILS_LINK}{number}"));
+                paragraph_runs(builder, block, &runs);
+                link_title(builder, from, &format!("{DETAILS_LINK}{number}"));
             }
-            _ => paragraph(&mut builder, block),
+            _ => paragraph(builder, block),
         }
         let folded_end = matches!(fold, Some((_, false))) && hidden_until > index + 1;
         if block.callout_end || folded_end {
-            builder.card = if folded_end { builder.card } else { None };
+            builder.card = if folded_end { builder.card } else { base };
         }
         index += 1;
     }
-    builder.page
+    builder.details_seen = details_seen;
+    builder.callouts_seen = callouts_seen;
 }
 
 fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
@@ -710,6 +729,12 @@ fn code_block(builder: &mut Builder, block: &Block) {
     let palette = builder.cx.palette;
     let language = smd_document::fence_language(&block.language);
     let body: String = block.runs.iter().map(|run| run.text.as_str()).collect();
+    if crate::visual::kind(&language) == Some(crate::visual::Kind::Steps) {
+        if let Some(deck) = smd_document::parse_steps(&body) {
+            step_deck(builder, &deck);
+            return;
+        }
+    }
     // Figures: SVG, Mermaid and the engine's charts, trees and diagrams.
     if crate::visual::kind(&language).is_some_and(|kind| kind != crate::visual::Kind::Steps) {
         let column = 720.0;
@@ -796,6 +821,89 @@ fn code_block(builder: &mut Builder, block: &Block) {
     if let Some(cell) = cell {
         cell_output(builder, &cell, &look);
     }
+    builder.card = card_was;
+}
+
+/// A step deck (`smd-steps`) as GTK's slide card: the title and intro,
+/// one step at a time with its label and full Markdown body, and Previous,
+/// dots and Next to move between steps.
+fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
+    let em = builder.cx.size;
+    let palette = builder.cx.palette;
+    let number = builder.decks;
+    builder.decks += 1;
+    let count = deck.steps.len();
+    if count == 0 {
+        return;
+    }
+    let current = builder.cx.steps.get(&number).copied().unwrap_or(0).min(count - 1);
+    let card_was = builder.card;
+    let fill = palette.surface_low;
+    builder.page.cards.push(Card { kind: CardKind::Code { fill, border: Palette::alpha(palette.outline, 0.8) }, fill });
+    let card = Some(builder.page.cards.len() - 1);
+    builder.card = card;
+    let text_item = |builder: &mut Builder, text: &str, look: Look, link: Option<SharedString>, above: f32, below: f32| {
+        let piece = builder.text_piece(text, look.clone(), link);
+        let source = piece.source();
+        builder.newline();
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.3, look.size)]), source, above, below, 0.0);
+    };
+    if !deck.title.trim().is_empty() {
+        let mut look = builder.cx.body();
+        look.size = em * 1.2;
+        look.weight = FontWeight(800.0);
+        look.color = palette.heading;
+        text_item(builder, deck.title.trim(), look, None, 1.0 * em, 0.3 * em);
+    }
+    if !deck.intro.trim().is_empty() {
+        let blocks = smd_document::rich_presentation_html(&deck.intro);
+        render_blocks(builder, &blocks, card);
+    }
+    let step = &deck.steps[current];
+    let mut counter = builder.cx.body();
+    counter.size = em * 0.8;
+    counter.color = palette.primary;
+    counter.weight = FontWeight(700.0);
+    text_item(builder, &format!("Step {} of {count}", current + 1), counter, None, 0.8 * em, 0.1 * em);
+    if !step.label.trim().is_empty() {
+        let mut look = builder.cx.body();
+        look.size = em * 1.08;
+        look.weight = FontWeight(700.0);
+        text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.4 * em);
+    }
+    let blocks = smd_document::rich_presentation_html(&step.body);
+    render_blocks(builder, &blocks, card);
+    builder.card = card;
+    // Previous, a dot per step (up to 15, GTK's limit), Next.
+    let mut nav = builder.cx.body();
+    nav.weight = FontWeight(700.0);
+    nav.color = palette.primary;
+    let mut off = nav.clone();
+    off.color = Palette::alpha(palette.muted, 0.5);
+    let link = |to: usize| Some(SharedString::from(format!("{STEP_LINK}{number}:{to}")));
+    let mut pieces = Vec::new();
+    pieces.push(if current > 0 { builder.text_piece("‹ Previous", nav.clone(), link(current - 1)) } else { builder.text_piece("‹ Previous", off.clone(), None) });
+    pieces.push(builder.text_piece("\u{2003}", off.clone(), None));
+    if count <= 15 {
+        for index in 0..count {
+            let mut dot = nav.clone();
+            if index != current {
+                dot.color = Palette::alpha(palette.muted, 0.6);
+            }
+            pieces.push(builder.text_piece(if index == current { "●" } else { "○" }, dot, link(index)));
+            pieces.push(builder.text_piece(" ", off.clone(), None));
+        }
+    } else {
+        pieces.push(builder.text_piece(&format!("{} / {count}", current + 1), off.clone(), None));
+    }
+    pieces.push(builder.text_piece("\u{2003}", off.clone(), None));
+    pieces.push(if current + 1 < count { builder.text_piece("Next ›", nav.clone(), link(current + 1)) } else { builder.text_piece("Next ›", off, None) });
+    let start = pieces.first().map(|piece| piece.source().start).unwrap_or(0);
+    builder.newline();
+    let end = builder.page.text.len();
+    let mut paragraph = para(pieces, 1.6, em);
+    paragraph.align = TextAlign::Center;
+    builder.item(ItemKind::Text(vec![paragraph]), start..end, 0.8 * em, 1.0 * em, 0.0);
     builder.card = card_was;
 }
 

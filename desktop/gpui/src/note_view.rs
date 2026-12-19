@@ -146,6 +146,8 @@ pub struct NoteView {
     cells_generation: u64,
     /// Read's code blocks, by number, from the last build.
     code: Vec<String>,
+    /// The step each deck in Read shows.
+    steps: std::collections::HashMap<usize, usize>,
     autosave: Option<Task<()>>,
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
@@ -195,6 +197,7 @@ impl NoteView {
             stops: Default::default(),
             cells_generation: 0,
             code: Vec::new(),
+            steps: Default::default(),
             autosave: None,
             disk: None,
             zoom: 1.0,
@@ -892,8 +895,11 @@ impl NoteView {
             use std::hash::{Hash, Hasher};
             let mut sorted: Vec<usize> = self.toggled.iter().copied().collect();
             sorted.sort_unstable();
+            let mut steps: Vec<(usize, usize)> = self.steps.iter().map(|(deck, step)| (*deck, *step)).collect();
+            steps.sort_unstable();
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             sorted.hash(&mut hasher);
+            steps.hash(&mut hasher);
             hasher.finish()
         } else {
             0
@@ -919,6 +925,7 @@ impl NoteView {
             let mut cx = BuildContext::new(&self.palette, size, scale, folder);
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
+            cx.steps = self.steps.clone();
             pane.page = match flavor {
                 Some(flavor) => live::build(&self.text, flavor, key.active.clone().unwrap_or(0..0), &mut cx),
                 None => read::build(&self.text, &mut cx),
@@ -1017,6 +1024,13 @@ impl NoteView {
                         self.toggled.insert(number);
                     }
                     cx.notify();
+                    return;
+                }
+                if let Some((deck, step)) = link.strip_prefix(crate::read::STEP_LINK).and_then(|rest| rest.split_once(':')) {
+                    if let (Ok(deck), Ok(step)) = (deck.parse::<usize>(), step.parse::<usize>()) {
+                        self.steps.insert(deck, step);
+                        cx.notify();
+                    }
                     return;
                 }
                 if let Some(number) = link.strip_prefix(crate::read::RUN_LINK).and_then(|n| n.parse::<usize>().ok()) {
