@@ -21,6 +21,7 @@ mod keymap;
 mod links;
 mod live;
 mod material;
+mod mcp;
 mod media;
 mod menus;
 mod motion;
@@ -150,6 +151,10 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<cr
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--live-mcp")) {
+        if let Err(error) = mcp::run() { eprintln!("Reze MCP: {error}"); std::process::exit(1); }
+        return;
+    }
     env_logger::Builder::from_env(env_logger::Env::default().filter_or("REZE_LOG", "warn")).init();
     let (notes, folder) = arguments();
     i18n::init();
