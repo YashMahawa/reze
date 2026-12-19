@@ -1302,7 +1302,7 @@ impl Workspace {
 }
 
 fn dirs_home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
 pub fn is_dark(appearance: WindowAppearance) -> bool {

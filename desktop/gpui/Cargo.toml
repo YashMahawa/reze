@@ -4,7 +4,7 @@ version = "0.8.0-beta.3"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Reze on GPUI: one desktop app for macOS and Linux (Windows later), on the shared Rust document engine"
+description = "Reze on GPUI: one desktop app for macOS, Linux and Windows, on the shared Rust document engine"
 # GPUI tracks the newest stable Rust.
 rust-version = "1.98"
 

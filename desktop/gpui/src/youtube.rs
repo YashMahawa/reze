@@ -41,6 +41,9 @@ pub fn landed() -> u64 {
 
 /// The user's cache folder (`~/Library/Caches` on macOS, the XDG one elsewhere).
 pub fn cache_root() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return std::env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("Reze/cache"));
+    }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     if cfg!(target_os = "macos") {
         return Some(home.join("Library/Caches"));

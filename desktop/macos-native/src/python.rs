@@ -137,7 +137,7 @@ fn tilde(dir: &Path) -> String {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
 /// Reze's own data folder (~/Library/Application Support/reze; the probe's
@@ -178,6 +178,11 @@ fn build() -> Option<(&'static str, &'static str, u64)> {
 /// paths, startup files) or that it must not see (agent tokens).
 fn command(program: &Path) -> Command {
     let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     command.stdin(Stdio::null());
     for key in ["PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONINSPECT"] {
         command.env_remove(key);
@@ -248,6 +253,9 @@ fn mac_dirs() -> Vec<PathBuf> {
 }
 
 fn python_name(name: &str) -> bool {
+    if cfg!(windows) {
+        return name.eq_ignore_ascii_case("python.exe") || name.eq_ignore_ascii_case("python3.exe");
+    }
     name == "python3" || name.strip_prefix("python3.").is_some_and(|minor| !minor.is_empty() && minor.chars().all(|c| c.is_ascii_digit()))
 }
 
@@ -423,7 +431,11 @@ pub fn interpreter() -> Option<PathBuf> {
     path.into_iter()
         .chain(mac_dirs())
         .filter(|dir| dir != Path::new("/usr/bin") || system_stub_ready())
-        .map(|dir| dir.join("python3"))
+        .filter(|dir| dir.is_absolute())
+        .flat_map(|dir| {
+            let names: &[&str] = if cfg!(windows) { &["python.exe", "python3.exe"] } else { &["python3"] };
+            names.iter().map(move |name| dir.join(name))
+        })
         .find(|python| python.is_file())
 }
 
@@ -841,6 +853,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn folder_environments_must_link_to_an_outside_python() {
         use std::os::unix::fs::{symlink, PermissionsExt};
         let notes = tempfile::tempdir().unwrap();

@@ -1,6 +1,8 @@
-//! Reze on GPUI: one desktop app for macOS and Linux (Windows to follow),
+//! Reze on GPUI: one desktop app for macOS, Linux and Windows,
 //! drawn on the GPU, on the shared Rust document engine (`smd-core`). The
 //! GTK app (`desktop/linux-gtk`) is the reference for every screen.
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod actions;
 mod agent_clients;

@@ -91,6 +91,9 @@ pub fn config_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("REZE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
         return Some(PathBuf::from(dir));
     }
+    if cfg!(windows) {
+        return std::env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("Reze"));
+    }
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
     if cfg!(target_os = "macos") {
         return home.map(|home| home.join("Library/Application Support/reze"));
@@ -428,7 +431,7 @@ mod chrome_roles {
 /// Where Reze keeps data it makes (recovered edits): GTK's
 /// `~/.local/share/reze` (XDG_DATA_HOME), or Application Support on macOS.
 pub fn data_dir() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
+    if cfg!(any(windows, target_os = "macos")) {
         return config_dir();
     }
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
