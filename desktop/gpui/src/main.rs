@@ -6,6 +6,7 @@ mod actions;
 mod chrome;
 mod assets;
 mod export;
+mod folder_search;
 mod fonts;
 mod live;
 mod material;

@@ -46,6 +46,7 @@ pub struct Workspace {
     settings_page: usize,
     untitled: usize,
     switcher: Option<(Entity<crate::switcher::QuickSwitcher>, Subscription)>,
+    folder_search: Option<(Entity<crate::folder_search::FolderSearch>, Subscription)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -82,6 +83,7 @@ impl Workspace {
             settings_page: 0,
             untitled: 0,
             switcher: None,
+            folder_search: None,
             _subscriptions: subscriptions,
         };
         for path in paths {
@@ -155,7 +157,8 @@ impl Workspace {
     }
 
     pub fn open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(index) = self.tabs.iter().position(|tab| tab.read(cx).path.as_deref() == Some(path)) {
+        let same = |other: &Path| other == path || (other.canonicalize().ok().is_some() && other.canonicalize().ok() == path.canonicalize().ok());
+        if let Some(index) = self.tabs.iter().position(|tab| tab.read(cx).path.as_deref().is_some_and(same)) {
             self.active = index;
             self.focus_note(window, cx);
             cx.notify();
@@ -770,7 +773,8 @@ impl Workspace {
                     .text_color(p.on_secondary_container)
                     .cursor_pointer()
                     .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.on_secondary_container))
-                    .child("Search across notes"),
+                    .child("Search across notes")
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_search(window, cx))),
             )
             .child(div().id("tree").flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows))
             .into_any_element()
@@ -910,6 +914,7 @@ impl Render for Workspace {
         let find = self.find_open.then(|| self.find_bar(cx));
         let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
+        let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
@@ -1005,6 +1010,7 @@ impl Render for Workspace {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &QuickSwitcher, window, cx| this.open_switcher(window, cx)))
+            .on_action(cx.listener(|this, _: &SearchFolder, window, cx| this.open_folder_search(window, cx)))
             .on_action(cx.listener(|this, _: &About, _, cx| {
                 this.settings_page = crate::settings_panel::ABOUT;
                 this.settings_open = true;
@@ -1034,14 +1040,59 @@ impl Render for Workspace {
             )
             .children(settings)
             .children(switcher)
+            .children(folder_search)
     }
 }
 
 impl Workspace {
+    fn open_folder_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.folder_search.is_some() {
+            return;
+        }
+        self.switcher = None;
+        let root = self.folder.clone().map(|folder| folder.canonicalize().unwrap_or(folder));
+        let snapshots: Vec<(PathBuf, String)> = self
+            .tabs
+            .iter()
+            .filter_map(|tab| {
+                let view = tab.read(cx);
+                view.path.clone().map(|path| (path.canonicalize().unwrap_or(path), view.text.clone()))
+            })
+            .collect();
+        // Start from the note's selection when it's a short phrase.
+        let initial = self
+            .current()
+            .map(|view| {
+                let view = view.read(cx);
+                let range = view.selection();
+                view.text.get(range).unwrap_or_default().to_owned()
+            })
+            .filter(|text| !text.contains('\n') && text.len() <= 200)
+            .unwrap_or_default();
+        let palette = self.palette.clone();
+        let view = cx.new(|cx| crate::folder_search::FolderSearch::new(root, snapshots, initial, palette, window, cx));
+        let subscription = cx.subscribe_in(&view, window, |this, _, event: &crate::folder_search::SearchEvent, window, cx| {
+            this.folder_search = None;
+            window.focus(&this.focus, cx);
+            if let crate::folder_search::SearchEvent::Open(hit) = event {
+                this.open_path(&hit.path, window, cx);
+                if let Some(view) = this.current().cloned() {
+                    let span = hit.span.clone();
+                    view.update(cx, |view, cx| view.select_range(span, cx));
+                }
+                this.focus_note(window, cx);
+            }
+            cx.notify();
+        });
+        self.folder_search = Some((view, subscription));
+        cx.notify();
+    }
+
     fn open_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.switcher.is_some() {
             return;
         }
+        self.folder_search = None;
         use smd_document::switcher::Candidate;
         let root = self.folder.clone().map(|folder| folder.canonicalize().unwrap_or(folder));
         let mut known = Vec::new();
