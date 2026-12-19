@@ -76,6 +76,7 @@ pub struct Pane {
     origin: Point<Pixels>,
     viewport: Bounds<Pixels>,
     column: f32,
+    pan_x: f32,
     /// A spring toward a scroll target (Expressive motion).
     scroll_target: Option<f32>,
     scroll_frame: Option<Instant>,
@@ -1473,11 +1474,17 @@ impl NoteView {
     fn scroll_wheel(&mut self, kind: PaneKind, event: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.hover_link = None;
         let line = window.line_height();
-        let delta = match event.delta {
-            ScrollDelta::Pixels(delta) => f32::from(delta.y) * crate::reading::touchpad_speed(),
-            ScrollDelta::Lines(lines) => lines.y * f32::from(line) * 3.0,
+        let (dx, delta) = match event.delta {
+            ScrollDelta::Pixels(delta) => {
+                let speed = crate::reading::touchpad_speed();
+                (f32::from(delta.x) * speed, f32::from(delta.y) * speed)
+            }
+            ScrollDelta::Lines(lines) => (lines.x * f32::from(line) * 3.0, lines.y * f32::from(line) * 3.0),
         };
         let pane = self.pane_mut(kind);
+        if !crate::reading::centered() {
+            pane.pan_x += dx;
+        }
         let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(pane.viewport.size.height)).max(0.0);
         pane.scroll = (pane.scroll - delta).clamp(0.0, max);
         pane.scroll_target = None;
@@ -2277,10 +2284,11 @@ impl Element for PageElement {
         self.view.update(cx, |view, _cx| {
             let pane_width = f32::from(bounds.size.width);
             let share = crate::reading::column_share();
-            let column = (pane_width * share - 2.0 * SIDE_PAD).clamp(200.0, 1100.0 * view.zoom).min(pane_width - 2.0 * SIDE_PAD).max(120.0);
+            let (column, limit) = column_geometry(pane_width, share, view.zoom, crate::reading::centered());
             if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
             let pane = view.pane_mut(kind);
-            let left = bounds.origin.x + px(((pane_width - column) / 2.0).max(SIDE_PAD));
+            pane.pan_x = pane.pan_x.clamp(-limit, limit);
+            let left = bounds.origin.x + px((pane_width - column) / 2.0 + pane.pan_x);
             pane.origin = point(left, bounds.origin.y + px(TOP_PAD));
             pane.viewport = bounds;
             let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(bounds.size.height)).max(0.0);
@@ -2509,4 +2517,25 @@ impl NoteView {
 fn link_target(path: &str) -> String {
     let path = path.replace('\\', "/");
     if path.contains([' ', '(', ')', '<', '>']) { format!("<{path}>") } else { path }
+}
+
+/// Locked pages rewrap to the viewport. Unlocked pages can grow past
+/// both edges and pan, with enough travel to expose the full gutter.
+fn column_geometry(width: f32, share: f32, zoom: f32, locked: bool) -> (f32, f32) {
+    let available = (width - 2.0 * SIDE_PAD).max(120.0);
+    let extent = if locked { 1.0 } else { zoom.max(1.0) };
+    let column = ((width * share - 2.0 * SIDE_PAD) * extent)
+        .clamp(200.0, 1100.0 * zoom).min(available * extent).max(120.0);
+    (column, (column - available).max(0.0) / 2.0)
+}
+
+#[test]
+fn horizontal_pan_only_exposes_zoomed_overflow() {
+    for width in [180.0, 634.0, 1440.0] {
+        assert_eq!(column_geometry(width, 1.0, 3.0, true).1, 0.0);
+        assert_eq!(column_geometry(width, 1.0, 1.0, false).1, 0.0);
+        let (column, limit) = column_geometry(width, 1.0, 2.0, false);
+        assert!(limit > 0.0);
+        assert_eq!((width - column) / 2.0 + limit, SIDE_PAD);
+    }
 }

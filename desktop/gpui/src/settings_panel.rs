@@ -763,6 +763,12 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             let _ = crate::theme::save("readingFont", json!(name.as_ref()));
             let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
         });
+    let weak = cx.entity().downgrade();
+    let lock = gpui_material_components::SwitchTile::new("center-lock", crate::i18n::tr("Lock document to centre"), crate::reading::center_lock(&value))
+        .on_change(move |next, window, cx| {
+            let _ = crate::theme::save("centerLock", json!(next));
+            let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+        });
     let size = crate::reading::text_percent_of(&value);
     let width = crate::reading::width(&value);
     let line = crate::reading::line_height_of(&value);
@@ -796,7 +802,7 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         "How notes read in every mode.",
         vec![family.into_any_element(),
             crate::chrome::text_button("font-import", crate::i18n::tr("Import font…"), p, crate::chrome::act(cx, |this, window, cx| this.import_font(window, cx))).into_any_element(),
-            card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), card(p, crate::i18n::tr("Vertical spacing"), line_row), card(p, crate::i18n::tr("Touchpad scroll speed"), speed_row)],
+            card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), lock.into_any_element(), card(p, crate::i18n::tr("Vertical spacing"), line_row), card(p, crate::i18n::tr("Touchpad scroll speed"), speed_row)],
     )
 }
 

@@ -998,6 +998,7 @@ impl Workspace {
             modes = modes.child(pill);
         }
         let percent = format!("{}%", (zoom * 100.0).round());
+        let locked = crate::reading::centered();
         let zoom_bar = div().flex_none()
             .ui_row()
             .items_center()
@@ -1006,6 +1007,14 @@ impl Workspace {
             .when(!compact, |d| d.child(div().w(px(170.0)).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider))))
             .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
             .child(div().h(px(40.0)).px(px(22.0)).ui_row().items_center().rounded(px(12.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(percent))
+            .when(width >= 1060.0 * crate::theme::interface_scale() as f32, |d| d.child(crate::chrome::icon_button(
+                "center-lock", if locked { "Lock" } else { "LockOpen" },
+                crate::i18n::tr(if locked { "Centre locked · click to allow horizontal movement" } else { "Lock document to centre" }),
+                &p, crate::chrome::act(cx, move |this, window, cx| {
+                    let _ = crate::theme::save("centerLock", serde_json::json!(!locked));
+                    this.settings_changed(window, cx);
+                }),
+            )))
             .child(crate::chrome::icon_button("fullscreen", "Fullscreen", "Fullscreen", &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()));
         div()
             .ui_row()
