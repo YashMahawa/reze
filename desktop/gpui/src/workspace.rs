@@ -52,6 +52,7 @@ pub struct Workspace {
     export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
     pdf_review: Option<(usize, serde_json::Value)>,
     close_prompt: Option<Entity<NoteView>>,
+    zoom_slider: Entity<gpui_material_components::SliderState>,
     snackbars: Entity<gpui_material_components::SnackbarHost>,
     _subscriptions: Vec<Subscription>,
 }
@@ -62,7 +63,9 @@ impl Workspace {
         let filter = cx.new(|cx| TextField::new("Filter this folder", cx));
         let find = cx.new(|cx| TextField::new("Find in note", cx));
         let replace = cx.new(|cx| TextField::new("Replace with", cx));
+        let zoom_slider = cx.new(|_| gpui_material_components::SliderState::new().min(0.5).max(3.0).step(0.05).default_value(1.0f32));
         let mut subscriptions = vec![
+            cx.subscribe_in(&zoom_slider, window, Self::zoom_dragged),
             cx.observe_window_appearance(window, |this: &mut Self, window, cx| this.refresh_palette(window, cx)),
             cx.subscribe(&filter, |_, _, _: &FieldEvent, cx| cx.notify()),
             cx.subscribe_in(&find, window, Self::find_event),
@@ -95,6 +98,7 @@ impl Workspace {
             export: None,
             pdf_review: None,
             close_prompt: None,
+            zoom_slider,
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
         };
@@ -888,11 +892,7 @@ impl Workspace {
             .items_center()
             .gap(px(10.0))
             .child(crate::chrome::icon_button("zoom-out", "Minimize", "Zoom out", &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
-            .child(
-                div().w(px(150.0)).h(px(14.0)).rounded_full().bg(Palette::alpha(p.primary, 0.18)).child(
-                    div().h_full().rounded_full().bg(p.primary).w(px(150.0 * ((zoom - 0.5) / 2.5).clamp(0.04, 1.0))),
-                ),
-            )
+            .child(div().w(px(170.0)).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider)))
             .child(crate::chrome::icon_button("zoom-in", "Plus", "Zoom in", &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
             .child(div().h(px(40.0)).px(px(22.0)).flex().items_center().rounded(px(12.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(percent))
             .child(crate::chrome::icon_button("fullscreen", "Fullscreen", "Fullscreen", &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()));
@@ -910,10 +910,29 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn zoom(&mut self, by: f32, _: &mut Window, cx: &mut Context<Self>) {
+    fn zoom(&mut self, by: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.current().cloned() {
+            let zoom = view.update(cx, |view, cx| {
+                view.zoom = ((view.zoom + by) * 20.0).round() / 20.0;
+                view.zoom = view.zoom.clamp(0.5, 3.0);
+                cx.notify();
+                view.zoom
+            });
+            self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The zoom slider moved: the note follows.
+    fn zoom_dragged(&mut self, _: &Entity<gpui_material_components::SliderState>, event: &gpui_material_components::SliderEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let (gpui_material_components::SliderEvent::Change(value) | gpui_material_components::SliderEvent::Release(value)) = event;
+        let zoom = match value {
+            gpui_material_components::SliderValue::Single(zoom) => *zoom,
+            gpui_material_components::SliderValue::Range(_, zoom) => *zoom,
+        };
         if let Some(view) = self.current().cloned() {
             view.update(cx, |view, cx| {
-                view.zoom = (view.zoom + by).clamp(0.5, 3.0);
+                view.zoom = zoom.clamp(0.5, 3.0);
                 cx.notify();
             });
         }
@@ -1202,6 +1221,16 @@ impl Render for Workspace {
         if let Some(view) = self.current() {
             let title = view.read(cx).title();
             window.set_window_title(&format!("{title} — Reze"));
+        }
+        // The zoom slider shows this tab's zoom.
+        if let Some(zoom) = self.current().map(|view| view.read(cx).zoom) {
+            let shown = match self.zoom_slider.read(cx).value() {
+                gpui_material_components::SliderValue::Single(value) => value,
+                gpui_material_components::SliderValue::Range(_, value) => value,
+            };
+            if (shown - zoom).abs() > 0.001 {
+                self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));
+            }
         }
         let header = self.header(window, cx);
         let tabs = self.tab_strip(cx);
