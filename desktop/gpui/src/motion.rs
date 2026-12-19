@@ -67,3 +67,22 @@ mod tests {
         assert!(super::spring(1.0) > 0.98);
     }
 }
+
+/// Preserve the former 60 Hz feel while keeping elapsed travel independent
+/// of how many animation frames the compositor delivered.
+pub fn scroll_step(position: f32, target: f32, seconds: f32) -> f32 {
+    target + (position - target) * 0.78_f32.powf(seconds * 60.0)
+}
+
+#[test]
+fn outline_motion_has_the_same_duration_at_high_refresh_rates() {
+    for hz in [60, 120, 144, 165, 240] {
+        let mut position = 0.0;
+        for _ in 0..hz {
+            let next = scroll_step(position, 1000.0, 0.2 / hz as f32);
+            assert!(next >= position && next <= 1000.0);
+            position = next;
+        }
+        assert!((position - scroll_step(0.0, 1000.0, 0.2)).abs() < 0.01);
+    }
+}

@@ -251,3 +251,19 @@ mod tests {
         assert_eq!(&data[..4], &[235, 235, 235, 255]);
     }
 }
+
+#[test]
+fn dark_diagram_labels_contrast_with_their_local_nodes() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80">
+        <rect x="5" y="5" width="100" height="60" fill="#f97316"/>
+        <rect x="125" y="5" width="100" height="60" fill="#14b8a6"/>
+        <text x="55" y="40" fill="#454545" text-anchor="middle">Input</text>
+        <text x="175" y="40" fill="#454545" text-anchor="middle">Output</text>
+    </svg>"##;
+    let (_, report) = crate::svg_theme::adapt_report(svg, [22, 18, 25], [240, 235, 248], false).unwrap();
+    let labels: Vec<_> = report.iter().filter(|check| check.what == "text").collect();
+    assert_eq!(labels.len(), 2);
+    for label in labels {
+        assert!(label.contrast >= 4.5, "{label:?}");
+    }
+}

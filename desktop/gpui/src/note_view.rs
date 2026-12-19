@@ -78,6 +78,7 @@ pub struct Pane {
     column: f32,
     /// A spring toward a scroll target (Expressive motion).
     scroll_target: Option<f32>,
+    scroll_frame: Option<Instant>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -1445,6 +1446,7 @@ impl NoteView {
         let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(pane.viewport.size.height)).max(0.0);
         pane.scroll = (pane.scroll - delta).clamp(0.0, max);
         pane.scroll_target = None;
+        pane.scroll_frame = None;
         if self.mode == Mode::Split && crate::settings::split_scroll_sync() {
             self.sync_split(kind);
         }
@@ -2083,10 +2085,13 @@ impl Render for NoteView {
         for kind in [PaneKind::Editor, PaneKind::Reader] {
             let pane = self.pane_mut(kind);
             if let Some(target) = pane.scroll_target {
-                let next = if crate::theme::expressive() { pane.scroll + (target - pane.scroll) * 0.22 } else { target };
+                let now = Instant::now();
+                let elapsed = pane.scroll_frame.replace(now).map_or(1.0 / 60.0, |at| now.duration_since(at).as_secs_f32());
+                let next = if crate::theme::expressive() { crate::motion::scroll_step(pane.scroll, target, elapsed) } else { target };
                 if (next - target).abs() < 0.5 {
                     pane.scroll = target;
                     pane.scroll_target = None;
+                    pane.scroll_frame = None;
                 } else {
                     pane.scroll = next;
                     window.request_animation_frame();
