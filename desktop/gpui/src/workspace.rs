@@ -388,6 +388,10 @@ impl Workspace {
                     let _ = handle.update(cx, |_, window, cx| {
                         let _ = this.update(cx, |this, cx| match found {
                             Some(Ok(path)) => {
+                                // A note the link just made shows in the folder list too.
+                                if let Some(folder) = this.folder.clone().filter(|folder| path.starts_with(folder) && this.tree.is_some()) {
+                                    this.set_folder(folder, cx);
+                                }
                                 this.open_path(&path, window, cx);
                                 if let Some(opened) = this.current().cloned() {
                                     opened.update(cx, |view, cx| view.open_heading(&heading, cx));
