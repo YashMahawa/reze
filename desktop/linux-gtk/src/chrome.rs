@@ -280,10 +280,12 @@ mod icon_tests {
         let _ = writeln!(std::io::stderr(), "icon_tests: {what}");
     }
 
-    /// Looks every bundled icon up the way the app does, with only the given
-    /// hicolor index.theme (or none, so GTK's built-in copy) on the search
-    /// path, and with a theme that does not exist in front of it.
-    fn lookups(index: Option<&str>, setup: &str) -> Vec<(String, bool, String)> {
+    /// Looks every bundled icon up the way the app does, with the given
+    /// hicolor index.theme in a folder ahead of the usual ones (GTK reads the
+    /// first hicolor index.theme on its search path, as a stray one in
+    /// ~/.local/share/icons/hicolor would be), and with a theme that does not
+    /// exist in front of hicolor.
+    fn lookups(index: &str, setup: &str) -> Vec<(String, bool, String)> {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         super::register_icons();
         // Kept, with the theme, until the process ends: GTK may still read
@@ -294,17 +296,18 @@ mod icon_tests {
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        if let Some(index) = index {
-            let hicolor = dir.join("hicolor");
-            std::fs::create_dir_all(&hicolor).unwrap();
-            std::fs::write(hicolor.join("index.theme"), index).unwrap();
-        }
+        let hicolor = dir.join("hicolor");
+        std::fs::create_dir_all(&hicolor).unwrap();
+        std::fs::write(hicolor.join("index.theme"), index).unwrap();
         step(&format!("{setup}: making the theme"));
         let display = gtk::gdk::Display::default().expect("a display");
         let theme: gtk::IconTheme = gtk::glib::Object::builder()
             .property("display", &display)
             .build();
-        theme.set_search_path(&[dir.as_path()]);
+        let mut search = vec![dir.clone()];
+        search.extend(theme.search_path());
+        let search: Vec<&std::path::Path> = search.iter().map(|path| path.as_path()).collect();
+        theme.set_search_path(&search);
         theme.set_theme_name(Some("NoSuchTheme"));
         theme.add_resource_path(super::ICON_PATH);
         let found = names()
@@ -328,7 +331,7 @@ mod icon_tests {
         found
     }
 
-    fn assert_tinted(index: Option<&str>, setup: &str) {
+    fn assert_tinted(index: &str, setup: &str) {
         let found = lookups(index, setup);
         assert!(found.len() > 40, "only {} icon names", found.len());
         for (name, symbolic, uri) in found {
@@ -342,18 +345,14 @@ mod icon_tests {
 
     #[gtk::test]
     fn icons_are_tinted_when_hicolor_lists_only_the_apps_folders() {
-        assert_tinted(Some(APPS_ONLY), "apps-only hicolor index");
+        assert_tinted(APPS_ONLY, "apps-only hicolor index");
     }
 
     #[gtk::test]
     fn icons_are_tinted_when_hicolor_lists_the_actions_folders() {
-        assert_tinted(Some(ACTIONS_ONLY), "actions hicolor index");
+        assert_tinted(ACTIONS_ONLY, "actions hicolor index");
     }
 
-    #[gtk::test]
-    fn icons_are_tinted_with_gtks_built_in_hicolor_index() {
-        assert_tinted(None, "built-in hicolor index");
-    }
 
     /// The installed themes (Adwaita and hicolor in CI), as the app sees them.
     #[gtk::test]
