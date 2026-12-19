@@ -26,6 +26,7 @@ internal object NativeRender {
     @JvmStatic external fun picture(source: String, mermaid: Boolean, dark: Boolean, width: Float, density: Float): ByteArray
     /** A Mermaid diagram drawn in the theme's own colours (`android_native::themed_diagram`), as GTK draws it. */
     @JvmStatic external fun themedDiagram(source: String, paper: Int, accent: Int, width: Float, density: Float): ByteArray
+    @JvmStatic external fun themedPicture(source: String, paper: Int, ink: Int, monochrome: Boolean, width: Float, density: Float): ByteArray
     /** An agent document operation on [content]: `{"result": …}` or `{"error": "…"}`. */
     @JvmStatic external fun agent(request: String, content: String): String
     /** An editing transform of the shared core (`android_native::edit_json`); offsets are UTF-16. */
@@ -138,6 +139,36 @@ internal object Pictures {
             // [sharp] as for [vector]: a zoomed page draws the diagram finer, not only wider.
             unpack(NativeRender.themedDiagram(source, paper, accent, width.toFloat(), density * sharp)).firstOrNull()?.also { cache.put(key, it) }
         }
+    }
+
+    /** Whether Settings › Images & diagrams themes SVG pictures paint by paint, as GTK does. */
+    fun themesSvg(mode: String): Boolean = mode == "auto" || mode == "monochrome"
+
+    /**
+     * An SVG picture recoloured for the theme paint by paint, as GTK does
+     * (shared `svg_theme`): neutral paper and ink follow [paper] and [ink],
+     * coloured shapes keep their colour and each label is made to read on
+     * the shape under it. Recolouring the drawn pixels instead left grey
+     * labels on orange and teal boxes in dark themes.
+     */
+    suspend fun themedVector(source: String, paper: Int, ink: Int, mode: String, width: Int, sharp: Float = 1f): Drawn? {
+        val key = "tv|$paper|$ink|$mode|$width|$sharp|${source.hashCode()}|${source.length}"
+        cache.get(key)?.let { return it }
+        return withContext(worker) {
+            unpackOne(NativeRender.themedPicture(source, paper, ink, mode == "monochrome", width.toFloat(), density * sharp))
+                ?.also { cache.put(key, it) }
+        }
+    }
+
+    /** An SVG file, [themedVector]. */
+    suspend fun themedImage(paper: Int, ink: Int, mode: String, width: Int, open: () -> InputStream, sharp: Float = 1f): Drawn? {
+        val text = withContext(worker) { open().use { it.readBytes().toString(Charsets.UTF_8) } }
+        return themedVector(text, paper, ink, mode, width, sharp)
+    }
+
+    /** [themedVector] for the full-screen viewer, up to [maxSide] pixels, never cached. */
+    suspend fun viewerThemedVector(source: String, paper: Int, ink: Int, mode: String, maxSide: Int): Drawn? = withContext(worker) {
+        unpackOne(NativeRender.themedPicture(source, paper, ink, mode == "monochrome", maxSide.toFloat(), 8f))
     }
 
     /** [mermaid] for the full-screen viewer, up to [maxSide] pixels, never cached. */

@@ -931,9 +931,14 @@ internal class NativeLiveEditor(
         open(if (element.kind == "diagram") ViewerRequest(context.getString(R.string.viewer_diagram)) { maxSide ->
             val mermaid = element.data.getBoolean(4)
             if (mermaid) Pictures.viewerMermaid(source, look.paper, look.accent, maxSide)?.let { ViewerContent.Still(it.bitmap) }
+            else if (Pictures.themesSvg(look.svgMode)) Pictures.viewerThemedVector(source, look.paper, look.ink, look.svgMode, maxSide)?.let { ViewerContent.Still(it.bitmap) }
             else Pictures.viewerVector(source, false, vectorDark(false, dark, look.svgMode), maxSide)?.let { ViewerContent.Still(withContext(Dispatchers.Default) { look.adapt(it.bitmap, true) }) }
         } else ViewerRequest(source.substringAfterLast('/')) { maxSide ->
             openAsset(source)?.let { asset ->
+                if (asset.mime.contains("svg") && Pictures.themesSvg(look.svgMode)) {
+                    val text = withContext(Dispatchers.IO) { asset.open().use { it.readBytes().toString(Charsets.UTF_8) } }
+                    return@let Pictures.viewerThemedVector(text, look.paper, look.ink, look.svgMode, maxSide)?.let { ViewerContent.Still(it.bitmap) }
+                }
                 when (val content = decodeViewerContent(asset.open, asset.mime, maxSide)) {
                     is ViewerContent.Still -> ViewerContent.Still(withContext(Dispatchers.Default) { look.adapt(content.bitmap, asset.mime.contains("svg")) })
                     else -> content
@@ -1013,6 +1018,8 @@ internal class NativeLiveEditor(
                 }
                 // Mermaid in the theme's colours, shown as drawn (as Read and GTK).
                 else if (element.kind == "diagram" && element.data.getBoolean(4)) Pictures.mermaid(element.data.getString(3), look.paper, look.accent, column)
+                else if (element.kind == "diagram" && Pictures.themesSvg(look.svgMode))
+                    Pictures.themedVector(element.data.getString(3), look.paper, look.ink, look.svgMode, column)
                 else if (element.kind == "diagram") Pictures.vector(element.data.getString(3), false, vectorDark(false, look.dark, look.svgMode), column)
                     ?.let { Drawn(look.adapt(it.bitmap, true), it.baseline) }
                 else if (element.kind == "image" && YouTubeThumbnails.thumbnailId(element.data.getString(3)) != null) {
@@ -1024,7 +1031,9 @@ internal class NativeLiveEditor(
                 }
                 else openAsset(element.data.getString(3))?.let { asset ->
                     val svg = asset.mime.contains("svg")
-                    Pictures.image(asset.fingerprint, column, svg, asset.open)
+                    if (svg && Pictures.themesSvg(look.svgMode)) Pictures.themedImage(look.paper, look.ink, look.svgMode, column, asset.open)
+                        ?.let { Drawn(cssPixels(it.bitmap, true, column, density), it.baseline) }
+                    else Pictures.image(asset.fingerprint, column, svg, asset.open)
                         ?.let { Drawn(cssPixels(look.adapt(it.bitmap, svg), svg, column, density), it.baseline) }
                 }
             }.getOrNull() } ?: return

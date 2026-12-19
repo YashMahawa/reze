@@ -969,18 +969,24 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             // Mermaid is drawn in the theme's colours and shown as drawn, as on GTK.
             if (mermaid != null) return runCatching { Pictures.mermaid(mermaid, context.paper.toArgb(), context.accent.toArgb(), at, sharp) }.getOrNull()
             var isSvg = vector != null
+            // SVGs are recoloured paint by paint for the theme, as on GTK.
+            val themeSvg = Pictures.themesSvg(context.svgMode)
+            val paper = context.paper.toArgb(); val ink = context.ink.toArgb()
             val plain = runCatching {
-                if (vector != null) Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at, sharp)
-                else context.openAsset(source)?.let { asset ->
+                if (vector != null) {
+                    if (themeSvg) Pictures.themedVector(vector, paper, ink, context.svgMode, at, sharp)
+                    else Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at, sharp)
+                } else context.openAsset(source)?.let { asset ->
                     raster = !asset.mime.contains("svg")
                     PictureSizes.markRaster(source, raster)
                     isSvg = asset.mime.contains("svg")
-                    Pictures.image(asset.fingerprint, at, asset.mime.contains("svg"), asset.open)
+                    if (isSvg && themeSvg) Pictures.themedImage(paper, ink, context.svgMode, at, asset.open, sharp)
+                    else Pictures.image(asset.fingerprint, at, asset.mime.contains("svg"), asset.open)
                 }
             }.getOrNull() ?: return null
             // The appearance setting (Settings › Reading › Images & diagrams).
             val mode = if (isSvg) context.svgMode else context.imageMode
-            if (mode == "original") return plain
+            if (mode == "original" || (isSvg && themeSvg)) return plain
             return withContext(Dispatchers.Default) {
                 runCatching { Drawn(adaptPicture(plain.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb()), plain.baseline) }.getOrDefault(plain)
             }
@@ -1035,10 +1041,18 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
                         if (mode == "original") return content
                         return runCatching { ViewerContent.Still(adaptPicture(still.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb())) }.getOrDefault(content)
                     }
+                    val themeSvg = Pictures.themesSvg(context.svgMode)
+                    val paper = context.paper.toArgb(); val ink = context.ink.toArgb()
                     withContext(Dispatchers.Default) {
-                        if (mermaid != null) Pictures.viewerMermaid(mermaid, context.paper.toArgb(), context.accent.toArgb(), maxSide)?.let { ViewerContent.Still(it.bitmap) }
+                        if (mermaid != null) Pictures.viewerMermaid(mermaid, paper, context.accent.toArgb(), maxSide)?.let { ViewerContent.Still(it.bitmap) }
+                        else if (vector != null && themeSvg) Pictures.viewerThemedVector(vector, paper, ink, context.svgMode, maxSide)?.let { ViewerContent.Still(it.bitmap) }
                         else if (vector != null) adapt(Pictures.viewerVector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), maxSide)?.let { ViewerContent.Still(it.bitmap) }, true)
-                        else context.openAsset(source)?.let { asset -> adapt(decodeViewerContent(asset.open, asset.mime, maxSide), asset.mime.contains("svg")) }
+                        else context.openAsset(source)?.let { asset ->
+                            if (themeSvg && asset.mime.contains("svg")) {
+                                val text = asset.open().use { it.readBytes().toString(Charsets.UTF_8) }
+                                Pictures.viewerThemedVector(text, paper, ink, context.svgMode, maxSide)?.let { ViewerContent.Still(it.bitmap) }
+                            } else adapt(decodeViewerContent(asset.open, asset.mime, maxSide), asset.mime.contains("svg"))
+                        }
                     }
                 })
             } }
