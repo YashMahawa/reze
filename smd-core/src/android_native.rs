@@ -365,6 +365,44 @@ pub fn themed_svg(svg: &str, paper: i32, ink: i32, monochrome: bool, width: f32,
     }
 }
 
+/// The SVG text [`themed_svg`] draws: recoloured for the theme, or as it
+/// is when it cannot be themed.
+pub fn themed_svg_text(svg: &str, paper: i32, ink: i32, monochrome: bool) -> String {
+    let rgb = |argb: i32| {
+        let v = argb as u32;
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    smd_document::svg_theme::adapt(svg, rgb(paper), rgb(ink), monochrome).unwrap_or_else(|| svg.to_owned())
+}
+
+/// The SVG text [`themed_diagram`] draws.
+pub fn themed_diagram_svg(source: &str, paper: i32, accent: i32) -> Option<String> {
+    let rgb = |argb: i32| {
+        let v = argb as u32;
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    smd_document::mermaid::render_with(source, &smd_document::mermaid::Palette::themed(rgb(paper), rgb(accent)))
+}
+
+/// Part of an SVG drawn sharp, for a zoomed viewer: the whole picture scaled
+/// to `full_width` pixels across, and the `width` x `height` pixels of it
+/// whose top-left corner is at (`x`, `y`).
+pub fn svg_region(svg: &str, full_width: f32, x: f32, y: f32, width: u32, height: u32) -> Option<Raster> {
+    let tree = tree(svg, true)?;
+    let natural = tree.size().width();
+    if !(full_width > 0.0 && natural > 0.0) || width == 0 || height == 0 {
+        return None;
+    }
+    // Never more than a large tablet screen of pixels.
+    if u64::from(width) * u64::from(height) * 4 > 2 * MAX_BITMAP_BYTES as u64 {
+        return None;
+    }
+    let scale = full_width / natural;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+    resvg::render(&tree, tiny_skia::Transform::from_row(scale, 0.0, 0.0, scale, -x, -y), &mut pixmap.as_mut());
+    Some(Raster { width, height, baseline: 0.0, pixels: pixmap.take() })
+}
+
 /// Any SVG (a note's picture) at its natural size (`density` pixels per CSS
 /// pixel), shrunk to fit `width` pixels: a small diagram is never blown up.
 pub fn svg_fitted(svg: &str, width: f32, density: f32) -> Option<Raster> {
@@ -551,6 +589,20 @@ mod tests {
         let raster = themed_svg(svg, 0xff1d1b20_u32 as i32, 0xffe6e1e5_u32 as i32, false, 200.0, 1.0).unwrap();
         // The white page behind the drawing turns into the dark page.
         assert!(raster.pixels[..4].iter().take(3).all(|&c| c < 0x40), "{:?}", &raster.pixels[..4]);
+    }
+
+    #[test]
+    fn a_region_matches_the_same_part_of_the_whole_picture() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><rect width="50" height="50" fill="#ff0000"/><rect x="50" width="50" height="50" fill="#0000ff"/></svg>"##;
+        // At 8x the picture is 800 px across; its right half starts at 400.
+        let right = svg_region(svg, 800.0, 400.0, 0.0, 200, 100).unwrap();
+        assert_eq!((right.width, right.height), (200, 100));
+        assert!(right.pixels.chunks(4).all(|p| p[2] == 255 && p[0] == 0), "only the blue half");
+        let edge = svg_region(svg, 800.0, 300.0, 0.0, 200, 100).unwrap();
+        let px = |x: usize| &edge.pixels[x * 4..x * 4 + 4];
+        assert_eq!(px(10)[0], 255);
+        assert_eq!(px(190)[2], 255);
+        assert!(svg_region(svg, 800.0, 0.0, 0.0, 100_000, 100_000).is_none());
     }
 
     #[test]
