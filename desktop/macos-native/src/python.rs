@@ -143,6 +143,15 @@ fn home() -> PathBuf {
 /// Reze's own data folder (~/Library/Application Support/reze; the probe's
 /// own settings folder under `REZE_CONFIG_DIR`).
 fn data_dir() -> PathBuf {
+    // Elsewhere (the GPUI build on Linux) GTK's own place, so both apps
+    // share the Python Reze installs.
+    if !cfg!(target_os = "macos") {
+        return std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| home().join(".local/share"))
+            .join("reze");
+    }
     crate::theme::config_dir().unwrap_or_else(|| home().join("Library/Application Support/reze"))
 }
 
@@ -214,6 +223,10 @@ fn children(dir: &Path) -> Vec<PathBuf> {
 /// installed, and running the stub asks to install them: it is only listed
 /// when the Python it starts is there.
 fn system_stub_ready() -> bool {
+    // Only the Mac's /usr/bin/python3 is a stub.
+    if !cfg!(target_os = "macos") {
+        return true;
+    }
     let developer = [
         PathBuf::from("/Library/Developer/CommandLineTools"),
         PathBuf::from("/Applications/Xcode.app/Contents/Developer"),

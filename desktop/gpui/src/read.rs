@@ -45,7 +45,23 @@ pub struct Context<'a> {
     /// `<details>` sections and foldable callouts toggled against how they
     /// start (GTK's numbering: callouts from `CALLOUT_FOLDS`).
     pub toggled: std::collections::HashSet<usize>,
+    /// Python cells' runs, by the code block's number, with the code they ran.
+    pub cells: std::collections::HashMap<usize, (String, PyCell)>,
+    /// Every code block's text, by number, for Run and Copy.
+    pub code: Vec<String>,
 }
+
+/// A Python cell's state in Read (GTK's Run button and output area).
+#[derive(Clone)]
+pub enum PyCell {
+    Running,
+    Done(std::sync::Arc<Result<crate::python::Output, String>>),
+}
+
+/// The links a code block's header carries: Run (or Stop) on a Python
+/// cell, and Copy, each with the block's number.
+pub const RUN_LINK: &str = "reze-run:";
+pub const COPY_LINK: &str = "reze-copy:";
 
 /// The link a `<details>` summary or a foldable callout's title carries;
 /// following it toggles that section (GTK's `reze-details:`).
@@ -107,6 +123,8 @@ impl<'a> Context<'a> {
             waiting: false,
             jobs: Vec::new(),
             toggled: Default::default(),
+            cells: Default::default(),
+            code: Vec::new(),
         }
     }
 
@@ -712,6 +730,34 @@ fn code_block(builder: &mut Builder, block: &Block) {
     let spans = smd_document::syntax::spans(&language, &body);
     let start = builder.page.text.len();
     let mut lines = Vec::new();
+    // GTK's code header: the language, Run (or Stop) on a Python cell, Copy.
+    let number = builder.cx.code.len();
+    builder.cx.code.push(body.clone());
+    let python = matches!(language.to_ascii_lowercase().as_str(), "python" | "py");
+    let cell = builder.cx.cells.get(&number).filter(|(code, _)| *code == body).map(|(_, cell)| cell.clone());
+    {
+        let mut label = builder.cx.body();
+        label.size = em * 0.78;
+        label.color = palette.muted;
+        let mut action = label.clone();
+        action.color = palette.primary;
+        action.weight = FontWeight(700.0);
+        let name = if language.is_empty() { "Code".to_owned() } else if python { "Python".to_owned() } else { language.clone() };
+        let mut pieces = vec![builder.text_piece(&name, label.clone(), None)];
+        if python {
+            let run = if matches!(cell, Some(PyCell::Running)) { "■ Stop" } else { "▶ Run" };
+            pieces.push(builder.text_piece("\u{2003}", label.clone(), None));
+            pieces.push(builder.text_piece(run, action.clone(), Some(format!("{RUN_LINK}{number}").into())));
+        }
+        pieces.push(builder.text_piece("\u{2003}", label.clone(), None));
+        let mut copy = action.clone();
+        copy.weight = FontWeight(600.0);
+        pieces.push(builder.text_piece("Copy", copy, Some(format!("{COPY_LINK}{number}").into())));
+        builder.newline();
+        let mut paragraph = para(pieces, 1.6, label.size);
+        paragraph.indent = 16.0;
+        lines.push(paragraph);
+    }
     let mut offset = 0usize;
     let body = body.strip_suffix('\n').unwrap_or(&body).to_owned();
     for line in body.split('\n') {
@@ -745,8 +791,84 @@ fn code_block(builder: &mut Builder, block: &Block) {
         offset = line_end + 1;
     }
     let end = builder.page.text.len();
-    builder.item(ItemKind::Text(lines), start..end, 1.1 * em, 1.1 * em, 4.0);
+    let has_output = cell.is_some();
+    builder.item(ItemKind::Text(lines), start..end, 1.1 * em, if has_output { 0.4 * em } else { 1.1 * em }, 4.0);
+    if let Some(cell) = cell {
+        cell_output(builder, &cell, &look);
+    }
     builder.card = card_was;
+}
+
+/// A Python cell's output inside its box: printed text, errors in the
+/// error colour, Matplotlib figures, or Running….
+fn cell_output(builder: &mut Builder, cell: &PyCell, code_look: &Look) {
+    let em = builder.cx.size;
+    let palette = builder.cx.palette;
+    let error: Hsla = if palette.dark { gpui::rgb(0xffb4ab).into() } else { gpui::rgb(0xba1a1a).into() };
+    let mut out = code_look.clone();
+    out.color = palette.text;
+    let mut failed = code_look.clone();
+    failed.color = error;
+    let mut texts: Vec<(String, Look)> = Vec::new();
+    let mut figures: Vec<String> = Vec::new();
+    match cell {
+        PyCell::Running => {
+            let mut look = builder.cx.body();
+            look.color = palette.muted;
+            look.italic = true;
+            texts.push(("Running…".to_owned(), look));
+        }
+        PyCell::Done(result) => match result.as_ref() {
+            Ok(output) => {
+                if !output.stdout.trim_end().is_empty() {
+                    texts.push((output.stdout.trim_end().to_owned(), out.clone()));
+                }
+                if !output.stderr.trim_end().is_empty() {
+                    texts.push((output.stderr.trim_end().to_owned(), if output.ok { out.clone() } else { failed.clone() }));
+                }
+                if let Some(module) = &output.missing {
+                    let mut look = builder.cx.body();
+                    look.color = palette.muted;
+                    let package = crate::python::package_for_module(module);
+                    texts.push((format!("Install {package} in Settings › Python to use it here."), look));
+                }
+                figures = output.figures.clone();
+                if texts.is_empty() && figures.is_empty() {
+                    let mut look = builder.cx.body();
+                    look.color = palette.muted;
+                    texts.push(("Ran with no output.".to_owned(), look));
+                }
+            }
+            Err(reason) => {
+                let mut look = builder.cx.body();
+                look.color = error;
+                let message = if reason == crate::python::NOT_SET_UP { format!("{reason} Set it up in Settings › Python.") } else { reason.clone() };
+                texts.push((message, look));
+            }
+        },
+    }
+    for (text, look) in texts {
+        let start = builder.page.text.len();
+        let mut lines = Vec::new();
+        for line in text.split('\n').take(2000) {
+            let piece = builder.text_piece(line, look.clone(), None);
+            builder.newline();
+            let mut paragraph = para(vec![piece], 1.45, look.size);
+            paragraph.indent = 16.0;
+            lines.push(paragraph);
+        }
+        let end = builder.page.text.len();
+        builder.item(ItemKind::Text(lines), start..end, 0.3 * em, 0.3 * em, 4.0);
+    }
+    for svg in figures {
+        if let Some((content, natural)) = builder.cx.figure("svg", &svg, 680.0) {
+            let source = builder.push_text("Figure\n");
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None }, source, 0.6 * em, 0.6 * em, 0.0);
+        }
+    }
+    if let Some(last) = builder.page.items.last_mut() {
+        last.below = 1.1 * em;
+    }
 }
 
 fn table(builder: &mut Builder, rows: &[Block]) {

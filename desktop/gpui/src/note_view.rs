@@ -81,6 +81,8 @@ struct BuildKey {
     landed: u64,
     /// Settings › Images & diagrams, so a new choice redraws pictures.
     media: u64,
+    /// Python cells starting, stopping and finishing.
+    cells: u64,
 }
 
 struct UndoStep {
@@ -137,6 +139,13 @@ pub struct NoteView {
     /// Read's `<details>` sections and foldable callouts toggled against
     /// how they start.
     toggled: std::collections::HashSet<usize>,
+    /// Python cells' runs by code block number, the code each ran, and a
+    /// stop flag for the ones running.
+    cells: std::collections::HashMap<usize, (String, crate::read::PyCell)>,
+    stops: std::collections::HashMap<usize, std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    cells_generation: u64,
+    /// Read's code blocks, by number, from the last build.
+    code: Vec<String>,
     autosave: Option<Task<()>>,
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
@@ -182,6 +191,10 @@ impl NoteView {
             _disk_watch: None,
             conflict: None,
             toggled: Default::default(),
+            cells: Default::default(),
+            stops: Default::default(),
+            cells_generation: 0,
+            code: Vec::new(),
             autosave: None,
             disk: None,
             zoom: 1.0,
@@ -322,6 +335,39 @@ impl NoteView {
 
     pub fn focus_handle_ref(&self) -> &FocusHandle {
         &self.focus
+    }
+
+    // ---- Python cells -------------------------------------------------------
+
+    /// GTK's Run button: run code block `number` with the chosen Python in
+    /// the note's folder; a second press stops it. Nothing runs on open.
+    fn run_cell(&mut self, number: usize, cx: &mut Context<Self>) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        if let Some(stop) = self.stops.get(&number) {
+            stop.store(true, Ordering::Relaxed);
+            return;
+        }
+        let Some(code) = self.code.get(number).cloned() else { return };
+        let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        self.stops.insert(number, stop.clone());
+        self.cells.insert(number, (code.clone(), crate::read::PyCell::Running));
+        self.cells_generation += 1;
+        cx.notify();
+        let ran = code.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { crate::python::run(crate::python::interpreter().as_deref(), &ran, folder.as_deref(), &stop) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.stops.remove(&number);
+                view.cells.insert(number, (code, crate::read::PyCell::Done(std::sync::Arc::new(result))));
+                view.cells_generation += 1;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     // ---- Pictures landing from the drawing thread ---------------------------
@@ -861,6 +907,7 @@ impl NoteView {
             size: (size * 100.0) as u32,
             landed: crate::render_cache::landed() + crate::youtube::landed(),
             media: crate::media::generation(),
+            cells: self.cells_generation,
         };
         let folder = read::folder_of(self.path.as_deref());
         let pane = match kind {
@@ -871,12 +918,16 @@ impl NoteView {
         if pane.built.as_ref() != Some(&key) {
             let mut cx = BuildContext::new(&self.palette, size, scale, folder);
             cx.toggled = self.toggled.clone();
+            cx.cells = self.cells.clone();
             pane.page = match flavor {
                 Some(flavor) => live::build(&self.text, flavor, key.active.clone().unwrap_or(0..0), &mut cx),
                 None => read::build(&self.text, &mut cx),
             };
             if !cx.jobs.is_empty() {
                 crate::render_cache::submit(std::mem::take(&mut cx.jobs));
+            }
+            if flavor.is_none() {
+                self.code = std::mem::take(&mut cx.code);
             }
             // While pictures are still drawing, the landed count changes the key.
             let mut stored = key.clone();
@@ -966,6 +1017,17 @@ impl NoteView {
                         self.toggled.insert(number);
                     }
                     cx.notify();
+                    return;
+                }
+                if let Some(number) = link.strip_prefix(crate::read::RUN_LINK).and_then(|n| n.parse::<usize>().ok()) {
+                    self.run_cell(number, cx);
+                    return;
+                }
+                if let Some(number) = link.strip_prefix(crate::read::COPY_LINK).and_then(|n| n.parse::<usize>().ok()) {
+                    if let Some(code) = self.code.get(number) {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.trim_end_matches('\n').to_owned()));
+                        cx.emit(NoteEvent::Notify("Copied the code.".into(), None));
+                    }
                     return;
                 }
                 cx.emit(NoteEvent::OpenLink(link.to_string()));

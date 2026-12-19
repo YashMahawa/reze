@@ -67,6 +67,8 @@ pub struct Workspace {
     pub storage_bytes: Option<u64>,
     pub storage_rows: Option<(Vec<(&'static str, crate::app_pages::Class, u64, u64)>, bool)>,
     pub storage_message: Option<SharedString>,
+    /// Settings › Python, made when the page first opens.
+    pub python_page: Option<Entity<crate::python_page::PythonPage>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -113,6 +115,7 @@ impl Workspace {
             storage_bytes: None,
             storage_rows: None,
             storage_message: None,
+            python_page: None,
             more_open: false,
             repair: None,
             export: None,
@@ -1611,6 +1614,11 @@ impl Workspace {
     pub fn set_settings_page(&mut self, page: usize, cx: &mut Context<Self>) {
         self.settings_page = page;
         cx.notify();
+    }
+
+    /// The open folder, else the current note's.
+    pub fn folder_path(&self) -> Option<PathBuf> {
+        self.folder.clone()
     }
 
     /// Settings › Updates › Check for updates, off the main thread.

@@ -59,6 +59,7 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
         1 => reading(&p, cx),
         2 => writing(&p, cx),
         4 => accessibility(&p, cx),
+        5 => python(&p, workspace, cx),
         6 => updates(&p, workspace, cx),
         7 => storage(&p, workspace, cx),
         9 => shortcuts(&p, workspace, cx),
@@ -268,6 +269,17 @@ fn media_card(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         ))
         .child(tiles)
         .into_any_element()
+}
+
+/// GTK's Python page, kept as its own view (it discovers and runs pip).
+fn python(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    let folder = workspace.folder_path();
+    let page = workspace
+        .python_page
+        .get_or_insert_with(|| cx.new(|cx| crate::python_page::PythonPage::new(p.clone(), folder, cx)))
+        .clone();
+    page.update(cx, |page, _| page.palette = p.clone());
+    page.into_any_element()
 }
 
 /// GTK's Updates page: the version, a check of the latest published

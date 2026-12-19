@@ -20,6 +20,7 @@ mod motion;
 mod note_view;
 mod page;
 mod palette;
+mod python_page;
 mod pictures;
 mod read;
 mod reading;
@@ -57,6 +58,9 @@ mod seed;
 #[path = "../../macos-native/src/render_cache.rs"]
 #[allow(dead_code)]
 mod render_cache;
+#[path = "../../macos-native/src/python.rs"]
+#[allow(dead_code)]
+mod python;
 #[path = "../../macos-native/src/visual.rs"]
 #[allow(dead_code)]
 mod visual;
