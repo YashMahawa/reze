@@ -51,6 +51,7 @@ pub struct Workspace {
     repair: Option<(Entity<crate::repair_panel::RepairPanel>, Subscription)>,
     export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
     pdf_review: Option<(usize, serde_json::Value)>,
+    close_prompt: Option<Entity<NoteView>>,
     snackbars: Entity<gpui_material_components::SnackbarHost>,
     _subscriptions: Vec<Subscription>,
 }
@@ -93,6 +94,7 @@ impl Workspace {
             repair: None,
             export: None,
             pdf_review: None,
+            close_prompt: None,
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
         };
@@ -222,7 +224,7 @@ impl Workspace {
         let number = self.untitled;
         let palette = self.palette.clone();
         let view = cx.new(|cx| {
-            let mut view = NoteView::new(None, String::new(), None, Mode::Live, palette, cx);
+            let mut view = NoteView::new(None, String::new(), None, crate::settings::default_mode(), palette, cx);
             view.untitled_number = number;
             view
         });
@@ -238,6 +240,13 @@ impl Workspace {
             let view = view.read(cx);
             (view.dirty(), view.path.is_some())
         };
+        if dirty && !has_path && !view.read(cx).text.trim().is_empty() {
+            // An Untitled note with words: GTK asks before they're lost.
+            self.active = index;
+            self.close_prompt = Some(view);
+            cx.notify();
+            return;
+        }
         if dirty && has_path {
             // Unsaved edits of a note with a file are saved on close, as autosave would.
             let _ = view.update(cx, |view, cx| view.save(cx));
@@ -253,6 +262,48 @@ impl Workspace {
         self.focus_note(window, cx);
         self.persist(cx);
         cx.notify();
+    }
+
+    /// The answer to "Save changes to Untitled?": 0 cancel, 1 don't save, 2 save.
+    fn finish_close_prompt(&mut self, choice: u8, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.close_prompt.take() else { return };
+        cx.notify();
+        let Some(index) = self.tabs.iter().position(|tab| *tab == view) else { return };
+        match choice {
+            2 => {
+                self.active = index;
+                self.save_as(window, cx);
+            }
+            1 => {
+                // Clean now, so closing doesn't ask again.
+                view.update(cx, |view, _| view.saved_text = view.text.clone());
+                self.close_tab(index, window, cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// GTK's "Move tab to new window": the note opens in a window of its
+    /// own, unsaved words and all, and leaves this one.
+    fn detach_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.len() < 2 {
+            return;
+        }
+        let Some(view) = self.current().cloned() else { return };
+        let tab = {
+            let view = view.read(cx);
+            crate::session::Tab { path: view.path.clone(), draft: view.dirty().then(|| view.text.clone()) }
+        };
+        let folder = self.folder.clone();
+        // Clean here, so leaving this window neither saves nor asks.
+        view.update(cx, |view, _| view.saved_text = view.text.clone());
+        let index = self.active;
+        self.tabs.remove(index);
+        self.active = self.active.min(self.tabs.len() - 1);
+        self.focus_note(window, cx);
+        self.persist(cx);
+        cx.notify();
+        crate::open_window(Vec::new(), folder, vec![tab], cx);
     }
 
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -526,18 +577,52 @@ impl Workspace {
         self.pick_and_export(crate::export::Format::Pdf, options, false, window, cx);
     }
 
+    fn close_prompt_modal(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let view = self.close_prompt.as_ref()?;
+        let title = format!("Save changes to {}?", view.read(cx).title());
+        Some(self.choice_modal(
+            "close-prompt",
+            title,
+            "Your words will be lost if you don't save them.",
+            ["Cancel", "Don't Save", "Save…"],
+            cx,
+            |this, choice, window, cx| this.finish_close_prompt(choice, window, cx),
+        ))
+    }
+
     fn pdf_review_prompt(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (count, _) = self.pdf_review.as_ref()?;
-        let p = &self.palette;
         let title = if *count == 1 { "1 LaTeX issue found".to_owned() } else { format!("{count} LaTeX issues found") };
-        let button = |id: &'static str, label: &'static str, kind: u8| {
+        Some(self.choice_modal(
+            "pdf-review",
+            title,
+            "Some formulas may print as raw TeX. Repair them before exporting, or export the note as it is.",
+            ["Cancel", "Export anyway", "Repair & Export"],
+            cx,
+            |this, choice, window, cx| this.finish_pdf_review(choice, window, cx),
+        ))
+    }
+
+    /// A Material dialog with three answers: a text button (0, also a click
+    /// outside), a tonal one (1) and the filled main one (2).
+    fn choice_modal(
+        &self,
+        id: &'static str,
+        title: String,
+        body: &'static str,
+        labels: [&'static str; 3],
+        cx: &mut Context<Self>,
+        answer: fn(&mut Self, u8, &mut Window, &mut Context<Self>),
+    ) -> AnyElement {
+        let p = &self.palette;
+        let button = |index: usize, kind: u8| {
             let (bg, fg) = match kind {
                 2 => (Some(p.primary), p.on_primary),
                 1 => (Some(p.secondary_container), p.on_secondary_container),
                 _ => (None, p.primary),
             };
             div()
-                .id(id)
+                .id((id, index))
                 .h(px(44.0))
                 .px(px(20.0))
                 .flex()
@@ -548,48 +633,39 @@ impl Workspace {
                 .font_weight(FontWeight(650.0))
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.92))
-                .child(label)
+                .child(labels[index])
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| answer(this, kind, window, cx)))
         };
-        Some(
-            div()
-                .id("pdf-review-scrim")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(Palette::alpha(gpui::black(), 0.32))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.finish_pdf_review(0, window, cx)))
-                .child(
-                    div()
-                        .w(px(490.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(20.0))
-                        .p(px(24.0))
-                        .rounded(px(28.0))
-                        .bg(p.surface_high)
-                        .shadow_lg()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(div().text_size(px(22.0)).font_weight(FontWeight(700.0)).child(title))
-                        .child("Some formulas may print as raw TeX. Repair them before exporting, or export the note as it is.")
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap(px(8.0))
-                                .child(button("pdf-review-cancel", "Cancel", 0).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.finish_pdf_review(0, window, cx))))
-                                .child(button("pdf-review-anyway", "Export anyway", 1).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.finish_pdf_review(1, window, cx))))
-                                .child(button("pdf-review-repair", "Repair & Export", 2).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.finish_pdf_review(2, window, cx)))),
-                        )
-                        .with_animation(
-                            "pdf-review-in",
-                            Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
-                            |el, delta| el.opacity(delta),
-                        ),
-                )
-                .into_any_element(),
-        )
+        div()
+            .id(id)
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(Palette::alpha(gpui::black(), 0.32))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| answer(this, 0, window, cx)))
+            .child(
+                div()
+                    .w(px(490.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(20.0))
+                    .p(px(24.0))
+                    .rounded(px(28.0))
+                    .bg(p.surface_high)
+                    .shadow_lg()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(div().text_size(px(22.0)).font_weight(FontWeight(700.0)).child(title))
+                    .child(body)
+                    .child(div().flex().justify_end().gap(px(8.0)).child(button(0, 0)).child(button(1, 1)).child(button(2, 2)))
+                    .with_animation(
+                        (id, 9usize),
+                        Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
+                        |el, delta| el.opacity(delta),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn pick_and_export(&mut self, format: crate::export::Format, options: serde_json::Value, sharing: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -1139,6 +1215,7 @@ impl Render for Workspace {
         let repair = self.repair.as_ref().map(|(view, _)| view.clone());
         let export = self.export.as_ref().map(|(view, _)| view.clone());
         let pdf_review = self.pdf_review_prompt(cx);
+        let close_prompt = self.close_prompt_modal(cx);
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
@@ -1238,6 +1315,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &QuickSwitcher, window, cx| this.open_switcher(window, cx)))
             .on_action(cx.listener(|this, _: &SearchFolder, window, cx| this.open_folder_search(window, cx)))
             .on_action(cx.listener(|this, _: &ReviewRepairs, window, cx| this.open_repairs(window, cx)))
+            .on_action(cx.listener(|this, _: &DetachTab, window, cx| this.detach_tab(window, cx)))
             .on_action(cx.listener(|this, _: &TypewriterScroll, window, cx| {
                 let on = !crate::settings::typewriter();
                 crate::settings::set_typewriter(on);
@@ -1276,6 +1354,7 @@ impl Render for Workspace {
             .children(repair)
             .children(export)
             .children(pdf_review)
+            .children(close_prompt)
             .child(self.snackbars.clone())
     }
 }

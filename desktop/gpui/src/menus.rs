@@ -30,6 +30,8 @@ pub fn set(cx: &mut App) {
             MenuItem::action("Save", Save),
             MenuItem::action("Save As…", SaveAs),
             MenuItem::separator(),
+            MenuItem::action("Move Tab to New Window", DetachTab),
+            MenuItem::separator(),
             MenuItem::action("Export PDF…", ExportPdf),
         ]),
         Menu::new("Edit").items([
@@ -68,6 +70,7 @@ pub fn set(cx: &mut App) {
         Menu::new("Window").items([
             MenuItem::action("Move Tab Left", MoveTabLeft),
             MenuItem::action("Move Tab Right", MoveTabRight),
+            MenuItem::action("Move Tab to New Window", DetachTab),
         ]),
     ]);
 }

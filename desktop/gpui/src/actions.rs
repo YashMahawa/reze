@@ -22,7 +22,7 @@ actions!(
         NewWindow, NewNote, Open, OpenFolder, Save, SaveAs, Find, Replace, FindNext, FindPrevious, FindWord, FindRegex,
         QuickSwitcher, SearchFolder, CloseTab, NextTab, PreviousTab, MoveTabLeft, MoveTabRight, ReopenTab, Tab1, Tab2,
         Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, CloseWindow, Settings, Fullscreen, TypewriterScroll, ModeLive,
-        ModeSource, ModeRead, ModeSplit, ToggleSidebar, ExportPdf, Quit, About, ReviewRepairs
+        ModeSource, ModeRead, ModeSplit, ToggleSidebar, ExportPdf, Quit, About, ReviewRepairs, DetachTab
     ]
 );
 
@@ -70,6 +70,7 @@ pub fn app_action(id: &str) -> Option<Box<dyn gpui::Action>> {
         "mode_split" => Box::new(ModeSplit),
         "export_pdf" => Box::new(ExportPdf),
         "review_repairs" => Box::new(ReviewRepairs),
+        "detach_tab" => Box::new(DetachTab),
         "toggle_sidebar" => Box::new(ToggleSidebar),
         "open_folder" => Box::new(OpenFolder),
         _ => return None,

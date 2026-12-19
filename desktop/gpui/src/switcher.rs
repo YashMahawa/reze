@@ -47,6 +47,7 @@ pub fn commands() -> Vec<Candidate> {
     let mut commands = vec![
         Candidate::command("Export PDF…", "export_pdf", String::new()),
         Candidate::command("Review LaTeX repairs", "review_repairs", String::new()),
+        Candidate::command("Move to new window", "detach_tab", String::new()),
         Candidate::command("Open folder…", "open_folder", String::new()),
         Candidate::command("Show or hide the sidebar", "toggle_sidebar", String::new()),
     ];
