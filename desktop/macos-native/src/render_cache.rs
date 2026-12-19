@@ -522,27 +522,24 @@ thread_local! {
             fonts.set_serif_family("Times New Roman");
             fonts.set_monospace_family("Menlo");
         }
-        // Elsewhere (the GPUI build on Linux) the generic families as
-        // fontconfig resolves them, as the GTK app picks them, so unstyled
-        // SVG text draws in the serif face a browser would use.
+        // GPUI outside macOS: use fontdb's system aliases when installed,
+        // then choose a known installed family without launching fc-match.
         #[cfg(not(target_os = "macos"))]
         {
+            use usvg::fontdb::{Database, Family, Query};
             let fonts = options.fontdb_mut();
             fonts.load_system_fonts();
-            let pick = |fonts: &usvg::fontdb::Database, generic: &str, fallbacks: &[&str]| {
-                std::process::Command::new("fc-match")
-                    .args(["-f", "%{family[0]}", generic])
-                    .output()
-                    .ok()
-                    .and_then(|output| String::from_utf8(output.stdout).ok())
-                    .filter(|family| !family.trim().is_empty())
-                    .into_iter()
-                    .chain(fallbacks.iter().map(|family| (*family).to_owned()))
-                    .find(|family| fonts.faces().any(|face| face.families.iter().any(|(name, _)| name == family)))
+            let pick = |fonts: &Database, generic: Family<'_>, fallbacks: &[&str]| {
+                std::iter::once(generic)
+                    .chain(fallbacks.iter().copied().map(Family::Name))
+                    .find_map(|family| {
+                        let id = fonts.query(&Query { families: &[family], ..Default::default() })?;
+                        Some(fonts.face(id)?.families.first()?.0.clone())
+                    })
             };
-            let serif = pick(fonts, "serif", &["Noto Serif", "DejaVu Serif", "Liberation Serif"]);
-            let sans = pick(fonts, "sans-serif", &["Noto Sans", "DejaVu Sans", "Liberation Sans"]);
-            let mono = pick(fonts, "monospace", &["Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono"]);
+            let serif = pick(fonts, Family::Serif, &["Noto Serif", "DejaVu Serif", "Liberation Serif"]);
+            let sans = pick(fonts, Family::SansSerif, &["Noto Sans", "DejaVu Sans", "Liberation Sans"]);
+            let mono = pick(fonts, Family::Monospace, &["Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono"]);
             if let Some(family) = &serif {
                 fonts.set_serif_family(family.clone());
             }
