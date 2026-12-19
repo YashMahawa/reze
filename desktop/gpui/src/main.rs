@@ -43,6 +43,7 @@ mod theme;
 mod theme_controls;
 mod tooltip;
 mod viewer;
+mod http;
 mod web_images;
 mod workspace;
 mod youtube;

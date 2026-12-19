@@ -441,18 +441,5 @@ pub fn data_dir() -> Option<PathBuf> {
 
 /// The local time as GTK names recovered copies: "2026-12-19 08.04.05".
 pub fn local_stamp() -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as libc::time_t;
-    let mut parts: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::localtime_r(&now, &mut parts) }.is_null() {
-        return "edits".into();
-    }
-    format!(
-        "{:04}-{:02}-{:02} {:02}.{:02}.{:02}",
-        parts.tm_year + 1900,
-        parts.tm_mon + 1,
-        parts.tm_mday,
-        parts.tm_hour,
-        parts.tm_min,
-        parts.tm_sec
-    )
+    chrono::Local::now().format("%Y-%m-%d %H.%M.%S").to_string()
 }

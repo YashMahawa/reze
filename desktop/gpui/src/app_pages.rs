@@ -182,15 +182,7 @@ fn newer(release: &serde_json::Value, current: &str) -> Result<Option<String>, S
 
 /// Ask GitHub for the latest release: the message Settings shows.
 pub fn check() -> String {
-    let reply = std::process::Command::new("curl")
-        .args(["--silent", "--fail", "--location", "--proto", "=https", "--connect-timeout", "5", "--max-time", "15", "--max-filesize", "1000000"])
-        .args(["-H", "Accept: application/vnd.github+json", "--", LATEST_API])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| output.stdout);
+    let reply = crate::http::get(LATEST_API, 1_000_000, 15, "application/vnd.github+json");
     let current = env!("CARGO_PKG_VERSION");
     match reply {
         None => crate::i18n::tr("Could not reach the update service. Check your connection and try again.").to_owned(),

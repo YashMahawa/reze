@@ -2,7 +2,7 @@
 //! thumbnail image (`![title](https://img.youtube.com/vi/…)`) becomes the
 //! video's best thumbnail filling a 16:9 card with rounded corners, a fade
 //! with the title along the top and YouTube's red play button in the
-//! middle. Thumbnails are fetched once into the shared cache with curl on a
+//! middle. Thumbnails are fetched once into the shared cache on a
 //! worker thread; offline, or with web previews off, the card says so.
 //! The card is drawn as an SVG and rasterised like any figure.
 
@@ -92,19 +92,7 @@ fn fetch(id: &str, path: PathBuf) {
     }
     let id = id.to_owned();
     std::thread::spawn(move || {
-        // --fail: a missing size (404) is no body; YouTube's 200
-        // placeholder is caught by the shared size check.
-        let get = |url: &str| {
-            std::process::Command::new("curl")
-                .args(["--silent", "--fail", "--location", "--proto", "=https", "--connect-timeout", "4", "--max-time", "10"])
-                .args(["--max-filesize", "2000000", "--", url])
-                .stdin(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .output()
-                .ok()
-                .filter(|output| output.status.success())
-                .map(|output| output.stdout)
-        };
+        let get = |url: &str| crate::http::get(url, 2_000_000, 10, "*/*");
         let output = smd_document::editing::youtube_best_thumbnail(&id, get);
         let saved = output.is_some_and(|output| {
             if let Some(parent) = path.parent() {

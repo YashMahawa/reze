@@ -15,6 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 futures = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["x11", "wayland"] }
 gpui-material-components = "0.7.0"

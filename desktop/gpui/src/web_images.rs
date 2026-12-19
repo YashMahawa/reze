@@ -1,6 +1,6 @@
 //! Pictures linked from the web (`![…](https://…)`), as GTK shows them:
 //! with Writing › Show web images on (the default), each is fetched once
-//! with curl into the shared cache (`smd_portable::web_image_dir`) and then
+//! into the shared cache (`smd_portable::web_image_dir`) and then
 //! drawn like a local picture; meanwhile, when it fails or with the setting
 //! off, a card shows its description and the site. Nothing else is fetched.
 
@@ -14,17 +14,8 @@ pub fn enabled() -> bool {
     crate::settings::flag("webImages", true)
 }
 
-/// System curl with no user options or URL globs, HTTPS only (the AppKit
-/// and Windows apps' flags).
 fn fetch(url: &str) -> Option<Vec<u8>> {
-    let output = std::process::Command::new(if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" })
-        .args(["--disable", "--globoff", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https"])
-        .args(["--max-filesize", "26214400", "--max-time", "20", "--location", "--max-redirs", "3", "--", url])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    output.status.success().then_some(output.stdout)
+    crate::http::get(url, 25 * 1024 * 1024, 20, "*/*")
 }
 
 /// What a web picture shows now: the cached file, or a card to draw.
