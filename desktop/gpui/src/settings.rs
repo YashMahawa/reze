@@ -85,3 +85,8 @@ pub fn latex_autofix() -> bool {
 pub fn youtube_cards() -> bool {
     flag("youtubeCards", true)
 }
+
+/// Line numbers beside Source (GTK's Source › LineNumbers, on by default).
+pub fn line_numbers() -> bool {
+    flag("lineNumbers", true)
+}

@@ -1615,6 +1615,10 @@ impl Element for PageElement {
                 }
             }
             crate::page::paint(&pane.page, &pane.layout, origin, bounds, window, cx);
+            // GTK's line numbers in Source (and Split's source side).
+            if kind == PaneKind::Editor && matches!(view.mode, Mode::Source | Mode::Split) && crate::settings::line_numbers() {
+                paint_line_numbers(view, origin, bounds, window, cx);
+            }
             // Selection.
             let selection = match kind {
                 PaneKind::Editor => view.selection.clone(),
@@ -1647,6 +1651,42 @@ impl Element for PageElement {
 }
 
 const SIDE_PAD: f32 = 28.0;
+
+/// Each source line's number, right-aligned in the margin left of the
+/// text, the caret's line in the accent colour.
+fn paint_line_numbers(view: &NoteView, origin: Point<Pixels>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let pane = &view.editor;
+    let size = 13.0 * view.zoom;
+    let font = gpui::Font { family: crate::fonts::MONO.into(), ..gpui::font(crate::fonts::MONO) };
+    let caret = view.caret();
+    let (top, bottom) = (f32::from(bounds.top()), f32::from(bounds.bottom()));
+    let mut line = 1usize;
+    let mut counted = 0usize;
+    let mut last_start = usize::MAX;
+    for item in &pane.page.items {
+        let start = item.source.start.min(view.text.len());
+        if start == last_start || (start > 0 && view.text.as_bytes().get(start - 1) != Some(&b'\n')) {
+            continue;
+        }
+        last_start = start;
+        line += view.text[counted..start].bytes().filter(|&b| b == b'\n').count();
+        counted = start;
+        let (_, y, h) = pane.layout.caret(&pane.page, start);
+        let y = f32::from(origin.y) + y;
+        if y + h < top || y > bottom {
+            continue;
+        }
+        let end = view.text[start..].find('\n').map_or(view.text.len(), |at| start + at);
+        let current = (start..=end).contains(&caret);
+        let color = if current { view.palette.primary } else { Palette::alpha(view.palette.muted, 0.7) };
+        let text = SharedString::from(line.to_string());
+        let run = gpui::TextRun { len: text.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
+        let shaped = window.text_system().shape_line(text, px(size), &[run], None);
+        let x = f32::from(origin.x) - 18.0 - f32::from(shaped.width);
+        let baseline_y = y + (h - size * 1.2) / 2.0;
+        let _ = shaped.paint(point(px(x), px(baseline_y)), px(size * 1.2), gpui::TextAlign::Left, None, window, cx);
+    }
+}
 
 fn paint_pattern(pattern: &crate::palette::Pattern, bounds: Bounds<Pixels>, scroll: f32, window: &mut Window) {
     let step = pattern.spacing.max(8.0);

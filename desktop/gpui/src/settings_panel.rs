@@ -281,6 +281,14 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             cx,
         ))
         .child(tile(
+            "writing-numbers",
+            "lineNumbers",
+            "Line numbers in Source",
+            "Number every line in Source and Split.",
+            crate::settings::line_numbers(),
+            cx,
+        ))
+        .child(tile(
             "writing-pairs",
             "autoPair",
             "Auto-pair brackets and quotes",
