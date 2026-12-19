@@ -23,4 +23,10 @@ class NoteTest {
         assertEquals(220f, state.copy(fullscreen = true).zoom)
         assertEquals(110f, state.copy(fullscreen = true).copy(fullscreen = false).zoom)
     }
+    @Test fun readsPageMagnificationIsTheSameInAndOutOfFullscreen() {
+        // Going full screen only hides the chrome: the page keeps its size.
+        val state = StudioState(readerScale = 90f, fullscreenReaderScale = 100f)
+        assertEquals(90f, state.readerMagnification)
+        assertEquals(90f, state.copy(fullscreen = true).readerMagnification)
+    }
 }
