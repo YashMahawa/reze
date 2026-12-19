@@ -575,7 +575,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     let em = builder.cx.size;
     let palette = builder.cx.palette;
     let mut base = builder.cx.body();
-    let (mut above, mut below, mut leading) = (0.0, 1.0 * em, builder.cx.leading);
+    let (mut above, mut below, mut leading) = (0.95 * em, 0.95 * em, builder.cx.leading);
     if block.kind == BlockKind::Heading {
         let (scale, weight, heading_leading, a, b) = HEADINGS[(block.level.clamp(1, 6) - 1) as usize];
         base.size = em * scale;
@@ -583,10 +583,11 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
         base.color = palette.heading;
         above = a * base.size;
         below = b * base.size;
-        leading = heading_leading;
+        if block.level <= 3 { leading = heading_leading; }
     }
     let list_indent = 36.0 * f32::from(block.list_depth);
     if block.list_depth > 0 {
+        above = 0.0;
         below = 0.35 * em;
     }
     // Callout titles: the first line of the callout's first block.
@@ -595,7 +596,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     let start = builder.page.text.len();
     let mut first_text = true;
     let mut in_title = title;
-    let flush_figures: Vec<(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>)> = Vec::new();
+    let flush_figures: Vec<(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32)> = Vec::new();
     let mut figures = flush_figures;
     let mut done = false;
     for run in runs {
@@ -609,7 +610,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     let look = builder.cx.mono(0.9);
                     lines.push(para(vec![Piece::Text { text: tex.clone().into(), source: source.start..source.end - 1, look, replaced: false, link: None }], 1.4, em));
                 } else {
-                    figures.push((content, (w, h), None, source, None));
+                    figures.push((content, (w, h), None, source, None, display_gap(em)));
                 }
             }
             RunKind::Image => {
@@ -618,7 +619,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 let label = if run.text.is_empty() { "[Image]".to_owned() } else { format!("[{}]", run.text) };
                 let source = builder.push_text(&format!("{label}\n"));
                 match picture {
-                    Some((content, natural)) => figures.push((content, natural, run.link.clone().map(Into::into), source, builder.cx.viewable.take())),
+                    Some((content, natural)) => figures.push((content, natural, run.link.clone().map(Into::into), source, builder.cx.viewable.take(), 0.8 * em)),
                     None => {
                         let mut look = base.clone();
                         look.color = palette.muted;
@@ -724,8 +725,8 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
             item.underline = Some(palette.outline);
         }
     }
-    for (content, natural, link, source, view) in figures {
-        builder.item(ItemKind::Figure { content, natural, caption: None, link, view }, source, 0.7 * em, 0.7 * em, left);
+    for (content, natural, link, source, view, gap) in figures {
+        builder.item(ItemKind::Figure { content, natural, caption: None, link, view }, source, gap, gap, left);
     }
 }
 
@@ -1069,3 +1070,6 @@ pub fn folder_of(path: Option<&Path>) -> Option<PathBuf> {
 
 #[allow(dead_code)]
 fn keep(_: Arc<()>) {}
+
+/// GTK display math reserves an em of margin and 0.6em + 5px for the strut.
+pub fn display_gap(em: f32) -> f32 { 1.6 * em + 5.0 }

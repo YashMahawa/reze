@@ -155,9 +155,14 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                     let (scale, weight, leading, a, b) = HEADINGS[(level.clamp(1, 6) - 1) as usize];
                     if flavor == Flavor::Live {
                         base.size = em * scale;
-                        paragraph.leading = leading;
-                        above = a * base.size * 0.6;
-                        below = b * base.size * 0.4;
+                        if level <= 3 { paragraph.leading = leading; }
+                        // A blank editor line remains selectable. Count it toward the
+                        // collapsed heading margin instead of adding the gap twice.
+                        let blank = 0.55 * em * cx.leading;
+                        let before = text[..line.start].ends_with("\n\n");
+                        let after = text[line.end..].starts_with("\n\n");
+                        above = (a * base.size - if before { blank } else { 0.0 }).max(0.0);
+                        below = (b * base.size - if after { blank } else { 0.0 }).max(0.0);
                     }
                     base.weight = FontWeight(f32::from(weight));
                     base.color = palette.heading;
@@ -419,8 +424,9 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
         }
         LiveElement::Steps(_) => return None,
     };
-    item.above = 0.8 * em;
-    item.below = 0.8 * em;
+    let gap = if matches!(element, LiveElement::Formula(_)) { read::display_gap(em) } else { 0.8 * em };
+    item.above = gap;
+    item.below = gap;
     item.source = range;
     Some(item)
 }

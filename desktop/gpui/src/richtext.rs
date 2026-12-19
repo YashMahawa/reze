@@ -446,34 +446,18 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     let mut previous_end = start;
     let empty = paragraph.empty_size.max(1.0);
     for line in &mut lines {
-        let (mut ascent, mut descent) = (0.0f32, 0.0f32);
-        let mut text_size = 0.0f32;
+        let mut ink = LineInk::default();
         for fragment in &line.fragments {
             match &fragment.kind {
-                FragmentKind::Text { ascent: a, descent: d, shift, .. } => {
-                    ascent = ascent.max(a + shift.max(0.0));
-                    descent = descent.max(d - shift.min(0.0));
-                    text_size = text_size.max(a + d);
-                }
-                FragmentKind::Box { height, descent: d, .. } => {
-                    ascent = ascent.max(height - d);
-                    descent = descent.max(*d);
-                }
+                FragmentKind::Text { ascent, descent, shift, .. } => ink.text(*ascent, *descent, *shift),
+                FragmentKind::Box { height, descent, .. } => ink.inline(*height, *descent),
                 FragmentKind::Hidden => {}
             }
         }
-        if ascent + descent <= 0.0 {
-            ascent = empty * 0.8;
-            descent = empty * 0.2;
-            text_size = empty;
-        }
-        let natural = ascent + descent;
-        let leading = paragraph.leading.max(1.0);
-        let height = (text_size * leading).max(natural + (leading - 1.0) * text_size * 0.5);
-        let extra = height - natural;
+        let (height, baseline) = ink.metrics(empty, paragraph.leading);
         line.y = y;
         line.height = height;
-        line.baseline = extra / 2.0 + ascent;
+        line.baseline = baseline;
         let first = line.fragments.first().map_or(previous_end, |f| f.source.start);
         let last = line.fragments.iter().map(|f| f.source.end).max().unwrap_or(first);
         line.source = first..last.max(first);
@@ -769,5 +753,69 @@ mod tests {
         assert_eq!(super::strong_direction("(كل"), Some(true));
         assert_eq!(super::strong_direction("]( "), None);
         assert_eq!(super::mirror_brackets("](x)"), "[)x(");
+    }
+}
+
+/// Track both extremes independently. A tall numerator and a deep
+/// denominator may belong to different inline objects on the same line.
+#[derive(Default)]
+struct LineInk {
+    ascent: f32,
+    descent: f32,
+    text_size: f32,
+    has_image: bool,
+}
+
+impl LineInk {
+    fn text(&mut self, ascent: f32, descent: f32, shift: f32) {
+        self.ascent = self.ascent.max(ascent + shift.max(0.0));
+        self.descent = self.descent.max(descent - shift.min(0.0));
+        self.text_size = self.text_size.max(ascent + descent);
+    }
+
+    fn inline(&mut self, height: f32, descent: f32) {
+        self.ascent = self.ascent.max(height - descent);
+        self.descent = self.descent.max(descent);
+        self.has_image |= height > 0.0;
+    }
+
+    fn metrics(mut self, empty: f32, leading: f32) -> (f32, f32) {
+        if self.ascent + self.descent <= 0.0 {
+            self.text(empty * 0.8, empty * 0.2, 0.0);
+        }
+        let natural = self.ascent + self.descent;
+        let leading = leading.max(1.0);
+        // Keep a pixel on each side even on formula-only lines at tight leading.
+        let minimum = if self.has_image { 2.0 } else { 0.0 };
+        let extra = ((leading - 1.0) * self.text_size * 0.5)
+            .max(self.text_size * leading - natural).max(minimum);
+        (natural + extra, self.ascent + extra * 0.5)
+    }
+}
+
+#[test]
+fn typeset_latex_clears_adjacent_text_and_formula_lines() {
+    use crate::render_cache::{self, FormulaKey, Job, Got};
+    let formulas = [r"\frac{\sqrt{x^2+1}}{1+\frac{1}{y}}", r"\sum_{i=0}^{n} a_i"];
+    for size in [12.0, 18.0, 36.0] {
+        let mut ink = LineInk::default();
+        ink.text(size * 0.8, size * 0.2, size * 0.35);
+        ink.text(size * 0.8, size * 0.2, -size * 0.25);
+        let mut limits = Vec::new();
+        for tex in formulas {
+            let key = FormulaKey::new(tex, false, size.into(), 2.0, [235, 235, 244]);
+            render_cache::run_now(vec![Job::Formula(key)]);
+            let Got::Ready(image) = render_cache::lookup_engine(tex, false) else { panic!("typeset {tex}") };
+            let metrics = render_cache::metrics(&image, size.into());
+            let (h, d) = (metrics.height as f32, metrics.descent as f32);
+            ink.inline(h, d);
+            limits.push((h - d, d));
+        }
+        let (height, baseline) = ink.metrics(size, 1.0);
+        for (above, below) in limits {
+            assert!(baseline - above >= 0.99);
+            assert!(height - baseline - below >= 0.99);
+        }
+        assert!(baseline >= size * 1.15 && height - baseline >= size * 0.45);
     }
 }
