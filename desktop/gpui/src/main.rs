@@ -8,6 +8,7 @@ mod assets;
 mod export;
 mod folder_search;
 mod fonts;
+mod gtk_ini;
 mod live;
 mod material;
 mod menus;

@@ -106,8 +106,18 @@ fn path() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join(FILE))
 }
 
-/// The saved appearance, or `{}` when there is none (or it is unreadable).
+/// The saved settings: the JSON file, with (on Linux) the GTK app's own
+/// file laid over it for the settings that live there.
 pub fn load() -> Value {
+    let mut value = load_json();
+    if !cfg!(target_os = "macos") {
+        crate::gtk_ini::overlay(&mut value);
+    }
+    value
+}
+
+/// The saved appearance, or `{}` when there is none (or it is unreadable).
+fn load_json() -> Value {
     path()
         .filter(|path| std::fs::metadata(path).is_ok_and(|meta| meta.len() <= LIMIT))
         .and_then(|path| std::fs::read(path).ok())
@@ -186,7 +196,11 @@ pub fn set_expressive(on: bool) -> std::io::Result<Value> {
 
 /// Change one key, keeping everything else the GTK app wrote.
 pub fn save(key: &str, next: Value) -> std::io::Result<Value> {
-    let mut value = load();
+    if !cfg!(target_os = "macos") && crate::gtk_ini::mapped(key).is_some() {
+        crate::gtk_ini::save(key, &next)?;
+        return Ok(load());
+    }
+    let mut value = load_json();
     value[key] = next;
     let path = path().ok_or_else(|| std::io::Error::other("no settings folder"))?;
     if let Some(parent) = path.parent() {

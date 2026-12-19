@@ -14,7 +14,9 @@ pub fn default_mode() -> crate::note_view::Mode {
         Some("source") => Mode::Source,
         Some("read") => Mode::Read,
         Some("split") => Mode::Split,
-        _ => Mode::Live,
+        Some("live") => Mode::Live,
+        // GTK opens notes in Read until a mode is chosen.
+        _ => Mode::Read,
     }
 }
 
