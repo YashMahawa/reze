@@ -59,6 +59,14 @@ pub struct Workspace {
     pub recording: Option<(&'static str, Subscription)>,
     /// A row's message (a refused combination), as GTK shows under it.
     pub shortcut_note: Option<(&'static str, SharedString)>,
+    /// Settings › Updates: the last check's message, and whether one runs.
+    pub update_message: Option<SharedString>,
+    pub update_checking: bool,
+    /// Settings › Storage: the caches' size, the breakdown when shown,
+    /// and the last message.
+    pub storage_bytes: Option<u64>,
+    pub storage_rows: Option<(Vec<(&'static str, crate::app_pages::Class, u64, u64)>, bool)>,
+    pub storage_message: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -100,6 +108,11 @@ impl Workspace {
             folder_search: None,
             recording: None,
             shortcut_note: None,
+            update_message: None,
+            update_checking: false,
+            storage_bytes: None,
+            storage_rows: None,
+            storage_message: None,
             more_open: false,
             repair: None,
             export: None,
@@ -1597,6 +1610,53 @@ impl Workspace {
 
     pub fn set_settings_page(&mut self, page: usize, cx: &mut Context<Self>) {
         self.settings_page = page;
+        cx.notify();
+    }
+
+    /// Settings › Updates › Check for updates, off the main thread.
+    pub fn check_updates(&mut self, cx: &mut Context<Self>) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        self.update_message = Some("Asking GitHub for the latest release…".into());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let message = cx.background_executor().spawn(async { crate::app_pages::check() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.update_checking = false;
+                this.update_message = Some(message.into());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Settings › Storage: measure the caches (and the breakdown when it shows).
+    pub fn measure_storage(&mut self, details: bool, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let (bytes, rows) = cx
+                .background_executor()
+                .spawn(async move { (crate::app_pages::cache_bytes(), details.then(crate::app_pages::breakdown)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.storage_bytes = Some(bytes);
+                if rows.is_some() {
+                    this.storage_rows = rows;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn clear_storage(&mut self, cx: &mut Context<Self>) {
+        self.storage_message = Some(match crate::app_pages::clear_caches() {
+            Ok(()) => "Cleared. The cache is rebuilt when needed.".into(),
+            Err(error) => format!("Could not clear it: {error}").into(),
+        });
+        let details = self.storage_rows.is_some();
+        self.measure_storage(details, cx);
         cx.notify();
     }
 

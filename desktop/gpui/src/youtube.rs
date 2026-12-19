@@ -34,14 +34,23 @@ pub fn landed() -> u64 {
     LANDED.load(Ordering::Acquire)
 }
 
-/// The shared thumbnail cache: GTK's on Linux, the AppKit app's on macOS.
-fn folder() -> Option<PathBuf> {
+/// The user's cache folder (`~/Library/Caches` on macOS, the XDG one elsewhere).
+pub fn cache_root() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     if cfg!(target_os = "macos") {
-        return Some(home.join("Library/Caches/Reze/youtube"));
+        return Some(home.join("Library/Caches"));
     }
-    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|path| path.is_absolute()).unwrap_or_else(|| home.join(".cache"));
-    Some(cache.join("super-md/youtube"))
+    Some(std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|path| path.is_absolute()).unwrap_or_else(|| home.join(".cache")))
+}
+
+/// The shared thumbnail cache: GTK's on Linux, the AppKit app's on macOS.
+pub fn cache_folder() -> Option<PathBuf> {
+    let root = cache_root()?;
+    Some(if cfg!(target_os = "macos") { root.join("Reze/youtube") } else { root.join("super-md/youtube") })
+}
+
+fn folder() -> Option<PathBuf> {
+    cache_folder()
 }
 
 fn valid(id: &str) -> bool {

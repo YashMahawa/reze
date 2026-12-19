@@ -59,6 +59,8 @@ pub fn render(workspace: &mut Workspace, _window: &mut Window, cx: &mut Context<
         1 => reading(&p, cx),
         2 => writing(&p, cx),
         4 => accessibility(&p, cx),
+        6 => updates(&p, workspace, cx),
+        7 => storage(&p, workspace, cx),
         9 => shortcuts(&p, workspace, cx),
         10 => about(&p),
         _ => section(&p, PAGES[page].0, "This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply.", Vec::new()),
@@ -266,6 +268,100 @@ fn media_card(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         ))
         .child(tiles)
         .into_any_element()
+}
+
+/// GTK's Updates page: the version, a check of the latest published
+/// release, and its page. Nothing is downloaded or installed.
+fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    let checking = workspace.update_checking;
+    let check = crate::chrome::filled_button(
+        "updates-check",
+        "ArrowClockwise",
+        if checking { "Checking…" } else { "Check for updates" },
+        p,
+        crate::chrome::act(cx, |this, _, cx| this.check_updates(cx)),
+    );
+    let open = crate::chrome::labeled_button("updates-open", "Export", "Open latest release on GitHub", p, |_, cx| {
+        cx.open_url(crate::app_pages::RELEASES);
+    });
+    let mut cards = vec![
+        div()
+            .text_color(p.muted)
+            .child("This is an experimental GPUI build from the GPUI-experimental branch. Release builds come from the release page.")
+            .into_any_element(),
+        div().pt(px(8.0)).flex().gap(px(8.0)).child(check).child(open).into_any_element(),
+    ];
+    if let Some(message) = workspace.update_message.clone() {
+        cards.push(div().pt(px(8.0)).child(message).into_any_element());
+    }
+    section(
+        p,
+        "Updates",
+        &format!("Reze {} (GPUI). Checking asks GitHub for the latest published release; nothing is downloaded or installed.", env!("CARGO_PKG_VERSION")),
+        cards,
+    )
+}
+
+/// GTK's Storage page: what the picture caches take, Clear cache, and a
+/// breakdown of everything Reze keeps on request.
+fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    if workspace.storage_bytes.is_none() {
+        workspace.storage_bytes = Some(0);
+        workspace.measure_storage(false, cx);
+    }
+    let bytes = workspace.storage_bytes.unwrap_or(0);
+    let shown = workspace.storage_rows.is_some();
+    let clear = crate::chrome::filled_button("storage-clear", "X", "Clear cache", p, crate::chrome::act(cx, |this, _, cx| this.clear_storage(cx)));
+    let details = crate::chrome::labeled_button(
+        "storage-details",
+        "Contents",
+        if shown { "Hide details" } else { "Show details" },
+        p,
+        crate::chrome::act(cx, move |this, _, cx| {
+            if shown {
+                this.storage_rows = None;
+                cx.notify();
+            } else {
+                this.measure_storage(true, cx);
+            }
+        }),
+    );
+    let mut cards = vec![
+        div().font_weight(FontWeight(600.0)).child(format!("Cached previews and thumbnails: {}", crate::app_pages::format_bytes(bytes))).into_any_element(),
+        div()
+            .text_color(p.muted)
+            .child("YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.")
+            .into_any_element(),
+        div().pt(px(8.0)).flex().gap(px(8.0)).child(clear).child(details).into_any_element(),
+    ];
+    if let Some(message) = workspace.storage_message.clone() {
+        cards.push(div().text_color(p.muted).child(message).into_any_element());
+    }
+    if let Some((rows, complete)) = &workspace.storage_rows {
+        if !complete {
+            cards.push(div().text_color(p.muted).child("Some folders could not be measured fully.").into_any_element());
+        }
+        let mut list = div().w_full().flex().flex_col().rounded(px(22.0)).bg(p.surface_low).p(px(8.0));
+        for (label, class, bytes, files) in rows {
+            let count = if *files == 1 { "1 file".to_owned() } else { format!("{files} files") };
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .min_h(px(48.0))
+                    .px(px(12.0))
+                    .child(div().flex_1().font_weight(FontWeight(600.0)).child(*label))
+                    .child(div().text_color(p.muted).child(match class {
+                        crate::app_pages::Class::Protected => "Protected",
+                        crate::app_pages::Class::Clearable => "Clearable",
+                    }))
+                    .child(div().text_color(p.muted).child(format!("{} · {count}", crate::app_pages::format_bytes(*bytes)))),
+            );
+        }
+        cards.push(list.into_any_element());
+    }
+    section(p, "App storage", "What Reze keeps on this computer.", cards)
 }
 
 /// GTK's Accessibility page: interface text size, strong focus rings and

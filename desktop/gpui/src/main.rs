@@ -3,6 +3,7 @@
 //! GTK app (`desktop/linux-gtk`) is the reference for every screen.
 
 mod actions;
+mod app_pages;
 mod chrome;
 mod assets;
 mod export;
