@@ -179,6 +179,8 @@ impl Workspace {
     }
 
     fn add_tab(&mut self, view: Entity<NoteView>, window: &mut Window, cx: &mut Context<Self>) {
+        let root = self.folder.clone();
+        view.update(cx, |view, _| view.workspace_root = root);
         let subscription = cx.subscribe_in(&view, window, |this, view, event: &NoteEvent, window, cx| match event {
             NoteEvent::Edited | NoteEvent::Saved => {
                 this.persist(cx);
@@ -351,21 +353,54 @@ impl Workspace {
         }
     }
 
+    /// A link followed from a note, as GTK's follow_link: web and mail
+    /// open outside, `#headings` scroll, notes open (a missing
+    /// `[[New note]]` is made beside this one), pictures open in the viewer.
     fn follow_link(&mut self, view: Entity<NoteView>, target: String, window: &mut Window, cx: &mut Context<Self>) {
-        let target = target.trim().to_owned();
-        if target.starts_with('#') {
-            return;
-        }
-        if target.contains("://") || target.starts_with("mailto:") {
-            cx.open_url(&target);
-            return;
-        }
-        let folder = view.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-        if let Some(path) = crate::layout::picture_path(&target, folder.as_deref()) {
-            let path = if path.extension().is_none() { path.with_extension("md") } else { path };
-            if path.is_file() {
-                self.open_path(&path, window, cx);
+        use crate::links::Destination;
+        match Destination::parse(target.trim()) {
+            Some(Destination::External(uri)) => cx.open_url(&uri),
+            Some(Destination::Heading(heading)) => view.update(cx, |view, cx| view.open_heading(&heading, cx)),
+            Some(Destination::Note { relative, heading }) => {
+                let Some(source) = view.read(cx).path.clone() else { return };
+                let root = self.folder.clone().filter(|folder| source.canonicalize().ok().zip(folder.canonicalize().ok()).is_some_and(|(note, folder)| note.starts_with(folder))).or_else(|| source.parent().map(Path::to_path_buf));
+                let Some(root) = root else { return };
+                // A linked picture opens in the viewer, in its own colours.
+                // Other files are never launched from a note.
+                if let Some(path) = crate::links::resolve_file(&source, &root, &relative) {
+                    let image = std::fs::read(&path).ok().and_then(|bytes| crate::pictures::decode(&bytes));
+                    let title = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                    let viewable = std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: None, pass: None, path: Some(path) });
+                    self.open_viewer(viewable, image, window, cx);
+                    return;
+                }
+                let handle = window.window_handle();
+                cx.spawn(async move |this, cx| {
+                    let found = cx
+                        .background_executor()
+                        .spawn(async move {
+                            crate::links::resolve_link(&source, &root, &relative).map(Ok).or_else(|| {
+                                let path = crate::links::new_note_path(&source, &relative)?;
+                                Some(crate::links::create_note(&path).map(|_| path))
+                            })
+                        })
+                        .await;
+                    let _ = handle.update(cx, |_, window, cx| {
+                        let _ = this.update(cx, |this, cx| match found {
+                            Some(Ok(path)) => {
+                                this.open_path(&path, window, cx);
+                                if let Some(opened) = this.current().cloned() {
+                                    opened.update(cx, |view, cx| view.open_heading(&heading, cx));
+                                }
+                            }
+                            Some(Err(error)) => this.notify_text(crate::i18n::trf("Could not create the note. {error}", &[("error", &error.to_string())]), window, cx),
+                            None => this.notify_text(crate::i18n::tr("Could not find the linked note in this workspace."), window, cx),
+                        });
+                    });
+                })
+                .detach();
             }
+            None => self.notify_text(crate::i18n::tr("This link format is unsupported."), window, cx),
         }
     }
 
@@ -386,6 +421,10 @@ impl Workspace {
 
     fn set_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         self.folder = Some(folder.clone());
+        for tab in &self.tabs {
+            let root = folder.clone();
+            tab.update(cx, |view, _| view.workspace_root = Some(root));
+        }
         self.tree = None;
         cx.spawn(async move |this, cx| {
             let scanned = cx.background_executor().spawn(async move { crate::workspace_tree::Entry::scan(folder, || false) }).await;

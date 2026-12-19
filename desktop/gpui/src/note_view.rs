@@ -158,6 +158,12 @@ pub struct NoteView {
     _proofread: Option<Task<()>>,
     /// Right-click on a misspelling: the word's range, where, suggestions.
     pub spell_menu: Option<(Range<usize>, Point<Pixels>, Vec<String>)>,
+    /// The link under the pointer, where, and since when (hover previews).
+    hover_link: Option<(SharedString, Point<Pixels>, std::time::Instant)>,
+    /// Hover previews of note links: title and excerpt, `None` while read.
+    previews: std::collections::HashMap<String, Option<(String, String)>>,
+    /// Where notes are looked up from (the window's folder).
+    pub workspace_root: Option<PathBuf>,
     autosave: Option<Task<()>>,
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
@@ -213,6 +219,9 @@ impl NoteView {
             proofread_for: None,
             _proofread: None,
             spell_menu: None,
+            hover_link: None,
+            previews: Default::default(),
+            workspace_root: None,
             autosave: None,
             disk: None,
             zoom: 1.0,
@@ -413,6 +422,88 @@ impl NoteView {
             }
         }
         cx.notify();
+    }
+
+    // ---- Link previews -------------------------------------------------------
+
+    /// The pointer moved with no button down: track the link under it, and
+    /// show its preview once it rests there (GTK's link tooltips).
+    fn hover(&mut self, kind: PaneKind, position: Point<Pixels>, cx: &mut Context<Self>) {
+        // Read shows links; the editor's are links too in Live and Source.
+        let at = self.page_point(kind, position);
+        let pane = self.pane(kind);
+        let link = pane.layout.link_at(&pane.page, at).filter(|link| {
+            ![crate::read::DETAILS_LINK, crate::read::STEP_LINK, crate::read::RUN_LINK, crate::read::COPY_LINK].iter().any(|prefix| link.starts_with(prefix))
+        });
+        match (link, &self.hover_link) {
+            (None, None) => {}
+            (None, Some(_)) => {
+                self.hover_link = None;
+                cx.notify();
+            }
+            (Some(link), Some((current, _, _))) if *current == link => {}
+            (Some(link), _) => {
+                self.hover_link = Some((link, position, std::time::Instant::now()));
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_millis(520)).await;
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+                cx.notify();
+            }
+        }
+    }
+
+    /// A link's preview: a note's name and opening text (or its heading's
+    /// section), a heading's name, or a web link's address.
+    fn link_preview(&mut self, href: &str, cx: &mut Context<Self>) -> Option<(String, String)> {
+        use crate::links::Destination;
+        match Destination::parse(href)? {
+            Destination::External(uri) => Some((uri, String::new())),
+            Destination::Heading(heading) => Some((format!("# {heading}"), String::new())),
+            Destination::Note { relative, heading } => {
+                if let Some(entry) = self.previews.get(href) {
+                    return entry.clone();
+                }
+                let source = self.path.clone()?;
+                let root = self.workspace_root.clone().or_else(|| source.parent().map(Path::to_path_buf))?;
+                self.previews.insert(href.to_owned(), None);
+                let key = href.to_owned();
+                cx.spawn(async move |this, cx| {
+                    let entry = cx.background_executor().spawn(async move { crate::links::preview(&source, &root, &relative, &heading) }).await;
+                    let _ = this.update(cx, |view, cx| {
+                        view.previews.insert(key, Some(entry));
+                        cx.notify();
+                    });
+                })
+                .detach();
+                None
+            }
+        }
+    }
+
+    fn link_preview_view(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let (href, at, since) = self.hover_link.clone()?;
+        if since.elapsed() < std::time::Duration::from_millis(500) || self.spell_menu.is_some() || self.selecting.is_some() {
+            return None;
+        }
+        let (title, excerpt) = self.link_preview(&href, cx)?;
+        let p = self.palette.clone();
+        let card = gpui::div()
+            .max_w(px(420.0))
+            .px(px(12.0))
+            .py(px(9.0))
+            .rounded(px(10.0))
+            .bg(gpui::hsla(0.0, 0.0, 0.16, 0.97))
+            .text_color(gpui::hsla(0.0, 0.0, 0.96, 1.0))
+            .text_size(crate::theme::ui(13.0))
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(gpui::div().font_weight(gpui::FontWeight(700.0)).child(title))
+            .when(!excerpt.is_empty(), |d| d.child(gpui::div().line_height(gpui::relative(1.35)).child(excerpt)));
+        let _ = p;
+        Some(gpui::deferred(gpui::anchored().position(at + gpui::point(px(12.0), px(18.0))).snap_to_window_with_margin(px(8.0)).child(card)).with_priority(1).into_any_element())
     }
 
     fn spell_menu_view(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -1146,6 +1237,7 @@ impl NoteView {
     // ---- Mouse ------------------------------------------------------------
 
     fn mouse_down(&mut self, kind: PaneKind, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.hover_link = None;
         window.focus(&self.focus, cx);
         let at = self.page_point(kind, event.position);
         let pane = self.pane(kind);
@@ -1217,6 +1309,9 @@ impl NoteView {
     }
 
     fn mouse_move(&mut self, kind: PaneKind, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if event.pressed_button.is_none() {
+            self.hover(kind, event.position, cx);
+        }
         if self.selecting != Some(kind) || event.pressed_button != Some(MouseButton::Left) {
             return;
         }
@@ -1234,6 +1329,7 @@ impl NoteView {
     }
 
     fn scroll_wheel(&mut self, kind: PaneKind, event: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.hover_link = None;
         let line = window.line_height();
         let delta = match event.delta {
             ScrollDelta::Pixels(delta) => f32::from(delta.y),
@@ -1716,6 +1812,45 @@ impl NoteView {
         cx.notify();
     }
 
+    /// Scroll to a heading or `^block` of this note (a link's `#fragment`),
+    /// as GTK's open_heading; waits for the page when it is not laid out yet.
+    pub fn open_heading(&mut self, fragment: &str, cx: &mut Context<Self>) {
+        let fragment = fragment.trim().to_owned();
+        if fragment.is_empty() {
+            return;
+        }
+        let Some(offset) = crate::links::heading_offset(&self.text, &fragment) else {
+            let message = if fragment.starts_with('^') { "Linked block not found." } else { "Linked heading not found." };
+            cx.emit(NoteEvent::Notify(crate::i18n::tr(message).to_owned(), None));
+            return;
+        };
+        self.reveal_offset_when_laid_out(offset, 0, cx);
+    }
+
+    fn reveal_offset_when_laid_out(&mut self, offset: usize, tries: u32, cx: &mut Context<Self>) {
+        let pane = if self.mode == Mode::Read { &self.reader } else { &self.editor };
+        if pane.layout.items.is_empty() && tries < 40 {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+                let _ = this.update(cx, |view, cx| view.reveal_offset_when_laid_out(offset, tries + 1, cx));
+            })
+            .detach();
+            return;
+        }
+        if self.mode == Mode::Read {
+            // Read's items know where their blocks start in the Markdown.
+            let pane = &mut self.reader;
+            let index = pane.page.items.iter().enumerate().filter(|(_, item)| item.anchor.is_some_and(|at| at <= offset)).max_by_key(|(_, item)| item.anchor).map(|(index, _)| index);
+            if let Some(placed) = index.and_then(|index| pane.layout.items.get(index)) {
+                pane.scroll_target = Some((placed.y - 12.0).max(0.0));
+                cx.notify();
+                return;
+            }
+        }
+        let line = self.line_start(offset);
+        self.reveal_source_offset(line, cx);
+    }
+
     // ---- UTF-16 for the platform's input methods ---------------------------
 
     fn to_utf16(&self, offset: usize) -> usize {
@@ -1854,12 +1989,13 @@ impl Render for NoteView {
         }
         let palette = self.palette.clone();
         let entity = cx.entity();
+        let over_link = self.hover_link.is_some();
         let pane = |kind: PaneKind, cx: &mut Context<Self>| {
             gpui::div()
                 .flex_1()
                 .h_full()
                 .min_w(px(0.0))
-                .cursor(CursorStyle::IBeam)
+                .cursor(if over_link && kind == PaneKind::Reader { CursorStyle::PointingHand } else { CursorStyle::IBeam })
                 .on_mouse_down(MouseButton::Left, cx.listener(move |view, event, window, cx| view.mouse_down(kind, event, window, cx)))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, _, cx| view.right_click(kind, event, cx)))
                 .on_mouse_move(cx.listener(move |view, event, window, cx| view.mouse_move(kind, event, window, cx)))
@@ -1940,6 +2076,7 @@ impl Render for NoteView {
                     .child(gpui::div().flex_1().min_h(px(0.0)).child(body)),
             )
             .children(self.spell_menu_view(cx))
+            .children(self.link_preview_view(cx))
     }
 }
 

@@ -13,6 +13,7 @@ mod fonts;
 mod gtk_ini;
 mod i18n;
 mod keymap;
+mod links;
 mod live;
 mod material;
 mod media;
