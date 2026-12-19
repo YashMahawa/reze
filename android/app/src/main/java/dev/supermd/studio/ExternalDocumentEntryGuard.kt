@@ -281,12 +281,12 @@ internal object ExternalDocumentEntryGuard {
         if (!fdPath.startsWith("/")) return
         val cleanFdPath = fdPath.removeSuffix(" (deleted)")
         if (isAllowedGrantedShareFile(context, uri, cleanFdPath)) return
-        require(!isForbiddenExternalPath(context, cleanFdPath)) {
+        require(!isForbiddenDescriptorPath(context, cleanFdPath)) {
             "App-private paths cannot be opened externally"
         }
         val canonicalFdPath = runCatching { File(cleanFdPath).canonicalPath }.getOrNull()
         if (canonicalFdPath != null) {
-            require(!isForbiddenExternalPath(context, canonicalFdPath)) {
+            require(!isForbiddenDescriptorPath(context, canonicalFdPath)) {
                 "App-private paths cannot be opened externally"
             }
         }
@@ -315,6 +315,37 @@ internal object ExternalDocumentEntryGuard {
     internal fun isAppOwnPath(context: Context, rawPath: String): Boolean {
         val normalized = runCatching { Paths.get(rawPath).normalize().toString() }.getOrDefault(rawPath)
         return appPrivateRoots(context).any { isSameOrChildPath(normalized, it) }
+    }
+
+    /**
+     * Whether a file that a content provider handed us (its real path, read
+     * from the open descriptor) must not be read as a note. The check stops a
+     * provider from tricking Reze into reading its own private files or
+     * system files. Another app's private folder is fine here: that app's own
+     * provider opened the file and granted us access, which is how apps such
+     * as Claude, Gmail or a chat app share a document. (A plain `file://` path
+     * is still checked by [isForbiddenExternalPath], which refuses every
+     * app's private folders.)
+     */
+    internal fun isForbiddenDescriptorPath(context: Context, rawPath: String): Boolean {
+        val normalized = runCatching { Paths.get(rawPath).normalize().toString() }.getOrDefault(rawPath)
+        for (sysRoot in listOf("/proc", "/sys", "/dev", "/data/misc")) {
+            if (isSameOrChildPath(normalized, sysRoot)) return true
+        }
+        val pkg = context.packageName
+        if (pkg.isNotBlank()) {
+            for (segment in listOf("/Android/data/$pkg", "/Android/obb/$pkg", "/Android/media/$pkg")) {
+                if (normalized.endsWith(segment) || normalized.contains("$segment/")) return true
+            }
+            // Reze's own data folder by any of its names (/data/data/<pkg>,
+            // /data/user/<n>/<pkg>, /data/user_de/<n>/<pkg>).
+            val ownData = Regex("^/data/(data|user/\\d+|user_de/\\d+)/${Regex.escape(pkg)}(/.*)?$")
+            if (ownData.matches(normalized)) return true
+        }
+        for (privateRoot in appPrivateRoots(context)) {
+            if (isSameOrChildPath(normalized, privateRoot)) return true
+        }
+        return false
     }
 
     internal fun isForbiddenExternalPath(context: Context, rawPath: String): Boolean {
