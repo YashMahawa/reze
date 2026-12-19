@@ -27,7 +27,6 @@ pub struct AgentsPage {
     pub palette: Palette,
     tab: TabKind,
     launcher: Option<String>,
-    runtime: Option<&'static str>,
     added: HashSet<&'static str>,
     adding: HashSet<&'static str>,
     copied: Option<(SharedString, Instant)>,
@@ -80,7 +79,6 @@ impl AgentsPage {
             palette,
             tab: TabKind::Local,
             launcher: crate::agent_clients::launcher_found(),
-            runtime: None,
             added: HashSet::new(),
             adding: HashSet::new(),
             copied: None,
@@ -96,41 +94,16 @@ impl AgentsPage {
         page
     }
 
-    /// The runtime's state and which agents already have Reze.
     fn probe(&mut self, cx: &mut Context<Self>) {
-        if self.launcher.is_none() {
-            return;
-        }
         cx.spawn(async move |this, cx| {
-            let (runtime, detected) = cx
-                .background_executor()
-                .spawn(async move {
-                    let runtime = crate::agent_clients::runtime_status();
-                    let detected = crate::agent_clients::launcher_path()
-                        .and_then(|launcher| {
-                            let mut command = std::process::Command::new(launcher);
-                            for name in ["SUPERMD_MCP_TOKEN", "REZE_MCP_TOKEN", "TUNNEL_TOKEN"] {
-                                command.env_remove(name);
-                            }
-                            command.args(["agent", "integrations", "detect"]).output().ok()
-                        })
-                        .and_then(|out| serde_json::from_slice::<serde_json::Value>(&out.stdout).ok());
-                    (runtime, detected)
-                })
-                .await;
+            let added: Vec<_> = cx.background_executor().spawn(async move {
+                CLIENTS.into_iter().filter(|&client| crate::agent_clients::installed(client)).map(|client| client.key()).collect()
+            }).await;
             let _ = this.update(cx, |page, cx| {
-                page.runtime = Some(runtime);
-                if let Some(items) = detected.as_ref().and_then(|value| value["result"].as_array()) {
-                    for client in CLIENTS {
-                        if items.iter().any(|item| item["client"] == client.key() && item["installed"] == true) {
-                            page.added.insert(client.key());
-                        }
-                    }
-                }
+                page.added.extend(added);
                 cx.notify();
             });
-        })
-        .detach();
+        }).detach();
     }
 
     fn copy(&mut self, id: SharedString, text: Option<String>, cx: &mut Context<Self>) {
@@ -319,15 +292,10 @@ impl AgentsPage {
     fn local(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette.clone();
         let running = reze_services::agent_bridge::is_running();
-        let mut command_detail = self.launcher.clone().unwrap_or_else(|| tr("Not found. Install Reze with the one-line installer or a package to get the reze command.").to_owned());
-        if let Some(extra) = match self.runtime {
-            Some("ready") => Some(tr("MCP runtime ready.")),
-            Some("missing") => Some(tr("The MCP runtime installs itself on first use (about 30 MB).")),
-            Some("no-python") => Some(tr("Python 3.10 or newer is needed for the MCP server.")),
-            _ => None,
-        } {
-            command_detail = format!("{command_detail}\n{extra}");
-        }
+        let command_detail = match &self.launcher {
+            Some(path) => format!("{path} --live-mcp\n{}", tr("MCP runtime ready.")),
+            None => tr("Not found.").to_owned(),
+        };
         let status = self
             .card()
             .child(self.row().child(self.dot(if running { "on" } else { "off" })).child(self.text_block(tr("Live Agent Access"), tr("Share open tabs with MCP clients configured for Reze"))).child(self.toggle("live-access", running, |page, _, cx| page.switch_live(cx), cx)))
