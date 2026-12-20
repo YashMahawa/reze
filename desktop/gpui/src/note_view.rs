@@ -54,6 +54,14 @@ impl Mode {
         }
     }
 
+    pub fn split_fits(width: f32, scale: f32) -> bool {
+        width >= 720.0 * scale
+    }
+
+    pub fn visible(self, split_available: bool) -> Self {
+        if self == Self::Split && !split_available { Self::Read } else { self }
+    }
+
     pub const ALL: [Mode; 4] = [Mode::Live, Mode::Source, Mode::Read, Mode::Split];
 }
 
@@ -186,6 +194,7 @@ pub struct NoteView {
     pub saved_text: String,
     pub untitled_number: usize,
     pub mode: Mode,
+    split_available: bool,
     revision: u64,
     selection: Range<usize>,
     reversed: bool,
@@ -264,6 +273,7 @@ impl NoteView {
             text,
             untitled_number: 0,
             mode,
+            split_available: true,
             revision: 1,
             selection: 0..0,
             reversed: false,
@@ -458,8 +468,9 @@ impl NoteView {
             return;
         }
         // Keep the reading place: the editor's top line maps to Read's block.
+        let was_reading = self.visible_mode() == Mode::Read;
         self.mode = mode;
-        if mode == Mode::Read {
+        if mode == Mode::Read && !was_reading {
             self.reader.scroll = self.editor.scroll;
         } else {
             self.editor.scroll = self.editor.scroll.max(0.0);
@@ -770,7 +781,7 @@ impl NoteView {
     /// The note's Markdown shown on screen (byte range), for agents'
     /// reading context: the editor's lines in view, or Read's blocks.
     pub fn visible_source(&self) -> Range<usize> {
-        let reading = self.mode == Mode::Read;
+        let reading = self.visible_mode() == Mode::Read;
         let pane = if reading { &self.reader } else { &self.editor };
         let height = f32::from(pane.viewport.size.height).max(1.0);
         let (top, bottom) = (pane.scroll, pane.scroll + height);
@@ -920,7 +931,7 @@ impl NoteView {
     // ---- Editing ----------------------------------------------------------
 
     fn editable(&self) -> bool {
-        self.mode != Mode::Read
+        self.visible_mode() != Mode::Read
     }
 
     /// Replace `range` with `new`, select `select` (absolute offsets after
@@ -1147,8 +1158,8 @@ impl NoteView {
     /// Insert `markdown` at the caret as a paragraph of its own (in Read,
     /// at the end of the note).
     pub fn insert_block(&mut self, markdown: &str, cx: &mut Context<Self>) {
-        let at = if self.mode == Mode::Read { self.text.len() } else { self.selection.start };
-        let end = if self.mode == Mode::Read { at } else { self.selection.end };
+        let at = if self.visible_mode() == Mode::Read { self.text.len() } else { self.selection.start };
+        let end = if self.visible_mode() == Mode::Read { at } else { self.selection.end };
         let before = &self.text[..at];
         let after = &self.text[end..];
         let mut text = String::new();
@@ -1532,9 +1543,6 @@ impl NoteView {
         let offset = pane.layout.offset_at(&pane.page, at);
         self.selecting = Some(kind);
         if kind == PaneKind::Reader {
-            if self.mode == Mode::Split && event.click_count >= 1 {
-                // In Split, a click in Read puts the caret at that block in the source.
-            }
             self.read_selection = offset..offset;
             cx.notify();
             return;
@@ -1642,7 +1650,7 @@ impl NoteView {
         pane.scroll = (pane.scroll - delta).clamp(0.0, max);
         pane.scroll_target = None;
         pane.scroll_frame = None;
-        if self.mode == Mode::Split && crate::settings::split_scroll_sync() {
+        if self.visible_mode() == Mode::Split && crate::settings::split_scroll_sync() {
             self.sync_split(kind);
         }
         cx.notify();
@@ -1810,7 +1818,7 @@ impl NoteView {
     }
 
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == Mode::Read {
+        if self.visible_mode() == Mode::Read {
             self.read_selection = 0..self.reader.page.text.len();
             cx.notify();
             return;
@@ -1945,7 +1953,7 @@ impl NoteView {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        let text = if self.mode == Mode::Read || self.focus_is_reader() {
+        let text = if self.visible_mode() == Mode::Read {
             let range = ordered(self.read_selection.clone());
             self.reader.page.text.get(range).map(str::to_owned)
         } else {
@@ -2085,13 +2093,13 @@ impl NoteView {
         self.slider_zoom(1.0, true, cx);
     }
 
-    fn focus_is_reader(&self) -> bool {
-        self.mode == Mode::Read
+    fn visible_mode(&self) -> Mode {
+        self.mode.visible(self.split_available)
     }
 
     /// Scroll the active pane so `offset` (a source offset) is near the top.
     pub fn reveal_source_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
-        match self.mode {
+        match self.visible_mode() {
             Mode::Read => {
                 // Read's items keep their source blocks in order: find the
                 // heading by its text instead.
@@ -2128,7 +2136,7 @@ impl NoteView {
     }
 
     fn reveal_offset_when_laid_out(&mut self, offset: usize, tries: u32, cx: &mut Context<Self>) {
-        let pane = if self.mode == Mode::Read { &self.reader } else { &self.editor };
+        let pane = if self.visible_mode() == Mode::Read { &self.reader } else { &self.editor };
         if pane.layout.items.is_empty() && tries < 40 {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
@@ -2137,7 +2145,7 @@ impl NoteView {
             .detach();
             return;
         }
-        if self.mode == Mode::Read {
+        if self.visible_mode() == Mode::Read {
             // Read's items know where their blocks start in the Markdown.
             let pane = &mut self.reader;
             let index = pane.page.items.iter().enumerate().filter(|(_, item)| item.anchor.is_some_and(|at| at <= offset)).max_by_key(|(_, item)| item.anchor).map(|(index, _)| index);
@@ -2272,6 +2280,7 @@ pub const TOP_PAD: f32 = 36.0;
 
 impl Render for NoteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.split_available = Mode::split_fits(window.viewport_size().width.into(), crate::theme::interface_scale() as f32);
         self.schedule_proofread(cx);
         // Smooth scrolling toward a target (outline jumps), Expressive motion.
         for kind in [PaneKind::Editor, PaneKind::Reader] {
@@ -2308,12 +2317,10 @@ impl Render for NoteView {
                 .on_pinch(cx.listener(move |view, event, _, cx| view.pinch(kind, event, cx)))
                 .child(PageElement { view: entity.clone(), kind })
         };
-        let allow_split = window.viewport_size().width >= px(720.0 * crate::theme::interface_scale() as f32);
         let mut body = gpui::div().ui_row().size_full();
-        match self.mode {
+        match self.visible_mode() {
             Mode::Live | Mode::Source => body = body.child(pane(PaneKind::Editor, cx)),
             Mode::Read => body = body.child(pane(PaneKind::Reader, cx)),
-            Mode::Split if !allow_split => body = body.child(pane(PaneKind::Reader, cx)),
             Mode::Split => {
                 body = body
                     .child(pane(PaneKind::Editor, cx))
@@ -2745,5 +2752,16 @@ fn horizontal_pan_only_exposes_zoomed_overflow() {
         let (column, limit) = column_geometry(width, 1.0, 2.0, false);
         assert!(limit > 0.0);
         assert_eq!((width - column) / 2.0 + limit, SIDE_PAD);
+    }
+}
+
+#[test]
+fn narrow_split_uses_read_for_input_and_restores_when_widened() {
+    let selected = Mode::Split;
+    for (width, scale, expected) in [(635.0, 1.0, Mode::Read), (900.0, 1.5, Mode::Read), (1080.0, 1.5, Mode::Split)] {
+        let fits = Mode::split_fits(width, scale);
+        assert_eq!(selected.visible(fits), expected);
+        assert_eq!(Mode::Live.visible(fits), Mode::Live);
+        assert_eq!(Mode::Source.visible(fits), Mode::Source);
     }
 }

@@ -993,8 +993,8 @@ impl Workspace {
         let scale = crate::theme::interface_scale() as f32;
         let compact = width < 930.0 * scale;
         let stacked = width < 600.0 * scale;
-        let allow_split = width >= 720.0 * scale;
-        let shown_mode = if mode == Mode::Split && !allow_split { Mode::Read } else { mode };
+        let allow_split = Mode::split_fits(width, scale);
+        let shown_mode = mode.visible(allow_split);
         let mut modes = div().id("mode-strip").min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(6.0));
         for (index, each) in Mode::ALL.into_iter().filter(|each| allow_split || *each != Mode::Split).enumerate() {
             let active = each == shown_mode;
