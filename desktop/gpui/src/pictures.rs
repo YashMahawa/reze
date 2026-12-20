@@ -9,7 +9,7 @@ use std::sync::{Arc, Weak};
 use gpui::RenderImage;
 use resvg::{tiny_skia, usvg};
 
-use crate::render_cache::Png;
+use crate::render_cache::{FormulaKey, Png};
 
 thread_local! {
     static DECODED: RefCell<HashMap<(usize, Option<crate::media::Look>), (Weak<Png>, Weak<RenderImage>)>> = RefCell::new(HashMap::new());
@@ -42,6 +42,60 @@ fn decode_with(bytes: &[u8], look: Option<&crate::media::Look>) -> Option<Arc<Re
 /// A render-cache PNG as a GPUI image (decoded once while it lives).
 pub fn png(png: &Arc<Png>) -> Option<Arc<RenderImage>> {
     png_with(png, None)
+}
+
+// Keep the previous raster on screen until the new size is ready. Only
+// pages own pixels. A closed note must not leave its images pinned here.
+#[derive(Default)]
+struct FormulaPreview {
+    images: HashMap<(bool, [u8; 3]), HashMap<String, Weak<RenderImage>>>,
+    count: usize,
+}
+
+impl FormulaPreview {
+    fn remember(&mut self, key: FormulaKey, image: &Arc<RenderImage>) {
+        if self.count >= 4096 {
+            self.images.clear();
+            self.count = 0;
+        }
+        let entries = self.images.entry((key.display, key.ink)).or_default();
+        if entries.insert(key.tex, Arc::downgrade(image)).is_none() {
+            self.count += 1;
+        }
+    }
+
+    fn get(&self, key: &FormulaKey) -> Option<Arc<RenderImage>> {
+        self.images.get(&(key.display, key.ink))?.get(&key.tex)?.upgrade()
+    }
+}
+
+thread_local! {
+    static FORMULAS: RefCell<FormulaPreview> = RefCell::default();
+}
+
+pub fn formula(key: FormulaKey, source: &Arc<Png>) -> Option<Arc<RenderImage>> {
+    let image = png(source)?;
+    FORMULAS.with(|cache| cache.borrow_mut().remember(key, &image));
+    Some(image)
+}
+
+pub fn previous_formula(key: &FormulaKey) -> Option<Arc<RenderImage>> {
+    FORMULAS.with(|cache| cache.borrow().get(key))
+}
+
+#[test]
+fn formula_preview_tracks_ink_and_style_without_retaining_pixels() {
+    let mut cache = FormulaPreview::default();
+    let key = |text, display, size, ink| FormulaKey::new(text, display, size, 1.0, [ink; 3]);
+    let image = frame(image::RgbaImage::new(1, 1));
+    cache.remember(key("x", true, 18.0, 255), &image);
+    let zoomed = key("x", true, 36.0, 255);
+    assert!(Arc::ptr_eq(&cache.get(&zoomed).unwrap(), &image));
+    assert!(cache.get(&key("x", false, 36.0, 255)).is_none());
+    assert!(cache.get(&key("x", true, 36.0, 0)).is_none());
+    assert!(cache.get(&key("y", true, 36.0, 255)).is_none());
+    drop(image);
+    assert!(cache.get(&zoomed).is_none());
 }
 
 /// A figure's PNG through the Invert or Contrast pass its look asks for.

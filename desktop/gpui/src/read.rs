@@ -186,12 +186,13 @@ impl<'a> Context<'a> {
             return (BoxContent::Empty, 0.0, 0.0, 0.0);
         };
         let content = match render_cache::lookup_formula(&key) {
-            Got::Ready(png) => BoxContent::Image(crate::pictures::png(&png)),
+            Got::Ready(png) => BoxContent::Image(crate::pictures::formula(key, &png)),
             Got::Failed => BoxContent::Empty,
             Got::Missing => {
                 self.waiting = true;
+                let preview = crate::pictures::previous_formula(&key);
                 self.jobs.push(Job::Formula(key));
-                BoxContent::Empty
+                BoxContent::Image(preview)
             }
         };
         (content, metrics.width as f32, metrics.height as f32, metrics.descent as f32)
