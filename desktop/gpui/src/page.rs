@@ -167,6 +167,8 @@ pub struct PageLayout {
 pub const CARD_PAD: f32 = 16.0;
 const CELL_PAD_X: f32 = 14.0;
 const CELL_PAD_Y: f32 = 9.0;
+/// Fixed icon and gap in both Read and Live, independent of text zoom.
+pub const CALLOUT_TITLE_INSET: f32 = 36.0;
 
 impl Page {
     pub fn layout(&self, width: f32, window: &mut Window) -> PageLayout {

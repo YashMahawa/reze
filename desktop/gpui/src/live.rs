@@ -372,7 +372,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         }
         // A callout's title line leaves room for its icon.
         if flavor == Flavor::Live && line_spans.iter().any(|s| s.style == LiveStyle::CalloutTitle) {
-            paragraph.first_indent = em * 1.6;
+            paragraph.first_indent = crate::page::CALLOUT_TITLE_INSET;
         }
         // Keep the newline addressable for hit testing. Reveal the original
         // line boundaries at the caret, just as we reveal Markdown markers.

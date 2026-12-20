@@ -16,7 +16,7 @@ pub struct Preview {
 fn resize(paragraph: &mut Paragraph, ratio: f32) {
     paragraph.empty_size *= ratio;
     paragraph.indent *= ratio;
-    paragraph.first_indent *= ratio;
+    // first_indent reserves fixed-width callout artwork.
     for piece in &mut paragraph.pieces {
         match piece {
             Piece::Text { look, .. } => {
@@ -140,6 +140,7 @@ fn a_drag_keeps_source_ranges_and_only_copies_visible_cards() {
     let mut item = Item::new(
         ItemKind::Text(vec![Paragraph {
             empty_size: 16.0,
+            first_indent: crate::page::CALLOUT_TITLE_INSET,
             ..Default::default()
         }]),
         50..60,
@@ -156,6 +157,7 @@ fn a_drag_keeps_source_ranges_and_only_copies_visible_cards() {
         panic!()
     };
     assert_eq!(lines[0].empty_size, 24.0);
+    assert_eq!(lines[0].first_indent, crate::page::CALLOUT_TITLE_INSET);
     page.cards[4].parent = Some(2);
     let nested = section(&page, 22..25, 1.5);
     assert_eq!(nested.cards.len(), 2);

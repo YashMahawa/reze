@@ -775,7 +775,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     }
     if title {
         if let Some(first) = lines.first_mut() {
-            first.first_indent = 36.0;
+            first.first_indent = crate::page::CALLOUT_TITLE_INSET;
         }
     }
     let left = if block.list_depth > 0 { list_indent - 8.0 } else { 0.0 };
