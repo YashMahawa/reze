@@ -803,7 +803,8 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
         }
     }
     for (content, natural, link, source, view, gap) in figures {
-        builder.item(ItemKind::Figure { content, natural, caption: None, link, view }, source, gap, gap, left);
+        let frame = framed(builder.cx.palette, natural);
+        builder.item(ItemKind::Figure { content, natural, caption: None, link, view, frame }, source, gap, gap, left);
     }
 }
 
@@ -849,7 +850,8 @@ fn code_block(builder: &mut Builder, block: &Block) {
             let label = if language == "mermaid" { "Mermaid diagram" } else { "Diagram" };
             let source = builder.push_text(&format!("{label}\n"));
             let view = builder.cx.viewable.take();
-            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view }, source, 1.2 * em, 1.2 * em, 0.0);
+            let frame = framed(builder.cx.palette, natural);
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, source, 1.2 * em, 1.2 * em, 0.0);
             return;
         }
     }
@@ -1108,7 +1110,8 @@ fn cell_output(builder: &mut Builder, cell: &PyCell, code_look: &Look) {
         if let Some((content, natural)) = builder.cx.figure("svg", &svg, 680.0) {
             let source = builder.push_text("Figure\n");
             let view = builder.cx.viewable.take();
-            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view }, source, 0.6 * em, 0.6 * em, 0.0);
+            let frame = framed(builder.cx.palette, natural);
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, source, 0.6 * em, 0.6 * em, 0.0);
         }
     }
     if let Some(last) = builder.page.items.last_mut() {
@@ -1175,6 +1178,12 @@ pub fn folder_of(path: Option<&Path>) -> Option<PathBuf> {
 
 #[allow(dead_code)]
 fn keep(_: Arc<()>) {}
+
+/// GTK frames a picture or diagram unless it is small (a sized logo or
+/// badge under 200 px): the outline colour, or no frame.
+pub fn framed(palette: &Palette, natural: (f32, f32)) -> Option<Hsla> {
+    (natural.0 >= 200.0 && natural.1 > 24.0).then_some(palette.outline)
+}
 
 /// GTK display math reserves an em of margin and 0.6em + 5px for the strut.
 pub fn display_gap(em: f32) -> f32 { 1.6 * em + 5.0 }

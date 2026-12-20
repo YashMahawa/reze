@@ -529,12 +529,12 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
             if cx.formula_failed(formula.tex.trim(), true) {
                 return None;
             }
-            Item::new(ItemKind::Figure { content, natural: (w, h), caption: None, link: None, view: None }, range.clone())
+            Item::new(ItemKind::Figure { content, natural: (w, h), caption: None, link: None, view: None, frame: None }, range.clone())
         }
         LiveElement::Image { target, title, .. } => {
             let (content, natural) = cx.picture_titled(target, title)?;
             let view = cx.viewable.take();
-            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view }, range.clone())
+            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: crate::read::framed(cx.palette, natural) }, range.clone())
         }
         LiveElement::Diagram { source, mermaid } => {
             // The document parser has already stripped fences and converted
@@ -542,7 +542,7 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
             let language = if *mermaid { "mermaid" } else { "svg" };
             let (content, natural) = cx.figure(language, source, 720.0)?;
             let view = cx.viewable.take();
-            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view }, range.clone())
+            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: crate::read::framed(cx.palette, natural) }, range.clone())
         }
         LiveElement::Table(blocks) => {
             // The table as Read draws it; any click goes back to its Markdown.

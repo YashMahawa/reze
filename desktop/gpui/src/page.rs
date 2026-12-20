@@ -64,7 +64,10 @@ pub enum ItemKind {
     Text(Vec<Paragraph>),
     /// A picture as wide as `natural` allows (scaled down to the column),
     /// centred. `None` while it is drawn.
-    Figure { content: BoxContent, natural: (f32, f32), caption: Option<SharedString>, link: Option<SharedString>, view: Option<std::sync::Arc<Viewable>> },
+    /// `frame`: GTK's photo frame for a picture or diagram, a 12 px rounded
+    /// clip with a 1 px outline in this colour (not for formulas or small
+    /// sized pictures such as badges).
+    Figure { content: BoxContent, natural: (f32, f32), caption: Option<SharedString>, link: Option<SharedString>, view: Option<std::sync::Arc<Viewable>>, frame: Option<Hsla> },
     Table(Table),
     Rule { color: Hsla },
     StepNav(StepNav),
@@ -165,6 +168,8 @@ pub struct PageLayout {
 }
 
 pub const CARD_PAD: f32 = 16.0;
+/// GTK's picture frame corner.
+pub const FRAME_RADIUS: f32 = 12.0;
 const CELL_PAD_X: f32 = 14.0;
 const CELL_PAD_Y: f32 = 9.0;
 /// Fixed icon and gap in both Read and Live, independent of text zoom.
@@ -689,12 +694,21 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     richtext::paint(text, at(placed.x, placed.y + top), clip, window, cx);
                 }
             }
-            (Placed::Figure { width, height }, ItemKind::Figure { content, .. }) => {
+            (Placed::Figure { width, height }, ItemKind::Figure { content, frame, .. }) => {
                 let bounds = Bounds::new(at(placed.x + (placed.width - width) / 2.0, placed.y), size(px(*width), px(*height)));
+                let radius = px(if frame.is_some() { FRAME_RADIUS } else { 8.0 });
                 if matches!(content, BoxContent::Image(None) | BoxContent::Empty) {
-                    window.paint_quad(gpui::fill(bounds, gpui::hsla(0.0, 0.0, 0.5, 0.08)).corner_radii(px(8.0)));
+                    window.paint_quad(gpui::fill(bounds, gpui::hsla(0.0, 0.0, 0.5, 0.08)).corner_radii(radius));
                 }
-                richtext::paint_box(detail(index).unwrap_or(content), bounds, window);
+                match (frame, detail(index).unwrap_or(content)) {
+                    (Some(_), BoxContent::Image(Some(image))) => {
+                        let _ = window.paint_image(bounds, bounds, gpui::Corners::all(radius), image.clone(), 0, false);
+                    }
+                    (_, content) => richtext::paint_box(content, bounds, window),
+                }
+                if let Some(edge) = frame {
+                    window.paint_quad(gpui::outline(bounds, *edge, gpui::BorderStyle::Solid).corner_radii(radius));
+                }
             }
             (Placed::Rule, ItemKind::Rule { color }) => {
                 window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(1.0))), *color));
