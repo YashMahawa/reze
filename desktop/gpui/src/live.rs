@@ -52,7 +52,14 @@ struct Element {
 pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context) -> Page {
     let palette = cx.palette;
     let em = cx.size;
-    let (spans, decorations) = smd_document::live_layout(text, true);
+    let mut breaks = Vec::new();
+    let (spans, decorations) = if flavor == Flavor::Live {
+        smd_document::live_layout_with_breaks(text, true, |end| breaks.push(end))
+    } else {
+        smd_document::live_layout(text, true)
+    };
+    let mut breaks = breaks.into_iter().peekable();
+    let mut previous_prose = false;
     let mut page = Page { text: text.to_owned(), ..Default::default() };
 
     // Live's widgets, by byte range.
@@ -137,6 +144,11 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         if line.start < skip_until {
             continue;
         }
+        while breaks.peek().is_some_and(|end| *end < line.start) {
+            breaks.next();
+        }
+        let continues = previous_prose && breaks.peek() == Some(&line.start);
+        previous_prose = false;
         let line_text = &text[line.clone()];
         remaining = &remaining[remaining.partition_point(|e| e.range.start < line.start)..];
         let (elements, rest) = remaining.split_at(remaining.partition_point(|e| e.range.start <= line.end));
@@ -320,6 +332,22 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         // A callout's title line leaves room for its icon.
         if flavor == Flavor::Live && line_spans.iter().any(|s| s.style == LiveStyle::CalloutTitle) {
             paragraph.first_indent = em * 1.6;
+        }
+        // Keep the newline addressable for hit testing. Reveal the original
+        // line boundaries at the caret, just as we reveal Markdown markers.
+        previous_prose = flavor == Flavor::Live && !is_active && !in_code;
+        if continues && previous_prose {
+            if let Some(Item { kind: ItemKind::Text(rows), source, .. }) = page.items.last_mut() {
+                if let Some(row) = rows.last_mut() {
+                    row.pieces.push(Piece::Text {
+                        text: " ".into(), source: source.end..line.start,
+                        look: base, replaced: true, link: None,
+                    });
+                    row.pieces.extend(paragraph.pieces);
+                    source.end = line.end;
+                    continue;
+                }
+            }
         }
         let mut item = Item::new(ItemKind::Text(vec![paragraph]), line.clone());
         item.above = above;
@@ -611,4 +639,21 @@ fn inactive_heading_has_no_indent_for_hidden_hashes() {
     let page = build(text, Flavor::Live, text.len()..text.len(), &mut cx);
     let ItemKind::Text(lines) = &page.items[0].kind else { panic!() };
     assert_eq!(lines[0].indent, 0.0);
+}
+
+#[test]
+fn live_reflows_soft_breaks_only_in_inactive_prose() {
+    let text = "one\ntwo\nthree  \nfour\n\nend";
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build(text, Flavor::Live, text.len()..text.len(), &mut cx);
+    assert_eq!(page.items[0].source, 0..15);
+    assert_eq!(page.items[1].source, 16..20);
+    let ItemKind::Text(rows) = &page.items[0].kind else { panic!() };
+    assert_eq!(rows[0].pieces[1].source(), 3..4);
+    for (mode, caret) in [(Flavor::Live, 5), (Flavor::Source, text.len())] {
+        let page = build(text, mode, caret..caret, &mut cx);
+        assert_eq!(page.items[0].source, 0..3);
+        assert_eq!(page.items[1].source, 4..7);
+    }
 }

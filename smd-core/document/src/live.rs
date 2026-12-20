@@ -283,6 +283,17 @@ pub fn live_spans(source: &str) -> Vec<LiveSpan> {
 }
 
 pub fn live_layout(source: &str, rich: bool) -> (Vec<LiveSpan>, Vec<LiveDecoration>) {
+    live_layout_with_breaks(source, rich, |_| {})
+}
+
+/// Also report byte offsets after soft breaks in top-level prose, so an
+/// editor can reflow paragraphs without parsing the document a second time.
+pub fn live_layout_with_breaks(
+    source: &str,
+    rich: bool,
+    mut soft_break: impl FnMut(usize),
+) -> (Vec<LiveSpan>, Vec<LiveDecoration>) {
+    let mut prose = false;
     let mut spans = Vec::new();
     let mut decorations = Vec::new();
     let mut quotes = 0;
@@ -296,6 +307,18 @@ pub fn live_layout(source: &str, rich: bool) -> (Vec<LiveSpan>, Vec<LiveDecorati
         let text = &source[range.clone()];
         let line_range = range.start..range.start + text.trim_end_matches(['\r', '\n']).len();
         let delimiter = match event {
+            Event::Start(Tag::Paragraph) => {
+                prose = rich && quotes == 0 && lists == 0;
+                None
+            }
+            Event::End(TagEnd::Paragraph) => {
+                prose = false;
+                None
+            }
+            Event::SoftBreak if prose => {
+                soft_break(range.end);
+                None
+            }
             Event::Start(Tag::BlockQuote(_)) if rich => {
                 if quotes == 0 {
                     decorate_quote(text, range.start, &mut spans);

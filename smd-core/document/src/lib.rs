@@ -10,7 +10,7 @@ extern crate self as smd_document;
 mod live;
 pub use live::{
     task_box,
-    live_elements, live_elements_html, live_layout, live_spans, LiveDecoration, LiveElement, LiveSpan, LiveStyle,
+    live_elements, live_elements_html, live_layout, live_layout_with_breaks, live_spans, LiveDecoration, LiveElement, LiveSpan, LiveStyle,
 };
 #[cfg(feature = "mermaid")]
 pub mod mermaid;
