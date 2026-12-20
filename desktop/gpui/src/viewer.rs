@@ -377,6 +377,7 @@ impl Viewer {
         let label: SharedString = label.into();
         let mut button = div()
             .id(id)
+            .flex_none()
             .h(px(40.0))
             .min_w(px(40.0))
             .ui_row()
@@ -460,12 +461,14 @@ impl Render for Viewer {
             .items_center()
             .justify_between()
             .opacity(fade)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .bg(gpui::linear_gradient(180.0, gpui::linear_color_stop(Palette::alpha(p.surface, 0.82), 0.0), gpui::linear_color_stop(Palette::alpha(p.surface, 0.0), 1.0)))
-            .child(div().text_size(px(15.0)).font_weight(FontWeight(600.0)).text_color(Palette::alpha(p.text, 0.86)).max_w(px(640.0)).truncate().child(self.view.title.clone()))
+            .child(div().text_size(crate::theme::ui(15.0)).font_weight(FontWeight(600.0)).text_color(Palette::alpha(p.text, 0.86)).max_w(px(640.0)).truncate().child(self.view.title.clone()))
             .child(
                 div()
                     .id("viewer-close")
-                    .size(px(34.0))
+                    .flex_none()
+                    .size(px(44.0))
                     .rounded(px(8.0))
                     .ui_row()
                     .items_center()
@@ -483,6 +486,9 @@ impl Render for Viewer {
         let divider = || div().w(px(1.0)).h(px(24.0)).mx(px(4.0)).bg(Palette::alpha(p.text, 0.16));
         let controls = div()
             .id("viewer-controls")
+            .max_w(gpui::relative(0.96))
+            .flex_wrap()
+            .justify_center()
             .ui_row()
             .items_center()
             .gap(px(4.0))
@@ -494,8 +500,9 @@ impl Render for Viewer {
             .border_color(Palette::alpha(p.text, 0.14))
             .shadow_sm()
             .opacity(fade)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(self.button("viewer-out", tr("Zoom out (−)"), Some("Minimize"), |this, _, cx| this.animate_to(this.zoom / 1.25, None, false, cx), cx))
-            .child(div().min_w(px(56.0)).ui_row().justify_center().text_size(px(15.0)).font_weight(FontWeight(600.0)).child(self.percent(scale)))
+            .child(div().min_w(px(56.0)).ui_row().justify_center().text_size(crate::theme::ui(15.0)).font_weight(FontWeight(600.0)).child(self.percent(scale)))
             .child(self.button("viewer-in", tr("Zoom in (+)"), Some("Plus"), |this, _, cx| this.animate_to(this.zoom * 1.25, None, false, cx), cx))
             .child(divider())
             .child(self.button("viewer-fit", tr("Fit"), None, |this, _, cx| this.fit(cx), cx))
@@ -553,8 +560,11 @@ impl Render for Viewer {
                 this.wake(cx);
             }))
             .child(picture)
-            .child(top)
-            .child(div().absolute().bottom(px(18.0)).left_0().right_0().ui_row().justify_center().child(controls))
+            // An invisible control must not intercept the tap that wakes the viewer.
+            .when(fade > 0.0, |d| {
+                d.child(top)
+                    .child(div().absolute().bottom(px(18.0)).left_0().right_0().ui_row().justify_center().child(controls))
+            })
     }
 }
 
