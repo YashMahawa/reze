@@ -1670,7 +1670,9 @@ impl Render for Workspace {
                             .min_w(px(0.0))
                             .h_full()
                             .children(note)
-                            .children(find.map(|bar| div().absolute().top(px(find_y)).ui_end(px(24.0)).child(bar))),
+                            // `occlude`: a click in the bar (e.g. into "Replace with") must not
+                            // also reach the note under it and move its caret.
+                            .children(find.map(|bar| div().id("find-bar").occlude().absolute().top(px(find_y)).ui_end(px(24.0)).child(bar))),
                     )
                     // Intercept outside taps only while the drawer overlays
                     // the note. Docked sidebars leave the editor interactive.
