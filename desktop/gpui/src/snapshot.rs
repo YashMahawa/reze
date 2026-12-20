@@ -159,6 +159,16 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
             }
             CardKind::Code { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 14.0),
             CardKind::Properties { fill } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),
+            CardKind::StepDeck { fill, border, accent, progress } => {
+                rect(&mut svg, x, *y, *w, *h, *fill, 22.0);
+                let (stroke, _) = color(*border);
+                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="22" fill="none" stroke="{stroke}"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
+                let track_w = (*w - 36.0).max(0.0);
+                if track_w > 0.0 {
+                    let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0).min(track_w);
+                    rect(&mut svg, x + 18.0, *y + 12.0, fill_w, 4.0, *accent, 2.0);
+                }
+            }
         }
     }
     for (index, placed) in layout.items.iter().enumerate() {

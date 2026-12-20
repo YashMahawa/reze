@@ -901,7 +901,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     let current = builder.cx.steps.get(&number).copied().unwrap_or(0).min(count - 1);
     let card_was = builder.card;
     let fill = palette.surface_low;
-    builder.page.cards.push(Card { kind: CardKind::Code { fill, border: Palette::alpha(palette.outline, 0.8) }, fill });
+    let progress = (current + 1) as f32 / count as f32;
+    let border = Palette::alpha(palette.primary, 0.28);
+    builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border, accent: palette.primary, progress }, fill });
     let card = Some(builder.page.cards.len() - 1);
     builder.card = card;
     let text_item = |builder: &mut Builder, text: &str, look: Look, link: Option<SharedString>, above: f32, below: f32| {
@@ -912,10 +914,10 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     };
     if !deck.title.trim().is_empty() {
         let mut look = builder.cx.body();
-        look.size = em * 1.2;
+        look.size = em * 1.25;
         look.weight = FontWeight(800.0);
         look.color = palette.heading;
-        text_item(builder, deck.title.trim(), look, None, 1.0 * em, 0.3 * em);
+        text_item(builder, deck.title.trim(), look, None, 1.6 * em, 0.35 * em);
     }
     if !deck.intro.trim().is_empty() {
         let blocks = smd_document::rich_presentation_html(&deck.intro);
@@ -923,49 +925,51 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     let step = &deck.steps[current];
     let mut counter = builder.cx.body();
-    counter.size = em * 0.8;
+    counter.size = em * 0.82;
     counter.color = palette.primary;
     counter.weight = FontWeight(700.0);
-    text_item(builder, &format!("Step {} of {count}", current + 1), counter, None, 0.8 * em, 0.1 * em);
+    let top_gap = if deck.title.trim().is_empty() && deck.intro.trim().is_empty() { 1.6 * em } else { 0.8 * em };
+    text_item(builder, &format!("Step {} of {count}", current + 1), counter, None, top_gap, 0.2 * em);
     if !step.label.trim().is_empty() {
         let mut look = builder.cx.body();
-        look.size = em * 1.08;
-        look.weight = FontWeight(700.0);
-        text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.4 * em);
+        look.size = em * 1.12;
+        look.weight = FontWeight(750.0);
+        text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.5 * em);
     }
     let blocks = smd_document::rich_presentation_html(&step.body);
     render_blocks(builder, &blocks, card);
     builder.card = card;
+    builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.55) }, builder.page.text.len()..builder.page.text.len(), 0.7 * em, 0.4 * em, 0.0);
     // Previous, a dot per step (up to 15, GTK's limit), Next.
     let mut nav = builder.cx.body();
     nav.weight = FontWeight(700.0);
     nav.color = palette.primary;
     let mut off = nav.clone();
-    off.color = Palette::alpha(palette.muted, 0.5);
+    off.color = Palette::alpha(palette.muted, 0.48);
     let link = |to: usize| Some(SharedString::from(format!("{STEP_LINK}{number}:{to}")));
     let mut pieces = Vec::new();
-    pieces.push(if current > 0 { builder.text_piece("‹ Previous", nav.clone(), link(current - 1)) } else { builder.text_piece("‹ Previous", off.clone(), None) });
-    pieces.push(builder.text_piece("\u{2003}", off.clone(), None));
+    pieces.push(if current > 0 { builder.text_piece("‹  Previous", nav.clone(), link(current - 1)) } else { builder.text_piece("‹  Previous", off.clone(), None) });
+    pieces.push(builder.text_piece("\u{2003}\u{2003}", off.clone(), None));
     if count <= 15 {
         for index in 0..count {
             let mut dot = nav.clone();
             if index != current {
-                dot.color = Palette::alpha(palette.muted, 0.6);
+                dot.color = Palette::alpha(palette.muted, 0.55);
             }
             pieces.push(builder.text_piece(if index == current { "●" } else { "○" }, dot, link(index)));
-            pieces.push(builder.text_piece(" ", off.clone(), None));
+            pieces.push(builder.text_piece("  ", off.clone(), None));
         }
     } else {
         pieces.push(builder.text_piece(&format!("{} / {count}", current + 1), off.clone(), None));
     }
-    pieces.push(builder.text_piece("\u{2003}", off.clone(), None));
-    pieces.push(if current + 1 < count { builder.text_piece("Next ›", nav.clone(), link(current + 1)) } else { builder.text_piece("Next ›", off, None) });
+    pieces.push(builder.text_piece("\u{2003}\u{2003}", off.clone(), None));
+    pieces.push(if current + 1 < count { builder.text_piece("Next  ›", nav.clone(), link(current + 1)) } else { builder.text_piece("Next  ›", off, None) });
     let start = pieces.first().map(|piece| piece.source().start).unwrap_or(0);
     builder.newline();
     let end = builder.page.text.len();
     let mut paragraph = para(pieces, 1.6, em);
     paragraph.align = TextAlign::Center;
-    builder.item(ItemKind::Text(vec![paragraph]), start..end, 0.8 * em, 1.0 * em, 0.0);
+    builder.item(ItemKind::Text(vec![paragraph]), start..end, 0.45 * em, 0.9 * em, 0.0);
     builder.card = card_was;
 }
 

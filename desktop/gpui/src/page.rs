@@ -20,6 +20,8 @@ pub enum CardKind {
     Code { fill: Hsla, border: Hsla },
     /// The properties (front matter) card.
     Properties { fill: Hsla },
+    /// A step deck (`smd-steps`) slide card with a top progress track.
+    StepDeck { fill: Hsla, border: Hsla, accent: Hsla, progress: f32 },
 }
 
 #[derive(Clone)]
@@ -494,6 +496,17 @@ pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Boun
             }
             CardKind::Properties { fill } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)));
+            }
+            CardKind::StepDeck { fill, border, accent, progress } => {
+                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(22.0)).border_widths(px(1.0)).border_color(*border));
+                let track_w = (*w - 36.0).max(0.0);
+                if track_w > 0.0 {
+                    let track = Bounds::new(at(*x + 18.0, *y + 12.0), size(px(track_w), px(4.0)));
+                    window.paint_quad(gpui::fill(track, Hsla { a: 0.16, ..*accent }).corner_radii(px(2.0)));
+                    let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0).min(track_w);
+                    let bar = Bounds::new(track.origin, size(px(fill_w), px(4.0)));
+                    window.paint_quad(gpui::fill(bar, *accent).corner_radii(px(2.0)));
+                }
             }
         }
     }
