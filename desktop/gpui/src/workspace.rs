@@ -1374,13 +1374,19 @@ impl Workspace {
                             view.update(cx, |view, cx| view.find_step(true, cx));
                         }
                     })))
-                    .child(crate::chrome::icon_button("find-replace", "FindReplace", crate::i18n::tr("Replace"), &p, crate::chrome::act(cx, |this, _, cx| {
+                    .child(crate::chrome::icon_button("find-replace", "FindReplace", crate::i18n::tr("Replace"), &p, crate::chrome::act(cx, |this, window, cx| {
                         this.replace_open = !this.replace_open;
+                        if this.replace_open {
+                            this.markdown_for_replace(window, cx);
+                        }
                         cx.notify();
                     })))
                     .child(crate::chrome::icon_button("find-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, window, cx| this.close_find(window, cx)))),
             );
-        if self.replace_open {
+        // Replace edits the Markdown: its row shows only where the Markdown
+        // is (Source, Split), as GTK's.
+        let markdown = self.current().is_some_and(|view| view.read(cx).shows_markdown());
+        if self.replace_open && markdown {
             bar = bar.child(
                 div()
                     .ui_row()
@@ -1427,6 +1433,13 @@ impl Focusable for Workspace {
 /// The study bar's height and slide (GTK: 56 px, a 220 ms slide down),
 /// and how near the top edge the pointer brings it in.
 const STUDY_BAR: f32 = 56.0;
+const FIND_GAP: f32 = 14.0;
+
+/// The Find bar's top edge, below the study bar's visible part when the
+/// window is in study full screen (`study` is how far the bar has slid in).
+fn find_top(study: Option<f32>) -> f32 {
+    FIND_GAP + STUDY_BAR * study.unwrap_or(0.0).clamp(0.0, 1.0)
+}
 const STUDY_SLIDE_MS: f32 = 220.0;
 const STUDY_EDGE: f32 = 56.0;
 
@@ -1475,6 +1488,10 @@ impl Render for Workspace {
         });
         let note = self.current().cloned();
         let find = self.find_open.then(|| self.find_bar(cx));
+        // The study bar slides in over the page: the Find bar moves down
+        // with it, frame by frame, and back up as it leaves (GTK's
+        // `clear_of_study`).
+        let find_y = find_top(study.then(|| self.study_position(std::time::Instant::now())));
         let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());

@@ -312,6 +312,20 @@ pub struct NoteView {
     display: Option<(Bounds<Pixels>, f32, f32)>,
 }
 
+/// What replaces the match at `range`: `with` as typed, or with `$1`
+/// groups expanded against the whole text (so anchors and look-around
+/// see the match in place) when the search is a regular expression.
+fn replacement_for(regex: &regex::Regex, text: &str, range: &Range<usize>, with: &str, pattern: bool) -> String {
+    if !pattern {
+        return with.to_owned();
+    }
+    let mut out = String::new();
+    if let Some(found) = regex.captures_at(text, range.start).filter(|c| c.get(0).is_some_and(|m| m.start() == range.start)) {
+        found.expand(with, &mut out);
+    }
+    out
+}
+
 #[derive(Default, Clone)]
 pub struct FindState {
     pub term: String,
@@ -1509,6 +1523,11 @@ impl NoteView {
     }
 
     pub fn replace(&mut self, with: &str, all: bool, cx: &mut Context<Self>) {
+        // Read and Live show rendered text: replacing there would change the
+        // Markdown out of sight (GTK's `find::is_source`).
+        if !self.shows_markdown() {
+            return;
+        }
         let Some(state) = self.find.clone() else { return };
         let Ok(regex) = crate::find::find_regex(&state.term, state.options) else { return };
         if all {
@@ -1517,13 +1536,26 @@ impl NoteView {
                 let len = self.text.len();
                 self.edit(0..len, &replaced, Some(0..0), "replace", cx);
             }
-        } else if let Some(range) = state.current.map(|i| state.ranges[i].clone()) {
-            let found = &self.text[range.clone()];
-            let new = if state.options.regex { regex.replace(found, with).into_owned() } else { with.to_owned() };
+        } else if let Some(range) = state.current.and_then(|i| state.ranges.get(i).cloned()) {
+            let new = replacement_for(&regex, &self.text, &range, with, state.options.regex);
             let end = range.start + new.len();
-            self.edit(range.clone(), &new, Some(end..end), "replace", cx);
-            self.find_step(true, cx);
+            // `edit` re-runs the search and makes the first match after the
+            // caret current: that is the next match, so select it rather
+            // than stepping again (which skipped one on every Replace).
+            self.edit(range, &new, Some(end..end), "replace", cx);
+            self.select_current_match(cx);
         }
+    }
+
+    /// Whether the note's Markdown is on screen (Source, or Split's editor):
+    /// Replace edits the Markdown, so it works only there, as GTK's.
+    pub fn shows_markdown(&self) -> bool {
+        matches!(self.visible_mode(), Mode::Source | Mode::Split)
+    }
+
+    fn select_current_match(&mut self, cx: &mut Context<Self>) {
+        let Some(range) = self.find.as_ref().and_then(|state| state.current.and_then(|i| state.ranges.get(i).cloned())) else { return };
+        self.select_range(range, cx);
     }
 
     pub fn find_status(&self) -> String {
@@ -3133,6 +3165,17 @@ pub(crate) fn pinch_delta(start: f32, current: f32, delta: f32) -> f32 {
 
 fn snap_zoom(zoom: f32) -> f32 {
     if (0.97..=1.03).contains(&zoom) { 1.0 } else { zoom }
+}
+
+#[test]
+fn replace_expands_groups_against_the_match_in_place() {
+    let text = "cat concat cat";
+    let word = crate::find::find_regex(r"\bcat\b", crate::find::Options { regex: true, ..Default::default() }).unwrap();
+    let ranges: Vec<_> = word.find_iter(text).map(|m| m.range()).collect();
+    assert_eq!(ranges, [0..3, 11..14]);
+    // The second match keeps its word boundary only when seen in place.
+    assert_eq!(replacement_for(&word, text, &ranges[1], "[$0]", true), "[cat]");
+    assert_eq!(replacement_for(&word, text, &ranges[1], "[$0]", false), "[$0]");
 }
 
 #[test]
