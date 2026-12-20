@@ -231,7 +231,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             continue;
         }
         let mut rows = Vec::new();
-        let mut paragraph = Paragraph { pieces: Vec::new(), leading: cx.leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: em };
+        let mut paragraph = Paragraph { pieces: Vec::new(), leading: cx.leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: em, label: 0.0 };
         let mut base = if flavor == Flavor::Source { cx.mono(0.8) } else { cx.body() };
         let mut above = 0.0;
         let mut below = 0.0;

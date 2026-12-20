@@ -60,8 +60,13 @@ fn paragraph(svg: &mut String, layout: &Layout, paragraph: Option<&Paragraph>, x
         for fragment in &line.fragments {
             let left = x + fragment.x + line.align_shift;
             match &fragment.kind {
-                FragmentKind::Text { shaped, shift, .. } => {
+                FragmentKind::Text { shaped, shift, chip, ascent, descent, .. } => {
                     let text = shaped.text.to_string();
+                    if let Some(chip) = chip {
+                        let top = baseline - shift - ascent - 2.0;
+                        let height = ascent + descent + 4.0;
+                        rect(svg, left, top, fragment.width, height, *chip, height / 2.0);
+                    }
                     if text.trim().is_empty() {
                         continue;
                     }
@@ -158,7 +163,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 rect(&mut svg, x, *y + 12.0, 4.0, (*h - 24.0).max(1.0), *accent, 2.0);
             }
             CardKind::Code { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 14.0),
-            CardKind::Properties { fill } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),
+            CardKind::Properties { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),
             CardKind::StepDeck { fill, border, accent, progress } => {
                 rect(&mut svg, x, *y, *w, *h, *fill, 22.0);
                 let (stroke, _) = color(*border);

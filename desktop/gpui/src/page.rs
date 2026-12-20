@@ -20,7 +20,7 @@ pub enum CardKind {
     /// A code block's well.
     Code { fill: Hsla, border: Hsla },
     /// The properties (front matter) card.
-    Properties { fill: Hsla },
+    Properties { fill: Hsla, border: Hsla },
     /// A step deck (`smd-steps`) slide card with a top progress track.
     StepDeck { fill: Hsla, border: Hsla, accent: Hsla, progress: f32 },
 }
@@ -270,9 +270,21 @@ impl Page {
                 ItemKind::Text(paragraphs) => {
                     let mut lines = Vec::with_capacity(paragraphs.len());
                     let mut h = 0.0;
+                    // Label rows (the properties card) share one value column.
+                    let column = paragraphs.iter().filter(|p| p.label > 0.0)
+                        .map(|p| richtext::label_width(p, window).max(p.label))
+                        .fold(0.0f32, f32::max)
+                        .min(inner * 0.45);
                     for paragraph in paragraphs {
                         let first = paragraph.pieces.first().map_or(start, |p| p.source().start);
-                        let layout = richtext::layout(paragraph, inner, first, window);
+                        let layout = if paragraph.label > 0.0 {
+                            let mut row = paragraph.clone();
+                            row.label = column;
+                            row.indent = column;
+                            richtext::layout(&row, inner, first, window)
+                        } else {
+                            richtext::layout(paragraph, inner, first, window)
+                        };
                         lines.push((h, layout));
                         h += lines.last().unwrap().1.height;
                     }
@@ -790,8 +802,8 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             CardKind::Code { fill, border } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(*border));
             }
-            CardKind::Properties { fill } => {
-                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)));
+            CardKind::Properties { fill, border } => {
+                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
             }
             CardKind::StepDeck { fill, border, accent, progress } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(22.0)).border_widths(px(1.0)).border_color(*border));

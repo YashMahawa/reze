@@ -2793,8 +2793,12 @@ const SIDE_PAD: f32 = 28.0;
 /// text, the caret's line in the accent colour.
 fn paint_line_numbers(view: &NoteView, page: &Page, layout: &PageLayout, origin: Point<Pixels>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let pane = &view.editor;
-    let size = 13.0 * view.shown_zoom();
+    // GTK's gutter: the editor's monospace face at 92% of the source text
+    // (itself 80% of the reading size), the caret's line semibold in the
+    // accent, the rest muted, right-aligned 32 px before the text.
+    let size = view.text_size() / view.zoom * view.shown_zoom() * 0.8 * 0.92;
     let font = gpui::Font { family: crate::fonts::MONO.into(), ..gpui::font(crate::fonts::MONO) };
+    let bold = gpui::Font { weight: gpui::FontWeight::SEMIBOLD, ..font.clone() };
     let caret = view.caret();
     let (top, bottom) = (f32::from(bounds.top()), f32::from(bounds.bottom()));
     for index in layout.visible_items(top - f32::from(origin.y), bottom - f32::from(origin.y)) {
@@ -2814,11 +2818,11 @@ fn paint_line_numbers(view: &NoteView, page: &Page, layout: &PageLayout, origin:
         }
         let end = pane.source_lines.get(line).map_or(view.text.len(), |next| next - 1);
         let current = (start..=end).contains(&caret);
-        let color = if current { view.palette.primary } else { Palette::alpha(view.palette.muted, 0.7) };
+        let color = if current { view.palette.primary } else { view.palette.muted };
         let text = SharedString::from(line.to_string());
-        let run = gpui::TextRun { len: text.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
+        let run = gpui::TextRun { len: text.len(), font: if current { bold.clone() } else { font.clone() }, color, background_color: None, underline: None, strikethrough: None };
         let shaped = window.text_system().shape_line(text, px(size), &[run], None);
-        let x = f32::from(origin.x) - 18.0 - f32::from(shaped.width);
+        let x = f32::from(origin.x) - 32.0 - f32::from(shaped.width);
         let baseline_y = y + (h - size * 1.2) / 2.0;
         let _ = shaped.paint(point(px(x), px(baseline_y)), px(size * 1.2), gpui::TextAlign::Left, None, window, cx);
     }

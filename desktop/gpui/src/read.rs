@@ -553,64 +553,112 @@ fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
 }
 
 fn properties_card(builder: &mut Builder, properties: &crate::properties::Properties) {
+    // GTK's document properties card (styles.css `.document-properties`):
+    // the page's own surface with a hairline border, the title and subtitle
+    // over a divider, then label rows with the values in one column and
+    // tags and aliases as pills. Sized from the reading text (15.5 px at
+    // GTK's 18 px), so it follows the zoom.
     let palette = builder.cx.palette;
-    let fill = palette.surface_low;
-    builder.page.cards.push(Card { kind: CardKind::Properties { fill }, fill, parent: None });
+    let fill = palette.surface;
+    let border = palette.outline;
+    builder.page.cards.push(Card { kind: CardKind::Properties { fill, border }, fill, parent: None });
     builder.card = Some(builder.page.cards.len() - 1);
-    let em = builder.cx.size;
+    let base = builder.cx.size * (15.5 / 18.0);
+    let mut heading = false;
     if let Some(title) = &properties.title {
         let mut look = builder.cx.body();
-        look.size = em * 1.35;
-        look.weight = FontWeight(800.0);
-        look.color = palette.heading;
+        look.size = base * 1.18;
+        look.weight = FontWeight(750.0);
+        look.color = palette.text;
         let piece = builder.text_piece(title, look, None);
         let source = piece.source();
         builder.newline();
-        builder.item(ItemKind::Text(vec![para(vec![piece], 1.25, em)]), source, 0.0, 0.3 * em, 0.0);
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.3, base)]), source, 0.0, 3.0, 0.0);
+        heading = true;
     }
-    let mut rows: Vec<(String, String)> = Vec::new();
     if let Some(subtitle) = &properties.subtitle {
-        rows.push((String::new(), subtitle.clone()));
+        let mut look = builder.cx.body();
+        look.size = base * 0.95;
+        look.color = palette.muted;
+        let piece = builder.text_piece(subtitle, look, None);
+        let source = piece.source();
+        builder.newline();
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.35, base)]), source, 3.0, 0.0, 0.0);
+        heading = true;
     }
+    enum Value<'a> { Text(String), Pills(&'a [String], bool) }
+    let mut rows: Vec<(&str, Value)> = Vec::new();
     if !properties.authors.is_empty() {
-        rows.push(("Author".into(), properties.authors.join(", ")));
+        rows.push(("Author", Value::Text(properties.authors.join(", "))));
     }
     if let Some(date) = &properties.date {
-        rows.push(("Date".into(), date.clone()));
+        rows.push(("Date", Value::Text(date.clone())));
     }
     if let Some(description) = &properties.description {
-        rows.push(("Description".into(), description.clone()));
+        rows.push(("Description", Value::Text(description.clone())));
     }
     if !properties.tags.is_empty() {
-        rows.push(("Tags".into(), properties.tags.iter().map(|tag| format!("#{tag}")).collect::<Vec<_>>().join("  ")));
+        rows.push(("Tags", Value::Pills(&properties.tags, false)));
     }
     if !properties.aliases.is_empty() {
-        rows.push(("Aliases".into(), properties.aliases.join(", ")));
+        rows.push(("Aliases", Value::Pills(&properties.aliases, true)));
     }
+    if heading && !rows.is_empty() {
+        let at = builder.page.text.len();
+        builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.65) }, at..at, 10.0, 10.0, 0.0);
+    }
+    // GTK's 76 px label column and 10 px gap, scaled with the text.
+    let column = (76.0 + 10.0) * base / 15.5;
+    let count = rows.len();
+    let mut lines = Vec::with_capacity(count);
     for (label, value) in rows {
-        let mut pieces = Vec::new();
-        if !label.is_empty() {
-            let mut look = builder.cx.body();
-            look.size = em * 0.82;
-            look.weight = FontWeight(700.0);
-            look.color = palette.muted;
-            pieces.push(builder.text_piece(&format!("{label}  "), look, None));
-        }
         let mut look = builder.cx.body();
-        look.size = em * 0.86;
-        pieces.push(builder.text_piece(&value, look, None));
-        let source = pieces[0].source().start..pieces.last().unwrap().source().end;
+        look.size = base * 0.9;
+        look.weight = FontWeight(650.0);
+        look.color = palette.muted;
+        let mut pieces = vec![builder.text_piece(&format!("{} ", crate::i18n::tr(label).to_uppercase()), look, None)];
+        match value {
+            Value::Text(text) => {
+                let mut look = builder.cx.body();
+                look.size = base;
+                look.color = palette.text;
+                pieces.push(builder.text_piece(&text, look, None));
+            }
+            Value::Pills(items, subtle) => {
+                for (at, item) in items.iter().enumerate() {
+                    let mut look = builder.cx.body();
+                    look.size = base * 0.9;
+                    look.weight = FontWeight(if subtle { 500.0 } else { 600.0 });
+                    look.color = if subtle { palette.muted } else { palette.on_primary_container };
+                    look.chip = Some(if subtle { palette.surface_high } else { palette.primary_container });
+                    // No-break spaces pad the pill and keep it in one piece.
+                    pieces.push(builder.text_piece(&format!("\u{a0}\u{a0}{}\u{a0}\u{a0}", item.replace(' ', "\u{a0}")), look, None));
+                    if at + 1 < items.len() {
+                        let mut gap = builder.cx.body();
+                        gap.size = base * 0.6;
+                        pieces.push(builder.text_piece(" ", gap, None));
+                    }
+                }
+            }
+        }
         builder.newline();
-        builder.item(ItemKind::Text(vec![para(pieces, 1.45, em)]), source, 0.0, 0.0, 0.0);
+        let mut paragraph = para(pieces, 1.6, base);
+        paragraph.label = column;
+        paragraph.indent = column;
+        lines.push(paragraph);
+    }
+    if !lines.is_empty() {
+        let source = lines[0].pieces[0].source().start..lines.last().and_then(|p| p.pieces.last()).map_or(0, |p| p.source().end);
+        builder.item(ItemKind::Text(lines), source, 0.0, 0.0, 0.0);
     }
     builder.card = None;
     if let Some(last) = builder.page.items.last_mut() {
-        last.below = 1.4 * em;
+        last.below = 1.4 * builder.cx.size;
     }
 }
 
 fn para(pieces: Vec<Piece>, leading: f32, size: f32) -> Paragraph {
-    Paragraph { pieces, leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: size }
+    Paragraph { pieces, leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: size, label: 0.0 }
 }
 
 /// A run's look: marks, code, links, sub/superscript.
@@ -1397,4 +1445,21 @@ fn text_after_a_display_formula_stays_after_it() {
         _ => "other",
     }).collect();
     assert_eq!(kinds, ["text", "figure", "after"], "{kinds:?}");
+}
+
+#[test]
+fn properties_card_rows_share_a_label_column_and_tags_are_pills() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("---\ntitle: T\nauthor: A\ndescription: D\ntags: [x, y]\n---\n\nBody\n", &mut cx);
+    assert!(matches!(page.cards.first().map(|card| &card.kind), Some(CardKind::Properties { .. })));
+    let rows = page.items.iter().find_map(|item| match &item.kind {
+        ItemKind::Text(lines) if lines.len() > 1 => Some(lines),
+        _ => None,
+    }).expect("the label rows are one item");
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|row| row.label > 0.0 && row.indent == row.label));
+    let pills = rows[2].pieces.iter().filter(|piece| matches!(piece, Piece::Text { look, .. } if look.chip.is_some())).count();
+    assert_eq!(pills, 2);
+    assert!(page.items.iter().any(|item| matches!(item.kind, ItemKind::Rule { .. }) && item.card.is_some()));
 }

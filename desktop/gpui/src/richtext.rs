@@ -30,6 +30,8 @@ pub struct Look {
     pub strike: bool,
     /// Raise (positive) or lower the run, in pixels (`<sup>`, `<sub>`).
     pub shift: f32,
+    /// A rounded pill behind the run (a tag badge).
+    pub chip: Option<Hsla>,
 }
 
 impl Look {
@@ -44,6 +46,7 @@ impl Look {
             underline: false,
             strike: false,
             shift: 0.0,
+            chip: None,
         }
     }
 
@@ -120,6 +123,9 @@ pub struct Paragraph {
     pub indent: f32,
     /// The paragraph's own empty-line height when it has no pieces.
     pub empty_size: f32,
+    /// A label column: past the first piece the line goes on at least this
+    /// far in, so the values of label rows line up (the properties card).
+    pub label: f32,
 }
 
 /// A laid-out fragment: text or a box at `x` on its line.
@@ -140,7 +146,7 @@ pub enum FragmentKind {
     /// `rules` are an underline and strike line drawn by hand: a
     /// right-to-left word's glyphs are in visual order, where the shaper's
     /// own decoration lands in the wrong place.
-    Text { shaped: ShapedLine, ascent: f32, descent: f32, shift: f32, identity: bool, rules: Option<Rules> },
+    Text { shaped: ShapedLine, ascent: f32, descent: f32, shift: f32, identity: bool, rules: Option<Rules>, chip: Option<Hsla> },
     Box { height: f32, descent: f32, content: BoxContent },
     Hidden,
 }
@@ -231,6 +237,15 @@ fn mirror_brackets(text: &str) -> String {
         .collect()
 }
 
+/// How wide a label paragraph's label (its first piece) is, with the gap
+/// after it: label rows share the widest, as a grid's column.
+pub fn label_width(paragraph: &Paragraph, window: &mut Window) -> f32 {
+    let Some(Piece::Text { text, look, .. }) = paragraph.pieces.first() else { return 0.0 };
+    let run = look.run(text.len());
+    let shaped = window.text_system().shape_line(text.clone(), px(look.size), &[run], None);
+    f32::from(shaped.width) + 0.45 * look.size
+}
+
 pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Window) -> Layout {
     let text_system = window.text_system().clone();
     // The paragraph's text in reading order, each text piece's place in it,
@@ -269,7 +284,15 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         ltr: bool,
     }
     let mut atoms: Vec<Atom> = Vec::new();
+    // How many atoms the label (the first piece) became.
+    let mut label_atoms = 0;
     for (piece_index, piece) in paragraph.pieces.iter().enumerate() {
+        if piece_index == 1 && paragraph.label > 0.0 {
+            label_atoms = atoms.len();
+            if let Some(last) = atoms.last_mut() {
+                last.breaks_after = true;
+            }
+        }
         match piece {
             Piece::Hidden { source } => atoms.push(Atom {
                 width: 0.0,
@@ -340,7 +363,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                     atoms.push(Atom {
                         width: f32::from(piece.width()),
                         source: piece_source,
-                        kind: FragmentKind::Text { shaped: piece, ascent, descent, shift: look.shift, identity, rules },
+                        kind: FragmentKind::Text { shaped: piece, ascent, descent, shift: look.shift, identity, rules, chip: look.chip },
                         link: link.clone(),
                         breaks_after,
                         space,
@@ -373,6 +396,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         *x += atom.width;
     };
     let total = atoms.len();
+    let mut placed = 0;
     for (index, atom) in atoms.into_iter().enumerate() {
         let breaks = atom.breaks_after || index + 1 == total;
         let space = atom.space;
@@ -414,6 +438,10 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 }
             }
             place(atom, &mut x, &mut current);
+            placed += 1;
+            if placed == label_atoms {
+                x = x.max(paragraph.label);
+            }
         }
         pending_width = 0.0;
     }
@@ -508,7 +536,7 @@ fn kind_trailing_space(kind: &FragmentKind) -> f32 {
 /// A word longer than the line, cut where it overflows (first piece
 /// `first` wide, the rest `rest`).
 fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option<SharedString>, first: f32, rest: f32) -> Vec<Fragment> {
-    let FragmentKind::Text { shaped, ascent, descent, shift, identity, rules } = kind else {
+    let FragmentKind::Text { shaped, ascent, descent, shift, identity, rules, chip } = kind else {
         return vec![Fragment { x: 0.0, width, source, kind, link, ltr: false }];
     };
     let text = shaped.text.clone();
@@ -534,7 +562,7 @@ fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option
             x: 0.0,
             width: piece_width,
             source: piece_source,
-            kind: FragmentKind::Text { shaped: piece, ascent, descent, shift, identity, rules },
+            kind: FragmentKind::Text { shaped: piece, ascent, descent, shift, identity, rules, chip },
             link: link.clone(),
             ltr: false,
         });
@@ -650,8 +678,13 @@ pub fn paint(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, windo
         for fragment in &line.fragments {
             let left = origin.x + px(fragment.x + line.align_shift);
             match &fragment.kind {
-                FragmentKind::Text { shaped, ascent, descent, shift, rules, .. } => {
+                FragmentKind::Text { shaped, ascent, descent, shift, rules, chip, .. } => {
                     let y = baseline - px(*ascent) - px(*shift);
+                    if let Some(fill) = chip {
+                        // A pill behind the word (its padding is in the text).
+                        let pill = Bounds::new(point(left, y - px(2.0)), size(px(fragment.width), px(ascent + descent + 4.0)));
+                        window.paint_quad(gpui::fill(pill, *fill).corner_radii(px((ascent + descent + 4.0) / 2.0)));
+                    }
                     let _ = shaped.paint_background(point(left, y), px(ascent + descent), TextAlign::Left, None, window, cx);
                     let _ = shaped.paint(point(left, y), px(ascent + descent), TextAlign::Left, None, window, cx);
                     if let Some(rules) = rules.filter(|_| !shaped.text.trim().is_empty()) {

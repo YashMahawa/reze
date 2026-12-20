@@ -131,7 +131,7 @@ fn a_drag_keeps_source_ranges_and_only_copies_visible_cards() {
     page.text = "test".repeat(30000);
     page.cards = vec![
         Card {
-            kind: CardKind::Properties { fill },
+            kind: CardKind::Properties { fill, border: fill },
             fill,
             parent: None,
         };
