@@ -28,6 +28,25 @@ pub const HEADINGS: [(f32, u16, f32, f32, f32); 6] = [
     (0.67, 700, 1.5, 2.33, 2.33),
 ];
 
+/// Portable pictures stay scoped to their note. Two tabs can contain the
+/// same relative filename with entirely different contents.
+fn portable_picture<'a>(assets: Option<&'a std::collections::BTreeMap<String, String>>, target: &str)
+    -> Option<(render_cache::FileKey, &'a str)>
+{
+    use std::hash::{Hash, Hasher};
+    let assets = assets?;
+    let target = target.trim().split(['?', '#']).next()?;
+    let name = crate::layout::percent_decode(target.strip_prefix("./").unwrap_or(target));
+    if !smd_portable::asset_name(&name) { return None; }
+    let data = assets.get(&name)?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    data.hash(&mut hasher);
+    let hash = hasher.finish();
+    let path = PathBuf::from(format!("/.reze-embedded/{hash:016x}/{name}"));
+    let stamp = render_cache::Stamp::embedded(hash, data.len());
+    Some((render_cache::FileKey { path, stamp }, data))
+}
+
 /// What a page is built with.
 pub struct Context<'a> {
     pub palette: &'a Palette,
@@ -39,6 +58,7 @@ pub struct Context<'a> {
     pub family: SharedString,
     /// The note's folder, for relative pictures.
     pub folder: Option<PathBuf>,
+    pub assets: Option<&'a std::collections::BTreeMap<String, String>>,
     /// Pictures still being drawn: the page is built again when they land.
     pub waiting: bool,
     pub jobs: Vec<Job>,
@@ -130,6 +150,7 @@ impl<'a> Context<'a> {
             scale,
             family: crate::fonts::reading().into(),
             folder,
+            assets: None,
             waiting: false,
             jobs: Vec::new(),
             toggled: Default::default(),
@@ -206,17 +227,25 @@ impl<'a> Context<'a> {
 
     /// A picture by its target: its image and natural size, when it can be read.
     pub fn picture(&mut self, target: &str) -> Option<(BoxContent, (f32, f32))> {
-        let path = crate::layout::picture_path(target, self.folder.as_deref())?;
-        let stamp = render_cache::Stamp::of(&path)?;
-        let key = render_cache::FileKey { path, stamp };
+        let (key, embedded) = match portable_picture(self.assets, target) {
+            Some((key, data)) => (key, Some(data)),
+            None => {
+                let path = crate::layout::picture_path(target, self.folder.as_deref())?;
+                let stamp = render_cache::Stamp::of(&path)?;
+                (render_cache::FileKey { path, stamp }, None)
+            }
+        };
         match render_cache::lookup_file(&key) {
             Got::Ready(bytes) => {
+                if key.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg")) {
+                    return self.figure("svg", std::str::from_utf8(&bytes).ok()?, 1024.0);
+                }
                 let palette = self.palette;
                 let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
                 let image = crate::pictures::file(&bytes, look)?;
                 let (w, h) = crate::pictures::pixel_size(&image);
                 let name = key.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Picture").to_owned());
-                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: Some(key.path.clone()), target: None }));
+                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: embedded.is_none().then(|| key.path.clone()), target: None }));
                 // Pictures are drawn at their own size in points (2× ones halve).
                 let density = if w > 1600.0 { 2.0 } else { 1.0 };
                 Some((BoxContent::Image(Some(image)), (w / density, h / density)))
@@ -224,6 +253,9 @@ impl<'a> Context<'a> {
             Got::Failed => None,
             Got::Missing => {
                 self.waiting = true;
+                if let Some(data) = embedded {
+                    render_cache::embed(key.path.clone(), std::sync::Arc::from(data));
+                }
                 self.jobs.push(Job::File(key));
                 Some((BoxContent::Empty, (320.0, 180.0)))
             }
@@ -1073,3 +1105,16 @@ fn keep(_: Arc<()>) {}
 
 /// GTK display math reserves an em of margin and 0.6em + 5px for the strut.
 pub fn display_gap(em: f32) -> f32 { 1.6 * em + 5.0 }
+
+#[test]
+fn portable_paths_resolve_per_note_without_disk_files() {
+    let name = "assets/fl-round.svg";
+    let mut assets = std::collections::BTreeMap::new();
+    assets.insert(name.to_owned(), "first".to_owned());
+    let (key, _) = portable_picture(Some(&assets), "./assets/fl%2Dround.svg").unwrap();
+    assert_eq!(key, portable_picture(Some(&assets), name).unwrap().0);
+    assets.insert(name.to_owned(), "other".to_owned());
+    assert_ne!(key, portable_picture(Some(&assets), name).unwrap().0);
+    assert!(portable_picture(Some(&assets), "../assets/fl-round.svg").is_none());
+    assert!(portable_picture(None, name).is_none());
+}

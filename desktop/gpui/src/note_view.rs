@@ -1289,6 +1289,9 @@ impl NoteView {
         let mut rebuilt = false;
         if pane.built.as_ref() != Some(&key) {
             let mut cx = BuildContext::new(&self.palette, size, scale, read::folder_of(self.path.as_deref()));
+            if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = &self.container {
+                cx.assets = Some(&document.assets);
+            }
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
