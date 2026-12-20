@@ -1,0 +1,148 @@
+//! While the slider is held, rewrap a window of existing blocks. On
+//! release the normal builder refreshes all geometry and raster detail.
+use crate::page::{ItemKind, Page, PageLayout};
+use crate::richtext::{Paragraph, Piece};
+use gpui::Window;
+
+pub struct Preview {
+    pub page: Page,
+    pub layout: PageLayout,
+    pub scroll: f32,
+    pub ratio: f32,
+}
+
+fn resize(paragraph: &mut Paragraph, ratio: f32) {
+    paragraph.empty_size *= ratio;
+    paragraph.indent *= ratio;
+    paragraph.first_indent *= ratio;
+    for piece in &mut paragraph.pieces {
+        match piece {
+            Piece::Text { look, .. } => {
+                look.size *= ratio;
+                look.shift *= ratio;
+            }
+            Piece::Box {
+                width,
+                height,
+                descent,
+                ..
+            } => {
+                *width *= ratio;
+                *height *= ratio;
+                *descent *= ratio;
+            }
+            Piece::Hidden { .. } => {}
+        }
+    }
+}
+
+fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
+    let mut page = Page {
+        items: source.items[range].to_vec(),
+        ..Page::default()
+    };
+    let mut previous = None;
+    for item in &mut page.items {
+        if let Some(index) = item.card {
+            if previous != Some(index) {
+                page.cards.push(source.cards[index].clone());
+                previous = Some(index);
+            }
+            item.card = Some(page.cards.len() - 1);
+        }
+        item.above *= ratio;
+        item.below *= ratio;
+        match &mut item.kind {
+            ItemKind::Text(lines) => {
+                for line in lines {
+                    resize(line, ratio);
+                }
+            }
+            ItemKind::Table(table) => {
+                for cell in table.rows.iter_mut().flatten() {
+                    resize(&mut cell.paragraph, ratio);
+                }
+            }
+            ItemKind::Figure {
+                natural,
+                view: None,
+                ..
+            } => {
+                natural.0 *= ratio;
+                natural.1 *= ratio;
+            }
+            _ => {}
+        }
+    }
+    page
+}
+
+impl Preview {
+    pub fn build(
+        source: &Page,
+        old: &PageLayout,
+        scroll: f32,
+        centre: f32,
+        ratio: f32,
+        window: &mut Window,
+    ) -> Option<Self> {
+        let y = scroll + centre;
+        let index = old.item_at(y)?;
+        let anchor = &old.items[index];
+        // Zooming out can shrink both the type and the number of wrapped
+        // lines. Include an extra screen of context around the anchor.
+        let extent = 2.0 * centre.max(100.0) / ratio.min(1.0).powi(2);
+        let range = old.visible_items(y - extent, y + extent);
+        let local = index.checked_sub(range.start)?;
+        let page = section(source, range, ratio);
+        let layout = page.layout(old.width, window);
+        let item = layout.items.get(local)?;
+        let scroll = if scroll == 0.0 {
+            0.0
+        } else {
+            let fraction = (y - anchor.y) / anchor.height.max(1.0);
+            (item.y + fraction * item.height - centre)
+                .clamp(0.0, (layout.height - centre * 2.0).max(0.0))
+        };
+        Some(Self {
+            page,
+            layout,
+            scroll,
+            ratio,
+        })
+    }
+}
+
+#[test]
+fn a_drag_keeps_source_ranges_and_only_copies_visible_cards() {
+    use crate::page::{Card, CardKind, Item};
+    let fill = gpui::rgb(0x222222).into();
+    let mut page = Page::default();
+    page.text = "test".repeat(30000);
+    page.cards = vec![
+        Card {
+            kind: CardKind::Properties { fill },
+            fill
+        };
+        5
+    ];
+    let mut item = Item::new(
+        ItemKind::Text(vec![Paragraph {
+            empty_size: 16.0,
+            ..Default::default()
+        }]),
+        50..60,
+    );
+    item.card = Some(4);
+    page.items = vec![item; 100];
+    let preview = section(&page, 22..25, 1.5);
+    assert_eq!(preview.cards.len(), 1);
+    assert_eq!(preview.items.len(), 3);
+    assert_eq!(preview.items[0].card, Some(0));
+    assert_eq!(preview.items[0].source, 50..60);
+    assert!(preview.text.is_empty());
+    let ItemKind::Text(lines) = &preview.items[0].kind else {
+        panic!()
+    };
+    assert_eq!(lines[0].empty_size, 24.0);
+}

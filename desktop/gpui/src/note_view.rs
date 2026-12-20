@@ -81,6 +81,7 @@ pub struct Pane {
     scroll_target: Option<f32>,
     scroll_frame: Option<Instant>,
     source_lines: Vec<usize>,
+    preview: Option<crate::zoom_preview::Preview>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -183,6 +184,7 @@ pub struct NoteView {
     autosave: Option<Task<()>>,
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
+    preview_zoom: Option<f32>,
     display: Option<(Bounds<Pixels>, f32, f32)>,
 }
 
@@ -242,6 +244,7 @@ impl NoteView {
             autosave: None,
             disk: None,
             zoom: 1.0,
+            preview_zoom: None,
             display: None,
         };
         if let Some(path) = &view.path {
@@ -356,6 +359,9 @@ impl NoteView {
     /// Large inactive documents can retain hundreds of MiB in shaped text.
     /// Drop only reconstructible page data, keeping the edit and scroll state.
     pub fn release_large_layout(&mut self) {
+        self.preview_zoom = None;
+        self.editor.preview = None;
+        self.reader.preview = None;
         if self.text.len() < 256 * 1024 { return; }
         for pane in [&mut self.reader, &mut self.editor] {
             *pane = Pane { scroll: pane.scroll, ..Pane::default() };
@@ -1238,6 +1244,20 @@ impl NoteView {
         start..end
     }
 
+    pub fn shown_zoom(&self) -> f32 {
+        self.preview_zoom.unwrap_or(self.zoom)
+    }
+
+    pub fn slider_zoom(&mut self, zoom: f32, commit: bool, cx: &mut Context<Self>) {
+        if commit {
+            self.preview_zoom = None;
+            self.zoom = zoom;
+        } else {
+            self.preview_zoom = (zoom != self.zoom).then_some(zoom);
+        }
+        cx.notify();
+    }
+
     fn text_size(&self) -> f32 {
         let height = self.display.map_or(900.0, |(_, _, height)| height);
         crate::style::body_size(height) * self.zoom
@@ -1319,6 +1339,7 @@ impl NoteView {
         }
         let width_key = (width * 4.0) as u32;
         if rebuilt || pane.laid_out != Some((key.revision, width_key)) {
+            pane.preview = None;
             let layout = pane.page.layout(width, window);
             if reflow && pane.scroll_target.is_none() {
                 let centre = f32::from(pane.viewport.size.height) * 0.5 - TOP_PAD;
@@ -2303,7 +2324,16 @@ impl Element for PageElement {
             let share = crate::reading::column_share();
             let (column, limit) = column_geometry(pane_width, share, view.zoom, crate::reading::centered());
             if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
+            let preview = view.preview_zoom.map(|z| z / view.zoom);
             let pane = view.pane_mut(kind);
+            if let Some(ratio) = preview {
+                if pane.preview.as_ref().is_none_or(|old| old.ratio != ratio) {
+                    let centre = f32::from(bounds.size.height) * 0.5 - TOP_PAD;
+                    pane.preview = crate::zoom_preview::Preview::build(&pane.page, &pane.layout, pane.scroll, centre, ratio, window);
+                }
+            } else {
+                pane.preview = None;
+            }
             pane.pan_x = pane.pan_x.clamp(-limit, limit);
             let left = bounds.origin.x + px((pane_width - column) / 2.0 + pane.pan_x);
             pane.origin = point(left, bounds.origin.y + px(TOP_PAD));
@@ -2323,31 +2353,35 @@ impl Element for PageElement {
         self.view.update(cx, |view, cx| {
         let pane = view.pane(kind);
         let palette = &view.palette;
-        let origin = point(pane.origin.x, pane.origin.y - px(pane.scroll));
+        let (page, layout, scroll) = match &pane.preview {
+            Some(preview) => (&preview.page, &preview.layout, preview.scroll),
+            None => (&pane.page, &pane.layout, pane.scroll),
+        };
+        let origin = point(pane.origin.x, pane.origin.y - px(scroll));
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
             if let Some(layer) = &palette.artwork.reader { layer.paint(bounds, palette.surface, window); }
             if let Some(pattern) = &palette.pattern {
-                paint_pattern(pattern, bounds, pane.scroll, window);
+                paint_pattern(pattern, bounds, scroll, window);
             }
             // Find matches under the text.
             if kind == PaneKind::Editor {
                 if let Some(find) = &view.find {
                     for (index, range) in find.ranges.iter().enumerate() {
                         let color = if Some(index) == find.current { Palette::alpha(palette.primary, 0.42) } else { palette.find };
-                        for (x, y, w, h) in pane.layout.range_rects(&pane.page, range.clone()) {
+                        for (x, y, w, h) in layout.range_rects(page, range.clone()) {
                             window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
                         }
                     }
                 }
             }
-            crate::page::paint(&pane.page, &pane.layout, origin, bounds, window, cx);
+            crate::page::paint(page, layout, origin, bounds, window, cx);
             // Proofreading: GTK's red wave under misspellings, blue under grammar.
             if kind == PaneKind::Editor {
                 let red: Hsla = gpui::rgb(0xed5c5c).into();
                 let blue: Hsla = gpui::rgb(0x6ba8fa).into();
                 for (ranges, color) in [(&view.spelling, red), (&view.grammar, blue)] {
                     for range in ranges.iter() {
-                        for (x, y, w, h) in pane.layout.range_rects(&pane.page, range.clone()) {
+                        for (x, y, w, h) in layout.range_rects(page, range.clone()) {
                             paint_wave(window, origin.x + px(x), origin.x + px(x + w), origin.y + px(y + h - 2.0), color);
                         }
                     }
@@ -2355,7 +2389,7 @@ impl Element for PageElement {
             }
             // GTK's line numbers in Source (and Split's source side).
             if kind == PaneKind::Editor && matches!(view.mode, Mode::Source | Mode::Split) && crate::settings::line_numbers() {
-                paint_line_numbers(view, origin, bounds, window, cx);
+                paint_line_numbers(view, page, layout, origin, bounds, window, cx);
             }
             // Selection.
             let selection = match kind {
@@ -2363,13 +2397,13 @@ impl Element for PageElement {
                 PaneKind::Reader => ordered(view.read_selection.clone()),
             };
             if !selection.is_empty() {
-                for (x, y, w, h) in pane.layout.range_rects(&pane.page, selection) {
+                for (x, y, w, h) in layout.range_rects(page, selection) {
                     window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), palette.selection));
                 }
             }
             // Caret.
-            if kind == PaneKind::Editor && focused && view.caret_visible && view.selection.is_empty() {
-                let (x, y, h) = pane.layout.caret(&pane.page, view.caret());
+            if kind == PaneKind::Editor && focused && pane.preview.is_none() && view.caret_visible && view.selection.is_empty() {
+                let (x, y, h) = layout.caret(page, view.caret());
                 let caret = Bounds::new(point(origin.x + px(x - 1.0), origin.y + px(y + h * 0.12)), size(px(2.0), px(h * 0.76)));
                 window.paint_quad(gpui::fill(caret, palette.primary).corner_radii(px(1.0)));
             }
@@ -2392,18 +2426,18 @@ const SIDE_PAD: f32 = 28.0;
 
 /// Each source line's number, right-aligned in the margin left of the
 /// text, the caret's line in the accent colour.
-fn paint_line_numbers(view: &NoteView, origin: Point<Pixels>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+fn paint_line_numbers(view: &NoteView, page: &Page, layout: &PageLayout, origin: Point<Pixels>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let pane = &view.editor;
-    let size = 13.0 * view.zoom;
+    let size = 13.0 * view.shown_zoom();
     let font = gpui::Font { family: crate::fonts::MONO.into(), ..gpui::font(crate::fonts::MONO) };
     let caret = view.caret();
     let (top, bottom) = (f32::from(bounds.top()), f32::from(bounds.bottom()));
-    for index in pane.layout.visible_items(top - f32::from(origin.y), bottom - f32::from(origin.y)) {
-        let item = &pane.page.items[index];
+    for index in layout.visible_items(top - f32::from(origin.y), bottom - f32::from(origin.y)) {
+        let item = &page.items[index];
         let start = item.source.start.min(view.text.len());
         let Ok(number) = pane.source_lines.binary_search(&start) else { continue };
         let line = number + 1;
-        let placed = &pane.layout.items[index];
+        let placed = &layout.items[index];
         let y = placed.y;
         let h = match &placed.placed {
             crate::page::Placed::Text(lines) => lines.first().and_then(|(_, layout)| layout.lines.first()).map_or(placed.height, |row| row.height),

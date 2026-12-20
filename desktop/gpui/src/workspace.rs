@@ -972,7 +972,7 @@ impl Workspace {
     fn mode_bar(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
-        let zoom = self.current().map(|view| view.read(cx).zoom).unwrap_or(1.0);
+        let zoom = self.current().map(|view| view.read(cx).shown_zoom()).unwrap_or(1.0);
         let compact = width < 930.0 * crate::theme::interface_scale() as f32;
         let stacked = width < 600.0 * crate::theme::interface_scale() as f32;
         let mut modes = div().id("mode-strip").min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(6.0));
@@ -1054,8 +1054,8 @@ impl Workspace {
         };
         if let Some(view) = self.current().cloned() {
             view.update(cx, |view, cx| {
-                view.zoom = zoom.clamp(0.5, 3.0);
-                cx.notify();
+                let commit = matches!(event, gpui_material_components::SliderEvent::Release(_));
+                view.slider_zoom(zoom.clamp(0.5, 3.0), commit, cx);
             });
         }
         cx.notify();
@@ -1370,7 +1370,7 @@ impl Render for Workspace {
             window.set_window_title(&format!("{title} — Reze"));
         }
         // The zoom slider shows this tab's zoom.
-        if let Some(zoom) = self.current().map(|view| view.read(cx).zoom) {
+        if let Some(zoom) = self.current().map(|view| view.read(cx).shown_zoom()) {
             let shown = match self.zoom_slider.read(cx).value() {
                 gpui_material_components::SliderValue::Single(value) => value,
                 gpui_material_components::SliderValue::Range(_, value) => value,
