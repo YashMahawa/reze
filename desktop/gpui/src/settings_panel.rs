@@ -879,41 +879,50 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
     for (index, shortcut) in reze_services::shortcuts::SHORTCUTS.iter().enumerate() {
         let id = shortcut.id;
         let on = recording == Some(id);
-        let label = if on {
-            crate::i18n::tr("Press a shortcut · Esc to cancel").to_owned()
-        } else if cfg!(target_os = "macos") {
-            bindings.label(id).replace("Ctrl+", "⌘")
-        } else {
-            bindings.label(id)
-        };
         let message = note.as_ref().filter(|(row, _)| *row == id).map(|(_, text)| text.clone());
-        let recorder = div()
-            .id(("shortcut", index))
-            .w(px(230.0))
-            .h(px(36.0))
-            .px(px(12.0))
-            .ui_row()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .text_size(crate::theme::ui(13.0))
-            .when(on, |d| d.bg(p.primary_container).text_color(p.on_primary_container).border_2().border_color(p.primary))
-            .when(!on, |d| d.bg(p.surface_high).font_family(crate::fonts::MONO).hover(|s| s.bg(Palette::alpha(p.text, 0.12))))
-            .child(label)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.record_shortcut(id, cx)));
+        let mut keys = div().ui_row().flex_wrap().items_center().gap(px(6.0)).text_size(crate::theme::ui(13.0));
+        if on {
+            keys = keys.child(
+                div().px(px(12.0)).py(px(8.0)).rounded(px(12.0))
+                    .bg(p.primary_container).text_color(p.on_primary_container)
+                    .child(crate::i18n::tr("Press a shortcut · Esc to cancel")),
+            );
+        } else {
+            let combos = bindings.combos(id);
+            if combos.is_empty() {
+                keys = keys.child(div().text_color(p.muted).child(crate::i18n::tr("Disabled")));
+            }
+            for combo in combos {
+                let mut label = combo.label();
+                if cfg!(target_os = "macos") {
+                    label = label.replace("Ctrl+", "⌘").replace("Alt+", "⌥").replace("Shift+", "⇧");
+                }
+                keys = keys.child(
+                    div().flex_none().whitespace_nowrap()
+                        .px(px(10.0)).py(px(6.0)).rounded(px(9.0))
+                        .bg(p.surface_high).border_1().border_color(Palette::alpha(p.outline, 0.38))
+                        .font_family(crate::fonts::MONO).child(label),
+                );
+            }
+        }
         list = list.child(
             div()
-                .flex()
-                .flex_col()
-                .px(px(14.0))
-                .py(px(4.0))
+                .id(("shortcut", index))
+                .flex().flex_col().flex_none()
+                .px(px(14.0)).py(px(8.0))
                 .rounded(px(12.0))
-                .when(index + 1 < total, |d| d.border_b_1().border_color(Palette::alpha(p.outline, 0.25)))
-                .hover(|s| s.bg(Palette::alpha(p.text, 0.04)))
-                .child(div().ui_row().items_center().justify_between().gap(px(12.0)).min_h(px(46.0)).child(crate::i18n::tr(shortcut.label)).child(recorder))
-                .when_some(message, |d, text| d.child(div().pb(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(gpui::rgb(0xffb4ab)).child(text))),
+                .cursor_pointer()
+                .when(on, |d| d.bg(Palette::alpha(p.primary, 0.09)))
+                .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
+                .child(div().ui_row().flex_wrap().items_center().justify_between().gap(px(8.0)).min_h(px(40.0))
+                    .child(div().child(crate::i18n::tr(shortcut.label)))
+                    .child(keys))
+                .when_some(message, |d, text| d.child(div().pt(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(p.primary).child(text)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.record_shortcut(id, cx))),
         );
+        if index + 1 < total {
+            list = list.child(div().mx(px(14.0)).h(px(1.0)).flex_none().bg(Palette::alpha(p.outline, 0.26)));
+        }
     }
     let reset = crate::chrome::labeled_button(
         "shortcuts-reset",
