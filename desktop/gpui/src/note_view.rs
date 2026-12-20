@@ -284,7 +284,8 @@ pub struct NoteView {
     /// they were found in, and the pending check.
     spelling: Vec<Range<usize>>,
     grammar: Vec<Range<usize>>,
-    proofread_for: Option<(u64, (bool, bool))>,
+    /// The revision, settings and byte range the latest check was asked for.
+    proofread_for: Option<(u64, (bool, bool), Range<usize>)>,
     _proofread: Option<Task<()>>,
     /// The right-click menu, while open (GTK's context_menu).
     pub ctx_menu: Option<ContextMenu>,
@@ -561,14 +562,27 @@ impl NoteView {
     // ---- Spelling and grammar -----------------------------------------------
 
     /// Check the note a moment after typing stops (GTK's pause), in the
-    /// modes that edit; nothing while both checks are off.
+    /// modes that edit; nothing while both checks are off. The check runs
+    /// on the spell thread, so typing never waits for it, and its marks are
+    /// dropped if the note changed meanwhile. A long note is checked around
+    /// the view, and again once the view leaves the part checked (GTK's
+    /// check_window).
     fn schedule_proofread(&mut self, cx: &mut Context<Self>) {
-        let wanted = (self.revision, crate::spell::settings());
-        if self.proofread_for == Some(wanted) || !self.editable() {
+        let settings = crate::spell::settings();
+        let shown = self.proofread_view();
+        if let Some((revision, was, checked)) = &self.proofread_for {
+            let covered = shown.as_ref().is_none_or(|(shown, _)| !crate::spell::needs_check(checked, shown));
+            if *revision == self.revision && *was == settings && covered {
+                return;
+            }
+        }
+        if !self.editable() {
             return;
         }
-        self.proofread_for = Some(wanted);
-        if wanted.1 == (false, false) {
+        let window = crate::spell::check_window(&self.text, shown.map(|(_, around)| around));
+        let revision = self.revision;
+        self.proofread_for = Some((revision, settings, window.clone()));
+        if settings == (false, false) {
             self.spelling.clear();
             self.grammar.clear();
             self._proofread = None;
@@ -576,13 +590,32 @@ impl NoteView {
         }
         self._proofread = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(450)).await;
+            let Ok(Some(text)) = this.update(cx, |view, _| (view.revision == revision).then(|| view.text.clone())) else { return };
+            let Ok(checked) = crate::spell::check_in_background(text, window, revision, settings).await else { return };
             let _ = this.update(cx, |view, cx| {
-                let (spelling, grammar) = crate::spell::proofread(&view.text);
-                view.spelling = spelling;
-                view.grammar = grammar;
-                cx.notify();
+                if let Some((spelling, grammar)) = checked.current(view.revision) {
+                    view.spelling = spelling;
+                    view.grammar = grammar;
+                    cx.notify();
+                }
             });
         }));
+    }
+
+    /// For a long note, the editor's source on screen, and with a screen
+    /// above and below it; `None` for a short note (checked whole) or
+    /// before the editor is laid out.
+    fn proofread_view(&self) -> Option<(Range<usize>, Range<usize>)> {
+        let pane = &self.editor;
+        let height = f32::from(pane.viewport.size.height);
+        if self.text.len() <= crate::spell::WHOLE_NOTE_LIMIT || height <= 0.0 || pane.layout.items.is_empty() {
+            return None;
+        }
+        let at = |x: f32, y: f32| pane.layout.offset_at(&pane.page, gpui::point(x, y.max(0.0))).min(self.text.len());
+        let right = f32::MAX / 4.0;
+        let shown = at(0.0, pane.scroll)..at(right, pane.scroll + height);
+        let around = at(0.0, pane.scroll - height)..at(right, pane.scroll + 2.0 * height);
+        Some((shown, around))
     }
 
     /// Right-click in the editor: suggestions for a misspelled word.

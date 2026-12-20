@@ -193,12 +193,6 @@ pub fn proofread_in(text: &str, window: Range<usize>, settings: (bool, bool)) ->
     (spelling, grammar)
 }
 
-/// Byte ranges of misspelled words and of grammar slips in all of `text`,
-/// on this thread.
-pub fn proofread(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
-    proofread_in(text, 0..text.len(), settings())
-}
-
 /// The words in `window` of `text`, as byte ranges of the whole text.
 fn words_in(text: &str, window: Range<usize>) -> impl Iterator<Item = Range<usize>> + '_ {
     static WORD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
