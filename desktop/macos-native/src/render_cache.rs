@@ -187,14 +187,17 @@ struct Store {
     engine_order: VecDeque<(String, bool)>,
     formulas: HashMap<FormulaKey, Option<Arc<Png>>>,
     formula_order: VecDeque<FormulaKey>,
+    formula_bytes: usize,
     svgs: HashMap<SvgKey, Option<Arc<Svg>>>,
     svg_order: VecDeque<SvgKey>,
     /// SVG texts by id, for raster jobs.
     svg_texts: HashMap<u64, Arc<Svg>>,
     rasters: HashMap<RasterKey, Option<Arc<Png>>>,
     raster_order: VecDeque<RasterKey>,
+    raster_bytes: usize,
     files: HashMap<FileKey, Option<Arc<Vec<u8>>>>,
     file_order: VecDeque<FileKey>,
+    file_bytes: usize,
     /// Keys looked up since they were last passed over for eviction (by
     /// hash): those get a second chance, so what is on screen stays.
     used: HashSet<u64>,
@@ -230,30 +233,39 @@ fn key_hash<K: Hash>(key: &K) -> u64 {
     hasher.finish()
 }
 
-/// Bring `map` under `limit` entries and `budget` bytes, to three quarters
-/// of each: least recently used first, where a key looked up since it was
-/// last passed over goes to the back once instead (a second chance).
-fn evict_lru<K: Eq + Hash + Clone, V>(map: &mut HashMap<K, Option<V>>, order: &mut VecDeque<K>, used: &mut HashSet<u64>, limit: usize, budget: usize, size: impl Fn(&V) -> usize) {
-    let mut bytes: usize = map.values().flatten().map(&size).sum();
-    if map.len() <= limit && bytes <= budget {
-        return;
+/// Account for encoded bytes incrementally. Trim before publishing the new
+/// result so even a single oversized file can be consumed by the waiting
+/// page. Subsequent inserts may evict it normally.
+fn insert_picture<K: Eq + Hash + Clone, V>(
+    map: &mut HashMap<K, Option<V>>, order: &mut VecDeque<K>, used: &mut HashSet<u64>,
+    bytes: &mut usize, limit: usize, budget: usize, size: impl Fn(&V) -> usize,
+    key: K, value: Option<V>,
+) {
+    if let Some(old) = map.remove(&key) {
+        *bytes -= old.as_ref().map_or(0, &size);
+        order.retain(|queued| queued != &key);
+        used.remove(&key_hash(&key));
     }
-    let (keep, keep_bytes) = (limit / 4 * 3, budget / 4 * 3);
-    let mut chances = order.len();
-    while map.len() > keep || bytes > keep_bytes {
-        let Some(key) = order.pop_front() else {
-            map.clear();
-            break;
-        };
-        if chances > 0 && used.remove(&key_hash(&key)) {
-            chances -= 1;
-            order.push_back(key);
-            continue;
-        }
-        if let Some(Some(value)) = map.remove(&key) {
-            bytes = bytes.saturating_sub(size(&value));
+    let incoming = value.as_ref().map_or(0, &size);
+    if map.len() >= limit || *bytes + incoming > budget {
+        let keep = (limit * 3 / 4).saturating_sub(1);
+        let keep_bytes = (budget * 3 / 4).saturating_sub(incoming);
+        while map.len() > keep || *bytes > keep_bytes {
+            let Some(candidate) = order.pop_front() else { break };
+            // A recent lookup buys one pass. Removing the marker here
+            // guarantees progress even when every entry was just used.
+            if used.remove(&key_hash(&candidate)) {
+                order.push_back(candidate);
+                continue;
+            }
+            if let Some(Some(old)) = map.remove(&candidate) {
+                *bytes -= size(&old);
+            }
         }
     }
+    *bytes += incoming;
+    order.push_back(key.clone());
+    map.insert(key, value);
 }
 
 /// Byte budgets for the kept pictures (encoded PNGs and file bytes).
@@ -263,9 +275,6 @@ const FILE_BUDGET: usize = 48 << 20;
 
 impl Store {
     fn trim(&mut self) {
-        evict_lru(&mut self.formulas, &mut self.formula_order, &mut self.used, MAX_PICTURES, FORMULA_BUDGET, |png| png.png.len());
-        evict_lru(&mut self.rasters, &mut self.raster_order, &mut self.used, MAX_PICTURES / 8, RASTER_BUDGET, |png| png.png.len());
-        evict_lru(&mut self.files, &mut self.file_order, &mut self.used, 200, FILE_BUDGET, |bytes| bytes.len());
         if self.used.len() > 4 * MAX_PICTURES {
             self.used.clear();
         }
@@ -308,19 +317,16 @@ impl Store {
 /// The stores' sizes, for the performance probe's memory line.
 pub fn stats() -> String {
     let store = store();
-    fn png<K>(map: &HashMap<K, Option<Arc<Png>>>) -> usize {
-        map.values().flatten().map(|p| p.png.len()).sum::<usize>() / 1024
-    }
     format!(
         "engine={} formulas={}/{}KB rasters={}/{}KB svgs={} files={}/{}KB",
         store.engine.len(),
         store.formulas.len(),
-        png(&store.formulas),
+        store.formula_bytes / 1024,
         store.rasters.len(),
-        png(&store.rasters),
+        store.raster_bytes / 1024,
         store.svgs.len(),
         store.files.len(),
-        store.files.values().flatten().map(|f| f.len()).sum::<usize>() / 1024,
+        store.file_bytes / 1024,
     )
 }
 
@@ -535,7 +541,8 @@ fn draw_formulas(keys: &[FormulaKey]) {
         let png = image.and_then(|image| formula_png(&image, key.size(), key.scale(), key.ink)).map(Arc::new);
         let mut store = store();
         let store = &mut *store;
-        insert_ordered(&mut store.formulas, &mut store.formula_order, key.clone(), png);
+        insert_picture(&mut store.formulas, &mut store.formula_order, &mut store.used, &mut store.formula_bytes,
+            MAX_PICTURES, FORMULA_BUDGET, |png| png.png.len(), key.clone(), png);
         store.trim();
     }
 }
@@ -555,14 +562,16 @@ fn draw(job: &Job) {
             let png = svg_png(&svg.text, size, key.scale as i64 as f64 / 100.0).map(Arc::new);
             let mut store = store();
             let store = &mut *store;
-            insert_ordered(&mut store.rasters, &mut store.raster_order, key.clone(), png);
+            insert_picture(&mut store.rasters, &mut store.raster_order, &mut store.used, &mut store.raster_bytes,
+                MAX_PICTURES / 8, RASTER_BUDGET, |png| png.png.len(), key.clone(), png);
             store.trim();
         }
         Job::File(key) => {
             let bytes = read_file(&key.path).filter(|bytes| !bytes.is_empty()).map(Arc::new);
             let mut guard = store();
             let store = &mut *guard;
-            insert_ordered(&mut store.files, &mut store.file_order, key.clone(), bytes);
+            insert_picture(&mut store.files, &mut store.file_order, &mut store.used, &mut store.file_bytes,
+                200, FILE_BUDGET, |bytes| bytes.len(), key.clone(), bytes);
             store.trim();
         }
     }
@@ -855,16 +864,23 @@ mod tests {
         let mut map: HashMap<u32, Option<Vec<u8>>> = HashMap::new();
         let mut order = VecDeque::new();
         let mut used = HashSet::new();
-        for i in 0..8 {
-            insert_ordered(&mut map, &mut order, i, Some(vec![0; 100]));
+        let mut bytes = 0;
+        for i in 0..5 {
+            if i == 4 { used.insert(key_hash(&0u32)); }
+            insert_picture(&mut map, &mut order, &mut used, &mut bytes, 100, 400, Vec::len, i, Some(vec![0; 100]));
         }
-        // Entry 0 is oldest but was just looked up: it gets a second chance.
-        used.insert(key_hash(&0u32));
-        evict_lru(&mut map, &mut order, &mut used, 100, 400, |bytes| bytes.len());
-        let bytes: usize = map.values().flatten().map(Vec::len).sum();
-        assert!(bytes <= 300, "{bytes}");
+        assert_eq!(bytes, 300);
         assert!(map.contains_key(&0), "looked-up entry kept");
         assert!(!map.contains_key(&1), "oldest unused entry evicted");
-        assert!(map.contains_key(&7), "newest kept");
+        assert!(map.contains_key(&4), "newest kept");
+        insert_picture(&mut map, &mut order, &mut used, &mut bytes, 100, 400, Vec::len, 4, Some(vec![0; 65]));
+        assert_eq!(bytes, 265);
+        assert_eq!(order.len(), map.len());
+        insert_picture(&mut map, &mut order, &mut used, &mut bytes, 100, 400, Vec::len, 5, Some(vec![0; 501]));
+        assert_eq!(bytes, 501);
+        assert!(map.contains_key(&5));
+        insert_picture(&mut map, &mut order, &mut used, &mut bytes, 100, 400, Vec::len, 6, None);
+        assert_eq!(bytes, 0);
+        assert!(!map.contains_key(&5));
     }
 }
