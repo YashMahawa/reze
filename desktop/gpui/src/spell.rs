@@ -58,12 +58,10 @@ pub fn needs_check(checked: &Range<usize>, shown: &Range<usize>) -> bool {
     !(checked.start <= shown.start && shown.end <= checked.end)
 }
 
-/// One finished check: the marks found in `window` of the note as it was
-/// at `revision`.
+/// One finished check: the marks found in the note as it was at `revision`.
 #[derive(Debug)]
 pub struct Checked {
     pub revision: u64,
-    pub window: Range<usize>,
     pub spelling: Vec<Range<usize>>,
     pub grammar: Vec<Range<usize>>,
 }
@@ -128,8 +126,8 @@ fn serve(request: Request) {
             if reply.is_canceled() {
                 return;
             }
-            let (spelling, grammar) = proofread_in(&text, window.clone(), settings);
-            let _ = reply.send(Checked { revision, window, spelling, grammar });
+            let (spelling, grammar) = proofread_in(&text, window, settings);
+            let _ = reply.send(Checked { revision, spelling, grammar });
         }
         Request::Suggest { word, declared, reply } => {
             let _ = reply.send(suggest_with(&word, declared));
@@ -731,7 +729,7 @@ mod tests {
 
     #[test]
     fn results_for_an_older_revision_are_dropped() {
-        let checked = || Checked { revision: 7, window: 0..10, spelling: vec![0..3], grammar: vec![4..6] };
+        let checked = || Checked { revision: 7, spelling: vec![0..3], grammar: vec![4..6] };
         assert!(checked().current(8).is_none());
         assert_eq!(checked().current(7), Some((vec![0..3], vec![4..6])));
     }
