@@ -48,6 +48,23 @@ pub fn icon_button(
         .tooltip(SharedString::from(format!("{id}-tip")), label)
 }
 
+/// A transparent round icon button with a custom vector icon (used by the animated sidebar toggle).
+pub fn icon_button_with(
+    id: &'static str,
+    label: &'static str,
+    p: &Palette,
+    icon: impl IntoElement,
+    on: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    ButtonPart::new(id, label, px(44.0))
+        .height(px(44.0))
+        .variant(ButtonVariant::Text)
+        .colors(ButtonColors { content: Some(p.text), ..Default::default() })
+        .icon(icon)
+        .on_activate(on)
+        .tooltip(SharedString::from(format!("{id}-tip")), label)
+}
+
 /// The sidebar toggle: a filled circle that turns primary while the sidebar is open.
 pub fn round_button(
     id: &'static str,

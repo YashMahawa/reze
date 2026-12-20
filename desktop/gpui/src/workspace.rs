@@ -864,7 +864,7 @@ impl Workspace {
 
     // ---- Drawing ----------------------------------------------------------------
 
-    fn header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn header(&mut self, sidebar_shown: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mac = cfg!(target_os = "macos");
         let layout = HeaderLayout::for_width(window.viewport_size().width.into(), crate::theme::interface_scale() as f32);
@@ -872,11 +872,18 @@ impl Workspace {
             .ui_row()
             .items_center()
             .gap(px(6.0))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                crate::chrome::round_button("sidebar", if self.sidebar { "SidebarSimple" } else { "SidebarClosed" }, crate::i18n::tr("Workspace folders"), &p, self.sidebar, crate::chrome::act(cx, |this, _, cx| {
+                crate::chrome::icon_button_with(
+                    "sidebar",
+                    crate::i18n::tr("Workspace folders"),
+                    &p,
+                    crate::sidebar_icon::element(sidebar_shown, p.text),
+                    crate::chrome::act(cx, |this, _, cx| {
                         this.set_sidebar(!this.sidebar);
                         cx.notify();
-                    })),
+                    }),
+                ),
             )
             .when(!layout.compact, |d| d.child(crate::chrome::icon_button("open-folder", "FolderOpen", crate::i18n::tr("Open folder"), &p, crate::chrome::act(cx, |this, window, cx| this.open_folder_dialog(window, cx)))))
             .when(!layout.tiny, |d| d.when(!layout.icons, |d| d.child(crate::chrome::labeled_button("open-note", "File", crate::i18n::tr("Open note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx)))))
@@ -888,6 +895,7 @@ impl Workspace {
             .ui_row()
             .items_center()
             .gap(px(6.0))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!layout.tiny, |d| d.child(crate::chrome::icon_button("find", "MagnifyingGlass", crate::i18n::tr("Find in note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx)))))
             .when(!layout.compact, |d| d.child(crate::chrome::icon_button("repair", "Wrench", crate::i18n::tr("Fix LaTeX"), &p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx)))))
             .when(!layout.compact, |d| d.child(crate::chrome::icon_button("share", "ShareNetwork", crate::i18n::tr("Share note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx)))))
@@ -903,6 +911,19 @@ impl Workspace {
                     .child(crate::chrome::icon_button("maximize", "Maximize", crate::i18n::tr("Maximize"), &p, |window: &mut Window, _: &mut App| window.zoom_window()))
                     .child(crate::chrome::icon_button("close", "X", crate::i18n::tr("Close"), &p, |window: &mut Window, _: &mut App| window.remove_window()))
             });
+        // Only empty space between button groups moves or zooms the window.
+        let drag_space = div()
+            .id("header-drag")
+            .flex_1()
+            .min_w(px(8.0))
+            .h_full()
+            .on_mouse_down(MouseButton::Left, |event, window, _| {
+                if event.click_count == 2 {
+                    window.zoom_window();
+                } else {
+                    window.start_window_move();
+                }
+            });
         div()
             .id("header")
             .ui_row()
@@ -912,14 +933,8 @@ impl Workspace {
             .px(px(14.0)).when(mac, |d| d.pl(px(90.0)))
             .bg(p.surface_low)
             .when_some(p.artwork.toolbar.as_ref(), |d, layer| d.child(layer.backdrop(p.surface_low)))
-            .on_mouse_down(MouseButton::Left, |event, window, _| {
-                if event.click_count == 2 {
-                    window.zoom_window();
-                } else {
-                    window.start_window_move();
-                }
-            })
             .child(left)
+            .child(drag_space)
             .child(right)
             .into_any_element()
     }
@@ -1384,12 +1399,12 @@ impl Render for Workspace {
                 self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));
             }
         }
-        let header = self.header(window, cx);
-        let tabs = self.tab_strip(cx);
-        let modes = self.mode_bar(window.viewport_size().width.into(), cx);
         // Move an overlay, never reflow a long document on every animation frame.
         let slide = self.slide_position(std::time::Instant::now());
         if self.sidebar_slide.is_some() { window.request_animation_frame(); }
+        let header = self.header(slide, window, cx);
+        let tabs = self.tab_strip(cx);
+        let modes = self.mode_bar(window.viewport_size().width.into(), cx);
         let docked = self.sidebar && window.viewport_size().width >= px(800.0);
         let sidebar = (slide > 0.0).then(|| {
             let offset = px(320.0 * (slide - 1.0));
