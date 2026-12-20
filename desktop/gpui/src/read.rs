@@ -395,12 +395,38 @@ impl Builder<'_, '_> {
 
 /// Build Read's page for `markdown`.
 pub fn build(markdown: &str, cx: &mut Context) -> Page {
-    let blocks = smd_document::rich_presentation_html(markdown);
+    build_blocks(markdown, &smd_document::rich_presentation_html(markdown), cx)
+}
+
+/// Only the Markdown revision affects parsing. Layout, zoom, deck selection
+/// and asynchronous pictures all reuse the same immutable document model.
+#[derive(Default)]
+pub struct ParsedNote(Option<(u64, Vec<Block>)>);
+
+impl ParsedNote {
+    pub fn blocks(&mut self, revision: u64, markdown: &str) -> &[Block] {
+        if self.0.as_ref().is_some_and(|(previous, _)| *previous != revision) {
+            self.0 = None;
+        }
+        &self.0.get_or_insert_with(|| (revision, smd_document::rich_presentation_html(markdown))).1
+    }
+}
+
+#[test]
+fn read_reuses_blocks_only_for_the_current_revision() {
+    let mut parsed = ParsedNote::default();
+    let first = parsed.blocks(1, "# Title").as_ptr();
+    assert_eq!(parsed.blocks(1, "# Title").as_ptr(), first);
+    assert!(parsed.blocks(2, "").is_empty());
+    assert!(!parsed.blocks(3, "Restored").is_empty());
+}
+
+pub fn build_blocks(markdown: &str, blocks: &[Block], cx: &mut Context) -> Page {
     let mut builder = Builder { cx, page: Page::default(), card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0 };
     if let Some(properties) = crate::properties::parse(markdown) {
         properties_card(&mut builder, &properties);
     }
-    render_blocks(&mut builder, &blocks, None);
+    render_blocks(&mut builder, blocks, None);
     builder.page
 }
 

@@ -78,6 +78,7 @@ pub struct Pane {
     layout: PageLayout,
     /// What the page was built from, so it is built again only on change.
     built: Option<BuildKey>,
+    parsed: read::ParsedNote,
     laid_out: Option<(u64, u32)>,
     pub scroll: f32,
     /// Where the column sat on screen when last painted.
@@ -479,6 +480,7 @@ impl NoteView {
         self.reader.details.clear();
         self.editor.preview = None;
         self.reader.preview = None;
+        self.reader.parsed = Default::default();
         if self.text.len() < 256 * 1024 { return; }
         for pane in [&mut self.reader, &mut self.editor] {
             *pane = Pane { scroll: pane.scroll, ..Pane::default() };
@@ -1440,7 +1442,7 @@ impl NoteView {
             cx.steps = self.steps.clone();
             pane.page = match flavor {
                 Some(flavor) => live::build(&self.text, flavor, key.active.clone().unwrap_or(0..0), &mut cx),
-                None => read::build(&self.text, &mut cx),
+                None => read::build_blocks(&self.text, pane.parsed.blocks(self.revision, &self.text), &mut cx),
             };
             if flavor == Some(Flavor::Source) && pane.built.as_ref().is_none_or(|previous| previous.revision != key.revision || previous.flavor != flavor) {
                 pane.source_lines.clear();
