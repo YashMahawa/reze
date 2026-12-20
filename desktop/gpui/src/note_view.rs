@@ -1446,7 +1446,7 @@ impl NoteView {
             }
         }
         let mut container = self.container.take().unwrap_or(Container::Markdown { bom: false });
-        let result = crate::note::save(&path, &mut container, &self.text);
+        let result = crate::note::save_atomic(&path, &mut container, &self.text);
         self.container = Some(container);
         result?;
         self.saved_text = self.text.clone();

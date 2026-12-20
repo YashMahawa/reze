@@ -102,7 +102,27 @@ fn hash(bytes: &[u8]) -> u64 {
 /// Write the note atomically (a sibling temp file renamed over it).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn save(path: &Path, container: &mut Container, text: &str) -> anyhow::Result<()> {
-    let bytes = match container {
+    let bytes = encode(container, text)?;
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let temporary = folder.join(format!(".{name}.reze-save"));
+    std::fs::write(&temporary, bytes)?;
+    std::fs::rename(&temporary, path)?;
+    Ok(())
+}
+
+/// Save the note as the GTK app does (GIO's `replace_contents` with a
+/// backup): through [`write_atomic`], keeping the last version as `name~`.
+#[allow(dead_code)]
+pub fn save_atomic(path: &Path, container: &mut Container, text: &str) -> anyhow::Result<()> {
+    let bytes = encode(container, text)?;
+    write_atomic(path, &bytes, true)?;
+    Ok(())
+}
+
+/// The bytes a note's file holds: its text in the format it was stored as.
+fn encode(container: &mut Container, text: &str) -> anyhow::Result<Vec<u8>> {
+    Ok(match container {
         Container::Markdown { bom } => {
             let mut bytes = Vec::with_capacity(text.len() + 3);
             if *bom {
@@ -120,13 +140,95 @@ pub fn save(path: &Path, container: &mut Container, text: &str) -> anyhow::Resul
                 document.encode()?.into_bytes()
             }
         }
+    })
+}
+
+/// Replace the file at `path` with `bytes` so that it holds either the old
+/// or the new bytes, whatever happens: a uniquely named temp file in the
+/// same folder, written and fsynced, then renamed over it (and the folder
+/// fsynced). The old file's permissions carry over. With `backup`, the old
+/// version stays beside it as `name~` (GIO's backup name). Through a
+/// symlink the file it points at is replaced, so the link stays a link.
+#[allow(dead_code)]
+pub fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    let target = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => std::fs::canonicalize(path)?,
+        _ => path.to_path_buf(),
     };
-    let folder = path.parent().unwrap_or(Path::new("."));
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let temporary = folder.join(format!(".{name}.reze-save"));
-    std::fs::write(&temporary, bytes)?;
-    std::fs::rename(&temporary, path)?;
+    let original = std::fs::metadata(&target).ok();
+    let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (temporary, mut file) = temporary_file(folder, &name)?;
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| match &original {
+            Some(meta) => file.set_permissions(meta.permissions()),
+            None => Ok(()),
+        })
+        .and_then(|()| file.sync_all());
+    drop(file);
+    let replaced = written
+        .and_then(|()| match &original {
+            Some(meta) if backup && meta.is_file() => keep_backup(&target),
+            _ => Ok(()),
+        })
+        .and_then(|()| std::fs::rename(&temporary, &target));
+    if let Err(error) = replaced {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    sync_folder(folder);
     Ok(())
+}
+
+/// `name~` beside `path`, where [`write_atomic`] keeps the last version.
+#[allow(dead_code)]
+pub fn backup_path(path: &Path) -> std::path::PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push("~");
+    path.with_file_name(name)
+}
+
+/// The current file kept as its backup: a hard link where the file system
+/// allows one, else a copy (as GIO does).
+fn keep_backup(path: &Path) -> std::io::Result<()> {
+    let backup = backup_path(path);
+    match std::fs::remove_file(&backup) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    if std::fs::hard_link(path, &backup).is_err() {
+        std::fs::copy(path, &backup)?;
+    }
+    Ok(())
+}
+
+/// A new, empty, uniquely named hidden file in `folder` for `name`'s next
+/// version, so two saves never share one.
+fn temporary_file(folder: &Path, name: &str) -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = folder.join(format!(".{name}.reze-save-{}-{number}", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Make a rename in `folder` last through a power cut (Unix; Windows
+/// cannot open a folder as a file).
+fn sync_folder(folder: &Path) {
+    #[cfg(unix)]
+    if let Ok(folder) = std::fs::File::open(folder) {
+        let _ = folder.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = folder;
 }
 
 #[cfg(test)]
@@ -194,5 +296,81 @@ mod disk_tests {
         std::fs::write(&note, "two!").unwrap();
         let now = known.changed(&note).expect("new bytes");
         assert_eq!(now.changed(&note), None);
+    }
+}
+
+#[cfg(test)]
+mod atomic_tests {
+    use super::*;
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_save_replaces_the_file_and_keeps_the_last_version_as_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("a.md");
+        write_atomic(&note, b"one", true).unwrap();
+        assert_eq!(std::fs::read(&note).unwrap(), b"one");
+        assert_eq!(names(dir.path()), ["a.md"], "a new file has nothing to back up, and no temp file stays");
+        write_atomic(&note, b"two", true).unwrap();
+        assert_eq!(std::fs::read(&note).unwrap(), b"two");
+        assert_eq!(std::fs::read(backup_path(&note)).unwrap(), b"one");
+        write_atomic(&note, b"three", true).unwrap();
+        assert_eq!(std::fs::read(&note).unwrap(), b"three");
+        assert_eq!(std::fs::read(dir.path().join("a.md~")).unwrap(), b"two", "the backup is the version just replaced");
+        assert_eq!(names(dir.path()), ["a.md", "a.md~"]);
+        // Without a backup, none is made.
+        let other = dir.path().join("b.json");
+        write_atomic(&other, b"1", false).unwrap();
+        write_atomic(&other, b"2", false).unwrap();
+        assert_eq!(std::fs::read(&other).unwrap(), b"2");
+        assert!(!backup_path(&other).exists());
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_old_file_and_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder where the note should be: the rename cannot replace it.
+        let note = dir.path().join("taken.md");
+        std::fs::create_dir(&note).unwrap();
+        assert!(write_atomic(&note, b"words", true).is_err());
+        assert!(note.is_dir());
+        assert_eq!(names(dir.path()), ["taken.md"]);
+    }
+
+    #[test]
+    fn save_atomic_writes_the_container_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("bom.md");
+        let mut container = Container::Markdown { bom: true };
+        save_atomic(&note, &mut container, "# Hi").unwrap();
+        assert_eq!(std::fs::read(&note).unwrap(), "\u{feff}# Hi".as_bytes());
+        let (text, _) = open(&note).unwrap();
+        assert_eq!(text, "# Hi");
+        let portable = dir.path().join("p.reze");
+        let mut container = Container::portable();
+        save_atomic(&portable, &mut container, "words").unwrap();
+        assert_eq!(open(&portable).unwrap().0, "words");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn permissions_and_symlinks_survive_a_save() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.md");
+        std::fs::write(&real, "old").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let link = dir.path().join("link.md");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_atomic(&link, b"new", true).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read(&real).unwrap(), b"new");
+        assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640);
+        assert_eq!(std::fs::read(dir.path().join("real.md~")).unwrap(), b"old");
     }
 }
