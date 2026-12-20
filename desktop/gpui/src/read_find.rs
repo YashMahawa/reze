@@ -27,11 +27,73 @@ impl ReadFind {
     }
 }
 
+/// Words found in pictures' SVGs, by SVG id, for the search's life.
+pub type Words = std::collections::HashMap<u64, std::sync::Arc<str>>;
+
 /// Every match of `regex` in Read's shown text, empty ones left out; a
-/// match in a formula's TeX finds the whole formula, once.
-pub fn matches(page: &Page, regex: &regex::Regex) -> Vec<Range<usize>> {
-    let found = regex.find_iter(&page.text).filter(|found| !found.is_empty()).map(|found| found.range()).take(10_000).collect();
+/// match in a formula's TeX finds the whole formula, once. A picture is
+/// found, once, by its title, its file and the words its SVG shows (GTK's
+/// `searchable_pictures`), not by the "Diagram" label standing for it.
+pub fn matches(page: &Page, regex: &regex::Regex, words: &mut Words) -> Vec<Range<usize>> {
+    let labels = labels(page);
+    let mut found: Vec<Range<usize>> = regex
+        .find_iter(&page.text)
+        .filter(|found| !found.is_empty())
+        .map(|found| found.range())
+        .filter(|range| !labels.iter().any(|label| label.start <= range.start && range.end <= label.end))
+        .take(10_000)
+        .collect();
+    let before = found.len();
+    for item in &page.items {
+        let ItemKind::Figure { view: Some(view), .. } = &item.kind else { continue };
+        let svg = view.svg.as_ref().map(|svg| words.entry(svg.id).or_insert_with(|| svg_words(&svg.text).into()).clone());
+        // A diagram's title is only "Diagram": a note picture's is its own.
+        let title = view.target.is_some().then(|| view.title.as_str());
+        let target = view.target.as_ref().map(|(target, _)| target.as_str());
+        let hit = [title, target, svg.as_deref()].into_iter().flatten().any(|text| regex.find_iter(text).any(|found| !found.is_empty()));
+        if hit && !item.source.is_empty() {
+            found.push(item.source.clone());
+        }
+    }
+    if found.len() != before {
+        found.sort_by_key(|range| range.start);
+    }
     widen(found, &whole_ranges(page))
+}
+
+/// The labels Read's text holds for drawn diagrams and figures ("Mermaid
+/// diagram", "Figure"): no words a reader sees. A picture of the note
+/// keeps its "[title]", which is its title.
+fn labels(page: &Page) -> Vec<Range<usize>> {
+    page.items
+        .iter()
+        .filter(|item| match &item.kind {
+            ItemKind::Figure { view: Some(view), .. } => view.target.is_none(),
+            ItemKind::Figure { view: None, .. } => matches!(page.text.get(item.source.clone()), Some("Mermaid diagram\n" | "Diagram\n" | "Figure\n")),
+            _ => false,
+        })
+        .map(|item| item.source.clone())
+        .collect()
+}
+
+/// Words a reader can see in an SVG, for Find: `<text>` content and the
+/// labels Matplotlib keeps as comments beside glyph paths (GTK's
+/// `assets::search_text`).
+pub fn svg_words(svg: &str) -> String {
+    use std::sync::LazyLock;
+    static TEXT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<text\b[^>]*>(.*?)</text>").unwrap());
+    static COMMENT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<!--(.*?)-->").unwrap());
+    static TAG: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"<[^>]+>").unwrap());
+    let mut words = Vec::new();
+    for capture in TEXT.captures_iter(svg).chain(COMMENT.captures_iter(svg)) {
+        let text = TAG.replace_all(&capture[1], " ");
+        let text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !text.is_empty() && text.len() < 400 {
+            words.push(text);
+        }
+    }
+    words.join("\n")
 }
 
 /// The shown text that is drawn as one picture: display formulas and
@@ -177,13 +239,39 @@ pub fn cell_rect(page: &Page, layout: &PageLayout, offset: usize) -> Option<(f32
     })
 }
 
+/// The match (by index) covering all of `source`, a figure's text.
+pub fn covering(ranges: &[Range<usize>], source: &Range<usize>) -> Option<usize> {
+    let after = ranges.partition_point(|range| range.start <= source.start);
+    let index = after.checked_sub(1)?;
+    (ranges[index].end >= source.end && !source.is_empty()).then_some(index)
+}
+
 /// Over Read's page: the cell holding the shown match marked, as GTK's
-/// `.cell-match` (an accent ring, a light accent wash).
-pub fn paint_over(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pixels>, palette: &Palette, window: &mut Window) {
-    let Some(range) = find.current_range() else { return };
-    if let Some((x, y, w, h)) = cell_rect(page, layout, range.start) {
+/// `.cell-match` (an accent ring, a light accent wash); found pictures
+/// outlined, the shown one in a 3 px accent ring as GTK's `set_found`.
+pub fn paint_over(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pixels>, bounds: Bounds<Pixels>, palette: &Palette, window: &mut Window) {
+    if find.ranges.is_empty() {
+        return;
+    }
+    if let Some((x, y, w, h)) = find.current_range().and_then(|range| cell_rect(page, layout, range.start)) {
         let cell = Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h)));
         window.paint_quad(gpui::fill(cell, Palette::alpha(palette.primary, 0.1)).border_widths(px(2.0)).border_color(palette.primary));
+    }
+    let top = f32::from(bounds.top() - origin.y);
+    let bottom = f32::from(bounds.bottom() - origin.y);
+    for index in layout.visible_items(top, bottom) {
+        let (Some(item), Some(placed)) = (page.items.get(index), layout.items.get(index)) else { break };
+        let (ItemKind::Figure { frame, .. }, Placed::Figure { width, height }) = (&item.kind, &placed.placed) else { continue };
+        let Some(found) = covering(&find.ranges, &item.source) else { continue };
+        // Divergence: GTK rings only the shown picture; the others found
+        // get a quieter ring, as the text's other matches get a wash.
+        let (ring, color) = if Some(found) == find.current { (3.0, palette.primary) } else { (2.0, Palette::alpha(palette.primary, 0.45)) };
+        let gap = 2.0;
+        let x = placed.x + (placed.width - width) / 2.0 - gap - ring;
+        let y = placed.y - gap - ring;
+        let radius = (if frame.is_some() { crate::page::FRAME_RADIUS } else { 4.0 }) + gap + ring;
+        let outline = Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(width + 2.0 * (gap + ring)), px(height + 2.0 * (gap + ring))));
+        window.paint_quad(gpui::fill(outline, gpui::transparent_black()).corner_radii(px(radius)).border_widths(px(ring)).border_color(color));
     }
 }
 
@@ -205,6 +293,24 @@ mod tests {
         assert_eq!(matches(&shown, &exact), [18..22]);
         let empty = crate::find::find_regex("x*", crate::find::Options { regex: true, ..Default::default() }).unwrap();
         assert!(matches(&shown, &empty).is_empty());
+    }
+
+    #[test]
+    fn pictures_are_found_by_the_words_they_show() {
+        let svg = r#"<svg><text x="1">Revenue &amp; cost</text><g><text><tspan>Q1</tspan> <tspan>2026</tspan></text></g><!-- Matplotlib label --><path d="M0"/></svg>"#;
+        assert_eq!(svg_words(svg), "Revenue & cost\nQ1 2026\nMatplotlib label");
+        assert_eq!(svg_words("<svg><rect/></svg>"), "");
+    }
+
+    #[test]
+    fn a_figure_is_ringed_only_when_a_match_covers_it() {
+        let ranges = [0..4, 10..20, 30..32];
+        assert_eq!(covering(&ranges, &(10..20)), Some(1));
+        assert_eq!(covering(&ranges, &(12..18)), Some(1));
+        assert_eq!(covering(&ranges, &(30..40)), None);
+        assert_eq!(covering(&ranges, &(5..8)), None);
+        assert_eq!(covering(&ranges, &(4..4)), None);
+        assert_eq!(covering(&[], &(1..2)), None);
     }
 
     #[test]

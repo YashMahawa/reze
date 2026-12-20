@@ -338,6 +338,8 @@ pub struct FindState {
     pub read: crate::read_find::ReadFind,
     /// The Read page `read` was found in; `None` after the search changed.
     read_for: Option<BuildKey>,
+    /// Words Read's pictures show, by SVG, while the bar is open.
+    words: crate::read_find::Words,
 }
 
 impl NoteView {
@@ -1567,7 +1569,7 @@ impl NoteView {
         }
         state.read_for = pane.built.clone();
         let ranges = match crate::find::find_regex(&state.term, state.options) {
-            Ok(regex) if !state.term.is_empty() => crate::read_find::matches(&pane.page, &regex),
+            Ok(regex) if !state.term.is_empty() => crate::read_find::matches(&pane.page, &regex, &mut state.words),
             _ => Vec::new(),
         };
         let height = f32::from(pane.viewport.size.height);
@@ -3083,7 +3085,7 @@ impl Element for PageElement {
             // Read's shown match: its table cell (and picture) marked.
             if kind == PaneKind::Reader && view.visible_mode() == Mode::Read && pane.preview.is_none() {
                 if let Some(find) = &view.find {
-                    crate::read_find::paint_over(&find.read, page, layout, origin, palette, window);
+                    crate::read_find::paint_over(&find.read, page, layout, origin, bounds, palette, window);
                 }
             }
             // The table under the pointer shows its Copy button at its
