@@ -469,8 +469,9 @@ impl NoteView {
     }
 
     /// Open `path` as a new view.
-    pub fn open_entity(path: &Path, mode: Mode, palette: Palette, cx: &mut App) -> anyhow::Result<Entity<Self>> {
+    pub fn open_entity(path: &Path, palette: Palette, cx: &mut App) -> anyhow::Result<Entity<Self>> {
         let (text, container) = crate::note::open(path)?;
+        let mode = crate::settings::mode_for(&text);
         let path = path.to_path_buf();
         Ok(cx.new(|cx| Self::new(Some(path), text, Some(container), mode, palette, cx)))
     }

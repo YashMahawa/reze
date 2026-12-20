@@ -253,10 +253,7 @@ impl Workspace {
             self.activate(index, window, cx);
             return;
         }
-        let palette = self.palette.clone();
-        let mode = crate::settings::default_mode();
-        let _ = palette;
-        let opened = NoteView::open_entity(path, mode, self.palette.clone(), cx);
+        let opened = NoteView::open_entity(path, self.palette.clone(), cx);
         match opened {
             Ok(view) => {
                 crate::recent::add(path);
@@ -299,7 +296,7 @@ impl Workspace {
         let number = self.untitled;
         let palette = self.palette.clone();
         let view = cx.new(|cx| {
-            let mut view = NoteView::new(None, String::new(), None, crate::settings::default_mode(), palette, cx);
+            let mut view = NoteView::new(None, String::new(), None, crate::settings::mode_for(""), palette, cx);
             view.untitled_number = number;
             view
         });

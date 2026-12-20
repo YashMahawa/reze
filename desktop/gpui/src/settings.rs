@@ -5,16 +5,30 @@ pub fn autosave() -> bool {
     flag("autosave", true)
 }
 
-/// The mode new notes open in: the one last chosen (GTK keeps it too).
-pub fn default_mode() -> crate::note_view::Mode {
-    use crate::note_view::Mode;
-    // `REZE_MODE` picks the mode for screenshots and tests.
+/// The mode a note with `text` opens in: an empty note (Untitled, or a new
+/// file) opens in Live, ready for typing, as GTK's `DocumentWindow::create`;
+/// any other the last chosen mode (GTK keeps it too).
+pub fn mode_for(text: &str) -> crate::note_view::Mode {
     let forced = std::env::var("REZE_MODE").ok();
-    match forced.as_deref().or(crate::theme::load()["gpuiMode"].as_str()) {
-        Some("source") => Mode::Source,
-        Some("read") => Mode::Read,
-        Some("split") => Mode::Split,
-        Some("live") => Mode::Live,
+    pick_mode(text.is_empty(), forced.as_deref(), crate::theme::load()["gpuiMode"].as_str())
+}
+
+fn pick_mode(empty: bool, forced: Option<&str>, saved: Option<&str>) -> crate::note_view::Mode {
+    use crate::note_view::Mode;
+    match forced {
+        Some(name) => named_mode(name),
+        None if empty => Mode::Live,
+        None => named_mode(saved.unwrap_or_default()),
+    }
+}
+
+fn named_mode(name: &str) -> crate::note_view::Mode {
+    use crate::note_view::Mode;
+    match name {
+        "source" => Mode::Source,
+        "read" => Mode::Read,
+        "split" => Mode::Split,
+        "live" => Mode::Live,
         // GTK opens notes in Read until a mode is chosen.
         _ => Mode::Read,
     }
@@ -94,4 +108,20 @@ pub fn line_numbers() -> bool {
 /// Split's rendered side follows the source as either scrolls (GTK's).
 pub fn split_scroll_sync() -> bool {
     flag("splitScrollSync", true)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::note_view::Mode;
+
+    #[test]
+    fn empty_notes_open_in_live() {
+        assert_eq!(super::pick_mode(true, None, Some("read")), Mode::Live);
+        assert_eq!(super::pick_mode(true, None, None), Mode::Live);
+        assert_eq!(super::pick_mode(false, None, Some("read")), Mode::Read);
+        assert_eq!(super::pick_mode(false, None, Some("source")), Mode::Source);
+        assert_eq!(super::pick_mode(false, None, None), Mode::Read);
+        // Screenshots and tests pick the mode outright.
+        assert_eq!(super::pick_mode(true, Some("read"), Some("live")), Mode::Read);
+    }
 }
