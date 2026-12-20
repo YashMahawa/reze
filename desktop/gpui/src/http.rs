@@ -33,6 +33,29 @@ pub fn get(url: &str, limit: u64, seconds: u64, accept: &str) -> Option<Vec<u8>>
     bounded(response, limit)
 }
 
+/// Why `open` got no body: no answer at all, or the server's HTTP status.
+pub enum Failure {
+    Offline(String),
+    Status(u16),
+}
+
+/// A large download read in pieces by a caller that reports progress: the
+/// response (readable as the body, `content_length` for the size) once the
+/// server answered with success. `seconds` covers the whole transfer.
+pub fn open(url: &str, seconds: u64, accept: &str) -> Result<reqwest::blocking::Response, Failure> {
+    let client = CLIENT.as_ref().map_err(|error| Failure::Offline(error.to_string()))?;
+    let response = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, accept)
+        .timeout(Duration::from_secs(seconds))
+        .send()
+        .map_err(|error| Failure::Offline(error.to_string()))?;
+    if !response.status().is_success() {
+        return Err(Failure::Status(response.status().as_u16()));
+    }
+    Ok(response)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

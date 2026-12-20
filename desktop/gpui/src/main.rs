@@ -10,6 +10,7 @@ mod agents;
 mod agents_page;
 mod app_pages;
 mod chrome;
+mod cloudflared;
 mod assets;
 mod artwork;
 mod export;
@@ -166,8 +167,9 @@ fn main() {
                 return;
             }
             Some("cloudflared") => {
-                println!("{}", serde_json::json!({"ok":false,"error":{"message":"Install cloudflared on PATH and try again."}}));
-                return;
+                let args: Vec<String> =
+                    std::env::args_os().skip(3).map(|arg| arg.to_string_lossy().into_owned()).collect();
+                std::process::exit(cloudflared::main(&args));
             }
             _ => {}
         }

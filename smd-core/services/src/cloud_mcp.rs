@@ -269,7 +269,7 @@ pub fn set_tunnel_token(text: &str) -> std::io::Result<()> {
 }
 
 // Mirror desktop/cloudflared_setup.py, including its private install path.
-fn cloudflared_candidates() -> Vec<PathBuf> {
+fn cloudflared_candidates(data_dir: &Path) -> Vec<PathBuf> {
     let search = std::env::var_os("SUPERMD_CLOUDFLARED_SEARCH_PATH")
         .or_else(|| std::env::var_os("PATH"))
         .unwrap_or_default();
@@ -298,12 +298,19 @@ fn cloudflared_candidates() -> Vec<PathBuf> {
             paths.push(local.join("Super MD").join("bin").join(name));
         }
     }
-    paths.push(get().data_dir.join("bin").join(name));
+    paths.push(data_dir.join("bin").join(name));
     paths
 }
 
 pub fn cloudflared() -> Option<PathBuf> {
-    cloudflared_candidates()
+    cloudflared_in(&get().data_dir)
+}
+
+/// `cloudflared()` for a process without the platform installed (an app's
+/// own `agent cloudflared` installer), given the data folder the app
+/// installs into: the same places, in the same order, with the same checks.
+pub fn cloudflared_in(data_dir: &Path) -> Option<PathBuf> {
+    cloudflared_candidates(data_dir)
         .into_iter()
         .find(|path| trusted_program(path, |name| name.starts_with("cloudflared")))
 }

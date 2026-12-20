@@ -6445,6 +6445,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "env_logger",
+ "flate2",
  "futures",
  "gpui",
  "gpui-base",

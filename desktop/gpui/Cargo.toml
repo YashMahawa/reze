@@ -43,6 +43,8 @@ smallvec = "1"
 unicode-segmentation = "1"
 unicode-linebreak = "0.1"
 env_logger = { version = "0.11", default-features = false }
+# Cloudflare ships cloudflared for macOS as a .tgz (`agent cloudflared`).
+flate2 = "1"
 log = "0.4"
 spellbook = "0.4.2"
 ttf-parser = "0.25"
