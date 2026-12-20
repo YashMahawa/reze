@@ -930,7 +930,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     counter.color = palette.primary;
     counter.weight = FontWeight(750.0);
     let top_gap = if deck.title.trim().is_empty() && deck.intro.trim().is_empty() { 0.4 * em } else { 1.0 * em };
-    text_item(builder, &format!("STEP {}  ·  {} / {count}", current + 1, current + 1), counter, None, top_gap, 0.25 * em);
+    text_item(builder, &format!("{} {} / {count}", crate::i18n::tr("Step"), current + 1), counter, None, top_gap, 0.25 * em);
     if !step.label.trim().is_empty() {
         let mut look = builder.cx.body();
         look.size = em * 1.15;
@@ -945,9 +945,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         deck: number,
         current,
         count,
-        prev: SharedString::from(format!("‹  {}", crate::i18n::tr("Previous"))),
-        next: SharedString::from(format!("{}  ›", crate::i18n::tr("Next"))),
-        font_size: (em * 0.88).max(12.5),
+        prev: SharedString::from(crate::i18n::tr("Previous")),
+        next: SharedString::from(crate::i18n::tr("Next")),
+        font_size: f32::from(crate::theme::ui(16.0)).clamp(13.0, 21.0),
         primary: palette.primary,
         on_primary: palette.on_primary,
         border: Palette::alpha(palette.outline, 0.75),

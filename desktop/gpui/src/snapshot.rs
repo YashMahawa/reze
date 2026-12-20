@@ -167,7 +167,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 if track_w > 0.0 {
                     rect(&mut svg, x + 20.0, *y + 15.0, track_w, 4.0, Hsla { a: 0.16, ..*accent }, 2.0);
                     let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0).min(track_w);
-                    rect(&mut svg, x + 20.0, *y + 15.0, fill_w, 4.0, *accent, 2.0);
+                    rect(&mut svg, x + 20.0 + if crate::i18n::rtl() { track_w - fill_w } else { 0.0 }, *y + 15.0, fill_w, 4.0, *accent, 2.0);
                 }
             }
         }
@@ -188,18 +188,25 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 image(&mut svg, x + (placed.width - w) / 2.0, placed.y, *w, *h, picture);
             }
             (Placed::Rule, ItemKind::Rule { color: line }) => rect(&mut svg, x, placed.y, placed.width, 1.0, *line, 0.0),
-            (Placed::StepNav(_), ItemKind::StepNav(nav)) => {
-                let prev_bg = if nav.current > 0 { Hsla { a: 0.10, ..nav.muted } } else { Hsla { a: 0.04, ..nav.muted } };
-                rect(&mut svg, x, placed.y, 96.0, 36.0, prev_bg, 18.0);
-                rect(&mut svg, x + placed.width - 88.0, placed.y, 88.0, 36.0, if nav.current + 1 < nav.count { nav.primary } else { Hsla { a: 0.04, ..nav.muted } }, 18.0);
-                if nav.count <= 15 {
-                    let total_w: f32 = (0..nav.count).map(|i| if i == nav.current { 22.0 } else { 6.0 }).sum::<f32>() + 8.0 * nav.count.saturating_sub(1) as f32;
-                    let mut dx = x + (placed.width - total_w) / 2.0;
-                    for index in 0..nav.count {
-                        let dw = if index == nav.current { 22.0 } else { 6.0 };
-                        rect(&mut svg, dx, placed.y + 15.0, dw, 6.0, if index == nav.current { nav.primary } else { Hsla { a: 0.42, ..nav.muted } }, 3.0);
-                        dx += dw + 8.0;
-                    }
+            (Placed::StepNav(layout), ItemKind::StepNav(nav)) => {
+                let label = |svg: &mut String, line: &gpui::ShapedLine, center: f32, ink: Hsla| {
+                    let (fill, alpha) = color(ink);
+                    let y = placed.y + 18.0 + nav.font_size * 0.33;
+                    let _ = write!(svg, r#"<text x="{center}" y="{y}" text-anchor="middle" font-size="{}" fill="{fill}" opacity="{alpha}">{}</text>"#, nav.font_size, escape(&line.text));
+                };
+                let disabled = Hsla { a: 0.04, ..nav.muted };
+                for (r, line, enabled, bg, fg) in [
+                    (layout.prev_rect, &layout.prev, nav.current > 0, Hsla { a: 0.10, ..nav.muted }, nav.primary),
+                    (layout.next_rect, &layout.next, nav.current + 1 < nav.count, nav.primary, nav.on_primary),
+                ] {
+                    rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { bg } else { disabled }, 18.0);
+                    label(&mut svg, line, x + r.0 + r.2 / 2.0, if enabled { fg } else { nav.muted });
+                }
+                if let Some(counter) = &layout.counter {
+                    label(&mut svg, counter, x + placed.width / 2.0, nav.muted);
+                }
+                for &(dx, dy, dw, dh, index) in &layout.dots {
+                    rect(&mut svg, x + dx, placed.y + dy, dw, dh, if index == nav.current { nav.primary } else { Hsla { a: 0.42, ..nav.muted } }, dh / 2.0);
                 }
             }
             (Placed::Table { columns, rows }, ItemKind::Table(table)) => {

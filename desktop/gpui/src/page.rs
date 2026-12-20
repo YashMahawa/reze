@@ -118,12 +118,12 @@ pub struct Page {
 }
 
 pub struct StepNavPlaced {
-    prev: gpui::ShapedLine,
-    next: gpui::ShapedLine,
-    counter: Option<gpui::ShapedLine>,
-    prev_rect: (f32, f32, f32, f32),
-    next_rect: (f32, f32, f32, f32),
-    dots: Vec<(f32, f32, f32, f32, usize)>,
+    pub(crate) prev: gpui::ShapedLine,
+    pub(crate) next: gpui::ShapedLine,
+    pub(crate) counter: Option<gpui::ShapedLine>,
+    pub(crate) prev_rect: (f32, f32, f32, f32),
+    pub(crate) next_rect: (f32, f32, f32, f32),
+    pub(crate) dots: Vec<(f32, f32, f32, f32, usize)>,
 }
 
 pub enum Placed {
@@ -276,6 +276,27 @@ impl Page {
     }
 }
 
+// Keep the indicator centred between equal hit targets. When translations
+// or UI scaling leave too little space, use directional chevrons instead.
+fn step_space(width: f32, label: f32) -> (f32, bool, f32) {
+    let full = (label + 32.0).max(96.0);
+    let compact = full * 2.0 + 80.0 > width;
+    let button = if compact { 48.0_f32.min((width - 8.0).max(0.0) / 2.0) } else { full };
+    (button, compact, (width - button * 2.0 - 24.0).max(0.0))
+}
+
+#[test]
+fn step_targets_leave_space_for_progress_at_narrow_widths() {
+    for width in [72.0, 150.0, 256.0, 350.0, 620.0] {
+        for label in [48.0, 135.0, 280.0] {
+            let (button, compact, room) = step_space(width, label);
+            assert!(2.0 * button + room + 8.0 <= width);
+            assert!(compact || button >= label + 32.0);
+            assert!(button >= 32.0);
+        }
+    }
+}
+
 fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPlaced {
     let text_system = window.text_system();
     let font = gpui::Font {
@@ -292,25 +313,30 @@ fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPla
     };
     let prev_color = if nav.current > 0 { nav.primary } else { Hsla { a: 0.45, ..nav.muted } };
     let next_color = if nav.current + 1 < nav.count { nav.on_primary } else { Hsla { a: 0.45, ..nav.muted } };
-    let prev = shape(nav.prev.clone(), prev_color);
-    let next = shape(nav.next.clone(), next_color);
-    let prev_w = (f32::from(prev.width) + 28.0).max(96.0).min(width * 0.42);
-    let next_w = (f32::from(next.width) + 28.0).max(88.0).min(width * 0.42);
-    let prev_rect = (0.0, 0.0, prev_w, 36.0);
-    let next_rect = ((width - next_w).max(prev_w + 8.0), 0.0, next_w, 36.0);
+    let rtl = crate::i18n::rtl();
+    let mut prev = shape(nav.prev.clone(), prev_color);
+    let mut next = shape(nav.next.clone(), next_color);
+    let (button, compact, room) = step_space(width, f32::from(prev.width.max(next.width)));
+    if compact {
+        prev = shape(if rtl { "›" } else { "‹" }.into(), prev_color);
+        next = shape(if rtl { "‹" } else { "›" }.into(), next_color);
+    }
+    let left = (0.0, 0.0, button, 36.0);
+    let right = (width - button, 0.0, button, 36.0);
+    let (prev_rect, next_rect) = if rtl { (right, left) } else { (left, right) };
     let mut dots = Vec::new();
-    let counter = if nav.count <= 15 {
-        let gap = 8.0;
-        let total_w: f32 = (0..nav.count).map(|i| if i == nav.current { 22.0 } else { 6.0 }).sum::<f32>() + gap * nav.count.saturating_sub(1) as f32;
-        let mut x = (width - total_w) / 2.0;
+    let total = 14.0 * nav.count as f32 + 8.0;
+    let counter = if nav.count <= 15 && total <= room {
+        let mut x = (width - total) / 2.0;
         for index in 0..nav.count {
             let dw = if index == nav.current { 22.0 } else { 6.0 };
-            dots.push((x, 15.0, dw, 6.0, index));
-            x += dw + gap;
+            dots.push((if rtl { width - x - dw } else { x }, 15.0, dw, 6.0, index));
+            x += dw + 8.0;
         }
         None
     } else {
-        Some(shape(SharedString::from(format!("{} / {}", nav.current + 1, nav.count)), nav.muted))
+        let label = shape(format!("{} / {}", nav.current + 1, nav.count).into(), nav.muted);
+        (f32::from(label.width) <= room).then_some(label)
     };
     StepNavPlaced { prev, next, counter, prev_rect, next_rect, dots }
 }
@@ -634,7 +660,9 @@ pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Boun
                     let track = Bounds::new(at(*x + 20.0, *y + 15.0), size(px(track_w), px(4.0)));
                     window.paint_quad(gpui::fill(track, Hsla { a: 0.16, ..*accent }).corner_radii(px(2.0)));
                     let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0).min(track_w);
-                    let bar = Bounds::new(track.origin, size(px(fill_w), px(4.0)));
+                    let mut origin = track.origin;
+                    if crate::i18n::rtl() { origin.x += px(track_w - fill_w); }
+                    let bar = Bounds::new(origin, size(px(fill_w), px(4.0)));
                     window.paint_quad(gpui::fill(bar, *accent).corner_radii(px(2.0)));
                 }
             }
