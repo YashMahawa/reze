@@ -242,15 +242,12 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
 
 /// Draw `svg` at `scale`, with the app's own fonts, as PNG or JPEG bytes.
 pub fn raster(svg: &str, scale: f32, jpeg: bool) -> Option<(Vec<u8>, u32, u32)> {
+    // The fonts SVG figures use, loaded once for the app (the app's faces
+    // and the system's).
     let mut options = resvg::usvg::Options::default();
-    {
-        let fonts = options.fontdb_mut();
-        fonts.load_system_fonts();
-        for bytes in crate::fonts::FONTS {
-            fonts.load_font_data(bytes.to_vec());
-        }
-        fonts.set_sans_serif_family("Noto Sans");
-    }
+    let (fonts, family) = crate::render_cache::svg_fonts();
+    options.fontdb = fonts.clone();
+    options.font_family = family.clone();
     let tree = resvg::usvg::Tree::from_str(svg, &options).ok()?;
     let (w, h) = ((tree.size().width() * scale).ceil() as u32, (tree.size().height() * scale).ceil() as u32);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(w.max(1), h.max(1))?;

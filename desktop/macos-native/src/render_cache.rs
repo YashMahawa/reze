@@ -195,6 +195,9 @@ struct Store {
     raster_order: VecDeque<RasterKey>,
     files: HashMap<FileKey, Option<Arc<Vec<u8>>>>,
     file_order: VecDeque<FileKey>,
+    /// Keys looked up since they were last passed over for eviction (by
+    /// hash): those get a second chance, so what is on screen stays.
+    used: HashSet<u64>,
     /// Waiting, most wanted first, and the same jobs as a set.
     queue: VecDeque<Job>,
     queued: HashSet<Job>,
@@ -221,11 +224,51 @@ fn evict_half<K: Eq + Hash, V>(map: &mut HashMap<K, V>, order: &mut VecDeque<K>,
     }
 }
 
+fn key_hash<K: Hash>(key: &K) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Bring `map` under `limit` entries and `budget` bytes, to three quarters
+/// of each: least recently used first, where a key looked up since it was
+/// last passed over goes to the back once instead (a second chance).
+fn evict_lru<K: Eq + Hash + Clone, V>(map: &mut HashMap<K, Option<V>>, order: &mut VecDeque<K>, used: &mut HashSet<u64>, limit: usize, budget: usize, size: impl Fn(&V) -> usize) {
+    let mut bytes: usize = map.values().flatten().map(&size).sum();
+    if map.len() <= limit && bytes <= budget {
+        return;
+    }
+    let (keep, keep_bytes) = (limit / 4 * 3, budget / 4 * 3);
+    let mut chances = order.len();
+    while map.len() > keep || bytes > keep_bytes {
+        let Some(key) = order.pop_front() else {
+            map.clear();
+            break;
+        };
+        if chances > 0 && used.remove(&key_hash(&key)) {
+            chances -= 1;
+            order.push_back(key);
+            continue;
+        }
+        if let Some(Some(value)) = map.remove(&key) {
+            bytes = bytes.saturating_sub(size(&value));
+        }
+    }
+}
+
+/// Byte budgets for the kept pictures (encoded PNGs and file bytes).
+const FORMULA_BUDGET: usize = 32 << 20;
+const RASTER_BUDGET: usize = 48 << 20;
+const FILE_BUDGET: usize = 48 << 20;
+
 impl Store {
     fn trim(&mut self) {
-        evict_half(&mut self.formulas, &mut self.formula_order, MAX_PICTURES);
-        evict_half(&mut self.rasters, &mut self.raster_order, MAX_PICTURES / 8);
-        evict_half(&mut self.files, &mut self.file_order, 200);
+        evict_lru(&mut self.formulas, &mut self.formula_order, &mut self.used, MAX_PICTURES, FORMULA_BUDGET, |png| png.png.len());
+        evict_lru(&mut self.rasters, &mut self.raster_order, &mut self.used, MAX_PICTURES / 8, RASTER_BUDGET, |png| png.png.len());
+        evict_lru(&mut self.files, &mut self.file_order, &mut self.used, 200, FILE_BUDGET, |bytes| bytes.len());
+        if self.used.len() > 4 * MAX_PICTURES {
+            self.used.clear();
+        }
         evict_half(&mut self.engine, &mut self.engine_order, 4 * MAX_PICTURES);
         if self.svgs.len() > 1000 {
             evict_half(&mut self.svgs, &mut self.svg_order, 1000);
@@ -305,7 +348,12 @@ pub fn lookup_engine(tex: &str, display: bool) -> Got<Arc<FormulaImage>> {
 }
 
 pub fn lookup_formula(key: &FormulaKey) -> Got<Arc<Png>> {
-    Got::from(store().formulas.get(key))
+    let mut store = store();
+    let found = Got::from(store.formulas.get(key));
+    if matches!(found, Got::Ready(_)) {
+        store.used.insert(key_hash(key));
+    }
+    found
 }
 
 pub fn lookup_svg(key: &SvgKey) -> Got<Arc<Svg>> {
@@ -313,11 +361,21 @@ pub fn lookup_svg(key: &SvgKey) -> Got<Arc<Svg>> {
 }
 
 pub fn lookup_raster(key: &RasterKey) -> Got<Arc<Png>> {
-    Got::from(store().rasters.get(key))
+    let mut store = store();
+    let found = Got::from(store.rasters.get(key));
+    if matches!(found, Got::Ready(_)) {
+        store.used.insert(key_hash(key));
+    }
+    found
 }
 
 pub fn lookup_file(key: &FileKey) -> Got<Arc<Vec<u8>>> {
-    Got::from(store().files.get(key))
+    let mut store = store();
+    let found = Got::from(store.files.get(key));
+    if matches!(found, Got::Ready(_)) {
+        store.used.insert(key_hash(key));
+    }
+    found
 }
 
 /// Queue `jobs` ahead of older ones (the newest view matters most), in
@@ -550,27 +608,26 @@ fn make_svg(key: &SvgKey) -> Option<Svg> {
     Some(Svg { id: hasher.finish(), text, natural })
 }
 
-thread_local! {
-    /// System fonts, loaded once a thread, so chart, tree and Mermaid
-    /// labels draw. External references in an SVG are never fetched (as in GTK).
-    static OPTIONS: usvg::Options<'static> = {
-        let mut options = usvg::Options::default();
-        options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+/// The fonts SVG labels draw with (system fonts, and outside macOS the
+/// app's own faces first) and the default family: loaded once and shared by
+/// every thread that parses an SVG, where each used to load its own copy.
+pub fn svg_fonts() -> &'static (Arc<usvg::fontdb::Database>, String) {
+    static FONTS: OnceLock<(Arc<usvg::fontdb::Database>, String)> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut fonts = usvg::fontdb::Database::new();
         #[cfg(target_os = "macos")]
-        {
-            options.font_family = "Helvetica Neue".to_owned();
-            let fonts = options.fontdb_mut();
+        let family = {
             fonts.load_system_fonts();
             fonts.set_sans_serif_family("Helvetica Neue");
             fonts.set_serif_family("Times New Roman");
             fonts.set_monospace_family("Menlo");
-        }
+            "Helvetica Neue".to_owned()
+        };
         // GPUI outside macOS: use fontdb's system aliases when installed,
         // then choose a known installed family without launching fc-match.
         #[cfg(not(target_os = "macos"))]
-        {
+        let family = {
             use usvg::fontdb::{Database, Family, Query};
-            let fonts = options.fontdb_mut();
             // GPUI's window font registry is separate from usvg. Register
             // the same faces here before consulting platform aliases, which
             // can select a symbol font for ordinary Latin labels.
@@ -586,9 +643,9 @@ thread_local! {
                         Some(fonts.face(id)?.families.first()?.0.clone())
                     })
             };
-            let serif = pick(fonts, Family::Serif, &["Noto Serif", "DejaVu Serif", "Liberation Serif"]);
-            let sans = pick(fonts, Family::SansSerif, &["Noto Sans", "DejaVu Sans", "Liberation Sans"]);
-            let mono = pick(fonts, Family::Monospace, &["JetBrains Mono", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono"]);
+            let serif = pick(&fonts, Family::Serif, &["Noto Serif", "DejaVu Serif", "Liberation Serif"]);
+            let sans = pick(&fonts, Family::SansSerif, &["Noto Sans", "DejaVu Sans", "Liberation Sans"]);
+            let mono = pick(&fonts, Family::Monospace, &["JetBrains Mono", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono"]);
             if let Some(family) = &serif {
                 fonts.set_serif_family(family.clone());
             }
@@ -598,8 +655,21 @@ thread_local! {
             if let Some(family) = mono {
                 fonts.set_monospace_family(family);
             }
-            options.font_family = sans.or(serif).unwrap_or_else(|| "serif".to_owned());
-        }
+            sans.or(serif).unwrap_or_else(|| "serif".to_owned())
+        };
+        (Arc::new(fonts), family)
+    })
+}
+
+thread_local! {
+    /// Options for SVGs with text: the shared fonts. External references
+    /// in an SVG are never fetched (as in GTK).
+    static OPTIONS: usvg::Options<'static> = {
+        let mut options = usvg::Options::default();
+        options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+        let (fonts, family) = svg_fonts();
+        options.fontdb = fonts.clone();
+        options.font_family = family.clone();
         options
     };
 }
@@ -778,5 +848,23 @@ mod tests {
         assert!(!map.contains_key(&0) && !map.contains_key(&3));
         assert_eq!(map.get(&4), Some(&40));
         assert_eq!(map.get(&6), Some(&600));
+    }
+
+    #[test]
+    fn byte_budget_evicts_least_recently_used_and_spares_looked_up_entries() {
+        let mut map: HashMap<u32, Option<Vec<u8>>> = HashMap::new();
+        let mut order = VecDeque::new();
+        let mut used = HashSet::new();
+        for i in 0..8 {
+            insert_ordered(&mut map, &mut order, i, Some(vec![0; 100]));
+        }
+        // Entry 0 is oldest but was just looked up: it gets a second chance.
+        used.insert(key_hash(&0u32));
+        evict_lru(&mut map, &mut order, &mut used, 100, 400, |bytes| bytes.len());
+        let bytes: usize = map.values().flatten().map(Vec::len).sum();
+        assert!(bytes <= 300, "{bytes}");
+        assert!(map.contains_key(&0), "looked-up entry kept");
+        assert!(!map.contains_key(&1), "oldest unused entry evicted");
+        assert!(map.contains_key(&7), "newest kept");
     }
 }
