@@ -53,6 +53,9 @@ pub struct Workspace {
     repair: Option<(Entity<crate::repair_panel::RepairPanel>, Subscription)>,
     /// The picture and diagram viewer, while open.
     viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
+    /// A step deck presented full screen (GTK's presenter), and whether
+    /// presenting made the window full screen (Esc puts it back).
+    presenter: Option<(Entity<NoteView>, bool)>,
     export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
     pdf_review: Option<(usize, serde_json::Value)>,
     close_prompt: Option<Entity<NoteView>>,
@@ -122,6 +125,7 @@ impl Workspace {
             switcher: None,
             folder_search: None,
             viewer: None,
+            presenter: None,
             recording: None,
             shortcut_note: None,
             update_message: None,
@@ -201,6 +205,7 @@ impl Workspace {
                 let note = editable.then(|| view.downgrade());
                 this.open_viewer(viewable.clone(), image.clone(), note, window, cx)
             }
+            NoteEvent::Present(source, step) => this.present(source, *step, window, cx),
         });
         self._subscriptions.push(subscription);
         // The startup Untitled gives way to the first opened note, as GTK.
@@ -1447,6 +1452,24 @@ impl Render for Workspace {
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());
         let viewer = self.viewer.as_ref().map(|(view, _)| view.clone());
+        let presenter = self.presenter.as_ref().map(|(view, _)| {
+            div()
+                .absolute()
+                .inset_0()
+                .bg(p.surface)
+                .child(view.clone())
+                .child(
+                    div().absolute().top(px(16.0)).when(crate::i18n::rtl(), |d| d.left(px(16.0))).when(!crate::i18n::rtl(), |d| d.right(px(16.0))).child(crate::chrome::icon_button(
+                        "present-exit",
+                        "FullscreenExit",
+                        crate::i18n::tr("Exit presentation (Esc)"),
+                        &p,
+                        crate::chrome::act(cx, |this: &mut Self, window, cx| {
+                            this.close_presenter(window, cx);
+                        }),
+                    )),
+                )
+        });
         let repair = self.repair.as_ref().map(|(view, _)| view.clone());
         let export = self.export.as_ref().map(|(view, _)| view.clone());
         let pdf_review = self.pdf_review_prompt(cx);
@@ -1481,6 +1504,9 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                if this.viewer.is_none() && this.close_presenter(window, cx) {
+                    return;
+                }
                 if this.repair.take().is_some() || this.export.take().is_some() {
                     cx.notify();
                 } else if this.settings_open {
@@ -1604,6 +1630,7 @@ impl Render for Workspace {
             .children(export)
             .children(pdf_review)
             .children(close_prompt)
+            .children(presenter)
             .children(viewer)
             .child(self.snackbars.clone())
     }
@@ -1783,6 +1810,52 @@ impl Workspace {
         window.focus(&focus, cx);
         self.viewer = Some((viewer, subscription));
         cx.notify();
+    }
+
+    /// GTK's presenter: the deck alone, full screen, at 1.45x, on the
+    /// reader's step; arrows, Home and End step, Esc returns.
+    fn present(&mut self, source: &SharedString, step: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.presenter.is_some() {
+            return;
+        }
+        let fence = smd_document::steps::fence_for(source);
+        let text = format!("{fence}smd-steps\n{source}\n{fence}\n");
+        let palette = self.palette.clone();
+        let view = cx.new(|cx| {
+            let mut view = NoteView::new(None, text, None, Mode::Read, palette, cx);
+            view.show_step(0, step, cx);
+            view.slider_zoom(1.45, true, cx);
+            view
+        });
+        let subscription = cx.subscribe_in(&view, window, |this, _, event: &NoteEvent, window, cx| match event {
+            NoteEvent::OpenLink(target) => {
+                if let Some(note) = this.current().cloned() {
+                    this.follow_link(note, target.clone(), window, cx);
+                }
+            }
+            NoteEvent::View(viewable, image, _) => this.open_viewer(viewable.clone(), image.clone(), None, window, cx),
+            NoteEvent::Notify(message, file) => this.notify_with_file(message.clone(), file.clone(), window, cx),
+            _ => {}
+        });
+        self._subscriptions.push(subscription);
+        let fullscreen = !window.is_fullscreen();
+        if fullscreen {
+            window.toggle_fullscreen();
+        }
+        let focus = view.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.presenter = Some((view, fullscreen));
+        cx.notify();
+    }
+
+    fn close_presenter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((_, fullscreen)) = self.presenter.take() else { return false };
+        if fullscreen && window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
+        self.focus_note(window, cx);
+        cx.notify();
+        true
     }
 
     fn open_folder_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {

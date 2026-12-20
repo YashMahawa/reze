@@ -64,6 +64,38 @@ pub struct StepNav {
     pub muted: Hsla,
 }
 
+/// A step deck's heading tools (GTK's heading row): the "2 / 5" pill and
+/// the Present button at the card's top right. Over the deck's title row
+/// (`overlay`, no height of its own; the title keeps clear of it), or a row
+/// of its own when the deck has no title.
+#[derive(Clone)]
+pub struct StepHead {
+    pub deck: usize,
+    /// The deck as Markdown, for the presenter.
+    pub source: SharedString,
+    pub label: SharedString,
+    pub font_size: f32,
+    pub overlay: bool,
+    pub pill: Hsla,
+    pub text: Hsla,
+    pub button: Hsla,
+    pub icon: Hsla,
+}
+
+pub const STEP_HEAD: f32 = 32.0;
+const STEP_PILL_HEIGHT: f32 = 26.0;
+
+/// The room a deck's title keeps free for its heading tools.
+pub fn step_head_room(label_width: f32) -> f32 {
+    label_width + 20.0 + 8.0 + STEP_HEAD + 8.0
+}
+
+pub struct StepHeadPlaced {
+    pub(crate) label: gpui::ShapedLine,
+    pub(crate) pill: (f32, f32, f32, f32),
+    pub(crate) present: (f32, f32, f32, f32),
+}
+
 #[derive(Clone)]
 pub enum ItemKind {
     /// Lines stacked without gaps (a paragraph with hard breaks, code).
@@ -77,6 +109,7 @@ pub enum ItemKind {
     Table(Table),
     Rule { color: Hsla },
     StepNav(StepNav),
+    StepHead(StepHead),
 }
 
 /// What a picture or diagram opens in the viewer as: its title, the SVG it
@@ -143,6 +176,7 @@ pub enum Placed {
     Table { columns: Vec<(f32, f32)>, rows: Vec<(f32, f32, Vec<Layout>)> },
     Rule,
     StepNav(Box<StepNavPlaced>),
+    StepHead(Box<StepHeadPlaced>),
 }
 
 pub struct PlacedItem {
@@ -244,6 +278,10 @@ impl Page {
                     let shaped = layout_step_nav(nav, inner, window);
                     (Placed::StepNav(Box::new(shaped)), STEP_HEIGHT)
                 }
+                ItemKind::StepHead(head) => {
+                    let placed = layout_step_head(head, inner, window);
+                    (Placed::StepHead(Box::new(placed)), if head.overlay { 0.0 } else { STEP_HEAD })
+                }
             };
             out.items.push(PlacedItem { x, y, width: inner, height, placed });
             y += height;
@@ -320,6 +358,23 @@ fn step_targets_leave_space_for_progress_at_narrow_widths() {
             assert!(button >= 32.0);
         }
     }
+}
+
+/// The pill's label shaped, as `layout_step_head` shapes it (for the room
+/// a title keeps free).
+pub fn step_head_label(label: SharedString, size: f32, color: Hsla, window: &mut Window) -> gpui::ShapedLine {
+    let font = gpui::Font { family: crate::fonts::SANS.into(), features: Default::default(), fallbacks: None, weight: gpui::FontWeight(650.0), style: gpui::FontStyle::Normal };
+    let run = gpui::TextRun { len: label.len(), font, color, background_color: None, underline: None, strikethrough: None };
+    window.text_system().shape_line(label, px(size), &[run], None)
+}
+
+fn layout_step_head(head: &StepHead, width: f32, window: &mut Window) -> StepHeadPlaced {
+    let label = step_head_label(head.label.clone(), head.font_size, head.text, window);
+    let pill_width = f32::from(label.width) + 20.0;
+    let present = (width - STEP_HEAD, 0.0, STEP_HEAD, STEP_HEAD);
+    let pill = (present.0 - 8.0 - pill_width, (STEP_HEAD - STEP_PILL_HEIGHT) / 2.0, pill_width, STEP_PILL_HEIGHT);
+    let mirror = |r: (f32, f32, f32, f32)| if crate::i18n::rtl() { (width - r.0 - r.2, r.1, r.2, r.3) } else { r };
+    StepHeadPlaced { label, pill: mirror(pill), present: mirror(present) }
 }
 
 fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPlaced {
@@ -476,7 +531,7 @@ impl PageLayout {
                     None => item.source.start,
                 }
             }
-            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) => {
+            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) => {
                 if local.y < placed.height / 2.0 {
                     item.source.start
                 } else {
@@ -531,6 +586,28 @@ impl PageLayout {
 
     /// The picture or diagram at page point `at` that opens in the viewer
     /// (one inside a link follows the link instead), with what it shows.
+    /// The step deck under `at`: (deck, shown step, steps), from its card
+    /// and its Previous/Next row.
+    pub fn deck_at(&self, page: &Page, at: Point<f32>) -> Option<(usize, usize, usize)> {
+        let card = self.cards.iter().rev().find(|(card, x, y, w, h)| {
+            matches!(page.cards[*card].kind, CardKind::StepDeck { .. }) && at.x >= *x && at.x <= x + w && at.y >= *y && at.y <= y + h
+        })?.0;
+        page.items.iter().find_map(|item| match &item.kind {
+            ItemKind::StepNav(nav) if item.card == Some(card) => Some((nav.deck, nav.current, nav.count)),
+            _ => None,
+        })
+    }
+
+    /// The deck whose Present button is under `at`.
+    pub fn present_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
+        self.items.iter().zip(&page.items).find_map(|(placed, item)| {
+            let (Placed::StepHead(head), ItemKind::StepHead(spec)) = (&placed.placed, &item.kind) else { return None };
+            let (x, y, w, h) = head.present;
+            let (x, y) = (placed.x + x, placed.y + y);
+            (at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h).then_some(spec.deck)
+        })
+    }
+
     /// The table under `at`, by item index.
     pub fn table_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
         let index = self.item_at(at.y)?;
@@ -613,7 +690,7 @@ impl PageLayout {
                 let x = if offset >= item.source.end { left + width } else { left };
                 (x, placed.y, *height)
             }
-            Placed::Rule | Placed::StepNav(_) => (placed.x, placed.y - 8.0, 16.0),
+            Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) => (placed.x, placed.y - 8.0, 16.0),
         }
     }
 
@@ -650,7 +727,7 @@ impl PageLayout {
                         out.push((placed.x + (placed.width - width) / 2.0, placed.y, *width, *height));
                     }
                 }
-                Placed::Rule | Placed::StepNav(_) => {}
+                Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) => {}
             }
         }
         out
@@ -741,6 +818,19 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 if let Some(edge) = frame {
                     window.paint_quad(gpui::outline(bounds, *edge, gpui::BorderStyle::Solid).corner_radii(radius));
                 }
+            }
+            (Placed::StepHead(placed_head), ItemKind::StepHead(head)) => {
+                let rect = |r: (f32, f32, f32, f32)| Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));
+                let pill = rect(placed_head.pill);
+                window.paint_quad(gpui::fill(pill, head.pill).corner_radii(px(placed_head.pill.3 / 2.0)));
+                let line_height = px(head.font_size * 1.25);
+                let text_y = pill.origin.y + (pill.size.height - line_height) / 2.0;
+                let _ = placed_head.label.paint(point(pill.origin.x + px(10.0), text_y), line_height, gpui::TextAlign::Left, None, window, cx);
+                let button = rect(placed_head.present);
+                window.paint_quad(gpui::fill(button, head.button).corner_radii(px(STEP_HEAD / 2.0)));
+                let icon = STEP_HEAD * 0.56;
+                let glyph = Bounds::new(point(button.origin.x + px((STEP_HEAD - icon) / 2.0), button.origin.y + px((STEP_HEAD - icon) / 2.0)), size(px(icon), px(icon)));
+                let _ = window.paint_svg(glyph, "icons/Fullscreen.svg".into(), None, gpui::TransformationMatrix::unit(), head.icon, cx);
             }
             (Placed::Rule, ItemKind::Rule { color }) => {
                 window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(1.0))), *color));

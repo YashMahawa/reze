@@ -222,6 +222,9 @@ pub enum NoteEvent {
     /// A picture or diagram was clicked: open it in the viewer.
     /// Read's pictures can be replaced or removed from the viewer.
     View(std::sync::Arc<crate::page::Viewable>, Option<std::sync::Arc<gpui::RenderImage>>, bool),
+    /// A step deck's Present button: show the deck (as Markdown) full
+    /// screen from this step, as GTK's presenter.
+    Present(SharedString, usize),
 }
 
 impl EventEmitter<NoteEvent> for NoteView {}
@@ -285,6 +288,9 @@ pub struct NoteView {
     /// The table under the pointer, which shows its Copy button (GTK's
     /// table tools), by pane and item.
     hover_table: Option<(PaneKind, usize)>,
+    /// The step deck last clicked in Read, which the arrow keys, Home and
+    /// End step through (GTK: a focused deck).
+    pub active_deck: Option<usize>,
     /// Hover previews of note links: title and excerpt, `None` while read.
     previews: std::collections::HashMap<String, Option<(String, String)>>,
     /// Where notes are looked up from (the window's folder).
@@ -351,6 +357,7 @@ impl NoteView {
             spell_menu: None,
             hover_link: None,
             hover_table: None,
+            active_deck: None,
             previews: Default::default(),
             workspace_root: None,
             autosave: None,
@@ -1563,6 +1570,23 @@ impl NoteView {
             }
         }
         let pane = self.pane(kind);
+        if kind == PaneKind::Reader || self.mode == Mode::Live {
+            if let Some(deck) = pane.layout.present_at(&pane.page, at) {
+                let source = pane.page.items.iter().find_map(|item| match &item.kind {
+                    crate::page::ItemKind::StepHead(head) if head.deck == deck => Some(head.source.clone()),
+                    _ => None,
+                });
+                if let Some(source) = source {
+                    let step = self.steps.get(&deck).copied().unwrap_or(0);
+                    cx.emit(NoteEvent::Present(source, step));
+                    return;
+                }
+            }
+        }
+        if kind == PaneKind::Reader {
+            self.active_deck = pane.layout.deck_at(&pane.page, at).map(|(deck, _, _)| deck);
+        }
+        let pane = self.pane(kind);
         // Links: a click in Read, or with Ctrl/Cmd in the editor.
         let follow = kind == PaneKind::Reader || event.modifiers.secondary(cx);
         if let Some(link) = pane.layout.link_at(&pane.page, at) {
@@ -1788,7 +1812,44 @@ impl NoteView {
         self.goal_x = Some(goal);
     }
 
+    /// In Read, step the active deck: `Some(delta)` by one, `None` to the
+    /// first (`first`) or last step. Whether a deck took the key.
+    fn step_key(&mut self, delta: Option<isize>, first: bool, cx: &mut Context<Self>) -> bool {
+        if self.mode != Mode::Read {
+            return false;
+        }
+        let Some(deck) = self.active_deck else { return false };
+        let pane = self.pane(PaneKind::Reader);
+        let Some((current, count)) = pane.page.items.iter().find_map(|item| match &item.kind {
+            crate::page::ItemKind::StepNav(nav) if nav.deck == deck => Some((nav.current, nav.count)),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let rtl = crate::i18n::rtl();
+        let target = match delta {
+            Some(delta) => (current as isize + if rtl { -delta } else { delta }).clamp(0, count as isize - 1) as usize,
+            None if first => 0,
+            None => count - 1,
+        };
+        if target != current {
+            self.steps.insert(deck, target);
+            cx.notify();
+        }
+        true
+    }
+
+    /// Show `step` of `deck` (the presenter opens on the reader's step).
+    pub fn show_step(&mut self, deck: usize, step: usize, cx: &mut Context<Self>) {
+        self.steps.insert(deck, step);
+        self.active_deck = Some(deck);
+        cx.notify();
+    }
+
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
+        if self.step_key(Some(-1), false, cx) {
+            return;
+        }
         if self.selection.is_empty() {
             self.move_to(self.previous_boundary(self.caret()), cx);
         } else {
@@ -1797,6 +1858,9 @@ impl NoteView {
     }
 
     fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
+        if self.step_key(Some(1), false, cx) {
+            return;
+        }
         if self.selection.is_empty() {
             self.move_to(self.next_boundary(self.caret()), cx);
         } else {
@@ -1845,6 +1909,9 @@ impl NoteView {
     }
 
     fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
+        if self.step_key(None, true, cx) {
+            return;
+        }
         let caret = self.caret();
         let start = self.line_start(caret);
         // Home stops at the line's text first (after its list marker), as GTK.
@@ -1853,6 +1920,9 @@ impl NoteView {
     }
 
     fn end(&mut self, _: &End, _: &mut Window, cx: &mut Context<Self>) {
+        if self.step_key(None, false, cx) {
+            return;
+        }
         self.move_to(self.line_end(self.caret()), cx);
     }
 

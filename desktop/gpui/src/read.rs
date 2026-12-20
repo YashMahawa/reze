@@ -983,12 +983,37 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         builder.newline();
         builder.item(ItemKind::Text(vec![para(vec![piece], 1.3, look.size)]), source, above, below, 0.0);
     };
+    // GTK's heading row: the title, then the "2 / 5" pill and Present.
+    let label = format!("{} / {count}", current + 1);
+    let source: SharedString = deck.to_markdown().into();
+    let head_size = f32::from(crate::theme::ui(13.0)).clamp(11.0, 18.0);
+    let room = crate::page::step_head_room(label.chars().count() as f32 * head_size * 0.62);
+    let head = |builder: &mut Builder, overlay: bool, above: f32| {
+        let spec = crate::page::StepHead {
+            deck: number,
+            source: source.clone(),
+            label: label.clone().into(),
+            font_size: head_size,
+            overlay,
+            pill: Palette::alpha(palette.primary, 0.14),
+            text: palette.primary,
+            button: Palette::alpha(palette.text, 0.07),
+            icon: palette.muted,
+        };
+        let at = builder.page.text.len();
+        builder.item(ItemKind::StepHead(spec), at..at, above, 0.0, 0.0);
+    };
+    let mut title_item = None;
     if !deck.title.trim().is_empty() {
         let mut look = builder.cx.body();
         look.size = em * 0.9;
         look.weight = FontWeight(750.0);
         look.color = palette.muted;
-        text_item(builder, deck.title.trim(), look, None, 0.4 * em, 0.4 * em);
+        head(builder, true, 0.4 * em);
+        title_item = Some(builder.page.items.len());
+        text_item(builder, deck.title.trim(), look, None, 0.0, 0.4 * em);
+    } else {
+        head(builder, false, 0.2 * em);
     }
     if !deck.intro.trim().is_empty() {
         let blocks = smd_document::rich_presentation_html(&deck.intro);
@@ -1000,7 +1025,8 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     counter.color = palette.primary;
     counter.weight = FontWeight(750.0);
     let top_gap = if deck.title.trim().is_empty() && deck.intro.trim().is_empty() { 0.4 * em } else { 1.0 * em };
-    text_item(builder, &format!("{} {} / {count}", crate::i18n::tr("Step"), current + 1), counter, None, top_gap, 0.25 * em);
+    // GTK's eyebrow: "STEP 2" (the pill above gives the count).
+    text_item(builder, &format!("{} {}", crate::i18n::tr("Step"), current + 1).to_uppercase(), counter, None, top_gap, 0.25 * em);
     if !step.label.trim().is_empty() {
         let mut look = builder.cx.body();
         look.size = em * 1.42;
@@ -1041,6 +1067,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
             item.left = 26.0;
             item.right = 26.0;
         }
+    }
+    if let Some(title) = title_item {
+        builder.page.items[title].right += room;
     }
     builder.card = card_was;
 }
