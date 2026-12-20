@@ -34,6 +34,7 @@ mod palette;
 mod python_page;
 mod pictures;
 mod read;
+mod read_find;
 mod reading;
 mod repair_panel;
 mod richtext;

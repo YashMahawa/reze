@@ -333,6 +333,11 @@ pub struct FindState {
     pub options: crate::find::Options,
     pub ranges: Vec<Range<usize>>,
     pub current: Option<usize>,
+    /// Read's own matches, in the text Read shows (GTK searches the
+    /// reader view, not the Markdown under it).
+    pub read: crate::read_find::ReadFind,
+    /// The Read page `read` was found in; `None` after the search changed.
+    read_for: Option<BuildKey>,
 }
 
 impl NoteView {
@@ -1520,6 +1525,9 @@ impl NoteView {
         if let Some(found) = self.find.as_ref().and_then(|f| f.current.map(|i| f.ranges[i].clone())) {
             self.select_range(found, cx);
         }
+        if self.visible_mode() == Mode::Read {
+            self.reveal_read_match();
+        }
         cx.notify();
     }
 
@@ -1533,16 +1541,74 @@ impl NoteView {
         let Some(state) = self.find.as_mut() else { return };
         state.ranges.clear();
         state.current = None;
-        if state.term.is_empty() {
+        state.read_for = None;
+        if !state.term.is_empty() {
+            if let Ok(regex) = crate::find::find_regex(&state.term, state.options) {
+                state.ranges = regex.find_iter(&self.text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
+            }
+            state.current = state.ranges.iter().position(|r| r.start >= caret).or((!state.ranges.is_empty()).then_some(0));
+        }
+        self.refresh_read_find();
+    }
+
+    /// Read's matches, in the page Read shows, when the search or that
+    /// page changed (pictures landing, sections folding). The shown match
+    /// stays when it is still in sight; else the first one from the top of
+    /// the view (GTK's `select_match` starts in the scrolled view). Whether
+    /// anything changed.
+    fn refresh_read_find(&mut self) -> bool {
+        if self.visible_mode() != Mode::Read {
+            return false;
+        }
+        let Some(state) = self.find.as_mut() else { return false };
+        let pane = &self.reader;
+        if pane.built.is_none() || state.read_for == pane.built {
+            return false;
+        }
+        state.read_for = pane.built.clone();
+        let ranges = match crate::find::find_regex(&state.term, state.options) {
+            Ok(regex) if !state.term.is_empty() => crate::read_find::matches(&pane.page, &regex),
+            _ => Vec::new(),
+        };
+        let height = f32::from(pane.viewport.size.height);
+        let span = crate::read_find::shown_span(&pane.page, &pane.layout, pane.scroll - TOP_PAD, pane.scroll - TOP_PAD + height);
+        let from = match (state.read.current_range(), span) {
+            (Some(old), Some(span)) if span.contains(&old.start) => old.start,
+            (_, Some(span)) => span.start,
+            _ => 0,
+        };
+        let current = crate::read_find::first_from(&ranges, from);
+        let changed = ranges != state.read.ranges || current != state.read.current;
+        state.read = crate::read_find::ReadFind { ranges, current };
+        changed
+    }
+
+    /// Scroll Read to its shown match, unless it is in sight.
+    fn reveal_read_match(&mut self) {
+        let Some(range) = self.find.as_ref().and_then(|state| state.read.current_range()) else { return };
+        let pane = &mut self.reader;
+        let Some((top, bottom)) = crate::read_find::match_extent(&pane.page, &pane.layout, range) else { return };
+        let view = f32::from(pane.viewport.size.height) - 2.0 * TOP_PAD;
+        if view <= 0.0 {
             return;
         }
-        if let Ok(regex) = crate::find::find_regex(&state.term, state.options) {
-            state.ranges = regex.find_iter(&self.text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
+        let scroll = pane.scroll_target.unwrap_or(pane.scroll);
+        if let Some(target) = crate::read_find::reveal_scroll(scroll, view, top, bottom) {
+            pane.scroll_target = Some(target);
         }
-        state.current = state.ranges.iter().position(|r| r.start >= caret).or((!state.ranges.is_empty()).then_some(0));
     }
 
     pub fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        // Read steps through what it shows, and scrolls to it.
+        if self.visible_mode() == Mode::Read {
+            self.refresh_read_find();
+            let Some(state) = self.find.as_mut() else { return };
+            let Some(next) = crate::read_find::step(state.read.ranges.len(), state.read.current, forward) else { return };
+            state.read.current = Some(next);
+            self.reveal_read_match();
+            cx.notify();
+            return;
+        }
         let Some(state) = self.find.as_mut() else { return };
         if state.ranges.is_empty() {
             return;
@@ -1596,6 +1662,12 @@ impl NoteView {
 
     pub fn find_status(&self) -> String {
         match &self.find {
+            // Read counts what it shows.
+            Some(state) if !state.term.is_empty() && self.visible_mode() == Mode::Read => match (state.read.ranges.len(), state.read.current) {
+                (0, _) => "No results".into(),
+                (count, Some(index)) => format!("{} of {count}", index + 1),
+                (count, None) => format!("{count} found"),
+            },
             Some(state) if !state.term.is_empty() => match (state.ranges.len(), state.current) {
                 (0, _) => "No results".into(),
                 (count, Some(index)) => format!("{} of {count}", index + 1),
@@ -2917,6 +2989,11 @@ impl Element for PageElement {
             if preview.is_none() || current.is_none_or(|key| key.revision != view.revision) {
                 if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
             }
+            // Read's page changed under an open search: find again in it,
+            // and draw once more so the bar's count follows.
+            if kind == PaneKind::Reader && view.refresh_read_find() {
+                window.request_animation_frame();
+            }
             let (column, limit) = if preview.is_some() {
                 column_geometry(pane_width, share, magnify(view.shown_zoom()))
             } else { (column, limit) };
@@ -2976,7 +3053,12 @@ impl Element for PageElement {
             if let Some(pattern) = &palette.pattern {
                 paint_pattern(pattern, bounds, scroll, window);
             }
-            // Find matches under the text.
+            // Find matches under the text: Read's in its own text.
+            if kind == PaneKind::Reader && view.visible_mode() == Mode::Read && pane.preview.is_none() {
+                if let Some(find) = &view.find {
+                    crate::read_find::paint(&find.read, page, layout, origin, bounds, palette, window);
+                }
+            }
             if kind == PaneKind::Editor {
                 if let Some(find) = &view.find {
                     for (index, range) in find.ranges.iter().enumerate() {
