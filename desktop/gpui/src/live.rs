@@ -671,7 +671,9 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
     let em = cx.size;
     let mut item = match element {
         LiveElement::Formula(formula) => {
-            let (content, w, h, _) = cx.formula(formula.tex.trim(), true, cx.palette.text, em);
+            let ink = cx.palette.text;
+            let room = cx.column;
+            let (content, w, h, _) = cx.display_formula(formula.tex.trim(), ink, em, room);
             if cx.formula_failed(formula.tex.trim(), true) {
                 return None;
             }

@@ -79,6 +79,9 @@ pub struct Context<'a> {
     pub viewable: Option<std::sync::Arc<crate::page::Viewable>>,
     /// How often each picture target has been shown so far in this build.
     pub image_uses: std::collections::HashMap<String, usize>,
+    /// The reading column's width, to break display formulas that are
+    /// wider onto lines when that setting is on (0: unknown, never break).
+    pub column: f32,
 }
 
 /// A deck's Previous, Next and dot links: `reze-step:<deck>:<step>`.
@@ -167,6 +170,7 @@ impl<'a> Context<'a> {
             steps: Default::default(),
             viewable: None,
             image_uses: Default::default(),
+            column: 0.0,
         }
     }
 
@@ -212,6 +216,26 @@ impl<'a> Context<'a> {
             }
         };
         (content, metrics.width as f32, metrics.height as f32, metrics.descent as f32)
+    }
+
+    /// A display formula in `room` pixels across: broken onto lines when it
+    /// is wider and "Break long equations onto lines" is on (GTK's
+    /// `math_wrap::choose`, AppKit's `display_formula`); otherwise whole, at
+    /// its own size, scrolling sideways when wide. Until the engine has
+    /// measured it, it shows whole and is chosen again when it lands.
+    pub fn display_formula(&mut self, tex: &str, ink: Hsla, size: f32, room: f32) -> (BoxContent, f32, f32, f32) {
+        if room > 40.0 && breaks_equations() {
+            if let Got::Ready(image) = render_cache::lookup_engine(tex, true) {
+                if render_cache::metrics(&image, f64::from(size)).width > f64::from(room) {
+                    let wrap = f64::from(room) / (render_cache::FORMULA_FIT * f64::from(size) / 18.0);
+                    let wrapped = render_cache::wrapped_tex(tex, wrap);
+                    if !self.formula_failed(&wrapped, true) {
+                        return self.formula(&wrapped, true, ink, size);
+                    }
+                }
+            }
+        }
+        self.formula(tex, true, ink, size)
     }
 
     /// Whether the engine could not typeset `tex`.
@@ -737,7 +761,9 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
             RunKind::DisplayMath => {
                 let tex = run.text.trim().to_owned();
                 let ink = palette.text;
-                let (content, w, h, _) = builder.cx.formula(&tex, true, ink, em);
+                // The room it has: the column less the list's and a card's insets.
+                let room = builder.cx.column - list_indent - if builder.card.is_some() { 30.0 } else { 0.0 };
+                let (content, w, h, _) = builder.cx.display_formula(&tex, ink, em, room);
                 let source = builder.push_text(&format!("{tex}\n"));
                 if builder.cx.formula_failed(&tex, true) {
                     let look = builder.cx.mono(0.9);
@@ -1376,6 +1402,14 @@ fn keep(_: Arc<()>) {}
 /// badge under 200 px): the outline colour, or no frame.
 pub fn framed(palette: &Palette, natural: (f32, f32)) -> Option<Hsla> {
     (natural.0 >= 200.0 && natural.1 > 24.0).then_some(palette.outline)
+}
+
+/// GTK's "Break long equations onto lines" (Settings › Reading; off: a wide
+/// equation scrolls sideways). The key AppKit keeps it under.
+pub const BREAK_EQUATIONS: &str = "break_equations";
+
+pub fn breaks_equations() -> bool {
+    crate::settings::flag(BREAK_EQUATIONS, false)
 }
 
 /// GTK display math reserves an em of margin and 0.6em + 5px for the strut.

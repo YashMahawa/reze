@@ -217,6 +217,9 @@ struct BuildKey {
     media: u64,
     /// Python cells starting, stopping and finishing.
     cells: u64,
+    /// The column display formulas break to, while "Break long equations
+    /// onto lines" is on (0 when off): a new width builds them again.
+    breaks: u32,
 }
 
 struct UndoStep {
@@ -1752,6 +1755,8 @@ impl NoteView {
             web: crate::youtube::landed(),
             media: crate::media::generation(),
             cells: self.cells_generation,
+            // In 16 px steps, so a window drag does not rebuild every frame.
+            breaks: if read::breaks_equations() { (width / 16.0).floor().max(0.0) as u32 * 16 } else { 0 },
         };
         let mut watch = None;
         let pane = match kind {
@@ -1772,6 +1777,7 @@ impl NoteView {
                 cx.assets = Some(&document.assets);
             }
             cx.zoom = self.zoom;
+            cx.column = key.breaks as f32;
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();

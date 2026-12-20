@@ -29,6 +29,7 @@ pub const KEYS: &[(&str, &str, &str, Kind)] = &[
     ("readingFont", "Reading", "FontFamily", Kind::Text),
     ("centerLock", "Reading", "CenterLock", Kind::Bool),
     ("latexAutofix", "Reading", "LatexAutofix", Kind::Bool),
+    ("break_equations", "Reading", "BreakEquations", Kind::Bool),
     ("autosave", "Writing", "Autosave", Kind::Bool),
     ("spellCheck", "Writing", "SpellCheck", Kind::Bool),
     ("grammarCheck", "Writing", "GrammarCheck", Kind::Bool),

@@ -832,6 +832,16 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
         div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(control).into_any_element()
     };
     let lock_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(lock).into_any_element();
+    // GTK's Reading opt-in (`zoom::controls`), off by default: a wide
+    // equation scrolls sideways unless chosen.
+    let weak = cx.entity().downgrade();
+    let breaks = gpui_material_components::SwitchTile::new("break-equations", crate::i18n::tr("Break long equations onto lines"), crate::read::breaks_equations())
+        .supporting(crate::i18n::tr("Off: an equation wider than the page scrolls sideways (Left and Right arrows when focused). On: it is broken onto lines that fit."))
+        .on_change(move |next, window, cx| {
+            crate::settings::set_flag(crate::read::BREAK_EQUATIONS, next);
+            let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+        });
+    let breaks_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(breaks).into_any_element();
     section(
         p,
         crate::i18n::tr("Reading"),
@@ -841,6 +851,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
             adjustment("Text size", size_row),
             adjustment("Reading width", width_row),
             lock_card,
+            breaks_card,
             adjustment("Vertical spacing", line_row),
             adjustment("Touchpad scroll speed", speed_row),
         ],
