@@ -1402,17 +1402,23 @@ impl NoteView {
     /// `assets/` beside it. Returns the link target.
     fn store_picture(&mut self, file: &Path, extension: &str, stem: &str) -> anyhow::Result<String> {
         let bytes = std::fs::read(file)?;
+        self.store_bytes(&bytes, extension, stem)
+    }
+
+    /// GTK's `store`: picture bytes kept with the note under
+    /// `stem-YYYYMMDD-HHMMSS.ext`. Returns the link target.
+    fn store_bytes(&mut self, bytes: &[u8], extension: &str, stem: &str) -> anyhow::Result<String> {
         if bytes.len() > smd_portable::MAX_IMAGE {
             anyhow::bail!("Images up to 25 MB can be added to a note.");
         }
         // A kept SVG is made inert first, as exports make theirs.
-        let bytes = if extension == "svg" {
-            smd_portable::inert_svg_bytes(&bytes).ok_or_else(|| anyhow::anyhow!("It is not a self-contained SVG image."))?
+        let bytes: std::borrow::Cow<[u8]> = if extension == "svg" {
+            smd_portable::inert_svg_bytes(bytes).ok_or_else(|| anyhow::anyhow!("It is not a self-contained SVG image."))?.into()
         } else {
-            bytes
+            bytes.into()
         };
         let extension = if extension == "jpeg" { "jpg" } else { extension };
-        let stamp = crate::theme::local_stamp().replace([' ', '.'], "").replace('-', "");
+        let stamp = crate::paste::asset_stamp();
         let unique = |taken: &dyn Fn(&str) -> bool| {
             let mut name = smd_document::editing::asset_file_name(stem, &stamp, extension);
             let mut count = 2;
@@ -2618,21 +2624,49 @@ impl NoteView {
         self.replace_selection("", "cut", cx);
     }
 
+    /// GTK's paste (`editing.rs`), in its order: picture files, then a
+    /// clipboard image, then words (`crate::paste` chooses). Each paste is
+    /// one undo step; a YouTube card's title arrives later.
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
         if !self.editable() {
             return;
         }
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            let selection = self.text[self.selection.clone()].to_owned();
-            let before = self.text[..self.selection.start].to_owned();
-            // A pasted address over selected words becomes a link, and
-            // pasted LaTeX is repaired, as GTK does.
-            let text = match smd_document::editing::paste_text(&text, &selection, &before, crate::settings::youtube_cards()) {
-                Some(link) => link,
-                None if crate::settings::latex_autofix() => smd_document::repair::repair_pasted(&text, &before),
-                None => text,
-            };
-            self.replace_selection(&text.replace("\r\n", "\n"), "paste", cx);
+        let Some(item) = cx.read_from_clipboard() else { return };
+        let pasted = crate::paste::choose(&item, &self.text[..self.selection.start], |path| path.is_file());
+        match pasted {
+            None => {}
+            Some(crate::paste::Pasted::Files(files)) => self.insert_files(files, cx),
+            Some(crate::paste::Pasted::Image { bytes, format }) => self.paste_image(bytes, format, cx),
+            Some(crate::paste::Pasted::Text(text)) => {
+                // gpui offers no text/html, so no HTML to turn into Markdown.
+                let insert = crate::paste::text_insert(
+                    Some(&text),
+                    None,
+                    &self.text[self.selection.clone()],
+                    &self.text[..self.selection.start],
+                    crate::settings::youtube_cards(),
+                    crate::settings::latex_autofix(),
+                );
+                match insert {
+                    // A card is a block of its own, like a picture (GTK).
+                    Some(card) if crate::paste::is_card(&card) => self.insert_block(&card, cx),
+                    Some(insert) => self.replace_selection(&insert, "paste", cx),
+                    None => {}
+                }
+            }
+        }
+    }
+
+    /// GTK's insert_image_bytes: keep a clipboard image with the note as
+    /// `pasted-…` and put its picture in as a paragraph of its own.
+    fn paste_image(&mut self, bytes: Vec<u8>, format: gpui::ImageFormat, cx: &mut Context<Self>) {
+        let stored = match crate::paste::image_file(bytes, format) {
+            Some((bytes, extension)) => self.store_bytes(&bytes, extension, "pasted"),
+            None => Err(anyhow::anyhow!("This kind of image can't be read.")),
+        };
+        match stored {
+            Ok(target) => self.insert_block(&format!("![{}]({target})", crate::i18n::tr("Image")), cx),
+            Err(error) => cx.emit(NoteEvent::Notify(format!("Could not save the image. {error}"), None)),
         }
     }
 

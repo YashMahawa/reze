@@ -30,6 +30,7 @@ mod menus;
 mod motion;
 mod note_view;
 mod page;
+mod paste;
 mod palette;
 mod python_page;
 mod pictures;
