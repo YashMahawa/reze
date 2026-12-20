@@ -1459,7 +1459,10 @@ impl NoteView {
 
     pub fn save_as(&mut self, path: PathBuf, cx: &mut Context<Self>) -> anyhow::Result<()> {
         let from = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-        let (container, text) = crate::note::save_as(&path, from.as_deref(), self.container.as_ref(), &self.text)?;
+        let (mut container, text) = crate::note::save_as(&path, from.as_deref(), self.container.as_ref(), &self.text)?;
+        // Write it (as the AppKit app's save_as then save): until now Save As
+        // only marked the note saved, and nothing reached the new file.
+        crate::note::save_atomic(&path, &mut container, &text)?;
         self.container = Some(container);
         if text != self.text {
             self.text = text;
