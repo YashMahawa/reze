@@ -89,7 +89,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         .border_color(Palette::alpha(p.outline, 0.7))
         .shadow_2xl()
         .overflow_hidden()
-        .on_click(|_, _, cx| cx.stop_propagation())
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(nav)
         .child(
             div()
@@ -114,7 +114,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         .items_center()
         .justify_center()
         .bg(gpui::hsla(0.0, 0.0, 0.0, 0.32))
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_settings(cx)))
+        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.close_settings(cx)))
         .child(dialog)
         .into_any_element()
 }
@@ -227,22 +227,21 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         crate::theme::ACCENTS.iter().find(|(id, _)| *id == accent).map_or(crate::i18n::tr("Custom"), |(_, label)| crate::i18n::tr(label))
     };
     let picker = custom_seed.filter(|_| !themed).map(|seed| workspace.seed_picker(seed, cx));
-    let motion_on = crate::theme::expressive();
-    let toggle = div()
-        .id("motion")
-        .w(px(58.0))
-        .h(px(34.0))
-        .rounded_full()
-        .p(px(4.0))
-        .ui_row()
-        .cursor_pointer()
-        .when(motion_on, |d| d.bg(p.primary).justify_end())
-        .when(!motion_on, |d| d.bg(Palette::alpha(p.text, 0.18)).justify_start())
-        .child(div().size(px(26.0)).rounded_full().bg(if motion_on { p.on_primary } else { p.muted }))
-        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            let _ = crate::theme::set_expressive(!motion_on);
-            this.settings_changed(window, cx);
-        }));
+    let weak = cx.entity().downgrade();
+    let motion_tile = div()
+        .w_full()
+        .rounded(px(22.0))
+        .overflow_hidden()
+        .bg(p.surface_low)
+        .child(
+            gpui_material_components::SwitchTile::new("appearance-motion", crate::i18n::tr("Expressive motion"), crate::theme::expressive())
+                .supporting(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))
+                .on_change(move |next, window, cx| {
+                    let _ = crate::theme::set_expressive(next);
+                    let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+                }),
+        )
+        .into_any_element();
     let colors = div()
         .flex()
         .flex_col()
@@ -260,7 +259,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         vec![
             card(p, crate::i18n::tr("Workspace theme"), schemes),
             card(p, crate::i18n::tr("Theme color"), colors),
-            card(p, crate::i18n::tr("Expressive motion"), div().ui_row().items_center().justify_between().child(div().text_color(p.muted).child(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))).child(toggle)),
+            motion_tile,
             custom_theme(p, &value, cx),
             media_card(p, cx),
         ],

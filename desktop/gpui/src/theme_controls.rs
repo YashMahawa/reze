@@ -142,12 +142,27 @@ fn wheel_svg(dark: bool) -> String {
     format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}">{wedges}</svg>"#)
 }
 
+fn multi_svg(top: Rgb, left: Rgb, right: Rgb) -> String {
+    let half = SIZE / 2.0;
+    let (top, left, right) = (css(top), css(left), css(right));
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}"><defs><clipPath id="c"><circle cx="{half}" cy="{half}" r="{half}"/></clipPath></defs><g clip-path="url(#c)"><rect width="{SIZE}" height="{half}" fill="{top}"/><rect y="{half}" width="{half}" height="{half}" fill="{left}"/><rect x="{half}" y="{half}" width="{half}" height="{half}" fill="{right}"/></g></svg>"#
+    )
+}
+
+fn quarters_svg(tl: Rgb, tr: Rgb, bl: Rgb, br: Rgb) -> String {
+    let half = SIZE / 2.0;
+    let (tl, tr, bl, br) = (css(tl), css(tr), css(bl), css(br));
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}"><defs><clipPath id="c"><circle cx="{half}" cy="{half}" r="{half}"/></clipPath></defs><g clip-path="url(#c)"><rect width="{half}" height="{half}" fill="{tl}"/><rect x="{half}" width="{half}" height="{half}" fill="{tr}"/><rect y="{half}" width="{half}" height="{half}" fill="{bl}"/><rect x="{half}" y="{half}" width="{half}" height="{half}" fill="{br}"/></g></svg>"#
+    )
+}
+
 /// A theme colour swatch, as GTK draws it, round, with the check on a
 /// surface dot when chosen.
 pub fn swatch(id: &str, chosen: bool, dark: bool, p: &Palette) -> Div {
     let kind = kind(id);
     let colors = colors(id, kind, dark, p);
-    let half = SIZE / 2.0;
     let face = div().size(px(SIZE)).rounded_full().overflow_hidden().relative().flex();
     let face = match (kind, colors.as_slice()) {
         (Kind::Custom, _) => match drawn("custom", dark, || wheel_svg(dark)) {
@@ -163,16 +178,22 @@ pub fn swatch(id: &str, chosen: bool, dark: bool, p: &Palette) -> Div {
         }
         // Split on the diagonal: the desktop's accent and its container.
         (Kind::System, [primary, container, ..]) => face.bg(linear_gradient(135.0, linear_color_stop(fill(*primary), 0.5), linear_color_stop(fill(*container), 0.5))),
-        // Material's palette swatch: a half and two quarters.
-        (Kind::Multi, [top, left, right, ..]) => face
-            .flex_col()
-            .child(div().w_full().h(px(half)).rounded_t_full().bg(fill(*top)))
-            .child(div().flex().w_full().h(px(half)).child(div().w(px(half)).h_full().rounded_bl_full().bg(fill(*left))).child(div().w(px(half)).h_full().rounded_br_full().bg(fill(*right)))),
-        // Four tones of one seed, in quarters.
-        (Kind::Reze, [primary, secondary, tertiary, surface, ..]) => face
-            .flex_col()
-            .child(div().flex().w_full().h(px(half)).child(div().w(px(half)).h_full().rounded_tl_full().bg(fill(*primary))).child(div().w(px(half)).h_full().rounded_tr_full().bg(fill(*tertiary))))
-            .child(div().flex().w_full().h(px(half)).child(div().w(px(half)).h_full().rounded_bl_full().bg(fill(*secondary))).child(div().w(px(half)).h_full().rounded_br_full().bg(fill(*surface)))),
+        // Material's palette swatch: a half and two quarters, cleanly circular.
+        (Kind::Multi, [top, left, right, ..]) => {
+            let (top, left, right) = (*top, *left, *right);
+            match drawn(&format!("multi-{top:06x}-{left:06x}-{right:06x}"), dark, || multi_svg(top, left, right)) {
+                Some(image) => face.child(img(image).size(px(SIZE)).rounded_full()),
+                None => face.bg(fill(top)),
+            }
+        }
+        // Four tones of one seed, in quarters, cleanly circular.
+        (Kind::Reze, [primary, secondary, tertiary, surface, ..]) => {
+            let (primary, secondary, tertiary, surface) = (*primary, *secondary, *tertiary, *surface);
+            match drawn(&format!("reze-{primary:06x}-{tertiary:06x}-{secondary:06x}-{surface:06x}"), dark, || quarters_svg(primary, tertiary, secondary, surface)) {
+                Some(image) => face.child(img(image).size(px(SIZE)).rounded_full()),
+                None => face.bg(fill(primary)),
+            }
+        }
         (_, [solid, ..]) => face.bg(fill(*solid)),
         _ => face.bg(p.primary),
     };
