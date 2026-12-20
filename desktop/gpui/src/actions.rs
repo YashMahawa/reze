@@ -22,7 +22,8 @@ actions!(
         NewWindow, NewNote, Open, OpenFolder, Save, SaveAs, Find, Replace, FindNext, FindPrevious, FindWord, FindRegex,
         QuickSwitcher, SearchFolder, CloseTab, NextTab, PreviousTab, MoveTabLeft, MoveTabRight, ReopenTab, Tab1, Tab2,
         Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, CloseWindow, Settings, Fullscreen, TypewriterScroll, ModeLive,
-        ModeSource, ModeRead, ModeSplit, ToggleSidebar, ExportPdf, Quit, About, ReviewRepairs, DetachTab
+        ModeSource, ModeRead, ModeSplit, ToggleSidebar, ExportPdf, Quit, About, ReviewRepairs, DetachTab,
+        InsertMedia
     ]
 );
 

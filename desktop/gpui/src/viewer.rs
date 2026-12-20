@@ -262,20 +262,7 @@ impl Viewer {
 
     /// The picture as PNG bytes: the file itself when it is one, else drawn.
     fn png(&self) -> Option<Vec<u8>> {
-        if let Some(svg) = &self.view.svg {
-            let (w, h) = (f64::from(self.natural.0) * 2.0, f64::from(self.natural.1) * 2.0);
-            return crate::render_cache::svg_png(&svg.text, (w, h), 1.0).map(|png| png.png);
-        }
-        let image = self.image.as_ref()?;
-        let size = image.size(0);
-        let mut rgba = image.as_bytes(0)?.to_vec();
-        for pixel in rgba.chunks_exact_mut(4) {
-            pixel.swap(0, 2);
-        }
-        let buffer = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, rgba)?;
-        let mut out = std::io::Cursor::new(Vec::new());
-        buffer.write_to(&mut out, image::ImageFormat::Png).ok()?;
-        Some(out.into_inner())
+        picture_png(&self.view, self.image.as_ref(), self.natural)
     }
 
     fn copy(&mut self, cx: &mut Context<Self>) {
@@ -610,3 +597,23 @@ fn wheel_zoom_is_reversible_and_bounded() {
 
 /// Room the macOS window buttons take at the top left (main.rs places them).
 const MAC_BUTTONS: f32 = 90.0;
+
+/// A picture as PNG bytes: an SVG drawn at twice its size, or the picture's
+/// own pixels (for Copy picture here and in the note's right-click menu).
+pub fn picture_png(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (f32, f32)) -> Option<Vec<u8>> {
+    if let Some(svg) = &view.svg {
+        let natural = if natural.0 > 0.0 { natural } else { (svg.natural.0 as f32, svg.natural.1 as f32) };
+        let (w, h) = (f64::from(natural.0) * 2.0, f64::from(natural.1) * 2.0);
+        return crate::render_cache::svg_png(&svg.text, (w, h), 1.0).map(|png| png.png);
+    }
+    let image = image?;
+    let size = image.size(0);
+    let mut rgba = image.as_bytes(0)?.to_vec();
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let buffer = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, rgba)?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    buffer.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}

@@ -286,8 +286,8 @@ pub struct NoteView {
     grammar: Vec<Range<usize>>,
     proofread_for: Option<(u64, (bool, bool))>,
     _proofread: Option<Task<()>>,
-    /// Right-click on a misspelling: the word's range, where, suggestions.
-    pub spell_menu: Option<(Range<usize>, Point<Pixels>, Vec<String>)>,
+    /// The right-click menu, while open (GTK's context_menu).
+    pub ctx_menu: Option<ContextMenu>,
     /// The link under the pointer, where, and since when (hover previews).
     hover_link: Option<(SharedString, Point<Pixels>, std::time::Instant)>,
     /// The table under the pointer, which shows its Copy button (GTK's
@@ -362,7 +362,7 @@ impl NoteView {
             grammar: Vec::new(),
             proofread_for: None,
             _proofread: None,
-            spell_menu: None,
+            ctx_menu: None,
             hover_link: None,
             hover_table: None,
             active_deck: None,
@@ -571,24 +571,55 @@ impl NoteView {
     }
 
     /// Right-click in the editor: suggestions for a misspelled word.
+    /// GTK's right-click menu: what is under the pointer (a misspelling,
+    /// a picture, a table, code, a formula, a link) and the selection.
     fn right_click(&mut self, kind: PaneKind, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        if kind != PaneKind::Editor {
-            return;
-        }
+        let at = self.page_point(kind, event.position);
+        let editor = kind == PaneKind::Editor;
         let offset = self.offset_for(kind, event.position);
-        let Some(range) = self.spelling.iter().find(|range| range.start <= offset && offset <= range.end).cloned() else {
-            self.spell_menu = None;
-            cx.notify();
-            return;
+        // A click outside the selection moves the caret there, so Paste
+        // lands where the person pointed (GTK, Qt).
+        if editor && self.editable() && !(self.selection.start <= offset && offset <= self.selection.end) {
+            self.selection = offset..offset;
+        }
+        let selection = if editor {
+            self.text.get(self.selection.clone()).unwrap_or_default().to_owned()
+        } else {
+            self.reader.page.text.get(ordered(self.read_selection.clone())).unwrap_or_default().to_owned()
         };
-        let word = self.text.get(range.clone()).unwrap_or_default().to_owned();
-        let guesses = crate::spell::suggestions(&word, &self.text);
-        self.spell_menu = Some((range, event.position, guesses));
+        let spelling = editor.then(|| self.spelling.iter().find(|range| range.start <= offset && offset <= range.end).cloned()).flatten().map(|range| {
+            let word = self.text.get(range.clone()).unwrap_or_default().to_owned();
+            let guesses = crate::spell::suggestions(&word, &self.text);
+            (range, guesses)
+        });
+        let pane = self.pane(kind);
+        let link = pane.layout.link_at(&pane.page, at).filter(|link| {
+            ![crate::read::DETAILS_LINK, crate::read::STEP_LINK, crate::read::RUN_LINK, crate::read::COPY_LINK].iter().any(|prefix| link.starts_with(prefix))
+        });
+        let picture = pane.layout.figure_at(&pane.page, at);
+        let table = pane.layout.table_at(&pane.page, at).and_then(|index| match &pane.page.items[index].kind {
+            crate::page::ItemKind::Table(table) => Some(table.markdown.clone()),
+            _ => None,
+        });
+        // The code block or formula there, from the note's source: the
+        // offset in the editor, the block's start in Read.
+        let source_at = if editor {
+            Some(offset)
+        } else {
+            pane.layout.item_at(at.y).and_then(|index| pane.page.items[index].anchor)
+        };
+        let block = source_at.and_then(|offset| {
+            let offset = offset.min(self.text.len());
+            let characters = self.text[..self.text.floor_char_boundary(offset)].chars().count();
+            smd_document::copyable_at(&self.text, characters as i32)
+        });
+        self.hover_link = None;
+        self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling, selection, link, picture, table, block });
         cx.notify();
     }
 
     fn spell_choice(&mut self, guess: Option<String>, cx: &mut Context<Self>) {
-        let Some((range, _, _)) = self.spell_menu.take() else { return };
+        let Some((range, _)) = self.ctx_menu.take().and_then(|menu| menu.spelling) else { return };
         let word = self.text.get(range.clone()).unwrap_or_default().to_owned();
         match guess {
             Some(guess) => {
@@ -669,7 +700,7 @@ impl NoteView {
 
     fn link_preview_view(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let (href, at, since) = self.hover_link.clone()?;
-        if since.elapsed() < std::time::Duration::from_millis(500) || self.spell_menu.is_some() || self.selecting.is_some() {
+        if since.elapsed() < std::time::Duration::from_millis(500) || self.ctx_menu.is_some() || self.selecting.is_some() {
             return None;
         }
         let (title, excerpt) = self.link_preview(&href, cx)?;
@@ -691,64 +722,187 @@ impl NoteView {
         Some(gpui::deferred(gpui::anchored().position(at + gpui::point(px(12.0), px(18.0))).snap_to_window_with_margin(px(8.0)).child(card)).with_priority(1).into_any_element())
     }
 
-    fn spell_menu_view(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let (range, at, guesses) = self.spell_menu.clone()?;
+    fn context_menu_view(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let menu = self.ctx_menu.as_ref()?;
         let p = self.palette.clone();
-        let word = self.text.get(range).unwrap_or_default().to_owned();
-        let row = |id: SharedString, label: String, muted: bool| {
-            gpui::div()
-                .id(id)
-                .h(px(36.0))
-                .px(px(14.0))
-                .ui_row()
-                .items_center()
-                .rounded(px(8.0))
-                .when(muted, |d| d.text_color(p.muted))
-                .when(!muted, |d| d.cursor_pointer().hover(|s| s.bg(Palette::alpha(p.text, 0.08))))
-                .child(label)
-        };
-        let mut menu = gpui::div()
+        let editable = menu.kind == PaneKind::Editor && self.editable();
+        let tr = crate::i18n::tr;
+        type Run = Box<dyn Fn(&mut NoteView, &mut Window, &mut Context<NoteView>)>;
+        let mut sections: Vec<Vec<(SharedString, String, bool, Option<Run>)>> = Vec::new();
+        if let Some((range, guesses)) = &menu.spelling {
+            let word = self.text.get(range.clone()).unwrap_or_default().to_owned();
+            let mut rows: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
+            if guesses.is_empty() {
+                rows.push(("ctx-spell-none".into(), tr("No suggestions").into(), false, None));
+            }
+            for (index, guess) in guesses.iter().enumerate() {
+                let chosen = guess.clone();
+                rows.push((SharedString::from(format!("ctx-spell-{index}")), guess.clone(), true, Some(Box::new(move |view, _, cx| view.spell_choice(Some(chosen.clone()), cx)))));
+            }
+            sections.push(rows);
+            sections.push(vec![("ctx-spell-learn".into(), format!("Add “{word}” to dictionary"), false, Some(Box::new(|view, _, cx| view.spell_choice(None, cx))))]);
+        }
+        if let Some((view, image)) = &menu.picture {
+            let mut rows: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
+            if let Some(svg) = view.svg.clone() {
+                rows.push(("ctx-copy-svg".into(), tr("Copy as SVG").into(), false, Some(Box::new(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(svg.text.clone()));
+                    cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the SVG.").into(), None));
+                }))));
+            }
+            let (view, image) = (view.clone(), image.clone());
+            let label = if view.svg.is_some() { tr("Copy as PNG") } else { tr("Copy image") };
+            rows.push(("ctx-copy-png".into(), label.into(), false, Some(Box::new(move |_, _, cx| {
+                match crate::viewer::picture_png(&view, image.as_ref(), (0.0, 0.0)) {
+                    Some(bytes) => {
+                        cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
+                        cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the picture.").into(), None));
+                    }
+                    None => cx.emit(NoteEvent::Notify(crate::i18n::tr("Could not copy the picture.").into(), None)),
+                }
+            }))));
+            sections.push(rows);
+        }
+        if let Some(markdown) = menu.table.clone() {
+            sections.push(vec![("ctx-table".into(), tr("Copy as Markdown").into(), false, Some(Box::new(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(markdown.to_string()));
+                cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the table as Markdown.").into(), None));
+            })))]);
+        }
+        match menu.block.clone() {
+            Some(smd_document::Copyable::Code(code)) => sections.push(vec![("ctx-code".into(), tr("Copy code").into(), false, Some(Box::new(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the code.").into(), None));
+            })))]),
+            Some(smd_document::Copyable::Math { tex, .. }) => sections.push(vec![("ctx-latex".into(), tr("Copy LaTeX").into(), false, Some(Box::new(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(tex.clone()));
+                cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the LaTeX.").into(), None));
+            })))]),
+            None => {}
+        }
+        if let Some(link) = menu.link.clone() {
+            let external = link.contains("://") || link.starts_with("mailto:");
+            let open = link.clone();
+            sections.push(vec![
+                ("ctx-open-link".into(), tr(if external { "Open link" } else { "Open linked note" }).into(), false, Some(Box::new(move |_, _, cx| cx.emit(NoteEvent::OpenLink(open.to_string()))))),
+                ("ctx-copy-link".into(), tr("Copy link address").into(), false, Some(Box::new(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()))))),
+            ]);
+        }
+        if editable {
+            sections.push(vec![
+                ("ctx-undo".into(), tr("Undo").into(), false, Some(Box::new(|view, _, cx| view.undo(cx)))),
+                ("ctx-redo".into(), tr("Redo").into(), false, Some(Box::new(|view, _, cx| view.redo(cx)))),
+            ]);
+        }
+        let selected = !menu.selection.trim().is_empty();
+        let mut clipboard: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
+        if editable {
+            clipboard.push(("ctx-cut".into(), tr("Cut").into(), false, selected.then(|| -> Run { Box::new(|view, window, cx| view.cut(&Cut, window, cx)) })));
+        }
+        clipboard.push(("ctx-copy".into(), tr("Copy").into(), false, selected.then(|| -> Run { Box::new(|view, window, cx| view.copy(&Copy, window, cx)) })));
+        if editable {
+            clipboard.push(("ctx-paste".into(), tr("Paste").into(), false, Some(Box::new(|view, window, cx| view.paste(&Paste, window, cx)))));
+            clipboard.push(("ctx-paste-plain".into(), tr("Paste as plain text").into(), false, Some(Box::new(|view, _, cx| view.paste_plain(cx)))));
+        }
+        clipboard.push(("ctx-select-all".into(), tr("Select all").into(), false, Some(Box::new(|view, window, cx| view.select_all(&SelectAll, window, cx)))));
+        sections.push(clipboard);
+        if selected {
+            let (google, chat) = (menu.selection.clone(), menu.selection.clone());
+            sections.push(vec![
+                ("ctx-google".into(), tr("Search Google").into(), false, Some(Box::new(move |_, _, cx| {
+                    let url = format!("https://www.google.com/search?q={}", percent_encode(google.trim()));
+                    if url.len() > 8000 {
+                        cx.emit(NoteEvent::Notify(crate::i18n::tr("This selection is too long for a search. Select a smaller excerpt.").into(), None));
+                    } else {
+                        cx.open_url(&url);
+                    }
+                }))),
+                ("ctx-chatgpt".into(), tr("Ask ChatGPT…").into(), false, Some(Box::new(move |_, _, cx| {
+                    // As GTK: the excerpt goes to the clipboard, to review before sending.
+                    cx.write_to_clipboard(ClipboardItem::new_string(chat.clone()));
+                    cx.open_url("https://chatgpt.com/");
+                    cx.emit(NoteEvent::Notify(crate::i18n::tr("Selected text copied. Paste it into ChatGPT, review it, then send.").into(), None));
+                }))),
+            ]);
+        }
+        let mut note: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
+        if editable {
+            note.push(("ctx-insert".into(), tr("Insert image or file…").into(), false, Some(Box::new(|_, window, cx| window.dispatch_action(Box::new(crate::actions::InsertMedia), cx)))));
+        }
+        note.push(("ctx-find".into(), tr("Find in note").into(), false, Some(Box::new(|_, window, cx| window.dispatch_action(Box::new(crate::actions::Find), cx)))));
+        if menu.kind == PaneKind::Reader {
+            note.push(("ctx-live".into(), tr("Edit in Live").into(), false, Some(Box::new(|_, window, cx| window.dispatch_action(Box::new(crate::actions::ModeLive), cx)))));
+        }
+        sections.push(note);
+
+        let mut list = gpui::div()
+            .id("note-context-menu")
             .occlude()
-            .min_w(px(220.0))
+            .min_w(px(232.0))
+            .max_h(px(560.0))
+            .overflow_y_scroll()
             .p(px(6.0))
             .flex()
             .flex_col()
-            .rounded(px(14.0))
+            .rounded(px(16.0))
             .bg(p.surface_high)
             .border_1()
             .border_color(Palette::alpha(p.outline, 0.6))
             .shadow_lg()
             .text_size(crate::theme::ui(14.0))
             .text_color(p.text);
-        if guesses.is_empty() {
-            menu = menu.child(row("spell-none".into(), crate::i18n::tr("No suggestions").into(), true));
+        let count = sections.len();
+        for (index, rows) in sections.into_iter().enumerate() {
+            for (id, label, strong, run) in rows {
+                let enabled = run.is_some();
+                let mut row = gpui::div()
+                    .id(id)
+                    .h(px(36.0))
+                    .px(px(14.0))
+                    .ui_row()
+                    .items_center()
+                    .rounded(px(10.0))
+                    .when(strong, |d| d.font_weight(gpui::FontWeight(600.0)))
+                    .when(!enabled, |d| d.text_color(Palette::alpha(p.muted, 0.7)))
+                    .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(Palette::alpha(p.text, 0.08))))
+                    .child(label);
+                if let Some(run) = run {
+                    row = row.on_click(cx.listener(move |view, _: &gpui::ClickEvent, window, cx| {
+                        view.ctx_menu = None;
+                        run(view, window, cx);
+                        cx.notify();
+                    }));
+                }
+                list = list.child(row);
+            }
+            if index + 1 < count {
+                list = list.child(gpui::div().h(px(1.0)).mx(px(8.0)).my(px(4.0)).bg(Palette::alpha(p.outline, 0.5)));
+            }
         }
-        for (index, guess) in guesses.into_iter().enumerate() {
-            let chosen = guess.clone();
-            menu = menu.child(
-                row(SharedString::from(format!("spell-{index}")), guess, false)
-                    .font_weight(gpui::FontWeight(600.0))
-                    .on_click(cx.listener(move |view, _: &gpui::ClickEvent, _, cx| view.spell_choice(Some(chosen.clone()), cx))),
-            );
-        }
-        menu = menu.child(gpui::div().h(px(1.0)).my(px(4.0)).bg(Palette::alpha(p.outline, 0.6)));
-        menu = menu.child(
-            row("spell-learn".into(), format!("Add “{word}” to dictionary"), false)
-                .on_click(cx.listener(|view, _: &gpui::ClickEvent, _, cx| view.spell_choice(None, cx))),
-        );
         Some(
             gpui::deferred(
                 gpui::anchored()
-                    .position(at)
+                    .position(menu.at)
                     .snap_to_window_with_margin(px(8.0))
-                    .child(menu.on_mouse_down_out(cx.listener(|view, _: &MouseDownEvent, _, cx| {
-                        view.spell_menu = None;
+                    .child(list.on_mouse_down_out(cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                        view.ctx_menu = None;
                         cx.notify();
                     }))),
             )
             .with_priority(2)
             .into_any_element(),
         )
+    }
+
+    /// Paste as plain text: the clipboard's words as they are, with no link
+    /// or LaTeX repair.
+    fn paste_plain(&mut self, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            self.replace_selection(&text.replace("\r\n", "\n"), "paste", cx);
+        }
     }
 
     // ---- Python cells -------------------------------------------------------
@@ -2570,7 +2724,7 @@ impl Render for NoteView {
                     .children(self.conflict.is_some().then(|| self.conflict_banner(cx)))
                     .child(gpui::div().flex_1().min_h(px(0.0)).child(body)),
             )
-            .children(self.spell_menu_view(cx))
+            .children(self.context_menu_view(cx))
             .children(self.link_preview_view(cx))
     }
 }
@@ -3007,4 +3161,36 @@ fn narrow_split_uses_read_for_input_and_restores_when_widened() {
         assert_eq!(Mode::Live.visible(fits), Mode::Live);
         assert_eq!(Mode::Source.visible(fits), Mode::Source);
     }
+}
+
+/// What the right-click menu acts on.
+pub struct ContextMenu {
+    at: Point<Pixels>,
+    kind: PaneKind,
+    /// A misspelling under the pointer: its range and suggestions.
+    spelling: Option<(Range<usize>, Vec<String>)>,
+    selection: String,
+    link: Option<SharedString>,
+    picture: Option<(std::sync::Arc<crate::page::Viewable>, Option<std::sync::Arc<gpui::RenderImage>>)>,
+    /// A table's Markdown.
+    table: Option<SharedString>,
+    block: Option<smd_document::Copyable>,
+}
+
+/// A query for a web address (RFC 3986 unreserved characters kept).
+fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 3);
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+#[test]
+fn search_queries_are_percent_encoded() {
+    assert_eq!(percent_encode("a b&c/ü"), "a+b%26c%2F%C3%BC");
 }

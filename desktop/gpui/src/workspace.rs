@@ -1611,6 +1611,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SearchFolder, window, cx| this.open_folder_search(window, cx)))
             .on_action(cx.listener(|this, _: &ReviewRepairs, window, cx| this.open_repairs(window, cx)))
             .on_action(cx.listener(|this, _: &DetachTab, window, cx| this.detach_tab(window, cx)))
+            .on_action(cx.listener(|this, _: &InsertMedia, window, cx| this.insert_media(window, cx)))
             .on_action(cx.listener(|this, _: &TypewriterScroll, window, cx| {
                 let on = !crate::settings::typewriter();
                 crate::settings::set_typewriter(on);
