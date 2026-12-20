@@ -82,6 +82,7 @@ mod proofread;
 mod python;
 #[path = "../../macos-native/src/visual.rs"]
 #[allow(dead_code)]
+mod visual_core;
 mod visual;
 #[path = "../../macos-native/src/layout.rs"]
 #[allow(dead_code)]

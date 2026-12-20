@@ -266,8 +266,7 @@ impl<'a> Context<'a> {
     pub fn figure(&mut self, language: &str, source: &str, width: f32) -> Option<(BoxContent, (f32, f32))> {
         self.viewable = None;
         let palette = self.palette;
-        // Mermaid is drawn in the theme's colours, so it keeps them (GTK).
-        let mode = if language.eq_ignore_ascii_case("mermaid") { crate::media::Mode::Original } else { crate::media::mode(true) };
+        let mode = crate::media::mode(true);
         let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark).with_mode(mode);
         let pass = Some(crate::media::Look::new(look, true));
         let key = render_cache::SvgKey::Block { language: language.to_owned(), source: source.to_owned(), look };
