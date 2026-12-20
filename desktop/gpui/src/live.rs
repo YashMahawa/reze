@@ -66,6 +66,10 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             elements.push(Element { range, element });
         }
     }
+    // Widgets belong to the line where they start. Preserve parser order
+    // for coincident starts and visit each widget only once per layout.
+    elements.sort_by_key(|element| element.range.start);
+    let mut remaining = elements.as_slice();
     let touches = |range: &Range<usize>| active.start <= range.end && active.end >= range.start;
 
     // Cards from decorations, and per-line extras.
@@ -110,8 +114,11 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             continue;
         }
         let line_text = &text[line.clone()];
+        remaining = &remaining[remaining.partition_point(|e| e.range.start < line.start)..];
+        let (elements, rest) = remaining.split_at(remaining.partition_point(|e| e.range.start <= line.end));
+        remaining = rest;
         // A widget that starts here and is not being edited replaces its lines.
-        if let Some(element) = elements.iter().find(|e| e.element.display() && e.range.start >= line.start && e.range.start <= line.end && !touches(&e.range)) {
+        if let Some(element) = elements.iter().find(|e| e.element.display() && !touches(&e.range)) {
             if line.start == element.range.start || line_text[..element.range.start - line.start].trim().is_empty() {
                 if let Some(mut item) = widget_item(&element.element, element.range.clone(), cx) {
                     item.card = card_ranges.iter().find(|(r, _)| r.start <= line.start && r.end >= line.start).map(|(_, c)| *c);
@@ -185,7 +192,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         // Inline widgets on this line (formulas, pictures) away from the caret.
         let inline: Vec<&Element> = elements
             .iter()
-            .filter(|e| !e.element.display() && e.range.start >= line.start && e.range.end <= line.end && !touches(&e.range))
+            .filter(|e| !e.element.display() && e.range.end <= line.end && !touches(&e.range))
             .collect();
         // Cut points: span edges and inline widgets.
         let mut cuts: Vec<usize> = vec![line.start, line.end];
