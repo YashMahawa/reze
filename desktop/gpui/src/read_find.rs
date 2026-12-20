@@ -288,11 +288,11 @@ mod tests {
         // Read shows "Bold move", not the Markdown's "**Bold** move".
         let shown = page("Bold move\nanother bold one\n");
         let regex = crate::find::find_regex("bold", crate::find::Options::default()).unwrap();
-        assert_eq!(matches(&shown, &regex), [0..4, 18..22]);
+        assert_eq!(matches(&shown, &regex, &mut Words::default()), [0..4, 18..22]);
         let exact = crate::find::find_regex("bold", crate::find::Options { case: true, ..Default::default() }).unwrap();
-        assert_eq!(matches(&shown, &exact), [18..22]);
+        assert_eq!(matches(&shown, &exact, &mut Words::default()), [18..22]);
         let empty = crate::find::find_regex("x*", crate::find::Options { regex: true, ..Default::default() }).unwrap();
-        assert!(matches(&shown, &empty).is_empty());
+        assert!(matches(&shown, &empty, &mut Words::default()).is_empty());
     }
 
     #[test]
