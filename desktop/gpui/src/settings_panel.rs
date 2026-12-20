@@ -136,8 +136,8 @@ fn section(p: &Palette, title: &str, intro: &str, cards: Vec<AnyElement>) -> Any
     div()
         .flex()
         .flex_col()
-        .gap(px(8.0))
-        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(title.to_owned()))
+        .gap(px(12.0))
+        .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(title.to_owned()))
         .child(div().w_full().min_w(px(0.0)).text_color(p.muted).pb(px(12.0)).child(intro.to_owned()))
         .children(cards)
         .into_any_element()
@@ -173,7 +173,7 @@ fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static s
             div()
                 .id((id, index))
                 .flex_none().flex_grow(1.0).px(px(12.0)).whitespace_nowrap()
-                .h(px(46.0))
+                .min_h(crate::theme::ui(44.0))
                 .ui_row()
                 .items_center()
                 .justify_center()
@@ -579,15 +579,15 @@ fn language(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
 fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     use gpui_material_components::SwitchTile;
     let current = crate::theme::interface_scale();
-    let mut sizes = div().ui_row().gap(px(4.0));
+    let mut sizes = div().ui_row().flex_wrap().gap(px(6.0));
     for (index, (scale, label)) in crate::theme::TEXT_SCALES.iter().enumerate() {
         let on = (scale - current).abs() < 0.01;
         let scale = *scale;
         sizes = sizes.child(
             div()
                 .id(("text-scale", index))
-                .flex_1()
-                .h(px(46.0))
+                .flex_none().flex_grow(1.0).px(px(16.0)).whitespace_nowrap()
+                .min_h(crate::theme::ui(44.0))
                 .ui_row()
                 .items_center()
                 .justify_center()

@@ -1011,7 +1011,7 @@ impl Workspace {
                 .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                 .child(crate::i18n::tr(each.label()))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_mode(each, window, cx)));
-            let pill = if active {
+            let pill = if active && crate::theme::expressive() {
                 pill.with_animation(("mode-in", index + 10 * (shown_mode as usize)), Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized), |el, delta| el.opacity(0.4 + 0.6 * delta)).into_any_element()
             } else {
                 pill.into_any_element()
@@ -1031,9 +1031,11 @@ impl Workspace {
                 div()
                     .id("zoom-reset")
                     .h(px(40.0))
-                    .px(px(22.0))
+                    // Keep the slider stationary when the percentage changes digits.
+                    .w(crate::theme::ui(92.0))
                     .ui_row()
                     .items_center()
+                    .justify_center()
                     .rounded(px(12.0))
                     .bg(p.secondary_container)
                     .text_color(p.on_secondary_container)
@@ -1377,6 +1379,7 @@ impl Workspace {
                     }))),
             );
         }
+        if !crate::theme::expressive() { return bar.into_any_element(); }
         bar.with_animation("find-in", Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta).mt(px(-14.0 * (1.0 - delta))))
             .into_any_element()
     }
@@ -1456,7 +1459,7 @@ impl Render for Workspace {
             .flex_col()
             .bg(p.surface)
             .text_color(p.text)
-            .font_family(crate::fonts::READING)
+            .font_family(crate::fonts::SANS)
             .text_size(crate::theme::ui(16.0))
             .on_action(cx.listener(|this, _: &NewNote, window, cx| this.new_note(window, cx)))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
@@ -1481,7 +1484,9 @@ impl Render for Workspace {
                 if this.repair.take().is_some() || this.export.take().is_some() {
                     cx.notify();
                 } else if this.settings_open {
-                    this.settings_open = false;
+                    this.close_settings(cx);
+                } else if this.sidebar && window.viewport_size().width < px(800.0) {
+                    this.set_sidebar(false);
                     cx.notify();
                 } else if this.find_open {
                     this.close_find(window, cx);
@@ -1580,6 +1585,16 @@ impl Render for Workspace {
                             .children(note)
                             .children(find.map(|bar| div().absolute().top(px(14.0)).ui_end(px(24.0)).child(bar))),
                     )
+                    // Intercept outside taps only while the drawer overlays
+                    // the note. Docked sidebars leave the editor interactive.
+                    .when(self.sidebar && !docked, |d| d.child(
+                        div().id("drawer-dismiss").absolute().inset_0().occlude()
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                this.set_sidebar(false);
+                                cx.stop_propagation();
+                                cx.notify();
+                            })),
+                    ))
                     .children(sidebar),
             )
             .children(settings)
