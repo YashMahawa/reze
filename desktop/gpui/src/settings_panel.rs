@@ -404,21 +404,24 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
     let open = crate::chrome::labeled_button("updates-open", "Export", crate::i18n::tr("Open latest release on GitHub"), p, |_, cx| {
         cx.open_url(crate::app_pages::RELEASES);
     });
-    let mut cards = vec![
-        div()
-            .text_color(p.muted)
-            .child("This is an experimental GPUI build from the GPUI-experimental branch. Release builds come from the release page.")
-            .into_any_element(),
-        div().pt(px(8.0)).ui_row().gap(px(8.0)).child(check).child(open).into_any_element(),
-    ];
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(
+            div()
+                .text_color(p.muted)
+                .child("This is an experimental GPUI build from the GPUI-experimental branch. Release builds come from the release page."),
+        )
+        .child(div().ui_row().flex_wrap().gap(px(8.0)).child(check).child(open));
     if let Some(message) = workspace.update_message.clone() {
-        cards.push(div().pt(px(8.0)).child(message).into_any_element());
+        body = body.child(div().pt(px(4.0)).child(message));
     }
     section(
         p,
         crate::i18n::tr("Updates"),
         &format!("Reze {} (GPUI). Checking asks GitHub for the latest published release; nothing is downloaded or installed.", env!("CARGO_PKG_VERSION")),
-        cards,
+        vec![card(p, &format!("Version {}", env!("CARGO_PKG_VERSION")), body)],
     )
 }
 
@@ -446,17 +449,20 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
             }
         }),
     );
-    let mut cards = vec![
-        div().font_weight(FontWeight(600.0)).child(format!("Cached previews and thumbnails: {}", crate::app_pages::format_bytes(bytes))).into_any_element(),
-        div()
-            .text_color(p.muted)
-            .child(crate::i18n::tr("YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed."))
-            .into_any_element(),
-        div().pt(px(8.0)).ui_row().gap(px(8.0)).child(clear).child(details).into_any_element(),
-    ];
+    let mut summary = div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(
+            div()
+                .text_color(p.muted)
+                .child(crate::i18n::tr("YouTube thumbnails and rendered pictures are kept to open notes faster. Clearing them is safe: they come back when needed.")),
+        )
+        .child(div().ui_row().flex_wrap().gap(px(8.0)).child(clear).child(details));
     if let Some(message) = workspace.storage_message.clone() {
-        cards.push(div().text_color(p.muted).child(message).into_any_element());
+        summary = summary.child(div().text_color(p.muted).child(message));
     }
+    let mut cards = vec![card(p, &format!("Cached previews and thumbnails: {}", crate::app_pages::format_bytes(bytes)), summary)];
     if let Some((rows, complete)) = &workspace.storage_rows {
         if !complete {
             cards.push(div().text_color(p.muted).child(crate::i18n::tr("Some folders could not be measured fully.")).into_any_element());
@@ -826,7 +832,9 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
     let bindings = crate::keymap::current();
     let recording = workspace.recording.as_ref().map(|(id, _)| *id);
     let note = workspace.shortcut_note.clone();
-    let rows = reze_services::shortcuts::SHORTCUTS.iter().enumerate().map(|(index, shortcut)| {
+    let total = reze_services::shortcuts::SHORTCUTS.len();
+    let mut list = div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).p(px(8.0));
+    for (index, shortcut) in reze_services::shortcuts::SHORTCUTS.iter().enumerate() {
         let id = shortcut.id;
         let on = recording == Some(id);
         let label = if on {
@@ -852,17 +860,19 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
             .when(!on, |d| d.bg(p.surface_high).font_family(crate::fonts::MONO).hover(|s| s.bg(Palette::alpha(p.text, 0.12))))
             .child(label)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.record_shortcut(id, cx)));
-        div()
-            .flex()
-            .flex_col()
-            .px(px(14.0))
-            .py(px(4.0))
-            .rounded(px(14.0))
-            .hover(|s| s.bg(Palette::alpha(p.text, 0.04)))
-            .child(div().ui_row().items_center().justify_between().gap(px(12.0)).min_h(px(44.0)).child(crate::i18n::tr(shortcut.label)).child(recorder))
-            .when_some(message, |d, text| d.child(div().pb(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(gpui::rgb(0xffb4ab)).child(text)))
-            .into_any_element()
-    });
+        list = list.child(
+            div()
+                .flex()
+                .flex_col()
+                .px(px(14.0))
+                .py(px(4.0))
+                .rounded(px(12.0))
+                .when(index + 1 < total, |d| d.border_b_1().border_color(Palette::alpha(p.outline, 0.25)))
+                .hover(|s| s.bg(Palette::alpha(p.text, 0.04)))
+                .child(div().ui_row().items_center().justify_between().gap(px(12.0)).min_h(px(46.0)).child(crate::i18n::tr(shortcut.label)).child(recorder))
+                .when_some(message, |d, text| d.child(div().pb(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(gpui::rgb(0xffb4ab)).child(text))),
+        );
+    }
     let reset = crate::chrome::labeled_button(
         "shortcuts-reset",
         "Undo",
@@ -874,8 +884,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
             this.apply_shortcuts(reze_services::shortcuts::Bindings::default(), window, cx);
         }),
     );
-    let mut cards: Vec<AnyElement> = rows.collect();
-    cards.push(div().pt(px(12.0)).child(reset).into_any_element());
+    let cards = vec![list.into_any_element(), div().pt(px(8.0)).ui_row().child(reset).into_any_element()];
     section(
         p,
         crate::i18n::tr("Keyboard shortcuts"),
@@ -889,10 +898,20 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
 }
 
 fn about(p: &Palette) -> AnyElement {
+    let report = crate::chrome::labeled_button("about-report", "Info", crate::i18n::tr("Report a bug"), p, |_, cx| {
+        cx.open_url(reze_services::REPORT_BUG_URL);
+    });
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(div().text_color(p.muted).child("© Yash Mahawar · MIT License"))
+        .child(div().text_color(p.muted).child("Drawn with GPUI on the GPU, on the same Rust document engine as Reze for Linux, Windows, macOS and Android."))
+        .child(div().pt(px(4.0)).ui_row().child(report));
     section(
         p,
         crate::i18n::tr("About"),
         concat!("Reze ", env!("CARGO_PKG_VERSION"), " (GPUI experimental build)"),
-        vec![card(p, "One app, every desktop", div().text_color(p.muted).child("Drawn with GPUI on the GPU, on the same Rust document engine as Reze for Linux, Windows, macOS and Android."))],
+        vec![card(p, "One app, every desktop", body)],
     )
 }

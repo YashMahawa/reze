@@ -170,7 +170,7 @@ impl PythonPage {
 }
 
 fn panel(p: &Palette) -> gpui::Div {
-    div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).p(px(8.0))
+    div().w_full().flex().flex_col().gap(px(4.0)).rounded(px(22.0)).overflow_hidden().bg(p.surface_low).p(px(10.0))
 }
 
 fn heading(p: &Palette, text: &str) -> impl IntoElement {
@@ -211,18 +211,20 @@ impl Render for PythonPage {
                             .ui_row()
                             .items_center()
                             .gap(px(14.0))
-                            .min_h(px(56.0))
-                            .px(px(12.0))
+                            .min_h(px(58.0))
+                            .px(px(14.0))
+                            .py(px(8.0))
                             .rounded(px(16.0))
                             .cursor_pointer()
-                            .when(on, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
-                            .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                            .when(on, |d| d.bg(Palette::alpha(p.primary, 0.14)).border_1().border_color(Palette::alpha(p.primary, 0.30)).text_color(p.text))
+                            .when(!on, |d| d.border_1().border_color(gpui::hsla(0.0, 0.0, 0.0, 0.0)).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                             .child(
                                 div()
                                     .size(px(20.0))
+                                    .flex_none()
                                     .rounded_full()
                                     .border_2()
-                                    .border_color(if on { p.primary } else { p.muted })
+                                    .border_color(if on { p.primary } else { Palette::alpha(p.muted, 0.85) })
                                     .ui_row()
                                     .items_center()
                                     .justify_center()
@@ -230,17 +232,20 @@ impl Render for PythonPage {
                             )
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
                                     .flex()
                                     .flex_col()
-                                    .child(div().font_weight(FontWeight(600.0)).child(title))
-                                    .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(detail)),
+                                    .gap(px(2.0))
+                                    .child(div().font_weight(FontWeight(600.0)).truncate().child(title))
+                                    .child(div().text_size(crate::theme::ui(13.0)).text_color(if on { Palette::alpha(p.text, 0.78) } else { p.muted }).truncate().child(detail)),
                             )
                             .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.choose(Some(path.clone()), cx))),
                     );
                 }
                 if chosen.is_some() {
                     list = list.child(
-                        div().pt(px(6.0)).child(crate::chrome::text_button(
+                        div().pt(px(6.0)).px(px(4.0)).ui_row().child(crate::chrome::text_button(
                             "python-default",
                             "Use the default Python",
                             &p,
