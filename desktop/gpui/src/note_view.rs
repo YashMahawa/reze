@@ -369,7 +369,7 @@ impl NoteView {
 
     pub fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
         let key = palette_key(&palette);
-        if key != self.palette_key {
+        if key != self.palette_key || palette.artwork != self.palette.artwork {
             self.palette = palette;
             self.palette_key = key;
             cx.notify();
@@ -2308,6 +2308,7 @@ impl Element for PageElement {
         let palette = &view.palette;
         let origin = point(pane.origin.x, pane.origin.y - px(pane.scroll));
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+            if let Some(layer) = &palette.artwork.reader { layer.paint(bounds, palette.surface, window); }
             if let Some(pattern) = &palette.pattern {
                 paint_pattern(pattern, bounds, pane.scroll, window);
             }

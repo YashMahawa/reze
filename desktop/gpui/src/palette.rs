@@ -33,6 +33,7 @@ pub struct Palette {
     pub find: Hsla,
     /// The page's background pattern, when the palette has one.
     pub pattern: Option<Pattern>,
+    pub artwork: crate::artwork::Artwork,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +96,7 @@ impl Palette {
             selection,
             find,
             pattern,
+            artwork: crate::artwork::Artwork::resolve(value, scheme),
         }
     }
 

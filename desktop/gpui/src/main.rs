@@ -11,6 +11,7 @@ mod agents_page;
 mod app_pages;
 mod chrome;
 mod assets;
+mod artwork;
 mod export;
 mod export_dialog;
 mod folder_search;

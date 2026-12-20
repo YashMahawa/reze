@@ -17,7 +17,7 @@ thread_local! {
     static ICONS: RefCell<HashMap<(usize, [u8; 3], u32), Option<Arc<RenderImage>>>> = RefCell::new(HashMap::new());
 }
 
-fn frame(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
+pub(crate) fn frame(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
     for pixel in rgba.chunks_exact_mut(4) {
         pixel.swap(0, 2);
     }

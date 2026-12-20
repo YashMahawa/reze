@@ -277,7 +277,7 @@ pub fn theme(value: &Value) -> &Value {
     }
 }
 
-fn variant<'a>(value: &'a Value, scheme: &str) -> &'a Value {
+pub(crate) fn variant<'a>(value: &'a Value, scheme: &str) -> &'a Value {
     let available = &theme(value)["variants"];
     let desired = &available[scheme];
     if scheme == "black" && desired.is_null() {

@@ -909,6 +909,7 @@ impl Workspace {
             .h(px(74.0))
             .px(px(14.0)).when(mac, |d| d.pl(px(90.0)))
             .bg(p.surface_low)
+            .when_some(p.artwork.toolbar.as_ref(), |d, layer| d.child(layer.backdrop(p.surface_low)))
             .on_mouse_down(MouseButton::Left, |event, window, _| {
                 if event.click_count == 2 {
                     window.zoom_window();
@@ -1118,6 +1119,7 @@ impl Workspace {
             .flex_col()
             .flex_none()
             .bg(p.surface)
+            .when_some(p.artwork.sidebar.as_ref(), |d, layer| d.child(layer.backdrop(p.surface)))
             .ui_divider()
             .border_color(Palette::alpha(p.outline, 0.6))
             .px(px(12.0))
