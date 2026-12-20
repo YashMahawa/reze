@@ -83,6 +83,8 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                 |el, delta| el.opacity(0.45 + 0.55 * delta))
             .into_any_element()
     } else { content };
+    let close = crate::chrome::icon_button("settings-close", "X", crate::i18n::tr("Close"), &p,
+        crate::chrome::act(cx, |this, _, cx| this.close_settings(cx)));
     let dialog = div()
         .id("settings")
         .when(crate::i18n::rtl(), |d| d.text_right())
@@ -105,12 +107,21 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                 .flex_1()
                 .min_w(px(0.0))
                 .h_full()
-                .child(div().id(("settings-scroll", page)).size_full().overflow_y_scroll().overflow_x_hidden().px(px(if compact { 18.0 } else { 52.0 })).pt(px(if compact { 68.0 } else { 40.0 })).pb(px(40.0)).child(div().w_full().min_w(px(0.0)).child(content)))
+                .flex().flex_col()
+                .when(compact, |d| d.child(
+                    div().flex_none().ui_row().items_center()
+                        .ui_padding(px(18.0), px(68.0)).min_h(px(60.0))
+                        .child(div().font_weight(FontWeight(650.0)).child(crate::i18n::tr("Settings"))),
+                ))
                 .child(
-                    div().absolute().top(px(16.0)).ui_end(px(16.0)).child(
-                        crate::chrome::icon_button("settings-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, _, cx| this.close_settings(cx))),
-                    ),
-                ),
+                    div().id(("settings-scroll", page))
+                        .w_full().flex_1().min_h(px(0.0)).overflow_y_scroll().overflow_x_hidden()
+                        .when(compact, |d| d.px(px(18.0)).pt(px(8.0)))
+                        .when(!compact, |d| d.ui_padding(px(52.0), px(68.0)).pt(px(40.0)))
+                        .pb(px(40.0))
+                        .child(div().w_full().min_w(px(0.0)).child(content)),
+                )
+                .child(div().absolute().top(px(if compact { 8.0 } else { 16.0 })).ui_end(px(16.0)).child(close)),
         );
     let dialog = if motion {
         dialog
