@@ -98,6 +98,24 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
     // Lines.
     let mut line_start = 0usize;
     let mut skip_until = 0usize;
+    // Keep front matter editable at the caret. Otherwise use the reader's
+    // card and map clicks on the summary back to the original YAML.
+    if flavor == Flavor::Live {
+        if let Some(span) = spans.iter().find(|s| s.style == LiveStyle::Properties && s.bytes.start == 0 && !touches(&s.bytes)) {
+            let summary = read::build(&text[span.bytes.clone()], cx);
+            if matches!(summary.cards.first().map(|card| &card.kind), Some(CardKind::Properties { .. })) {
+                let card = page.cards.len();
+                page.cards.extend(summary.cards);
+                for mut item in summary.items {
+                    rebase(&mut item, span.bytes.start);
+                    item.source = span.bytes.clone();
+                    item.card = Some(card);
+                    page.items.push(item);
+                }
+                skip_until = span.bytes.end;
+            }
+        }
+    }
     let mut code_fence: Option<usize> = None;
     let lines: Vec<Range<usize>> = {
         let mut out = Vec::new();
@@ -555,4 +573,17 @@ fn rendered_fences_do_not_open_code_cards_on_following_text() {
     let page = build(text, Flavor::Live, 0..5, &mut cx);
     assert!(page.items.iter().any(|item| matches!(item.kind, ItemKind::Figure { .. })));
     assert!(page.items.iter().all(|item| item.card.is_none()));
+}
+
+#[test]
+fn front_matter_is_a_card_only_away_from_the_live_caret() {
+    let text = "---\ntitle: Notes\ntags: [one, two]\n---\n\nFirst line";
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    for (flavor, caret, card) in [(Flavor::Live, 6, false), (Flavor::Live, text.len(), true), (Flavor::Source, text.len(), false)] {
+        let mut cx = Context::new(&palette, 18.0, 1.0, None);
+        let page = build(text, flavor, caret..caret, &mut cx);
+        assert_eq!(page.text, text);
+        assert_eq!(page.cards.iter().any(|c| matches!(c.kind, CardKind::Properties { .. })), card);
+        assert_eq!(page.items.last().unwrap().source.end, text.len());
+    }
 }
