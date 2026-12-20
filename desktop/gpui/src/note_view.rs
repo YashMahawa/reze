@@ -2452,11 +2452,17 @@ impl Element for PageElement {
             let pane_width = f32::from(bounds.size.width);
             let share = crate::reading::column_share();
             let (column, limit) = column_geometry(pane_width, share, view.zoom, crate::reading::centered());
-            if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
+            // A completed picture must not invalidate the entire document on
+            // a drag frame. The settled layout picks up all completed jobs.
             let preview = view.preview_zoom.map(|z| z / view.zoom);
+            let current = view.pane(kind).built.as_ref();
+            if preview.is_none() || current.is_none_or(|key| key.revision != view.revision) {
+                if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
+            }
             let (column, limit) = if preview.is_some() {
                 column_geometry(pane_width, share, view.shown_zoom(), crate::reading::centered())
             } else { (column, limit) };
+            let pinching = view.pinch_start.is_some();
             let pane = view.pane_mut(kind);
             if let Some(ratio) = preview {
                 if pane.preview.as_ref().is_none_or(|old| old.ratio != ratio || old.layout.width != column) {
@@ -2466,7 +2472,7 @@ impl Element for PageElement {
                 }
             } else {
                 pane.preview = None;
-                pane.zoom_focus = None;
+                if !pinching { pane.zoom_focus = None; }
             }
             pane.pan_x = pane.pan_x.clamp(-limit, limit);
             let left = bounds.origin.x + px((pane_width - column) / 2.0 + pane.pan_x);

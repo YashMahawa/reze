@@ -48,13 +48,15 @@ impl Look {
     }
 
     pub fn font(&self) -> Font {
+        thread_local! {
+            static FALLBACKS: gpui::FontFallbacks = gpui::FontFallbacks::from_fonts(vec![
+                crate::fonts::SANS.into(), crate::fonts::EMOJI.into(),
+            ]);
+        }
         Font {
             family: self.family.clone(),
             features: Default::default(),
-            fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![
-                crate::fonts::SANS.into(),
-                crate::fonts::EMOJI.into(),
-            ])),
+            fallbacks: Some(FALLBACKS.with(Clone::clone)),
             weight: self.weight,
             style: if self.italic { FontStyle::Italic } else { FontStyle::Normal },
         }
@@ -180,19 +182,22 @@ pub struct Caret {
     pub line: usize,
 }
 
-fn break_opportunities(text: &str) -> Vec<usize> {
-    unicode_linebreak::linebreaks(text).map(|(at, _)| at).filter(|&at| at < text.len()).collect()
+/// Each cut includes whether wrapping is allowed after it. Keep trailing
+/// spaces on the visual left of RTL words without adding a break before them.
+fn shaping_cuts(text: &str, rtl: bool) -> impl Iterator<Item = (usize, bool)> + '_ {
+    let mut last = 0;
+    unicode_linebreak::linebreaks(text).flat_map(move |(cut, _)| {
+        let space = if rtl {
+            let end = last + text[last..cut].trim_end().len();
+            (end > last && end < cut).then_some((end, false))
+        } else { None };
+        last = cut;
+        space.into_iter().chain(std::iter::once((cut, true)))
+    })
 }
 
-/// Lay `paragraph` out `width` pixels wide. `start` is where the paragraph's
-/// source begins (for an empty paragraph's offsets).
-/// Whether text's first letter is from a right-to-left script (Arabic,
-/// Hebrew, Syriac, Thaana, N'Ko and their presentation forms), as GTK's
-/// `starts_right_to_left`: such a paragraph runs from the right.
-pub fn starts_right_to_left(text: &str) -> bool {
-    text.chars()
-        .find(|c| c.is_alphabetic())
-        .is_some_and(right_to_left_char)
+fn starts_right_to_left<'a>(pieces: impl IntoIterator<Item = &'a str>) -> bool {
+    pieces.into_iter().flat_map(str::chars).find(|c| c.is_alphabetic()).is_some_and(right_to_left_char)
 }
 
 fn right_to_left_char(c: char) -> bool {
@@ -230,17 +235,25 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     let text_system = window.text_system().clone();
     // The paragraph's text in reading order, each text piece's place in it,
     // and whether it starts in a right-to-left script.
+    // Only RTL needs cross-piece context for neutral punctuation. In
+    // ordinary LTR text stop at the first letter without copying the page.
+    let rtl = starts_right_to_left(paragraph.pieces.iter().filter_map(|piece| match piece {
+        Piece::Text { text, .. } => Some(text.as_ref()),
+        _ => None,
+    }));
     let mut whole = String::new();
-    let mut piece_at = Vec::with_capacity(paragraph.pieces.len());
-    for piece in &paragraph.pieces {
-        piece_at.push(whole.len());
-        match piece {
-            Piece::Text { text, .. } => whole.push_str(text),
-            Piece::Box { .. } => whole.push('\u{FFFC}'),
-            Piece::Hidden { .. } => {}
+    let mut piece_at = Vec::new();
+    if rtl {
+        piece_at.reserve(paragraph.pieces.len());
+        for piece in &paragraph.pieces {
+            piece_at.push(whole.len());
+            match piece {
+                Piece::Text { text, .. } => whole.push_str(text),
+                Piece::Box { .. } => whole.push('\u{FFFC}'),
+                Piece::Hidden { .. } => {}
+            }
         }
     }
-    let rtl = starts_right_to_left(&whole);
     // 1. Shape each text piece whole, then cut it into fragments at the
     // places a line may break.
     struct Atom {
@@ -281,24 +294,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                     continue;
                 }
                 let identity = !replaced && text.len() == source.len();
-                let mut breaks = break_opportunities(text);
-                breaks.push(text.len());
-                // (cut, a line may break there). A right-to-left word and its
-                // trailing space are kept apart, since its space sits on its
-                // left once shaped.
-                let mut cuts: Vec<(usize, bool)> = Vec::new();
-                let mut last = 0;
-                for cut in breaks {
-                    if cut <= last {
-                        continue;
-                    }
-                    let word_end = last + text[last..cut].trim_end().len();
-                    if rtl && word_end > last && word_end < cut {
-                        cuts.push((word_end, false));
-                    }
-                    cuts.push((cut, true));
-                    last = cut;
-                }
+                let cuts = shaping_cuts(text, rtl);
                 // A right-to-left word's glyphs come out in visual order, which
                 // can't be cut by byte, so there each word is shaped alone.
                 let shaped = (!rtl).then(|| {
@@ -749,16 +745,16 @@ pub fn range_rects(layout: &Layout, range: Range<usize>) -> Vec<(f32, f32, f32, 
 mod tests {
     #[test]
     fn break_opportunities_follow_spaces() {
-        assert_eq!(super::break_opportunities("one two three"), vec![4, 8]);
-        assert!(super::break_opportunities("word").is_empty());
+        assert_eq!(super::shaping_cuts("one two three", false).collect::<Vec<_>>(), [(4, true), (8, true), (13, true)]);
+        assert_eq!(super::shaping_cuts("אב גד", true).collect::<Vec<_>>(), [(4, false), (5, true), (9, true)]);
     }
 
     #[test]
     fn right_to_left_paragraphs_are_found_by_their_first_letter() {
-        assert!(super::starts_right_to_left("- هذه فقرة"));
-        assert!(super::starts_right_to_left("12 זוהי פסקה"));
-        assert!(!super::starts_right_to_left("Reze في العمل"));
-        assert!(!super::starts_right_to_left("..."));
+        assert!(super::starts_right_to_left(["- هذه فقرة"]));
+        assert!(super::starts_right_to_left(["12 ", "זוהי פסקה"]));
+        assert!(!super::starts_right_to_left(["Reze في العمل"]));
+        assert!(!super::starts_right_to_left(["..."]));
         assert_eq!(super::strong_direction("(https://"), Some(false));
         assert_eq!(super::strong_direction("(كل"), Some(true));
         assert_eq!(super::strong_direction("]( "), None);
