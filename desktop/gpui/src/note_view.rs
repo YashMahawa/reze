@@ -1770,6 +1770,15 @@ impl NoteView {
             old.revision == key.revision && old.flavor == key.flavor
                 && old.active == key.active && (old.size != key.size || (pane.column - width).abs() >= 0.25)
         });
+        // Anything but an edit, a zoom or a resize (pictures, previews,
+        // Python output or formulas landing; a toggle; Live's shown source
+        // following the caret) keeps the reading place: GTK's jump_keeping.
+        let reach = f32::from(pane.viewport.size.height) - 2.0 * TOP_PAD;
+        let hold = if !reflow && pane.built.as_ref().is_some_and(|old| old != &key && old.revision == key.revision && old.flavor == key.flavor) {
+            crate::scroll_anchor::Hold::capture(&pane.page, &pane.layout, pane.scroll, pane.scroll_target, reach)
+        } else {
+            None
+        };
         let mut rebuilt = false;
         if pane.built.as_ref() != Some(&key) {
             let mut cx = BuildContext::new(&self.palette, size, scale, read::folder_of(self.path.as_deref()));
@@ -1817,6 +1826,9 @@ impl NoteView {
             pane.layout = layout;
             pane.laid_out = Some((key.revision, width_key));
             pane.column = width;
+            if let Some(hold) = &hold {
+                hold.restore(&pane.page, &pane.layout, &mut pane.scroll, &mut pane.scroll_target, reach);
+            }
         }
         watch
     }
