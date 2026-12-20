@@ -317,6 +317,10 @@ fn code_wells(page: &mut Page, text: &str, palette: &Palette) {
     let mut open: Option<usize> = None;
     let mut index = 0;
     while index < page.items.len() {
+        if !matches!(page.items[index].kind, ItemKind::Text(_)) {
+            index += 1;
+            continue;
+        }
         let line = &text[page.items[index].source.clone()];
         let fence = line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
         if fence && open.is_none() {
@@ -414,9 +418,10 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
             Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view }, range.clone())
         }
         LiveElement::Diagram { source, mermaid } => {
-            let language = if *mermaid { "mermaid".to_owned() } else { diagram_language(source) };
-            let body = fenced_body(source);
-            let (content, natural) = cx.figure(&language, &body, 720.0)?;
+            // The document parser has already stripped fences and converted
+            // non-Mermaid diagrams to SVG, including chart and tree blocks.
+            let language = if *mermaid { "mermaid" } else { "svg" };
+            let (content, natural) = cx.figure(language, source, 720.0)?;
             let view = cx.viewable.take();
             Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view }, range.clone())
         }
@@ -431,27 +436,15 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
         }
         LiveElement::Steps(_) => return None,
     };
-    let gap = if matches!(element, LiveElement::Formula(_)) { read::display_gap(em) } else { 0.8 * em };
+    let gap = match element {
+        LiveElement::Formula(_) => read::display_gap(em),
+        LiveElement::Diagram { .. } => 1.2 * em,
+        _ => 0.8 * em,
+    };
     item.above = gap;
     item.below = gap;
     item.source = range;
     Some(item)
-}
-
-fn diagram_language(source: &str) -> String {
-    let first = source.lines().next().unwrap_or("");
-    smd_document::fence_language(first.trim_start_matches(['`', '~']).trim())
-}
-
-fn fenced_body(source: &str) -> String {
-    let mut lines: Vec<&str> = source.lines().collect();
-    if lines.first().is_some_and(|l| l.trim_start().starts_with("```") || l.trim_start().starts_with("~~~")) {
-        lines.remove(0);
-    }
-    if lines.last().is_some_and(|l| l.trim_start().starts_with("```") || l.trim_start().starts_with("~~~")) {
-        lines.pop();
-    }
-    lines.join("\n")
 }
 
 /// A table's blocks back as Markdown, for Read's builder.
@@ -552,4 +545,14 @@ fn style_index_matches_intersection_in_parser_order() {
         let expected: Vec<_> = spans.iter().filter(|s| s.bytes.start < line.end.max(line.start + 1) && s.bytes.end > line.start).collect();
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn rendered_fences_do_not_open_code_cards_on_following_text() {
+    let text = "Intro\n\n```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"/>\n```\n\nAfter";
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build(text, Flavor::Live, 0..5, &mut cx);
+    assert!(page.items.iter().any(|item| matches!(item.kind, ItemKind::Figure { .. })));
+    assert!(page.items.iter().all(|item| item.card.is_none()));
 }
