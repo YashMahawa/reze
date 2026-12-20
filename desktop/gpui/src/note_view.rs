@@ -1449,8 +1449,9 @@ impl NoteView {
                 pane.source_lines.push(0);
                 pane.source_lines.extend(self.text.match_indices('\n').map(|(at, _)| at + 1));
             }
-            if !cx.jobs.is_empty() {
-                crate::render_cache::submit(std::mem::take(&mut cx.jobs));
+            let jobs = cx.take_jobs();
+            if !jobs.is_empty() {
+                crate::render_cache::submit(jobs);
             }
             if flavor.is_none() {
                 self.code = std::mem::take(&mut cx.code);
