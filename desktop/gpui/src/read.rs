@@ -745,7 +745,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 } else {
                     let text_end = source.start;
                     segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
-                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em)));
+                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em), true));
                     text_start = source.end;
                 }
             }
@@ -758,7 +758,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     Some((content, natural)) => {
                         let text_end = source.start;
                         segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
-                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em));
+                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em, false));
                         text_start = source.end;
                     }
                     None => {
@@ -890,10 +890,10 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     item.underline = Some(palette.outline);
                 }
             }
-            Segment::Figure(content, natural, link, source, view, gap) => {
+            Segment::Figure(content, natural, link, source, view, gap, scrolls) => {
                 first_segment = false;
                 let frame = framed(builder.cx.palette, natural);
-                builder.item(ItemKind::Figure { content, natural, caption: None, link, view, frame }, source, gap, gap, left);
+                builder.item(ItemKind::Figure { content, natural, caption: None, link, view, frame }, source, gap, gap, left).scrolls = scrolls;
             }
         }
     }
@@ -903,7 +903,9 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
 /// display formula or picture between them.
 enum Segment {
     Text(Vec<Paragraph>, std::ops::Range<usize>),
-    Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32),
+    /// The last field: whether it keeps its size and scrolls when wide
+    /// (a display formula) rather than fitting the column (a picture).
+    Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32, bool),
 }
 
 fn marker_pieces(marker: &str, source: std::ops::Range<usize>, base: &Look, palette: &Palette) -> Vec<Piece> {
@@ -1481,6 +1483,9 @@ fn text_after_a_display_formula_stays_after_it() {
         _ => "other",
     }).collect();
     assert_eq!(kinds, ["text", "figure", "after"], "{kinds:?}");
+    // A display formula keeps its size and scrolls when wide (GTK's
+    // display scroller); text does not.
+    assert_eq!(page.items.iter().map(|item| item.scrolls).collect::<Vec<_>>(), [false, true, false]);
 }
 
 #[test]

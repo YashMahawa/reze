@@ -675,7 +675,11 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
             if cx.formula_failed(formula.tex.trim(), true) {
                 return None;
             }
-            Item::new(ItemKind::Figure { content, natural: (w, h), caption: None, link: None, view: None, frame: None }, range.clone())
+            // Keeps its size and scrolls sideways when wide (GTK's Live
+            // `display_scroller`).
+            let mut item = Item::new(ItemKind::Figure { content, natural: (w, h), caption: None, link: None, view: None, frame: None }, range.clone());
+            item.scrolls = true;
+            item
         }
         LiveElement::Image { target, title, .. } => {
             let (content, natural) = cx.picture_titled(target, title)?;
