@@ -1802,8 +1802,9 @@ impl NoteView {
             self.active_deck = pane.layout.deck_at(&pane.page, at).map(|(deck, _, _)| deck);
         }
         let pane = self.pane(kind);
-        // Links: a click in Read, or with Ctrl/Cmd in the editor.
-        let follow = kind == PaneKind::Reader || event.modifiers.secondary(cx);
+        // Links: a click in Read, or with Ctrl/Cmd in Live. As in GTK, a
+        // click in Source (or Split's editor) only places the caret.
+        let follow = kind == PaneKind::Reader || (self.mode == Mode::Live && event.modifiers.secondary(cx));
         if let Some(link) = pane.layout.link_at(&pane.page, at) {
             if follow || (self.mode == Mode::Live && link.starts_with(crate::read::STEP_LINK)) {
                 if let Some(number) = link.strip_prefix(crate::read::DETAILS_LINK).and_then(|n| n.parse::<usize>().ok()) {

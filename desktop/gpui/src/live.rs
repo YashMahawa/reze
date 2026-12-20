@@ -158,6 +158,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
     } else {
         Vec::new()
     };
+    let links = link_targets(text, &spans);
     for (line, line_spans) in lines.into_iter().zip(indexed) {
         if line.start < skip_until {
             continue;
@@ -329,7 +330,11 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                 continue;
             }
             if let Some(element) = inline.iter().find(|e| e.range.start == from) {
-                if let Some(piece) = inline_piece(&element.element, element.range.clone(), &base, cx) {
+                if let Some(mut piece) = inline_piece(&element.element, element.range.clone(), &base, cx) {
+                    // A picture or formula inside a link carries it too.
+                    if let Piece::Box { link, .. } = &mut piece {
+                        *link = link_for(&links, element.range.start, element.range.end);
+                    }
                     paragraph.pieces.push(piece);
                     while index < cuts.len() && cuts[index] < element.range.end {
                         index += 1;
@@ -390,7 +395,8 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             } else if quiet_fence {
                 look.color = Palette::alpha(palette.muted, 0.8);
             }
-            paragraph.pieces.push(Piece::Text { text: SharedString::from(segment.to_owned()), source: from..to, look, replaced: false, link: None });
+            let link = link_for(&links, from, to);
+            paragraph.pieces.push(Piece::Text { text: SharedString::from(segment.to_owned()), source: from..to, look, replaced: false, link });
         }
         if paragraph.pieces.is_empty() {
             paragraph.pieces.push(Piece::Hidden { source: line.start..line.start });
@@ -480,6 +486,31 @@ fn code_wells(page: &mut Page, text: &str, palette: &Palette) {
         }
         index += 1;
     }
+}
+
+/// Every link's target by its byte range (sorted, disjoint), for the
+/// pieces it covers: GTK's `link_preview::editor_href`, worked out once per
+/// layout rather than on each pointer move. Each link's own source is
+/// parsed with `smd_document::link_at`; images give no target.
+fn link_targets(text: &str, spans: &[smd_document::LiveSpan]) -> Vec<(Range<usize>, SharedString)> {
+    let mut out: Vec<(Range<usize>, SharedString)> = spans
+        .iter()
+        .filter(|span| span.style == LiveStyle::Link)
+        .filter_map(|span| {
+            let source = text.get(span.bytes.clone())?;
+            let href = smd_document::link_at(source, 0)?;
+            Some((span.bytes.clone(), SharedString::from(href)))
+        })
+        .collect();
+    out.sort_by_key(|(range, _)| range.start);
+    out
+}
+
+/// The target of the link that covers `from..to`, if any.
+fn link_for(links: &[(Range<usize>, SharedString)], from: usize, to: usize) -> Option<SharedString> {
+    let at = links.partition_point(|(range, _)| range.start <= from);
+    let (range, href) = links.get(at.checked_sub(1)?)?;
+    (to <= range.end && from < range.end).then(|| href.clone())
 }
 
 /// GTK `live.rs` `fenced_blocks`: each fenced code block (without its
@@ -938,5 +969,49 @@ fn live_and_source_paint_code_tokens_and_live_quiets_fences() {
         assert!(comment.1.italic);
         let fence = all.iter().find(|(t, _)| t.starts_with("```python")).expect("fence piece");
         assert_eq!(fence.1.color == Palette::alpha(palette.muted, 0.8), flavor == Flavor::Live, "{flavor:?}");
+    }
+}
+
+#[test]
+fn link_ranges_map_pieces_to_their_target() {
+    let text = "See [the **docs**](https://example.com/a \"Title\") or <https://b.example>, ![pic](x.png).";
+    let (spans, _) = smd_document::live_layout(text, true);
+    let links = link_targets(text, &spans);
+    let first = text.find('[').unwrap()..text.find(") or").unwrap() + 1;
+    let auto = text.find('<').unwrap()..text.find('>').unwrap() + 1;
+    assert_eq!(links, vec![(first.clone(), SharedString::from("https://example.com/a")), (auto.clone(), SharedString::from("https://b.example"))]);
+    let docs = text.find("docs").unwrap();
+    assert_eq!(link_for(&links, docs, docs + 4).as_deref(), Some("https://example.com/a"));
+    assert_eq!(link_for(&links, first.start, first.end).as_deref(), Some("https://example.com/a"));
+    assert_eq!(link_for(&links, auto.start + 1, auto.end - 1).as_deref(), Some("https://b.example"));
+    assert_eq!(link_for(&links, 0, 3), None);
+    assert_eq!(link_for(&links, first.end, first.end + 3), None);
+    // A piece reaching past the link is not the link's.
+    assert_eq!(link_for(&links, first.end - 1, first.end + 1), None);
+    let pic = text.find("pic").unwrap();
+    assert_eq!(link_for(&links, pic, pic + 3), None);
+}
+
+#[test]
+fn live_and_source_link_pieces_carry_their_target() {
+    let text = "Read [the guide](notes/guide.md#setup) first.\n\nLast line";
+    let link = text.find('[').unwrap()..text.find(" first").unwrap();
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    for (flavor, caret) in [(Flavor::Live, text.len()), (Flavor::Live, 8), (Flavor::Source, 0)] {
+        let mut cx = Context::new(&palette, 18.0, 1.0, None);
+        let page = build(text, flavor, caret..caret, &mut cx);
+        let mut seen = String::new();
+        for item in &page.items {
+            let ItemKind::Text(rows) = &item.kind else { continue };
+            for piece in rows.iter().flat_map(|row| &row.pieces) {
+                let Piece::Text { text: shown, source, link: target, .. } = piece else { continue };
+                let inside = link.start <= source.start && source.end <= link.end;
+                assert_eq!(target.as_deref(), inside.then_some("notes/guide.md#setup"), "{flavor:?} {shown:?}");
+                if inside {
+                    seen.push_str(shown);
+                }
+            }
+        }
+        assert!(seen.contains("the guide"), "{flavor:?}: {seen:?}");
     }
 }
