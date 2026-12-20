@@ -93,6 +93,9 @@ pub struct Workspace {
     study_slide: Option<(std::time::Instant, f32)>,
     study_hover: bool,
     study_hide: Option<gpui::Task<()>>,
+    /// Settings sliders (Reading): key, state, the value last saved from or
+    /// shown on it, and its subscription. Made when the page first opens.
+    pub setting_sliders: Vec<(&'static str, Entity<gpui_material_components::SliderState>, f64, Subscription)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -153,6 +156,7 @@ impl Workspace {
             study_slide: None,
             study_hover: false,
             study_hide: None,
+            setting_sliders: Vec::new(),
             more_open: false,
             repair: None,
             export: None,

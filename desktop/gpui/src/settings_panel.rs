@@ -63,7 +63,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
     }
     let content = match page {
         0 => appearance(&p, workspace, cx),
-        1 => reading(&p, cx),
+        1 => reading(&p, workspace, window, cx),
         2 => writing(&p, cx),
         3 => language(&p, cx),
         4 => accessibility(&p, cx),
@@ -782,7 +782,7 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .into_any_element()
 }
 
-fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let value = crate::theme::load();
     use gpui_material_components::{ChoiceOption, ChoiceTile};
     let mut families = cx.text_system().all_font_names();
@@ -805,34 +805,13 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let size = crate::reading::text_percent_of(&value);
     let width = crate::reading::width(&value);
     let line = crate::reading::line_height_of(&value);
-    let stepper = |id: &'static str, label: String, key: &'static str, current: f64, step: f64, range: (f64, f64), cx: &mut Context<Workspace>| {
-        let button = |sub: &'static str, delta: f64, icon: &'static str, cx: &mut Context<Workspace>| {
-            let hint = crate::i18n::tr(if delta > 0.0 { "Increase" } else { "Decrease" });
-            crate::chrome::icon_button(sub, icon, hint, p, crate::chrome::act(cx, move |this, window, cx| {
-                let delta = if id == "speed" && (current > 150.0 || (current == 150.0 && delta > 0.0)) { delta.signum() * 25.0 } else { delta };
-                let next = (current + delta).clamp(range.0, range.1);
-                let next = (next * 100.0).round() / 100.0;
-                save(key, json!(next), cx, true);
-                this.settings_changed(window, cx);
-            }))
-        };
-        div()
-            .id(id)
-            .ui_row()
-            .flex_none()
-            .items_center()
-            .rounded_full()
-            .bg(p.surface_high)
-            .p(px(2.0))
-            .child(button(if id == "size" { "size-down" } else if id == "width" { "width-down" } else if id == "speed" { "speed-down" } else { "line-down" }, -step, "Minus", cx))
-            .child(div().min_w(crate::theme::ui(66.0)).ui_row().justify_center().text_color(p.primary).text_size(crate::theme::ui(16.0)).font_weight(FontWeight(650.0)).child(label))
-            .child(button(if id == "size" { "size-up" } else if id == "width" { "width-up" } else if id == "speed" { "speed-up" } else { "line-up" }, step, "Plus", cx))
-    };
+    // GTK's expressive sliders: the name and value above, the slider below,
+    // applied live as it moves.
     let speed = crate::reading::speed_percent(&value);
-    let speed_row = stepper("speed", format!("{speed:.0}%"), "touchpadScrollSpeed", speed, 5.0, (50.0, 500.0), cx);
-    let size_row = stepper("size", format!("{size:.0}%"), "textSize", size, 10.0, crate::reading::TEXT_RANGE, cx);
-    let width_row = stepper("width", format!("{width:.0}%"), "readingWidth", width, 5.0, crate::reading::WIDTH_RANGE, cx);
-    let line_row = stepper("line", format!("{line:.2}"), "lineHeight", line, 0.05, crate::reading::LINE_RANGE, cx);
+    let size_row = setting_slider(workspace, "textSize", crate::i18n::tr("Text size"), crate::reading::TEXT_RANGE, 5.0, size, "%", window, cx);
+    let width_row = setting_slider(workspace, "readingWidth", crate::i18n::tr("Reading width"), crate::reading::WIDTH_RANGE, 1.0, width, "%", window, cx);
+    let line_row = setting_slider(workspace, "lineHeight", crate::i18n::tr("Vertical spacing"), crate::reading::LINE_RANGE, 0.05, line, "", window, cx);
+    let speed_row = setting_slider(workspace, "touchpadScrollSpeed", crate::i18n::tr("Touchpad scroll speed"), (50.0, 500.0), 5.0, speed, "%", window, cx);
     let font_card = div()
         .w_full()
         .flex()
@@ -849,21 +828,8 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 .child(crate::chrome::text_button("font-import", crate::i18n::tr("Import font…"), p, crate::chrome::act(cx, |this, window, cx| this.import_font(window, cx)))),
         )
         .into_any_element();
-    let adjustment = |title: &'static str, control| {
-        div()
-            .w_full()
-            .ui_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(px(10.0))
-            .px(px(20.0))
-            .py(px(12.0))
-            .rounded(px(22.0))
-            .bg(p.surface_low)
-            .child(div().font_weight(FontWeight(600.0)).child(crate::i18n::tr(title)))
-            .child(control)
-            .into_any_element()
+    let adjustment = |_: &'static str, control: AnyElement| {
+        div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(control).into_any_element()
     };
     let lock_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(lock).into_any_element();
     section(
@@ -978,4 +944,63 @@ fn about(p: &Palette) -> AnyElement {
         concat!("Reze ", env!("CARGO_PKG_VERSION"), " (GPUI experimental build)"),
         vec![card(p, "One app, every desktop", body)],
     )
+}
+
+/// A Settings slider bound to `key` in the shared settings: made once and
+/// kept on the workspace, moved to the saved value when that changes
+/// elsewhere, and saved (and applied) as it is dragged.
+#[allow(clippy::too_many_arguments)]
+fn setting_slider(
+    workspace: &mut Workspace,
+    key: &'static str,
+    title: &'static str,
+    range: (f64, f64),
+    step: f64,
+    current: f64,
+    suffix: &'static str,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    use gpui_material_components::{SliderEvent, SliderState, SliderTile, SliderValue};
+    let index = match workspace.setting_sliders.iter().position(|(name, ..)| *name == key) {
+        Some(index) => index,
+        None => {
+            let state = cx.new(|_| SliderState::new().min(range.0 as f32).max(range.1 as f32).step(step as f32).default_value(current as f32));
+            let subscription = cx.subscribe_in(&state, window, move |this: &mut Workspace, _, event: &SliderEvent, window, cx| {
+                let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+                let raw = match value { SliderValue::Single(v) => *v, SliderValue::Range(_, v) => *v } as f64;
+                let value = settle_value(key, raw, step);
+                let Some(slot) = this.setting_sliders.iter_mut().find(|(name, ..)| *name == key) else { return };
+                if (slot.2 - value).abs() < 1e-6 {
+                    return;
+                }
+                slot.2 = value;
+                save(key, json!(value), cx, true);
+                this.settings_changed(window, cx);
+            });
+            workspace.setting_sliders.push((key, state, current, subscription));
+            workspace.setting_sliders.len() - 1
+        }
+    };
+    let (_, state, last, _) = &mut workspace.setting_sliders[index];
+    if (*last - current).abs() > 1e-6 {
+        *last = current;
+        state.update(cx, |slider, cx| slider.set_value(current as f32, window, cx));
+    }
+    let digits = if step < 1.0 { 2 } else { 0 };
+    SliderTile::new(SharedString::from(format!("setting-{key}")), title, state)
+        .format_value(move |value| {
+            let value = settle_value(key, value as f64, 1.0);
+            SharedString::from(format!("{value:.digits$}{suffix}"))
+        })
+        .into_any_element()
+}
+
+/// A slider's value as saved: on its step, and the scroll speed in GTK's
+/// steps (5% up to 150%, 25% above).
+fn settle_value(key: &str, value: f64, step: f64) -> f64 {
+    if key == "touchpadScrollSpeed" {
+        return crate::reading::speed_percent(&json!({ "touchpadScrollSpeed": value }));
+    }
+    ((value / step).round() * step * 100.0).round() / 100.0
 }
