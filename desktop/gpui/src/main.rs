@@ -196,7 +196,8 @@ fn main() {
             async {}
         })
         .detach();
-        cx.on_action(|_: &actions::Quit, cx| cx.quit());
+        // Quit asks about unsaved notes window by window, as GTK's.
+        cx.on_action(|_: &actions::Quit, cx| workspace::quit(cx));
         cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Vec::new(), cx));
         // Bring back the last session's notes, with their unsaved words,
         // when none were named.
