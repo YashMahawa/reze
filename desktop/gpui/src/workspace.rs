@@ -21,6 +21,14 @@ use crate::note_view::{Mode, NoteEvent, NoteView};
 use crate::palette::Palette;
 use crate::text_field::{FieldEvent, TextField};
 
+/// What a close in progress ends with, once every unsaved note is saved or
+/// let go: this window closing, or the whole app quitting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Closing {
+    Window,
+    App,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SidebarTab {
     Folder,
@@ -59,6 +67,9 @@ pub struct Workspace {
     export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
     pdf_review: Option<(usize, serde_json::Value)>,
     close_prompt: Option<Entity<NoteView>>,
+    /// A window close or quit waiting on `close_prompt` (or on the Save
+    /// dialog it opened); `None` when the prompt is for one tab only.
+    closing: Option<Closing>,
     window_title: String,
     zoom_slider: Entity<gpui_material_components::SliderState>,
     snackbars: Entity<gpui_material_components::SnackbarHost>,
@@ -102,6 +113,12 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(paths: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<crate::session::Tab>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::agents::register(cx.entity().downgrade(), window.window_handle());
+        // The compositor's or system's close (title bar, Alt+F4, the dock)
+        // asks first, as GTK's close-request: unsaved words are never lost.
+        let closing = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            closing.update(cx, |this, cx| this.ready_to_close(Closing::Window, window, cx)).unwrap_or(true)
+        });
         let palette = Palette::resolve(&crate::theme::load(), is_dark(window.appearance()));
         let filter = cx.new(|cx| TextField::new(crate::i18n::tr("Filter this folder"), cx));
         let find = cx.new(|cx| TextField::new(crate::i18n::tr("Find in note"), cx));
@@ -162,6 +179,7 @@ impl Workspace {
             export: None,
             pdf_review: None,
             close_prompt: None,
+            closing: None,
             window_title: String::new(),
             zoom_slider,
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
@@ -343,6 +361,7 @@ impl Workspace {
         let Some(index) = self.tabs.iter().position(|tab| *tab == view) else { return };
         match choice {
             2 => {
+                // A close in progress goes on once the Save dialog saves.
                 self.active = index;
                 self.save_as(window, cx);
             }
@@ -350,8 +369,69 @@ impl Workspace {
                 // Clean now, so closing doesn't ask again.
                 view.update(cx, |view, _| view.saved_text = view.text.clone());
                 self.close_tab(index, window, cx);
+                self.continue_close(window, cx);
             }
-            _ => {}
+            _ => self.closing = None,
+        }
+    }
+
+    /// GTK's close-request: save what autosave hasn't written yet, then
+    /// ask about each note whose words would still be lost. True when the
+    /// window may go now (the session is kept); otherwise a prompt is up
+    /// and answering it goes on with the close, or Cancel ends it.
+    fn ready_to_close(&mut self, closing: Closing, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Quitting outranks closing one window.
+        let closing = if self.closing == Some(Closing::App) { Closing::App } else { closing };
+        if self.close_prompt.is_some() {
+            self.closing = Some(closing);
+            return false;
+        }
+        // Drain the pending 900 ms autosaves: a note with a file is written
+        // now, as autosave (and closing its tab) would.
+        for tab in &self.tabs {
+            let pending = {
+                let view = tab.read(cx);
+                view.dirty() && view.path.is_some()
+            };
+            if pending {
+                if let Err(error) = tab.update(cx, |view, cx| view.save(cx)) {
+                    eprintln!("reze: could not save before closing: {error:#}");
+                }
+            }
+        }
+        let unsaved = self.tabs.iter().position(|tab| {
+            let view = tab.read(cx);
+            needs_close_prompt(view.dirty(), view.path.is_some(), view.text.trim().is_empty())
+        });
+        if let Some(index) = unsaved {
+            self.closing = Some(closing);
+            self.activate(index, window, cx);
+            self.close_prompt = Some(self.tabs[index].clone());
+            cx.notify();
+            return false;
+        }
+        self.closing = None;
+        self.persist(cx);
+        true
+    }
+
+    /// The header's close button and Close window.
+    fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ready_to_close(Closing::Window, window, cx) {
+            window.remove_window();
+        }
+    }
+
+    /// After a prompt was answered: on to the next unsaved note, or close.
+    fn continue_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(closing) = self.closing else { return };
+        if !self.ready_to_close(closing, window, cx) {
+            return;
+        }
+        match closing {
+            Closing::Window => window.remove_window(),
+            // Out of this window's update first: quitting asks every window.
+            Closing::App => cx.spawn(async move |_, cx| cx.update(quit)).detach(),
         }
     }
 
@@ -645,20 +725,35 @@ impl Workspace {
         }
     }
 
-    fn save_as(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.current().cloned() else { return };
         let directory = view.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.folder.clone()).or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
         let name = view.read(cx).path.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled.md".into());
         let chosen = cx.prompt_for_new_path(&directory, Some(&name));
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(path))) = chosen.await {
-                let _ = view.update(cx, |view, cx| {
-                    if let Err(error) = view.save_as(path, cx) {
-                        eprintln!("reze: could not save: {error:#}");
-                    }
+        cx.spawn_in(window, async move |this, cx| {
+            let path = match chosen.await {
+                Ok(Ok(Some(path))) => Some(path),
+                _ => None,
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                let saved = path.is_some_and(|path| {
+                    view.update(cx, |view, cx| match view.save_as(path, cx) {
+                        Ok(()) => true,
+                        Err(error) => {
+                            eprintln!("reze: could not save: {error:#}");
+                            false
+                        }
+                    })
                 });
-                let _ = this.update(cx, |_, cx| cx.notify());
-            }
+                // GTK closes only on a successful save; a cancelled or
+                // failed one ends the close in progress.
+                if saved {
+                    this.continue_close(window, cx);
+                } else {
+                    this.closing = None;
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -945,7 +1040,7 @@ impl Workspace {
             .when(!mac, |d| {
                 d.child(crate::chrome::icon_button("minimize", "Minimize", crate::i18n::tr("Minimize"), &p, |window: &mut Window, _: &mut App| window.minimize_window()))
                     .child(crate::chrome::icon_button("maximize", "Maximize", crate::i18n::tr("Maximize"), &p, |window: &mut Window, _: &mut App| window.zoom_window()))
-                    .child(crate::chrome::icon_button("close", "X", crate::i18n::tr("Close"), &p, |window: &mut Window, _: &mut App| window.remove_window()))
+                    .child(crate::chrome::icon_button("close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, window, cx| this.close_window(window, cx))))
             });
         // Only empty space between button groups moves or zooms the window.
         let drag_space = div()
@@ -1651,7 +1746,7 @@ impl Render for Workspace {
                 cx.notify();
             }))
             .on_action(|_: &Fullscreen, window, _| window.toggle_fullscreen())
-            .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
             .children(header)
             .children(tabs)
             .children(modes)
@@ -2408,6 +2503,36 @@ impl Workspace {
 #[allow(dead_code)]
 fn unused(_: Hsla) {}
 
+/// Whether closing must ask about a tab, after the autosaves were drained:
+/// an Untitled note with words, or a note with a file that still couldn't
+/// save (changed on disk, unwritable). A blank Untitled note just goes, as
+/// closing its tab does.
+fn needs_close_prompt(dirty: bool, has_path: bool, blank: bool) -> bool {
+    dirty && (has_path || !blank)
+}
+
+/// GTK's quit: every window closes as its close button would, asking about
+/// unsaved notes one window at a time; Cancel in any of them stops it.
+pub fn quit(cx: &mut App) {
+    for (workspace, handle) in crate::agents::workspaces() {
+        let Some(workspace) = workspace.upgrade() else { continue };
+        let ready = handle
+            .update(cx, |_, window, cx| {
+                let ready = workspace.update(cx, |this, cx| this.ready_to_close(Closing::App, window, cx));
+                if !ready {
+                    window.activate_window();
+                }
+                ready
+            })
+            .unwrap_or(true);
+        if !ready {
+            // Answering the prompt there goes on quitting.
+            return;
+        }
+    }
+    cx.quit();
+}
+
 /// Compact headers move secondary actions into More. Reserve room for
 /// three window controls and a drag region even at the 360px minimum.
 #[derive(Clone, Copy)]
@@ -2417,6 +2542,20 @@ impl HeaderLayout {
     fn for_width(width: f32, scale: f32) -> Self {
         Self { tiny: width < 560.0, compact: width < 820.0, icons: width < 820.0 + 280.0 * scale }
     }
+}
+
+#[test]
+fn closing_asks_only_about_words_that_would_be_lost() {
+    // Clean notes close as they are.
+    assert!(!needs_close_prompt(false, true, false));
+    assert!(!needs_close_prompt(false, false, false));
+    assert!(!needs_close_prompt(false, false, true));
+    // Untitled: words ask; a blank note just goes.
+    assert!(needs_close_prompt(true, false, false));
+    assert!(!needs_close_prompt(true, false, true));
+    // A note with a file still dirty after the flush couldn't save.
+    assert!(needs_close_prompt(true, true, false));
+    assert!(needs_close_prompt(true, true, true));
 }
 
 #[test]

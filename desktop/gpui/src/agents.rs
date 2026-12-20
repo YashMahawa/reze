@@ -35,6 +35,11 @@ pub fn register(workspace: WeakEntity<Workspace>, window: AnyWindowHandle) {
     });
 }
 
+/// Every window's workspace, as registered (quitting asks each one).
+pub fn workspaces() -> Vec<(WeakEntity<Workspace>, AnyWindowHandle)> {
+    WORKSPACES.with(|all| all.borrow().clone())
+}
+
 pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     let app = APP.with(|slot| slot.borrow().clone())?;
     Some(app.update(f))
