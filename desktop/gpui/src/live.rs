@@ -48,7 +48,7 @@ struct Element {
 }
 
 /// One list level's indent in Live.
-const NEST: f32 = 30.0;
+const NEST: f32 = 36.0;
 
 /// Build the editor's page for `text` with the caret (or selection) at
 /// `active` (Live shows that place's Markdown).
@@ -230,6 +230,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             page.items.push(item);
             continue;
         }
+        let mut rows = Vec::new();
         let mut paragraph = Paragraph { pieces: Vec::new(), leading: cx.leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: em };
         let mut base = if flavor == Flavor::Source { cx.mono(0.8) } else { cx.body() };
         let mut above = 0.0;
@@ -271,6 +272,10 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                     // bullets, which take the place of their indent.
                     let outer = bullets_here.len().saturating_sub(1);
                     left = NEST * usize::from(depth.saturating_sub(1)).saturating_sub(outer) as f32;
+                    if !is_active && !bullets_here.is_empty() {
+                        left += NEST - 8.0;
+                        below = 0.35 * em;
+                    }
                 }
                 _ => {}
             }
@@ -331,12 +336,21 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             }
             let properties = line_spans.iter().any(|s| s.style == LiveStyle::Properties);
             if marker && flavor == Flavor::Live && !is_active && !in_code && !properties {
-                // A bullet stands where each "- " was; "- - item" (an item
-                // whose first block is a list, as Read shows it) has two, the
-                // outer one a level's width before the inner.
+                // Read gives each outer marker of "- - item" its own row.
+                // Keep the rows in one source item so editing reveals the
+                // original line, with the byte range of every marker intact.
                 if matches!(segment.trim(), "-" | "*" | "+") && bullets_here.binary_search(&to).is_ok() {
-                    let width = if Some(to) == bullets_here.last().copied() { em * 1.2 } else { NEST };
-                    paragraph.pieces.push(Piece::Box { width, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary), link: None });
+                    paragraph.pieces.push(Piece::Box { width: 28.0, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary), link: None });
+                    if Some(&to) != bullets_here.last() {
+                        let next = Paragraph {
+                            first_indent: paragraph.first_indent + NEST,
+                            leading: paragraph.leading,
+                            empty_size: paragraph.empty_size,
+                            align: paragraph.align,
+                            ..Default::default()
+                        };
+                        rows.push(std::mem::replace(&mut paragraph, next));
+                    }
                     continue;
                 }
                 paragraph.pieces.push(Piece::Hidden { source: from..to });
@@ -365,7 +379,9 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             // under them leaves text to hang beneath.
             let unquoted = line_text.trim_start_matches(|c: char| c == '>' || c == ' ' || c == '\t');
             if crate::hang::prefix(unquoted) > 0 && (is_active || !unquoted.starts_with('#')) {
-                paragraph.indent = em * 1.2;
+                paragraph.indent = if !is_active && !bullets_here.is_empty() {
+                    paragraph.first_indent + 28.0
+                } else { em * 1.2 };
             }
         } else if prefix > 0 {
             paragraph.indent = em * 0.55 * text[line.start..line.start + prefix].chars().count() as f32;
@@ -390,7 +406,8 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                 }
             }
         }
-        let mut item = Item::new(ItemKind::Text(vec![paragraph]), line.clone());
+        rows.push(paragraph);
+        let mut item = Item::new(ItemKind::Text(rows), line.clone());
         item.above = above;
         item.below = below;
         item.left = left;
@@ -740,6 +757,12 @@ fn nested_markers_stay_on_their_line_and_source_keeps_literal_text() {
         }
         ranges
     };
-    assert_eq!(markers(build(text, Flavor::Live, 0..0, &mut cx)), [7..9, 9..11, 17..19]);
+    let live = build(text, Flavor::Live, 0..0, &mut cx);
+    let nested = live.items.iter().find(|item| item.source.start == 7).unwrap();
+    let ItemKind::Text(rows) = &nested.kind else { panic!("expected list text") };
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].first_indent, NEST);
+    assert_eq!(markers(live), [7..9, 9..11, 17..19]);
+    assert_eq!(markers(build(text, Flavor::Live, 12..12, &mut cx)), [17..19]);
     assert!(markers(build(text, Flavor::Source, 0..0, &mut cx)).is_empty());
 }
