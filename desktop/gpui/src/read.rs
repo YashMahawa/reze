@@ -673,8 +673,11 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     let start = builder.page.text.len();
     let mut first_text = true;
     let mut in_title = title;
-    let flush_figures: Vec<(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32)> = Vec::new();
-    let mut figures = flush_figures;
+    // Text and figures in the order they come (a display formula or a
+    // picture in the middle of a paragraph stands between its lines, as in
+    // GTK): finished text runs and figures, in order.
+    let mut segments: Vec<Segment> = Vec::new();
+    let mut text_start = start;
     let mut done = false;
     for run in runs {
         match run.kind {
@@ -687,7 +690,10 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     let look = builder.cx.mono(0.9);
                     lines.push(para(vec![Piece::Text { text: tex.clone().into(), source: source.start..source.end - 1, look, replaced: false, link: None }], 1.4, em));
                 } else {
-                    figures.push((content, (w, h), None, source, None, display_gap(em)));
+                    let text_end = source.start;
+                    segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
+                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em)));
+                    text_start = source.end;
                 }
             }
             RunKind::Image => {
@@ -696,7 +702,12 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 let label = if run.text.is_empty() { "[Image]".to_owned() } else { format!("[{}]", run.text) };
                 let source = builder.push_text(&format!("{label}\n"));
                 match picture {
-                    Some((content, natural)) => figures.push((content, natural, run.link.clone().map(Into::into), source, builder.cx.viewable.take(), 0.8 * em)),
+                    Some((content, natural)) => {
+                        let text_end = source.start;
+                        segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
+                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em));
+                        text_start = source.end;
+                    }
                     None => {
                         let mut look = base.clone();
                         look.color = palette.muted;
@@ -769,43 +780,77 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     let _ = done;
     let end = builder.page.text.len();
     builder.newline();
-    lines.retain(|line| !line.pieces.is_empty());
+    segments.push(Segment::Text(lines, text_start..end));
     // Hanging indents for list items.
     let marker_width = if block.list_depth > 0 { 28.0 } else { 0.0 };
-    for line in &mut lines {
-        line.first_indent = 0.0;
-        line.indent = 0.0;
-        if block.align != smd_document::Align::Start {
-            line.align = match block.align {
-                smd_document::Align::Center => TextAlign::Center,
-                smd_document::Align::End => TextAlign::Right,
-                _ => TextAlign::Left,
-            };
-        }
-        let _ = marker_width;
-    }
-    if title {
-        if let Some(first) = lines.first_mut() {
-            first.first_indent = crate::page::CALLOUT_TITLE_INSET;
-        }
-    }
     let left = if block.list_depth > 0 { list_indent - 8.0 } else { 0.0 };
-    if !lines.is_empty() {
-        // The marker hangs: wrapped lines line up with the text after it.
-        if block.list_depth > 0 {
-            for line in &mut lines {
-                line.indent = marker_width;
+    let texts = segments.iter().filter(|segment| matches!(segment, Segment::Text(lines, _) if lines.iter().any(|line| !line.pieces.is_empty()))).count();
+    let (mut first_text, mut seen_text, mut first_segment) = (true, 0usize, true);
+    for segment in segments {
+        match segment {
+            Segment::Text(mut lines, range) => {
+                // After a figure the text starts a line of its own: no space
+                // left over from the line break before it.
+                if !first_segment {
+                    if let Some(Piece::Text { text, source, .. }) = lines.iter_mut().find(|line| !line.pieces.is_empty()).and_then(|line| line.pieces.first_mut()) {
+                        let trimmed = text.trim_start().len();
+                        let cut = text.len() - trimmed;
+                        if cut > 0 && source.len() == text.len() {
+                            *text = text[cut..].to_owned().into();
+                            source.start += cut;
+                        }
+                    }
+                }
+                lines.retain(|line| !line.pieces.is_empty() && !line.pieces.iter().all(|piece| matches!(piece, Piece::Text { text, .. } if text.is_empty())));
+                if lines.is_empty() {
+                    continue;
+                }
+                seen_text += 1;
+                for line in &mut lines {
+                    line.first_indent = 0.0;
+                    line.indent = 0.0;
+                    if block.align != smd_document::Align::Start {
+                        line.align = match block.align {
+                            smd_document::Align::Center => TextAlign::Center,
+                            smd_document::Align::End => TextAlign::Right,
+                            _ => TextAlign::Left,
+                        };
+                    }
+                    // The marker hangs: wrapped lines line up with the text after it.
+                    if block.list_depth > 0 {
+                        line.indent = marker_width;
+                    }
+                }
+                if title && first_text {
+                    if let Some(first) = lines.first_mut() {
+                        first.first_indent = crate::page::CALLOUT_TITLE_INSET;
+                    }
+                }
+                // The paragraph's own margins open above its start and close
+                // below its end; between a figure and text, the figure's gap.
+                let item_above = if first_segment { above } else { 0.0 };
+                let item_below = if seen_text == texts { below } else { 0.0 };
+                first_text = false;
+                first_segment = false;
+                let item = builder.item(ItemKind::Text(lines), range, item_above, item_below, left);
+                if block.kind == BlockKind::Heading && block.level <= 2 && block.level == 2 {
+                    item.underline = Some(palette.outline);
+                }
+            }
+            Segment::Figure(content, natural, link, source, view, gap) => {
+                first_segment = false;
+                let frame = framed(builder.cx.palette, natural);
+                builder.item(ItemKind::Figure { content, natural, caption: None, link, view, frame }, source, gap, gap, left);
             }
         }
-        let item = builder.item(ItemKind::Text(lines), start..end, above, below, left);
-        if block.kind == BlockKind::Heading && block.level <= 2 && block.level == 2 {
-            item.underline = Some(palette.outline);
-        }
     }
-    for (content, natural, link, source, view, gap) in figures {
-        let frame = framed(builder.cx.palette, natural);
-        builder.item(ItemKind::Figure { content, natural, caption: None, link, view, frame }, source, gap, gap, left);
-    }
+}
+
+/// Part of a paragraph: its lines (with the text they stand for), or a
+/// display formula or picture between them.
+enum Segment {
+    Text(Vec<Paragraph>, std::ops::Range<usize>),
+    Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32),
 }
 
 fn marker_pieces(marker: &str, source: std::ops::Range<usize>, base: &Look, palette: &Palette) -> Vec<Piece> {
@@ -1336,4 +1381,20 @@ fn tables_copy_as_markdown_like_gtk() {
     assert!(markdown.starts_with("| Kind | Form |\n| --- | --- |\n"), "{markdown}");
     assert!(markdown.contains("| **Finite** | $a$ |"), "{markdown}");
     assert!(markdown.contains("| `x` | a\\|b [w](https://e.com) |"), "{markdown}");
+}
+
+#[test]
+fn text_after_a_display_formula_stays_after_it() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("Before\n$$x^2$$\nAfter\n", &mut cx);
+    let kinds: Vec<&str> = page.items.iter().map(|item| match &item.kind {
+        ItemKind::Text(lines) => {
+            let first = lines.first().and_then(|line| line.pieces.first());
+            if let Some(Piece::Text { text, .. }) = first { if text.starts_with("After") { "after" } else { "text" } } else { "text" }
+        }
+        ItemKind::Figure { .. } => "figure",
+        _ => "other",
+    }).collect();
+    assert_eq!(kinds, ["text", "figure", "after"], "{kinds:?}");
 }
