@@ -83,6 +83,16 @@ pub struct Workspace {
     pub seed_picker: Option<(Entity<crate::seed_picker::SeedPicker>, Subscription)>,
     /// A setting saved where no window was at hand: applied on next render.
     pending_settings: bool,
+    /// Study full screen, as GTK's: the window is full screen, the header,
+    /// tabs and mode bar step aside, and a bar slides down from the top edge
+    /// while the pointer is there. The sidebar to put back on leaving, the
+    /// bar's slide, whether the pointer rests on it, and its hide timer.
+    study: bool,
+    study_sidebar: bool,
+    study_shown: bool,
+    study_slide: Option<(std::time::Instant, f32)>,
+    study_hover: bool,
+    study_hide: Option<gpui::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -137,6 +147,12 @@ impl Workspace {
             agents_page: None,
             seed_picker: None,
             pending_settings: false,
+            study: false,
+            study_sidebar: false,
+            study_shown: false,
+            study_slide: None,
+            study_hover: false,
+            study_hide: None,
             more_open: false,
             repair: None,
             export: None,
@@ -1057,7 +1073,7 @@ impl Workspace {
                     this.settings_changed(window, cx);
                 }),
             )))
-            .child(crate::chrome::icon_button("fullscreen", "Fullscreen", "Fullscreen", &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()));
+            .child(crate::chrome::icon_button("fullscreen", "Fullscreen", crate::i18n::tr("Study fullscreen (F11)"), &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()));
         div()
             .ui_row()
             .items_center()
@@ -1407,6 +1423,12 @@ impl Focusable for Workspace {
     }
 }
 
+/// The study bar's height and slide (GTK: 56 px, a 220 ms slide down),
+/// and how near the top edge the pointer brings it in.
+const STUDY_BAR: f32 = 56.0;
+const STUDY_SLIDE_MS: f32 = 220.0;
+const STUDY_EDGE: f32 = 56.0;
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Accessibility › Interface text size: unsized chrome text grows too.
@@ -1432,13 +1454,17 @@ impl Render for Workspace {
                 self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));
             }
         }
+        self.follow_study(window);
         // Move an overlay, never reflow a long document on every animation frame.
         let slide = self.slide_position(std::time::Instant::now());
         if self.sidebar_slide.is_some() { window.request_animation_frame(); }
-        let header = self.header(slide, window, cx);
-        let tabs = self.tab_strip(cx);
-        let modes = self.mode_bar(window.viewport_size().width.into(), cx);
-        let docked = self.sidebar && window.viewport_size().width >= px(800.0);
+        let study = self.study;
+        let header = (!study).then(|| self.header(slide, window, cx));
+        let tabs = (!study).then(|| self.tab_strip(cx));
+        let modes = (!study).then(|| self.mode_bar(window.viewport_size().width.into(), cx));
+        let study_bar = study.then(|| self.study_bar(window, cx));
+        // In study full screen the sidebar only ever overlays the page.
+        let docked = !study && self.sidebar && window.viewport_size().width >= px(800.0);
         let sidebar = (slide > 0.0).then(|| {
             let offset = px(320.0 * (slide - 1.0));
             div().id("sidebar-drawer").occlude().absolute().top_0().bottom_0()
@@ -1516,6 +1542,8 @@ impl Render for Workspace {
                     cx.notify();
                 } else if this.find_open {
                     this.close_find(window, cx);
+                } else if window.is_fullscreen() {
+                    window.toggle_fullscreen();
                 }
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
@@ -1591,9 +1619,9 @@ impl Render for Workspace {
             }))
             .on_action(|_: &Fullscreen, window, _| window.toggle_fullscreen())
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
-            .child(header)
-            .child(tabs)
-            .child(modes)
+            .children(header)
+            .children(tabs)
+            .children(modes)
             .child(
                 div()
                     .ui_row()
@@ -1623,6 +1651,7 @@ impl Render for Workspace {
                     ))
                     .children(sidebar),
             )
+            .children(study_bar)
             .children(settings)
             .children(switcher)
             .children(folder_search)
@@ -1637,6 +1666,146 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    /// Study full screen follows the window, however it went full screen
+    /// (F11, the header button, the system's own control): GTK's set_study.
+    fn follow_study(&mut self, window: &mut Window) {
+        let study = window.is_fullscreen() && self.presenter.is_none();
+        if study == self.study {
+            return;
+        }
+        self.study = study;
+        self.study_shown = false;
+        self.study_slide = None;
+        self.study_hover = false;
+        self.study_hide = None;
+        if study {
+            self.study_sidebar = self.sidebar;
+            self.sidebar = false;
+            self.sidebar_slide = None;
+        } else {
+            self.sidebar = self.study_sidebar;
+            self.sidebar_slide = None;
+        }
+    }
+
+    fn study_position(&mut self, now: std::time::Instant) -> f32 {
+        let destination = if self.study_shown { 1.0 } else { 0.0 };
+        let Some((start, from)) = self.study_slide else { return destination };
+        let progress = now.duration_since(start).as_secs_f32() * 1000.0 / STUDY_SLIDE_MS;
+        if progress >= 1.0 {
+            self.study_slide = None;
+            return destination;
+        }
+        from + (destination - from) * motion::emphasized(progress)
+    }
+
+    fn reveal_study(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.study_shown == shown {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let position = self.study_position(now);
+        self.study_shown = shown;
+        self.study_slide = crate::theme::expressive().then_some((now, position));
+        cx.notify();
+    }
+
+    /// The pointer moved: near the top edge the bar slides in, and it slides
+    /// away 2.2 s after the pointer last moved, unless it rests on the bar.
+    /// Event driven, so nothing runs while the reader is still.
+    fn study_moved(&mut self, y: gpui::Pixels, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.study || self.settings_open {
+            return;
+        }
+        if y < px(STUDY_EDGE) {
+            self.reveal_study(true, cx);
+        }
+        if !self.study_shown {
+            return;
+        }
+        self.study_hide = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(2200)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.study_hide = None;
+                if !this.study_hover {
+                    this.reveal_study(false, cx);
+                }
+            });
+        }));
+    }
+
+    fn study_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let shown = self.study_position(std::time::Instant::now());
+        if self.study_slide.is_some() {
+            window.request_animation_frame();
+        }
+        let weak = cx.entity().downgrade();
+        // Watch the pointer everywhere, even over the page, which takes its
+        // own mouse events: a listener, not a hitbox.
+        let watcher = gpui::canvas(|_, _, _| {}, move |_, _, window, _| {
+            let weak = weak.clone();
+            window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
+                if phase == gpui::DispatchPhase::Capture {
+                    let _ = weak.update(cx, |this, cx| this.study_moved(event.position.y, window, cx));
+                }
+            });
+        })
+        .absolute()
+        .size_0();
+        let title = self.current().map(|view| view.read(cx).title_ref().into_owned()).unwrap_or_default();
+        let locked = crate::reading::centered();
+        let bar = (shown > 0.0).then(|| {
+            div()
+                .id("study-bar")
+                .occlude()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(-STUDY_BAR * (1.0 - shown)))
+                .h(px(STUDY_BAR))
+                .px(px(12.0))
+                .ui_row()
+                .items_center()
+                .gap(px(8.0))
+                .bg(p.surface)
+                .border_b_1()
+                .border_color(Palette::alpha(p.outline, 0.55))
+                .on_hover(cx.listener(|this, hovered: &bool, _, _| this.study_hover = *hovered))
+                .child(crate::chrome::icon_button("study-contents", "Contents", crate::i18n::tr("Table of contents"), &p, crate::chrome::act(cx, |this: &mut Self, _, cx| {
+                    let open = !(this.sidebar && this.sidebar_tab == SidebarTab::Contents);
+                    this.sidebar_tab = SidebarTab::Contents;
+                    this.set_sidebar(open);
+                    cx.notify();
+                })))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .mx(px(6.0))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(crate::theme::ui(15.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text)
+                        .child(title),
+                )
+                .child(crate::chrome::icon_button("study-save", "FloppyDisk", crate::i18n::tr("Save note"), &p, crate::chrome::act(cx, |this: &mut Self, window, cx| this.save(window, cx))))
+                .child(crate::chrome::icon_button("study-export", "Export", crate::i18n::tr("Export note"), &p, crate::chrome::act(cx, |this: &mut Self, window, cx| this.open_export(false, window, cx))))
+                .child(crate::chrome::icon_button("study-exit", "FullscreenExit", crate::i18n::tr("Exit fullscreen (Esc · F11)"), &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()))
+                .child(crate::chrome::icon_button(
+                    "study-lock", if locked { "Lock" } else { "LockOpen" },
+                    crate::i18n::tr(if locked { "Centre locked · click to allow horizontal movement" } else { "Lock document to centre" }),
+                    &p, crate::chrome::act(cx, move |this: &mut Self, window, cx| {
+                        let _ = crate::theme::save("centerLock", serde_json::json!(!locked));
+                        this.settings_changed(window, cx);
+                    }),
+                ))
+        });
+        div().absolute().top_0().left_0().right_0().child(watcher).children(bar).into_any_element()
+    }
+
     /// A short message at the bottom of the window (GTK's notify_text).
     pub fn notify_text(&mut self, message: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
         let message = message.into();
