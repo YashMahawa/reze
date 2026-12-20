@@ -104,8 +104,29 @@ impl Pane {
     fn update_details(&mut self, kind: PaneKind, scale: f32, cx: &mut Context<NoteView>) {
         use crate::page::{ItemKind, Placed};
         use crate::richtext::BoxContent;
-        let visible = self.layout.visible_items(self.scroll - TOP_PAD, self.scroll + f32::from(self.viewport.size.height));
-        self.details.retain(|index, _| visible.contains(index));
+        const MAX_DETAILS: usize = 8;
+        let height = f32::from(self.viewport.size.height);
+        let visible = self.layout.visible_items(self.scroll - TOP_PAD, self.scroll + height);
+        let overscan = (height * 0.5).max(160.0);
+        let keep = self.layout.visible_items(self.scroll - TOP_PAD - overscan, self.scroll + height + overscan);
+        // Cancel pending offscreen tasks at once, while keeping nearby finished rasters warm.
+        self.details.retain(|index, detail| {
+            visible.contains(index) || (detail.image.is_some() && keep.contains(index))
+        });
+        if self.details.len() > MAX_DETAILS {
+            let centre = self.scroll + height * 0.5;
+            let mut ranked: Vec<(usize, f32)> = self.details.iter().filter_map(|(idx, d)| {
+                (!visible.contains(idx) && d.image.is_some()).then(|| {
+                    let y = self.layout.items.get(*idx).map_or(centre, |it| it.y + it.height * 0.5);
+                    (*idx, (y - centre).abs())
+                })
+            }).collect();
+            ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for (idx, _) in ranked {
+                if self.details.len() <= MAX_DETAILS { break; }
+                self.details.remove(&idx);
+            }
+        }
         for index in visible {
             let item = &self.page.items[index];
             let placed = &self.layout.items[index].placed;
