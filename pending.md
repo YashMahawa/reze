@@ -16,6 +16,14 @@ Rules:
 
 ## 1. User-Reported Issues (Top Priority)
 
+### 1.0 CRITICAL — macOS renders zero text (blank UI shells/buttons/tabs)
+- Repro confirmed directly on the Mac mini with `Reze GPUI.app`: every quad, pill, slider, and SVG icon renders, while **100% of text glyphs are completely missing**.
+- Exact runtime warning printed on launch:
+  `[WARN  gpui_platform_macos::platform] gpui_platform_macos was compiled without the 'font-kit' feature, so no text will be rendered.`
+- Root cause: `desktop/gpui/Cargo.toml:21` specifies `gpui_platform = { version = "0.3.0", features = ["x11", "wayland"] }` without `"font-kit"`. In `gpui_platform` `0.3.0`, `font-kit = ["gpui_platform_macos/font-kit"]` is required for macOS text rendering (and is a no-op on Linux/Windows).
+- Fix: add `"font-kit"` to `gpui_platform` features in `desktop/gpui/Cargo.toml` (update `Cargo.lock` properly), and add a macOS smoke check / CI assertion that fails if that warning appears or screenshots contain no rendered text. (Note: CLT-only Macs without Xcode Metal compiler also need `--features gpui_platform/runtime_shaders` when building locally.)
+- Rebuild `~/Applications/Reze GPUI.app` on the Mac mini after fixing and verify real text/math/diagram rendering.
+
 ### 1.1 Plus / minus icons (`−` / `+`) look bad
 - Both the zoom bar (`desktop/gpui/src/workspace.rs:1027-1029`) and Settings › Reading steppers (`desktop/gpui/src/settings_panel.rs:814-816`) reuse `desktop/icons/Minimize.svg` (a window-minimize bottom-aligned bar) as the minus sign alongside `Plus.svg`!
 - Replace with a proper optically centered `Minus` / `Remove` vector icon paired with balanced `Plus` stroke weight and sizing (keeping `Minimize.svg` only for the window minimize button at `workspace.rs:910`).
