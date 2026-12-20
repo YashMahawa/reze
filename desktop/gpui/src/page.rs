@@ -734,7 +734,14 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 for (row_index, (top, h, cells)) in rows.iter().enumerate() {
                     let header = table.rows[row_index].first().is_some_and(|cell| cell.header);
                     if header {
-                        window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y + top), size(px(total_w), px(*h))), table.header_fill));
+                        let radius = px(14.0);
+                        let top_radius = if row_index == 0 { radius } else { px(0.0) };
+                        let bottom_radius = if row_index + 1 == rows.len() { radius } else { px(0.0) };
+                        let header = Bounds::new(at(placed.x, placed.y + top), size(px(total_w), px(*h)));
+                        window.paint_quad(gpui::fill(header, table.header_fill).corner_radii(gpui::Corners {
+                            top_left: top_radius, top_right: top_radius,
+                            bottom_left: bottom_radius, bottom_right: bottom_radius,
+                        }));
                     }
                     if row_index > 0 {
                         window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y + top), size(px(total_w), px(1.0))), table.border));
@@ -744,10 +751,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                         richtext::paint(cell, at(placed.x + left + CELL_PAD_X, placed.y + top + CELL_PAD_Y), clip, window, cx);
                     }
                 }
-                for (left, _) in columns.iter().skip(1) {
-                    window.paint_quad(gpui::fill(Bounds::new(at(placed.x + left, placed.y), size(px(1.0), px(total_h))), table.border));
-                }
-                window.paint_quad(gpui::outline(frame, table.border, gpui::BorderStyle::Solid));
+                window.paint_quad(gpui::outline(frame, table.border, gpui::BorderStyle::Solid).corner_radii(px(14.0)));
             }
             _ => {}
         }

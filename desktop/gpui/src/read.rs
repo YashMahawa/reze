@@ -775,7 +775,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     }
     if title {
         if let Some(first) = lines.first_mut() {
-            first.first_indent = 28.0;
+            first.first_indent = 36.0;
         }
     }
     let left = if block.list_depth > 0 { list_indent - 8.0 } else { 0.0 };
@@ -1089,7 +1089,7 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
     let start = builder.page.text.len();
-    let mut table = Table { rows: Vec::new(), border: palette.outline, header_fill: Palette::alpha(palette.primary_container, if palette.dark { 0.35 } else { 0.55 }) };
+    let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.55), header_fill: palette.surface_high };
     for row in rows {
         let mut cells = Vec::new();
         for (column, runs) in crate::layout::cells(&row.runs).into_iter().enumerate() {
