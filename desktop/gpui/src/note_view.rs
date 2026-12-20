@@ -87,6 +87,11 @@ pub struct Pane {
     column: f32,
     pan_x: f32,
     zoom_focus: Option<f32>,
+    /// Where across the pane a zoom is anchored (from the pane's centre),
+    /// and the zoom last painted: a zoom keeps the point under the pointer
+    /// in place sideways too, as a PDF viewer's.
+    zoom_anchor_x: Option<f32>,
+    painted_zoom: Option<f32>,
     details: std::collections::HashMap<usize, FigureDetail>,
     /// A spring toward a scroll target (Expressive motion).
     scroll_target: Option<f32>,
@@ -1678,6 +1683,7 @@ impl NoteView {
     fn zoom_focus(&mut self, kind: PaneKind, position: Point<Pixels>) {
         let pane = self.pane_mut(kind);
         pane.zoom_focus = Some(f32::from(position.y - pane.viewport.origin.y) - TOP_PAD);
+        pane.zoom_anchor_x = Some(f32::from(position.x - pane.viewport.origin.x) - f32::from(pane.viewport.size.width) / 2.0);
     }
 
     fn pinch(&mut self, kind: PaneKind, event: &PinchEvent, cx: &mut Context<Self>) {
@@ -1773,9 +1779,9 @@ impl NoteView {
             ScrollDelta::Lines(lines) => (lines.x * f32::from(line) * 3.0, lines.y * f32::from(line) * 3.0),
         };
         let pane = self.pane_mut(kind);
-        if !crate::reading::centered() {
-            pane.pan_x += dx;
-        }
+        // A page magnified past the pane scrolls sideways, centre lock or
+        // not (GTK): the lock centres it again at the next zoom.
+        pane.pan_x += dx;
         let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(pane.viewport.size.height)).max(0.0);
         pane.scroll = (pane.scroll - delta).clamp(0.0, max);
         pane.scroll_target = None;
@@ -2627,7 +2633,11 @@ impl Element for PageElement {
             }
             let pane_width = f32::from(bounds.size.width);
             let share = crate::reading::column_share();
-            let (column, limit) = column_geometry(pane_width, share, view.zoom, crate::reading::centered());
+            // Source reflows to the magnified type, as a code editor's zoom;
+            // every other page is magnified whole, as a PDF.
+            let reflows = kind == PaneKind::Editor && view.visible_mode() != Mode::Live;
+            let magnify = |zoom: f32| if reflows { 1.0 } else { zoom };
+            let (column, limit) = column_geometry(pane_width, share, magnify(view.zoom));
             // A completed picture must not invalidate the entire document on
             // a drag frame. The settled layout picks up all completed jobs.
             let preview = view.preview_zoom.map(|z| z / view.zoom);
@@ -2636,9 +2646,10 @@ impl Element for PageElement {
                 if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
             }
             let (column, limit) = if preview.is_some() {
-                column_geometry(pane_width, share, view.shown_zoom(), crate::reading::centered())
+                column_geometry(pane_width, share, magnify(view.shown_zoom()))
             } else { (column, limit) };
             let pinching = view.pinch_start.is_some();
+            let shown_zoom = view.shown_zoom();
             let pane = view.pane_mut(kind);
             if let Some(ratio) = preview {
                 if pane.preview.as_ref().is_none_or(|old| old.ratio != ratio || old.layout.width != column) {
@@ -2650,6 +2661,17 @@ impl Element for PageElement {
                 pane.preview = None;
                 if !pinching { pane.zoom_focus = None; }
             }
+            let shown = magnify(shown_zoom);
+            if let Some(old) = pane.painted_zoom.filter(|old| (old - shown).abs() > 1e-4) {
+                if crate::reading::centered() {
+                    pane.pan_x = 0.0;
+                } else {
+                    let under = pane.zoom_anchor_x.unwrap_or(0.0) - pane.pan_x;
+                    pane.pan_x += under * (1.0 - shown / old);
+                }
+            }
+            pane.painted_zoom = Some(shown);
+            if preview.is_none() && !pinching { pane.zoom_anchor_x = None; }
             pane.pan_x = pane.pan_x.clamp(-limit, limit);
             let left = bounds.origin.x + px((pane_width - column) / 2.0 + pane.pan_x);
             pane.origin = point(left, bounds.origin.y + px(TOP_PAD));
@@ -2914,13 +2936,14 @@ fn link_target(path: &str) -> String {
     if path.contains([' ', '(', ')', '<', '>']) { format!("<{path}>") } else { path }
 }
 
-/// Locked pages rewrap to the viewport. Unlocked pages can grow past
-/// both edges and pan, with enough travel to expose the full gutter.
-fn column_geometry(width: f32, share: f32, zoom: f32, locked: bool) -> (f32, f32) {
+/// The page is laid out at the pane's reading width and magnified whole,
+/// as a PDF (GTK's zoom surface): wrapping, maths and tables keep their
+/// places at every zoom. Past the pane it pans, with enough travel to show
+/// the gutter on either side; below 100% it sits smaller in the middle.
+fn column_geometry(width: f32, share: f32, zoom: f32) -> (f32, f32) {
     let available = (width - 2.0 * SIDE_PAD).max(120.0);
-    let extent = if locked { 1.0 } else { zoom.max(1.0) };
-    let column = ((width * share - 2.0 * SIDE_PAD) * extent)
-        .max(200.0).min(available * extent).max(120.0);
+    let base = (width * share - 2.0 * SIDE_PAD).max(200.0).min(available).max(120.0);
+    let column = base * zoom;
     (column, (column - available).max(0.0) / 2.0)
 }
 
@@ -2948,11 +2971,24 @@ fn pinch_zoom_is_rate_independent_and_snaps_near_default() {
 }
 
 #[test]
+fn zoom_magnifies_the_page_like_a_pdf() {
+    // The column scales with the zoom, so every line keeps its words.
+    for width in [634.0, 1440.0] {
+        for share in [0.6, 1.0] {
+            let (one, _) = column_geometry(width, share, 1.0);
+            for zoom in [0.5, 0.8, 1.6, 3.0] {
+                assert!((column_geometry(width, share, zoom).0 - one * zoom).abs() < 0.01);
+            }
+        }
+    }
+}
+
+#[test]
 fn horizontal_pan_only_exposes_zoomed_overflow() {
     for width in [180.0, 634.0, 1440.0] {
-        assert_eq!(column_geometry(width, 1.0, 3.0, true).1, 0.0);
-        assert_eq!(column_geometry(width, 1.0, 1.0, false).1, 0.0);
-        let (column, limit) = column_geometry(width, 1.0, 2.0, false);
+        assert_eq!(column_geometry(width, 1.0, 1.0).1, 0.0);
+        assert_eq!(column_geometry(width, 1.0, 0.5).1, 0.0);
+        let (column, limit) = column_geometry(width, 1.0, 2.0);
         assert!(limit > 0.0);
         assert_eq!((width - column) / 2.0 + limit, SIDE_PAD);
     }

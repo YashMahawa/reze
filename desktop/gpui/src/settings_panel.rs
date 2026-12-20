@@ -138,6 +138,8 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         .items_center()
         .justify_center()
         .bg(gpui::hsla(0.0, 0.0, 0.0, 0.32))
+        // macOS: the sheet stays below the window buttons in a small window.
+        .when(cfg!(target_os = "macos"), |d| d.pt(px(56.0)).pb(px(12.0)))
         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.close_settings(cx)))
         .child(dialog)
         .into_any_element()

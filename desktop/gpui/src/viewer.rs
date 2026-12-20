@@ -454,9 +454,12 @@ impl Render for Viewer {
             .top_0()
             .left_0()
             .right_0()
-            .pt(px(8.0))
             .pb(px(26.0))
             .ui_padding(px(18.0), px(10.0))
+            // macOS: clear of the window buttons and centred on them, as the
+            // header is (main.rs puts them 22 px in, 30 px down).
+            .when(cfg!(target_os = "macos"), |d| d.pt(px(15.0)).pl(px(MAC_BUTTONS)))
+            .when(!cfg!(target_os = "macos"), |d| d.pt(px(8.0)))
             .ui_row()
             .items_center()
             .justify_between()
@@ -604,3 +607,6 @@ fn wheel_zoom_is_reversible_and_bounded() {
     assert!((wheel_factor(3.0) * wheel_factor(-3.0) - 1.0).abs() < 0.00001);
     assert!(wheel_factor(120.0) < 1.6);
 }
+
+/// Room the macOS window buttons take at the top left (main.rs places them).
+const MAC_BUTTONS: f32 = 90.0;
