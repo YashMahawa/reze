@@ -117,6 +117,8 @@ pub struct Page {
     pub cards: Vec<Card>,
 }
 
+pub(crate) const STEP_HEIGHT: f32 = 44.0;
+
 pub struct StepNavPlaced {
     pub(crate) prev: gpui::ShapedLine,
     pub(crate) next: gpui::ShapedLine,
@@ -217,7 +219,7 @@ impl Page {
                 }
                 ItemKind::StepNav(nav) => {
                     let shaped = layout_step_nav(nav, inner, window);
-                    (Placed::StepNav(Box::new(shaped)), 36.0)
+                    (Placed::StepNav(Box::new(shaped)), STEP_HEIGHT)
                 }
             };
             out.items.push(PlacedItem { x, y, width: inner, height, placed });
@@ -321,8 +323,8 @@ fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPla
         prev = shape(if rtl { "›" } else { "‹" }.into(), prev_color);
         next = shape(if rtl { "‹" } else { "›" }.into(), next_color);
     }
-    let left = (0.0, 0.0, button, 36.0);
-    let right = (width - button, 0.0, button, 36.0);
+    let left = (0.0, 0.0, button, STEP_HEIGHT);
+    let right = (width - button, 0.0, button, STEP_HEIGHT);
     let (prev_rect, next_rect) = if rtl { (right, left) } else { (left, right) };
     let mut dots = Vec::new();
     let total = 14.0 * nav.count as f32 + 8.0;
@@ -330,7 +332,7 @@ fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPla
         let mut x = (width - total) / 2.0;
         for index in 0..nav.count {
             let dw = if index == nav.current { 22.0 } else { 6.0 };
-            dots.push((if rtl { width - x - dw } else { x }, 15.0, dw, 6.0, index));
+            dots.push((if rtl { width - x - dw } else { x }, STEP_HEIGHT * 0.5 - 3.0, dw, 6.0, index));
             x += dw + 8.0;
         }
         None
@@ -693,13 +695,13 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let next_on = nav.current + 1 < nav.count;
                 let pb = Bounds::new(at(placed.x + placed_nav.prev_rect.0, placed.y + placed_nav.prev_rect.1), size(px(placed_nav.prev_rect.2), px(placed_nav.prev_rect.3)));
                 let prev_bg = if prev_on { Hsla { a: 0.10, ..nav.muted } } else { Hsla { a: 0.04, ..nav.muted } };
-                window.paint_quad(gpui::fill(pb, prev_bg).corner_radii(px(18.0)).border_widths(px(1.0)).border_color(if prev_on { nav.border } else { Hsla { a: 0.25, ..nav.border } }));
+                window.paint_quad(gpui::fill(pb, prev_bg).corner_radii(px(STEP_HEIGHT * 0.5)).border_widths(px(1.0)).border_color(if prev_on { nav.border } else { Hsla { a: 0.25, ..nav.border } }));
                 let py = placed.y + (placed_nav.prev_rect.3 - f32::from(placed_nav.prev.font_size) * 1.25) / 2.0 - 1.5;
                 let px_text = placed.x + placed_nav.prev_rect.0 + (placed_nav.prev_rect.2 - f32::from(placed_nav.prev.width)) / 2.0;
                 let _ = placed_nav.prev.paint(at(px_text, py), px(f32::from(placed_nav.prev.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
                 let nb = Bounds::new(at(placed.x + placed_nav.next_rect.0, placed.y + placed_nav.next_rect.1), size(px(placed_nav.next_rect.2), px(placed_nav.next_rect.3)));
                 let next_bg = if next_on { nav.primary } else { Hsla { a: 0.04, ..nav.muted } };
-                let mut next_quad = gpui::fill(nb, next_bg).corner_radii(px(18.0));
+                let mut next_quad = gpui::fill(nb, next_bg).corner_radii(px(STEP_HEIGHT * 0.5));
                 if !next_on {
                     next_quad = next_quad.border_widths(px(1.0)).border_color(Hsla { a: 0.25, ..nav.border });
                 }
@@ -708,7 +710,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let nx_text = placed.x + placed_nav.next_rect.0 + (placed_nav.next_rect.2 - f32::from(placed_nav.next.width)) / 2.0;
                 let _ = placed_nav.next.paint(at(nx_text, ny), px(f32::from(placed_nav.next.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
                 if let Some(counter) = &placed_nav.counter {
-                    let cy = placed.y + (36.0 - f32::from(counter.font_size) * 1.25) / 2.0 - 1.5;
+                    let cy = placed.y + (STEP_HEIGHT - f32::from(counter.font_size) * 1.25) / 2.0 - 1.5;
                     let cx_text = placed.x + (placed.width - f32::from(counter.width)) / 2.0;
                     let _ = counter.paint(at(cx_text, cy), px(f32::from(counter.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
                 } else {

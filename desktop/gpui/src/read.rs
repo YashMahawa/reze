@@ -933,9 +933,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     };
     if !deck.title.trim().is_empty() {
         let mut look = builder.cx.body();
-        look.size = em * 1.25;
-        look.weight = FontWeight(800.0);
-        look.color = palette.heading;
+        look.size = em * 0.9;
+        look.weight = FontWeight(750.0);
+        look.color = palette.muted;
         text_item(builder, deck.title.trim(), look, None, 0.4 * em, 0.4 * em);
     }
     if !deck.intro.trim().is_empty() {
@@ -944,15 +944,16 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     let step = &deck.steps[current];
     let mut counter = builder.cx.body();
-    counter.size = em * 0.78;
+    counter.size = em * 0.9;
     counter.color = palette.primary;
     counter.weight = FontWeight(750.0);
     let top_gap = if deck.title.trim().is_empty() && deck.intro.trim().is_empty() { 0.4 * em } else { 1.0 * em };
     text_item(builder, &format!("{} {} / {count}", crate::i18n::tr("Step"), current + 1), counter, None, top_gap, 0.25 * em);
     if !step.label.trim().is_empty() {
         let mut look = builder.cx.body();
-        look.size = em * 1.15;
-        look.weight = FontWeight(750.0);
+        look.size = em * 1.42;
+        look.weight = FontWeight(760.0);
+        look.color = palette.heading;
         text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.55 * em);
     }
     let blocks = smd_document::rich_presentation_html(&step.body);
@@ -974,10 +975,11 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     builder.item(ItemKind::StepNav(nav), builder.page.text.len()..builder.page.text.len(), 0.15 * em, 0.2 * em, 0.0);
     for item in &mut builder.page.items[first_item..] {
         if item.card != card {
-            item.left += 12.0;
-            item.right = 32.0;
+            item.left += 22.0;
+            item.right = 44.0;
         } else {
-            item.right = 16.0;
+            item.left = 26.0;
+            item.right = 26.0;
         }
     }
     builder.card = card_was;

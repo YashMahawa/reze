@@ -191,7 +191,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
             (Placed::StepNav(layout), ItemKind::StepNav(nav)) => {
                 let label = |svg: &mut String, line: &gpui::ShapedLine, center: f32, ink: Hsla| {
                     let (fill, alpha) = color(ink);
-                    let y = placed.y + 18.0 + nav.font_size * 0.33;
+                    let y = placed.y + placed.height * 0.5 + nav.font_size * 0.33;
                     let _ = write!(svg, r#"<text x="{center}" y="{y}" text-anchor="middle" font-size="{}" fill="{fill}" opacity="{alpha}">{}</text>"#, nav.font_size, escape(&line.text));
                 };
                 let disabled = Hsla { a: 0.04, ..nav.muted };
@@ -199,7 +199,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                     (layout.prev_rect, &layout.prev, nav.current > 0, Hsla { a: 0.10, ..nav.muted }, nav.primary),
                     (layout.next_rect, &layout.next, nav.current + 1 < nav.count, nav.primary, nav.on_primary),
                 ] {
-                    rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { bg } else { disabled }, 18.0);
+                    rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { bg } else { disabled }, r.3 * 0.5);
                     label(&mut svg, line, x + r.0 + r.2 / 2.0, if enabled { fg } else { nav.muted });
                 }
                 if let Some(counter) = &layout.counter {
