@@ -68,6 +68,8 @@ pub struct Viewer {
     active_at: Instant,
     over_controls: bool,
     hide_scheduled: bool,
+    fade: f32,
+    fade_anim: Option<(Instant, f32, f32)>,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     focus: FocusHandle,
     /// The picture is the note's own: offer Replace and Remove.
@@ -104,6 +106,8 @@ impl Viewer {
             active_at: Instant::now(),
             over_controls: false,
             hide_scheduled: false,
+            fade: 1.0,
+            fade_anim: None,
             bounds: Rc::new(Cell::new(Bounds::default())),
             focus: cx.focus_handle(),
             editable,
@@ -178,6 +182,18 @@ impl Viewer {
     }
 
     fn step(&mut self, window: &mut Window) {
+        if let Some((start, from, to)) = self.fade_anim {
+            let duration = if to > from { 0.18 } else { 0.26 };
+            let t = (start.elapsed().as_secs_f32() / duration).clamp(0.0, 1.0);
+            let eased = if to > from { crate::motion::emphasized_decelerate(t) } else { t * t };
+            self.fade = from + (to - from) * eased;
+            if t >= 1.0 {
+                self.fade = to;
+                self.fade_anim = None;
+            } else {
+                window.request_animation_frame();
+            }
+        }
         let Some(spring) = &self.spring else { return };
         let t = spring.start.elapsed().as_secs_f32() / SPRING.as_secs_f32();
         if t >= 1.0 {
@@ -361,6 +377,14 @@ impl Render for Viewer {
         let p = self.palette.clone();
         let scale = window.scale_factor();
         let idle = !self.over_controls && self.drag.is_none() && self.active_at.elapsed() >= IDLE;
+        let target_fade = if idle { 0.0 } else { 1.0 };
+        if !crate::theme::expressive() {
+            self.fade = target_fade;
+            self.fade_anim = None;
+        } else if self.fade_anim.map_or((self.fade - target_fade).abs() > 0.005, |(_, _, to)| (to - target_fade).abs() > 0.005) {
+            self.fade_anim = Some((Instant::now(), self.fade, target_fade));
+            window.request_animation_frame();
+        }
         // One timer per viewer, independent of frame rate and pointer traffic.
         if !idle && !self.hide_scheduled && !self.over_controls && self.drag.is_none() {
             self.hide_scheduled = true;
@@ -394,7 +418,7 @@ impl Render for Viewer {
             },
         )
         .size_full();
-        let fade = if idle { 0.0 } else { 1.0 };
+        let fade = self.fade;
         let top = div()
             .id("viewer-top")
             .absolute()
