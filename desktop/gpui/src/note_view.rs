@@ -1765,6 +1765,11 @@ impl NoteView {
                 }
             }
         }
+        // A plain click on a task's box ticks it, in Read and Live (GTK).
+        let modified = event.modifiers.shift || event.modifiers.control || event.modifiers.alt || event.modifiers.platform;
+        if event.click_count == 1 && !modified && self.tick_task_at(kind, at, cx) {
+            return;
+        }
         let pane = self.pane(kind);
         if let Some(hit) = pane.layout.code_head_at(&pane.page, at) {
             match hit {
@@ -2470,6 +2475,30 @@ impl NoteView {
         self.edit(start..end, &line, Some(caret..caret), "format", cx);
     }
 
+    /// A plain click on a task's box in Read (Split's reader too) or Live
+    /// ticks or unticks it: one undoable edit of the note (GTK `tick_task`
+    /// and `tick_task_at`). Read stays read-only otherwise, and the caret,
+    /// selection and scroll stay put, so Live does not open the task's line.
+    fn tick_task_at(&mut self, kind: PaneKind, at: Point<f32>, cx: &mut Context<Self>) -> bool {
+        let read = kind == PaneKind::Reader;
+        if !read && self.visible_mode() != Mode::Live {
+            return false;
+        }
+        let pane = self.pane(kind);
+        let Some((offset, done)) = pane.layout.task_at(&pane.page, at, read) else { return false };
+        let offset = self.clamp(offset);
+        let (start, end) = (self.line_start(offset), self.line_end(offset));
+        let Some(line) = ticked_line(&self.text[start..end], done) else { return false };
+        let (selection, reversed) = (self.selection.clone(), self.reversed);
+        let (scroll, target) = (self.editor.scroll, self.editor.scroll_target);
+        self.edit(start..end, &line, Some(selection), "task", cx);
+        // `edit` keeps an editor caret in view; a tick is not a caret move.
+        self.reversed = reversed;
+        self.editor.scroll = scroll;
+        self.editor.scroll_target = target;
+        true
+    }
+
     fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
         self.slider_zoom((self.shown_zoom() + 0.1).min(3.0), true, cx);
     }
@@ -3166,6 +3195,40 @@ pub(crate) fn pinch_delta(start: f32, current: f32, delta: f32) -> f32 {
 
 fn snap_zoom(zoom: f32) -> f32 {
     if (0.97..=1.03).contains(&zoom) { 1.0 } else { zoom }
+}
+
+/// `line` with its task box ticked or unticked, or `None` when it is not
+/// a task whose box shows `done`. As GTK's `tick_task`, a click never
+/// turns a plain line into a task: only the box's mark changes.
+fn ticked_line(line: &str, done: bool) -> Option<String> {
+    let (brackets, checked) = smd_document::task_box(line)?;
+    if checked != done {
+        return None;
+    }
+    let toggled = smd_document::editing::toggle_task(line);
+    if toggled != line && toggled.len() == line.len() {
+        return Some(toggled);
+    }
+    // `toggle_task` wants text after the box, so a bare "- [ ]" would get
+    // a second box: flip the mark itself, as GTK's Live `tick_task_at` does.
+    let mark = brackets.start + 1;
+    Some(format!("{}{}{}", &line[..mark], if checked { " " } else { "x" }, &line[mark + 1..]))
+}
+
+#[test]
+fn a_tick_only_flips_a_task_box_that_matches_the_click() {
+    assert_eq!(ticked_line("- [ ] write", false).as_deref(), Some("- [x] write"));
+    assert_eq!(ticked_line("  * [x] done", true).as_deref(), Some("  * [ ] done"));
+    assert_eq!(ticked_line("> 1. [X] quoted", true).as_deref(), Some("> 1. [ ] quoted"));
+    assert_eq!(ticked_line("2) [ ] work", false).as_deref(), Some("2) [x] work"));
+    // A box with nothing after it still flips (GTK Live's direct flip).
+    assert_eq!(ticked_line("- [ ]", false).as_deref(), Some("- [x]"));
+    assert_eq!(ticked_line("> - [x]", true).as_deref(), Some("> - [ ]"));
+    // A stale box (the note changed under it) or a line that is no task.
+    assert_eq!(ticked_line("- [x] write", false), None);
+    assert_eq!(ticked_line("- write", false), None);
+    assert_eq!(ticked_line("plain", false), None);
+    assert_eq!(ticked_line("[ ] not a list", false), None);
 }
 
 #[test]
