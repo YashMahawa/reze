@@ -610,7 +610,8 @@ impl PageLayout {
 }
 
 /// Paint the page with its top left at `origin`, only what meets `clip`.
-pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Bounds<Pixels>,
+    window: &mut Window, cx: &mut App, detail: impl Fn(usize) -> Option<&'a BoxContent>) {
     let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
     let visible = |y: f32, h: f32| !(origin.y + px(y) > clip.bottom() || origin.y + px(y + h) < clip.top());
     for (card, x, y, w, h) in &layout.cards {
@@ -682,7 +683,7 @@ pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Boun
                 if matches!(content, BoxContent::Image(None) | BoxContent::Empty) {
                     window.paint_quad(gpui::fill(bounds, gpui::hsla(0.0, 0.0, 0.5, 0.08)).corner_radii(px(8.0)));
                 }
-                richtext::paint_box(content, bounds, window);
+                richtext::paint_box(detail(index).unwrap_or(content), bounds, window);
             }
             (Placed::Rule, ItemKind::Rule { color }) => {
                 window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(1.0))), *color));

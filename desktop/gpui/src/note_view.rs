@@ -78,11 +78,67 @@ pub struct Pane {
     column: f32,
     pan_x: f32,
     zoom_focus: Option<f32>,
+    details: std::collections::HashMap<usize, FigureDetail>,
     /// A spring toward a scroll target (Expressive motion).
     scroll_target: Option<f32>,
     scroll_frame: Option<Instant>,
     source_lines: Vec<usize>,
     preview: Option<crate::zoom_preview::Preview>,
+}
+
+pub(crate) struct FigureDetail {
+    key: (u64, u32, u32, Option<crate::media::Look>),
+    pub(crate) image: Option<crate::richtext::BoxContent>,
+    _task: Task<()>,
+}
+
+impl Pane {
+    fn update_details(&mut self, kind: PaneKind, scale: f32, cx: &mut Context<NoteView>) {
+        use crate::page::{ItemKind, Placed};
+        use crate::richtext::BoxContent;
+        let visible = self.layout.visible_items(self.scroll - TOP_PAD, self.scroll + f32::from(self.viewport.size.height));
+        self.details.retain(|index, _| visible.contains(index));
+        for index in visible {
+            let item = &self.page.items[index];
+            let placed = &self.layout.items[index].placed;
+            let (Placed::Figure { width, height }, ItemKind::Figure {
+                content: BoxContent::Image(Some(base)), view: Some(view), ..
+            }) = (placed, &item.kind) else {
+                self.details.remove(&index);
+                continue;
+            };
+            let Some(svg) = &view.svg else {
+                self.details.remove(&index);
+                continue;
+            };
+            let pixels = crate::visual::raster_size((f64::from(*width), f64::from(*height)), f64::from(scale));
+            if pixels.0 <= f64::from(crate::pictures::pixel_size(base).0) {
+                self.details.remove(&index);
+                continue;
+            }
+            let pass = view.pass;
+            let key = (svg.id, pixels.0 as u32, pixels.1 as u32, pass);
+            if self.details.get(&index).is_some_and(|d| d.key == key) { continue; }
+            let svg = svg.clone();
+            let task = cx.spawn(async move |this, cx| {
+                // A fast scroll drops the task before decoding any pixels.
+                cx.background_executor().timer(Duration::from_millis(90)).await;
+                let image = cx.background_executor().spawn(async move {
+                    let png = crate::render_cache::svg_png(&svg.text, pixels, 1.0)?;
+                    crate::pictures::png_with(&std::sync::Arc::new(png), pass)
+                }).await;
+                let Some(image) = image else { return };
+                let _ = this.update(cx, |view, cx| {
+                    let details = &mut view.pane_mut(kind).details;
+                    if let Some(detail) = details.get_mut(&index).filter(|d| d.key == key) {
+                        detail.image = Some(BoxContent::Image(Some(image)));
+                        cx.notify();
+                    }
+                });
+            });
+            self.details.insert(index, FigureDetail { key, image: None, _task: task });
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -371,6 +427,8 @@ impl NoteView {
         self.wheel_settle = None;
         self.pinch_start = None;
         self.preview_zoom = None;
+        self.editor.details.clear();
+        self.reader.details.clear();
         self.editor.preview = None;
         self.reader.preview = None;
         if self.text.len() < 256 * 1024 { return; }
@@ -2409,6 +2467,9 @@ impl Element for PageElement {
             pane.viewport = bounds;
             let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(bounds.size.height)).max(0.0);
             pane.scroll = pane.scroll.clamp(0.0, max);
+            if preview.is_none() {
+                pane.update_details(kind, scale, _cx);
+            }
         });
     }
 
@@ -2443,7 +2504,10 @@ impl Element for PageElement {
                     }
                 }
             }
-            crate::page::paint(page, layout, origin, bounds, window, cx);
+            crate::page::paint(page, layout, origin, bounds, window, cx, |index| {
+                if pane.preview.is_some() { return None; }
+                pane.details.get(&index)?.image.as_ref()
+            });
             // Proofreading: GTK's red wave under misspellings, blue under grammar.
             if kind == PaneKind::Editor {
                 let red: Hsla = gpui::rgb(0xed5c5c).into();

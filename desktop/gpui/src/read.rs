@@ -280,8 +280,10 @@ impl<'a> Context<'a> {
                 let (w, h) = crate::visual::fit_block(language, natural, f64::from(width), 1400.0);
                 // Match the drag preview, including the natural-size cap on
                 // portrait diagrams. Rasterize only at the settled zoom.
+                // Keep a stable base image across zoom levels. Only visible
+                // figures get a higher resolution in the pane.
+                let pixels = crate::visual::raster_size((w, h), 1.0);
                 let (w, h) = (w * f64::from(self.zoom), h * f64::from(self.zoom));
-                let pixels = crate::visual::raster_size((w, h), f64::from(self.scale));
                 let raster = render_cache::RasterKey::new(svg.id, pixels, 1.0);
                 match render_cache::lookup_raster(&raster) {
                     Got::Ready(png) => Some((BoxContent::Image(crate::pictures::png_with(&png, pass)), (w as f32, h as f32))),
@@ -1128,4 +1130,26 @@ fn portable_paths_resolve_per_note_without_disk_files() {
     assert_ne!(key, portable_picture(Some(&assets), name).unwrap().0);
     assert!(portable_picture(Some(&assets), "../assets/fl-round.svg").is_none());
     assert!(portable_picture(None, name).is_none());
+}
+
+#[test]
+fn zoom_changes_figure_layout_without_decoding_a_second_base_image() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let source = r#"<svg xmlns="http://www.w3.org/2000/svg" width="360" height="90"><circle cx="45" cy="45" r="40"/></svg>"#;
+    for _ in 0..2 {
+        cx.figure("svg", source, 720.0).unwrap();
+        render_cache::run_now(std::mem::take(&mut cx.jobs));
+    }
+    let Some((BoxContent::Image(Some(first)), size)) = cx.figure("svg", source, 720.0) else {
+        panic!("missing base image");
+    };
+    cx.zoom = 2.0;
+    cx.scale = 2.0;
+    let Some((BoxContent::Image(Some(second)), zoomed)) = cx.figure("svg", source, 720.0) else {
+        panic!("zoom requested another raster");
+    };
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(zoomed, (2.0 * size.0, 2.0 * size.1));
+    assert!(cx.jobs.is_empty());
 }
