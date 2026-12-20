@@ -56,6 +56,7 @@ pub struct Workspace {
     export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
     pdf_review: Option<(usize, serde_json::Value)>,
     close_prompt: Option<Entity<NoteView>>,
+    window_title: String,
     zoom_slider: Entity<gpui_material_components::SliderState>,
     snackbars: Entity<gpui_material_components::SnackbarHost>,
     /// Settings › Keyboard shortcuts: the row waiting for keys, and the
@@ -137,6 +138,7 @@ impl Workspace {
             export: None,
             pdf_review: None,
             close_prompt: None,
+            window_title: String::new(),
             zoom_slider,
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
@@ -1366,8 +1368,11 @@ impl Render for Workspace {
         }
         let p = self.palette.clone();
         if let Some(view) = self.current() {
-            let title = view.read(cx).title();
-            window.set_window_title(&format!("{title} — Reze"));
+            let title = view.read(cx).title_ref();
+            if self.window_title != title {
+                window.set_window_title(&format!("{title} — Reze"));
+                self.window_title = title.into_owned();
+            }
         }
         // The zoom slider shows this tab's zoom.
         if let Some(zoom) = self.current().map(|view| view.read(cx).shown_zoom()) {

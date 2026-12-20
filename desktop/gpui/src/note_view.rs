@@ -346,8 +346,12 @@ impl NoteView {
     }
 
     pub fn title(&self) -> String {
+        self.title_ref().into_owned()
+    }
+
+    pub fn title_ref(&self) -> std::borrow::Cow<'_, str> {
         match &self.path {
-            Some(path) => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Note").into()),
+            Some(path) => path.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| crate::i18n::tr("Note").into()),
             None => crate::i18n::tr("Untitled").into(),
         }
     }
