@@ -1733,6 +1733,25 @@ impl NoteView {
             }
         }
         let pane = self.pane(kind);
+        if let Some(hit) = pane.layout.code_head_at(&pane.page, at) {
+            match hit {
+                crate::page::CodeHit::Fold(number) => {
+                    let key = crate::read::CODE_TOGGLE + number;
+                    if !self.toggled.remove(&key) {
+                        self.toggled.insert(key);
+                    }
+                    cx.notify();
+                }
+                crate::page::CodeHit::Run(number) => self.run_cell(number, cx),
+                crate::page::CodeHit::Copy(number) => {
+                    if let Some(code) = self.code.get(number) {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.trim_end_matches('\n').to_owned()));
+                        cx.emit(NoteEvent::Notify("Copied the code.".into(), None));
+                    }
+                }
+            }
+            return;
+        }
         if kind == PaneKind::Reader || self.mode == Mode::Live {
             if let Some(deck) = pane.layout.present_at(&pane.page, at) {
                 let source = pane.page.items.iter().find_map(|item| match &item.kind {

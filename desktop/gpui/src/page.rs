@@ -97,6 +97,46 @@ pub struct StepHeadPlaced {
     pub(crate) present: (f32, f32, f32, f32),
 }
 
+/// GTK's code header (`.code-header`): a caret in a tonal circle, the
+/// language as a tonal monospace chip, the line count, and round Run (a
+/// Python cell) and Copy buttons. The caret row folds the block.
+#[derive(Clone)]
+pub struct CodeHead {
+    pub number: usize,
+    pub language: SharedString,
+    pub lines: SharedString,
+    pub open: bool,
+    pub python: bool,
+    pub running: bool,
+    /// The reading text size the header is sized from.
+    pub em: f32,
+    pub accent: Hsla,
+    pub text: Hsla,
+    pub muted: Hsla,
+}
+
+pub struct CodeHeadPlaced {
+    language: gpui::ShapedLine,
+    lines: gpui::ShapedLine,
+    well: (f32, f32, f32, f32),
+    chip: (f32, f32, f32, f32),
+    count_x: f32,
+    run: Option<(f32, f32, f32, f32)>,
+    copy: (f32, f32, f32, f32),
+}
+
+/// What a press on a code header does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum CodeHit {
+    Fold(usize),
+    Run(usize),
+    Copy(usize),
+}
+
+pub fn code_head_height(em: f32) -> f32 {
+    2.5 * em
+}
+
 #[derive(Clone)]
 pub enum ItemKind {
     /// Lines stacked without gaps (a paragraph with hard breaks, code).
@@ -111,6 +151,7 @@ pub enum ItemKind {
     Rule { color: Hsla },
     StepNav(StepNav),
     StepHead(StepHead),
+    CodeHead(CodeHead),
 }
 
 /// What a picture or diagram opens in the viewer as: its title, the SVG it
@@ -178,6 +219,7 @@ pub enum Placed {
     Rule,
     StepNav(Box<StepNavPlaced>),
     StepHead(Box<StepHeadPlaced>),
+    CodeHead(Box<CodeHeadPlaced>),
 }
 
 pub struct PlacedItem {
@@ -307,6 +349,10 @@ impl Page {
                     let placed = layout_step_head(head, inner, window);
                     (Placed::StepHead(Box::new(placed)), if head.overlay { 0.0 } else { STEP_HEAD })
                 }
+                ItemKind::CodeHead(head) => {
+                    let placed = layout_code_head(head, inner, window);
+                    (Placed::CodeHead(Box::new(placed)), code_head_height(head.em))
+                }
             };
             out.items.push(PlacedItem { x, y, width: inner, height, placed });
             y += height;
@@ -400,6 +446,32 @@ fn layout_step_head(head: &StepHead, width: f32, window: &mut Window) -> StepHea
     let pill = (present.0 - 8.0 - pill_width, (STEP_HEAD - STEP_PILL_HEIGHT) / 2.0, pill_width, STEP_PILL_HEIGHT);
     let mirror = |r: (f32, f32, f32, f32)| if crate::i18n::rtl() { (width - r.0 - r.2, r.1, r.2, r.3) } else { r };
     StepHeadPlaced { label, pill: mirror(pill), present: mirror(present) }
+}
+
+fn layout_code_head(head: &CodeHead, width: f32, window: &mut Window) -> CodeHeadPlaced {
+    let fs = 0.9 * head.em;
+    let height = code_head_height(head.em);
+    let shape = |text: SharedString, family: &'static str, weight: f32, color: Hsla| {
+        let font = gpui::Font { family: family.into(), features: Default::default(), fallbacks: None, weight: gpui::FontWeight(weight), style: gpui::FontStyle::Normal };
+        let run = gpui::TextRun { len: text.len(), font, color, background_color: None, underline: None, strikethrough: None };
+        window.text_system().shape_line(text, px(fs), &[run], None)
+    };
+    let language = shape(head.language.clone(), crate::fonts::MONO, 700.0, head.accent);
+    let lines = shape(head.lines.clone(), crate::fonts::SANS, 500.0, head.muted);
+    let mid = height / 2.0;
+    let start = 0.3 * head.em + 0.15 * fs;
+    let well_d = 1.75 * fs;
+    let well = (start, mid - well_d / 2.0, well_d, well_d);
+    let chip_h = 1.6 * fs;
+    let chip_w = f32::from(language.width) + 1.4 * fs;
+    let chip = (well.0 + well_d + 10.0, mid - chip_h / 2.0, chip_w, chip_h);
+    let count_x = chip.0 + chip_w + 10.0;
+    let button = 2.1 * fs;
+    let copy = (width - 0.3 * head.em - button, mid - button / 2.0, button, button);
+    let run = head.python.then(|| (copy.0 - 8.0 - button, copy.1, button, button));
+    let mirror = |r: (f32, f32, f32, f32)| if crate::i18n::rtl() { (width - r.0 - r.2, r.1, r.2, r.3) } else { r };
+    let count_x = if crate::i18n::rtl() { width - count_x - f32::from(lines.width) } else { count_x };
+    CodeHeadPlaced { language, lines, well: mirror(well), chip: mirror(chip), count_x, run: run.map(mirror), copy: mirror(copy) }
 }
 
 fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPlaced {
@@ -556,7 +628,7 @@ impl PageLayout {
                     None => item.source.start,
                 }
             }
-            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) => {
+            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {
                 if local.y < placed.height / 2.0 {
                     item.source.start
                 } else {
@@ -631,6 +703,26 @@ impl PageLayout {
             let (x, y) = (placed.x + x, placed.y + y);
             (at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h).then_some(spec.deck)
         })
+    }
+
+    /// The code header control under `at`: Copy, Run, or the fold row.
+    pub fn code_head_at(&self, page: &Page, at: Point<f32>) -> Option<CodeHit> {
+        let index = self.item_at(at.y)?;
+        let (placed, item) = (&self.items[index], &page.items[index]);
+        let (Placed::CodeHead(head), ItemKind::CodeHead(spec)) = (&placed.placed, &item.kind) else { return None };
+        if at.y < placed.y || at.y > placed.y + placed.height {
+            return None;
+        }
+        let inside = |r: (f32, f32, f32, f32)| at.x >= placed.x + r.0 && at.x <= placed.x + r.0 + r.2;
+        if inside(head.copy) {
+            return Some(CodeHit::Copy(spec.number));
+        }
+        if head.run.is_some_and(inside) {
+            return Some(CodeHit::Run(spec.number));
+        }
+        // The summary: from the caret to the end of the line count.
+        let (left, right) = (head.well.0.min(head.count_x), (head.chip.0 + head.chip.2).max(head.count_x + f32::from(head.lines.width)));
+        (at.x >= placed.x + left - 4.0 && at.x <= placed.x + right + 8.0).then_some(CodeHit::Fold(spec.number))
     }
 
     /// The table under `at`, by item index.
@@ -715,7 +807,7 @@ impl PageLayout {
                 let x = if offset >= item.source.end { left + width } else { left };
                 (x, placed.y, *height)
             }
-            Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) => (placed.x, placed.y - 8.0, 16.0),
+            Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => (placed.x, placed.y - 8.0, 16.0),
         }
     }
 
@@ -752,7 +844,7 @@ impl PageLayout {
                         out.push((placed.x + (placed.width - width) / 2.0, placed.y, *width, *height));
                     }
                 }
-                Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) => {}
+                Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {}
             }
         }
         out
@@ -857,6 +949,35 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let icon = STEP_HEAD * 0.56;
                 let glyph = Bounds::new(point(button.origin.x + px((STEP_HEAD - icon) / 2.0), button.origin.y + px((STEP_HEAD - icon) / 2.0)), size(px(icon), px(icon)));
                 let _ = window.paint_svg(glyph, "icons/Fullscreen.svg".into(), None, gpui::TransformationMatrix::unit(), head.icon, cx);
+            }
+            (Placed::CodeHead(placed_head), ItemKind::CodeHead(head)) => {
+                let rect = |r: (f32, f32, f32, f32)| Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));
+                let fs = 0.9 * head.em;
+                let well = rect(placed_head.well);
+                window.paint_quad(gpui::fill(well, Hsla { a: 0.14, ..head.accent }).corner_radii(px(placed_head.well.2 / 2.0)));
+                let caret = 1.25 * fs;
+                let glyph = Bounds::new(point(well.origin.x + (well.size.width - px(caret)) / 2.0, well.origin.y + (well.size.height - px(caret)) / 2.0), size(px(caret), px(caret)));
+                // Folded, the caret points along the line (towards the text's end).
+                let caret_icon = if head.open { "icons/CaretDown.svg" } else if crate::i18n::rtl() { "icons/CaretLeft.svg" } else { "icons/CaretRight.svg" };
+                let _ = window.paint_svg(glyph, caret_icon.into(), None, gpui::TransformationMatrix::unit(), head.accent, cx);
+                let chip = rect(placed_head.chip);
+                window.paint_quad(gpui::fill(chip, Hsla { a: 0.12, ..head.accent }).corner_radii(px(placed_head.chip.3 / 2.0)));
+                let line_height = px(fs * 1.3);
+                let text_y = chip.origin.y + (chip.size.height - line_height) / 2.0;
+                let _ = placed_head.language.paint(point(chip.origin.x + px(0.7 * fs), text_y), line_height, gpui::TextAlign::Left, None, window, cx);
+                let _ = placed_head.lines.paint(point(at(placed.x + placed_head.count_x, 0.0).x, text_y), line_height, gpui::TextAlign::Left, None, window, cx);
+                let mut button = |r: (f32, f32, f32, f32), icon: &'static str, fill: Hsla, ink: Hsla| {
+                    let b = rect(r);
+                    window.paint_quad(gpui::fill(b, fill).corner_radii(px(r.2 / 2.0)));
+                    let d = r.2 * 0.52;
+                    let glyph = Bounds::new(point(b.origin.x + px((r.2 - d) / 2.0), b.origin.y + px((r.3 - d) / 2.0)), size(px(d), px(d)));
+                    let _ = window.paint_svg(glyph, SharedString::from(format!("icons/{icon}.svg")), None, gpui::TransformationMatrix::unit(), ink, cx);
+                };
+                if let Some(run) = placed_head.run {
+                    let fill = Hsla { a: if head.running { 0.22 } else { 0.12 }, ..head.accent };
+                    button(run, if head.running { "Stop" } else { "PlayArrow" }, fill, head.accent);
+                }
+                button(placed_head.copy, "ContentCopy", Hsla { a: 0.12, ..head.accent }, head.text);
             }
             (Placed::Rule, ItemKind::Rule { color }) => {
                 window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(1.0))), *color));

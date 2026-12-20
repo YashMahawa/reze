@@ -95,6 +95,8 @@ pub enum PyCell {
 /// cell, and Copy, each with the block's number.
 pub const RUN_LINK: &str = "reze-run:";
 pub const COPY_LINK: &str = "reze-copy:";
+/// A code block's fold state lives in `toggled` from here up, by number.
+pub const CODE_TOGGLE: usize = 1 << 40;
 
 /// The link a `<details>` summary or a foldable callout's title carries;
 /// following it toggles that section (GTK's `reze-details:`).
@@ -963,28 +965,32 @@ fn code_block(builder: &mut Builder, block: &Block) {
     builder.cx.code.push(body.clone());
     let python = matches!(language.to_ascii_lowercase().as_str(), "python" | "py");
     let cell = builder.cx.cells.get(&number).filter(|(code, _)| *code == body).map(|(_, cell)| cell.clone());
+    let line_count = body.strip_suffix('\n').unwrap_or(&body).split('\n').count();
+    // Short blocks start open, long ones folded (GTK: up to 12 lines).
+    let open = (line_count <= 12) != builder.cx.toggled.contains(&(CODE_TOGGLE + number));
     {
-        let mut label = builder.cx.body();
-        label.size = em * 0.78;
-        label.color = palette.muted;
-        let mut action = label.clone();
-        action.color = palette.primary;
-        action.weight = FontWeight(700.0);
-        let name = if language.is_empty() { "Code".to_owned() } else if python { "Python".to_owned() } else { language.clone() };
-        let mut pieces = vec![builder.text_piece(&name, label.clone(), None)];
-        if python {
-            let run = if matches!(cell, Some(PyCell::Running)) { "■ Stop" } else { "▶ Run" };
-            pieces.push(builder.text_piece("\u{2003}", label.clone(), None));
-            pieces.push(builder.text_piece(run, action.clone(), Some(format!("{RUN_LINK}{number}").into())));
-        }
-        pieces.push(builder.text_piece("\u{2003}", label.clone(), None));
-        let mut copy = action.clone();
-        copy.weight = FontWeight(600.0);
-        pieces.push(builder.text_piece("Copy", copy, Some(format!("{COPY_LINK}{number}").into())));
-        builder.newline();
-        let mut paragraph = para(pieces, 1.6, label.size);
-        paragraph.indent = 16.0;
-        lines.push(paragraph);
+        // Reze's own fences show by their Reze names (`smd-tree` → `reze-tree`).
+        let name = if language.is_empty() {
+            "code".to_owned()
+        } else {
+            let name = language.to_lowercase();
+            name.strip_prefix("smd-").map_or(name.clone(), |rest| format!("reze-{rest}"))
+        };
+        let lines_label = if line_count == 1 { "1 line".to_owned() } else { format!("{line_count} lines") };
+        let head = crate::page::CodeHead {
+            number,
+            language: name.into(),
+            lines: lines_label.into(),
+            open,
+            python,
+            running: matches!(cell, Some(PyCell::Running)),
+            em,
+            accent: palette.primary,
+            text: palette.text,
+            muted: palette.muted,
+        };
+        let at = builder.page.text.len();
+        builder.item(ItemKind::CodeHead(head), at..at, 1.1 * em, if open { 0.2 * em } else { 0.0 }, 4.0);
     }
     let mut offset = 0usize;
     let body = body.strip_suffix('\n').unwrap_or(&body).to_owned();
@@ -1020,7 +1026,11 @@ fn code_block(builder: &mut Builder, block: &Block) {
     }
     let end = builder.page.text.len();
     let has_output = cell.is_some();
-    builder.item(ItemKind::Text(lines), start..end, 1.1 * em, if has_output { 0.4 * em } else { 1.1 * em }, 4.0);
+    if open {
+        builder.item(ItemKind::Text(lines), start..end, 0.2 * em, if has_output { 0.4 * em } else { 1.1 * em }, 4.0);
+    } else if let Some(last) = builder.page.items.last_mut() {
+        last.below = if has_output { 0.4 * em } else { 1.1 * em };
+    }
     if let Some(cell) = cell {
         cell_output(builder, &cell, &look);
     }
