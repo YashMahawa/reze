@@ -3080,6 +3080,12 @@ impl Element for PageElement {
                 if figure.svg.as_ref()?.id != detail.key.0 || figure.pass != detail.key.3 { return None; }
                 detail.image.as_ref()
             });
+            // Read's shown match: its table cell (and picture) marked.
+            if kind == PaneKind::Reader && view.visible_mode() == Mode::Read && pane.preview.is_none() {
+                if let Some(find) = &view.find {
+                    crate::read_find::paint_over(&find.read, page, layout, origin, palette, window);
+                }
+            }
             // The table under the pointer shows its Copy button at its
             // top-right corner, as GTK's table tools.
             if let Some((_, index)) = view.hover_table.filter(|(pane_kind, _)| *pane_kind == kind && pane.preview.is_none()) {

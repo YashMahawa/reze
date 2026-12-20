@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use gpui::{point, px, size, Bounds, Pixels, Point, Window};
 
-use crate::page::{Page, PageLayout};
+use crate::page::{ItemKind, Page, PageLayout, Placed};
 use crate::palette::Palette;
 
 /// Read's matches: byte ranges of its page's text, in order, and the one
@@ -114,6 +114,29 @@ pub fn paint(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pi
     }
 }
 
+/// The table cell holding shown-text `offset`: (x, y, width, height) on
+/// the page.
+pub fn cell_rect(page: &Page, layout: &PageLayout, offset: usize) -> Option<(f32, f32, f32, f32)> {
+    let index = page.items.iter().position(|item| matches!(item.kind, ItemKind::Table(_)) && item.source.contains(&offset))?;
+    let placed = layout.items.get(index)?;
+    let Placed::Table { columns, rows } = &placed.placed else { return None };
+    rows.iter().find_map(|(top, height, cells)| {
+        let column = cells.iter().position(|cell| cell.source.contains(&offset))?;
+        let (left, width) = *columns.get(column)?;
+        Some((placed.x + left, placed.y + top, width, *height))
+    })
+}
+
+/// Over Read's page: the cell holding the shown match marked, as GTK's
+/// `.cell-match` (an accent ring, a light accent wash).
+pub fn paint_over(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pixels>, palette: &Palette, window: &mut Window) {
+    let Some(range) = find.current_range() else { return };
+    if let Some((x, y, w, h)) = cell_rect(page, layout, range.start) {
+        let cell = Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h)));
+        window.paint_quad(gpui::fill(cell, Palette::alpha(palette.primary, 0.1)).border_widths(px(2.0)).border_color(palette.primary));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +169,24 @@ mod tests {
         assert_eq!(step(3, Some(0), false), Some(2));
         assert_eq!(step(3, None, false), Some(0));
         assert_eq!(step(0, Some(1), true), None);
+    }
+
+    #[test]
+    fn the_shown_match_marks_its_table_cell() {
+        use crate::page::{Item, PlacedItem, Table};
+        use crate::richtext::Layout;
+        // "a\tbb\nccc\tdd\n" laid out as a two by two table.
+        let mut shown = page("a\tbb\nccc\tdd\n");
+        let table = Table { rows: Vec::new(), border: gpui::black(), header_fill: gpui::black(), markdown: "".into() };
+        shown.items.push(Item::new(ItemKind::Table(table), 0..shown.text.len()));
+        let cell = |source: Range<usize>| Layout { lines: Vec::new(), width: 0.0, height: 0.0, source };
+        let rows = vec![(0.0, 30.0, vec![cell(0..1), cell(2..4)]), (30.0, 40.0, vec![cell(5..8), cell(9..11)])];
+        let placed = PlacedItem { x: 10.0, y: 100.0, width: 300.0, height: 70.0, placed: Placed::Table { columns: vec![(0.0, 50.0), (50.0, 80.0)], rows } };
+        let layout = PageLayout { items: vec![placed], ..Default::default() };
+        assert_eq!(cell_rect(&shown, &layout, 2), Some((60.0, 100.0, 80.0, 30.0)));
+        assert_eq!(cell_rect(&shown, &layout, 6), Some((10.0, 130.0, 50.0, 40.0)));
+        // A tab between cells is in none of them.
+        assert_eq!(cell_rect(&shown, &layout, 1), None);
     }
 
     #[test]
