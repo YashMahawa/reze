@@ -480,7 +480,7 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
         if let Some(kind) = &block.callout_start {
             let accent = callout_accent(builder.cx.palette, kind);
             let fill = callout_fill(builder.cx.palette, accent);
-            builder.page.cards.push(Card { kind: CardKind::Callout { accent, icon: Some(callout_icon(kind)) }, fill, parent: base });
+            builder.page.cards.push(Card { kind: CardKind::Callout { accent, icon: Some(callout_icon(kind)), icon_size: crate::page::callout_icon_size(builder.cx.size) }, fill, parent: base });
             builder.card = Some(builder.page.cards.len() - 1);
             builder.callout_title = true;
         } else if block.quote_depth > 0 && builder.card == base {
@@ -823,7 +823,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 }
                 if title && first_text {
                     if let Some(first) = lines.first_mut() {
-                        first.first_indent = crate::page::CALLOUT_TITLE_INSET;
+                        first.first_indent = crate::page::callout_title_inset(em);
                     }
                 }
                 // The paragraph's own margins open above its start and close

@@ -13,7 +13,8 @@ use crate::richtext::{self, BoxContent, Layout, Paragraph};
 #[derive(Clone)]
 pub enum CardKind {
     /// A callout: its accent, icon (an SVG string) and title-less body.
-    Callout { accent: Hsla, icon: Option<&'static str> },
+    /// `icon_size`: GTK's `.callout-title::before`, 1.15em of the 0.89em title.
+    Callout { accent: Hsla, icon: Option<&'static str>, icon_size: f32 },
     /// A plain quote, drawn as a muted callout without an icon.
     Quote { accent: Hsla },
     /// A code block's well.
@@ -214,6 +215,18 @@ const CELL_PAD_X: f32 = 14.0;
 const CELL_PAD_Y: f32 = 9.0;
 /// Fixed icon and gap in both Read and Live, independent of text zoom.
 pub const CALLOUT_TITLE_INSET: f32 = 36.0;
+
+/// GTK's callout icon for reading text `em` pixels high: 1.15em of the
+/// title's 0.89em.
+pub fn callout_icon_size(em: f32) -> f32 {
+    (1.15 * 0.89 * em).clamp(12.0, 64.0)
+}
+
+/// Where a callout's title starts after its icon: the icon's inset past the
+/// text's (8 px), the icon and GTK's .5em gap.
+pub fn callout_title_inset(em: f32) -> f32 {
+    8.0 + callout_icon_size(em) + 0.5 * 0.89 * em
+}
 
 impl Page {
     pub fn layout(&self, width: f32, window: &mut Window) -> PageLayout {
@@ -746,32 +759,33 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
         let card = &page.cards[*card];
         let bounds = Bounds::new(at(*x, *y), size(px(*w), px(*h)));
         match &card.kind {
-            CardKind::Callout { accent, icon } => {
+            CardKind::Callout { accent, icon, icon_size } => {
                 window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(Hsla { a: 0.35, ..*accent }));
-                let bar = Bounds::new(bounds.origin, size(px(4.0), bounds.size.height));
-                window.paint_quad(gpui::fill(bar, *accent).corner_radii(gpui::Corners { top_left: px(14.0), bottom_left: px(14.0), ..Default::default() }));
+                paint_callout_bar(bounds, *accent, window);
                 if let Some(svg) = icon {
                     let ink = crate::palette::Palette::bytes(*accent);
                     let scale = window.scale_factor();
-                    if let Some(image) = crate::pictures::icon(svg, ink, (18.0 * scale).round() as u32) {
-                        // Align the icon to the title line's vertical center across zoom levels.
+                    let side = *icon_size;
+                    // Drawn at twice the device density, so zoom stays sharp (GTK).
+                    if let Some(image) = crate::pictures::icon(svg, ink, (side * scale * 2.0).round() as u32) {
+                        // Centred on the title's first line, as GTK.
                         let first = layout.items.partition_point(|item| item.y < *y);
                         let line_h = layout.items.get(first)
                             .and_then(|item| match &item.placed {
                                 Placed::Text(lines) => lines.first()?.1.lines.first().map(|line| line.height),
                                 _ => None,
                             })
-                            .unwrap_or(28.0);
-                        let top = y + CARD_PAD + ((line_h - 18.0) / 2.0).max(2.0);
-                        let icon_bounds = Bounds::new(at(x + CARD_PAD + 8.0, top), size(px(18.0), px(18.0)));
+                            .unwrap_or(side * 1.5);
+                        let first_y = layout.items.get(first).map_or(y + CARD_PAD, |item| item.y);
+                        let top = first_y + (line_h - side) / 2.0 + 0.5;
+                        let icon_bounds = Bounds::new(at(x + CARD_PAD + 7.0, top), size(px(side), px(side)));
                         let _ = window.paint_image(icon_bounds, icon_bounds, Default::default(), image, 0, false);
                     }
                 }
             }
             CardKind::Quote { accent } => {
                 window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)));
-                let bar = Bounds::new(bounds.origin, size(px(4.0), bounds.size.height));
-                window.paint_quad(gpui::fill(bar, *accent).corner_radii(gpui::Corners { top_left: px(14.0), bottom_left: px(14.0), ..Default::default() }));
+                paint_callout_bar(bounds, *accent, window);
             }
             CardKind::Code { fill, border } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(*border));
@@ -991,4 +1005,21 @@ fn nested_card_keeps_parent_step_deck_single_and_behind_child() {
     let bounds = page.card_spans();
     assert_eq!(bounds[0], Some((0, 2, 22.0, 16.0)));
     assert_eq!(bounds[1], Some((1, 1, 38.0, 32.0)));
+}
+
+/// GTK's `.callout::before`: a 4 px bar on the box's left edge, 12 px short
+/// of its top and bottom (clear of the rounded corners), rounded on the
+/// outside.
+fn paint_callout_bar(bounds: Bounds<Pixels>, accent: Hsla, window: &mut Window) {
+    let rtl = crate::i18n::rtl();
+    let height = (bounds.size.height - px(24.0)).max(px(1.0));
+    let x = if rtl { bounds.right() - px(4.0) } else { bounds.origin.x };
+    let bar = Bounds::new(point(x, bounds.origin.y + px(12.0)), size(px(4.0), height));
+    let round = px(4.0);
+    let corners = if rtl {
+        gpui::Corners { top_left: round, bottom_left: round, ..Default::default() }
+    } else {
+        gpui::Corners { top_right: round, bottom_right: round, ..Default::default() }
+    };
+    window.paint_quad(gpui::fill(bar, accent).corner_radii(corners));
 }

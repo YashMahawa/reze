@@ -92,7 +92,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         match decoration {
             LiveDecoration::Callout(range, kind) => {
                 let accent = callout_accent(palette, kind);
-                page.cards.push(Card { kind: CardKind::Callout { accent, icon: (flavor == Flavor::Live).then(|| read::callout_icon(kind)) }, fill: read::callout_fill(palette, accent), parent: None });
+                page.cards.push(Card { kind: CardKind::Callout { accent, icon: (flavor == Flavor::Live).then(|| read::callout_icon(kind)), icon_size: crate::page::callout_icon_size(cx.size) }, fill: read::callout_fill(palette, accent), parent: None });
                 card_ranges.push((range.clone(), page.cards.len() - 1));
             }
             LiveDecoration::Quote(range) => {
@@ -388,7 +388,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         }
         // A callout's title line leaves room for its icon.
         if flavor == Flavor::Live && line_spans.iter().any(|s| s.style == LiveStyle::CalloutTitle) {
-            paragraph.first_indent = crate::page::CALLOUT_TITLE_INSET;
+            paragraph.first_indent = crate::page::callout_title_inset(em);
         }
         // Keep the newline addressable for hit testing. Reveal the original
         // line boundaries at the caret, just as we reveal Markdown markers.
