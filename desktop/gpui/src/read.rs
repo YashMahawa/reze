@@ -1123,7 +1123,8 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
     let start = builder.page.text.len();
-    let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.55), header_fill: palette.surface_high };
+    let markdown = table_markdown(rows);
+    let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.55), header_fill: palette.surface_high, markdown: markdown.into() };
     for row in rows {
         let mut cells = Vec::new();
         for (column, runs) in crate::layout::cells(&row.runs).into_iter().enumerate() {
@@ -1157,6 +1158,61 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     }
     let end = builder.page.text.len();
     builder.item(ItemKind::Table(table), start..end, 1.2 * em, 1.2 * em, 0.0);
+}
+
+/// A table as Markdown, as GTK copies it: a header row, its rule, then the
+/// rows, with formulas, code, links and marks written back.
+pub fn table_markdown(rows: &[Block]) -> String {
+    let rows: Vec<Vec<Vec<smd_document::Run>>> = rows.iter().map(|row| crate::layout::cells(&row.runs)).collect();
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let mut out = String::new();
+    for (index, row) in rows.iter().enumerate() {
+        out.push('|');
+        for column in 0..columns {
+            // A header is bold already: drop the bold its cells carry.
+            let cell = row.get(column).map_or(String::new(), |runs| cell_markdown(runs, index == 0));
+            out.push(' ');
+            out.push_str(cell.trim());
+            out.push_str(" |");
+        }
+        out.push('\n');
+        if index == 0 {
+            out.push('|');
+            out.push_str(&" --- |".repeat(columns));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn cell_markdown(runs: &[smd_document::Run], header: bool) -> String {
+    let mut out = String::new();
+    for run in runs {
+        let text = match run.kind {
+            RunKind::Math => run.source_syntax.clone().unwrap_or_else(|| format!("${}$", run.text)),
+            RunKind::DisplayMath => run.source_syntax.clone().unwrap_or_else(|| format!("$${}$$", run.text)),
+            RunKind::Code => format!("`{}`", run.text),
+            RunKind::Image => format!("![{}]({})", run.text, run.target.as_deref().unwrap_or_default()),
+            _ => {
+                let mut text = run.text.replace('|', "\\|").replace('\n', "<br>");
+                if run.marks & BOLD != 0 && !header && !text.trim().is_empty() {
+                    text = format!("**{text}**");
+                }
+                if run.marks & ITALIC != 0 && !text.trim().is_empty() {
+                    text = format!("*{text}*");
+                }
+                if run.marks & STRIKE != 0 && !text.trim().is_empty() {
+                    text = format!("~~{text}~~");
+                }
+                text
+            }
+        };
+        match (&run.target, run.kind) {
+            (Some(target), kind) if kind != RunKind::Image => out.push_str(&format!("[{text}]({target})")),
+            _ => out.push_str(&text),
+        }
+    }
+    out
 }
 
 /// The headings of a page, for the outline: (level, title, offset).
@@ -1241,4 +1297,14 @@ fn step_decks_queue_their_neighbours_pictures_without_showing_them() {
     // its number.
     assert!(!page.text.contains("Two"));
     assert_eq!(cx.code, ["print(9)\n"]);
+}
+
+#[test]
+fn tables_copy_as_markdown_like_gtk() {
+    let blocks = smd_document::rich_presentation_html("| Kind | Form |\n|---|---|\n| **Finite** | $a$ |\n| `x` | a\\|b [w](https://e.com) |\n");
+    let rows: Vec<Block> = blocks.into_iter().filter(|block| block.kind == BlockKind::TableRow).collect();
+    let markdown = table_markdown(&rows);
+    assert!(markdown.starts_with("| Kind | Form |\n| --- | --- |\n"), "{markdown}");
+    assert!(markdown.contains("| **Finite** | $a$ |"), "{markdown}");
+    assert!(markdown.contains("| `x` | a\\|b [w](https://e.com) |"), "{markdown}");
 }

@@ -282,6 +282,9 @@ pub struct NoteView {
     pub spell_menu: Option<(Range<usize>, Point<Pixels>, Vec<String>)>,
     /// The link under the pointer, where, and since when (hover previews).
     hover_link: Option<(SharedString, Point<Pixels>, std::time::Instant)>,
+    /// The table under the pointer, which shows its Copy button (GTK's
+    /// table tools), by pane and item.
+    hover_table: Option<(PaneKind, usize)>,
     /// Hover previews of note links: title and excerpt, `None` while read.
     previews: std::collections::HashMap<String, Option<(String, String)>>,
     /// Where notes are looked up from (the window's folder).
@@ -347,6 +350,7 @@ impl NoteView {
             _proofread: None,
             spell_menu: None,
             hover_link: None,
+            hover_table: None,
             previews: Default::default(),
             workspace_root: None,
             autosave: None,
@@ -590,6 +594,12 @@ impl NoteView {
     fn hover(&mut self, kind: PaneKind, position: Point<Pixels>, cx: &mut Context<Self>) {
         // Read shows links; the editor's are links too in Live and Source.
         let at = self.page_point(kind, position);
+        let pane = self.pane(kind);
+        let table = pane.layout.table_at(&pane.page, at).map(|index| (kind, index));
+        if table != self.hover_table {
+            self.hover_table = table;
+            cx.notify();
+        }
         let pane = self.pane(kind);
         let link = pane.layout.link_at(&pane.page, at).filter(|link| {
             ![crate::read::DETAILS_LINK, crate::read::STEP_LINK, crate::read::RUN_LINK, crate::read::COPY_LINK].iter().any(|prefix| link.starts_with(prefix))
@@ -1541,6 +1551,17 @@ impl NoteView {
         self.hover_link = None;
         window.focus(&self.focus, cx);
         let at = self.page_point(kind, event.position);
+        // A shown table's Copy button: the table as Markdown.
+        if let Some((pane_kind, index)) = self.hover_table.filter(|(pane_kind, _)| *pane_kind == kind) {
+            let pane = self.pane(pane_kind);
+            if let (Some((x, y, side)), Some(crate::page::ItemKind::Table(table))) = (pane.layout.table_copy_rect(index), pane.page.items.get(index).map(|item| &item.kind)) {
+                if at.x >= x && at.x <= x + side && at.y >= y && at.y <= y + side {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(table.markdown.to_string()));
+                    cx.emit(NoteEvent::Notify("Copied the table as Markdown.".into(), None));
+                    return;
+                }
+            }
+        }
         let pane = self.pane(kind);
         // Links: a click in Read, or with Ctrl/Cmd in the editor.
         let follow = kind == PaneKind::Reader || event.modifiers.secondary(cx);
@@ -2572,6 +2593,17 @@ impl Element for PageElement {
                 if figure.svg.as_ref()?.id != detail.key.0 || figure.pass != detail.key.3 { return None; }
                 detail.image.as_ref()
             });
+            // The table under the pointer shows its Copy button at its
+            // top-right corner, as GTK's table tools.
+            if let Some((_, index)) = view.hover_table.filter(|(pane_kind, _)| *pane_kind == kind && pane.preview.is_none()) {
+                if let Some((x, y, side)) = layout.table_copy_rect(index) {
+                    let button = Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(side), px(side)));
+                    window.paint_quad(gpui::fill(button, palette.surface_high).corner_radii(px(side / 2.0)).border_widths(px(1.0)).border_color(Palette::alpha(palette.outline, 0.8)));
+                    let icon = side * 0.56;
+                    let glyph = Bounds::new(point(button.origin.x + px((side - icon) / 2.0), button.origin.y + px((side - icon) / 2.0)), size(px(icon), px(icon)));
+                    let _ = window.paint_svg(glyph, "icons/ContentCopy.svg".into(), None, gpui::TransformationMatrix::unit(), palette.text, cx);
+                }
+            }
             // Proofreading: GTK's red wave under misspellings, blue under grammar.
             if kind == PaneKind::Editor {
                 let red: Hsla = gpui::rgb(0xed5c5c).into();

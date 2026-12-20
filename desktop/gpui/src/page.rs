@@ -42,7 +42,13 @@ pub struct Table {
     pub rows: Vec<Vec<Cell>>,
     pub border: Hsla,
     pub header_fill: Hsla,
+    /// The table as Markdown, for its Copy button (GTK's `table_markdown`).
+    pub markdown: SharedString,
 }
+
+/// The Copy button's side, and its inset from a table's top-right corner.
+pub const TABLE_COPY: f32 = 30.0;
+const TABLE_COPY_INSET: f32 = 6.0;
 
 #[derive(Clone)]
 pub struct StepNav {
@@ -525,6 +531,32 @@ impl PageLayout {
 
     /// The picture or diagram at page point `at` that opens in the viewer
     /// (one inside a link follows the link instead), with what it shows.
+    /// The table under `at`, by item index.
+    pub fn table_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
+        let index = self.item_at(at.y)?;
+        let placed = &self.items[index];
+        let Placed::Table { columns, rows } = &placed.placed else { return None };
+        let width = columns.last().map_or(0.0, |(x, w)| x + w);
+        let height = rows.last().map_or(0.0, |(y, h, _)| y + h);
+        let reach = (width + TABLE_COPY + 2.0 * TABLE_COPY_INSET).min(placed.width);
+        let inside = at.x >= placed.x && at.x <= placed.x + reach && at.y >= placed.y && at.y <= placed.y + height;
+        (inside && matches!(page.items[index].kind, ItemKind::Table(_))).then_some(index)
+    }
+
+    /// Where table `index`'s Copy button sits: (x, y, side) on the page.
+    pub fn table_copy_rect(&self, index: usize) -> Option<(f32, f32, f32)> {
+        let placed = self.items.get(index)?;
+        let Placed::Table { columns, .. } = &placed.placed else { return None };
+        let width = columns.last().map_or(0.0, |(x, w)| x + w);
+        // Beside a narrow table, over a full-width one's corner (GTK).
+        let x = if placed.width - width >= TABLE_COPY + 2.0 * TABLE_COPY_INSET {
+            placed.x + width + TABLE_COPY_INSET
+        } else {
+            placed.x + width - TABLE_COPY - TABLE_COPY_INSET
+        };
+        Some((x, placed.y + TABLE_COPY_INSET, TABLE_COPY))
+    }
+
     pub fn figure_at(&self, page: &Page, at: Point<f32>) -> Option<(std::sync::Arc<Viewable>, Option<std::sync::Arc<gpui::RenderImage>>)> {
         let index = self.item_at(at.y)?;
         let placed = &self.items[index];
