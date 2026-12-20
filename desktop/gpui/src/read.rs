@@ -434,13 +434,13 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
         if let Some(kind) = &block.callout_start {
             let accent = callout_accent(builder.cx.palette, kind);
             let fill = callout_fill(builder.cx.palette, accent);
-            builder.page.cards.push(Card { kind: CardKind::Callout { accent, icon: Some(callout_icon(kind)) }, fill });
+            builder.page.cards.push(Card { kind: CardKind::Callout { accent, icon: Some(callout_icon(kind)) }, fill, parent: base });
             builder.card = Some(builder.page.cards.len() - 1);
             builder.callout_title = true;
         } else if block.quote_depth > 0 && builder.card == base {
             let palette = builder.cx.palette;
             let fill = mix(palette.surface, palette.muted, if palette.dark { 0.10 } else { 0.06 });
-            builder.page.cards.push(Card { kind: CardKind::Quote { accent: Palette::alpha(palette.muted, 0.7) }, fill });
+            builder.page.cards.push(Card { kind: CardKind::Quote { accent: Palette::alpha(palette.muted, 0.7) }, fill, parent: base });
             builder.card = Some(builder.page.cards.len() - 1);
         } else if block.quote_depth == 0 && builder.card.is_some() && builder.card != base && !matches!(builder.page.cards[builder.card.unwrap()].kind, CardKind::Callout { .. }) {
             builder.card = base;
@@ -509,7 +509,7 @@ fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
 fn properties_card(builder: &mut Builder, properties: &crate::properties::Properties) {
     let palette = builder.cx.palette;
     let fill = palette.surface_low;
-    builder.page.cards.push(Card { kind: CardKind::Properties { fill }, fill });
+    builder.page.cards.push(Card { kind: CardKind::Properties { fill }, fill, parent: None });
     builder.card = Some(builder.page.cards.len() - 1);
     let em = builder.cx.size;
     if let Some(title) = &properties.title {
@@ -809,7 +809,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
     }
     let fill = palette.code_bg;
     let card_was = builder.card;
-    builder.page.cards.push(Card { kind: CardKind::Code { fill, border: palette.code_border }, fill });
+    builder.page.cards.push(Card { kind: CardKind::Code { fill, border: palette.code_border }, fill, parent: card_was });
     builder.card = Some(builder.page.cards.len() - 1);
     let mut look = builder.cx.mono(0.88);
     look.color = palette.code_text;
@@ -900,10 +900,11 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     let current = builder.cx.steps.get(&number).copied().unwrap_or(0).min(count - 1);
     let card_was = builder.card;
+    let first_item = builder.page.items.len();
     let fill = palette.surface_low;
     let progress = (current + 1) as f32 / count as f32;
     let border = Palette::alpha(palette.primary, 0.28);
-    builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border, accent: palette.primary, progress }, fill });
+    builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border, accent: palette.primary, progress }, fill, parent: card_was });
     let card = Some(builder.page.cards.len() - 1);
     builder.card = card;
     let text_item = |builder: &mut Builder, text: &str, look: Look, link: Option<SharedString>, above: f32, below: f32| {
@@ -917,7 +918,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         look.size = em * 1.25;
         look.weight = FontWeight(800.0);
         look.color = palette.heading;
-        text_item(builder, deck.title.trim(), look, None, 1.6 * em, 0.35 * em);
+        text_item(builder, deck.title.trim(), look, None, 0.4 * em, 0.4 * em);
     }
     if !deck.intro.trim().is_empty() {
         let blocks = smd_document::rich_presentation_html(&deck.intro);
@@ -925,51 +926,42 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     let step = &deck.steps[current];
     let mut counter = builder.cx.body();
-    counter.size = em * 0.82;
+    counter.size = em * 0.78;
     counter.color = palette.primary;
-    counter.weight = FontWeight(700.0);
-    let top_gap = if deck.title.trim().is_empty() && deck.intro.trim().is_empty() { 1.6 * em } else { 0.8 * em };
-    text_item(builder, &format!("Step {} of {count}", current + 1), counter, None, top_gap, 0.2 * em);
+    counter.weight = FontWeight(750.0);
+    let top_gap = if deck.title.trim().is_empty() && deck.intro.trim().is_empty() { 0.4 * em } else { 1.0 * em };
+    text_item(builder, &format!("STEP {}  ·  {} / {count}", current + 1, current + 1), counter, None, top_gap, 0.25 * em);
     if !step.label.trim().is_empty() {
         let mut look = builder.cx.body();
-        look.size = em * 1.12;
+        look.size = em * 1.15;
         look.weight = FontWeight(750.0);
-        text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.5 * em);
+        text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.55 * em);
     }
     let blocks = smd_document::rich_presentation_html(&step.body);
     render_blocks(builder, &blocks, card);
     builder.card = card;
-    builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.55) }, builder.page.text.len()..builder.page.text.len(), 0.7 * em, 0.4 * em, 0.0);
-    // Previous, a dot per step (up to 15, GTK's limit), Next.
-    let mut nav = builder.cx.body();
-    nav.weight = FontWeight(700.0);
-    nav.color = palette.primary;
-    let mut off = nav.clone();
-    off.color = Palette::alpha(palette.muted, 0.48);
-    let link = |to: usize| Some(SharedString::from(format!("{STEP_LINK}{number}:{to}")));
-    let mut pieces = Vec::new();
-    pieces.push(if current > 0 { builder.text_piece("‹  Previous", nav.clone(), link(current - 1)) } else { builder.text_piece("‹  Previous", off.clone(), None) });
-    pieces.push(builder.text_piece("\u{2003}\u{2003}", off.clone(), None));
-    if count <= 15 {
-        for index in 0..count {
-            let mut dot = nav.clone();
-            if index != current {
-                dot.color = Palette::alpha(palette.muted, 0.55);
-            }
-            pieces.push(builder.text_piece(if index == current { "●" } else { "○" }, dot, link(index)));
-            pieces.push(builder.text_piece("  ", off.clone(), None));
+    builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.5) }, builder.page.text.len()..builder.page.text.len(), 0.85 * em, 0.65 * em, 0.0);
+    let nav = crate::page::StepNav {
+        deck: number,
+        current,
+        count,
+        prev: SharedString::from(format!("‹  {}", crate::i18n::tr("Previous"))),
+        next: SharedString::from(format!("{}  ›", crate::i18n::tr("Next"))),
+        font_size: (em * 0.88).max(12.5),
+        primary: palette.primary,
+        on_primary: palette.on_primary,
+        border: Palette::alpha(palette.outline, 0.75),
+        muted: palette.muted,
+    };
+    builder.item(ItemKind::StepNav(nav), builder.page.text.len()..builder.page.text.len(), 0.15 * em, 0.2 * em, 0.0);
+    for item in &mut builder.page.items[first_item..] {
+        if item.card != card {
+            item.left += 12.0;
+            item.right = 32.0;
+        } else {
+            item.right = 16.0;
         }
-    } else {
-        pieces.push(builder.text_piece(&format!("{} / {count}", current + 1), off.clone(), None));
     }
-    pieces.push(builder.text_piece("\u{2003}\u{2003}", off.clone(), None));
-    pieces.push(if current + 1 < count { builder.text_piece("Next  ›", nav.clone(), link(current + 1)) } else { builder.text_piece("Next  ›", off, None) });
-    let start = pieces.first().map(|piece| piece.source().start).unwrap_or(0);
-    builder.newline();
-    let end = builder.page.text.len();
-    let mut paragraph = para(pieces, 1.6, em);
-    paragraph.align = TextAlign::Center;
-    builder.item(ItemKind::Text(vec![paragraph]), start..end, 0.45 * em, 0.9 * em, 0.0);
     builder.card = card_was;
 }
 

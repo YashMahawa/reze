@@ -88,12 +88,12 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         match decoration {
             LiveDecoration::Callout(range, kind) => {
                 let accent = callout_accent(palette, kind);
-                page.cards.push(Card { kind: CardKind::Callout { accent, icon: (flavor == Flavor::Live).then(|| read::callout_icon(kind)) }, fill: read::callout_fill(palette, accent) });
+                page.cards.push(Card { kind: CardKind::Callout { accent, icon: (flavor == Flavor::Live).then(|| read::callout_icon(kind)) }, fill: read::callout_fill(palette, accent), parent: None });
                 card_ranges.push((range.clone(), page.cards.len() - 1));
             }
             LiveDecoration::Quote(range) => {
                 let fill = read::mix(palette.surface, palette.muted, if palette.dark { 0.10 } else { 0.06 });
-                page.cards.push(Card { kind: CardKind::Quote { accent: Palette::alpha(palette.muted, 0.7) }, fill });
+                page.cards.push(Card { kind: CardKind::Quote { accent: Palette::alpha(palette.muted, 0.7) }, fill, parent: None });
                 card_ranges.push((range.clone(), page.cards.len() - 1));
             }
             LiveDecoration::HeadingRule(range) => heading_rules.push(range.clone()),
@@ -386,7 +386,7 @@ fn code_wells(page: &mut Page, text: &str, palette: &Palette) {
         let fence = line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
         if fence && open.is_none() {
             if page.items[index].card.is_none() {
-                page.cards.push(Card { kind: CardKind::Code { fill: palette.code_bg, border: palette.code_border }, fill: palette.code_bg });
+                page.cards.push(Card { kind: CardKind::Code { fill: palette.code_bg, border: palette.code_border }, fill: palette.code_bg, parent: None });
                 open = Some(page.cards.len() - 1);
             }
         }

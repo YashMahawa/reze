@@ -163,10 +163,11 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 rect(&mut svg, x, *y, *w, *h, *fill, 22.0);
                 let (stroke, _) = color(*border);
                 let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="22" fill="none" stroke="{stroke}"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
-                let track_w = (*w - 36.0).max(0.0);
+                let track_w = (*w - 40.0).max(0.0);
                 if track_w > 0.0 {
+                    rect(&mut svg, x + 20.0, *y + 15.0, track_w, 4.0, Hsla { a: 0.16, ..*accent }, 2.0);
                     let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0).min(track_w);
-                    rect(&mut svg, x + 18.0, *y + 12.0, fill_w, 4.0, *accent, 2.0);
+                    rect(&mut svg, x + 20.0, *y + 15.0, fill_w, 4.0, *accent, 2.0);
                 }
             }
         }
@@ -187,6 +188,20 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 image(&mut svg, x + (placed.width - w) / 2.0, placed.y, *w, *h, picture);
             }
             (Placed::Rule, ItemKind::Rule { color: line }) => rect(&mut svg, x, placed.y, placed.width, 1.0, *line, 0.0),
+            (Placed::StepNav(_), ItemKind::StepNav(nav)) => {
+                let prev_bg = if nav.current > 0 { Hsla { a: 0.10, ..nav.muted } } else { Hsla { a: 0.04, ..nav.muted } };
+                rect(&mut svg, x, placed.y, 96.0, 36.0, prev_bg, 18.0);
+                rect(&mut svg, x + placed.width - 88.0, placed.y, 88.0, 36.0, if nav.current + 1 < nav.count { nav.primary } else { Hsla { a: 0.04, ..nav.muted } }, 18.0);
+                if nav.count <= 15 {
+                    let total_w: f32 = (0..nav.count).map(|i| if i == nav.current { 22.0 } else { 6.0 }).sum::<f32>() + 8.0 * nav.count.saturating_sub(1) as f32;
+                    let mut dx = x + (placed.width - total_w) / 2.0;
+                    for index in 0..nav.count {
+                        let dw = if index == nav.current { 22.0 } else { 6.0 };
+                        rect(&mut svg, dx, placed.y + 15.0, dw, 6.0, if index == nav.current { nav.primary } else { Hsla { a: 0.42, ..nav.muted } }, 3.0);
+                        dx += dw + 8.0;
+                    }
+                }
+            }
             (Placed::Table { columns, rows }, ItemKind::Table(table)) => {
                 let total_w = columns.last().map_or(0.0, |(left, w)| left + w);
                 let total_h = rows.last().map_or(0.0, |(row_top, h, _)| row_top + h);

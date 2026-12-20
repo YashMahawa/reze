@@ -41,14 +41,20 @@ fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
         items: source.items[range].to_vec(),
         ..Page::default()
     };
-    let mut previous = None;
+    let mut map: Vec<(usize, usize)> = Vec::new();
     for item in &mut page.items {
         if let Some(index) = item.card {
-            if previous != Some(index) {
-                page.cards.push(source.cards[index].clone());
-                previous = Some(index);
-            }
-            item.card = Some(page.cards.len() - 1);
+            let mapped = if let Some((_, to)) = map.iter().find(|(from, _)| *from == index) {
+                *to
+            } else {
+                let mut cloned = source.cards[index].clone();
+                cloned.parent = cloned.parent.and_then(|p| map.iter().find(|(from, _)| *from == p).map(|(_, to)| *to));
+                let to = page.cards.len();
+                page.cards.push(cloned);
+                map.push((index, to));
+                to
+            };
+            item.card = Some(mapped);
         }
         item.above *= ratio;
         item.below *= ratio;
@@ -63,11 +69,7 @@ fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
                     resize(&mut cell.paragraph, ratio);
                 }
             }
-            ItemKind::Figure {
-                natural,
-                view: None,
-                ..
-            } => {
+            ItemKind::Figure { natural, .. } => {
                 natural.0 *= ratio;
                 natural.1 *= ratio;
             }
@@ -122,7 +124,8 @@ fn a_drag_keeps_source_ranges_and_only_copies_visible_cards() {
     page.cards = vec![
         Card {
             kind: CardKind::Properties { fill },
-            fill
+            fill,
+            parent: None,
         };
         5
     ];

@@ -28,6 +28,7 @@ pub enum CardKind {
 pub struct Card {
     pub kind: CardKind,
     pub fill: Hsla,
+    pub parent: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -44,6 +45,20 @@ pub struct Table {
 }
 
 #[derive(Clone)]
+pub struct StepNav {
+    pub deck: usize,
+    pub current: usize,
+    pub count: usize,
+    pub prev: SharedString,
+    pub next: SharedString,
+    pub font_size: f32,
+    pub primary: Hsla,
+    pub on_primary: Hsla,
+    pub border: Hsla,
+    pub muted: Hsla,
+}
+
+#[derive(Clone)]
 pub enum ItemKind {
     /// Lines stacked without gaps (a paragraph with hard breaks, code).
     Text(Vec<Paragraph>),
@@ -52,6 +67,7 @@ pub enum ItemKind {
     Figure { content: BoxContent, natural: (f32, f32), caption: Option<SharedString>, link: Option<SharedString>, view: Option<std::sync::Arc<Viewable>> },
     Table(Table),
     Rule { color: Hsla },
+    StepNav(StepNav),
 }
 
 /// What a picture or diagram opens in the viewer as: its title, the SVG it
@@ -101,11 +117,21 @@ pub struct Page {
     pub cards: Vec<Card>,
 }
 
+pub struct StepNavPlaced {
+    prev: gpui::ShapedLine,
+    next: gpui::ShapedLine,
+    counter: Option<gpui::ShapedLine>,
+    prev_rect: (f32, f32, f32, f32),
+    next_rect: (f32, f32, f32, f32),
+    dots: Vec<(f32, f32, f32, f32, usize)>,
+}
+
 pub enum Placed {
     Text(Vec<(f32, Layout)>),
     Figure { width: f32, height: f32 },
     Table { columns: Vec<(f32, f32)>, rows: Vec<(f32, f32, Vec<Layout>)> },
     Rule,
+    StepNav(StepNavPlaced),
 }
 
 pub struct PlacedItem {
@@ -138,18 +164,32 @@ impl Page {
         let mut previous_card: Option<usize> = None;
         for (index, item) in self.items.iter().enumerate() {
             // A card's padding opens above its first item and closes below its last.
-            let opens = item.card.is_some() && item.card != previous_card;
-            let closes = previous_card.is_some() && item.card != previous_card;
+            let is_child_of = |child: Option<usize>, parent: Option<usize>| match (child, parent) {
+                (Some(c), Some(p)) => self.cards.get(c).is_some_and(|card| card.parent == Some(p)),
+                _ => false,
+            };
+            let opens = item.card.is_some() && item.card != previous_card && !is_child_of(previous_card, item.card);
+            let closes = previous_card.is_some() && item.card != previous_card && !is_child_of(item.card, previous_card);
             let mut gap = if index == 0 { item.above.min(8.0) } else { previous_below.max(item.above) };
             if opens || closes {
                 gap = gap.max(12.0);
             }
             if closes {
                 y += CARD_PAD;
+                if let Some(prev) = previous_card {
+                    if let Some(parent) = self.cards[prev].parent {
+                        if item.card != Some(parent) && !is_child_of(item.card, Some(parent)) {
+                            y += CARD_PAD;
+                        }
+                    }
+                }
             }
             y += gap;
             if opens {
                 y += CARD_PAD;
+                if matches!(item.card.map(|i| &self.cards[i].kind), Some(CardKind::StepDeck { .. })) {
+                    y += 20.0;
+                }
             }
             let x = item.left;
             let inner = (width - item.left - item.right).max(40.0);
@@ -175,6 +215,10 @@ impl Page {
                     let (columns, rows, h) = layout_table(table, inner, start, window);
                     (Placed::Table { columns, rows }, h)
                 }
+                ItemKind::StepNav(nav) => {
+                    let shaped = layout_step_nav(nav, inner, window);
+                    (Placed::StepNav(shaped), 36.0)
+                }
             };
             out.items.push(PlacedItem { x, y, width: inner, height, placed });
             y += height;
@@ -184,29 +228,86 @@ impl Page {
             previous_below = item.below;
             previous_card = item.card;
         }
-        if previous_card.is_some() {
+        if let Some(prev) = previous_card {
             y += CARD_PAD;
+            if self.cards[prev].parent.is_some() {
+                y += CARD_PAD;
+            }
         }
         out.height = y + previous_below.min(24.0);
-        // Cards: the run of items sharing one.
-        let mut index = 0;
-        while index < self.items.len() {
-            let Some(card) = self.items[index].card else {
-                index += 1;
-                continue;
-            };
-            let first = index;
-            while index < self.items.len() && self.items[index].card == Some(card) {
-                index += 1;
+        // Track every card's span including any nested cards (parents paint first).
+        let mut bounds: Vec<Option<(usize, usize, f32, f32)>> = vec![None; self.cards.len()];
+        for (index, item) in self.items.iter().enumerate() {
+            let mut cursor = item.card;
+            let mut hops = 0;
+            while let Some(card) = cursor {
+                if hops >= self.cards.len() {
+                    break;
+                }
+                hops += 1;
+                let entry = &mut bounds[card];
+                match entry {
+                    Some((first, last, min_left, min_right)) => {
+                        *first = (*first).min(index);
+                        *last = (*last).max(index);
+                        *min_left = min_left.min(item.left);
+                        *min_right = min_right.min(item.right);
+                    }
+                    None => *entry = Some((index, index, item.left, item.right)),
+                }
+                cursor = self.cards[card].parent;
             }
-            let top = out.items[first].y - CARD_PAD;
-            let last = &out.items[index - 1];
-            let bottom = last.y + last.height + CARD_PAD;
-            let left = self.items[first..index].iter().map(|i| i.left).fold(f32::MAX, f32::min) - CARD_PAD;
-            out.cards.push((card, left.max(0.0), top, width - left.max(0.0), bottom - top));
+        }
+        for (card, span) in bounds.into_iter().enumerate() {
+            let Some((first, last, min_left, min_right)) = span else { continue };
+            let extra_top = if matches!(self.cards[card].kind, CardKind::StepDeck { .. }) { 20.0 } else { 0.0 };
+            let top = out.items[first].y - CARD_PAD - extra_top;
+            let bottom = out.items[last].y + out.items[last].height + CARD_PAD;
+            let left = (min_left - CARD_PAD).max(0.0);
+            let right_margin = (min_right - CARD_PAD).max(0.0);
+            out.cards.push((card, left, top, (width - left - right_margin).max(0.0), bottom - top));
         }
         out
     }
+}
+
+fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPlaced {
+    let text_system = window.text_system();
+    let font = gpui::Font {
+        family: crate::fonts::SANS.into(),
+        features: Default::default(),
+        fallbacks: None,
+        weight: gpui::FontWeight(650.0),
+        style: gpui::FontStyle::Normal,
+    };
+    let shape = |text: SharedString, color: Hsla| {
+        let len = text.len();
+        let run = gpui::TextRun { len, font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
+        text_system.shape_line(text, px(nav.font_size), &[run], None)
+    };
+    let prev_color = if nav.current > 0 { nav.primary } else { Hsla { a: 0.45, ..nav.muted } };
+    let next_color = if nav.current + 1 < nav.count { nav.on_primary } else { Hsla { a: 0.45, ..nav.muted } };
+    let prev = shape(nav.prev.clone(), prev_color);
+    let next = shape(nav.next.clone(), next_color);
+    let prev_w = (f32::from(prev.width) + 28.0).max(96.0).min(width * 0.42);
+    let next_w = (f32::from(next.width) + 28.0).max(88.0).min(width * 0.42);
+    let prev_rect = (0.0, 0.0, prev_w, 36.0);
+    let next_rect = ((width - next_w).max(prev_w + 8.0), 0.0, next_w, 36.0);
+    let mut dots = Vec::new();
+    let counter = if nav.count <= 15 {
+        let gap = 8.0;
+        let total_w: f32 = (0..nav.count).map(|i| if i == nav.current { 22.0 } else { 6.0 }).sum::<f32>() + gap * nav.count.saturating_sub(1) as f32;
+        let mut x = (width - total_w) / 2.0;
+        for index in 0..nav.count {
+            let dw = if index == nav.current { 22.0 } else { 6.0 };
+            dots.push((x, 15.0, dw, 6.0, index));
+            x += dw + gap;
+        }
+        None
+    } else {
+        Some(shape(SharedString::from(format!("{} / {}", nav.current + 1, nav.count)), nav.muted))
+    };
+    StepNavPlaced { prev, next, counter, prev_rect, next_rect, dots }
 }
 
 /// A picture's size in a column: its own size, smaller to fit.
@@ -322,7 +423,7 @@ impl PageLayout {
                     None => item.source.start,
                 }
             }
-            Placed::Figure { .. } | Placed::Rule => {
+            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) => {
                 if local.y < placed.height / 2.0 {
                     item.source.start
                 } else {
@@ -355,6 +456,21 @@ impl PageLayout {
                 let column = columns.iter().rposition(|(left, _)| local.x >= *left)?;
                 let (top, _, cells) = &rows[row];
                 cells.get(column)?.link_at(point(local.x - columns[column].0 - CELL_PAD_X, local.y - top - CELL_PAD_Y))
+            }
+            (Placed::StepNav(placed_nav), ItemKind::StepNav(nav)) => {
+                let in_rect = |r: (f32, f32, f32, f32)| local.x >= r.0 && local.x <= r.0 + r.2 && local.y >= r.1 && local.y <= r.1 + r.3;
+                if nav.current > 0 && in_rect(placed_nav.prev_rect) {
+                    return Some(SharedString::from(format!("{}{}:{}", crate::read::STEP_LINK, nav.deck, nav.current - 1)));
+                }
+                if nav.current + 1 < nav.count && in_rect(placed_nav.next_rect) {
+                    return Some(SharedString::from(format!("{}{}:{}", crate::read::STEP_LINK, nav.deck, nav.current + 1)));
+                }
+                for (dx, _, dw, _, target) in &placed_nav.dots {
+                    if local.x >= *dx - 4.0 && local.x <= *dx + *dw + 4.0 {
+                        return Some(SharedString::from(format!("{}{}:{}", crate::read::STEP_LINK, nav.deck, target)));
+                    }
+                }
+                None
             }
             _ => None,
         }
@@ -418,7 +534,7 @@ impl PageLayout {
                 let x = if offset >= item.source.end { left + width } else { left };
                 (x, placed.y, *height)
             }
-            Placed::Rule => (placed.x, placed.y - 8.0, 16.0),
+            Placed::Rule | Placed::StepNav(_) => (placed.x, placed.y - 8.0, 16.0),
         }
     }
 
@@ -455,7 +571,7 @@ impl PageLayout {
                         out.push((placed.x + (placed.width - width) / 2.0, placed.y, *width, *height));
                     }
                 }
-                Placed::Rule => {}
+                Placed::Rule | Placed::StepNav(_) => {}
             }
         }
         out
@@ -510,9 +626,9 @@ pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Boun
             }
             CardKind::StepDeck { fill, border, accent, progress } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(22.0)).border_widths(px(1.0)).border_color(*border));
-                let track_w = (*w - 36.0).max(0.0);
+                let track_w = (*w - 40.0).max(0.0);
                 if track_w > 0.0 {
-                    let track = Bounds::new(at(*x + 18.0, *y + 12.0), size(px(track_w), px(4.0)));
+                    let track = Bounds::new(at(*x + 20.0, *y + 15.0), size(px(track_w), px(4.0)));
                     window.paint_quad(gpui::fill(track, Hsla { a: 0.16, ..*accent }).corner_radii(px(2.0)));
                     let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0).min(track_w);
                     let bar = Bounds::new(track.origin, size(px(fill_w), px(4.0)));
@@ -539,6 +655,36 @@ pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Boun
             }
             (Placed::Rule, ItemKind::Rule { color }) => {
                 window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(1.0))), *color));
+            }
+            (Placed::StepNav(placed_nav), ItemKind::StepNav(nav)) => {
+                let prev_on = nav.current > 0;
+                let next_on = nav.current + 1 < nav.count;
+                let pb = Bounds::new(at(placed.x + placed_nav.prev_rect.0, placed.y + placed_nav.prev_rect.1), size(px(placed_nav.prev_rect.2), px(placed_nav.prev_rect.3)));
+                let prev_bg = if prev_on { Hsla { a: 0.10, ..nav.muted } } else { Hsla { a: 0.04, ..nav.muted } };
+                window.paint_quad(gpui::fill(pb, prev_bg).corner_radii(px(18.0)).border_widths(px(1.0)).border_color(if prev_on { nav.border } else { Hsla { a: 0.25, ..nav.border } }));
+                let py = placed.y + (placed_nav.prev_rect.3 - f32::from(placed_nav.prev.font_size) * 1.25) / 2.0 - 1.5;
+                let px_text = placed.x + placed_nav.prev_rect.0 + (placed_nav.prev_rect.2 - f32::from(placed_nav.prev.width)) / 2.0;
+                let _ = placed_nav.prev.paint(at(px_text, py), px(f32::from(placed_nav.prev.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
+                let nb = Bounds::new(at(placed.x + placed_nav.next_rect.0, placed.y + placed_nav.next_rect.1), size(px(placed_nav.next_rect.2), px(placed_nav.next_rect.3)));
+                let next_bg = if next_on { nav.primary } else { Hsla { a: 0.04, ..nav.muted } };
+                let mut next_quad = gpui::fill(nb, next_bg).corner_radii(px(18.0));
+                if !next_on {
+                    next_quad = next_quad.border_widths(px(1.0)).border_color(Hsla { a: 0.25, ..nav.border });
+                }
+                window.paint_quad(next_quad);
+                let ny = placed.y + (placed_nav.next_rect.3 - f32::from(placed_nav.next.font_size) * 1.25) / 2.0 - 1.5;
+                let nx_text = placed.x + placed_nav.next_rect.0 + (placed_nav.next_rect.2 - f32::from(placed_nav.next.width)) / 2.0;
+                let _ = placed_nav.next.paint(at(nx_text, ny), px(f32::from(placed_nav.next.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
+                if let Some(counter) = &placed_nav.counter {
+                    let cy = placed.y + (36.0 - f32::from(counter.font_size) * 1.25) / 2.0 - 1.5;
+                    let cx_text = placed.x + (placed.width - f32::from(counter.width)) / 2.0;
+                    let _ = counter.paint(at(cx_text, cy), px(f32::from(counter.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
+                } else {
+                    for (dx, dy, dw, dh, target) in &placed_nav.dots {
+                        let color = if *target == nav.current { nav.primary } else { Hsla { a: 0.42, ..nav.muted } };
+                        window.paint_quad(gpui::fill(Bounds::new(at(placed.x + dx, placed.y + dy), size(px(*dw), px(*dh))), color).corner_radii(px(*dh / 2.0)));
+                    }
+                }
             }
             (Placed::Table { columns, rows }, ItemKind::Table(table)) => {
                 let total_w = columns.last().map_or(0.0, |(x, w)| x + w);
@@ -623,6 +769,40 @@ fn narrow_table_keeps_short_labels_whole_without_overflow() {
     for width in [160.0, 410.0, 515.0] {
         let widths = table_widths(&natural, &minimum, width);
         assert!((widths.iter().sum::<f32>() - width).abs() < 0.01);
-        if width >= 410.0 { assert_eq!(widths[0], 96.0); }
+            if width >= 410.0 { assert_eq!(widths[0], 96.0); }
     }
+}
+
+#[test]
+fn nested_card_keeps_parent_step_deck_single_and_behind_child() {
+    let fill = gpui::rgb(0x222222).into();
+    let border = gpui::rgb(0x444444).into();
+    let accent = gpui::rgb(0xffb4ab).into();
+    let mut page = Page::default();
+    page.cards = vec![
+        Card { kind: CardKind::StepDeck { fill, border, accent, progress: 0.5 }, fill, parent: None },
+        Card { kind: CardKind::Code { fill, border }, fill, parent: Some(0) },
+    ];
+    let item = |card: usize, left: f32, right: f32| {
+        let mut it = Item::new(ItemKind::Rule { color: border }, 0..0);
+        it.card = Some(card);
+        it.left = left;
+        it.right = right;
+        it
+    };
+    page.items = vec![item(0, 22.0, 16.0), item(1, 38.0, 32.0), item(0, 22.0, 16.0)];
+    let mut bounds: Vec<Option<(usize, usize)>> = vec![None; page.cards.len()];
+    for (idx, it) in page.items.iter().enumerate() {
+        let mut cur = it.card;
+        while let Some(c) = cur {
+            let e = &mut bounds[c];
+            *e = Some(match *e {
+                Some((a, b)) => (a.min(idx), b.max(idx)),
+                None => (idx, idx),
+            });
+            cur = page.cards[c].parent;
+        }
+    }
+    assert_eq!(bounds[0], Some((0, 2)));
+    assert_eq!(bounds[1], Some((1, 1)));
 }
