@@ -108,6 +108,8 @@ pub struct Workspace {
     /// shown on it, and its subscription. Made when the page first opens.
     pub setting_sliders: Vec<(&'static str, Entity<gpui_material_components::SliderState>, f64, Subscription)>,
     _subscriptions: Vec<Subscription>,
+    /// This window's tabs in `session.json`, beside every other window's.
+    session_slot: crate::session_store::Slot,
 }
 
 impl Workspace {
@@ -184,6 +186,7 @@ impl Workspace {
             zoom_slider,
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
+            session_slot: crate::session_store::Slot::new(),
         };
         for path in paths {
             this.open_path(&path, window, cx);
@@ -542,7 +545,9 @@ impl Workspace {
         }
     }
 
-    /// Keep the session and unsaved drafts, as GTK does after each change.
+    /// Keep the session and unsaved drafts, as GTK does after each change:
+    /// this window's tabs go to the session store, which writes them with
+    /// every other window's a moment later, off the UI thread.
     fn persist(&self, cx: &App) {
         let tabs: Vec<crate::session::Tab> = self
             .tabs
@@ -552,7 +557,7 @@ impl Workspace {
                 crate::session::Tab { path: view.path.clone(), draft: view.dirty().then(|| view.text.clone()) }
             })
             .collect();
-        crate::session::write(&[crate::session::Window { tabs, active: self.active }]);
+        self.session_slot.publish(crate::session::Window { tabs, active: self.active });
     }
 
     // ---- Folder ---------------------------------------------------------------

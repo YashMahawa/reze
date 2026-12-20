@@ -37,6 +37,7 @@ mod repair_panel;
 mod richtext;
 mod settings;
 mod seed_picker;
+mod session_store;
 mod settings_panel;
 mod sidebar_icon;
 mod snapshot;
@@ -191,6 +192,8 @@ fn main() {
         agents::restore();
         // The bridge's discovery record and any tunnel go with the app.
         cx.on_app_quit(|_| {
+            // Every window's tabs, before the windows are torn down.
+            crate::session_store::quit();
             reze_services::cloud_mcp::shutdown();
             reze_services::agent_bridge::stop();
             async {}

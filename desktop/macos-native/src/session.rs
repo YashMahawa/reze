@@ -24,7 +24,8 @@ pub struct Window {
     pub active: usize,
 }
 
-fn file() -> Option<PathBuf> {
+/// Where the session is kept.
+pub fn file() -> Option<PathBuf> {
     crate::theme::config_dir().map(|dir| dir.join(FILE))
 }
 
@@ -41,6 +42,23 @@ pub fn read() -> Vec<Window> {
 }
 
 fn write_to(path: &Path, windows: &[Window]) -> std::io::Result<()> {
+    let Some(json) = encode(windows) else {
+        return match std::fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let partial = path.with_extension("json.partial");
+    std::fs::write(&partial, json)?;
+    std::fs::rename(&partial, path)
+}
+
+/// The session file's text for `windows`: only the tabs worth keeping;
+/// `None` when no window has any, so the file is removed instead.
+pub fn encode(windows: &[Window]) -> Option<String> {
     let windows: Vec<Value> = windows
         .iter()
         .map(kept)
@@ -54,18 +72,7 @@ fn write_to(path: &Path, windows: &[Window]) -> std::io::Result<()> {
             json!({ "active": window.active, "tabs": tabs })
         })
         .collect();
-    if windows.is_empty() {
-        return match std::fs::remove_file(path) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        };
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let partial = path.with_extension("json.partial");
-    std::fs::write(&partial, json!({ "version": 1, "windows": windows }).to_string())?;
-    std::fs::rename(&partial, path)
+    (!windows.is_empty()).then(|| json!({ "version": 1, "windows": windows }).to_string())
 }
 
 /// A window as it is worth keeping: an Untitled note only with words in
