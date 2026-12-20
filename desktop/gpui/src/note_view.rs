@@ -98,6 +98,15 @@ pub struct Pane {
     scroll_frame: Option<Instant>,
     source_lines: Vec<usize>,
     preview: Option<crate::zoom_preview::Preview>,
+    /// The wide block (table, formula) under the pointer: its indicator
+    /// shows, and in Read the arrow keys pan it (GTK's `wide::HOVERED`).
+    wide_hover: Option<usize>,
+    /// The wide block last scrolled or left, and when: its indicator
+    /// lingers, then fades.
+    wide_poke: Option<(usize, Instant)>,
+    /// A drag along a wide block's indicator: the block, where the
+    /// pointer started across the page, and the offset then.
+    wide_drag: Option<(usize, f32, f32)>,
 }
 
 pub(crate) struct FigureDetail {
@@ -1749,6 +1758,9 @@ impl NoteView {
             PaneKind::Editor => &mut self.editor,
             PaneKind::Reader => &mut self.reader,
         };
+        // Wide blocks keep their sideways offsets across a new layout,
+        // magnified with the page on zoom.
+        let shift_ratio = pane.built.as_ref().filter(|old| old.size > 0 && key.size > 0).map_or(1.0, |old| key.size as f32 / old.size as f32);
         let reflow = pane.built.as_ref().is_some_and(|old| {
             old.revision == key.revision && old.flavor == key.flavor
                 && old.active == key.active && (old.size != key.size || (pane.column - width).abs() >= 0.25)
@@ -1790,7 +1802,8 @@ impl NoteView {
         let width_key = (width * 4.0) as u32;
         if rebuilt || pane.laid_out != Some((key.revision, width_key)) {
             pane.preview = None;
-            let layout = pane.page.layout(width, window);
+            let mut layout = pane.page.layout(width, window);
+            layout.shift = std::mem::take(&mut pane.layout.shift).into_iter().map(|(index, shift)| (index, shift * shift_ratio)).collect();
             if reflow && pane.scroll_target.is_none() {
                 let centre = pane.zoom_focus.take().unwrap_or(f32::from(pane.viewport.size.height) * 0.5 - TOP_PAD);
                 pane.scroll = pane.layout.reflow_scroll(&layout, pane.scroll, centre);
@@ -1864,6 +1877,14 @@ impl NoteView {
         self.hover_link = None;
         window.focus(&self.focus, cx);
         let at = self.page_point(kind, event.position);
+        // A press on a wide block's indicator strip drags it sideways (GTK).
+        let pane = self.pane_mut(kind);
+        if let Some(index) = pane.layout.wide_strip_at(at) {
+            pane.wide_drag = Some((index, at.x, pane.layout.shift_at(index)));
+            self.wide_poke(kind, index, cx);
+            cx.notify();
+            return;
+        }
         // A shown table's Copy button: the table as Markdown.
         if let Some((pane_kind, index)) = self.hover_table.filter(|(pane_kind, _)| *pane_kind == kind) {
             let pane = self.pane(pane_kind);
@@ -1985,6 +2006,18 @@ impl NoteView {
     fn mouse_move(&mut self, kind: PaneKind, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if event.pressed_button.is_none() {
             self.hover(kind, event.position, cx);
+            self.wide_hover(kind, event.position, cx);
+        }
+        if let Some((index, from_x, from)) = self.pane(kind).wide_drag.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
+            let at = self.page_point(kind, event.position);
+            let pane = self.pane_mut(kind);
+            if let Some(placed) = pane.layout.items.get(index) {
+                let next = crate::page::wide_drag(from, at.x - from_x, placed.overflow(), placed.width);
+                if pane.layout.set_shift(index, next) {
+                    cx.notify();
+                }
+            }
+            return;
         }
         if self.selecting != Some(kind) || event.pressed_button != Some(MouseButton::Left) {
             return;
@@ -1998,8 +2031,13 @@ impl NoteView {
         }
     }
 
-    fn mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, _cx: &mut Context<Self>) {
+    fn mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         self.selecting = None;
+        for kind in [PaneKind::Editor, PaneKind::Reader] {
+            if let Some((index, ..)) = self.pane_mut(kind).wide_drag.take() {
+                self.wide_poke(kind, index, cx);
+            }
+        }
     }
 
     fn zoom_focus(&mut self, kind: PaneKind, position: Point<Pixels>) {
@@ -2053,6 +2091,10 @@ impl NoteView {
                     });
                 }));
             }
+            return;
+        }
+        let line = f32::from(window.line_height());
+        if self.wide_wheel(kind, event, line, cx) {
             return;
         }
         // A sideways two-finger swipe over a step deck turns its step (GTK
@@ -2112,6 +2154,87 @@ impl NoteView {
             self.sync_split(kind);
         }
         cx.notify();
+    }
+
+    /// A sideways scroll (or Shift+wheel) over a wide block scrolls just
+    /// that block; a vertical one still scrolls the page (GTK's
+    /// `wide::make` wheel). `line`: the pixels a wheel line moves.
+    fn wide_wheel(&mut self, kind: PaneKind, event: &ScrollEvent, line: f32, cx: &mut Context<Self>) -> bool {
+        let (dx, dy) = match event.delta {
+            ScrollDelta::Pixels(delta) => {
+                let speed = crate::reading::touchpad_speed();
+                (f32::from(delta.x) * speed, f32::from(delta.y) * speed)
+            }
+            ScrollDelta::Lines(lines) => (lines.x * line * 3.0, lines.y * line * 3.0),
+        };
+        // Shift turns a plain wheel sideways (where the platform has not
+        // already); otherwise only a mostly sideways scroll is the block's.
+        let sideways = if event.modifiers.shift {
+            if dx != 0.0 { dx } else { dy }
+        } else if dx.abs() >= dy.abs() {
+            dx
+        } else {
+            0.0
+        };
+        if sideways == 0.0 || !sideways.is_finite() {
+            return false;
+        }
+        let at = self.page_point(kind, event.position);
+        let pane = self.pane_mut(kind);
+        let Some(index) = pane.layout.wide_at(at) else { return false };
+        let shift = pane.layout.shift_at(index);
+        // Content follows the fingers: a swipe left shows what is right.
+        pane.layout.set_shift(index, shift - sideways);
+        self.wide_poke(kind, index, cx);
+        cx.notify();
+        true
+    }
+
+    /// Show wide block `index`'s indicator now; it lingers, then fades.
+    fn wide_poke(&mut self, kind: PaneKind, index: usize, cx: &mut Context<Self>) {
+        self.pane_mut(kind).wide_poke = Some((index, Instant::now()));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(crate::page::WIDE_LINGER + Duration::from_millis(16)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
+    /// The wide block under the pointer, as it moves (no button held).
+    fn wide_hover(&mut self, kind: PaneKind, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let at = self.page_point(kind, position);
+        let over = self.pane(kind).layout.wide_at(at);
+        let before = self.pane(kind).wide_hover;
+        if over == before {
+            return;
+        }
+        self.pane_mut(kind).wide_hover = over;
+        if let Some(left) = before {
+            // Its indicator lingers after the pointer leaves.
+            self.wide_poke(kind, left, cx);
+        }
+        cx.notify();
+    }
+
+    /// In Read, Left/Right/Home/End pan the wide block under the pointer
+    /// (GTK's `wide::keys_pan_hovered`: a read-only view's arrows move no
+    /// caret). Whether a block took the key.
+    fn wide_key(&mut self, pan: crate::page::Pan, cx: &mut Context<Self>) -> bool {
+        if self.visible_mode() != Mode::Read {
+            return false;
+        }
+        let pane = &mut self.reader;
+        let Some(index) = pane.wide_hover else { return false };
+        let Some(placed) = pane.layout.items.get(index) else { return false };
+        let overflow = placed.overflow();
+        if overflow <= 0.0 {
+            return false;
+        }
+        let next = crate::page::wide_pan(pan, pane.layout.shift_at(index), overflow, placed.width);
+        pane.layout.set_shift(index, next);
+        self.wide_poke(PaneKind::Reader, index, cx);
+        cx.notify();
+        true
     }
 
     /// GTK's Split scroll sync: the other side shows the block at the top
@@ -2216,7 +2339,7 @@ impl NoteView {
     }
 
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
-        if self.step_key(Some(-1), false, cx) {
+        if self.wide_key(crate::page::Pan::Back, cx) || self.step_key(Some(-1), false, cx) {
             return;
         }
         if self.selection.is_empty() {
@@ -2227,7 +2350,7 @@ impl NoteView {
     }
 
     fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
-        if self.step_key(Some(1), false, cx) {
+        if self.wide_key(crate::page::Pan::Forward, cx) || self.step_key(Some(1), false, cx) {
             return;
         }
         if self.selection.is_empty() {
@@ -2278,7 +2401,7 @@ impl NoteView {
     }
 
     fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
-        if self.step_key(None, true, cx) {
+        if self.wide_key(crate::page::Pan::Start, cx) || self.step_key(None, true, cx) {
             return;
         }
         let caret = self.caret();
@@ -2289,7 +2412,7 @@ impl NoteView {
     }
 
     fn end(&mut self, _: &End, _: &mut Window, cx: &mut Context<Self>) {
-        if self.step_key(None, false, cx) {
+        if self.wide_key(crate::page::Pan::End, cx) || self.step_key(None, false, cx) {
             return;
         }
         self.move_to(self.line_end(self.caret()), cx);
@@ -3071,7 +3194,24 @@ impl Element for PageElement {
                     }
                 }
             }
-            crate::page::paint(page, layout, origin, bounds, window, cx, |index| {
+            // Wide blocks: the indicator of the one hovered or dragged, or
+            // the one last scrolled while it lingers (index in the painted
+            // layout, which while zooming is a slice of the page).
+            let held = pane.wide_drag.map(|(index, ..)| index).or(pane.wide_hover);
+            let indicator = held.map(|index| (index, true)).or_else(|| pane.wide_poke.map(|(index, _)| (index, false))).and_then(|(index, held)| {
+                let since = pane.wide_poke.filter(|(poked, _)| *poked == index).map(|(_, at)| at.elapsed());
+                let shown = crate::page::wide_indicator_opacity(held, since, crate::theme::expressive());
+                let local = match &pane.preview {
+                    Some(preview) => index.checked_sub(preview.first_item)?,
+                    None => index,
+                };
+                (shown > 0.0).then_some((local, shown))
+            });
+            if indicator.is_some_and(|(_, shown)| shown < 1.0) {
+                window.request_animation_frame();
+            }
+            let wide = crate::page::WideLook { paper: palette.surface, accent: palette.primary, indicator };
+            crate::page::paint(page, layout, origin, bounds, window, cx, &wide, |index| {
                 // A drag lays out only a slice. Reuse its sharp pixels without
                 // launching new raster jobs or confusing local and page indices.
                 let Some(preview) = &pane.preview else {

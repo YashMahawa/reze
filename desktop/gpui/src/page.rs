@@ -185,11 +185,15 @@ pub struct Item {
     /// In Read: where the block it shows starts in the note's Markdown,
     /// for Split's scroll sync.
     pub anchor: Option<usize>,
+    /// A figure that keeps its natural width past the column and scrolls
+    /// sideways instead of shrinking (a display formula, GTK's
+    /// `wide::make`). Tables always may.
+    pub scrolls: bool,
 }
 
 impl Item {
     pub fn new(kind: ItemKind, source: Range<usize>) -> Self {
-        Self { kind, source, above: 0.0, below: 0.0, left: 0.0, right: 0.0, card: None, underline: None, anchor: None }
+        Self { kind, source, above: 0.0, below: 0.0, left: 0.0, right: 0.0, card: None, underline: None, anchor: None, scrolls: false }
     }
 }
 
@@ -238,6 +242,196 @@ impl PlacedItem {
         let inside = offset.clamp(0.0, self.height.max(0.0));
         next.y + inside / self.height.max(1.0) * next.height + (offset - inside)
     }
+
+    /// How much wider than the column a wide block is (a table, or a
+    /// formula that keeps its size), or 0 when it fits.
+    pub fn overflow(&self) -> f32 {
+        let content = match &self.placed {
+            Placed::Table { columns, .. } => columns.last().map_or(0.0, |(x, w)| x + w),
+            Placed::Figure { width, .. } => *width,
+            _ => return 0.0,
+        };
+        let over = content - self.width;
+        if over > WIDE_MIN { over } else { 0.0 }
+    }
+
+    /// The block's own height, without the scroll indicator's room.
+    pub fn content_height(&self) -> f32 {
+        if self.overflow() > 0.0 { (self.height - WIDE_ROOM).max(0.0) } else { self.height }
+    }
+}
+
+// ---- Wide blocks (GTK's `wide.rs`) ------------------------------------------
+//
+// A table whose columns cannot fit, or a display formula wider than the
+// column, keeps its size and scrolls sideways on its own: a sideways (or
+// Shift+wheel) scroll moves just that block, Left/Right/Home/End pan the
+// hovered one in Read, edge fades show there is more, and a slim accent bar
+// under it shows how far it is scrolled. One mechanism for both: an offset
+// per item (`PageLayout::shift`), applied when painting and hit-testing.
+
+/// Overflow below this (rounding) is no overflow.
+const WIDE_MIN: f32 = 0.5;
+/// How far the content fades out at an edge with more beyond it.
+pub const WIDE_FADE: f32 = 28.0;
+/// Room under an overflowing block for its scroll indicator.
+pub const WIDE_ROOM: f32 = 9.0;
+/// The indicator's thickness.
+const WIDE_BAR: f32 = 3.0;
+/// How long the indicator stays after the pointer leaves or a scroll ends.
+pub const WIDE_LINGER: std::time::Duration = std::time::Duration::from_millis(1000);
+/// Then it fades out over this long (GTK: about 250 ms).
+const WIDE_FADE_OUT: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// A sideways offset kept inside `0..=overflow` (0 for a block that fits).
+pub fn clamp_shift(shift: f32, overflow: f32) -> f32 {
+    if overflow <= 0.0 || !shift.is_finite() {
+        0.0
+    } else {
+        shift.clamp(0.0, overflow)
+    }
+}
+
+/// The edge fades' strengths (left, right), 0 to 1: each grows in over the
+/// first `WIDE_FADE` pixels scrolled from its end, so it comes and goes
+/// smoothly (GTK's `Fade::snapshot`).
+pub fn wide_fades(shift: f32, overflow: f32) -> (f32, f32) {
+    if overflow <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let shift = clamp_shift(shift, overflow);
+    ((shift / WIDE_FADE).clamp(0.0, 1.0), ((overflow - shift) / WIDE_FADE).clamp(0.0, 1.0))
+}
+
+/// The indicator's place under a block `page` wide: (x from the block's
+/// left, length). Its length is the share in view, its place how far the
+/// block is scrolled.
+pub fn wide_indicator(shift: f32, overflow: f32, page: f32) -> (f32, f32) {
+    let upper = page + overflow.max(0.0);
+    let length = if upper > 0.0 { (page * page / upper).max(24.0).min(page) } else { page };
+    let x = if overflow > 0.0 { (page - length) * clamp_shift(shift, overflow) / overflow } else { 0.0 };
+    (x, length)
+}
+
+/// The offset after dragging the indicator `dx` from where it was at
+/// `from`: the bar follows the pointer, the content moves by its ratio.
+pub fn wide_drag(from: f32, dx: f32, overflow: f32, page: f32) -> f32 {
+    clamp_shift(from + dx * (page + overflow) / page.max(1.0), overflow)
+}
+
+/// A key that pans a wide block.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pan {
+    Back,
+    Forward,
+    Start,
+    End,
+}
+
+/// The offset after `pan` (GTK's `wide::pan`: a fifth of the block, 40 to
+/// 160 px, a step).
+pub fn wide_pan(pan: Pan, shift: f32, overflow: f32, page: f32) -> f32 {
+    let step = (page * 0.2).clamp(40.0, 160.0);
+    let next = match pan {
+        Pan::Back => shift - step,
+        Pan::Forward => shift + step,
+        Pan::Start => 0.0,
+        Pan::End => overflow,
+    };
+    clamp_shift(next, overflow)
+}
+
+/// The indicator's opacity: full while `held` (hovered, dragged) and for
+/// `WIDE_LINGER` after it was last poked (`since`), then fading out
+/// (at once with reduced motion).
+pub fn wide_indicator_opacity(held: bool, since: Option<std::time::Duration>, animate: bool) -> f32 {
+    if held {
+        return 1.0;
+    }
+    let Some(since) = since else { return 0.0 };
+    if since < WIDE_LINGER {
+        return 1.0;
+    }
+    if !animate {
+        return 0.0;
+    }
+    let out = (since - WIDE_LINGER).as_secs_f32() / WIDE_FADE_OUT.as_secs_f32();
+    (1.0 - out).clamp(0.0, 1.0)
+}
+
+/// What painting wide blocks needs from the view: the page's paper (the
+/// fades blend into it and any cards on it), the accent for the indicator,
+/// and the block whose indicator shows (index in the painted layout) with
+/// its opacity.
+pub struct WideLook {
+    pub paper: Hsla,
+    pub accent: Hsla,
+    pub indicator: Option<(usize, f32)>,
+}
+
+/// The colour behind `item`: the paper under the cards it sits on.
+fn backdrop(page: &Page, item: &Item, paper: Hsla) -> Hsla {
+    let mut chain: Vec<&Card> = Vec::new();
+    let mut cursor = item.card;
+    while let Some(index) = cursor {
+        let Some(card) = page.cards.get(index) else { break };
+        if chain.len() > page.cards.len() {
+            break;
+        }
+        chain.push(card);
+        cursor = card.parent;
+    }
+    chain.iter().rev().fold(paper, |under, card| {
+        let fill = match &card.kind {
+            CardKind::Code { fill, .. } | CardKind::Properties { fill, .. } | CardKind::StepDeck { fill, .. } => *fill,
+            CardKind::Callout { .. } | CardKind::Quote { .. } => card.fill,
+        };
+        under.blend(fill)
+    })
+}
+
+/// A wide block's edge fades over its content (the backdrop's colour from
+/// clear to the fade's strength: GTK's alpha mask over a plain backdrop)
+/// and its indicator in the room under it. `view`: the block's visible
+/// window, its content `content_h` tall.
+#[allow(clippy::too_many_arguments)]
+fn paint_wide_edges(view: Bounds<Pixels>, content_h: f32, shift: f32, overflow: f32, back: Hsla, accent: Hsla, shown: f32, window: &mut Window) {
+    let page = f32::from(view.size.width);
+    let (left, right) = wide_fades(shift, overflow);
+    let reach = WIDE_FADE.min(page / 2.0);
+    let clear = Hsla { a: 0.0, ..back };
+    if left > 0.0 {
+        let bounds = Bounds::new(view.origin, size(px(reach), px(content_h)));
+        let from = Hsla { a: back.a * left, ..back };
+        window.paint_quad(gpui::fill(bounds, gpui::linear_gradient(90.0, gpui::linear_color_stop(from, 0.0), gpui::linear_color_stop(clear, 1.0))));
+    }
+    if right > 0.0 {
+        let bounds = Bounds::new(point(view.origin.x + px(page - reach), view.origin.y), size(px(reach), px(content_h)));
+        let to = Hsla { a: back.a * right, ..back };
+        window.paint_quad(gpui::fill(bounds, gpui::linear_gradient(90.0, gpui::linear_color_stop(clear, 0.0), gpui::linear_color_stop(to, 1.0))));
+    }
+    if shown > 0.0 {
+        let (x, length) = wide_indicator(shift, overflow, page);
+        let y = content_h + (WIDE_ROOM - WIDE_BAR) / 2.0;
+        let bar = Bounds::new(point(view.origin.x + px(x), view.origin.y + px(y)), size(px(length), px(WIDE_BAR)));
+        // The accent, so it never reads as a table rule.
+        window.paint_quad(gpui::fill(bar, Hsla { a: 0.6 * shown * accent.a, ..accent }).corner_radii(px(WIDE_BAR / 2.0)));
+    }
+}
+
+/// Where a figure `width` wide starts across its item, in the block's own
+/// (unscrolled) coordinates: centred when it fits, at the start when wide.
+fn figure_left(placed: &PlacedItem, width: f32) -> f32 {
+    if width - placed.width > WIDE_MIN { 0.0 } else { (placed.width - width) / 2.0 }
+}
+
+/// `rect` cut to the visible part of a wide block (`left..right` across),
+/// or `None` when it is all scrolled away.
+fn clip_across(rect: (f32, f32, f32, f32), left: f32, right: f32) -> Option<(f32, f32, f32, f32)> {
+    let (x, y, w, h) = rect;
+    let start = x.max(left);
+    let end = (x + w).min(right);
+    (end > start).then_some((start, y, end - start, h))
 }
 
 /// A page laid out at a width.
@@ -248,6 +442,10 @@ pub struct PageLayout {
     pub items: Vec<PlacedItem>,
     /// Card rectangles (x, y, w, h) with the card's index.
     pub cards: Vec<(usize, f32, f32, f32, f32)>,
+    /// How far each wide block (by item index) is scrolled sideways. Only
+    /// these offsets change on a sideways scroll, never the layout; read
+    /// through `shift_at`, which clamps them to the block's overflow.
+    pub shift: std::collections::HashMap<usize, f32>,
 }
 
 pub const CARD_PAD: f32 = 16.0;
@@ -333,13 +531,18 @@ impl Page {
                     (Placed::Text(lines), h)
                 }
                 ItemKind::Figure { natural, .. } => {
-                    let (w, h) = fit(*natural, inner);
-                    (Placed::Figure { width: w, height: h }, h)
+                    // A display formula keeps its size and scrolls (never
+                    // shrunk); a picture fits the column.
+                    let (w, h) = if item.scrolls && natural.0 > 0.0 && natural.1 > 0.0 { *natural } else { fit(*natural, inner) };
+                    let room = if w - inner > WIDE_MIN { WIDE_ROOM } else { 0.0 };
+                    (Placed::Figure { width: w, height: h }, h + room)
                 }
                 ItemKind::Rule { .. } => (Placed::Rule, 1.0),
                 ItemKind::Table(table) => {
                     let (columns, rows, h) = layout_table(table, inner, start, window);
-                    (Placed::Table { columns, rows }, h)
+                    let total = columns.last().map_or(0.0, |(x, w)| x + w);
+                    let room = if total - inner > WIDE_MIN { WIDE_ROOM } else { 0.0 };
+                    (Placed::Table { columns, rows }, h + room)
                 }
                 ItemKind::StepNav(nav) => {
                     let shaped = layout_step_nav(nav, inner, window);
@@ -563,8 +766,16 @@ fn layout_table(table: &Table, width: f32, start: usize, window: &mut Window) ->
             let layout = richtext::layout(&cell.paragraph, 10_000.0, start, window);
             let used = layout.lines.iter().map(|l| l.fragments.last().map_or(0.0, |f| f.x + f.width)).fold(0.0, f32::max);
             natural[column] = natural[column].max(used + 2.0 * CELL_PAD_X);
+            // GTK's word cap: a word wider than about 16 em (260 px at
+            // 16 px) breaks by characters; a formula or picture never
+            // shrinks, so the table scrolls instead.
+            let cap = 16.25 * cell.paragraph.empty_size.max(1.0);
             for fragment in layout.lines.iter().flat_map(|line| &line.fragments) {
-                minimum[column] = minimum[column].max(fragment.width + 2.0 * CELL_PAD_X);
+                let width = match fragment.kind {
+                    richtext::FragmentKind::Text { .. } => fragment.width.min(cap),
+                    _ => fragment.width,
+                };
+                minimum[column] = minimum[column].max(width + 2.0 * CELL_PAD_X);
             }
         }
     }
@@ -593,6 +804,47 @@ fn layout_table(table: &Table, width: f32, start: usize, window: &mut Window) ->
 }
 
 impl PageLayout {
+    /// How far wide block `index` is scrolled sideways (0 for any other).
+    pub fn shift_at(&self, index: usize) -> f32 {
+        let Some(placed) = self.items.get(index) else { return 0.0 };
+        clamp_shift(self.shift.get(&index).copied().unwrap_or(0.0), placed.overflow())
+    }
+
+    /// Scroll wide block `index` to `shift` (clamped); whether it moved.
+    pub fn set_shift(&mut self, index: usize, shift: f32) -> bool {
+        let Some(overflow) = self.items.get(index).map(PlacedItem::overflow) else { return false };
+        let before = self.shift_at(index);
+        let next = clamp_shift(shift, overflow);
+        if next > 0.0 {
+            self.shift.insert(index, next);
+        } else {
+            self.shift.remove(&index);
+        }
+        (next - before).abs() > 0.01
+    }
+
+    /// The wide block (one wider than the column) under page point `at`,
+    /// its indicator's room included.
+    pub fn wide_at(&self, at: Point<f32>) -> Option<usize> {
+        let index = self.item_at(at.y)?;
+        let placed = &self.items[index];
+        let inside = at.y >= placed.y && at.y <= placed.y + placed.height && at.x >= placed.x && at.x <= placed.x + placed.width;
+        (inside && placed.overflow() > 0.0).then_some(index)
+    }
+
+    /// The wide block whose indicator strip (the room under it) is at `at`.
+    pub fn wide_strip_at(&self, at: Point<f32>) -> Option<usize> {
+        let index = self.wide_at(at)?;
+        let placed = &self.items[index];
+        (at.y >= placed.y + placed.content_height()).then_some(index)
+    }
+
+    /// Where figure `index`, `width` wide, starts on the page, scrolled.
+    fn figure_x(&self, index: usize, width: f32) -> f32 {
+        let placed = &self.items[index];
+        placed.x + figure_left(placed, width) - self.shift_at(index)
+    }
+
     /// The item under page point `at` (or the nearest one above it).
     pub fn item_at(&self, y: f32) -> Option<usize> {
         if self.items.is_empty() {
@@ -632,7 +884,8 @@ impl PageLayout {
         let Some(index) = self.item_at(at.y) else { return 0 };
         let placed = &self.items[index];
         let item = &page.items[index];
-        let local = point(at.x - placed.x, at.y - placed.y);
+        // In the block's own coordinates: a wide block's scroll undone.
+        let local = point(at.x - placed.x + self.shift_at(index), at.y - placed.y);
         match &placed.placed {
             Placed::Text(lines) => {
                 if local.y < 0.0 {
@@ -667,7 +920,11 @@ impl PageLayout {
         if at.y < placed.y || at.y > placed.y + placed.height {
             return None;
         }
-        let local = point(at.x - placed.x, at.y - placed.y);
+        // A wide block's hidden part is not under the pointer.
+        if placed.overflow() > 0.0 && (at.x < placed.x || at.x > placed.x + placed.width) {
+            return None;
+        }
+        let local = point(at.x - placed.x + self.shift_at(index), at.y - placed.y);
         match (&placed.placed, &page.items[index].kind) {
             (Placed::Text(lines), _) => {
                 let line = lines.iter().rposition(|(top, _)| local.y >= *top)?;
@@ -675,7 +932,7 @@ impl PageLayout {
                 layout.link_at(point(local.x, local.y - top))
             }
             (Placed::Figure { width, .. }, ItemKind::Figure { link, .. }) => {
-                let left = (placed.width - width) / 2.0;
+                let left = figure_left(placed, *width);
                 (local.x >= left && local.x <= left + width).then(|| link.clone()).flatten()
             }
             (Placed::Table { columns, rows }, _) => {
@@ -782,7 +1039,8 @@ impl PageLayout {
     pub fn table_copy_rect(&self, index: usize) -> Option<(f32, f32, f32)> {
         let placed = self.items.get(index)?;
         let Placed::Table { columns, .. } = &placed.placed else { return None };
-        let width = columns.last().map_or(0.0, |(x, w)| x + w);
+        // A wide table's button sits over its visible corner.
+        let width = columns.last().map_or(0.0, |(x, w)| x + w).min(placed.width);
         // Beside a narrow table, over a full-width one's corner (GTK).
         let x = if placed.width - width >= TABLE_COPY + 2.0 * TABLE_COPY_INSET {
             placed.x + width + TABLE_COPY_INSET
@@ -801,8 +1059,10 @@ impl PageLayout {
         let (Placed::Figure { width, .. }, ItemKind::Figure { content, link: None, view: Some(view), .. }) = (&placed.placed, &page.items[index].kind) else {
             return None;
         };
-        let left = placed.x + (placed.width - width) / 2.0;
-        if at.x < left || at.x > left + width {
+        let left = self.figure_x(index, *width);
+        // A wide formula is seen only through its block's window.
+        let (from, to) = if placed.overflow() > 0.0 { (placed.x, placed.x + placed.width) } else { (left, left + width) };
+        if at.x < from || at.x > to {
             return None;
         }
         let image = match content {
@@ -822,6 +1082,7 @@ impl PageLayout {
             .unwrap_or(0);
         let Some(placed) = self.items.get(index) else { return (0.0, 0.0, 20.0) };
         let item = &page.items[index];
+        let shift = self.shift_at(index);
         match &placed.placed {
             Placed::Text(lines) => {
                 let line = lines
@@ -837,14 +1098,14 @@ impl PageLayout {
                     for (column, cell) in cells.iter().enumerate() {
                         if offset >= cell.source.start && offset <= cell.source.end {
                             let caret = cell.caret(offset, false);
-                            return (placed.x + columns[column].0 + CELL_PAD_X + caret.x, placed.y + top + CELL_PAD_Y + caret.y, caret.height);
+                            return (placed.x - shift + columns[column].0 + CELL_PAD_X + caret.x, placed.y + top + CELL_PAD_Y + caret.y, caret.height);
                         }
                     }
                 }
                 (placed.x, placed.y, placed.height.min(24.0))
             }
             Placed::Figure { width, height } => {
-                let left = placed.x + (placed.width - width) / 2.0;
+                let left = placed.x + figure_left(placed, *width) - shift;
                 let x = if offset >= item.source.end { left + width } else { left };
                 (x, placed.y, *height)
             }
@@ -872,17 +1133,30 @@ impl PageLayout {
                     }
                 }
                 Placed::Table { columns, rows } => {
+                    // Only the visible part of a wide table.
+                    let left = placed.x - self.shift_at(index);
+                    let wide = placed.overflow() > 0.0;
                     for (top, _, cells) in rows {
                         for (column, cell) in cells.iter().enumerate() {
                             for (x, y, w, h) in richtext::range_rects(cell, range.clone()) {
-                                out.push((placed.x + columns[column].0 + CELL_PAD_X + x, placed.y + top + CELL_PAD_Y + y, w, h));
+                                let rect = (left + columns[column].0 + CELL_PAD_X + x, placed.y + top + CELL_PAD_Y + y, w, h);
+                                if !wide {
+                                    out.push(rect);
+                                } else if let Some(rect) = clip_across(rect, placed.x, placed.x + placed.width) {
+                                    out.push(rect);
+                                }
                             }
                         }
                     }
                 }
                 Placed::Figure { width, height } => {
                     if range.start <= item.source.start && range.end >= item.source.end {
-                        out.push((placed.x + (placed.width - width) / 2.0, placed.y, *width, *height));
+                        let rect = (self.figure_x(index, *width), placed.y, *width, *height);
+                        if placed.overflow() <= 0.0 {
+                            out.push(rect);
+                        } else if let Some(rect) = clip_across(rect, placed.x, placed.x + placed.width) {
+                            out.push(rect);
+                        }
                     }
                 }
                 Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {}
@@ -893,9 +1167,14 @@ impl PageLayout {
 }
 
 /// Paint the page with its top left at `origin`, only what meets `clip`.
+/// Wide blocks paint scrolled by their `layout.shift`, clipped to the
+/// column, with `wide`'s edge fades and indicator.
+#[allow(clippy::too_many_arguments)]
 pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Bounds<Pixels>,
-    window: &mut Window, cx: &mut App, detail: impl Fn(usize) -> Option<&'a BoxContent>) {
+    window: &mut Window, cx: &mut App, wide: &WideLook, detail: impl Fn(usize) -> Option<&'a BoxContent>) {
     let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
+    // A wide block's window: its column, content and indicator room.
+    let window_of = |placed: &PlacedItem| Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(placed.height)));
     let visible = |y: f32, h: f32| !(origin.y + px(y) > clip.bottom() || origin.y + px(y + h) < clip.top());
     for (card, x, y, w, h) in &layout.cards {
         if !visible(*y, *h) {
@@ -963,20 +1242,29 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 }
             }
             (Placed::Figure { width, height }, ItemKind::Figure { content, frame, .. }) => {
-                let bounds = Bounds::new(at(placed.x + (placed.width - width) / 2.0, placed.y), size(px(*width), px(*height)));
+                let bounds = Bounds::new(at(layout.figure_x(index, *width), placed.y), size(px(*width), px(*height)));
                 let radius = px(if frame.is_some() { FRAME_RADIUS } else { 8.0 });
-                if matches!(content, BoxContent::Image(None) | BoxContent::Empty) {
-                    window.paint_quad(gpui::fill(bounds, gpui::hsla(0.0, 0.0, 0.5, 0.08)).corner_radii(radius));
-                }
-                match (frame, detail(index).unwrap_or(content)) {
-                    (Some(_), BoxContent::Image(Some(image))) => {
-                        let _ = window.paint_image(bounds, bounds, gpui::Corners::all(radius), image.clone(), 0, false);
+                let overflow = placed.overflow();
+                let mask = (overflow > 0.0).then(|| gpui::ContentMask { bounds: window_of(placed) });
+                let picture = detail(index).unwrap_or(content);
+                window.with_content_mask(mask, |window| {
+                    if matches!(content, BoxContent::Image(None) | BoxContent::Empty) {
+                        window.paint_quad(gpui::fill(bounds, gpui::hsla(0.0, 0.0, 0.5, 0.08)).corner_radii(radius));
                     }
-                    (_, content) => richtext::paint_box(content, bounds, window),
-                }
-                if let Some(edge) = frame {
-                    window.paint_quad(gpui::outline(bounds, *edge, gpui::BorderStyle::Solid).corner_radii(radius));
-                }
+                    match (frame, picture) {
+                        (Some(_), BoxContent::Image(Some(image))) => {
+                            let _ = window.paint_image(bounds, bounds, gpui::Corners::all(radius), image.clone(), 0, false);
+                        }
+                        (_, content) => richtext::paint_box(content, bounds, window),
+                    }
+                    if let Some(edge) = frame {
+                        window.paint_quad(gpui::outline(bounds, *edge, gpui::BorderStyle::Solid).corner_radii(radius));
+                    }
+                    if overflow > 0.0 {
+                        let shown = wide.indicator.filter(|(shown_at, _)| *shown_at == index).map_or(0.0, |(_, shown)| shown);
+                        paint_wide_edges(window_of(placed), *height, layout.shift_at(index), overflow, backdrop(page, item, wide.paper), wide.accent, shown, window);
+                    }
+                });
             }
             (Placed::StepHead(placed_head), ItemKind::StepHead(head)) => {
                 let rect = |r: (f32, f32, f32, f32)| Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));
@@ -1056,28 +1344,43 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             (Placed::Table { columns, rows }, ItemKind::Table(table)) => {
                 let total_w = columns.last().map_or(0.0, |(x, w)| x + w);
                 let total_h = rows.last().map_or(0.0, |(y, h, _)| y + h);
-                let frame = Bounds::new(at(placed.x, placed.y), size(px(total_w), px(total_h)));
-                for (row_index, (top, h, cells)) in rows.iter().enumerate() {
-                    let header = table.rows[row_index].first().is_some_and(|cell| cell.header);
-                    if header {
-                        let radius = px(14.0);
-                        let top_radius = if row_index == 0 { radius } else { px(0.0) };
-                        let bottom_radius = if row_index + 1 == rows.len() { radius } else { px(0.0) };
-                        let header = Bounds::new(at(placed.x, placed.y + top), size(px(total_w), px(*h)));
-                        window.paint_quad(gpui::fill(header, table.header_fill).corner_radii(gpui::Corners {
-                            top_left: top_radius, top_right: top_radius,
-                            bottom_left: bottom_radius, bottom_right: bottom_radius,
-                        }));
+                // A wide table paints scrolled, inside its column.
+                let overflow = placed.overflow();
+                let shift = layout.shift_at(index);
+                let x0 = placed.x - shift;
+                let mask = (overflow > 0.0).then(|| gpui::ContentMask { bounds: window_of(placed) });
+                window.with_content_mask(mask, |window| {
+                    let frame = Bounds::new(at(x0, placed.y), size(px(total_w), px(total_h)));
+                    for (row_index, (top, h, cells)) in rows.iter().enumerate() {
+                        let header = table.rows[row_index].first().is_some_and(|cell| cell.header);
+                        if header {
+                            let radius = px(14.0);
+                            let top_radius = if row_index == 0 { radius } else { px(0.0) };
+                            let bottom_radius = if row_index + 1 == rows.len() { radius } else { px(0.0) };
+                            let header = Bounds::new(at(x0, placed.y + top), size(px(total_w), px(*h)));
+                            window.paint_quad(gpui::fill(header, table.header_fill).corner_radii(gpui::Corners {
+                                top_left: top_radius, top_right: top_radius,
+                                bottom_left: bottom_radius, bottom_right: bottom_radius,
+                            }));
+                        }
+                        if row_index > 0 {
+                            window.paint_quad(gpui::fill(Bounds::new(at(x0, placed.y + top), size(px(total_w), px(1.0))), table.border));
+                        }
+                        for (column, cell) in cells.iter().enumerate() {
+                            let (left, width) = columns[column];
+                            // Columns scrolled out of view are skipped.
+                            if overflow > 0.0 && (left + width < shift || left > shift + placed.width) {
+                                continue;
+                            }
+                            richtext::paint(cell, at(x0 + left + CELL_PAD_X, placed.y + top + CELL_PAD_Y), clip, window, cx);
+                        }
                     }
-                    if row_index > 0 {
-                        window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y + top), size(px(total_w), px(1.0))), table.border));
+                    window.paint_quad(gpui::outline(frame, table.border, gpui::BorderStyle::Solid).corner_radii(px(14.0)));
+                    if overflow > 0.0 {
+                        let shown = wide.indicator.filter(|(shown_at, _)| *shown_at == index).map_or(0.0, |(_, shown)| shown);
+                        paint_wide_edges(window_of(placed), total_h, shift, overflow, backdrop(page, item, wide.paper), wide.accent, shown, window);
                     }
-                    for (column, cell) in cells.iter().enumerate() {
-                        let (left, _) = columns[column];
-                        richtext::paint(cell, at(placed.x + left + CELL_PAD_X, placed.y + top + CELL_PAD_Y), clip, window, cx);
-                    }
-                }
-                window.paint_quad(gpui::outline(frame, table.border, gpui::BorderStyle::Solid).corner_radii(px(14.0)));
+                });
             }
             _ => {}
         }
@@ -1141,6 +1444,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         height: 100.0,
         items: vec![PlacedItem { x: 10.0, y: 50.0, width: 200.0, height: 48.0, placed: Placed::Text(vec![(0.0, text)]) }],
         cards: Vec::new(),
+        shift: Default::default(),
     };
     let mut page = Page::default();
     page.items = vec![Item::new(ItemKind::Text(Vec::new()), 0..20)];
@@ -1171,41 +1475,131 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
 }
 
 /// Reserve the widest word or formula before distributing room for prose.
-/// If they cannot all fit, satisfy short columns first and share the rest
-/// equally. A single long equation should not split every row label.
+/// When even those cannot all fit, every column keeps its minimum and the
+/// table scrolls sideways (GTK's `balance` + `wide::make`): cells are never
+/// squashed below a word or formula.
 fn table_widths(natural: &[f32], minimum: &[f32], width: f32) -> Vec<f32> {
     let total: f32 = natural.iter().sum();
     if total <= width { return natural.to_vec(); }
     let needed: f32 = minimum.iter().sum();
     if needed > width {
-        let mut order: Vec<_> = (0..minimum.len()).collect();
-        order.sort_unstable_by(|&a, &b| minimum[a].total_cmp(&minimum[b]));
-        let mut remaining = width;
-        let mut widths = vec![0.0; minimum.len()];
-        for (i, column) in order.into_iter().enumerate() {
-            let share = remaining / (minimum.len() - i) as f32;
-            let allocated = minimum[column].max(2.0 * CELL_PAD_X + 10.0).min(share);
-            widths[column] = allocated;
-            remaining -= allocated;
-        }
-        return widths;
+        return minimum.iter().map(|min| min.max(2.0 * CELL_PAD_X + 10.0)).collect();
     }
     let fraction = (width - needed) / (total - needed);
     minimum.iter().zip(natural).map(|(min, max)| min + (max - min) * fraction).collect()
 }
 
 #[test]
-fn narrow_table_keeps_short_labels_whole_without_overflow() {
-    // DSA's tree table has short task labels next to wide recurrences.
-    assert_eq!(table_widths(&[300.0, 960.0], &[166.0, 510.0], 510.0), [166.0, 344.0]);
-    assert_eq!(table_widths(&[900.0, 240.0, 800.0], &[500.0, 90.0, 450.0], 510.0), [210.0, 90.0, 210.0]);
+fn narrow_table_keeps_words_and_formulas_whole_and_scrolls() {
+    // DSA's tree table has short task labels next to wide recurrences:
+    // they keep their minimums and the table scrolls (never squashed).
+    assert_eq!(table_widths(&[300.0, 960.0], &[166.0, 510.0], 510.0), [166.0, 510.0]);
+    assert_eq!(table_widths(&[900.0, 240.0, 800.0], &[500.0, 90.0, 450.0], 510.0), [500.0, 90.0, 450.0]);
     let natural = [96.0, 225.0, 960.0];
     let minimum = [96.0, 134.0, 180.0];
     for width in [160.0, 410.0, 515.0] {
         let widths = table_widths(&natural, &minimum, width);
-        assert!((widths.iter().sum::<f32>() - width).abs() < 0.01);
-        if width >= 410.0 { assert_eq!(widths[0], 96.0); }
+        // Columns that fit fill the column exactly; ones that cannot keep
+        // their minimums.
+        assert!((widths.iter().sum::<f32>() - width.max(410.0)).abs() < 0.01);
+        for (w, min) in widths.iter().zip(minimum) { assert!(*w >= min); }
+        assert_eq!(widths[0], 96.0);
     }
+}
+
+#[test]
+fn wide_offsets_clamp_to_the_overflow() {
+    assert_eq!(clamp_shift(30.0, 0.0), 0.0);
+    assert_eq!(clamp_shift(-5.0, 100.0), 0.0);
+    assert_eq!(clamp_shift(150.0, 100.0), 100.0);
+    assert_eq!(clamp_shift(f32::NAN, 100.0), 0.0);
+    assert_eq!(clamp_shift(42.0, 100.0), 42.0);
+}
+
+#[test]
+fn wide_fades_show_only_where_there_is_more() {
+    // A block that fits: no fades.
+    assert_eq!(wide_fades(0.0, 0.0), (0.0, 0.0));
+    // At the start only the right fades; at the end only the left.
+    assert_eq!(wide_fades(0.0, 200.0), (0.0, 1.0));
+    assert_eq!(wide_fades(200.0, 200.0), (1.0, 0.0));
+    // Both in the middle; each grows in over the first WIDE_FADE pixels.
+    assert_eq!(wide_fades(100.0, 200.0), (1.0, 1.0));
+    let (left, right) = wide_fades(WIDE_FADE / 2.0, 200.0);
+    assert!((left - 0.5).abs() < 1e-5 && right == 1.0);
+}
+
+#[test]
+fn wide_keys_and_indicator_follow_gtk() {
+    // A fifth of the block a step, 40 to 160 px.
+    assert_eq!(wide_pan(Pan::Forward, 0.0, 1000.0, 400.0), 80.0);
+    assert_eq!(wide_pan(Pan::Forward, 0.0, 1000.0, 100.0), 40.0);
+    assert_eq!(wide_pan(Pan::Forward, 0.0, 1000.0, 2000.0), 160.0);
+    assert_eq!(wide_pan(Pan::Back, 30.0, 1000.0, 400.0), 0.0);
+    assert_eq!(wide_pan(Pan::End, 30.0, 1000.0, 400.0), 1000.0);
+    assert_eq!(wide_pan(Pan::Start, 300.0, 1000.0, 400.0), 0.0);
+    assert_eq!(wide_pan(Pan::Forward, 990.0, 1000.0, 400.0), 1000.0);
+    // The bar's length is the share in view; it travels the whole width.
+    assert_eq!(wide_indicator(0.0, 300.0, 300.0), (0.0, 150.0));
+    assert_eq!(wide_indicator(300.0, 300.0, 300.0), (150.0, 150.0));
+    assert_eq!(wide_indicator(0.0, 100_000.0, 300.0).1, 24.0);
+    // Dragging the bar by its free travel scrolls the whole overflow.
+    assert_eq!(wide_drag(0.0, 150.0, 300.0, 300.0), 300.0);
+    assert_eq!(wide_drag(100.0, -1000.0, 300.0, 300.0), 0.0);
+}
+
+#[test]
+fn wide_indicator_lingers_then_fades() {
+    use std::time::Duration;
+    assert_eq!(wide_indicator_opacity(true, None, true), 1.0);
+    assert_eq!(wide_indicator_opacity(false, None, true), 0.0);
+    assert_eq!(wide_indicator_opacity(false, Some(Duration::from_millis(500)), true), 1.0);
+    let fading = wide_indicator_opacity(false, Some(WIDE_LINGER + WIDE_FADE_OUT / 2), true);
+    assert!((fading - 0.5).abs() < 0.01);
+    assert_eq!(wide_indicator_opacity(false, Some(WIDE_LINGER + WIDE_FADE_OUT), true), 0.0);
+    // Reduced motion: gone at once after the linger.
+    assert_eq!(wide_indicator_opacity(false, Some(WIDE_LINGER + Duration::from_millis(1)), false), 0.0);
+}
+
+#[test]
+fn wide_blocks_scroll_by_offset_and_hit_under_the_pointer() {
+    let wide = |x: f32, y: f32, content: f32| PlacedItem {
+        x, y, width: 400.0, height: 60.0 + WIDE_ROOM, placed: Placed::Figure { width: content, height: 60.0 },
+    };
+    let mut layout = PageLayout { width: 440.0, height: 400.0, ..Default::default() };
+    layout.items = vec![
+        PlacedItem { x: 20.0, y: 0.0, width: 400.0, height: 40.0, placed: Placed::Rule },
+        wide(20.0, 50.0, 1000.0),
+        // A formula that fits: centred, no overflow, never shifted.
+        PlacedItem { x: 20.0, y: 150.0, width: 400.0, height: 60.0, placed: Placed::Figure { width: 300.0, height: 60.0 } },
+    ];
+    assert_eq!(layout.items[1].overflow(), 600.0);
+    assert_eq!(layout.items[1].content_height(), 60.0);
+    assert_eq!(layout.items[2].overflow(), 0.0);
+    // Item under the pointer: only the wide block, inside its column and
+    // its indicator room; the strip is that room.
+    assert_eq!(layout.wide_at(point(100.0, 70.0)), Some(1));
+    assert_eq!(layout.wide_at(point(100.0, 20.0)), None);
+    assert_eq!(layout.wide_at(point(10.0, 70.0)), None);
+    assert_eq!(layout.wide_at(point(100.0, 170.0)), None);
+    assert_eq!(layout.wide_strip_at(point(100.0, 70.0)), None);
+    assert_eq!(layout.wide_strip_at(point(100.0, 115.0)), Some(1));
+    // Offsets clamp, and only a wide block takes one.
+    assert!(layout.set_shift(1, 250.0));
+    assert_eq!(layout.shift_at(1), 250.0);
+    assert!(!layout.set_shift(1, 250.0));
+    assert!(layout.set_shift(1, 5000.0));
+    assert_eq!(layout.shift_at(1), 600.0);
+    assert!(!layout.set_shift(2, 40.0));
+    assert_eq!(layout.shift_at(2), 0.0);
+    // A stale offset (the block got narrower) reads clamped.
+    layout.items[1].placed = Placed::Figure { width: 500.0, height: 60.0 };
+    assert_eq!(layout.shift_at(1), 100.0);
+    // The scrolled figure starts left of its column; the one that fits is centred.
+    assert_eq!(layout.figure_x(1, 500.0), 20.0 - 100.0);
+    assert_eq!(layout.figure_x(2, 300.0), 70.0);
+    assert_eq!(clip_across((0.0, 0.0, 100.0, 10.0), 20.0, 420.0), Some((20.0, 0.0, 80.0, 10.0)));
+    assert_eq!(clip_across((0.0, 0.0, 10.0, 10.0), 20.0, 420.0), None);
 }
 
 #[test]

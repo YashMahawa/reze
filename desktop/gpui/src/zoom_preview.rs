@@ -105,7 +105,13 @@ impl Preview {
         let first_item = range.start;
         let local = index.checked_sub(first_item)?;
         let page = section(source, range, ratio);
-        let layout = page.layout(width, window);
+        let mut layout = page.layout(width, window);
+        // Wide blocks keep their sideways offsets, magnified with the page.
+        let count = layout.items.len();
+        let shift = old.shift.iter()
+            .filter_map(|(&index, &shift)| Some((index.checked_sub(first_item).filter(|local| *local < count)?, shift * ratio)))
+            .collect();
+        layout.shift = shift;
         let item = layout.items.get(local)?;
         let scroll = if scroll == 0.0 {
             0.0

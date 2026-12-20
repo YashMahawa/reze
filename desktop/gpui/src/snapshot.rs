@@ -190,7 +190,9 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 }
             }
             (Placed::Figure { width: w, height: h }, ItemKind::Figure { content: BoxContent::Image(Some(picture)), .. }) => {
-                image(&mut svg, x + (placed.width - w) / 2.0, placed.y, *w, *h, picture);
+                // A wide formula starts at the column's start (it scrolls on screen).
+                let left = if *w > placed.width { 0.0 } else { (placed.width - w) / 2.0 };
+                image(&mut svg, x + left, placed.y, *w, *h, picture);
             }
             (Placed::Rule, ItemKind::Rule { color: line }) => rect(&mut svg, x, placed.y, placed.width, 1.0, *line, 0.0),
             (Placed::StepNav(layout), ItemKind::StepNav(nav)) => {
