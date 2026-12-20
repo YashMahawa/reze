@@ -189,7 +189,10 @@ impl<'a> Context<'a> {
     /// the shared engine off the main thread.
     pub fn formula(&mut self, tex: &str, display: bool, ink: Hsla, size: f32) -> (BoxContent, f32, f32, f32) {
         let ink_bytes = Palette::bytes(ink);
-        let key = FormulaKey::new(tex, display, f64::from(size), f64::from(self.scale), ink_bytes);
+        // GTK's colours: explicit `\color`s stay, only the default black
+        // follows the theme (`render_cache::formula_png_themed`).
+        let base = Palette::bytes(self.palette.text);
+        let key = FormulaKey::themed(tex, display, f64::from(size), f64::from(self.scale), ink_bytes, base);
         let metrics = match render_cache::lookup_engine(tex, display) {
             Got::Ready(image) => Some(render_cache::metrics(&image, f64::from(size))),
             Got::Failed => None,

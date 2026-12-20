@@ -48,7 +48,9 @@ pub fn png(png: &Arc<Png>) -> Option<Arc<RenderImage>> {
 // pages own pixels. A closed note must not leave its images pinned here.
 #[derive(Default)]
 struct FormulaPreview {
-    images: HashMap<(bool, [u8; 3]), HashMap<String, Weak<RenderImage>>>,
+    // Keyed by ink and page text colour too: a theme switch must not show
+    // the old colours while the new raster is drawn.
+    images: HashMap<(bool, [u8; 3], Option<[u8; 3]>), HashMap<String, Weak<RenderImage>>>,
     count: usize,
 }
 
@@ -58,14 +60,14 @@ impl FormulaPreview {
             self.images.clear();
             self.count = 0;
         }
-        let entries = self.images.entry((key.display, key.ink)).or_default();
+        let entries = self.images.entry((key.display, key.ink, key.base)).or_default();
         if entries.insert(key.tex, Arc::downgrade(image)).is_none() {
             self.count += 1;
         }
     }
 
     fn get(&self, key: &FormulaKey) -> Option<Arc<RenderImage>> {
-        self.images.get(&(key.display, key.ink))?.get(&key.tex)?.upgrade()
+        self.images.get(&(key.display, key.ink, key.base))?.get(&key.tex)?.upgrade()
     }
 }
 
@@ -94,6 +96,10 @@ fn formula_preview_tracks_ink_and_style_without_retaining_pixels() {
     assert!(cache.get(&key("x", false, 36.0, 255)).is_none());
     assert!(cache.get(&key("x", true, 36.0, 0)).is_none());
     assert!(cache.get(&key("y", true, 36.0, 255)).is_none());
+    let themed = |base| FormulaKey::themed("x", true, 36.0, 1.0, [255; 3], [base; 3]);
+    cache.remember(themed(230), &image);
+    assert!(Arc::ptr_eq(&cache.get(&themed(230)).unwrap(), &image));
+    assert!(cache.get(&themed(20)).is_none(), "a new page text colour waits for its own raster");
     drop(image);
     assert!(cache.get(&zoomed).is_none());
 }
