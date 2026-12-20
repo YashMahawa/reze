@@ -184,34 +184,60 @@ impl<T> Got<T> {
 struct Store {
     /// The engine's formulas by TeX and style (no size or colour).
     engine: HashMap<(String, bool), Option<Arc<FormulaImage>>>,
+    engine_order: VecDeque<(String, bool)>,
     formulas: HashMap<FormulaKey, Option<Arc<Png>>>,
+    formula_order: VecDeque<FormulaKey>,
     svgs: HashMap<SvgKey, Option<Arc<Svg>>>,
+    svg_order: VecDeque<SvgKey>,
     /// SVG texts by id, for raster jobs.
     svg_texts: HashMap<u64, Arc<Svg>>,
     rasters: HashMap<RasterKey, Option<Arc<Png>>>,
+    raster_order: VecDeque<RasterKey>,
     files: HashMap<FileKey, Option<Arc<Vec<u8>>>>,
+    file_order: VecDeque<FileKey>,
     /// Waiting, most wanted first, and the same jobs as a set.
     queue: VecDeque<Job>,
     queued: HashSet<Job>,
 }
 
+fn insert_ordered<K: Eq + Hash + Clone, V>(map: &mut HashMap<K, V>, order: &mut VecDeque<K>, key: K, value: V) {
+    if !map.contains_key(&key) {
+        order.push_back(key.clone());
+    }
+    map.insert(key, value);
+}
+
+fn evict_half<K: Eq + Hash, V>(map: &mut HashMap<K, V>, order: &mut VecDeque<K>, limit: usize) {
+    if map.len() <= limit {
+        return;
+    }
+    let keep = limit / 2;
+    while map.len() > keep {
+        let Some(key) = order.pop_front() else {
+            map.clear();
+            break;
+        };
+        map.remove(&key);
+    }
+}
+
 impl Store {
     fn trim(&mut self) {
-        if self.formulas.len() > MAX_PICTURES {
-            self.formulas.clear();
-        }
-        if self.rasters.len() > MAX_PICTURES / 8 {
-            self.rasters.clear();
-        }
-        if self.files.len() > 200 {
-            self.files.clear();
-        }
-        if self.engine.len() > 4 * MAX_PICTURES {
-            self.engine.clear();
-        }
+        evict_half(&mut self.formulas, &mut self.formula_order, MAX_PICTURES);
+        evict_half(&mut self.rasters, &mut self.raster_order, MAX_PICTURES / 8);
+        evict_half(&mut self.files, &mut self.file_order, 200);
+        evict_half(&mut self.engine, &mut self.engine_order, 4 * MAX_PICTURES);
         if self.svgs.len() > 1000 {
-            self.svgs.clear();
-            self.svg_texts.clear();
+            while self.svgs.len() > 500 {
+                let Some(key) = self.svg_order.pop_front() else {
+                    self.svgs.clear();
+                    self.svg_texts.clear();
+                    break;
+                };
+                if let Some(Some(svg)) = self.svgs.remove(&key) {
+                    self.svg_texts.remove(&svg.id);
+                }
+            }
         }
     }
 
@@ -389,7 +415,9 @@ fn draw_wrapped(wanted: &[(String, f64, String)]) {
                 .filter(|image| image.width <= width + 2.0)
                 .map(Arc::new)
                 .or_else(|| store.engine.get(&(tex.clone(), true)).cloned().flatten());
-            store.engine.insert((keyed.clone(), true), image);
+            let store = &mut *store;
+            let engine_key = (keyed.clone(), true);
+            insert_ordered(&mut store.engine, &mut store.engine_order, engine_key, image);
         }
     }
 }
@@ -425,7 +453,9 @@ fn draw_formulas(keys: &[FormulaKey]) {
     {
         let mut store = store();
         for (snippet, image) in unseen.into_iter().zip(typeset) {
-            store.engine.insert((snippet.tex, snippet.display), image.map(Arc::new));
+            let store = &mut *store;
+            let engine_key = (snippet.tex, snippet.display);
+            insert_ordered(&mut store.engine, &mut store.engine_order, engine_key, image.map(Arc::new));
         }
     }
     for key in keys {
@@ -435,7 +465,8 @@ fn draw_formulas(keys: &[FormulaKey]) {
         };
         let png = image.and_then(|image| formula_png(&image, key.size(), key.scale(), key.ink)).map(Arc::new);
         let mut store = store();
-        store.formulas.insert(key.clone(), png);
+        let store = &mut *store;
+        insert_ordered(&mut store.formulas, &mut store.formula_order, key.clone(), png);
         store.trim();
     }
 }
@@ -449,7 +480,8 @@ fn draw(job: &Job) {
             if let Some(svg) = &svg {
                 store.svg_texts.insert(svg.id, svg.clone());
             }
-            store.svgs.insert(key.clone(), svg);
+            let store = &mut *store;
+            insert_ordered(&mut store.svgs, &mut store.svg_order, key.clone(), svg);
             store.trim();
         }
         Job::Raster(key) => {
@@ -457,12 +489,16 @@ fn draw(job: &Job) {
             let size = (key.width as i64 as f64 / 100.0, key.height as i64 as f64 / 100.0);
             let png = svg_png(&svg.text, size, key.scale as i64 as f64 / 100.0).map(Arc::new);
             let mut store = store();
-            store.rasters.insert(key.clone(), png);
+            let store = &mut *store;
+            insert_ordered(&mut store.rasters, &mut store.raster_order, key.clone(), png);
             store.trim();
         }
         Job::File(key) => {
             let bytes = read_file(&key.path).filter(|bytes| !bytes.is_empty()).map(Arc::new);
-            store().files.insert(key.clone(), bytes);
+            let mut guard = store();
+            let store = &mut *guard;
+            insert_ordered(&mut store.files, &mut store.file_order, key.clone(), bytes);
+            store.trim();
         }
     }
 }
@@ -700,5 +736,22 @@ mod tests {
         run_now(vec![Job::Raster(raster.clone())]);
         let Got::Ready(png) = lookup_raster(&raster) else { panic!("raster") };
         assert_eq!((png.width, png.height), (80.0, 40.0));
+    }
+
+    #[test]
+    fn eviction_keeps_recent_entries_instead_of_clearing_all() {
+        let mut map = HashMap::new();
+        let mut order = VecDeque::new();
+        for i in 0..7 {
+            insert_ordered(&mut map, &mut order, i, i * 10);
+        }
+        // Re-inserting an existing key must not duplicate it in the FIFO queue.
+        insert_ordered(&mut map, &mut order, 6, 600);
+        assert_eq!(order.len(), 7);
+        evict_half(&mut map, &mut order, 6);
+        assert_eq!(map.len(), 3);
+        assert!(!map.contains_key(&0) && !map.contains_key(&3));
+        assert_eq!(map.get(&4), Some(&40));
+        assert_eq!(map.get(&6), Some(&600));
     }
 }
