@@ -1285,7 +1285,7 @@ impl NoteView {
             (_, Mode::Source | Mode::Split) => Some(Flavor::Source),
             _ => Some(Flavor::Live),
         };
-        let toggles = if flavor.is_none() {
+        let toggles = if flavor != Some(Flavor::Source) {
             use std::hash::{Hash, Hasher};
             let mut sorted: Vec<usize> = self.toggled.iter().copied().collect();
             sorted.sort_unstable();
@@ -1430,8 +1430,8 @@ impl NoteView {
         let pane = self.pane(kind);
         // Links: a click in Read, or with Ctrl/Cmd in the editor.
         let follow = kind == PaneKind::Reader || event.modifiers.secondary(cx);
-        if follow {
-            if let Some(link) = pane.layout.link_at(&pane.page, at) {
+        if let Some(link) = pane.layout.link_at(&pane.page, at) {
+            if follow || (self.mode == Mode::Live && link.starts_with(crate::read::STEP_LINK)) {
                 if let Some(number) = link.strip_prefix(crate::read::DETAILS_LINK).and_then(|n| n.parse::<usize>().ok()) {
                     // A summary or a foldable callout's title: show or hide it.
                     if !self.toggled.remove(&number) {

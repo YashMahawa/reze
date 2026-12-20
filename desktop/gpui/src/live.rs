@@ -77,6 +77,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
     // for coincident starts and visit each widget only once per layout.
     elements.sort_by_key(|element| element.range.start);
     let mut remaining = elements.as_slice();
+    let mut decks = 0;
     let touches = |range: &Range<usize>| active.start <= range.end && active.end >= range.start;
 
     // Cards from decorations, and per-line extras.
@@ -153,6 +154,32 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         remaining = &remaining[remaining.partition_point(|e| e.range.start < line.start)..];
         let (elements, rest) = remaining.split_at(remaining.partition_point(|e| e.range.start <= line.end));
         remaining = rest;
+        // Count even the deck being edited so following cards keep their
+        // own navigation state. A tap on the body reveals its source.
+        if let Some(element) = elements.iter().find(|e| matches!(e.element, LiveElement::Steps(_))) {
+            let number = decks;
+            decks += 1;
+            if !touches(&element.range) && line.start == element.range.start {
+                if let LiveElement::Steps(body) = &element.element {
+                    if let Some(deck) = smd_document::parse_steps(body) {
+                        let widget = read::live_deck(cx, &deck, number);
+                        let base = page.cards.len();
+                        page.cards.extend(widget.cards.into_iter().map(|mut card| {
+                            card.parent = card.parent.map(|id| base + id);
+                            card
+                        }));
+                        for mut item in widget.items {
+                            item.card = item.card.map(|id| base + id);
+                            rebase(&mut item, element.range.start);
+                            item.source = element.range.clone();
+                            page.items.push(item);
+                        }
+                        skip_until = element.range.end;
+                        continue;
+                    }
+                }
+            }
+        }
         // A widget that starts here and is not being edited replaces its lines.
         if let Some(element) = elements.iter().find(|e| e.element.display() && !touches(&e.range)) {
             if line.start == element.range.start || line_text[..element.range.start - line.start].trim().is_empty() {
@@ -655,5 +682,23 @@ fn live_reflows_soft_breaks_only_in_inactive_prose() {
         let page = build(text, mode, caret..caret, &mut cx);
         assert_eq!(page.items[0].source, 0..3);
         assert_eq!(page.items[1].source, 4..7);
+    }
+}
+
+#[test]
+fn live_decks_preserve_step_numbers_while_editing_an_earlier_deck() {
+    let deck = "```smd-steps\n# Demo\n## One\nA\n## Two\nB\n```";
+    let text = format!("{deck}\n\n{deck}\n\nEnd");
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    cx.steps.insert(1, 1);
+    for (caret, expected) in [(12, vec![(1, 1)]), (text.len(), vec![(0, 0), (1, 1)])] {
+        let page = build(&text, Flavor::Live, caret..caret, &mut cx);
+        let nav: Vec<_> = page.items.iter().filter_map(|item| match &item.kind {
+            ItemKind::StepNav(nav) => Some((nav.deck, nav.current)),
+            _ => None,
+        }).collect();
+        assert_eq!(nav, expected);
+        assert!(page.items.last().unwrap().card.is_none());
     }
 }

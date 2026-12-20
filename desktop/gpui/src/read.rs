@@ -886,6 +886,16 @@ fn code_block(builder: &mut Builder, block: &Block) {
     builder.card = card_was;
 }
 
+/// Render a single inactive Live widget through the same builder as Read.
+pub fn live_deck(cx: &mut Context, deck: &smd_document::StepDeck, number: usize) -> Page {
+    let mut builder = Builder {
+        cx, page: Page::default(), card: None, callout_title: false, anchor: None,
+        details_seen: 0, callouts_seen: 0, decks: number,
+    };
+    step_deck(&mut builder, deck);
+    builder.page
+}
+
 /// A step deck (`smd-steps`) as GTK's slide card: the title and intro,
 /// one step at a time with its label and full Markdown body, and Previous,
 /// dots and Next to move between steps.
