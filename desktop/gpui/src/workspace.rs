@@ -1394,8 +1394,10 @@ impl Workspace {
                     .rounded_full()
                     .border_1()
                     .border_color(p.outline)
+                    .relative()
                     .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.muted))
-                    .child(self.filter.clone()),
+                    .child(self.filter.clone())
+                    .child(crate::focus_ring::field(&self.filter, 24.0, cx)),
             )
             .child(
                 div()
@@ -1457,7 +1459,7 @@ impl Workspace {
                 .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
                 .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(18.0)).text_color(if on { p.on_primary_container } else { p.text }))
         };
-        let field_box = |child: Entity<TextField>| div().ui_row().items_center().h(px(42.0)).w(px(300.0)).px(px(16.0)).rounded_full().bg(p.surface_high).child(child);
+        let field_box = |child: Entity<TextField>| div().ui_row().items_center().h(px(42.0)).w(px(300.0)).px(px(16.0)).rounded_full().bg(p.surface_high).relative().child(child);
         let mut bar = div()
             .flex()
             .flex_col()
@@ -1473,7 +1475,7 @@ impl Workspace {
                     .ui_row()
                     .items_center()
                     .gap(px(6.0))
-                    .child(field_box(self.find.clone()))
+                    .child(field_box(self.find.clone()).child(crate::focus_ring::field(&self.find, 21.0, cx)))
                     .child(div().min_w(px(70.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(status))
                     .child(toggle("case", "MatchCase", options.case).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(0, cx))))
                     .child(toggle("word", "WholeWord", options.word).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(1, cx))))
@@ -1506,7 +1508,7 @@ impl Workspace {
                     .ui_row()
                     .items_center()
                     .gap(px(6.0))
-                    .child(field_box(self.replace.clone()))
+                    .child(field_box(self.replace.clone()).child(crate::focus_ring::field(&self.replace, 21.0, cx)))
                     .child(crate::chrome::text_button("replace-one", crate::i18n::tr("Replace"), &p, crate::chrome::act(cx, |this, _, cx| {
                         let with = this.replace.read(cx).text.clone();
                         if let Some(view) = this.current().cloned() {
@@ -1601,6 +1603,11 @@ impl Render for Workspace {
                 .w(px(320.0)).child(self.sidebar(cx))
         });
         let note = self.current().cloned();
+        // Strong focus rings: the note, when the keyboard is in use (GTK's
+        // `*:focus:focus-visible`), hugging the inside of its area.
+        let note_ring = note.as_ref().map(|view| {
+            crate::focus_ring::ring(view.read(cx).focus_handle(cx), crate::focus_ring::When::Keyboard, p.primary, 0.0, 0.0)
+        });
         let find = self.find_open.then(|| self.find_bar(cx));
         // The study bar slides in over the page: the Find bar moves down
         // with it, frame by frame, and back up as it leaves (GTK's
@@ -1770,6 +1777,7 @@ impl Render for Workspace {
                             .min_w(px(0.0))
                             .h_full()
                             .children(note)
+                            .children(note_ring)
                             // `occlude`: a click in the bar (e.g. into "Replace with") must not
                             // also reach the note under it and move its caret.
                             .children(find.map(|bar| div().id("find-bar").occlude().absolute().top(px(find_y)).ui_end(px(24.0)).child(bar))),

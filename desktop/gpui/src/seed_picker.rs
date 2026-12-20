@@ -437,7 +437,9 @@ impl Render for SeedPicker {
                             .rounded(px(12.0))
                             .border_1()
                             .border_color(if self.hex_error { gpui::Hsla::from(rgb(0xed5c5c)) } else { p.outline })
-                            .child(self.hex.clone()),
+                            .relative()
+                            .child(self.hex.clone())
+                            .child(crate::focus_ring::field(&self.hex, 12.0, cx)),
                     )
                     .child(reset),
             )

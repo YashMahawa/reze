@@ -293,7 +293,7 @@ impl Render for PythonPage {
                 .items_center()
                 .gap(px(8.0))
                 .p(px(8.0))
-                .child(div().flex_1().h(px(44.0)).px(px(14.0)).ui_row().items_center().rounded(px(14.0)).border_1().border_color(p.outline).child(self.spec.clone()))
+                .child(div().flex_1().h(px(44.0)).px(px(14.0)).ui_row().items_center().rounded(px(14.0)).border_1().border_color(p.outline).relative().child(self.spec.clone()).child(crate::focus_ring::field(&self.spec, 14.0, cx)))
                 .child(if busy.is_some() {
                     crate::chrome::text_button("python-stop", crate::i18n::tr("Stop"), &p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
                         page.stop();

@@ -10,6 +10,7 @@ mod agents;
 mod agents_page;
 mod app_pages;
 mod chrome;
+mod focus_ring;
 mod cloudflared;
 mod assets;
 mod artwork;

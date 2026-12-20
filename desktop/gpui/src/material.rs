@@ -39,6 +39,13 @@ pub fn theme(palette: &Palette) -> MaterialTheme {
     ] {
         colors.set_color(role, argb(color));
     }
+    // Accessibility › Strong focus rings. The controls draw their 3 dp
+    // keyboard ring in Secondary (only rings use it in the controls Reze
+    // shows); with the switch on it is the opaque accent, GTK's
+    // `outline: 3px solid @smd_accent`.
+    if crate::theme::strong_focus() {
+        colors.set_color(ColorRole::Secondary, argb(palette.primary));
+    }
     let reading = crate::fonts::READING;
     let families = || FontFamilies::new(reading, [crate::fonts::SANS, crate::fonts::EMOJI]);
     let mut typography = Typography::default();

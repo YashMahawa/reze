@@ -488,7 +488,7 @@ impl AgentsPage {
         if mode == Mode::Named {
             let saved = cloud_mcp::has_tunnel_token();
             tunnel = tunnel
-                .child(div().h(px(42.0)).px(px(14.0)).ui_row().items_center().rounded(px(12.0)).border_1().border_color(p.outline).child(self.host.clone()))
+                .child(div().h(px(42.0)).px(px(14.0)).ui_row().items_center().rounded(px(12.0)).border_1().border_color(p.outline).relative().child(self.host.clone()).child(crate::focus_ring::field(&self.host, 12.0, cx)))
                 .child(
                     self.row()
                         .child(self.text_block(tr("Tunnel token"), tr(if saved { "Tunnel token saved; paste to replace" } else { "Tunnel token from the Cloudflare dashboard" })))

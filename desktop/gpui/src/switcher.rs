@@ -295,8 +295,10 @@ impl Render for QuickSwitcher {
                     .bg(p.surface)
                     .border_1()
                     .border_color(p.primary)
+                    .relative()
                     .child(svg().path("icons/MagnifyingGlass.svg").size(px(20.0)).text_color(p.muted))
-                    .child(div().flex_1().child(self.field.clone())),
+                    .child(div().flex_1().child(self.field.clone()))
+                    .child(crate::focus_ring::field(&self.field, 26.0, cx)),
             )
             .child(div().px(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(p.muted).child(status))
             .child(list)
