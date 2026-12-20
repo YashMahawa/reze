@@ -362,7 +362,10 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                 // Read gives each outer marker of "- - item" its own row.
                 // Keep the rows in one source item so editing reveals the
                 // original line, with the byte range of every marker intact.
-                if matches!(segment.trim(), "-" | "*" | "+") && bullets_here.binary_search(&to).is_ok() {
+                // A task item shows its box, not a bullet too (GTK's Live);
+                // the shared decorations mark a quoted task's dash as a bullet.
+                let task_follows = task.as_ref().is_some_and(|(range, _)| range.start >= to && text[to..range.start].trim().is_empty());
+                if matches!(segment.trim(), "-" | "*" | "+") && bullets_here.binary_search(&to).is_ok() && !task_follows {
                     paragraph.pieces.push(Piece::Box { width: 28.0, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary), link: None });
                     if Some(&to) != bullets_here.last() {
                         let next = Paragraph {
@@ -1013,5 +1016,29 @@ fn live_and_source_link_pieces_carry_their_target() {
             }
         }
         assert!(seen.contains("the guide"), "{flavor:?}: {seen:?}");
+    }
+}
+
+#[test]
+fn task_items_show_their_box_without_a_bullet() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    for text in ["- [ ] top", "> - [ ] quoted", "1. [ ] numbered"] {
+        let mut cx = Context::new(&palette, 18.0, 1.0, None);
+        // The caret sits on the last line, so the task line is drawn, not revealed.
+        let note = format!("{text}\n\nEnd");
+        let page = build(&note, Flavor::Live, note.len()..note.len(), &mut cx);
+        let (mut boxes, mut bullets) = (0, 0);
+        for item in &page.items {
+            if let ItemKind::Text(rows) = &item.kind {
+                for piece in rows.iter().flat_map(|row| &row.pieces) {
+                    match piece {
+                        Piece::Box { content: BoxContent::Task { .. }, .. } => boxes += 1,
+                        Piece::Box { content: BoxContent::Bullet(_), .. } => bullets += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        assert_eq!((boxes, bullets), (1, 0), "{text}");
     }
 }
