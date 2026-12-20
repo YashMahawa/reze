@@ -158,7 +158,10 @@ struct BuildKey {
     flavor: Option<Flavor>,
     palette: u64,
     size: u32,
-    landed: u64,
+    // A settled pane has no outstanding raster dependencies. Completions
+    // in other windows must not trigger a full parse and layout here.
+    pictures: Option<u64>,
+    web: u64,
     scale: u32,
     /// Settings › Images & diagrams, so a new choice redraws pictures.
     media: u64,
@@ -1367,7 +1370,8 @@ impl NoteView {
         } else {
             0
         };
-        let key = BuildKey {
+        let pictures = crate::render_cache::landed();
+        let mut key = BuildKey {
             revision: self.revision,
             toggles,
             active: (flavor == Some(Flavor::Live)).then(|| self.active_region()),
@@ -1375,7 +1379,8 @@ impl NoteView {
             palette: self.palette_key,
             size: (size * 100.0) as u32,
             scale: scale.to_bits(),
-            landed: crate::render_cache::landed() + crate::youtube::landed(),
+            pictures: self.pane(kind).built.as_ref().and_then(|old| old.pictures).map(|_| pictures),
+            web: crate::youtube::landed(),
             media: crate::media::generation(),
             cells: self.cells_generation,
         };
@@ -1413,9 +1418,10 @@ impl NoteView {
             if flavor.is_none() {
                 self.code = std::mem::take(&mut cx.code);
             }
+            key.pictures = cx.waiting.then_some(pictures);
             if cx.waiting || crate::youtube::pending() || crate::web_images::pending()
-                || key.landed != crate::render_cache::landed() + crate::youtube::landed() {
-                watch = Some(key.landed);
+                || key.web != crate::youtube::landed() {
+                watch = Some(pictures + key.web);
             }
             pane.built = Some(key.clone());
             rebuilt = true;
