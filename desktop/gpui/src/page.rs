@@ -791,16 +791,24 @@ fn zoom_holds_the_same_block_under_the_viewport_centre() {
 }
 
 /// Reserve the widest word or formula before distributing room for prose.
-/// When even that cannot fit, reduce all columns within the same budget.
+/// If they cannot all fit, satisfy short columns first and share the rest
+/// equally. A single long equation should not split every row label.
 fn table_widths(natural: &[f32], minimum: &[f32], width: f32) -> Vec<f32> {
     let total: f32 = natural.iter().sum();
     if total <= width { return natural.to_vec(); }
     let needed: f32 = minimum.iter().sum();
     if needed > width {
-        let floor = (2.0 * CELL_PAD_X + 10.0).min(width / natural.len() as f32);
-        let extra = (width - floor * natural.len() as f32).max(0.0);
-        let demand = minimum.iter().map(|m| (m - floor).max(0.0)).sum::<f32>().max(1.0);
-        return minimum.iter().map(|m| floor + extra * (m - floor).max(0.0) / demand).collect();
+        let mut order: Vec<_> = (0..minimum.len()).collect();
+        order.sort_unstable_by(|&a, &b| minimum[a].total_cmp(&minimum[b]));
+        let mut remaining = width;
+        let mut widths = vec![0.0; minimum.len()];
+        for (i, column) in order.into_iter().enumerate() {
+            let share = remaining / (minimum.len() - i) as f32;
+            let allocated = minimum[column].max(2.0 * CELL_PAD_X + 10.0).min(share);
+            widths[column] = allocated;
+            remaining -= allocated;
+        }
+        return widths;
     }
     let fraction = (width - needed) / (total - needed);
     minimum.iter().zip(natural).map(|(min, max)| min + (max - min) * fraction).collect()
@@ -808,6 +816,9 @@ fn table_widths(natural: &[f32], minimum: &[f32], width: f32) -> Vec<f32> {
 
 #[test]
 fn narrow_table_keeps_short_labels_whole_without_overflow() {
+    // DSA's tree table has short task labels next to wide recurrences.
+    assert_eq!(table_widths(&[300.0, 960.0], &[166.0, 510.0], 510.0), [166.0, 344.0]);
+    assert_eq!(table_widths(&[900.0, 240.0, 800.0], &[500.0, 90.0, 450.0], 510.0), [210.0, 90.0, 210.0]);
     let natural = [96.0, 225.0, 960.0];
     let minimum = [96.0, 134.0, 180.0];
     for width in [160.0, 410.0, 515.0] {
