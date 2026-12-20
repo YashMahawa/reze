@@ -165,6 +165,11 @@ fn main() -> io::Result<()> {
         if exited || log.contains("panicked") || sample.is_none() {
             eprintln!("::error::{name}: early exit, panic or missing RSS\n{log}");
             failed = true;
+        } else if log.contains("no text will be rendered") {
+            // A GPUI platform built without its text backend draws every
+            // control but no letters (macOS without `font-kit`).
+            eprintln!("::error::{name}: built without a text backend, so no text is drawn\n{log}");
+            failed = true;
         } else if let Some(kb) = sample {
             writeln!(memory, "{name} {kb}")?;
             println!("{name} {kb}");
