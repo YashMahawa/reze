@@ -106,7 +106,13 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             if matches!(summary.cards.first().map(|card| &card.kind), Some(CardKind::Properties { .. })) {
                 let card = page.cards.len();
                 page.cards.extend(summary.cards);
-                for mut item in summary.items {
+                let mut rows = summary.items;
+                if text[span.bytes.end..].starts_with("\n\n") {
+                    if let Some(last) = rows.last_mut() {
+                        last.below = (last.below - 0.55 * em * cx.leading).max(0.0);
+                    }
+                }
+                for mut item in rows {
                     rebase(&mut item, span.bytes.start);
                     item.source = span.bytes.clone();
                     item.card = Some(card);
@@ -139,6 +145,15 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         if let Some(element) = elements.iter().find(|e| e.element.display() && !touches(&e.range)) {
             if line.start == element.range.start || line_text[..element.range.start - line.start].trim().is_empty() {
                 if let Some(mut item) = widget_item(&element.element, element.range.clone(), cx) {
+                    // Keep blank source lines clickable without adding them
+                    // on top of the figure's margins.
+                    let blank = 0.55 * em * cx.leading;
+                    if text[..line.start].ends_with("\n\n") {
+                        item.above = (item.above - blank).max(0.0);
+                    }
+                    if text[element.range.end..].starts_with("\n\n") {
+                        item.below = (item.below - blank).max(0.0);
+                    }
                     item.card = card_ranges.iter().find(|(r, _)| r.start <= line.start && r.end >= line.start).map(|(_, c)| *c);
                     if item.card.is_some() {
                         item.left = 22.0;
@@ -296,7 +311,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             // Quote and callout markers are hidden, so only a list marker
             // under them leaves text to hang beneath.
             let unquoted = line_text.trim_start_matches(|c: char| c == '>' || c == ' ' || c == '\t');
-            if crate::hang::prefix(unquoted) > 0 {
+            if crate::hang::prefix(unquoted) > 0 && (is_active || !unquoted.starts_with('#')) {
                 paragraph.indent = em * 1.2;
             }
         } else if prefix > 0 {
@@ -586,4 +601,14 @@ fn front_matter_is_a_card_only_away_from_the_live_caret() {
         assert_eq!(page.cards.iter().any(|c| matches!(c.kind, CardKind::Properties { .. })), card);
         assert_eq!(page.items.last().unwrap().source.end, text.len());
     }
+}
+
+#[test]
+fn inactive_heading_has_no_indent_for_hidden_hashes() {
+    let text = "# A heading that wraps\n\nNext line";
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build(text, Flavor::Live, text.len()..text.len(), &mut cx);
+    let ItemKind::Text(lines) = &page.items[0].kind else { panic!() };
+    assert_eq!(lines[0].indent, 0.0);
 }
