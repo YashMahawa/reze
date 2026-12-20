@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use gpui::{
     point, px, size, App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollDelta, ScrollWheelEvent,
-    SharedString, Style, Task, UTF16Selection, Window, Entity, EventEmitter,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, Render, ScrollDelta,
+    ScrollEvent, SharedString, Style, Task, TouchPhase, UTF16Selection, Window, Entity, EventEmitter,
 };
 use gpui::prelude::*;
 use gpui::AnimationExt;
@@ -77,6 +77,7 @@ pub struct Pane {
     viewport: Bounds<Pixels>,
     column: f32,
     pan_x: f32,
+    zoom_focus: Option<f32>,
     /// A spring toward a scroll target (Expressive motion).
     scroll_target: Option<f32>,
     scroll_frame: Option<Instant>,
@@ -185,6 +186,8 @@ pub struct NoteView {
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
     preview_zoom: Option<f32>,
+    wheel_settle: Option<Task<()>>,
+    pinch_start: Option<f32>,
     display: Option<(Bounds<Pixels>, f32, f32)>,
 }
 
@@ -245,6 +248,8 @@ impl NoteView {
             disk: None,
             zoom: 1.0,
             preview_zoom: None,
+            wheel_settle: None,
+            pinch_start: None,
             display: None,
         };
         if let Some(path) = &view.path {
@@ -363,6 +368,8 @@ impl NoteView {
     /// Large inactive documents can retain hundreds of MiB in shaped text.
     /// Drop only reconstructible page data, keeping the edit and scroll state.
     pub fn release_large_layout(&mut self) {
+        self.wheel_settle = None;
+        self.pinch_start = None;
         self.preview_zoom = None;
         self.editor.preview = None;
         self.reader.preview = None;
@@ -1253,6 +1260,8 @@ impl NoteView {
     }
 
     pub fn slider_zoom(&mut self, zoom: f32, commit: bool, cx: &mut Context<Self>) {
+        self.wheel_settle = None;
+        self.pinch_start = None;
         if commit {
             self.preview_zoom = None;
             self.zoom = zoom;
@@ -1346,7 +1355,7 @@ impl NoteView {
             pane.preview = None;
             let layout = pane.page.layout(width, window);
             if reflow && pane.scroll_target.is_none() {
-                let centre = f32::from(pane.viewport.size.height) * 0.5 - TOP_PAD;
+                let centre = pane.zoom_focus.take().unwrap_or(f32::from(pane.viewport.size.height) * 0.5 - TOP_PAD);
                 pane.scroll = pane.layout.reflow_scroll(&layout, pane.scroll, centre);
             }
             pane.layout = layout;
@@ -1506,8 +1515,58 @@ impl NoteView {
         self.selecting = None;
     }
 
-    fn scroll_wheel(&mut self, kind: PaneKind, event: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn zoom_focus(&mut self, kind: PaneKind, position: Point<Pixels>) {
+        let pane = self.pane_mut(kind);
+        pane.zoom_focus = Some(f32::from(position.y - pane.viewport.origin.y) - TOP_PAD);
+    }
+
+    fn pinch(&mut self, kind: PaneKind, event: &PinchEvent, cx: &mut Context<Self>) {
+        use TouchPhase::*;
+        match event.phase {
+            Started => {
+                self.wheel_settle = None;
+                self.pinch_start = Some(self.shown_zoom());
+                self.zoom_focus(kind, event.position);
+            }
+            Moved if event.delta.is_finite() && event.delta != 0.0 => {
+                let start = *self.pinch_start.get_or_insert(self.zoom);
+                let next = pinch_delta(start, self.shown_zoom(), event.delta).clamp(0.5, 3.0);
+                self.preview_zoom = Some(next);
+                cx.notify();
+            }
+            Ended | Cancelled => {
+                let Some(start) = self.pinch_start.take() else { return };
+                let zoom = if matches!(event.phase, Cancelled) { start } else { snap_zoom(self.shown_zoom()) };
+                self.slider_zoom(zoom, true, cx);
+            }
+            _ => {}
+        }
+    }
+
+    fn scroll(&mut self, kind: PaneKind, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.hover_link = None;
+        if event.modifiers.control || event.modifiers.secondary(cx) {
+            let lines = match event.delta {
+                ScrollDelta::Pixels(delta) => f32::from(delta.y) / 40.0,
+                ScrollDelta::Lines(lines) => lines.y,
+            };
+            if lines.is_finite() && lines != 0.0 {
+                let next = (self.shown_zoom() * (lines.clamp(-9.0, 9.0) * 0.06).exp()).clamp(0.5, 3.0);
+                self.zoom_focus(kind, event.position);
+                self.slider_zoom(next, false, cx);
+                // Accumulate sub-percent touchpad deltas before snapping. Only
+                // the last event in a burst rebuilds the full document.
+                self.wheel_settle = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_millis(130)).await;
+                    let _ = this.update(cx, |view, cx| {
+                        view.zoom = snap_zoom(view.shown_zoom());
+                        view.preview_zoom = None;
+                        cx.notify();
+                    });
+                }));
+            }
+            return;
+        }
         let line = window.line_height();
         let (dx, delta) = match event.delta {
             ScrollDelta::Pixels(delta) => {
@@ -1956,18 +2015,15 @@ impl NoteView {
     }
 
     fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
-        self.zoom = (self.zoom + 0.1).min(3.0);
-        cx.notify();
+        self.slider_zoom((self.shown_zoom() + 0.1).min(3.0), true, cx);
     }
 
     fn zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
-        self.zoom = (self.zoom - 0.1).max(0.5);
-        cx.notify();
+        self.slider_zoom((self.shown_zoom() - 0.1).max(0.5), true, cx);
     }
 
     fn zoom_reset(&mut self, _: &ZoomReset, _: &mut Window, cx: &mut Context<Self>) {
-        self.zoom = 1.0;
-        cx.notify();
+        self.slider_zoom(1.0, true, cx);
     }
 
     fn focus_is_reader(&self) -> bool {
@@ -2189,7 +2245,8 @@ impl Render for NoteView {
                 .on_mouse_move(cx.listener(move |view, event, window, cx| view.mouse_move(kind, event, window, cx)))
                 .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
-                .on_scroll_wheel(cx.listener(move |view, event, window, cx| view.scroll_wheel(kind, event, window, cx)))
+                .on_scroll(cx.listener(move |view, event, window, cx| view.scroll(kind, event, window, cx)))
+                .on_pinch(cx.listener(move |view, event, _, cx| view.pinch(kind, event, cx)))
                 .child(PageElement { view: entity.clone(), kind })
         };
         let allow_split = window.viewport_size().width >= px(720.0 * crate::theme::interface_scale() as f32);
@@ -2331,14 +2388,19 @@ impl Element for PageElement {
             let (column, limit) = column_geometry(pane_width, share, view.zoom, crate::reading::centered());
             if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
             let preview = view.preview_zoom.map(|z| z / view.zoom);
+            let (column, limit) = if preview.is_some() {
+                column_geometry(pane_width, share, view.shown_zoom(), crate::reading::centered())
+            } else { (column, limit) };
             let pane = view.pane_mut(kind);
             if let Some(ratio) = preview {
-                if pane.preview.as_ref().is_none_or(|old| old.ratio != ratio) {
-                    let centre = f32::from(bounds.size.height) * 0.5 - TOP_PAD;
-                    pane.preview = crate::zoom_preview::Preview::build(&pane.page, &pane.layout, pane.scroll, centre, ratio, window);
+                if pane.preview.as_ref().is_none_or(|old| old.ratio != ratio || old.layout.width != column) {
+                    let height = f32::from(bounds.size.height) - 2.0 * TOP_PAD;
+                    let centre = pane.zoom_focus.unwrap_or(height * 0.5);
+                    pane.preview = crate::zoom_preview::Preview::build(&pane.page, &pane.layout, pane.scroll, centre, height, column, ratio, window);
                 }
             } else {
                 pane.preview = None;
+                pane.zoom_focus = None;
             }
             pane.pan_x = pane.pan_x.clamp(-limit, limit);
             let left = bounds.origin.x + px((pane_width - column) / 2.0 + pane.pan_x);
@@ -2585,6 +2647,29 @@ fn column_geometry(width: f32, share: f32, zoom: f32, locked: bool) -> (f32, f32
     let column = ((width * share - 2.0 * SIDE_PAD) * extent)
         .max(200.0).min(available * extent).max(120.0);
     (column, (column - available).max(0.0) / 2.0)
+}
+
+// Wayland reports successive differences of the gesture’s absolute
+// scale. Compounding those differences makes zoom depend on event rate.
+pub(crate) fn pinch_delta(start: f32, current: f32, delta: f32) -> f32 {
+    current + start * delta
+}
+
+fn snap_zoom(zoom: f32) -> f32 {
+    if (0.97..=1.03).contains(&zoom) { 1.0 } else { zoom }
+}
+
+#[test]
+fn pinch_zoom_is_rate_independent_and_snaps_near_default() {
+    let mut zoom = 1.5;
+    for _ in 0..20 {
+        zoom = pinch_delta(1.5, zoom, 0.01);
+    }
+    assert!((zoom - pinch_delta(1.5, 1.5, 0.2)).abs() < 0.0001);
+    assert!((pinch_delta(1.5, zoom, -0.2) - 1.5).abs() < 0.0001);
+    assert_eq!(snap_zoom(1.02), 1.0);
+    assert_eq!(snap_zoom(0.98), 1.0);
+    assert_eq!(snap_zoom(1.15), 1.15);
 }
 
 #[test]

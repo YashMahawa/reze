@@ -1069,8 +1069,7 @@ impl Workspace {
     fn zoom_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.current().cloned() {
             view.update(cx, |view, cx| {
-                view.zoom = 1.0;
-                cx.notify();
+                view.slider_zoom(1.0, true, cx);
             });
             self.zoom_slider.update(cx, |slider, cx| slider.set_value(1.0, window, cx));
         }
@@ -1079,9 +1078,8 @@ impl Workspace {
     fn zoom(&mut self, by: f32, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.current().cloned() {
             let zoom = view.update(cx, |view, cx| {
-                view.zoom = ((view.zoom + by) * 20.0).round() / 20.0;
-                view.zoom = view.zoom.clamp(0.5, 3.0);
-                cx.notify();
+                let zoom = ((view.shown_zoom() + by) * 20.0).round() / 20.0;
+                view.slider_zoom(zoom.clamp(0.5, 3.0), true, cx);
                 view.zoom
             });
             self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));

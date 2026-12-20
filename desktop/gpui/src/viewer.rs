@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     canvas, div, point, prelude::*, px, size, Bounds, ClickEvent, ContentMask, Context, EventEmitter, FocusHandle,
-    Focusable, FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, RenderImage, ScrollDelta, ScrollEvent, SharedString, Task, Window,
+    Focusable, FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PinchEvent, Pixels, Point, RenderImage, ScrollDelta, ScrollEvent, SharedString, Task, Window,
 };
 
 use crate::i18n::tr;
@@ -59,7 +59,8 @@ pub struct Viewer {
     natural: (f32, f32),
     /// A sharper drawing of a vector at a zoom.
     detail: Option<((u32, u32), Arc<RenderImage>)>,
-    detail_task: Option<Task<()>>,
+    detail_task: Option<((u32, u32), Task<()>)>,
+    pinch_start: Option<(f32, Point<f32>)>,
     zoom: f32,
     pan: Point<f32>,
     spring: Option<Spring>,
@@ -98,6 +99,7 @@ impl Viewer {
             natural,
             detail: None,
             detail_task: None,
+            pinch_start: None,
             zoom: 1.0,
             pan: point(0.0, 0.0),
             spring: None,
@@ -229,17 +231,19 @@ impl Viewer {
         if self.spring.is_some() || self.bounds.get().size.width < px(40.0) {
             return;
         }
-        if self.detail_task.is_some() {
-            return;
-        }
+
         let scale = f64::from(window.scale_factor());
         let (w, h) = self.fitted(window.scale_factor());
         let (w, h) = (f64::from(w * self.zoom), f64::from(h * self.zoom));
         let fit = (DETAIL_LIMIT / (w.max(h) * scale)).min(1.0);
         let pixels = ((w * fit * scale).round() as u32, (h * fit * scale).round() as u32);
+        if self.detail_task.as_ref().is_some_and(|(size, _)| *size == pixels) { return; }
+        // Dropping an obsolete timer prevents raster jobs during continuous
+        // zoom and stale results replacing the latest requested resolution.
+        self.detail_task = None;
         if self.detail.as_ref().is_some_and(|(size, _)| *size == pixels) { return; }
         let pass = self.view.pass;
-        self.detail_task = Some(cx.spawn(async move |this, cx| {
+        self.detail_task = Some((pixels, cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(140)).await;
             let image = cx
                 .background_executor()
@@ -255,7 +259,7 @@ impl Viewer {
                     cx.notify();
                 }
             });
-        }));
+        })));
     }
 
     /// The picture as PNG bytes: the file itself when it is one, else drawn.
@@ -342,6 +346,32 @@ impl Viewer {
             }
         }
         let _ = window;
+    }
+
+    fn pinch(&mut self, event: &PinchEvent, _: &mut Window, cx: &mut Context<Self>) {
+        use gpui::TouchPhase::*;
+        match event.phase {
+            Started => {
+                self.spring = None;
+                self.pinch_start = Some((self.zoom, self.pan));
+            }
+            Moved if event.delta.is_finite() && event.delta != 0.0 => {
+                self.spring = None;
+                let (start, _) = *self.pinch_start.get_or_insert((self.zoom, self.pan));
+                let value = crate::note_view::pinch_delta(start, self.zoom, event.delta);
+                self.zoom_at(value, Some(event.position));
+                self.wake(cx);
+            }
+            Cancelled => {
+                if let Some((zoom, pan)) = self.pinch_start.take() {
+                    self.zoom = zoom;
+                    self.pan = pan;
+                    self.wake(cx);
+                }
+            }
+            Ended => self.pinch_start = None,
+            _ => {}
+        }
     }
 
     fn button(&self, id: &'static str, label: impl Into<SharedString>, icon: Option<&'static str>, on: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
@@ -496,6 +526,7 @@ impl Render for Viewer {
             .cursor(if self.drag.is_some() { gpui::CursorStyle::ClosedHand } else { gpui::CursorStyle::OpenHand })
             .capture_key_down(cx.listener(Self::key))
             .on_scroll(cx.listener(Self::scroll))
+            .on_pinch(cx.listener(Self::pinch))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 this.pointer = Some(event.position);
                 if let Some((start, pan)) = this.drag {

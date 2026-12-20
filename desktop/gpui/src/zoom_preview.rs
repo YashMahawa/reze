@@ -88,6 +88,8 @@ impl Preview {
         old: &PageLayout,
         scroll: f32,
         centre: f32,
+        height: f32,
+        width: f32,
         ratio: f32,
         window: &mut Window,
     ) -> Option<Self> {
@@ -96,18 +98,18 @@ impl Preview {
         let anchor = &old.items[index];
         // Zooming out can shrink both the type and the number of wrapped
         // lines. Include an extra screen of context around the anchor.
-        let extent = 2.0 * centre.max(100.0) / ratio.min(1.0).powi(2);
+        let extent = height.max(200.0) / ratio.min(1.0).powi(2);
         let range = old.visible_items(y - extent, y + extent);
         let local = index.checked_sub(range.start)?;
         let page = section(source, range, ratio);
-        let layout = page.layout(old.width, window);
+        let layout = page.layout(width, window);
         let item = layout.items.get(local)?;
         let scroll = if scroll == 0.0 {
             0.0
         } else {
             let fraction = (y - anchor.y) / anchor.height.max(1.0);
             (item.y + fraction * item.height - centre)
-                .clamp(0.0, (layout.height - centre * 2.0).max(0.0))
+                .clamp(0.0, (layout.height - height).max(0.0))
         };
         Some(Self {
             page,
