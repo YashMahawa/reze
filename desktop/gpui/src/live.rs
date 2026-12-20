@@ -49,6 +49,9 @@ struct Element {
 
 /// Build the editor's page for `text` with the caret (or selection) at
 /// `active` (Live shows that place's Markdown).
+/// One list level's indent in Live.
+const NEST: f32 = 30.0;
+
 pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context) -> Page {
     let palette = cx.palette;
     let em = cx.size;
@@ -256,7 +259,11 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                     paragraph.empty_size = em * 0.55;
                 }
                 LiveStyle::ListItem(depth, _) if flavor == Flavor::Live => {
-                    left = 30.0 * f32::from(depth.saturating_sub(1));
+                    // Outer markers on this line ("- - item") draw their own
+                    // bullets, which take the place of their indent.
+                    let outer = line_text.trim_start().split_whitespace().take_while(|m| matches!(*m, "-" | "*" | "+")).count().saturating_sub(1);
+                    left = NEST * f32::from(depth.saturating_sub(1)) - NEST * outer as f32;
+                    left = left.max(0.0);
                 }
                 _ => {}
             }
@@ -276,7 +283,8 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             cuts.push(e.range.start);
             cuts.push(e.range.end);
         }
-        let bullet = bullets.iter().find(|(at, _)| *at >= line.start && *at <= line.end).copied();
+        let mut bullets_here: Vec<usize> = bullets.iter().filter(|(at, _)| *at >= line.start && *at <= line.end).map(|(at, _)| *at).collect();
+        bullets_here.sort_unstable();
         let task = smd_document::task_box(line_text).map(|(range, done)| (line.start + range.start..line.start + range.end, done));
         if let Some((range, _)) = &task {
             cuts.push(range.start);
@@ -318,12 +326,13 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             }
             let properties = line_spans.iter().any(|s| s.style == LiveStyle::Properties);
             if marker && flavor == Flavor::Live && !is_active && !in_code && !properties {
-                // The bullet stands where "- " was.
-                if let Some((at, _)) = bullet {
-                    if to == at && segment.trim() == "-" || to == at && segment.trim() == "*" || to == at && segment.trim() == "+" {
-                        paragraph.pieces.push(Piece::Box { width: em * 1.2, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary), link: None });
-                        continue;
-                    }
+                // A bullet stands where each "- " was; "- - item" (an item
+                // whose first block is a list, as Read shows it) has two, the
+                // outer one a level's width before the inner.
+                if matches!(segment.trim(), "-" | "*" | "+") && bullets_here.contains(&to) {
+                    let width = if Some(to) == bullets_here.last().copied() { em * 1.2 } else { NEST };
+                    paragraph.pieces.push(Piece::Box { width, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary), link: None });
+                    continue;
                 }
                 paragraph.pieces.push(Piece::Hidden { source: from..to });
                 continue;
