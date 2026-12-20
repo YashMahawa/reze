@@ -291,6 +291,9 @@ pub struct NoteView {
     /// The step deck last clicked in Read, which the arrow keys, Home and
     /// End step through (GTK: a focused deck).
     pub active_deck: Option<usize>,
+    /// A two-finger swipe across a step deck: the deck, the sideways
+    /// distance so far, and whether it already turned a step.
+    deck_swipe: Option<(usize, f32, bool, std::time::Instant)>,
     /// Hover previews of note links: title and excerpt, `None` while read.
     previews: std::collections::HashMap<String, Option<(String, String)>>,
     /// Where notes are looked up from (the window's folder).
@@ -358,6 +361,7 @@ impl NoteView {
             hover_link: None,
             hover_table: None,
             active_deck: None,
+            deck_swipe: None,
             previews: Default::default(),
             workspace_root: None,
             autosave: None,
@@ -1723,6 +1727,43 @@ impl NoteView {
             }
             return;
         }
+        // A sideways two-finger swipe over a step deck turns its step (GTK
+        // and Android): locked to the horizontal axis, so scrolling still
+        // scrolls, one step a swipe.
+        if let ScrollDelta::Pixels(delta) = event.delta {
+            let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
+            // A pause ends a swipe where the platform reports no phases.
+            if event.touch_phase == TouchPhase::Started || self.deck_swipe.is_some_and(|(.., last)| last.elapsed() > Duration::from_millis(220)) {
+                self.deck_swipe = None;
+            }
+            let at = self.page_point(kind, event.position);
+            let pane = self.pane(kind);
+            // Unlocked and zoomed, a sideways swipe pans the page instead.
+            let swipes = crate::reading::centered() || pane.layout.width <= f32::from(pane.viewport.size.width);
+            let over = (swipes && (kind == PaneKind::Reader || self.mode == Mode::Live)).then(|| pane.layout.deck_at(&pane.page, at)).flatten();
+            let sideways = dx.abs() > dy.abs() * 1.5;
+            if let Some((deck, current, count)) = over.filter(|_| sideways) {
+                let (moved, mut turned) = match self.deck_swipe {
+                    Some((swiping, moved, turned, _)) if swiping == deck => (moved - dx, turned),
+                    _ => (-dx, false),
+                };
+                if !turned && moved.abs() > SWIPE_STEP {
+                    let forward = (moved > 0.0) != crate::i18n::rtl();
+                    let target = if forward { (current + 1).min(count - 1) } else { current.saturating_sub(1) };
+                    if target != current {
+                        self.steps.insert(deck, target);
+                        self.active_deck = Some(deck);
+                    }
+                    turned = true;
+                }
+                self.deck_swipe = (event.touch_phase != TouchPhase::Ended).then_some((deck, moved, turned, std::time::Instant::now()));
+                cx.notify();
+                return;
+            }
+            if event.touch_phase == TouchPhase::Ended {
+                self.deck_swipe = None;
+            }
+        }
         let line = window.line_height();
         let (dx, delta) = match event.delta {
             ScrollDelta::Pixels(delta) => {
@@ -2720,6 +2761,9 @@ impl Element for PageElement {
         });
     }
 }
+
+/// How far a two-finger swipe goes before a step deck turns.
+const SWIPE_STEP: f32 = 72.0;
 
 const SIDE_PAD: f32 = 28.0;
 
