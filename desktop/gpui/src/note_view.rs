@@ -2561,8 +2561,15 @@ impl Element for PageElement {
                 }
             }
             crate::page::paint(page, layout, origin, bounds, window, cx, |index| {
-                if pane.preview.is_some() { return None; }
-                pane.details.get(&index)?.image.as_ref()
+                // A drag lays out only a slice. Reuse its sharp pixels without
+                // launching new raster jobs or confusing local and page indices.
+                let Some(preview) = &pane.preview else {
+                    return pane.details.get(&index)?.image.as_ref();
+                };
+                let detail = pane.details.get(&(preview.first_item + index))?;
+                let crate::page::ItemKind::Figure { view: Some(figure), .. } = &page.items[index].kind else { return None };
+                if figure.svg.as_ref()?.id != detail.key.0 || figure.pass != detail.key.3 { return None; }
+                detail.image.as_ref()
             });
             // Proofreading: GTK's red wave under misspellings, blue under grammar.
             if kind == PaneKind::Editor {

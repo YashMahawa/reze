@@ -5,6 +5,8 @@ use crate::richtext::{Paragraph, Piece};
 use gpui::Window;
 
 pub struct Preview {
+    /// Local item zero maps to this item in the settled page.
+    pub first_item: usize,
     pub page: Page,
     pub layout: PageLayout,
     pub scroll: f32,
@@ -100,7 +102,8 @@ impl Preview {
         // lines. Include an extra screen of context around the anchor.
         let extent = height.max(200.0) / ratio.min(1.0).powi(2);
         let range = old.visible_items(y - extent, y + extent);
-        let local = index.checked_sub(range.start)?;
+        let first_item = range.start;
+        let local = index.checked_sub(first_item)?;
         let page = section(source, range, ratio);
         let layout = page.layout(width, window);
         let item = layout.items.get(local)?;
@@ -111,6 +114,7 @@ impl Preview {
                 .clamp(0.0, (layout.height - height).max(0.0))
         };
         Some(Self {
+            first_item,
             page,
             layout,
             scroll,
