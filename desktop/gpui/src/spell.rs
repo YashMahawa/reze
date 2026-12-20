@@ -19,6 +19,7 @@ pub const SPELL_KEY: &str = if cfg!(target_os = "macos") { "spellcheck" } else {
 pub const GRAMMAR_KEY: &str = if cfg!(target_os = "macos") { "grammarcheck" } else { "grammarCheck" };
 
 /// UTF-16 ranges (as the shared grammar check gives them) as byte ranges.
+#[cfg(test)]
 fn utf16_to_bytes(text: &str, ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     let mut map = Vec::with_capacity(text.len() + 1);
     for (byte, c) in text.char_indices() {
@@ -30,29 +31,142 @@ fn utf16_to_bytes(text: &str, ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     ranges.into_iter().filter_map(|range| Some(*map.get(range.start)?..*map.get(range.end)?)).collect()
 }
 
-/// Byte ranges of misspelled words and of grammar slips in `text`.
-pub fn proofread(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
-    let (spell, grammar) = settings();
-    if !(spell || grammar) || text.len() > 2_000_000 {
+/// Notes longer than this (in bytes) are checked around the view only, as
+/// GTK checks notes over 150,000 characters (`check_window`).
+pub const WHOLE_NOTE_LIMIT: usize = 150_000;
+
+/// Notes longer than this are not proofread at all (GTK, AppKit).
+const PROOFREAD_LIMIT: usize = 2_000_000;
+
+/// The byte range a check covers (GTK's `check_window`): all of a short
+/// note, and all of a long one the editor hasn't laid out yet; of a long
+/// one on screen, `around` (the lines in view and a screen above and
+/// below) widened to whole lines.
+pub fn check_window(text: &str, around: Option<Range<usize>>) -> Range<usize> {
+    let Some(around) = around.filter(|_| text.len() > WHOLE_NOTE_LIMIT) else { return 0..text.len() };
+    let start = text.floor_char_boundary(around.start.min(around.end).min(text.len()));
+    let end = text.floor_char_boundary(around.end.max(around.start).min(text.len()));
+    let start = text[..start].rfind('\n').map_or(0, |at| at + 1);
+    let end = text[end..].find('\n').map_or(text.len(), |at| end + at);
+    start..end
+}
+
+/// Whether the lines on screen (`shown`) reach past the part last checked,
+/// so a long note scrolled far enough is checked again (GTK re-checks on
+/// every scroll; this waits until the margin runs out).
+pub fn needs_check(checked: &Range<usize>, shown: &Range<usize>) -> bool {
+    !(checked.start <= shown.start && shown.end <= checked.end)
+}
+
+/// One finished check: the marks found in `window` of the note as it was
+/// at `revision`.
+#[derive(Debug)]
+pub struct Checked {
+    pub revision: u64,
+    pub window: Range<usize>,
+    pub spelling: Vec<Range<usize>>,
+    pub grammar: Vec<Range<usize>>,
+}
+
+impl Checked {
+    /// The marks, unless the note changed since the check started: their
+    /// offsets would no longer fit it, so they are dropped and the check
+    /// already scheduled for the new text paints instead.
+    pub fn current(self, revision: u64) -> Option<(Vec<Range<usize>>, Vec<Range<usize>>)> {
+        (self.revision == revision).then_some((self.spelling, self.grammar))
+    }
+}
+
+/// Check `window` of `text` on the spell thread. The answer arrives on the
+/// receiver; dropping it (a newer check replaced this one) skips the work
+/// if it hasn't started.
+pub fn check_in_background(text: String, window: Range<usize>, revision: u64, settings: (bool, bool)) -> futures::channel::oneshot::Receiver<Checked> {
+    let (reply, answer) = futures::channel::oneshot::channel();
+    send(Request::Check { text, window, revision, settings, reply });
+    answer
+}
+
+/// Work for the spell thread. The dictionaries are per thread (Enchant's
+/// broker, `spellbook`'s cache), so one long-lived thread owns them all:
+/// one copy in memory, and words learned there are known to the checks.
+enum Request {
+    Check { text: String, window: Range<usize>, revision: u64, settings: (bool, bool), reply: futures::channel::oneshot::Sender<Checked> },
+    Suggest { word: String, declared: Vec<String>, reply: std::sync::mpsc::Sender<Vec<String>> },
+    Learn { word: String, declared: Vec<String> },
+}
+
+/// Hand `request` to the spell thread, started on first use; on this
+/// thread when it can't start.
+fn send(request: Request) {
+    use std::sync::{mpsc, OnceLock};
+    static WORKER: OnceLock<Option<mpsc::Sender<Request>>> = OnceLock::new();
+    let worker = WORKER.get_or_init(|| {
+        let (sender, inbox) = mpsc::channel::<Request>();
+        std::thread::Builder::new()
+            .name("reze-spell".into())
+            .spawn(move || {
+                while let Ok(request) = inbox.recv() {
+                    serve(request);
+                }
+            })
+            .ok()
+            .map(|_| sender)
+    });
+    match worker {
+        Some(sender) => {
+            if let Err(std::sync::mpsc::SendError(request)) = sender.send(request) {
+                serve(request);
+            }
+        }
+        None => serve(request),
+    }
+}
+
+fn serve(request: Request) {
+    match request {
+        Request::Check { text, window, revision, settings, reply } => {
+            if reply.is_canceled() {
+                return;
+            }
+            let (spelling, grammar) = proofread_in(&text, window.clone(), settings);
+            let _ = reply.send(Checked { revision, window, spelling, grammar });
+        }
+        Request::Suggest { word, declared, reply } => {
+            let _ = reply.send(suggest_with(&word, declared));
+        }
+        Request::Learn { word, declared } => learn_with(&word, declared),
+    }
+}
+
+/// The note's `lang:` languages, else the chosen or system ones.
+fn languages_or_default(declared: Vec<String>) -> Vec<String> {
+    if declared.is_empty() { backend::default_languages() } else { declared }
+}
+
+/// Byte ranges of misspelled words and of grammar slips in `window` of
+/// `text` (with `settings` as (spelling, grammar)). Code, maths, links and
+/// front matter are found over the whole note, so a window starting inside
+/// a code fence still skips it.
+pub fn proofread_in(text: &str, window: Range<usize>, settings: (bool, bool)) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+    let (spell, grammar) = settings;
+    if !(spell || grammar) || text.len() > PROOFREAD_LIMIT {
         return (Vec::new(), Vec::new());
     }
-    let mut languages = crate::proofread::note_languages(text);
-    if languages.is_empty() {
-        languages = backend::default_languages();
+    let window = text.floor_char_boundary(window.start.min(text.len()))..text.floor_char_boundary(window.end.min(text.len()));
+    if window.start >= window.end {
+        return (Vec::new(), Vec::new());
     }
+    let languages = languages_or_default(crate::proofread::note_languages(text));
     let english = crate::proofread::is_english(&languages);
-    let grammar = if grammar && english { utf16_to_bytes(text, crate::proofread::grammar(text)) } else { Vec::new() };
+    let skip = crate::proofread::protected(text);
+    let grammar = if grammar && english { grammar_in(text, &skip, window.clone()) } else { Vec::new() };
     let mut spelling = Vec::new();
     if spell {
         let dictionaries: Vec<(Script, backend::Dictionary)> =
             languages.iter().filter_map(|tag| backend::Dictionary::open(tag).map(|dictionary| (language_script(tag), dictionary))).collect();
         if !dictionaries.is_empty() {
-            let skip = crate::proofread::protected(text);
             let mut skip_index = 0;
-            static WORD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-            let word = WORD.get_or_init(|| regex::Regex::new(r"[\p{L}][\p{L}\p{M}'’]*").unwrap());
-            for found in word.find_iter(text) {
-                let range = found.range();
+            for range in words_in(text, window.clone()) {
                 while skip_index < skip.len() && skip[skip_index].end <= range.start {
                     skip_index += 1;
                 }
@@ -79,14 +193,78 @@ pub fn proofread(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     (spelling, grammar)
 }
 
-/// Suggestions for `word` from the note's dictionaries (eight at most).
-pub fn suggestions(word: &str, text: &str) -> Vec<String> {
-    let mut languages = crate::proofread::note_languages(text);
-    if languages.is_empty() {
-        languages = backend::default_languages();
+/// Byte ranges of misspelled words and of grammar slips in all of `text`,
+/// on this thread.
+pub fn proofread(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+    proofread_in(text, 0..text.len(), settings())
+}
+
+/// The words in `window` of `text`, as byte ranges of the whole text.
+fn words_in(text: &str, window: Range<usize>) -> impl Iterator<Item = Range<usize>> + '_ {
+    static WORD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let word = WORD.get_or_init(|| regex::Regex::new(r"[\p{L}][\p{L}\p{M}'’]*").unwrap());
+    let offset = window.start;
+    word.find_iter(&text[window]).map(move |found| found.start() + offset..found.end() + offset)
+}
+
+/// English grammar in `window` (the shared `proofread::grammar`, GTK's
+/// rules: a repeated word, a/an by sound) as byte ranges, with `skip` the
+/// whole note's protected zones. A pair never spans lines, so a window of
+/// whole lines finds what the whole-note check finds there.
+fn grammar_in(text: &str, skip: &[Range<usize>], window: Range<usize>) -> Vec<Range<usize>> {
+    let mut skip_index = 0;
+    let mut previous: Option<(&str, usize)> = None;
+    let mut out = Vec::new();
+    for range in words_in(text, window) {
+        while skip_index < skip.len() && skip[skip_index].end <= range.start {
+            skip_index += 1;
+        }
+        if skip.get(skip_index).is_some_and(|zone| zone.start <= range.start) {
+            previous = None;
+            continue;
+        }
+        let token = text[range.clone()].trim_end_matches(['\'', '’']);
+        let token_end = range.start + token.len();
+        if let Some((last, last_end)) = previous {
+            let gap = &text[last_end..range.start];
+            if gap.chars().all(|c| c == ' ' || c == '\t') {
+                if last.eq_ignore_ascii_case(token) && token.chars().count() > 1 {
+                    out.push(range.start..token_end);
+                }
+                if last.eq_ignore_ascii_case("a") || last.eq_ignore_ascii_case("an") {
+                    // By sound: "an hour", "a useful", "a one-off".
+                    let lower = token.to_ascii_lowercase();
+                    let starts = |prefixes: &[&str]| prefixes.iter().any(|prefix| lower.starts_with(prefix));
+                    let vowel_sound = if lower.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                        !starts(&["one", "once", "uni", "use", "usu", "uti", "eu", "ewe", "ubiq", "uran", "uro"])
+                    } else {
+                        starts(&["hour", "honest", "honor", "honour", "heir"])
+                    };
+                    let wrong = if last.eq_ignore_ascii_case("a") { vowel_sound } else { !vowel_sound };
+                    if wrong && token.chars().count() > 1 {
+                        out.push(last_end - last.len()..last_end);
+                    }
+                }
+            }
+        }
+        previous = Some((token, token_end));
     }
+    out.sort_by_key(|range| range.start);
+    out
+}
+
+/// Suggestions for `word` from the note's dictionaries (eight at most),
+/// asked of the spell thread so its dictionaries serve (the menu waits
+/// for a check in progress, at most half a second).
+pub fn suggestions(word: &str, text: &str) -> Vec<String> {
+    let (reply, answer) = std::sync::mpsc::channel();
+    send(Request::Suggest { word: word.to_owned(), declared: crate::proofread::note_languages(text), reply });
+    answer.recv_timeout(std::time::Duration::from_millis(500)).unwrap_or_default()
+}
+
+fn suggest_with(word: &str, declared: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for tag in &languages {
+    for tag in &languages_or_default(declared) {
         if let Some(dictionary) = backend::Dictionary::open(tag) {
             for guess in dictionary.suggest(word) {
                 if out.len() < 8 && !out.contains(&guess) {
@@ -98,13 +276,14 @@ pub fn suggestions(word: &str, text: &str) -> Vec<String> {
     out
 }
 
-/// Add `word` to the personal dictionary.
+/// Add `word` to the personal dictionary, on the spell thread, ahead of
+/// any check asked for after it.
 pub fn learn(word: &str, text: &str) {
-    let mut languages = crate::proofread::note_languages(text);
-    if languages.is_empty() {
-        languages = backend::default_languages();
-    }
-    if let Some(dictionary) = languages.iter().find_map(|tag| backend::Dictionary::open(tag)) {
+    send(Request::Learn { word: word.to_owned(), declared: crate::proofread::note_languages(text) });
+}
+
+fn learn_with(word: &str, declared: Vec<String>) {
+    if let Some(dictionary) = languages_or_default(declared).iter().find_map(|tag| backend::Dictionary::open(tag)) {
         dictionary.add(word);
     }
 }
@@ -516,6 +695,78 @@ mod tests {
         assert_eq!(script_of('漢'), Script::Unchecked);
         assert_eq!(language_script("ru_RU"), Script::Cyrillic);
         assert_eq!(language_script("hi"), Script::Devanagari);
+    }
+
+    fn long_note(lines: usize) -> String {
+        (0..lines).map(|n| format!("Line {n} has the the words.\n")).collect()
+    }
+
+    #[test]
+    fn short_notes_are_checked_whole_and_long_ones_by_lines_around_the_view() {
+        let short = "One line.\nTwo lines.";
+        assert_eq!(check_window(short, Some(3..5)), 0..short.len());
+        let long = long_note(8_000);
+        assert!(long.len() > WHOLE_NOTE_LIMIT);
+        // Not laid out yet: all of it.
+        assert_eq!(check_window(&long, None), 0..long.len());
+        let window = check_window(&long, Some(100_003..120_005));
+        assert!(window.start <= 100_003 && window.end >= 120_005);
+        assert!(window.start == 0 || long.as_bytes()[window.start - 1] == b'\n');
+        assert!(window.end == long.len() || long.as_bytes()[window.end] == b'\n');
+        // Backwards or past the end: still whole lines inside the note.
+        let reversed = check_window(&long, Some(120_005..100_003));
+        assert_eq!(reversed, window);
+        assert_eq!(check_window(&long, Some(long.len() - 2..long.len() + 50)).end, long.len());
+    }
+
+    #[test]
+    fn windows_end_on_char_boundaries() {
+        let long: String = (0..30_000).map(|_| "é ü ✓\n").collect();
+        assert!(long.len() > WHOLE_NOTE_LIMIT);
+        let window = check_window(&long, Some(100_001..150_001));
+        assert!(long.is_char_boundary(window.start) && long.is_char_boundary(window.end));
+    }
+
+    #[test]
+    fn scrolling_past_the_margin_checks_again() {
+        assert!(!needs_check(&(100..900), &(300..600)));
+        assert!(!needs_check(&(100..900), &(100..900)));
+        assert!(needs_check(&(100..900), &(50..600)));
+        assert!(needs_check(&(100..900), &(300..901)));
+    }
+
+    #[test]
+    fn results_for_an_older_revision_are_dropped() {
+        let checked = || Checked { revision: 7, window: 0..10, spelling: vec![0..3], grammar: vec![4..6] };
+        assert!(checked().current(8).is_none());
+        assert_eq!(checked().current(7), Some((vec![0..3], vec![4..6])));
+    }
+
+    #[test]
+    fn grammar_in_a_window_matches_the_whole_note_check() {
+        let note = "---\nlang: en\n---\nThe the cat ate a apple.\n```\nan code the the\n```\nIt took a hour, an useful one. naïve naïve\n";
+        let skip = crate::proofread::protected(note);
+        let whole = grammar_in(note, &skip, 0..note.len());
+        assert_eq!(whole, utf16_to_bytes(note, crate::proofread::grammar(note)));
+        assert_eq!(whole.iter().map(|range| &note[range.clone()]).collect::<Vec<_>>(), ["the", "a", "a", "an", "naïve"]);
+        // A window starting inside the code fence still skips the code.
+        let inside = note.find("an code").unwrap();
+        let tail = grammar_in(note, &skip, inside..note.len());
+        assert_eq!(tail.iter().map(|range| &note[range.clone()]).collect::<Vec<_>>(), ["a", "an", "naïve"]);
+        assert!(tail.iter().all(|range| range.start >= inside));
+    }
+
+    #[test]
+    fn proofreading_covers_only_its_window() {
+        let note = "---\nlang: en\n---\nthe the one\nthe the two\n";
+        let second = note.find("the the two").unwrap();
+        let (spelling, grammar) = proofread_in(note, second..note.len(), (false, true));
+        assert!(spelling.is_empty());
+        assert_eq!(grammar, vec![second + 4..second + 7]);
+        assert_eq!(proofread_in(note, 0..note.len(), (false, false)), (Vec::new(), Vec::new()));
+        // A window past the end or inside a character is clamped, not a panic.
+        let accented = "---\nlang: en\n---\né é";
+        assert!(proofread_in(accented, 17..99, (false, true)).1.is_empty());
     }
 }
 
