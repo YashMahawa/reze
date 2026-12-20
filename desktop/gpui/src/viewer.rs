@@ -320,7 +320,7 @@ impl Viewer {
                 self.wake(cx);
             }
             ScrollDelta::Lines(delta) => {
-                let value = self.zoom * (delta.y * 0.15).exp();
+                let value = self.zoom * wheel_factor(delta.y);
                 self.zoom_at(value, Some(event.position));
                 self.wake(cx);
             }
@@ -527,4 +527,17 @@ fn vectors_fit_one_axis_without_clipping_or_distortion() {
         }
     }
     assert_eq!(fit_size((1200.0, 800.0), (80.0, 40.0), false, 2.0), (40.0, 20.0));
+}
+
+/// A Linux wheel detent arrives as three lines. Keep it near a 16% step
+/// and bound coalesced events before taking the exponential.
+fn wheel_factor(lines: f32) -> f32 {
+    (lines.clamp(-9.0, 9.0) * 0.05).exp()
+}
+
+#[test]
+fn wheel_zoom_is_reversible_and_bounded() {
+    assert!((1.15..1.17).contains(&wheel_factor(3.0)));
+    assert!((wheel_factor(3.0) * wheel_factor(-3.0) - 1.0).abs() < 0.00001);
+    assert!(wheel_factor(120.0) < 1.6);
 }
