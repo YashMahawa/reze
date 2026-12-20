@@ -400,6 +400,8 @@ define_class!(
             }
             crate::cloud_mcp::shutdown();
             crate::agent_bridge::stop();
+            // Running cells, pip and installs end with their helpers.
+            crate::python::shutdown();
             // A clean quit: everything was saved or let go; the tabs stay.
             for window in &all {
                 window.let_go();

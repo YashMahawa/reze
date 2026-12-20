@@ -8,6 +8,8 @@
 //! Local Python is trusted user code, not a sandbox, but it never gets an
 //! agent credential, the runner never imports from the note's folder, and a
 //! notes folder's `.venv` is only run when it is a real virtual environment.
+//! Every process runs in its own process group (a process tree on
+//! Windows), ended whole on Stop, a timeout and quit.
 //!
 //! Everything here blocks; callers run it on a worker thread.
 
@@ -178,10 +180,18 @@ fn build() -> Option<(&'static str, &'static str, u64)> {
 /// paths, startup files) or that it must not see (agent tokens).
 fn command(program: &Path) -> Command {
     let mut command = Command::new(program);
+    // Its own process group (GTK's `process_group(0)` / `setpgid(0, 0)`),
+    // so Stop, a timeout and quitting can end every helper it starts too.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+        command.creation_flags(0x08000000 | 0x00000200);
     }
     command.stdin(Stdio::null());
     for key in ["PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONINSPECT"] {
@@ -195,8 +205,114 @@ fn command(program: &Path) -> Command {
     command
 }
 
-/// Wait for `child`, killing it after `limit` or when `stop` is set.
+/// Leaders of the process groups running now (GTK's `python_group.rs`).
+static GROUPS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// Set once the app quits: anything spawned after that is ended at once.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+fn groups() -> std::sync::MutexGuard<'static, Vec<u32>> {
+    GROUPS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A child spawned by `command` and the process group it leads. Stopping
+/// it kills the whole group, so helpers a cell started (a subprocess, a
+/// multiprocessing pool) never outlive it or hold its pipes open.
+struct Group {
+    pid: u32,
+    live: AtomicBool,
+}
+
+impl Group {
+    fn new(pid: u32) -> Self {
+        let mut active = groups();
+        let closing = CLOSING.load(Ordering::Acquire);
+        if closing {
+            terminate(pid);
+        } else {
+            active.push(pid);
+        }
+        Self { pid, live: AtomicBool::new(!closing) }
+    }
+
+    /// Kill the group, once, unless `shutdown` already did.
+    fn stop(&self) {
+        let mut active = groups();
+        if self.live.swap(false, Ordering::Relaxed) {
+            if let Some(at) = active.iter().position(|pid| *pid == self.pid) {
+                active.swap_remove(at);
+                terminate(self.pid);
+            }
+        }
+    }
+
+    /// Forget the group without killing anything.
+    #[cfg(not(unix))]
+    fn release(&self) {
+        let mut active = groups();
+        if self.live.swap(false, Ordering::Relaxed) {
+            active.retain(|pid| *pid != self.pid);
+        }
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        // Unix: as GTK, helpers left behind by a finished leader go with it
+        // (the group id stays reserved while any member lives). Windows
+        // finds a tree only through live parents, and a pid is reused as
+        // soon as its handles close, so a finished one is only forgotten.
+        #[cfg(unix)]
+        self.stop();
+        #[cfg(not(unix))]
+        self.release();
+    }
+}
+
+/// Kill the process group `pid` leads.
+#[cfg(unix)]
+fn terminate(pid: u32) {
+    // Only leaders spawned by `command` (`process_group(0)`) are tracked; a
+    // negative pid targets that private group, never the app's own.
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return };
+    if pid > 1 {
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+}
+
+/// Kill the process tree `pid` roots (Windows: `taskkill /T /F`).
+#[cfg(windows)]
+fn terminate(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let _ = Command::new(root.join("System32").join("taskkill.exe"))
+        .args(["/T", "/F", "/PID"])
+        .arg(pid.to_string())
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(not(any(unix, windows)))]
+fn terminate(_pid: u32) {}
+
+/// End every running cell, probe, pip and install: call when the app quits
+/// (GTK's `python_group::shutdown`). Anything started later ends at once.
+pub fn shutdown() {
+    let mut active = groups();
+    CLOSING.store(true, Ordering::Release);
+    for pid in active.drain(..) {
+        terminate(pid);
+    }
+}
+
+/// Wait for `child`, killing its process group after `limit` or when
+/// `stop` is set. `child` must come from `command`.
 fn wait(mut child: Child, limit: Duration, stop: Option<&AtomicBool>) -> Result<std::process::ExitStatus, String> {
+    let group = Group::new(child.id());
     let start = Instant::now();
     loop {
         match child.try_wait() {
@@ -205,17 +321,26 @@ fn wait(mut child: Child, limit: Duration, stop: Option<&AtomicBool>) -> Result<
             Err(error) => return Err(error.to_string()),
         }
         if stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
+            group.stop();
             let _ = child.kill();
             let _ = child.wait();
             return Err("Python cell stopped.".to_owned());
         }
         if start.elapsed() > limit {
+            group.stop();
             let _ = child.kill();
             let _ = child.wait();
             return Err("Timed out.".to_owned());
         }
         std::thread::sleep(Duration::from_millis(30));
     }
+}
+
+/// `command` to its end (30 min at most, or until `stop`), in its own
+/// process group: GTK's `run_status`.
+fn run_status(command: &mut Command, stop: Option<&AtomicBool>) -> Result<std::process::ExitStatus, String> {
+    let child = command.spawn().map_err(|error| error.to_string())?;
+    wait(child, Duration::from_secs(1800), stop)
 }
 
 fn children(dir: &Path) -> Vec<PathBuf> {
@@ -606,6 +731,7 @@ pub fn install_python(cancel: &AtomicBool, report: &dyn Fn(Progress)) -> Result<
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "curl is not available.".to_owned())?;
+    let group = Group::new(child.id());
     // Progress from the file's growth while curl runs.
     let mut last = -1.0;
     let status = loop {
@@ -615,6 +741,7 @@ pub fn install_python(cancel: &AtomicBool, report: &dyn Fn(Progress)) -> Result<
             Err(error) => return Err(error.to_string()),
         }
         if cancel.load(Ordering::Relaxed) {
+            group.stop();
             let _ = child.kill();
             let _ = child.wait();
             let _ = std::fs::remove_file(&archive);
@@ -628,6 +755,7 @@ pub fn install_python(cancel: &AtomicBool, report: &dyn Fn(Progress)) -> Result<
         }
         std::thread::sleep(Duration::from_millis(150));
     };
+    drop(group);
     if !status.success() {
         let _ = std::fs::remove_file(&archive);
         return Err("the download failed. Check your connection.".to_owned());
@@ -639,14 +767,14 @@ pub fn install_python(cancel: &AtomicBool, report: &dyn Fn(Progress)) -> Result<
         return Err("the download was damaged or changed; nothing was installed.".to_owned());
     }
     let _ = std::fs::remove_dir_all(root.join("python"));
-    let status = command(Path::new("/usr/bin/tar")).arg("-xzf").arg(&archive).arg("-C").arg(&root).status().map_err(|error| error.to_string())?;
+    let status = run_status(command(Path::new("/usr/bin/tar")).arg("-xzf").arg(&archive).arg("-C").arg(&root), Some(cancel))?;
     let _ = std::fs::remove_file(&archive);
     let base = root.join("python/bin/python3");
     if !status.success() || !base.is_file() {
         return Err("could not unpack Python.".to_owned());
     }
     let _ = std::fs::remove_dir_all(root.join("env"));
-    let status = command(&base).args(["-m", "venv"]).arg(root.join("env")).status().map_err(|error| error.to_string())?;
+    let status = run_status(command(&base).args(["-m", "venv"]).arg(root.join("env")), Some(cancel))?;
     let python = own_env_python();
     if !status.success() || !python.is_file() {
         return Err("could not create its environment.".to_owned());
@@ -676,7 +804,7 @@ pub fn private_env(base: &Path) -> Result<PathBuf, String> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     base.hash(&mut hasher);
     let dir = data_dir().join("envs").join(format!("{:016x}", hasher.finish()));
-    let status = command(base).args(["-m", "venv"]).arg(&dir).status().map_err(|error| error.to_string())?;
+    let status = run_status(command(base).args(["-m", "venv"]).arg(&dir), None)?;
     let python = dir.join("bin/python3");
     if !status.success() || !python.is_file() {
         return Err("Could not create the environment.".to_owned());
@@ -708,6 +836,7 @@ pub fn pip(python: &Path, args: &[&str], cancel: &AtomicBool, report: &dyn Fn(Pr
         }
     };
     let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| error.to_string())?;
+    let group = Group::new(child.id());
     let lines = Arc::new(Mutex::new(Vec::<String>::new()));
     let readers: Vec<_> = [
         child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
@@ -744,12 +873,15 @@ pub fn pip(python: &Path, args: &[&str], cancel: &AtomicBool, report: &dyn Fn(Pr
             Err(error) => return Err(error.to_string()),
         }
         if cancel.load(Ordering::Relaxed) || start.elapsed() > Duration::from_secs(30 * 60) {
+            group.stop();
             let _ = child.kill();
             let _ = child.wait();
             return Err("Stopped.".to_owned());
         }
         std::thread::sleep(Duration::from_millis(60));
     };
+    // A helper may still hold the pipes; on Unix its group goes now.
+    drop(group);
     for reader in readers {
         let _ = reader.join();
     }
@@ -767,7 +899,7 @@ pub fn pip(python: &Path, args: &[&str], cancel: &AtomicBool, report: &dyn Fn(Pr
 
 /// Add pip to a Python that has none.
 pub fn ensure_pip(python: &Path) -> Result<(), String> {
-    let status = command(python).args(["-m", "ensurepip", "--upgrade"]).status().map_err(|error| error.to_string())?;
+    let status = run_status(command(python).args(["-m", "ensurepip", "--upgrade"]), None)?;
     status.success().then_some(()).ok_or_else(|| "Could not add pip.".to_owned())
 }
 
@@ -884,6 +1016,44 @@ mod tests {
         assert!(folder_venv_python(&real.join("bin/python3")));
         assert!(!candidates(Some(&notes.path().join("fake"))).contains(&fake.join("bin/python3")));
         assert!(candidates(Some(&notes.path().join("real"))).contains(&real.join("bin/python3")));
+    }
+
+    /// Stop and a timeout end the cell's helpers too, so their copies of
+    /// the pipes close at once; other groups are untouched (GTK's test).
+    #[test]
+    #[cfg(unix)]
+    fn stop_and_timeout_kill_the_whole_process_group() {
+        let mut other = command(Path::new("sleep")).arg("4").spawn().unwrap();
+        let other_group = Group::new(other.id());
+        for stop in [true, false] {
+            let mut child = command(Path::new("sh")).args(["-c", "sleep 3 & echo ready; wait"]).stdout(Stdio::piped()).spawn().unwrap();
+            let mut reader = BufReader::new(child.stdout.take().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line, "ready\n");
+            let start = Instant::now();
+            assert!(wait(child, Duration::from_millis(60), Some(&AtomicBool::new(stop))).is_err());
+            // EOF: the backgrounded sleep, which held stdout, is gone.
+            assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+            assert!(start.elapsed() < Duration::from_secs(2));
+        }
+        assert!(other.try_wait().unwrap().is_none());
+        other_group.stop();
+        other.wait().unwrap();
+    }
+
+    /// A leader that exits leaves no helper holding the probe's pipe.
+    #[test]
+    #[cfg(unix)]
+    fn probe_releases_pipes_inherited_by_helpers() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let executable = folder.path().join("python");
+        std::fs::write(&executable, "#!/bin/sh\nsleep 3 &\nexit 1\n").unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let start = Instant::now();
+        assert!(probe(&executable).is_none());
+        assert!(start.elapsed() < Duration::from_secs(2), "probe waited for the helper");
     }
 
     #[test]

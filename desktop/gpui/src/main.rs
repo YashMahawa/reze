@@ -196,6 +196,8 @@ fn main() {
             crate::session_store::quit();
             reze_services::cloud_mcp::shutdown();
             reze_services::agent_bridge::stop();
+            // Running cells, pip and installs end with their helpers.
+            crate::python::shutdown();
             async {}
         })
         .detach();
