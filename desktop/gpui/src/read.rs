@@ -1432,6 +1432,29 @@ fn step_decks_queue_their_neighbours_pictures_without_showing_them() {
 }
 
 #[test]
+fn read_task_boxes_map_to_their_own_markdown_line() {
+    // A click on Read's box ticks the line its item starts on (GTK maps
+    // through the same block anchors), quoted and numbered tasks too.
+    let note = "# Plan\n\n- [ ] first\n  - [x] nested\n- second, no task\n\n1. [ ] numbered\n\n> - [X] quoted\n\nText - [ ] inline\n";
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build(note, &mut cx);
+    let mut found = Vec::new();
+    for (index, item) in page.items.iter().enumerate() {
+        let ItemKind::Text(lines) = &item.kind else { continue };
+        for piece in lines.iter().flat_map(|line| &line.pieces) {
+            if let Piece::Box { content: BoxContent::Task { done, .. }, source, .. } = piece {
+                let at = page.task_source(index, source.start, true).expect("a Read task has its block's anchor");
+                let start = note[..at].rfind('\n').map_or(0, |i| i + 1);
+                let end = note[at..].find('\n').map_or(note.len(), |i| at + i);
+                found.push((&note[start..end], *done));
+            }
+        }
+    }
+    assert_eq!(found, [("- [ ] first", false), ("  - [x] nested", true), ("1. [ ] numbered", false), ("> - [X] quoted", true)]);
+}
+
+#[test]
 fn tables_copy_as_markdown_like_gtk() {
     let blocks = smd_document::rich_presentation_html("| Kind | Form |\n|---|---|\n| **Finite** | $a$ |\n| `x` | a\\|b [w](https://e.com) |\n");
     let rows: Vec<Block> = blocks.into_iter().filter(|block| block.kind == BlockKind::TableRow).collect();

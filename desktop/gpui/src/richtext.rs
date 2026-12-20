@@ -593,6 +593,19 @@ impl Layout {
         line.fragments.iter().find(|f| x >= f.x && x < f.x + f.width).and_then(|f| f.link.clone())
     }
 
+    /// The task box under `at` (relative to the paragraph's top left):
+    /// where the box's own text starts, and whether it is ticked. The box's
+    /// whole column on its line counts, as GTK's box glyph and the gap after
+    /// it do in Read.
+    pub fn task_at(&self, at: Point<f32>) -> Option<(usize, bool)> {
+        let line = self.lines.iter().find(|line| at.y >= line.y && at.y < line.y + line.height)?;
+        let x = at.x - line.align_shift;
+        line.fragments.iter().find_map(|f| match &f.kind {
+            FragmentKind::Box { content: BoxContent::Task { done, .. }, .. } if x >= f.x && x < f.x + f.width => Some((f.source.start, *done)),
+            _ => None,
+        })
+    }
+
     /// Where the caret for `offset` goes. `prefer_next` puts an offset at a
     /// line break at the start of the next line.
     pub fn caret(&self, offset: usize, prefer_next: bool) -> Caret {

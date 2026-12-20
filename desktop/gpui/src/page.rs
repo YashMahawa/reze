@@ -408,6 +408,28 @@ impl Page {
         }
         bounds
     }
+
+    /// Where the task box whose text starts at `offset` in item `index`
+    /// sits in the note's Markdown, as an offset on the task's line. The
+    /// editor's page text is the note, so in Live that is the box's own `[`.
+    /// Read's text is what it shows: there it is where the list item starts
+    /// in the note (`Item::anchor`, the block's `source_start`), as GTK's
+    /// `tick_task` maps through its anchors. `None` inside a step deck,
+    /// whose blocks are parsed from the deck's own text, not the note's.
+    pub fn task_source(&self, index: usize, offset: usize, read: bool) -> Option<usize> {
+        let item = self.items.get(index)?;
+        let mut cursor = item.card;
+        let mut hops = 0;
+        while let Some(card) = cursor {
+            let card = self.cards.get(card)?;
+            if matches!(card.kind, CardKind::StepDeck { .. }) || hops > self.cards.len() {
+                return None;
+            }
+            hops += 1;
+            cursor = card.parent;
+        }
+        if read { item.anchor } else { Some(offset) }
+    }
 }
 
 // Keep the indicator centred between equal hit targets. When translations
@@ -679,6 +701,25 @@ impl PageLayout {
             }
             _ => None,
         }
+    }
+
+    /// The task box under page point `at`: an offset in the note's
+    /// Markdown on the task's line (see `Page::task_source`; `read` for
+    /// Read's page) and whether the box is ticked. Only the box's column on
+    /// its line reaches it (GTK: Read's box glyph and its gap; Live's box
+    /// with 30 % slack, which the 1.3em column covers across).
+    pub fn task_at(&self, page: &Page, at: Point<f32>, read: bool) -> Option<(usize, bool)> {
+        let index = self.item_at(at.y)?;
+        let placed = &self.items[index];
+        if at.y < placed.y || at.y > placed.y + placed.height {
+            return None;
+        }
+        let Placed::Text(lines) = &placed.placed else { return None };
+        let local = point(at.x - placed.x, at.y - placed.y);
+        let line = lines.iter().rposition(|(top, _)| local.y >= *top)?;
+        let (top, layout) = &lines[line];
+        let (offset, done) = layout.task_at(point(local.x, local.y - top))?;
+        Some((page.task_source(index, offset, read)?, done))
     }
 
     /// The picture or diagram at page point `at` that opens in the viewer
@@ -1077,6 +1118,56 @@ fn zoom_holds_the_same_block_under_the_viewport_centre() {
     assert_eq!(small.reflow_scroll(&large, 0.0, 200.0), 0.0);
     assert_eq!(small.reflow_scroll(&large, 250.0, 200.0), 700.0);
     assert_eq!(large.reflow_scroll(&small, 700.0, 200.0), 250.0);
+}
+
+#[test]
+fn task_boxes_are_hit_across_their_column_on_their_line() {
+    let color: Hsla = gpui::black();
+    let fragment = |x: f32, source: Range<usize>, content: BoxContent| richtext::Fragment {
+        x, width: 28.0, source, kind: richtext::FragmentKind::Box { height: 18.0, descent: 4.0, content }, link: None, ltr: false,
+    };
+    let line = |y: f32, fragments: Vec<richtext::Fragment>| richtext::Line { y, height: 24.0, baseline: 18.0, fragments, source: 0..0, align_shift: 0.0 };
+    let text = Layout {
+        lines: vec![
+            line(0.0, vec![fragment(0.0, 2..5, BoxContent::Task { done: false, color }), fragment(28.0, 6..10, BoxContent::Empty)]),
+            line(24.0, vec![fragment(0.0, 13..16, BoxContent::Task { done: true, color }), fragment(28.0, 17..20, BoxContent::Bullet(color))]),
+        ],
+        width: 200.0,
+        height: 48.0,
+        source: 0..20,
+    };
+    let layout = PageLayout {
+        width: 220.0,
+        height: 100.0,
+        items: vec![PlacedItem { x: 10.0, y: 50.0, width: 200.0, height: 48.0, placed: Placed::Text(vec![(0.0, text)]) }],
+        cards: Vec::new(),
+    };
+    let mut page = Page::default();
+    page.items = vec![Item::new(ItemKind::Text(Vec::new()), 0..20)];
+    // Live: the page text is the note, so the box's own `[`; the whole
+    // column on the box's line reaches it.
+    assert_eq!(layout.task_at(&page, point(12.0, 60.0), false), Some((2, false)));
+    assert_eq!(layout.task_at(&page, point(37.9, 73.9), false), Some((2, false)));
+    assert_eq!(layout.task_at(&page, point(20.0, 80.0), false), Some((13, true)));
+    // Off the box: the text after it, the margin before it, above the item.
+    assert_eq!(layout.task_at(&page, point(40.0, 60.0), false), None);
+    assert_eq!(layout.task_at(&page, point(5.0, 60.0), false), None);
+    assert_eq!(layout.task_at(&page, point(20.0, 45.0), false), None);
+    // Read: where the item's block starts in the note's Markdown.
+    assert_eq!(layout.task_at(&page, point(20.0, 80.0), true), None);
+    page.items[0].anchor = Some(40);
+    assert_eq!(layout.task_at(&page, point(20.0, 80.0), true), Some((40, true)));
+    // A step deck's blocks come from the deck's own text: never ticked,
+    // even through a card nested inside the deck.
+    page.cards = vec![
+        Card { kind: CardKind::StepDeck { fill: color, border: color, accent: color, progress: 0.0 }, fill: color, parent: None },
+        Card { kind: CardKind::Quote { accent: color }, fill: color, parent: Some(0) },
+    ];
+    page.items[0].card = Some(1);
+    assert_eq!(layout.task_at(&page, point(20.0, 80.0), true), None);
+    assert_eq!(layout.task_at(&page, point(20.0, 80.0), false), None);
+    page.cards[0].kind = CardKind::Quote { accent: color };
+    assert_eq!(layout.task_at(&page, point(20.0, 80.0), true), Some((40, true)));
 }
 
 /// Reserve the widest word or formula before distributing room for prose.
