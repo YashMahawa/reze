@@ -501,7 +501,7 @@ impl Render for Viewer {
             .shadow_sm()
             .opacity(fade)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(self.button("viewer-out", tr("Zoom out (−)"), Some("Minimize"), |this, _, cx| this.animate_to(this.zoom / 1.25, None, false, cx), cx))
+            .child(self.button("viewer-out", tr("Zoom out (−)"), Some("Minus"), |this, _, cx| this.animate_to(this.zoom / 1.25, None, false, cx), cx))
             .child(div().min_w(px(56.0)).ui_row().justify_center().text_size(crate::theme::ui(15.0)).font_weight(FontWeight(600.0)).child(self.percent(scale)))
             .child(self.button("viewer-in", tr("Zoom in (+)"), Some("Plus"), |this, _, cx| this.animate_to(this.zoom * 1.25, None, false, cx), cx))
             .child(divider())

@@ -1024,7 +1024,7 @@ impl Workspace {
             .ui_row()
             .items_center()
             .gap(px(10.0))
-            .child(crate::chrome::icon_button("zoom-out", "Minimize", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
+            .child(crate::chrome::icon_button("zoom-out", "Minus", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
             .when(!compact, |d| d.child(div().w(px(170.0)).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider))))
             .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
             .child(

@@ -811,7 +811,7 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             .rounded_full()
             .bg(p.surface_high)
             .p(px(2.0))
-            .child(button(if id == "size" { "size-down" } else if id == "width" { "width-down" } else if id == "speed" { "speed-down" } else { "line-down" }, -step, "Minimize", cx))
+            .child(button(if id == "size" { "size-down" } else if id == "width" { "width-down" } else if id == "speed" { "speed-down" } else { "line-down" }, -step, "Minus", cx))
             .child(div().min_w(crate::theme::ui(66.0)).ui_row().justify_center().text_color(p.primary).text_size(crate::theme::ui(16.0)).font_weight(FontWeight(650.0)).child(label))
             .child(button(if id == "size" { "size-up" } else if id == "width" { "width-up" } else if id == "speed" { "speed-up" } else { "line-up" }, step, "Plus", cx))
     };
