@@ -528,10 +528,16 @@ thread_local! {
         {
             use usvg::fontdb::{Database, Family, Query};
             let fonts = options.fontdb_mut();
+            // GPUI's window font registry is separate from usvg. Register
+            // the same faces here before consulting platform aliases, which
+            // can select a symbol font for ordinary Latin labels.
+            for face in crate::fonts::FONTS {
+                fonts.load_font_source(usvg::fontdb::Source::Binary(Arc::new(face)));
+            }
             fonts.load_system_fonts();
             let pick = |fonts: &Database, generic: Family<'_>, fallbacks: &[&str]| {
-                std::iter::once(generic)
-                    .chain(fallbacks.iter().copied().map(Family::Name))
+                fallbacks.iter().copied().map(Family::Name)
+                    .chain(std::iter::once(generic))
                     .find_map(|family| {
                         let id = fonts.query(&Query { families: &[family], ..Default::default() })?;
                         Some(fonts.face(id)?.families.first()?.0.clone())
@@ -539,7 +545,7 @@ thread_local! {
             };
             let serif = pick(fonts, Family::Serif, &["Noto Serif", "DejaVu Serif", "Liberation Serif"]);
             let sans = pick(fonts, Family::SansSerif, &["Noto Sans", "DejaVu Sans", "Liberation Sans"]);
-            let mono = pick(fonts, Family::Monospace, &["Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono"]);
+            let mono = pick(fonts, Family::Monospace, &["JetBrains Mono", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono"]);
             if let Some(family) = &serif {
                 fonts.set_serif_family(family.clone());
             }
@@ -549,7 +555,7 @@ thread_local! {
             if let Some(family) = mono {
                 fonts.set_monospace_family(family);
             }
-            options.font_family = serif.or(sans).unwrap_or_else(|| "serif".to_owned());
+            options.font_family = sans.or(serif).unwrap_or_else(|| "serif".to_owned());
         }
         options
     };
