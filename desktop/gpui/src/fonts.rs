@@ -9,7 +9,7 @@ pub const MONO: &str = "JetBrains Mono";
 pub const SANS: &str = "Noto Sans";
 pub const EMOJI: &str = "Noto Emoji";
 
-pub static FONTS: [&[u8]; 12] = [
+pub static FONTS: [&[u8]; 17] = [
     // Static weights of the variable Manrope and JetBrains Mono (see
     // `examples/static_fonts.rs`): GPUI on Linux draws a variable font at its
     // default weight only.
@@ -18,6 +18,14 @@ pub static FONTS: [&[u8]; 12] = [
     include_bytes!("../fonts/Manrope-SemiBold.ttf"),
     include_bytes!("../fonts/Manrope-Bold.ttf"),
     include_bytes!("../fonts/Manrope-ExtraBold.ttf"),
+    // Manrope has no italic: these lean the static weights (see
+    // `examples/oblique_fonts.rs`), so emphasis slants on macOS too, where
+    // GPUI draws a missing italic upright.
+    include_bytes!("../fonts/Manrope-Italic.ttf"),
+    include_bytes!("../fonts/Manrope-MediumItalic.ttf"),
+    include_bytes!("../fonts/Manrope-SemiBoldItalic.ttf"),
+    include_bytes!("../fonts/Manrope-BoldItalic.ttf"),
+    include_bytes!("../fonts/Manrope-ExtraBoldItalic.ttf"),
     include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../../../smd-core/fonts/NotoSans-Regular.ttf"),

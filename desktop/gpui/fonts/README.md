@@ -10,3 +10,9 @@ Cargo target directory. On macOS with Command Line Tools only, add
     cargo run --locked --release --example static_fonts -- /tmp/reze-font-test
 
 Compare the staged faces with the bundled fonts before replacing them.
+
+The Italic faces lean those static Manrope weights by a 0.2 shear (about
+11.3°, as Pango leans a face with no italic), because GPUI on macOS draws a
+missing italic upright. Regenerate them, from the static weights, with:
+
+    cargo run --locked --release --example oblique_fonts -- /tmp/reze-font-test
