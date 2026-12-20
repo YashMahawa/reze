@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use gpui::{div, prelude::*, px, ClickEvent, Context, Entity, FontWeight, IntoElement, SharedString, Window};
+use gpui::{AnimationExt, div, prelude::*, px, ClickEvent, Context, Entity, FontWeight, IntoElement, SharedString, Window};
 
 use crate::palette::Palette;
 use crate::python::{self, Interpreter};
@@ -228,7 +228,15 @@ impl Render for PythonPage {
                                     .ui_row()
                                     .items_center()
                                     .justify_center()
-                                    .when(on, |d| d.child(div().size(px(10.0)).rounded_full().bg(p.primary))),
+                                    .when(on, |d| {
+                                        let dot = div().size(px(10.0)).rounded_full().bg(p.primary);
+                                        if crate::theme::expressive() {
+                                            d.child(dot.with_animation(("python-selected", index),
+                                                gpui::Animation::new(std::time::Duration::from_millis(crate::motion::SHORT))
+                                                    .with_easing(crate::motion::emphasized_decelerate),
+                                                |el, t| el.size(px(10.0 * t)).opacity(t)))
+                                        } else { d.child(dot) }
+                                    }),
                             )
                             .child(
                                 div()

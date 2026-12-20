@@ -75,6 +75,14 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         10 => about(&p),
         _ => section(&p, PAGES[page].0, "This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply.", Vec::new()),
     };
+    let motion = crate::theme::expressive();
+    let content = if motion {
+        div().w_full().min_w(px(0.0)).child(content)
+            .with_animation(("settings-page-in", page),
+                Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized_decelerate),
+                |el, delta| el.opacity(0.45 + 0.55 * delta))
+            .into_any_element()
+    } else { content };
     let dialog = div()
         .id("settings")
         .when(crate::i18n::rtl(), |d| d.text_right())
@@ -97,17 +105,22 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                 .flex_1()
                 .min_w(px(0.0))
                 .h_full()
-                .child(div().id("settings-scroll").size_full().overflow_y_scroll().overflow_x_hidden().px(px(if compact { 18.0 } else { 52.0 })).pt(px(if compact { 68.0 } else { 40.0 })).pb(px(40.0)).child(div().w_full().min_w(px(0.0)).child(content)))
+                .child(div().id(("settings-scroll", page)).size_full().overflow_y_scroll().overflow_x_hidden().px(px(if compact { 18.0 } else { 52.0 })).pt(px(if compact { 68.0 } else { 40.0 })).pb(px(40.0)).child(div().w_full().min_w(px(0.0)).child(content)))
                 .child(
                     div().absolute().top(px(16.0)).ui_end(px(16.0)).child(
                         crate::chrome::icon_button("settings-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, _, cx| this.close_settings(cx))),
                     ),
                 ),
-        )
-        .with_animation("settings-in", Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta).mt(px(24.0 * (1.0 - delta))));
+        );
+    let dialog = if motion {
+        dialog
+            .with_animation("settings-in", Animation::new(Duration::from_millis(motion::MEDIUM))
+                .with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta).mt(px(24.0 * (1.0 - delta))))
+            .into_any_element()
+    } else { dialog.into_any_element() };
     div()
         .id("settings-scrim")
-            .occlude()
+        .occlude()
         .absolute()
         .inset_0()
         .ui_row()
