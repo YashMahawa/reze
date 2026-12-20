@@ -170,5 +170,9 @@ fn main() -> Result<()> {
         let built = oblique(&bytes, "Manrope", style)?;
         fs::write(out.join(format!("Manrope-{}.ttf", style.replace(' ', ""))), built)?;
     }
+    // Code comments are italic (GTK's highlighting); the bundled static
+    // JetBrains Mono has no italic face, so lean its Regular the same way.
+    let bytes = fs::read(fonts.join("JetBrainsMono-Regular.ttf"))?;
+    fs::write(out.join("JetBrainsMono-Italic.ttf"), oblique(&bytes, "JetBrains Mono", "Italic")?)?;
     Ok(())
 }

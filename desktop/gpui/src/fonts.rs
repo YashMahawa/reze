@@ -9,7 +9,7 @@ pub const MONO: &str = "JetBrains Mono";
 pub const SANS: &str = "Noto Sans";
 pub const EMOJI: &str = "Noto Emoji";
 
-pub static FONTS: [&[u8]; 17] = [
+pub static FONTS: [&[u8]; 18] = [
     // Static weights of the variable Manrope and JetBrains Mono (see
     // `examples/static_fonts.rs`): GPUI on Linux draws a variable font at its
     // default weight only.
@@ -28,6 +28,8 @@ pub static FONTS: [&[u8]; 17] = [
     include_bytes!("../fonts/Manrope-ExtraBoldItalic.ttf"),
     include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../fonts/JetBrainsMono-Bold.ttf"),
+    // Code comments are italic, as GTK's; leaned the same way as Manrope.
+    include_bytes!("../fonts/JetBrainsMono-Italic.ttf"),
     include_bytes!("../../../smd-core/fonts/NotoSans-Regular.ttf"),
     include_bytes!("../../../smd-core/fonts/NotoSans-Bold.ttf"),
     include_bytes!("../../../smd-core/fonts/NotoSans-Italic.ttf"),
