@@ -528,6 +528,9 @@ impl Workspace {
     fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.find_open = true;
         self.replace_open = replace || self.replace_open;
+        if replace {
+            self.markdown_for_replace(window, cx);
+        }
         // The selected words become the search, as GTK.
         if let Some(view) = self.current() {
             let (text, selection) = {
@@ -547,6 +550,17 @@ impl Workspace {
         let focus = self.find.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         cx.notify();
+    }
+
+    /// Turning Replace on in Read or Live opens Source, where the Markdown
+    /// it edits is shown (GTK's replace toggle). The note's default mode is
+    /// left alone: this is a detour, not a choice of mode.
+    fn markdown_for_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.current().cloned() {
+            if !view.read(cx).shows_markdown() {
+                view.update(cx, |view, cx| view.set_mode(Mode::Source, window, cx));
+            }
+        }
     }
 
     fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1656,7 +1670,7 @@ impl Render for Workspace {
                             .min_w(px(0.0))
                             .h_full()
                             .children(note)
-                            .children(find.map(|bar| div().absolute().top(px(14.0)).ui_end(px(24.0)).child(bar))),
+                            .children(find.map(|bar| div().absolute().top(px(find_y)).ui_end(px(24.0)).child(bar))),
                     )
                     // Intercept outside taps only while the drawer overlays
                     // the note. Docked sidebars leave the editor interactive.
@@ -2401,6 +2415,14 @@ impl HeaderLayout {
     fn for_width(width: f32, scale: f32) -> Self {
         Self { tiny: width < 560.0, compact: width < 820.0, icons: width < 820.0 + 280.0 * scale }
     }
+}
+
+#[test]
+fn find_bar_clears_the_study_bar() {
+    assert_eq!(find_top(None), 14.0);
+    assert_eq!(find_top(Some(0.0)), 14.0);
+    assert_eq!(find_top(Some(0.5)), 14.0 + 28.0);
+    assert_eq!(find_top(Some(1.0)), 14.0 + 56.0);
 }
 
 #[test]
