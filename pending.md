@@ -1,6 +1,15 @@
 # Reze GPUI — Pending Fixes & Parity Checklist
 
-Branch: `GPUI-experimental` (current HEAD: `eabb6fa4`, CI green on all 4 platforms: run `506451...`).
+This checklist records the original `eabb6fa4` baseline on `GPUI-experimental`. Check the updates below before picking up an item.
+
+## Integration updates — 20 December 2026
+
+- **Fonts and controls.** The macOS font-kit feature and smoke guard landed in `7889dad2`, slanted Manrope in `0cd2cc9a`, and a centred minus icon in `530b36b0`. Check the installed app version before diagnosing an old binary.
+- **Picture memory.** The SVG source index survives eviction of duplicate artwork (`7930ac1b`). The shared font database and encoded byte budgets (`9ffbc026`) use incremental accounting (`5ccfa946`). Nearby decoded diagram detail has a separate 16 MiB per-pane allowance (`f15931a7`). Zoom release still needs profiling on long notes.
+- **Lists and callouts.** Live draws nested markers (`12fa7cde`) and indexes their offsets once per build. Read, Live and drag previews share a fixed callout icon inset.
+- **Step decks.** Adjacent-picture queuing (`27ddf5c3`) now isolates hidden steps and gives visible jobs priority. Finger-tracking swipes and presenter mode remain open.
+- **Layout.** Rounded tables, reduced chrome height and responsive shortcut keycaps have landed. The original comparisons below remain useful for remaining gaps such as table copy and frosted overlays.
+
 Rules:
 - Stay strictly on `GPUI-experimental` (never touch `main`, Android, GTK, or draft PRs #298–#301).
 - Small, focused commits matching existing style (`GPUI: ...`, `GPUI Read: ...`, `GPUI Settings: ...`, `GPUI Viewer: ...`).
