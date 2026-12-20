@@ -990,11 +990,14 @@ impl Workspace {
         let p = self.palette.clone();
         let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
         let zoom = self.current().map(|view| view.read(cx).shown_zoom()).unwrap_or(1.0);
-        let compact = width < 930.0 * crate::theme::interface_scale() as f32;
-        let stacked = width < 600.0 * crate::theme::interface_scale() as f32;
+        let scale = crate::theme::interface_scale() as f32;
+        let compact = width < 930.0 * scale;
+        let stacked = width < 600.0 * scale;
+        let allow_split = width >= 720.0 * scale;
+        let shown_mode = if mode == Mode::Split && !allow_split { Mode::Read } else { mode };
         let mut modes = div().id("mode-strip").min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(6.0));
-        for (index, each) in Mode::ALL.into_iter().enumerate() {
-            let active = each == mode;
+        for (index, each) in Mode::ALL.into_iter().filter(|each| allow_split || *each != Mode::Split).enumerate() {
+            let active = each == shown_mode;
             let pill = div()
                 .id(("mode", index)).flex_none().whitespace_nowrap()
                 .h(px(40.0))
@@ -1009,7 +1012,7 @@ impl Workspace {
                 .child(crate::i18n::tr(each.label()))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_mode(each, window, cx)));
             let pill = if active {
-                pill.with_animation(("mode-in", index + 10 * (mode as usize)), Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized), |el, delta| el.opacity(0.4 + 0.6 * delta)).into_any_element()
+                pill.with_animation(("mode-in", index + 10 * (shown_mode as usize)), Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized), |el, delta| el.opacity(0.4 + 0.6 * delta)).into_any_element()
             } else {
                 pill.into_any_element()
             };
@@ -1024,7 +1027,21 @@ impl Workspace {
             .child(crate::chrome::icon_button("zoom-out", "Minimize", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
             .when(!compact, |d| d.child(div().w(px(170.0)).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider))))
             .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
-            .child(div().h(px(40.0)).px(px(22.0)).ui_row().items_center().rounded(px(12.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(percent))
+            .child(
+                div()
+                    .id("zoom-reset")
+                    .h(px(40.0))
+                    .px(px(22.0))
+                    .ui_row()
+                    .items_center()
+                    .rounded(px(12.0))
+                    .bg(p.secondary_container)
+                    .text_color(p.on_secondary_container)
+                    .cursor_pointer()
+                    .hover(|s| s.opacity(0.9))
+                    .child(percent)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.zoom_reset(window, cx))),
+            )
             .when(width >= 1060.0 * crate::theme::interface_scale() as f32, |d| d.child(crate::chrome::icon_button(
                 "center-lock", if locked { "Lock" } else { "LockOpen" },
                 crate::i18n::tr(if locked { "Centre locked · click to allow horizontal movement" } else { "Lock document to centre" }),
@@ -1047,6 +1064,16 @@ impl Workspace {
             .child(modes)
             .child(zoom_bar)
             .into_any_element()
+    }
+
+    fn zoom_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| {
+                view.zoom = 1.0;
+                cx.notify();
+            });
+            self.zoom_slider.update(cx, |slider, cx| slider.set_value(1.0, window, cx));
+        }
     }
 
     fn zoom(&mut self, by: f32, window: &mut Window, cx: &mut Context<Self>) {

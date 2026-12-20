@@ -2192,10 +2192,12 @@ impl Render for NoteView {
                 .on_scroll_wheel(cx.listener(move |view, event, window, cx| view.scroll_wheel(kind, event, window, cx)))
                 .child(PageElement { view: entity.clone(), kind })
         };
+        let allow_split = window.viewport_size().width >= px(720.0 * crate::theme::interface_scale() as f32);
         let mut body = gpui::div().ui_row().size_full();
         match self.mode {
             Mode::Live | Mode::Source => body = body.child(pane(PaneKind::Editor, cx)),
             Mode::Read => body = body.child(pane(PaneKind::Reader, cx)),
+            Mode::Split if !allow_split => body = body.child(pane(PaneKind::Reader, cx)),
             Mode::Split => {
                 body = body
                     .child(pane(PaneKind::Editor, cx))
