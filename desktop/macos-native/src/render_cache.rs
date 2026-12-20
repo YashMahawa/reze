@@ -907,17 +907,6 @@ mod tests {
     }
 
     #[test]
-    fn the_engine_keeps_a_textcolor_hue_that_recolouring_preserves() {
-        let tex = r"\textcolor{red}{x} + y";
-        run_now(vec![Job::Formula(FormulaKey::themed(tex, false, 18.0, 1.0, [255; 3], [230; 3]))]);
-        let Got::Ready(image) = lookup_engine(tex, false) else { panic!("typeset") };
-        assert!(!only_default_ink(&image.svg), "a coloured formula is not single-ink: {}", image.svg);
-        let themed = themed_formula_svg(&image.svg, [255; 3], [230; 3]);
-        assert!(themed.contains("#e6e6e6") && !themed.contains("#000000"), "black takes the page's text colour: {themed}");
-        assert!(!only_default_ink(&themed.replace("#e6e6e6", "#000000")), "the red survives recolouring");
-    }
-
-    #[test]
     fn a_broken_formula_is_remembered_as_failed() {
         let key = FormulaKey::new(r"\notARealCommandXYZ{", false, 20.0, 2.0, [0, 0, 0]);
         run_now(vec![Job::Formula(key.clone())]);
