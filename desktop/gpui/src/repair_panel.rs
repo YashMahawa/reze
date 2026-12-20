@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, Animation, AnimationExt, App, ClickEvent, Context, EventEmitter, FontWeight, IntoElement,
+    div, prelude::*, px, Animation, AnimationExt, ClickEvent, Context, EventEmitter, FontWeight, IntoElement,
     MouseButton, SharedString, Window,
 };
 use gpui_material_components::{Checkbox, CheckboxState};

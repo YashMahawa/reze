@@ -368,7 +368,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         lines.push(Line { y: 0.0, height: 0.0, baseline: 0.0, fragments: std::mem::take(current), source: 0..0, align_shift: 0.0 });
     };
     let limit = width.max(1.0);
-    let mut place = |atom: Atom, x: &mut f32, current: &mut Vec<Fragment>| {
+    let place = |atom: Atom, x: &mut f32, current: &mut Vec<Fragment>| {
         current.push(Fragment { x: *x, width: atom.width, source: atom.source, kind: atom.kind, link: atom.link, ltr: atom.ltr });
         *x += atom.width;
     };
