@@ -52,11 +52,24 @@ pub struct FormulaKey {
     size: u64,
     scale: u64,
     pub ink: [u8; 3],
+    /// The page's text colour, for a key made by `themed`: the formula keeps
+    /// its own `\color`s (see `formula_png_themed`). `None` (from `new`)
+    /// flattens every pixel to `ink`, as AppKit draws.
+    pub base: Option<[u8; 3]>,
 }
 
 impl FormulaKey {
     pub fn new(tex: &str, display: bool, size: f64, scale: f64, ink: [u8; 3]) -> Self {
-        Self { tex: tex.to_owned(), display, size: bits(size), scale: bits(scale), ink }
+        Self { tex: tex.to_owned(), display, size: bits(size), scale: bits(scale), ink, base: None }
+    }
+
+    /// A formula drawn as GTK draws it: the engine's default black takes
+    /// `ink` when that is its only colour, else the page's text colour
+    /// `base`, and explicit `\color`/`\textcolor` hues stay as written.
+    /// GPUI's; AppKit still draws with `new`.
+    #[allow(dead_code)]
+    pub fn themed(tex: &str, display: bool, size: f64, scale: f64, ink: [u8; 3], base: [u8; 3]) -> Self {
+        Self { base: Some(base), ..Self::new(tex, display, size, scale, ink) }
     }
 
     pub fn size(&self) -> f64 {
@@ -538,7 +551,12 @@ fn draw_formulas(keys: &[FormulaKey]) {
             Got::Ready(image) => Some(image),
             _ => None,
         };
-        let png = image.and_then(|image| formula_png(&image, key.size(), key.scale(), key.ink)).map(Arc::new);
+        let png = image
+            .and_then(|image| match key.base {
+                Some(base) => formula_png_themed(&image, key.size(), key.scale(), key.ink, base),
+                None => formula_png(&image, key.size(), key.scale(), key.ink),
+            })
+            .map(Arc::new);
         let mut store = store();
         let store = &mut *store;
         insert_picture(&mut store.formulas, &mut store.formula_order, &mut store.used, &mut store.formula_bytes,
@@ -725,18 +743,56 @@ pub fn svg_png(svg: &str, size: (f64, f64), scale: f64) -> Option<Png> {
 /// `ink`, as a PNG the size `metrics` gives.
 pub fn formula_png(image: &FormulaImage, size: f64, scale: f64, ink: [u8; 3]) -> Option<Png> {
     let place = metrics(image, size);
-    // Formulas carry no text nodes: no fonts needed.
-    let tree = usvg::Tree::from_str(&image.svg, &usvg::Options::default()).ok()?;
-    let pixels = (place.width * scale).ceil().max(1.0) as u32;
-    let rows = (place.height * scale).ceil().max(1.0) as u32;
-    let mut bitmap = tiny_skia::Pixmap::new(pixels, rows)?;
-    let fit = pixels as f32 / tree.size().width();
-    resvg::render(&tree, tiny_skia::Transform::from_scale(fit, fit), &mut bitmap.as_mut());
+    let mut bitmap = formula_pixmap(&image.svg, place, scale)?;
     for pixel in bitmap.pixels_mut() {
         let alpha = pixel.alpha();
         *pixel = tiny_skia::ColorU8::from_rgba(ink[0], ink[1], ink[2], alpha).premultiply();
     }
     Some(Png { png: bitmap.encode_png().ok()?, width: place.width, height: place.height })
+}
+
+/// A formula rasterised as GTK's `formula_paintables` draws it: the SVG's
+/// default black (`#000000`) is replaced before rasterising, so explicit
+/// `\color{red}`/`\textcolor` hues keep their colour. A formula drawn only
+/// in black takes `ink` (a link's or a callout title's colour); one with
+/// colours of its own draws its black in the page's text colour `base`, as
+/// GTK leaves such a formula untinted. Explicit black is the same `#000000`
+/// to the engine, so it follows the theme and stays legible on dark paper.
+pub fn formula_png_themed(image: &FormulaImage, size: f64, scale: f64, ink: [u8; 3], base: [u8; 3]) -> Option<Png> {
+    let place = metrics(image, size);
+    let svg = themed_formula_svg(&image.svg, ink, base);
+    let bitmap = formula_pixmap(&svg, place, scale)?;
+    Some(Png { png: bitmap.encode_png().ok()?, width: place.width, height: place.height })
+}
+
+/// A formula's SVG with the engine's default black recoloured (see
+/// `formula_png_themed`).
+pub fn themed_formula_svg(svg: &str, ink: [u8; 3], base: [u8; 3]) -> String {
+    let paint = if only_default_ink(svg) { ink } else { base };
+    svg.replace("#000000", &format!("#{:02x}{:02x}{:02x}", paint[0], paint[1], paint[2]))
+}
+
+/// Whether every six-digit hex colour in `svg` is the engine's default
+/// `#000000`: GTK's `#[0-9a-fA-F]{6}\b` monochrome test, without a regex.
+fn only_default_ink(svg: &str) -> bool {
+    let bytes = svg.as_bytes();
+    bytes.iter().enumerate().filter(|(_, byte)| **byte == b'#').all(|(at, _)| {
+        let Some(hex) = bytes.get(at + 1..at + 7) else { return true };
+        let bounded = !bytes.get(at + 7).is_some_and(|next| next.is_ascii_alphanumeric() || *next == b'_');
+        !(bounded && hex.iter().all(u8::is_ascii_hexdigit)) || hex == b"000000".as_slice()
+    })
+}
+
+/// A formula's SVG drawn at its `place` for a `scale` screen.
+fn formula_pixmap(svg: &str, place: Metrics, scale: f64) -> Option<tiny_skia::Pixmap> {
+    // Formulas carry no text nodes: no fonts needed.
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
+    let pixels = (place.width * scale).ceil().max(1.0) as u32;
+    let rows = (place.height * scale).ceil().max(1.0) as u32;
+    let mut bitmap = tiny_skia::Pixmap::new(pixels, rows)?;
+    let fit = pixels as f32 / tree.size().width();
+    resvg::render(&tree, tiny_skia::Transform::from_scale(fit, fit), &mut bitmap.as_mut());
+    Some(bitmap)
 }
 
 #[cfg(test)]
@@ -786,6 +842,79 @@ mod tests {
         assert!(matches!(lookup_formula(&dark), Got::Missing));
         run_now(vec![Job::Formula(dark.clone())]);
         assert!(matches!(lookup_formula(&dark), Got::Ready(_)));
+    }
+
+    /// A 20×10 formula: a red square (`\color{red}`) then a default black one.
+    fn two_colour_formula() -> FormulaImage {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><path d="M0 0H10V10H0Z" fill="#ff0000"/><path d="M10 0H20V10H10Z" fill="#000000"/></svg>"##;
+        FormulaImage { width: 20.0, height: 10.0, baseline: Some(8.0), svg: svg.to_owned() }
+    }
+
+    /// The straight colour at a pixel of a formula PNG.
+    fn colour_at(png: &Png, x: u32, y: u32) -> [u8; 4] {
+        let bitmap = tiny_skia::Pixmap::decode_png(&png.png).unwrap();
+        let pixel = bitmap.pixel(x, y).unwrap().demultiply();
+        [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()]
+    }
+
+    #[test]
+    fn only_black_formulas_count_as_single_ink() {
+        let plain = r##"<path fill="#000000"/><path stroke="#000000" fill="#00000000"/>"##;
+        assert!(only_default_ink(plain));
+        assert!(only_default_ink("<svg/>"));
+        assert!(!only_default_ink(r##"<path fill="#000000"/><path fill="#FF0000"/>"##));
+        assert!(!only_default_ink(r##"<path fill="#ff0000"/>"##));
+        // Ids and longer runs are not colours (GTK's `\b`).
+        assert!(only_default_ink(r##"<use href="#glyph1a2b3c4"/><path fill="#000000"/>"##));
+    }
+
+    #[test]
+    fn recolouring_keeps_explicit_colours_and_themes_the_default_black() {
+        let svg = two_colour_formula().svg;
+        let dark = themed_formula_svg(&svg, [120, 200, 255], [230, 225, 229]);
+        assert!(dark.contains("#ff0000"), "red kept: {dark}");
+        assert!(dark.contains("#e6e1e5"), "black takes the page's text colour when the formula has its own: {dark}");
+        assert!(!dark.contains("#000000") && !dark.contains("#78c8ff"));
+        let plain = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><path fill="#000000"/></svg>"##;
+        let tinted = themed_formula_svg(plain, [120, 200, 255], [230, 225, 229]);
+        assert!(tinted.contains("#78c8ff") && !tinted.contains("#000000"), "a black-only formula takes the span ink: {tinted}");
+    }
+
+    #[test]
+    fn themed_formula_rasters_keep_red_and_draw_black_legibly_on_dark_paper() {
+        let image = two_colour_formula();
+        // 18pt text: 1.19× the engine's size, so 24×12 pixels at 1×.
+        let png = formula_png_themed(&image, 18.0, 1.0, [255, 255, 255], [230, 225, 229]).unwrap();
+        assert_eq!(colour_at(&png, 3, 6), [255, 0, 0, 255], "explicit red stays red");
+        let black = colour_at(&png, 20, 6);
+        let want = [230u8, 225, 229, 255];
+        assert!(black.iter().zip(want).all(|(got, want)| got.abs_diff(want) <= 1), "default black follows the dark theme: {black:?}");
+        // AppKit's `formula_png` is unchanged: one ink everywhere.
+        let flat = formula_png(&image, 18.0, 1.0, [255, 255, 255]).unwrap();
+        assert_eq!(colour_at(&flat, 3, 6), [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn themed_keys_are_cached_apart_from_flat_and_per_base() {
+        let flat = FormulaKey::new("x", false, 18.0, 2.0, [255; 3]);
+        let themed = FormulaKey::themed("x", false, 18.0, 2.0, [255; 3], [230; 3]);
+        assert_ne!(flat, themed);
+        assert_ne!(themed, FormulaKey::themed("x", false, 18.0, 2.0, [255; 3], [20; 3]));
+        run_now(vec![Job::Formula(themed.clone())]);
+        let Got::Ready(image) = lookup_engine("x", false) else { panic!("typeset") };
+        assert!(only_default_ink(&image.svg), "the engine draws plain maths in #000000 only");
+        assert!(matches!(lookup_formula(&themed), Got::Ready(_)));
+    }
+
+    #[test]
+    fn the_engine_keeps_a_textcolor_hue_that_recolouring_preserves() {
+        let tex = r"\textcolor{red}{x} + y";
+        run_now(vec![Job::Formula(FormulaKey::themed(tex, false, 18.0, 1.0, [255; 3], [230; 3]))]);
+        let Got::Ready(image) = lookup_engine(tex, false) else { panic!("typeset") };
+        assert!(!only_default_ink(&image.svg), "a coloured formula is not single-ink: {}", image.svg);
+        let themed = themed_formula_svg(&image.svg, [255; 3], [230; 3]);
+        assert!(themed.contains("#e6e6e6") && !themed.contains("#000000"), "black takes the page's text colour: {themed}");
+        assert!(!only_default_ink(&themed.replace("#e6e6e6", "#000000")), "the red survives recolouring");
     }
 
     #[test]
