@@ -11,6 +11,7 @@ use gpui::{point, px, size, Bounds, Pixels, Point, Window};
 
 use crate::page::{ItemKind, Page, PageLayout, Placed};
 use crate::palette::Palette;
+use crate::richtext::{BoxContent, Paragraph, Piece};
 
 /// Read's matches: byte ranges of its page's text, in order, and the one
 /// shown.
@@ -26,9 +27,58 @@ impl ReadFind {
     }
 }
 
-/// Every match of `regex` in Read's shown text, empty ones left out.
+/// Every match of `regex` in Read's shown text, empty ones left out; a
+/// match in a formula's TeX finds the whole formula, once.
 pub fn matches(page: &Page, regex: &regex::Regex) -> Vec<Range<usize>> {
-    regex.find_iter(&page.text).filter(|found| !found.is_empty()).map(|found| found.range()).take(10_000).collect()
+    let found = regex.find_iter(&page.text).filter(|found| !found.is_empty()).map(|found| found.range()).take(10_000).collect();
+    widen(found, &whole_ranges(page))
+}
+
+/// The shown text that is drawn as one picture: display formulas and
+/// pictures (figures), and inline formulas (boxes), in order.
+fn whole_ranges(page: &Page) -> Vec<Range<usize>> {
+    fn boxes(paragraph: &Paragraph, whole: &mut Vec<Range<usize>>) {
+        for piece in &paragraph.pieces {
+            // Bullets and task boxes are list markers, not formulas.
+            if let Piece::Box { source, content: BoxContent::Image(_) | BoxContent::Empty, .. } = piece {
+                whole.push(source.clone());
+            }
+        }
+    }
+    let mut whole = Vec::new();
+    for item in &page.items {
+        match &item.kind {
+            ItemKind::Figure { .. } => whole.push(item.source.clone()),
+            ItemKind::Text(paragraphs) => paragraphs.iter().for_each(|paragraph| boxes(paragraph, &mut whole)),
+            ItemKind::Table(table) => table.rows.iter().flatten().for_each(|cell| boxes(&cell.paragraph, &mut whole)),
+            _ => {}
+        }
+    }
+    whole.retain(|range| !range.is_empty());
+    whole.sort_by_key(|range| range.start);
+    whole
+}
+
+/// `found` (in order) with every match touching one of `whole` (in order,
+/// not overlapping) grown to all of it, and matches that then overlap
+/// made one: GTK finds a formula by its TeX and marks the whole formula,
+/// one match however often the words come in it.
+pub fn widen(found: Vec<Range<usize>>, whole: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::with_capacity(found.len());
+    for mut range in found {
+        let first = whole.partition_point(|piece| piece.end <= range.start);
+        for piece in &whole[first..] {
+            if piece.start >= range.end {
+                break;
+            }
+            range = range.start.min(piece.start)..range.end.max(piece.end);
+        }
+        match out.last_mut() {
+            Some(last) if last.end > range.start => last.end = last.end.max(range.end),
+            _ => out.push(range),
+        }
+    }
+    out
 }
 
 /// The first match starting at or after `from`, wrapping to the first
@@ -155,6 +205,18 @@ mod tests {
         assert_eq!(matches(&shown, &exact), [18..22]);
         let empty = crate::find::find_regex("x*", crate::find::Options { regex: true, ..Default::default() }).unwrap();
         assert!(matches(&shown, &empty).is_empty());
+    }
+
+    #[test]
+    fn a_formula_is_found_whole_and_once() {
+        // "Area x^2 + y^2 here" with "x^2 + y^2" (5..14) drawn as a formula.
+        let whole = [5..14, 30..40];
+        assert_eq!(widen(vec![0..4, 5..6, 11..12, 20..22], &whole), [0..4, 5..14, 20..22]);
+        // A match running into a formula takes all of it.
+        assert_eq!(widen(vec![3..7], &whole), [3..14]);
+        assert_eq!(widen(vec![28..31, 35..36], &whole), [28..40]);
+        assert_eq!(widen(vec![14..16, 29..30], &whole), [14..16, 29..30]);
+        assert!(widen(Vec::new(), &whole).is_empty());
     }
 
     #[test]
