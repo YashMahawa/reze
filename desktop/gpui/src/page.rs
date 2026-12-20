@@ -481,7 +481,18 @@ pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Boun
                     let ink = crate::palette::Palette::bytes(*accent);
                     let scale = window.scale_factor();
                     if let Some(image) = crate::pictures::icon(svg, ink, (18.0 * scale).round() as u32) {
-                        let icon_bounds = Bounds::new(at(x + CARD_PAD + 8.0, y + CARD_PAD + 5.0), size(px(18.0), px(18.0)));
+                        // Align the icon to the title line's vertical center across zoom levels.
+                        let line_h = layout
+                            .items
+                            .iter()
+                            .find(|item| item.y >= *y && item.y <= *y + CARD_PAD + 8.0)
+                            .and_then(|item| match &item.placed {
+                                Placed::Text(lines) => lines.first().map(|(_, lay)| lay.height.min(36.0)),
+                                _ => None,
+                            })
+                            .unwrap_or(28.0);
+                        let top = y + CARD_PAD + ((line_h - 18.0) / 2.0).max(2.0);
+                        let icon_bounds = Bounds::new(at(x + CARD_PAD + 8.0, top), size(px(18.0), px(18.0)));
                         let _ = window.paint_image(icon_bounds, icon_bounds, Default::default(), image, 0, false);
                     }
                 }
