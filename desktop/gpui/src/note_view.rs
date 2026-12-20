@@ -2648,8 +2648,7 @@ impl NoteView {
                     crate::settings::latex_autofix(),
                 );
                 match insert {
-                    // A card is a block of its own, like a picture (GTK).
-                    Some(card) if crate::paste::is_card(&card) => self.insert_block(&card, cx),
+                    Some(card) if crate::paste::is_card(&card) => self.paste_card(card, cx),
                     Some(insert) => self.replace_selection(&insert, "paste", cx),
                     None => {}
                 }
@@ -2668,6 +2667,53 @@ impl NoteView {
             Ok(target) => self.insert_block(&format!("![{}]({target})", crate::i18n::tr("Image")), cx),
             Err(error) => cx.emit(NoteEvent::Notify(format!("Could not save the image. {error}"), None)),
         }
+    }
+
+    /// A pasted YouTube card goes in as a block of its own, like a picture
+    /// (GTK); its title is then fetched from YouTube on a worker and put in
+    /// if the card is still there unchanged. Offline, the generic title
+    /// stays. With web previews off nothing is fetched (GTK fetches anyway).
+    fn paste_card(&mut self, card: String, cx: &mut Context<Self>) {
+        let from = self.selection.start;
+        self.insert_block(&card, cx);
+        if !crate::youtube::web_previews() {
+            return;
+        }
+        // The block may open with up to two newlines before the card.
+        let Some(at) = self.text.get(from..).and_then(|rest| rest.find(&card)).map(|found| from + found) else { return };
+        let Some(url) = crate::paste::card_url(&card).map(str::to_owned) else { return };
+        let revision = self.revision;
+        cx.spawn(async move |this, cx| {
+            let title = cx.background_executor().spawn(async move { crate::paste::fetch_title(&url) }).await;
+            let Some(title) = title else { return };
+            let _ = this.update(cx, |view, cx| view.retitle_card(at, &card, &title, revision, cx));
+        })
+        .detach();
+    }
+
+    /// Put `title` in the card pasted at `at` when the note was at
+    /// `revision`. Untouched since, it joins the paste's undo step;
+    /// otherwise it is a step of its own. The caret and view stay put.
+    fn retitle_card(&mut self, at: usize, card: &str, title: &str, revision: u64, cx: &mut Context<Self>) {
+        let Some(titled) = crate::paste::titled_card(card, title) else { return };
+        let Some(at) = crate::paste::card_at(&self.text, at, card) else { return };
+        if self.revision != revision {
+            self.undo.push(UndoStep { text: self.text.clone(), selection: self.selection.clone() });
+            if self.undo.len() > 400 {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+            self.last_edit = None;
+        }
+        self.text.replace_range(at..at + card.len(), &titled);
+        let shift = |offset: usize| crate::paste::shift(offset, at, card.len(), titled.len());
+        self.selection = shift(self.selection.start)..shift(self.selection.end);
+        self.marked = self.marked.take().map(|marked| shift(marked.start)..shift(marked.end));
+        self.revision += 1;
+        self.refresh_find();
+        self.schedule_autosave(cx);
+        cx.emit(NoteEvent::Edited);
+        cx.notify();
     }
 
     fn undo_action(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {

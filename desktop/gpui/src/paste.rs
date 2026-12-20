@@ -180,6 +180,69 @@ pub fn is_card(insert: &str) -> bool {
     insert.starts_with(UNTITLED_CARD)
 }
 
+/// The video address a card links to.
+pub fn card_url(card: &str) -> Option<&str> {
+    card.rsplit_once("](").map(|(_, url)| url.trim_end_matches(')'))
+}
+
+/// YouTube's oEmbed address for `url` (the URL escaped as glib's
+/// `Uri::escape_string(url, None, false)` does in GTK).
+pub fn oembed_endpoint(url: &str) -> String {
+    let mut escaped = String::with_capacity(url.len() * 3);
+    for byte in url.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            escaped.push(byte as char);
+        } else {
+            escaped.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    format!("https://www.youtube.com/oembed?format=json&url={escaped}")
+}
+
+/// The title in an oEmbed reply.
+pub fn oembed_title(body: &[u8]) -> Option<String> {
+    let json: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let title = json.get("title")?.as_str()?.trim();
+    (!title.is_empty()).then(|| title.to_owned())
+}
+
+/// The video's title from YouTube. Blocks: run it on a worker.
+pub fn fetch_title(url: &str) -> Option<String> {
+    let body = crate::http::get(&oembed_endpoint(url), 64 * 1024, 10, "application/json")?;
+    oembed_title(&body)
+}
+
+/// `card` with `title` in place of the generic one; `None` when that
+/// changes nothing.
+pub fn titled_card(card: &str, title: &str) -> Option<String> {
+    smd_document::editing::youtube_markdown(card_url(card)?, title).filter(|titled| titled != card)
+}
+
+/// Where `card` still stands unchanged: at `at`, where it was pasted, or,
+/// when edits before it moved it, at its one place in `text`. `None` when
+/// it was edited or removed (or now appears more than once), so the title
+/// never overwrites the user's own words.
+pub fn card_at(text: &str, at: usize, card: &str) -> Option<usize> {
+    if text.get(at..at + card.len()) == Some(card) {
+        return Some(at);
+    }
+    let mut found = text.match_indices(card).map(|(index, _)| index);
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
+/// `offset` after `old_len` bytes at `at` became `new_len` bytes: behind
+/// the change it stays, past it it moves, inside it goes to its end.
+pub fn shift(offset: usize, at: usize, old_len: usize, new_len: usize) -> usize {
+    if offset <= at {
+        offset
+    } else if offset >= at + old_len {
+        offset - old_len + new_len
+    } else {
+        at + new_len
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,8 +405,50 @@ mod tests {
         let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
         let card = text_insert(Some(url), None, "", "", true, true).unwrap();
         assert!(is_card(&card), "{card}");
+        assert_eq!(card_url(&card), Some(url));
         let plain = text_insert(Some(url), None, "", "", false, true).unwrap();
         assert!(!is_card(&plain));
         assert!(!is_card("<https://example.com>"));
+        let titled = titled_card(&card, "Never Gonna [Give] You Up").unwrap();
+        assert!(titled.starts_with("[![Never Gonna \\[Give\\] You Up]("), "{titled}");
+        assert_eq!(card_url(&titled), Some(url));
+        assert!(!is_card(&titled));
+        assert_eq!(titled_card(&card, "  "), None);
+    }
+
+    #[test]
+    fn oembed_requests_and_replies() {
+        assert_eq!(
+            oembed_endpoint("https://youtu.be/dQw4w9WgXcQ?t=1"),
+            "https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ%3Ft%3D1"
+        );
+        assert_eq!(oembed_title(br#"{"title":" A video ","author_name":"x"}"#).as_deref(), Some("A video"));
+        assert_eq!(oembed_title(br#"{"title":""}"#), None);
+        assert_eq!(oembed_title(b"<html>"), None);
+    }
+
+    #[test]
+    fn the_title_goes_only_where_the_card_is_unchanged() {
+        let card = "[![YouTube video](t)](u)";
+        let text = format!("intro\n\n{card}\n");
+        assert_eq!(card_at(&text, 7, card), Some(7));
+        // Typing above moved it: found at its one place.
+        let moved = format!("more intro\n\n{card}\n");
+        assert_eq!(card_at(&moved, 7, card), Some(12));
+        // Edited, removed, or now twice: left alone.
+        assert_eq!(card_at("intro\n\n[![YouTube video](t)](u2)\n", 7, card), None);
+        assert_eq!(card_at("intro\n", 7, card), None);
+        assert_eq!(card_at(&format!("{card}\n{card}"), 3, card), None);
+        // An offset past the end, or not on a character boundary.
+        assert_eq!(card_at("é", 1, card), None);
+    }
+
+    #[test]
+    fn offsets_follow_the_title() {
+        assert_eq!(shift(3, 5, 10, 14), 3);
+        assert_eq!(shift(5, 5, 10, 14), 5);
+        assert_eq!(shift(8, 5, 10, 14), 19);
+        assert_eq!(shift(15, 5, 10, 14), 19);
+        assert_eq!(shift(20, 5, 10, 14), 24);
     }
 }
