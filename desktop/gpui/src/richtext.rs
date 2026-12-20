@@ -449,7 +449,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         let mut ink = LineInk::default();
         for fragment in &line.fragments {
             match &fragment.kind {
-                FragmentKind::Text { ascent, descent, shift, .. } => ink.text(*ascent, *descent, *shift),
+                FragmentKind::Text { shaped, ascent, descent, shift, .. } => ink.text(*ascent, *descent, *shift, f32::from(shaped.font_size)),
                 FragmentKind::Box { height, descent, .. } => ink.inline(*height, *descent),
                 FragmentKind::Hidden => {}
             }
@@ -767,10 +767,10 @@ struct LineInk {
 }
 
 impl LineInk {
-    fn text(&mut self, ascent: f32, descent: f32, shift: f32) {
+    fn text(&mut self, ascent: f32, descent: f32, shift: f32, em: f32) {
         self.ascent = self.ascent.max(ascent + shift.max(0.0));
         self.descent = self.descent.max(descent - shift.min(0.0));
-        self.text_size = self.text_size.max(ascent + descent);
+        self.text_size = self.text_size.max(em);
     }
 
     fn inline(&mut self, height: f32, descent: f32) {
@@ -781,14 +781,15 @@ impl LineInk {
 
     fn metrics(mut self, empty: f32, leading: f32) -> (f32, f32) {
         if self.ascent + self.descent <= 0.0 {
-            self.text(empty * 0.8, empty * 0.2, 0.0);
+            self.text(empty * 0.8, empty * 0.2, 0.0, empty);
         }
         let natural = self.ascent + self.descent;
         let leading = leading.max(1.0);
         // Keep a pixel on each side even on formula-only lines at tight leading.
         let minimum = if self.has_image { 2.0 } else { 0.0 };
-        let extra = ((leading - 1.0) * self.text_size * 0.5)
-            .max(self.text_size * leading - natural).max(minimum);
+        // Font ascent + descent often exceeds one em. Apply the user's
+        // leading to the em once, retaining the actual ink as a hard floor.
+        let extra = (self.text_size * leading - natural).max(minimum);
         (natural + extra, self.ascent + extra * 0.5)
     }
 }
@@ -799,8 +800,8 @@ fn typeset_latex_clears_adjacent_text_and_formula_lines() {
     let formulas = [r"\frac{\sqrt{x^2+1}}{1+\frac{1}{y}}", r"\sum_{i=0}^{n} a_i"];
     for size in [12.0, 18.0, 36.0] {
         let mut ink = LineInk::default();
-        ink.text(size * 0.8, size * 0.2, size * 0.35);
-        ink.text(size * 0.8, size * 0.2, -size * 0.25);
+        ink.text(size * 0.8, size * 0.2, size * 0.35, size);
+        ink.text(size * 0.8, size * 0.2, -size * 0.25, size);
         let mut limits = Vec::new();
         for tex in formulas {
             let key = FormulaKey::new(tex, false, size.into(), 2.0, [235, 235, 244]);
@@ -818,4 +819,11 @@ fn typeset_latex_clears_adjacent_text_and_formula_lines() {
         }
         assert!(baseline >= size * 1.15 && height - baseline >= size * 0.45);
     }
+}
+
+#[test]
+fn font_extents_do_not_multiply_the_requested_leading() {
+    let mut ink = LineInk::default();
+    ink.text(32.0, 10.0, 0.0, 32.0);
+    assert!((ink.metrics(32.0, 1.65).0 - 52.8).abs() < 0.001);
 }
