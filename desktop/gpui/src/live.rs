@@ -149,6 +149,15 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         out
     };
     let indexed = spans_by_line(&lines, &spans);
+    // Fenced code's colours and fence lines, worked out once per layout
+    // (GTK's `Prepared::new`), not per line or per paint.
+    let blocks = fenced_blocks(text, &spans);
+    let syntax = syntax_ranges(text, &blocks);
+    let fences: Vec<Range<usize>> = if flavor == Flavor::Live {
+        blocks.iter().flat_map(|(_, fences)| fences.iter().cloned()).collect()
+    } else {
+        Vec::new()
+    };
     for (line, line_spans) in lines.into_iter().zip(indexed) {
         if line.start < skip_until {
             continue;
@@ -295,6 +304,15 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             cuts.push(e.range.start);
             cuts.push(e.range.end);
         }
+        for (range, _) in syntax_on(&syntax, line.start, line.end) {
+            cuts.push(range.start.clamp(line.start, line.end));
+            cuts.push(range.end.clamp(line.start, line.end));
+        }
+        // GTK's `code_fence`: Live keeps a fence line quiet, caret or not.
+        let quiet_fence = {
+            let at = fences.partition_point(|fence| fence.end < line.start);
+            fences.get(at).is_some_and(|fence| fence.start <= line.end)
+        };
         let task = smd_document::task_box(line_text).map(|(range, done)| (line.start + range.start..line.start + range.end, done));
         if let Some((range, _)) = &task {
             cuts.push(range.start);
@@ -366,6 +384,11 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             }
             if in_code && flavor == Flavor::Source && !fence {
                 look.color = palette.code_text;
+            }
+            if let Some(kind) = syntax_at(&syntax, from, to) {
+                syntax_look(&mut look, kind, palette);
+            } else if quiet_fence {
+                look.color = Palette::alpha(palette.muted, 0.8);
             }
             paragraph.pieces.push(Piece::Text { text: SharedString::from(segment.to_owned()), source: from..to, look, replaced: false, link: None });
         }
@@ -457,6 +480,95 @@ fn code_wells(page: &mut Page, text: &str, palette: &Palette) {
         }
         index += 1;
     }
+}
+
+/// GTK `live.rs` `fenced_blocks`: each fenced code block (without its
+/// trailing newline) and its fence lines, in bytes, in document order.
+fn fenced_blocks(text: &str, spans: &[smd_document::LiveSpan]) -> Vec<(Range<usize>, Vec<Range<usize>>)> {
+    spans
+        .iter()
+        .filter(|span| span.style == LiveStyle::Code)
+        .filter_map(|span| {
+            let block = text.get(span.bytes.clone())?;
+            let fence = block.trim_start_matches(' ');
+            if !(fence.starts_with("```") || fence.starts_with("~~~")) || !block.contains('\n') {
+                return None;
+            }
+            let body = block.trim_end_matches(['\r', '\n']);
+            let end = span.bytes.start + body.len();
+            let first = body.find('\n').map_or(end, |at| span.bytes.start + at);
+            let mut fences = vec![span.bytes.start..first];
+            if let Some(at) = body.rfind('\n') {
+                let last = body[at + 1..].trim_start_matches(' ');
+                if last.starts_with("```") || last.starts_with("~~~") {
+                    fences.push(span.bytes.start + at + 1..end);
+                }
+            }
+            Some((span.bytes.start..end, fences))
+        })
+        .collect()
+}
+
+/// GTK `live.rs` `syntax_ranges`: fenced code coloured by its language, as
+/// Read colours it. Byte ranges of the note (the lexer counts characters),
+/// sorted and disjoint.
+fn syntax_ranges(text: &str, blocks: &[(Range<usize>, Vec<Range<usize>>)]) -> Vec<(Range<usize>, smd_document::syntax::Kind)> {
+    let mut out = Vec::new();
+    let mut last = 0usize;
+    for (block, fences) in blocks {
+        let Some(opening) = fences.first() else { continue };
+        let body_start = (opening.end + 1).min(block.end);
+        let body_end = fences.get(1).map_or(block.end, |closing| closing.start);
+        if body_start >= body_end || body_end - body_start > 200_000 || body_start < last {
+            continue;
+        }
+        let (Some(info), Some(body)) = (text.get(opening.clone()), text.get(body_start..body_end)) else { continue };
+        let language = info
+            .trim_start_matches([' ', '`', '~'])
+            .split(|c: char| c.is_whitespace() || c == '{')
+            .next()
+            .unwrap_or_default();
+        last = body_start;
+        let spans = smd_document::syntax::spans(language, body);
+        if spans.is_empty() {
+            continue;
+        }
+        let bytes: Vec<usize> = body.char_indices().map(|(at, _)| at).chain(std::iter::once(body.len())).collect();
+        for (from, to, kind) in spans {
+            if let (Some(&start), Some(&end)) = (bytes.get(from), bytes.get(to)) {
+                if start < end {
+                    out.push((body_start + start..body_start + end, kind));
+                }
+            }
+        }
+    }
+    out.sort_by_key(|(range, _)| range.start);
+    out
+}
+
+/// The coloured code ranges that reach into `line`.
+fn syntax_on(syntax: &[(Range<usize>, smd_document::syntax::Kind)], start: usize, end: usize) -> &[(Range<usize>, smd_document::syntax::Kind)] {
+    let first = syntax.partition_point(|(range, _)| range.end <= start);
+    let rest = &syntax[first..];
+    &rest[..rest.partition_point(|(range, _)| range.start < end)]
+}
+
+/// The colour kind of the piece `from..to`, when one range covers it.
+fn syntax_at(syntax: &[(Range<usize>, smd_document::syntax::Kind)], from: usize, to: usize) -> Option<smd_document::syntax::Kind> {
+    let at = syntax.partition_point(|(range, _)| range.end <= from);
+    syntax.get(at).filter(|(range, _)| range.start <= from && to <= range.end).map(|(_, kind)| *kind)
+}
+
+/// Code colours as GTK's Live and Source tag them (`LiveEditor::colour`):
+/// Read's highlight.js colours, comments quiet and italic.
+fn syntax_look(look: &mut Look, kind: smd_document::syntax::Kind, palette: &Palette) {
+    if kind == smd_document::syntax::Kind::Comment {
+        look.italic = true;
+        look.color = if palette.dark { palette.muted } else { gpui::rgb(0x5d6675).into() };
+        return;
+    }
+    let [r, g, b] = smd_document::syntax::rgb(smd_document::syntax::color(kind, palette.dark));
+    look.color = gpui::rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).into();
 }
 
 fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
@@ -765,4 +877,66 @@ fn nested_markers_stay_on_their_line_and_source_keeps_literal_text() {
     assert_eq!(markers(live), [7..9, 9..11, 17..19]);
     assert_eq!(markers(build(text, Flavor::Live, 12..12, &mut cx)), [17..19]);
     assert!(markers(build(text, Flavor::Source, 0..0, &mut cx)).is_empty());
+}
+
+#[test]
+fn fenced_code_is_coloured_by_language_in_bytes() {
+    use smd_document::syntax::Kind;
+    let text = "Intro é\n\n```python {.cell}\ndéf = 1\ndef area(r):\n    return 2  # two\n```\n\n`inline` def";
+    let (spans, _) = smd_document::live_layout(text, true);
+    let blocks = fenced_blocks(text, &spans);
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].1.len(), 2);
+    assert_eq!(&text[blocks[0].1[0].clone()], "```python {.cell}");
+    assert_eq!(&text[blocks[0].1[1].clone()], "```");
+    let syntax = syntax_ranges(text, &blocks);
+    let kind_at = |needle: &str| {
+        let at = text.find(needle).unwrap();
+        syntax_at(&syntax, at, at + needle.len())
+    };
+    // Byte offsets stay right after a multi-byte character in the block.
+    assert_eq!(kind_at("def area"), None);
+    assert_eq!(kind_at("def"), Some(Kind::Keyword));
+    assert_eq!(kind_at("area"), Some(Kind::Function));
+    assert_eq!(kind_at("# two"), Some(Kind::Comment));
+    assert!(syntax.iter().all(|(range, _)| text.is_char_boundary(range.start) && text.is_char_boundary(range.end)));
+    assert!(syntax.windows(2).all(|pair| pair[0].0.end <= pair[1].0.start));
+    // Only the fenced body: not the fence lines or inline code after it.
+    let body = text.find("déf").unwrap()..text.rfind("\n```").unwrap();
+    assert!(syntax.iter().all(|(range, _)| body.start <= range.start && range.end <= body.end));
+    let line = text.find("def area").unwrap()..text.find("\n    return").unwrap();
+    assert!(syntax_on(&syntax, line.start, line.end).iter().all(|(range, _)| range.start < line.end && range.end > line.start));
+    assert!(!syntax_on(&syntax, line.start, line.end).is_empty());
+}
+
+#[test]
+fn live_and_source_paint_code_tokens_and_live_quiets_fences() {
+    let text = "Top\n\n```python\ndef area(r):\n    return 2  # two\n```\n\nEnd";
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let pieces = |page: &Page| {
+        let mut out = Vec::new();
+        for item in &page.items {
+            if let ItemKind::Text(rows) = &item.kind {
+                for piece in rows.iter().flat_map(|row| &row.pieces) {
+                    if let Piece::Text { text, look, .. } = piece {
+                        out.push((text.to_string(), look.clone()));
+                    }
+                }
+            }
+        }
+        out
+    };
+    let mut keyword = Look::new(crate::fonts::MONO, 10.0, palette.text);
+    syntax_look(&mut keyword, smd_document::syntax::Kind::Keyword, &palette);
+    for flavor in [Flavor::Live, Flavor::Source] {
+        let mut cx = Context::new(&palette, 18.0, 1.0, None);
+        let page = build(text, flavor, 0..0, &mut cx);
+        let all = pieces(&page);
+        let def = all.iter().find(|(t, _)| t == "def").expect("keyword piece");
+        assert_eq!(def.1.color, keyword.color, "{flavor:?}");
+        let comment = all.iter().find(|(t, _)| t.starts_with("# two")).expect("comment piece");
+        assert!(comment.1.italic);
+        let fence = all.iter().find(|(t, _)| t.starts_with("```python")).expect("fence piece");
+        assert_eq!(fence.1.color == Palette::alpha(palette.muted, 0.8), flavor == Flavor::Live, "{flavor:?}");
+    }
 }
