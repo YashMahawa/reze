@@ -957,7 +957,7 @@ impl Workspace {
                     .min_w(px(180.0))
                     .justify_between()
                     .rounded_full()
-                    .when(active, |d| d.bg(p.primary_container).text_color(p.on_primary_container))
+                    .when(active, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
                     .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.activate(index, window, cx)))
@@ -972,7 +972,7 @@ impl Workspace {
                             .justify_center()
                             .rounded_full()
                             .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
-                            .child(svg().path("icons/X.svg").size(px(16.0)).text_color(if active { p.on_primary_container } else { p.text }))
+                            .child(svg().path("icons/X.svg").size(px(16.0)).text_color(if active { p.on_secondary_container } else { p.text }))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 this.close_tab(index, window, cx)
