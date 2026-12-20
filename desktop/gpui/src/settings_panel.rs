@@ -795,13 +795,28 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let size_row = stepper("size", format!("{size:.0}%"), "textSize", size, 10.0, crate::reading::TEXT_RANGE, cx);
     let width_row = stepper("width", format!("{width:.0}%"), "readingWidth", width, 5.0, crate::reading::WIDTH_RANGE, cx);
     let line_row = stepper("line", format!("{line:.2}"), "lineHeight", line, 0.05, crate::reading::LINE_RANGE, cx);
+    let font_card = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(22.0))
+        .overflow_hidden()
+        .bg(p.surface_low)
+        .child(family)
+        .child(
+            div()
+                .px(px(20.0))
+                .pb(px(16.0))
+                .ui_row()
+                .child(crate::chrome::text_button("font-import", crate::i18n::tr("Import font…"), p, crate::chrome::act(cx, |this, window, cx| this.import_font(window, cx)))),
+        )
+        .into_any_element();
+    let lock_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(lock).into_any_element();
     section(
         p,
         crate::i18n::tr("Reading"),
         "How notes read in every mode.",
-        vec![family.into_any_element(),
-            crate::chrome::text_button("font-import", crate::i18n::tr("Import font…"), p, crate::chrome::act(cx, |this, window, cx| this.import_font(window, cx))).into_any_element(),
-            card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), lock.into_any_element(), card(p, crate::i18n::tr("Vertical spacing"), line_row), card(p, crate::i18n::tr("Touchpad scroll speed"), speed_row)],
+        vec![font_card, card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), lock_card, card(p, crate::i18n::tr("Vertical spacing"), line_row), card(p, crate::i18n::tr("Touchpad scroll speed"), speed_row)],
     )
 }
 
