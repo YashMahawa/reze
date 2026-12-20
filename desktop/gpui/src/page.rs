@@ -224,21 +224,18 @@ fn layout_table(table: &Table, width: f32, start: usize, window: &mut Window) ->
     let columns = table.rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
     // Natural widths: each column's widest cell laid out without wrapping.
     let mut natural = vec![0.0f32; columns];
+    let mut minimum = vec![0.0f32; columns];
     for row in &table.rows {
         for (column, cell) in row.iter().enumerate() {
             let layout = richtext::layout(&cell.paragraph, 10_000.0, start, window);
             let used = layout.lines.iter().map(|l| l.fragments.last().map_or(0.0, |f| f.x + f.width)).fold(0.0, f32::max);
             natural[column] = natural[column].max(used + 2.0 * CELL_PAD_X);
+            for fragment in layout.lines.iter().flat_map(|line| &line.fragments) {
+                minimum[column] = minimum[column].max(fragment.width + 2.0 * CELL_PAD_X);
+            }
         }
     }
-    let total: f32 = natural.iter().sum();
-    let widths: Vec<f32> = if total <= width {
-        natural
-    } else {
-        // Share the room by each column's natural width, at least 60 px.
-        let floor = 60.0f32.min(width / columns as f32);
-        natural.iter().map(|w| (w / total * width).max(floor)).collect()
-    };
+    let widths = table_widths(&natural, &minimum, width);
     let mut x = 0.0;
     let mut placed_columns = Vec::with_capacity(columns);
     for w in &widths {
@@ -577,4 +574,31 @@ fn zoom_holds_the_same_block_under_the_viewport_centre() {
     assert_eq!(small.reflow_scroll(&large, 0.0, 200.0), 0.0);
     assert_eq!(small.reflow_scroll(&large, 250.0, 200.0), 700.0);
     assert_eq!(large.reflow_scroll(&small, 700.0, 200.0), 250.0);
+}
+
+/// Reserve the widest word or formula before distributing room for prose.
+/// When even that cannot fit, reduce all columns within the same budget.
+fn table_widths(natural: &[f32], minimum: &[f32], width: f32) -> Vec<f32> {
+    let total: f32 = natural.iter().sum();
+    if total <= width { return natural.to_vec(); }
+    let needed: f32 = minimum.iter().sum();
+    if needed > width {
+        let floor = (2.0 * CELL_PAD_X + 10.0).min(width / natural.len() as f32);
+        let extra = (width - floor * natural.len() as f32).max(0.0);
+        let demand = minimum.iter().map(|m| (m - floor).max(0.0)).sum::<f32>().max(1.0);
+        return minimum.iter().map(|m| floor + extra * (m - floor).max(0.0) / demand).collect();
+    }
+    let fraction = (width - needed) / (total - needed);
+    minimum.iter().zip(natural).map(|(min, max)| min + (max - min) * fraction).collect()
+}
+
+#[test]
+fn narrow_table_keeps_short_labels_whole_without_overflow() {
+    let natural = [96.0, 225.0, 960.0];
+    let minimum = [96.0, 134.0, 180.0];
+    for width in [160.0, 410.0, 515.0] {
+        let widths = table_widths(&natural, &minimum, width);
+        assert!((widths.iter().sum::<f32>() - width).abs() < 0.01);
+        if width >= 410.0 { assert_eq!(widths[0], 96.0); }
+    }
 }

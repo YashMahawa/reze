@@ -406,7 +406,17 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 x += current.last().map_or(0.0, |f| f.width);
             }
         }
-        for atom in pending.drain(..) {
+        for mut atom in pending.drain(..) {
+            // An indivisible inline formula must stay inside its table cell.
+            if let FragmentKind::Box { height, descent, .. } = &mut atom.kind {
+                let available = (limit - x).max(1.0);
+                if atom.width > available {
+                    let ratio = available / atom.width;
+                    *height *= ratio;
+                    *descent *= ratio;
+                    atom.width = available;
+                }
+            }
             place(atom, &mut x, &mut current);
         }
         pending_width = 0.0;
