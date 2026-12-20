@@ -934,6 +934,24 @@ pub fn live_deck(cx: &mut Context, deck: &smd_document::StepDeck, number: usize)
 /// A step deck (`smd-steps`) as GTK's slide card: the title and intro,
 /// one step at a time with its label and full Markdown body, and Previous,
 /// dots and Next to move between steps.
+/// Build a step only for the pictures it needs: its jobs stay queued, and
+/// everything else it added to the page or counted is put back.
+fn preload_step(builder: &mut Builder, card: Option<usize>, body: &str) {
+    let (items, text, cards) = (builder.page.items.len(), builder.page.text.len(), builder.page.cards.len());
+    let (code, uses, viewable, waiting) = (builder.cx.code.len(), builder.cx.image_uses.clone(), builder.cx.viewable.take(), builder.cx.waiting);
+    let (details, callouts, decks, anchor, title, card_was) = (builder.details_seen, builder.callouts_seen, builder.decks, builder.anchor, builder.callout_title, builder.card);
+    let blocks = smd_document::rich_presentation_html(body);
+    render_blocks(builder, &blocks, card);
+    builder.page.items.truncate(items);
+    builder.page.text.truncate(text);
+    builder.page.cards.truncate(cards);
+    builder.cx.code.truncate(code);
+    builder.cx.image_uses = uses;
+    builder.cx.viewable = viewable;
+    builder.cx.waiting = waiting;
+    (builder.details_seen, builder.callouts_seen, builder.decks, builder.anchor, builder.callout_title, builder.card) = (details, callouts, decks, anchor, title, card_was);
+}
+
 fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
@@ -985,6 +1003,12 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     let blocks = smd_document::rich_presentation_html(&step.body);
     render_blocks(builder, &blocks, card);
+    // The steps either side: their formulas, diagrams and pictures queue
+    // behind this one's, so Next and Previous show them drawn (as GTK
+    // preloads its neighbouring slides).
+    for neighbour in [current.checked_sub(1), Some(current + 1)].into_iter().flatten().filter(|&step| step < count) {
+        preload_step(builder, card, &deck.steps[neighbour].body);
+    }
     builder.card = card;
     builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.5) }, builder.page.text.len()..builder.page.text.len(), 0.85 * em, 0.65 * em, 0.0);
     let nav = crate::page::StepNav {
@@ -1181,4 +1205,23 @@ fn zoom_changes_figure_layout_without_decoding_a_second_base_image() {
     assert!(Arc::ptr_eq(&first, &second));
     assert_eq!(zoomed, (2.0 * size.0, 2.0 * size.1));
     assert!(cx.jobs.is_empty());
+}
+
+#[test]
+fn step_decks_queue_their_neighbours_pictures_without_showing_them() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let deck = "````smd-steps\n## One\n\n$$a_1$$\n\n## Two\n\n$$b_2$$\n\n```python\nprint(2)\n```\n\n## Three\n\n$$c_3$$\n````\n\nAfter $$z$$\n\n```python\nprint(9)\n```\n";
+    let page = build(deck, &mut cx);
+    let queued: Vec<String> = cx.jobs.iter().filter_map(|job| if let Job::Formula(key) = job { Some(key.tex.clone()) } else { None }).collect();
+    let at = |tex: &str| queued.iter().position(|queued| queued.contains(tex));
+    // The shown step and the one after it are queued, the shown one first;
+    // the step two away is not.
+    assert!(at("a_1").is_some() && at("b_2").is_some(), "{queued:?}");
+    assert!(at("a_1") < at("b_2"));
+    assert!(at("c_3").is_none(), "{queued:?}");
+    // Nothing of the next step is on the page, and code after the deck keeps
+    // its number.
+    assert!(!page.text.contains("Two"));
+    assert_eq!(cx.code, ["print(9)\n"]);
 }
