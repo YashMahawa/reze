@@ -104,30 +104,11 @@ impl Pane {
     fn update_details(&mut self, kind: PaneKind, scale: f32, cx: &mut Context<NoteView>) {
         use crate::page::{ItemKind, Placed};
         use crate::richtext::BoxContent;
-        const MAX_DETAILS: usize = 8;
         let height = f32::from(self.viewport.size.height);
         let visible = self.layout.visible_items(self.scroll - TOP_PAD, self.scroll + height);
         let overscan = (height * 0.5).max(160.0);
         let keep = self.layout.visible_items(self.scroll - TOP_PAD - overscan, self.scroll + height + overscan);
-        // Cancel pending offscreen tasks at once, while keeping nearby finished rasters warm.
-        self.details.retain(|index, detail| {
-            visible.contains(index) || (detail.image.is_some() && keep.contains(index))
-        });
-        if self.details.len() > MAX_DETAILS {
-            let centre = self.scroll + height * 0.5;
-            let mut ranked: Vec<(usize, f32)> = self.details.iter().filter_map(|(idx, d)| {
-                (!visible.contains(idx) && d.image.is_some()).then(|| {
-                    let y = self.layout.items.get(*idx).map_or(centre, |it| it.y + it.height * 0.5);
-                    (*idx, (y - centre).abs())
-                })
-            }).collect();
-            ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
-            for (idx, _) in ranked {
-                if self.details.len() <= MAX_DETAILS { break; }
-                self.details.remove(&idx);
-            }
-        }
-        for index in visible {
+        for index in visible.clone() {
             let item = &self.page.items[index];
             let placed = &self.layout.items[index].placed;
             let (Placed::Figure { width, height }, ItemKind::Figure {
@@ -166,6 +147,39 @@ impl Pane {
                 });
             });
             self.details.insert(index, FigureDetail { key, image: None, _task: task });
+        }
+        // Count new visible jobs first. Never evict visible detail, but
+        // bound nearby decoded RGBA even on HiDPI displays.
+        let mut pixels = 0u64;
+        let mut nearby = 0;
+        self.details.retain(|index, detail| {
+            if visible.contains(index) { return true; }
+            if !keep.contains(index) || detail.image.is_none() { return false; }
+            nearby += 1;
+            pixels += u64::from(detail.key.1) * u64::from(detail.key.2);
+            true
+        });
+        const SPARE_PIXELS: u64 = 4 * 1024 * 1024; // 16 MiB per pane
+        if nearby == 0 { return; }
+        let mut spare = 8usize.saturating_sub(self.details.len() - nearby);
+        if nearby > spare || pixels > SPARE_PIXELS {
+            let centre = self.scroll + height * 0.5;
+            let mut ranked: Vec<_> = self.details.keys().copied().filter(|i| !visible.contains(i)).collect();
+            ranked.sort_unstable_by_key(|&i| {
+                let item = &self.layout.items[i];
+                (item.y + item.height * 0.5 - centre).abs() as u32
+            });
+            let mut left = SPARE_PIXELS;
+            for index in ranked {
+                let key = self.details[&index].key;
+                let cost = u64::from(key.1) * u64::from(key.2);
+                if spare == 0 || cost > left {
+                    self.details.remove(&index);
+                } else {
+                    spare -= 1;
+                    left -= cost;
+                }
+            }
         }
     }
 }
