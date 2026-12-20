@@ -202,14 +202,13 @@ fn main() {
         // Quit asks about unsaved notes window by window, as GTK's.
         cx.on_action(|_: &actions::Quit, cx| workspace::quit(cx));
         cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Vec::new(), cx));
-        // Bring back the last session's notes, with their unsaved words,
-        // when none were named.
-        let restore = if notes.is_empty() && folder.is_none() {
-            crate::session::read().into_iter().next().map(|window| window.tabs).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        open_window(notes, folder, restore, cx);
+        // Bring back the last session's windows and notes, with their
+        // unsaved words, when none were named (GTK's session::restore).
+        let mut restore = (if notes.is_empty() && folder.is_none() { crate::session::read() } else { Vec::new() }).into_iter();
+        open_window(notes, folder, restore.next().map(|window| window.tabs).unwrap_or_default(), cx);
+        for window in restore {
+            open_window(Vec::new(), None, window.tabs, cx);
+        }
         cx.activate(true);
     });
 }
