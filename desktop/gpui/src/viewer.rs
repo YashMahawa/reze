@@ -28,8 +28,6 @@ const FIT_MARGIN: f32 = 16.0;
 /// The controls fade this long after the pointer stops.
 const IDLE: Duration = Duration::from_millis(1500);
 const SPRING: Duration = Duration::from_millis(420);
-/// The largest side a sharper redraw may have, in device pixels.
-const DETAIL_LIMIT: f64 = 6000.0;
 
 gpui::actions!(viewer, [CloseViewer]);
 
@@ -235,8 +233,8 @@ impl Viewer {
         let scale = f64::from(window.scale_factor());
         let (w, h) = self.fitted(window.scale_factor());
         let (w, h) = (f64::from(w * self.zoom), f64::from(h * self.zoom));
-        let fit = (DETAIL_LIMIT / (w.max(h) * scale)).min(1.0);
-        let pixels = ((w * fit * scale).round() as u32, (h * fit * scale).round() as u32);
+        let raster = crate::visual::raster_size((w, h), scale);
+        let pixels = (raster.0 as u32, raster.1 as u32);
         if self.detail_task.as_ref().is_some_and(|(size, _)| *size == pixels) { return; }
         // Dropping an obsolete timer prevents raster jobs during continuous
         // zoom and stale results replacing the latest requested resolution.
@@ -248,7 +246,7 @@ impl Viewer {
             let image = cx
                 .background_executor()
                 .spawn(async move {
-                    let png = crate::render_cache::svg_png(&svg.text, (w * fit, h * fit), scale)?;
+                    let png = crate::render_cache::svg_png(&svg.text, raster, 1.0)?;
                     crate::pictures::png_with(&Arc::new(png), pass)
                 })
                 .await;

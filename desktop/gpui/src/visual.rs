@@ -60,3 +60,23 @@ fn mermaid_custom_node_labels_are_checked_against_their_fills() {
         assert!(label.contrast >= 4.5, "{label:?}");
     }
 }
+
+/// Choose physical dimensions separately from layout. Bound both dimensions
+/// with one factor so large or extremely tall SVGs keep their aspect ratio.
+pub fn raster_size(size: (f64, f64), scale: f64) -> (f64, f64) {
+    let (w, h) = size;
+    let budget = 3.0 * 1024.0 * 1024.0;
+    let factor = scale.min(6000.0 / w.max(h)).min((budget / (w * h)).sqrt());
+    ((w * factor).floor().max(1.0), (h * factor).floor().max(1.0))
+}
+
+#[test]
+fn vector_detail_tracks_device_scale_with_a_fixed_pixel_budget() {
+    assert_eq!(raster_size((420.0, 84.0), 2.0), (840.0, 168.0));
+    for size in [(12000.0, 8000.0), (320.0, 24000.0), (10000.0, 10000.0)] {
+        let (w, h) = raster_size(size, 3.0);
+        assert!(w * h <= 3.0 * 1024.0 * 1024.0);
+        assert!(w.max(h) <= 6000.0);
+        assert!((w / h - size.0 / size.1).abs() < 0.002);
+    }
+}

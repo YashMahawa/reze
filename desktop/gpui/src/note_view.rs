@@ -1325,6 +1325,7 @@ impl NoteView {
             if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = &self.container {
                 cx.assets = Some(&document.assets);
             }
+            cx.zoom = self.zoom;
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();

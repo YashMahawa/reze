@@ -55,6 +55,7 @@ pub struct Context<'a> {
     pub leading: f32,
     /// The screen's scale (device pixels per pixel).
     pub scale: f32,
+    pub zoom: f32,
     pub family: SharedString,
     /// The note's folder, for relative pictures.
     pub folder: Option<PathBuf>,
@@ -148,6 +149,7 @@ impl<'a> Context<'a> {
             size,
             leading: crate::reading::line_height() as f32,
             scale,
+            zoom: 1.0,
             family: crate::fonts::reading().into(),
             folder,
             assets: None,
@@ -248,7 +250,7 @@ impl<'a> Context<'a> {
                 self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: embedded.is_none().then(|| key.path.clone()), target: None }));
                 // Pictures are drawn at their own size in points (2× ones halve).
                 let density = if w > 1600.0 { 2.0 } else { 1.0 };
-                Some((BoxContent::Image(Some(image)), (w / density, h / density)))
+                Some((BoxContent::Image(Some(image)), (w * self.zoom / density, h * self.zoom / density)))
             }
             Got::Failed => None,
             Got::Missing => {
@@ -276,7 +278,11 @@ impl<'a> Context<'a> {
                 self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: Some(svg.clone()), pass, path: None, target: None }));
                 let natural = (svg.natural.0, svg.natural.1);
                 let (w, h) = crate::visual::fit_block(language, natural, f64::from(width), 1400.0);
-                let raster = render_cache::RasterKey::new(svg.id, (w, h), f64::from(self.scale));
+                // Match the drag preview, including the natural-size cap on
+                // portrait diagrams. Rasterize only at the settled zoom.
+                let (w, h) = (w * f64::from(self.zoom), h * f64::from(self.zoom));
+                let pixels = crate::visual::raster_size((w, h), f64::from(self.scale));
+                let raster = render_cache::RasterKey::new(svg.id, pixels, 1.0);
                 match render_cache::lookup_raster(&raster) {
                     Got::Ready(png) => Some((BoxContent::Image(crate::pictures::png_with(&png, pass)), (w as f32, h as f32))),
                     Got::Failed => None,
