@@ -228,16 +228,27 @@ impl Store {
         evict_half(&mut self.files, &mut self.file_order, 200);
         evict_half(&mut self.engine, &mut self.engine_order, 4 * MAX_PICTURES);
         if self.svgs.len() > 1000 {
-            while self.svgs.len() > 500 {
-                let Some(key) = self.svg_order.pop_front() else {
-                    self.svgs.clear();
-                    self.svg_texts.clear();
-                    break;
-                };
-                if let Some(Some(svg)) = self.svgs.remove(&key) {
-                    self.svg_texts.remove(&svg.id);
-                }
-            }
+            evict_half(&mut self.svgs, &mut self.svg_order, 1000);
+            // IDs hash the rendered text. Different files or blocks can
+            // share an ID, so dropping a key need not drop the last user.
+            self.reindex_svgs();
+        }
+    }
+
+    fn reindex_svgs(&mut self) {
+        self.svg_texts.clear();
+        self.svg_texts.extend(self.svgs.values().flatten().map(|svg| (svg.id, svg.clone())));
+    }
+
+    fn insert_svg(&mut self, key: SvgKey, svg: Option<Arc<Svg>>) {
+        let previous = self.svgs.get(&key).and_then(|entry| entry.as_ref()).map(|svg| svg.id);
+        let changed = previous.is_some() && previous != svg.as_ref().map(|svg| svg.id);
+        if let Some(image) = &svg {
+            self.svg_texts.insert(image.id, image.clone());
+        }
+        insert_ordered(&mut self.svgs, &mut self.svg_order, key, svg);
+        if changed {
+            self.reindex_svgs();
         }
     }
 
@@ -477,11 +488,7 @@ fn draw(job: &Job) {
         Job::Svg(key) => {
             let svg = make_svg(key).map(Arc::new);
             let mut store = store();
-            if let Some(svg) = &svg {
-                store.svg_texts.insert(svg.id, svg.clone());
-            }
-            let store = &mut *store;
-            insert_ordered(&mut store.svgs, &mut store.svg_order, key.clone(), svg);
+            store.insert_svg(key.clone(), svg);
             store.trim();
         }
         Job::Raster(key) => {
@@ -736,6 +743,24 @@ mod tests {
         run_now(vec![Job::Raster(raster.clone())]);
         let Got::Ready(png) = lookup_raster(&raster) else { panic!("raster") };
         assert_eq!((png.width, png.height), (80.0, 40.0));
+    }
+
+    #[test]
+    fn svg_index_survives_fifo_eviction_of_an_identical_source() {
+        let mut cache = Store::default();
+        let look = crate::visual::Look { paper: [255; 3], ink: [0; 3], dark: false, mode: crate::visual::Mode::Auto };
+        let key = |i: usize| SvgKey::Block { language: "svg".into(), source: i.to_string(), look };
+        let image = |id| Some(Arc::new(Svg { id, text: id.to_string(), natural: (1.0, 1.0) }));
+        for i in 0..=1000 {
+            cache.insert_svg(key(i), image(if i == 1000 { 0 } else { i as u64 }));
+        }
+        cache.trim();
+        assert_eq!(cache.svg_texts.len(), 500);
+        assert!(!cache.svg_texts.contains_key(&1));
+        assert!(cache.svg_texts.contains_key(&0));
+        cache.insert_svg(key(1000), None);
+        assert!(!cache.svg_texts.contains_key(&0));
+        assert_eq!(cache.svg_order.len(), cache.svgs.len());
     }
 
     #[test]
