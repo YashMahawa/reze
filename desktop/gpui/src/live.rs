@@ -47,11 +47,11 @@ struct Element {
     element: LiveElement,
 }
 
-/// Build the editor's page for `text` with the caret (or selection) at
-/// `active` (Live shows that place's Markdown).
 /// One list level's indent in Live.
 const NEST: f32 = 30.0;
 
+/// Build the editor's page for `text` with the caret (or selection) at
+/// `active` (Live shows that place's Markdown).
 pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context) -> Page {
     let palette = cx.palette;
     let em = cx.size;
@@ -87,7 +87,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
     let mut card_ranges: Vec<(Range<usize>, usize)> = Vec::new();
     let mut heading_rules: Vec<Range<usize>> = Vec::new();
     let mut rules: Vec<Range<usize>> = Vec::new();
-    let mut bullets: Vec<(usize, u8)> = Vec::new();
+    let mut bullets = Vec::new();
     for decoration in &decorations {
         match decoration {
             LiveDecoration::Callout(range, kind) => {
@@ -102,9 +102,14 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             }
             LiveDecoration::HeadingRule(range) => heading_rules.push(range.clone()),
             LiveDecoration::Rule(range) => rules.push(range.clone()),
-            LiveDecoration::Bullet(range, depth) => bullets.push((range.start, *depth)),
+            LiveDecoration::Bullet(range, _) if flavor == Flavor::Live => bullets.push(range.start),
+            LiveDecoration::Bullet(..) => {}
         }
     }
+
+    // Match markers by byte offset, even when an earlier widget skipped lines.
+    bullets.sort_unstable();
+    let mut remaining_bullets = bullets.as_slice();
 
     // Lines.
     let mut line_start = 0usize;
@@ -157,6 +162,9 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         remaining = &remaining[remaining.partition_point(|e| e.range.start < line.start)..];
         let (elements, rest) = remaining.split_at(remaining.partition_point(|e| e.range.start <= line.end));
         remaining = rest;
+        remaining_bullets = &remaining_bullets[remaining_bullets.partition_point(|&at| at < line.start)..];
+        let (bullets_here, rest) = remaining_bullets.split_at(remaining_bullets.partition_point(|&at| at <= line.end));
+        remaining_bullets = rest;
         // Count even the deck being edited so following cards keep their
         // own navigation state. A tap on the body reveals its source.
         if let Some(element) = elements.iter().find(|e| matches!(e.element, LiveElement::Steps(_))) {
@@ -261,9 +269,8 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                 LiveStyle::ListItem(depth, _) if flavor == Flavor::Live => {
                     // Outer markers on this line ("- - item") draw their own
                     // bullets, which take the place of their indent.
-                    let outer = line_text.trim_start().split_whitespace().take_while(|m| matches!(*m, "-" | "*" | "+")).count().saturating_sub(1);
-                    left = NEST * f32::from(depth.saturating_sub(1)) - NEST * outer as f32;
-                    left = left.max(0.0);
+                    let outer = bullets_here.len().saturating_sub(1);
+                    left = NEST * usize::from(depth.saturating_sub(1)).saturating_sub(outer) as f32;
                 }
                 _ => {}
             }
@@ -283,8 +290,6 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
             cuts.push(e.range.start);
             cuts.push(e.range.end);
         }
-        let mut bullets_here: Vec<usize> = bullets.iter().filter(|(at, _)| *at >= line.start && *at <= line.end).map(|(at, _)| *at).collect();
-        bullets_here.sort_unstable();
         let task = smd_document::task_box(line_text).map(|(range, done)| (line.start + range.start..line.start + range.end, done));
         if let Some((range, _)) = &task {
             cuts.push(range.start);
@@ -329,7 +334,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
                 // A bullet stands where each "- " was; "- - item" (an item
                 // whose first block is a list, as Read shows it) has two, the
                 // outer one a level's width before the inner.
-                if matches!(segment.trim(), "-" | "*" | "+") && bullets_here.contains(&to) {
+                if matches!(segment.trim(), "-" | "*" | "+") && bullets_here.binary_search(&to).is_ok() {
                     let width = if Some(to) == bullets_here.last().copied() { em * 1.2 } else { NEST };
                     paragraph.pieces.push(Piece::Box { width, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary), link: None });
                     continue;
@@ -710,4 +715,31 @@ fn live_decks_preserve_step_numbers_while_editing_an_earlier_deck() {
         assert_eq!(nav, expected);
         assert!(page.items.last().unwrap().card.is_none());
     }
+}
+
+
+#[test]
+fn nested_markers_stay_on_their_line_and_source_keeps_literal_text() {
+    let text = "Title
+
+- - first
+- second
+";
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let markers = |page: Page| {
+        let mut ranges = Vec::new();
+        for item in page.items {
+            if let ItemKind::Text(lines) = item.kind {
+                for piece in lines.iter().flat_map(|line| &line.pieces) {
+                    if let Piece::Box { content: BoxContent::Bullet(_), source, .. } = piece {
+                        ranges.push(source.clone());
+                    }
+                }
+            }
+        }
+        ranges
+    };
+    assert_eq!(markers(build(text, Flavor::Live, 0..0, &mut cx)), [7..9, 9..11, 17..19]);
+    assert!(markers(build(text, Flavor::Source, 0..0, &mut cx)).is_empty());
 }
