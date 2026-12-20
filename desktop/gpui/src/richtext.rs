@@ -55,10 +55,14 @@ impl Look {
             static FALLBACKS: gpui::FontFallbacks = gpui::FontFallbacks::from_fonts(vec![
                 crate::fonts::SANS.into(), crate::fonts::EMOJI.into(),
             ]);
+            // Manrope's `liga` turns "(c)" into ©, "->" into → and "--" into
+            // a dash, which changes what notes say (GTK's body tag sets
+            // `liga 0`). One shared list: fonts are built for every run.
+            static NO_LIGATURES: gpui::FontFeatures = gpui::FontFeatures(std::sync::Arc::new(vec![("liga".into(), 0)]));
         }
         Font {
             family: self.family.clone(),
-            features: Default::default(),
+            features: NO_LIGATURES.with(Clone::clone),
             fallbacks: Some(FALLBACKS.with(Clone::clone)),
             weight: self.weight,
             style: if self.italic { FontStyle::Italic } else { FontStyle::Normal },
@@ -776,6 +780,13 @@ pub fn range_rects(layout: &Layout, range: Range<usize>) -> Vec<(f32, f32, f32, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn note_text_turns_ligatures_off() {
+        // "(c)", "->" and "--" stay as typed, as GTK's `liga 0`.
+        let font = super::Look::new("Manrope", 16.0, gpui::black()).font();
+        assert_eq!(font.features.tag_value_list(), [("liga".to_owned(), 0)]);
+    }
+
     #[test]
     fn break_opportunities_follow_spaces() {
         assert_eq!(super::shaping_cuts("one two three", false).collect::<Vec<_>>(), [(4, true), (8, true), (13, true)]);
