@@ -980,7 +980,7 @@ impl Workspace {
                     ),
             );
         }
-        div().ui_row().items_center().gap(px(8.0)).h(px(54.0)).flex_none().px(px(18.0)).bg(p.surface)
+        div().ui_row().items_center().gap(px(8.0)).h(px(48.0)).flex_none().px(px(18.0)).bg(p.surface)
             .child(strip)
             .child(crate::chrome::icon_button("new-tab", "Plus", crate::i18n::tr("New note"), &p, crate::chrome::act(cx, |this, window, cx| this.new_note(window, cx))))
             .into_any_element()
@@ -1025,7 +1025,7 @@ impl Workspace {
             .items_center()
             .gap(px(10.0))
             .child(crate::chrome::icon_button("zoom-out", "Minus", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
-            .when(!compact, |d| d.child(div().w(px(170.0)).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider))))
+            .when(!compact, |d| d.child(div().w(px(if width < 1060.0 * scale { 128.0 } else { 170.0 })).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider))))
             .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
             .child(
                 div()
@@ -1044,7 +1044,7 @@ impl Workspace {
                     .child(percent)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.zoom_reset(window, cx))),
             )
-            .when(width >= 1060.0 * crate::theme::interface_scale() as f32, |d| d.child(crate::chrome::icon_button(
+            .when(width >= 900.0 * scale, |d| d.child(crate::chrome::icon_button(
                 "center-lock", if locked { "Lock" } else { "LockOpen" },
                 crate::i18n::tr(if locked { "Centre locked · click to allow horizontal movement" } else { "Lock document to centre" }),
                 &p, crate::chrome::act(cx, move |this, window, cx| {
@@ -1057,7 +1057,7 @@ impl Workspace {
             .ui_row()
             .items_center()
             .justify_between()
-            .h(px(if stacked { 100.0 } else { 64.0 })).flex_none()
+            .h(px(if stacked { 100.0 } else { 52.0 })).flex_none()
             .when(stacked, |d| d.flex_col().py(px(6.0)))
             .px(px(18.0))
             .bg(Palette::alpha(p.surface_low, 1.0))
