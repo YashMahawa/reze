@@ -144,6 +144,16 @@ pub struct PlacedItem {
     pub placed: Placed,
 }
 
+impl PlacedItem {
+    /// Scale positions inside the block, preserving pixel distances in the
+    /// surrounding whitespace in both the zoom preview and the final layout.
+    pub fn reflow_y(&self, next: &Self, y: f32) -> f32 {
+        let offset = y - self.y;
+        let inside = offset.clamp(0.0, self.height.max(0.0));
+        next.y + inside / self.height.max(1.0) * next.height + (offset - inside)
+    }
+}
+
 /// A page laid out at a width.
 #[derive(Default)]
 pub struct PageLayout {
@@ -419,10 +429,7 @@ impl PageLayout {
         let Some(i) = self.item_at(scroll + centre) else { return scroll };
         let old = &self.items[i];
         let new = &next.items[i];
-        let offset = scroll + centre - old.y;
-        let inside = offset.clamp(0.0, old.height.max(0.0));
-        let fraction = inside / old.height.max(1.0);
-        (new.y + fraction * new.height + (offset - inside) - centre).max(0.0)
+        (old.reflow_y(new, scroll + centre) - centre).max(0.0)
     }
 
     /// Page items are ordered by vertical position, even when Markdown
@@ -775,6 +782,9 @@ fn zoom_holds_the_same_block_under_the_viewport_centre() {
     };
     let small = layout(100.0);
     let large = layout(200.0);
+    let anchor = &small.items[1];
+    assert_eq!(anchor.reflow_y(&large.items[1], 95.0), 195.0);
+    assert_eq!(anchor.reflow_y(&large.items[1], 206.0), 406.0);
     assert_eq!(small.reflow_scroll(&large, 0.0, 200.0), 0.0);
     assert_eq!(small.reflow_scroll(&large, 250.0, 200.0), 700.0);
     assert_eq!(large.reflow_scroll(&small, 700.0, 200.0), 250.0);

@@ -107,8 +107,7 @@ impl Preview {
         let scroll = if scroll == 0.0 {
             0.0
         } else {
-            let fraction = (y - anchor.y) / anchor.height.max(1.0);
-            (item.y + fraction * item.height - centre)
+            (anchor.reflow_y(item, y) - centre)
                 .clamp(0.0, (layout.height - height).max(0.0))
         };
         Some(Self {
