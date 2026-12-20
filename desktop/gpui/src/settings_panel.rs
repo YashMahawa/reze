@@ -586,7 +586,9 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         sizes = sizes.child(
             div()
                 .id(("text-scale", index))
-                .flex_none().flex_grow(1.0).px(px(16.0)).whitespace_nowrap()
+                .flex_none().flex_grow(1.0)
+                .when(current >= 1.25, |d| d.min_w(gpui::relative(0.46)))
+                .px(px(16.0)).whitespace_nowrap()
                 .min_h(crate::theme::ui(44.0))
                 .ui_row()
                 .items_center()
@@ -792,7 +794,8 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let line = crate::reading::line_height_of(&value);
     let stepper = |id: &'static str, label: String, key: &'static str, current: f64, step: f64, range: (f64, f64), cx: &mut Context<Workspace>| {
         let button = |sub: &'static str, delta: f64, icon: &'static str, cx: &mut Context<Workspace>| {
-            crate::chrome::icon_button(sub, icon, "Change", p, crate::chrome::act(cx, move |this, window, cx| {
+            let hint = crate::i18n::tr(if delta > 0.0 { "Increase" } else { "Decrease" });
+            crate::chrome::icon_button(sub, icon, hint, p, crate::chrome::act(cx, move |this, window, cx| {
                 let delta = if id == "speed" && (current > 150.0 || (current == 150.0 && delta > 0.0)) { delta.signum() * 25.0 } else { delta };
                 let next = (current + delta).clamp(range.0, range.1);
                 let next = (next * 100.0).round() / 100.0;
@@ -803,10 +806,13 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         div()
             .id(id)
             .ui_row()
+            .flex_none()
             .items_center()
-            .gap(px(12.0))
+            .rounded_full()
+            .bg(p.surface_high)
+            .p(px(2.0))
             .child(button(if id == "size" { "size-down" } else if id == "width" { "width-down" } else if id == "speed" { "speed-down" } else { "line-down" }, -step, "Minimize", cx))
-            .child(div().min_w(px(90.0)).ui_row().justify_center().text_size(crate::theme::ui(18.0)).font_weight(FontWeight(650.0)).child(label))
+            .child(div().min_w(crate::theme::ui(66.0)).ui_row().justify_center().text_color(p.primary).text_size(crate::theme::ui(16.0)).font_weight(FontWeight(650.0)).child(label))
             .child(button(if id == "size" { "size-up" } else if id == "width" { "width-up" } else if id == "speed" { "speed-up" } else { "line-up" }, step, "Plus", cx))
     };
     let speed = crate::reading::speed_percent(&value);
@@ -830,12 +836,35 @@ fn reading(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 .child(crate::chrome::text_button("font-import", crate::i18n::tr("Import font…"), p, crate::chrome::act(cx, |this, window, cx| this.import_font(window, cx)))),
         )
         .into_any_element();
+    let adjustment = |title: &'static str, control| {
+        div()
+            .w_full()
+            .ui_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(10.0))
+            .px(px(20.0))
+            .py(px(12.0))
+            .rounded(px(22.0))
+            .bg(p.surface_low)
+            .child(div().font_weight(FontWeight(600.0)).child(crate::i18n::tr(title)))
+            .child(control)
+            .into_any_element()
+    };
     let lock_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(lock).into_any_element();
     section(
         p,
         crate::i18n::tr("Reading"),
         "How notes read in every mode.",
-        vec![font_card, card(p, crate::i18n::tr("Text size"), size_row), card(p, crate::i18n::tr("Reading width"), width_row), lock_card, card(p, crate::i18n::tr("Vertical spacing"), line_row), card(p, crate::i18n::tr("Touchpad scroll speed"), speed_row)],
+        vec![
+            font_card,
+            adjustment("Text size", size_row),
+            adjustment("Reading width", width_row),
+            lock_card,
+            adjustment("Vertical spacing", line_row),
+            adjustment("Touchpad scroll speed", speed_row),
+        ],
     )
 }
 
