@@ -200,7 +200,10 @@ fn main() {
         })
         .detach();
         // Quit asks about unsaved notes window by window, as GTK's.
-        cx.on_action(|_: &actions::Quit, cx| workspace::quit(cx));
+        // Deferred: the shortcut arrives while its window is still being
+        // dispatched to, and gpui can't update a window mid-dispatch, so
+        // asking it then failed and quit without the prompt.
+        cx.on_action(|_: &actions::Quit, cx| cx.defer(workspace::quit));
         cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Vec::new(), cx));
         // Bring back the last session's windows and notes, with their
         // unsaved words, when none were named (GTK's session::restore).
