@@ -918,7 +918,9 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
             }
             Segment::Figure(content, natural, link, source, view, gap, scrolls) => {
                 first_segment = false;
-                let frame = framed(builder.cx.palette, natural);
+                // Only pictures are framed: GTK draws display maths bare,
+                // however wide (`scrolls` marks display maths here).
+                let frame = if scrolls { None } else { framed(builder.cx.palette, natural) };
                 builder.item(ItemKind::Figure { content, natural, caption: None, link, view, frame }, source, gap, gap, left).scrolls = scrolls;
             }
         }
@@ -1520,6 +1522,10 @@ fn text_after_a_display_formula_stays_after_it() {
     // A display formula keeps its size and scrolls when wide (GTK's
     // display scroller); text does not.
     assert_eq!(page.items.iter().map(|item| item.scrolls).collect::<Vec<_>>(), [false, true, false]);
+    // And it is never framed like a picture, however wide.
+    let wide = format!("$${}$$\n", (0..40).map(|i| format!("a_{{{i}}} x^{{{i}}}")).collect::<Vec<_>>().join(" + "));
+    let page = build(&wide, &mut cx);
+    assert!(page.items.iter().all(|item| !matches!(&item.kind, ItemKind::Figure { frame: Some(_), .. })));
 }
 
 #[test]
