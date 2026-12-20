@@ -183,6 +183,7 @@ pub struct NoteView {
     autosave: Option<Task<()>>,
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
+    display: Option<(Bounds<Pixels>, f32, f32)>,
 }
 
 #[derive(Default, Clone)]
@@ -241,6 +242,7 @@ impl NoteView {
             autosave: None,
             disk: None,
             zoom: 1.0,
+            display: None,
         };
         if let Some(path) = &view.path {
             view.disk = crate::note::Disk::read(path);
@@ -1236,9 +1238,14 @@ impl NoteView {
         start..end
     }
 
+    fn text_size(&self) -> f32 {
+        let height = self.display.map_or(900.0, |(_, _, height)| height);
+        crate::style::body_size(height) * self.zoom
+    }
+
     /// Build and lay out `kind`'s page for the column `width` wide.
     fn prepare(&mut self, kind: PaneKind, width: f32, window: &mut Window) -> Option<u64> {
-        let size = crate::style::body_size() * self.zoom;
+        let size = self.text_size();
         let scale = window.scale_factor();
         let flavor = match (kind, self.mode) {
             (PaneKind::Reader, _) => None,
@@ -1647,12 +1654,12 @@ impl NoteView {
     }
 
     fn page_up(&mut self, _: &PageUp, _: &mut Window, cx: &mut Context<Self>) {
-        let lines = (f32::from(self.editor.viewport.size.height) / (crate::style::body_size() * 1.6)).max(3.0);
+        let lines = (f32::from(self.editor.viewport.size.height) / (self.text_size() * crate::reading::line_height() as f32)).max(3.0);
         self.vertical(-lines, false, cx);
     }
 
     fn page_down(&mut self, _: &PageDown, _: &mut Window, cx: &mut Context<Self>) {
-        let lines = (f32::from(self.editor.viewport.size.height) / (crate::style::body_size() * 1.6)).max(3.0);
+        let lines = (f32::from(self.editor.viewport.size.height) / (self.text_size() * crate::reading::line_height() as f32)).max(3.0);
         self.vertical(lines, false, cx);
     }
 
@@ -2282,6 +2289,13 @@ impl Element for PageElement {
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
         let kind = self.kind;
         self.view.update(cx, |view, _cx| {
+            // GPUI enumerates displays on lookup. Keep that out of scroll frames.
+            let frame = window.bounds();
+            let scale = window.scale_factor();
+            if view.display.is_none_or(|(old, factor, _)| old != frame || factor != scale) {
+                let height = window.display(_cx).map_or(900.0, |display| f32::from(display.bounds().size.height));
+                view.display = Some((frame, scale, height));
+            }
             let pane_width = f32::from(bounds.size.width);
             let share = crate::reading::column_share();
             let (column, limit) = column_geometry(pane_width, share, view.zoom, crate::reading::centered());
@@ -2526,7 +2540,7 @@ fn column_geometry(width: f32, share: f32, zoom: f32, locked: bool) -> (f32, f32
     let available = (width - 2.0 * SIDE_PAD).max(120.0);
     let extent = if locked { 1.0 } else { zoom.max(1.0) };
     let column = ((width * share - 2.0 * SIDE_PAD) * extent)
-        .clamp(200.0, 1100.0 * zoom).min(available * extent).max(120.0);
+        .max(200.0).min(available * extent).max(120.0);
     (column, (column - available).max(0.0) / 2.0)
 }
 

@@ -1,14 +1,20 @@
-//! The reading size, shared by Read, the editor and figures.
-
-/// The reading text's size in pixels before zoom: GTK's 18 pt reading
-/// size, by Settings › Reading › Text size.
-pub fn body_size() -> f32 {
-    19.0 * crate::reading::text_percent() as f32 / 100.0
+//! Monitor-relative type, using the same logical pixels as GTK.
+pub fn body_size(logical_height: f32) -> f32 {
+    screen_base(logical_height) * crate::reading::text_percent() as f32 / 100.0
 }
 
-/// The same size in points, as the AppKit app's `style::body` (used by
-/// the figure sizing shared with it).
-#[allow(dead_code)]
+fn screen_base(height: f32) -> f32 {
+    (80.0 / 3.0) * (height / 900.0).clamp(0.85, 2.0)
+}
+
+#[cfg(target_os = "macos")]
 pub fn body() -> f64 {
-    f64::from(body_size())
+    f64::from(body_size(900.0))
+}
+
+#[test]
+fn reading_size_tracks_logical_display_height_with_gtk_limits() {
+    assert_eq!(screen_base(1080.0), 32.0);
+    assert_eq!(screen_base(2160.0), screen_base(1800.0));
+    assert_eq!(screen_base(600.0), screen_base(765.0));
 }
