@@ -131,7 +131,7 @@ pub enum Placed {
     Figure { width: f32, height: f32 },
     Table { columns: Vec<(f32, f32)>, rows: Vec<(f32, f32, Vec<Layout>)> },
     Rule,
-    StepNav(StepNavPlaced),
+    StepNav(Box<StepNavPlaced>),
 }
 
 pub struct PlacedItem {
@@ -217,7 +217,7 @@ impl Page {
                 }
                 ItemKind::StepNav(nav) => {
                     let shaped = layout_step_nav(nav, inner, window);
-                    (Placed::StepNav(shaped), 36.0)
+                    (Placed::StepNav(Box::new(shaped)), 36.0)
                 }
             };
             out.items.push(PlacedItem { x, y, width: inner, height, placed });
@@ -235,6 +235,20 @@ impl Page {
             }
         }
         out.height = y + previous_below.min(24.0);
+        let bounds = self.card_spans();
+        for (card, span) in bounds.into_iter().enumerate() {
+            let Some((first, last, min_left, min_right)) = span else { continue };
+            let extra_top = if matches!(self.cards[card].kind, CardKind::StepDeck { .. }) { 20.0 } else { 0.0 };
+            let top = out.items[first].y - CARD_PAD - extra_top;
+            let bottom = out.items[last].y + out.items[last].height + CARD_PAD;
+            let left = (min_left - CARD_PAD).max(0.0);
+            let right_margin = (min_right - CARD_PAD).max(0.0);
+            out.cards.push((card, left, top, (width - left - right_margin).max(0.0), bottom - top));
+        }
+        out
+    }
+
+    fn card_spans(&self) -> Vec<Option<(usize, usize, f32, f32)>> {
         // Track every card's span including any nested cards (parents paint first).
         let mut bounds: Vec<Option<(usize, usize, f32, f32)>> = vec![None; self.cards.len()];
         for (index, item) in self.items.iter().enumerate() {
@@ -258,16 +272,7 @@ impl Page {
                 cursor = self.cards[card].parent;
             }
         }
-        for (card, span) in bounds.into_iter().enumerate() {
-            let Some((first, last, min_left, min_right)) = span else { continue };
-            let extra_top = if matches!(self.cards[card].kind, CardKind::StepDeck { .. }) { 20.0 } else { 0.0 };
-            let top = out.items[first].y - CARD_PAD - extra_top;
-            let bottom = out.items[last].y + out.items[last].height + CARD_PAD;
-            let left = (min_left - CARD_PAD).max(0.0);
-            let right_margin = (min_right - CARD_PAD).max(0.0);
-            out.cards.push((card, left, top, (width - left - right_margin).max(0.0), bottom - top));
-        }
-        out
+        bounds
     }
 }
 
@@ -598,12 +603,10 @@ pub fn paint(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Boun
                     let scale = window.scale_factor();
                     if let Some(image) = crate::pictures::icon(svg, ink, (18.0 * scale).round() as u32) {
                         // Align the icon to the title line's vertical center across zoom levels.
-                        let line_h = layout
-                            .items
-                            .iter()
-                            .find(|item| item.y >= *y && item.y <= *y + CARD_PAD + 8.0)
+                        let first = layout.items.partition_point(|item| item.y < *y);
+                        let line_h = layout.items.get(first)
                             .and_then(|item| match &item.placed {
-                                Placed::Text(lines) => lines.first().map(|(_, lay)| lay.height.min(36.0)),
+                                Placed::Text(lines) => lines.first()?.1.lines.first().map(|line| line.height),
                                 _ => None,
                             })
                             .unwrap_or(28.0);
@@ -769,7 +772,7 @@ fn narrow_table_keeps_short_labels_whole_without_overflow() {
     for width in [160.0, 410.0, 515.0] {
         let widths = table_widths(&natural, &minimum, width);
         assert!((widths.iter().sum::<f32>() - width).abs() < 0.01);
-            if width >= 410.0 { assert_eq!(widths[0], 96.0); }
+        if width >= 410.0 { assert_eq!(widths[0], 96.0); }
     }
 }
 
@@ -791,18 +794,7 @@ fn nested_card_keeps_parent_step_deck_single_and_behind_child() {
         it
     };
     page.items = vec![item(0, 22.0, 16.0), item(1, 38.0, 32.0), item(0, 22.0, 16.0)];
-    let mut bounds: Vec<Option<(usize, usize)>> = vec![None; page.cards.len()];
-    for (idx, it) in page.items.iter().enumerate() {
-        let mut cur = it.card;
-        while let Some(c) = cur {
-            let e = &mut bounds[c];
-            *e = Some(match *e {
-                Some((a, b)) => (a.min(idx), b.max(idx)),
-                None => (idx, idx),
-            });
-            cur = page.cards[c].parent;
-        }
-    }
-    assert_eq!(bounds[0], Some((0, 2)));
-    assert_eq!(bounds[1], Some((1, 1)));
+    let bounds = page.card_spans();
+    assert_eq!(bounds[0], Some((0, 2, 22.0, 16.0)));
+    assert_eq!(bounds[1], Some((1, 1, 38.0, 32.0)));
 }

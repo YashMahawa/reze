@@ -41,21 +41,24 @@ fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
         items: source.items[range].to_vec(),
         ..Page::default()
     };
-    let mut map: Vec<(usize, usize)> = Vec::new();
-    for item in &mut page.items {
-        if let Some(index) = item.card {
-            let mapped = if let Some((_, to)) = map.iter().find(|(from, _)| *from == index) {
-                *to
-            } else {
-                let mut cloned = source.cards[index].clone();
-                cloned.parent = cloned.parent.and_then(|p| map.iter().find(|(from, _)| *from == p).map(|(_, to)| *to));
-                let to = page.cards.len();
-                page.cards.push(cloned);
-                map.push((index, to));
-                to
-            };
-            item.card = Some(mapped);
+    // A preview can start inside a child. Copy its ancestors first so the
+    // deck background stays behind the child through the whole gesture.
+    fn copy_card(source: &Page, cards: &mut Vec<crate::page::Card>,
+                 map: &mut std::collections::HashMap<usize, usize>, index: usize) -> usize {
+        if let Some(&local) = map.get(&index) {
+            return local;
         }
+        let mut card = source.cards[index].clone();
+        card.parent = card.parent.filter(|&p| p < index)
+            .map(|p| copy_card(source, cards, map, p));
+        let local = cards.len();
+        cards.push(card);
+        map.insert(index, local);
+        local
+    }
+    let mut map = std::collections::HashMap::new();
+    for item in &mut page.items {
+        item.card = item.card.map(|i| copy_card(source, &mut page.cards, &mut map, i));
         item.above *= ratio;
         item.below *= ratio;
         match &mut item.kind {
@@ -148,4 +151,9 @@ fn a_drag_keeps_source_ranges_and_only_copies_visible_cards() {
         panic!()
     };
     assert_eq!(lines[0].empty_size, 24.0);
+    page.cards[4].parent = Some(2);
+    let nested = section(&page, 22..25, 1.5);
+    assert_eq!(nested.cards.len(), 2);
+    assert_eq!(nested.items[0].card, Some(1));
+    assert_eq!(nested.cards[1].parent, Some(0));
 }
