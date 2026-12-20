@@ -151,6 +151,22 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<cr
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("agent")) {
+        match std::env::args_os().nth(2).as_deref().and_then(|s| s.to_str()) {
+            Some("mcp") => {
+                if let Err(error) = mcp::tunnel() {
+                    eprintln!("Reze Cloud MCP: {error}");
+                    std::process::exit(1);
+                }
+                return;
+            }
+            Some("cloudflared") => {
+                println!("{}", serde_json::json!({"ok":false,"error":{"message":"Install cloudflared on PATH and try again."}}));
+                return;
+            }
+            _ => {}
+        }
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--live-mcp")) {
         if let Err(error) = mcp::run() { eprintln!("Reze MCP: {error}"); std::process::exit(1); }
         return;

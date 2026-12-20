@@ -1,15 +1,12 @@
 //! The AI agents Reze sets up, as GTK's and AppKit's `agent_clients.rs`:
 //! the `reze` command agents run, the configuration to paste (local stdio
-//! or the cloud tunnel's endpoint), one-click Add through `reze agent`, and
+//! or the cloud tunnel's endpoint), one-click native Add, and
 //! the portable skill as a .zip. Blocking calls run off the UI thread.
 #![allow(dead_code)]
 
 use std::fs;
 
 include!("../../agent_clients_common.rs");
-
-#[cfg(unix)]
-use reze_services::cloud_mcp::trusted_program;
 
 fn home() -> PathBuf {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
@@ -39,75 +36,8 @@ pub fn sessions_dir() -> PathBuf {
         .join("SuperMD/super-md/qt-studio/agent-sessions")
 }
 
-/// A Reze command's file name: `reze`, `super-md` or a Reze AppImage.
-fn launcher_name(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    matches!(name.as_str(), "reze" | "super-md")
-        || name.ends_with(".appimage")
-            && ["reze", "super-md", "supermd"]
-                .iter()
-                .any(|stem| name.starts_with(stem))
-}
-
-/// The `reze` command for this install: the bundled launcher on macOS; on
-/// Linux the AppImage, the packaged launcher or a trusted one on PATH.
-/// Never this app's own binary (a development copy is itself `reze`).
-#[cfg(unix)]
-pub fn launcher_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    if cfg!(target_os = "macos") {
-        let bundled = exe.parent()?.parent()?.join("Resources/bin/reze");
-        if bundled.is_file() {
-            return Some(bundled);
-        }
-    }
-    if let (Some(image), Some(dir)) = (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR")) {
-        let image = PathBuf::from(image);
-        if exe.starts_with(PathBuf::from(dir)) && image.is_file() {
-            return Some(image);
-        }
-    }
-    let own = exe.canonicalize().unwrap_or_else(|_| exe.clone());
-    let not_self = |path: &Path| path.canonicalize().map(|path| path != own).unwrap_or(true);
-    let folder = exe.parent()?;
-    let install = match folder.parent() {
-        Some(parent)
-            if folder.file_name().is_some_and(|name| name == "bin")
-                && parent.join("VERSION").is_file() =>
-        {
-            parent.to_path_buf()
-        }
-        _ => folder.to_path_buf(),
-    };
-    for name in ["reze", "super-md"] {
-        let beside = install.join(name);
-        if beside.is_file() && not_self(&beside) {
-            let system = Path::new("/usr/bin").join(name);
-            if beside.starts_with("/usr/lib") && system.exists() {
-                return Some(system);
-            }
-            return Some(beside);
-        }
-    }
-    // A PATH match goes into every agent's config and runs with the
-    // person's rights: held to the checks the other apps apply.
-    let paths = std::env::var_os("PATH")?;
-    ["reze", "super-md"]
-        .into_iter()
-        .flat_map(|name| std::env::split_paths(&paths).map(move |dir| dir.join(name)))
-        .find(|path| path.is_file() && not_self(path) && trusted_program(path, launcher_name))
-}
-
-#[cfg(windows)]
-pub fn launcher_path() -> Option<PathBuf> {
-    let bundled = std::env::current_exe()
-        .ok()?
-        .with_file_name("super-md-cli.exe");
-    bundled.is_file().then_some(bundled)
-}
-
 /// AppImage mounts disappear on exit. Store the persistent executable path.
-fn executable() -> Option<PathBuf> {
+pub fn launcher_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     if let (Some(image), Some(dir)) = (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR")) {
         let image = PathBuf::from(image);
@@ -120,11 +50,11 @@ fn executable() -> Option<PathBuf> {
 }
 
 pub fn launcher_found() -> Option<String> {
-    executable().map(|exe| exe.display().to_string())
+    launcher_path().map(|exe| exe.display().to_string())
 }
 
 pub fn config_text(client: Client) -> Option<String> {
-    let exe = executable()?;
+    let exe = launcher_path()?;
     let path = exe.to_str()?;
     Some(match client {
         Client::ClaudeCode => format!(
@@ -290,7 +220,7 @@ fn install_skill(client: Client, parent: &Path) -> anyhow::Result<()> {
 }
 
 pub fn add(client: Client) -> Result<String, String> {
-    let exe = executable().ok_or("Reze executable unavailable")?;
+    let exe = launcher_path().ok_or("Reze executable unavailable")?;
     let path = config_path(client);
     install_config(
         &path,

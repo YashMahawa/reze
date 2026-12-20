@@ -1,4 +1,4 @@
-//! Local stdio entry point. See agent_bridge for the shared live-note
+//! Stdio and loopback Streamable HTTP entry points. See agent_bridge for the shared live-note
 //! protocol. Only the desktop's own private discovery directory is used.
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -211,15 +211,7 @@ pub fn run() -> anyhow::Result<()> {
         .enable_all()
         .build()?
         .block_on(async {
-            let server = Server {
-                http: reqwest::Client::builder()
-                    .no_proxy()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .connect_timeout(Duration::from_millis(500))
-                    .timeout(Duration::from_secs(22))
-                    .build()?,
-                tool_router: Server::tool_router(),
-            };
+            let server = server()?;
             server
                 .serve(rmcp::transport::stdio())
                 .await?
@@ -234,4 +226,154 @@ fn discovery_names_are_plain_identifiers() {
     assert!(valid_id("0123456789abcdef0123456789abcdef"));
     assert!(!valid_id("../0123456789abcdef0123456789abc"));
     assert!(!valid_id(""));
+}
+
+fn server() -> anyhow::Result<Server> {
+    Ok(Server {
+        http: reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_millis(500))
+            .timeout(Duration::from_secs(22))
+            .build()?,
+        tool_router: Server::tool_router(),
+    })
+}
+
+/// The shared desktop tunnel controller starts this process only after the
+/// user enables Cloud MCP. The tunnel itself is managed by that controller.
+pub fn tunnel() -> anyhow::Result<()> {
+    use anyhow::{ensure, Context};
+    use std::path::PathBuf;
+    let args: Vec<_> = std::env::args_os().skip(3).collect();
+    let option = |flag: &str| {
+        args.windows(2)
+            .find(|pair| pair[0] == flag)
+            .map(|pair| &pair[1])
+    };
+    ensure!(
+        args.iter().any(|s| s == "--tunnel") && option("--host").is_some_and(|s| s == "127.0.0.1"),
+        "Expected a local tunnel"
+    );
+    let port: u16 = option("--port")
+        .and_then(|s| s.to_str()?.parse().ok())
+        .context("Missing port")?;
+    let path = crate::theme::data_dir()
+        .context("No app data directory")?
+        .join("cloud-mcp/token");
+    ensure!(
+        option("--token-file").map(PathBuf::from).as_ref() == Some(&path),
+        "Unexpected configuration directory"
+    );
+    ensure!(
+        option("--live-sessions-dir").map(PathBuf::from)
+            == Some(crate::agent_clients::sessions_dir()),
+        "Unexpected sessions directory"
+    );
+    let host = option("--public-host").map(|s| s.to_string_lossy().into_owned());
+    if let Some(name) = &host {
+        ensure!(
+            reze_services::cloud_mcp::valid_hostname(name),
+            "Invalid hostname"
+        );
+    }
+    let in_link = args.iter().any(|s| s == "--path-token");
+    let token = fs::read_to_string(path)?.trim().to_owned();
+    ensure!(
+        (32..=256).contains(&token.len())
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')),
+        "Invalid tunnel configuration"
+    );
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let listener =
+                tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+            let address = listener.local_addr()?;
+            let router = http_router(token, in_link, host.unwrap_or_else(|| address.to_string()))?;
+            eprintln!("reze-tunnel-port {}", address.port());
+            axum::serve(listener, router).await?;
+            Ok(())
+        })
+}
+
+fn http_router(token: String, in_link: bool, host: String) -> anyhow::Result<axum::Router> {
+    use axum::{
+        extract::Request,
+        http::StatusCode,
+        middleware::{self, Next},
+    };
+    use rmcp::transport::streamable_http_server::{
+        session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
+    };
+    use subtle::ConstantTimeEq;
+    let service = server()?;
+    let config = StreamableHttpServerConfig::default()
+        .with_allowed_hosts([host])
+        .enforce_origin_validation()
+        .with_legacy_session_mode(false)
+        .with_json_response(true)
+        .with_max_request_body_bytes(16 * 1024 * 1024);
+    let transport = StreamableHttpService::new(
+        move || Ok(service.clone()),
+        std::sync::Arc::new(LocalSessionManager::default()),
+        config,
+    );
+    let auth = middleware::from_fn(move |mut req: Request, next: Next| {
+        let path = req.uri().path();
+        let supplied = if path == "/mcp" {
+            req.headers()
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|s| s.strip_prefix("Bearer "))
+        } else if in_link {
+            path.strip_prefix("/s/")
+                .and_then(|s| s.strip_suffix("/mcp"))
+        } else {
+            None
+        };
+        let allowed = supplied.is_some_and(|s| bool::from(s.as_bytes().ct_eq(token.as_bytes())));
+        async move {
+            if !allowed {
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+            req.headers_mut().remove("authorization");
+            *req.uri_mut() = axum::http::Uri::from_static("/mcp");
+            Ok(next.run(req).await)
+        }
+    });
+    Ok(axum::Router::new().fallback_service(transport).layer(auth))
+}
+
+#[test]
+fn tunnel_authenticates_before_serving_mcp() {
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+        let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+        let key = "local-test-fixture".repeat(2);
+        for in_link in [false, true] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let app = http_router(key.clone(), in_link, addr.to_string()).unwrap();
+            let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let request = |path: &str| client.post(format!("http://{addr}{path}"))
+                .header("content-type", "application/json")
+                .header("accept", "application/json, text/event-stream")
+                .body(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                    "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}
+                }}).to_string());
+            assert_eq!(request("/mcp").send().await.unwrap().status(), 401);
+            assert_eq!(request("/mcp").bearer_auth("incorrect").send().await.unwrap().status(), 401);
+            assert_eq!(request(&format!("/s/{key}/mcp")).send().await.unwrap().status(), if in_link {200} else {401});
+            for header in ["host","origin"] {
+                assert!(request("/mcp").bearer_auth(&key).header(header, "other.invalid").send().await.unwrap().status().is_client_error());
+            }
+            let response = request("/mcp").bearer_auth(&key).send().await.unwrap();
+            assert_eq!(response.status(), 200);
+            assert!(response.text().await.unwrap().contains("protocolVersion"));
+            task.abort();
+        }
+    });
 }
