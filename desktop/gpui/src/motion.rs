@@ -105,7 +105,7 @@ pub fn chevron(key: impl std::hash::Hash, closed: bool, color: gpui::Hsla) -> gp
     let rtl = crate::i18n::rtl();
     let turn = |angle: f32| gpui::Transformation::rotate(gpui::radians(angle));
     let to = chevron_angle(closed, rtl);
-    let icon = gpui::svg().path("icons/CaretDown.svg").size(gpui::px(14.0)).text_color(color);
+    let icon = gpui::svg().path("icons/CaretDown.svg").flex_none().size(gpui::px(14.0)).text_color(color);
     let recent = TURNED
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
