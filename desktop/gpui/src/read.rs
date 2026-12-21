@@ -574,6 +574,21 @@ pub const LIST_STEP: f32 = crate::hang::LIST_STEP as f32;
 /// The box a bullet or task box hangs in, left of the item's text.
 pub const LIST_MARKER: f32 = 28.0;
 
+/// The column a task box hangs in for text of `size`: `paint_box` centres a
+/// square .78 em across in it, so this leaves GTK's half-em gap
+/// (`task_box::GAP`) before the words.
+fn task_marker_width(size: f32) -> f32 {
+    (size * 1.78).max(LIST_MARKER)
+}
+
+#[test]
+fn a_read_task_box_keeps_half_an_em_from_its_words() {
+    for size in [14.0, 18.0, 32.0] {
+        let gap = (task_marker_width(size) - size * 0.78) / 2.0;
+        assert!(gap >= size * 0.5 - 0.01, "{size}: {gap}");
+    }
+}
+
 /// How much further a nested card's items keep from the right edge: enough
 /// that its card ends a card's padding inside its parent's.
 const NESTED_CARD_RIGHT: f32 = 8.0 + crate::page::CARD_PAD;
@@ -1136,8 +1151,16 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     // Hanging indents for list items.
     // The text starts 40 px a level in (GTK's `hang::hanging`); the marker
     // hangs in the box left of it.
-    let marker_width = if block.list_depth > 0 { LIST_MARKER } else { 0.0 };
-    let left = if block.list_depth > 0 { list_indent - LIST_MARKER } else { 0.0 };
+    // A task's box takes a wider column than a bullet.
+    let task_width = segments.iter().find_map(|segment| match segment {
+        Segment::Text(lines, _) => lines.iter().flat_map(|line| &line.pieces).find_map(|piece| match piece {
+            Piece::Box { width, content: BoxContent::Task { .. }, .. } => Some(*width),
+            _ => None,
+        }),
+        Segment::Figure(..) => None,
+    });
+    let marker_width = if block.list_depth > 0 { task_width.unwrap_or(LIST_MARKER) } else { 0.0 };
+    let left = if block.list_depth > 0 { (list_indent - marker_width).max(0.0) } else { 0.0 };
     let texts = segments.iter().filter(|segment| matches!(segment, Segment::Text(lines, _) if lines.iter().any(|line| !line.pieces.is_empty()))).count();
     let (mut first_text, mut seen_text, mut first_segment) = (true, 0usize, true);
     for segment in segments {
@@ -1231,7 +1254,7 @@ fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: 
             look.color = palette.muted;
             pieces.push(Piece::Text { text: format!("{number} ").into(), source: source.start..box_start, look, replaced: false, link: None });
         }
-        pieces.push(Piece::Box { width: LIST_MARKER, height: size, descent: size * 0.22, source: box_start..source.end, content: BoxContent::Task { done, color: palette.primary }, link: None });
+        pieces.push(Piece::Box { width: task_marker_width(size), height: size, descent: size * 0.22, source: box_start..source.end, content: BoxContent::Task { done, color: palette.primary }, link: None });
     } else {
         let mut look = base.clone();
         look.color = palette.muted;
