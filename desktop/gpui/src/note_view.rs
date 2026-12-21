@@ -134,6 +134,23 @@ pub struct Pane {
     wide_drag: Option<(usize, f32, f32)>,
     /// Kinetic glide, scrollbar and edge auto-scroll (`scrolling`).
     scrolling: scrolling::PaneScroll,
+    /// A Markdown offset to put at the top once the page is next laid out
+    /// (a remembered reading place, or one carried across a mode switch).
+    place: Option<usize>,
+}
+
+/// Read's item for Markdown `offset`: of the blocks starting at or before
+/// it, the last.
+fn anchored_item(anchors: impl Iterator<Item = Option<usize>>, offset: usize) -> Option<usize> {
+    anchors.enumerate().filter_map(|(index, at)| at.filter(|at| *at <= offset).map(|at| (index, at))).max_by_key(|(_, at)| *at).map(|(index, _)| index)
+}
+
+#[test]
+fn a_reading_place_lands_on_the_block_that_holds_it() {
+    let anchors = [None, Some(0), Some(10), None, Some(30)];
+    assert_eq!(anchored_item(anchors.into_iter(), 12), Some(2));
+    assert_eq!(anchored_item(anchors.into_iter(), 30), Some(4));
+    assert_eq!(anchored_item([None, Some(5)].into_iter(), 2), None);
 }
 
 /// A drag that moves a magnified page (GTK `zoom_surface.rs`): the
@@ -714,15 +731,14 @@ impl NoteView {
         if self.mode == mode {
             return;
         }
-        // Keep the reading place: the editor's top line maps to Read's block.
-        let was_reading = self.visible_mode() == Mode::Read;
+        // Keep the reading place (GTK's `carry_position`): the text at the
+        // top of the view being left goes to the top of the one shown.
+        let place = self.reading_offset();
         self.mode = mode;
         // The pane this mode hides goes after a while (GTK: unmap).
         self.schedule_release(cx);
-        if mode == Mode::Read && !was_reading {
-            self.reader.scroll = self.editor.scroll;
-        } else {
-            self.editor.scroll = self.editor.scroll.max(0.0);
+        if let Some(place) = place {
+            self.reveal_place(place, cx);
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -2098,6 +2114,25 @@ impl NoteView {
                 hold.restore(&pane.page, &pane.layout, &mut pane.scroll, &mut pane.scroll_target, reach);
             }
         }
+        if !pane.layout.items.is_empty() {
+            if let Some(offset) = pane.place.take() {
+                let offset = offset.min(self.text.len());
+                let y = match kind {
+                    _ if offset == 0 => Some(0.0),
+                    PaneKind::Reader => anchored_item(pane.page.items.iter().map(|item| item.anchor), offset)
+                        .and_then(|index| pane.layout.items.get(index))
+                        .map(|placed| placed.y),
+                    PaneKind::Editor => {
+                        let line = self.text.get(..offset).and_then(|before| before.rfind('\n')).map_or(0, |at| at + 1);
+                        Some(pane.layout.caret(&pane.page, line).1)
+                    }
+                };
+                if let Some(y) = y {
+                    pane.scroll = (y - 12.0).max(0.0);
+                    pane.scroll_target = None;
+                }
+            }
+        }
         watch
     }
 
@@ -3265,6 +3300,9 @@ impl NoteView {
 
     /// Scroll the active pane so `offset` (a source offset) is near the top.
     pub fn reveal_source_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
+        // A jump outranks a place still waiting for its layout.
+        self.editor.place = None;
+        self.reader.place = None;
         match self.visible_mode() {
             Mode::Read => {
                 // Read's items keep their source blocks in order: find the
@@ -3315,18 +3353,30 @@ impl NoteView {
     /// "Continue from the last reading position", `crate::positions`).
     pub fn reading_offset(&self) -> Option<usize> {
         let pane = if self.visible_mode() == Mode::Read { &self.reader } else { &self.editor };
+        if let Some(place) = pane.place {
+            return Some(place);
+        }
         if pane.layout.items.is_empty() {
             return None;
         }
         Some(if pane.scroll <= 24.0 { 0 } else { self.visible_source().start })
     }
 
-    /// Scroll back to a remembered reading place once the page is laid out.
+    /// Put a reading place at the top of the shown page when it is next
+    /// laid out, without moving the caret (GTK's `reader.jump`).
     pub fn reveal_place(&mut self, offset: usize, cx: &mut Context<Self>) {
         let offset = offset.min(self.text.len());
-        if self.text.is_char_boundary(offset) {
-            self.reveal_offset_when_laid_out(offset, 0, cx);
+        if !self.text.is_char_boundary(offset) {
+            return;
         }
+        let mode = self.visible_mode();
+        if mode != Mode::Read {
+            self.editor.place = Some(offset);
+        }
+        if matches!(mode, Mode::Read | Mode::Split) {
+            self.reader.place = Some(offset);
+        }
+        cx.notify();
     }
 
     fn reveal_offset_when_laid_out(&mut self, offset: usize, tries: u32, cx: &mut Context<Self>) {

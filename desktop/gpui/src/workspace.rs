@@ -135,6 +135,8 @@ pub struct Workspace {
     /// (`crate::positions`): only these record where they are read, so a
     /// tab never shown cannot forget its place.
     placed: HashSet<gpui::EntityId>,
+    place_timer: Option<gpui::Task<()>>,
+    place_seen: Option<(gpui::EntityId, usize)>,
 }
 
 impl Workspace {
@@ -233,6 +235,8 @@ impl Workspace {
             _subscriptions: subscriptions,
             session_slot: crate::session_store::Slot::new(),
             placed: HashSet::new(),
+            place_timer: None,
+            place_seen: None,
         };
         this.restore(restore, window, cx);
         for path in paths {
@@ -314,6 +318,8 @@ impl Workspace {
             NoteEvent::Present(source, deck, step) => this.present(view.downgrade(), source, *deck, *step, window, cx),
         });
         self._subscriptions.push(subscription);
+        let watch = cx.observe(&view, |this, view, cx| this.track_place(&view, cx));
+        self._subscriptions.push(watch);
         self.record_place(cx);
         // The startup Untitled gives way to the first opened note, as GTK.
         if self.tabs.len() == 1 && self.tabs[0].read(cx).path.is_none() && !self.tabs[0].read(cx).dirty() && self.tabs[0].read(cx).text.is_empty() {
@@ -560,6 +566,8 @@ impl Workspace {
             crate::session::Tab { path: view.path.clone(), draft: view.dirty().then(|| view.text.clone()) }
         };
         let folder = self.folder.clone();
+        // The new window reads the place from the list.
+        self.record_place(cx);
         // Clean here, so leaving this window neither saves nor asks.
         view.update(cx, |view, _| view.saved_text = view.text.clone());
         let index = self.active;
@@ -642,6 +650,11 @@ impl Workspace {
                                 }
                                 this.open_path(&path, window, cx);
                                 if let Some(opened) = this.current().cloned() {
+                                    // A named heading outranks where the
+                                    // note was last read.
+                                    if !heading.trim().is_empty() {
+                                        this.placed.insert(opened.entity_id());
+                                    }
                                     opened.update(cx, |view, cx| view.open_heading(&heading, cx));
                                 }
                             }
@@ -670,6 +683,26 @@ impl Workspace {
         let note = view.read(cx);
         let (Some(path), Some(top)) = (note.path.as_deref(), note.reading_offset()) else { return };
         crate::positions::record(path, &note.text, top);
+    }
+
+    /// GTK's `track_position`: a place settles a moment after scrolling,
+    /// so it survives the app being killed. One timer at a time; nothing is
+    /// written while the place stands still.
+    fn track_place(&mut self, view: &Entity<NoteView>, cx: &mut Context<Self>) {
+        if self.place_timer.is_some() || self.current() != Some(view) {
+            return;
+        }
+        self.place_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.place_timer = None;
+                let now = this.current().and_then(|view| Some((view.entity_id(), view.read(cx).reading_offset()?)));
+                if now != this.place_seen {
+                    this.place_seen = now;
+                    this.record_place(cx);
+                }
+            });
+        }));
     }
 
     /// GTK's `restore_position`: the first time a tab with a file shows,
