@@ -65,6 +65,17 @@ jobs:
         with:
           name: gpui-linux-screenshots
           path: gpui-linux
+      - name: Package the tested Linux executable for desktop checks
+        if: github.event_name == 'push'
+        run: bash desktop/gpui/scripts/appimage.sh target/release/reze "Reze-GPUI-${GITHUB_SHA:0:8}-x86_64.AppImage"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: gpui-linux-appimage
+          path: Reze-GPUI-*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   gtk-memory:
     name: GTK app's idle memory, for comparison
