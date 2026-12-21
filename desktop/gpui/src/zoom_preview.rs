@@ -92,6 +92,7 @@ impl Preview {
         centre: f32,
         height: f32,
         width: f32,
+        room: f32,
         ratio: f32,
         window: &mut Window,
     ) -> Option<Self> {
@@ -105,7 +106,8 @@ impl Preview {
         let first_item = range.start;
         let local = index.checked_sub(first_item)?;
         let page = section(source, range, ratio);
-        let mut layout = page.layout(width, window);
+        // Wide formulas keep the margin room they had, magnified too.
+        let mut layout = page.layout_with_room(width, room, window, &[], Vec::new());
         // Wide blocks keep their sideways offsets, magnified with the page.
         let count = layout.items.len();
         let shift = old.shift.iter()

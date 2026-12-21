@@ -87,7 +87,8 @@ pub struct Pane {
     reuse: Option<Vec<crate::incremental::Reuse>>,
     /// What Read's page was built with (as `live_cache` keeps for Live).
     read_settings: Option<u64>,
-    laid_out: Option<(u64, u32)>,
+    /// Revision, width and wide-formula room the layout was made at.
+    laid_out: Option<(u64, u32, u32)>,
     pub scroll: f32,
     /// Where the column sat on screen when last painted.
     origin: Point<Pixels>,
@@ -105,6 +106,9 @@ pub struct Pane {
     /// progress (GTK's zoom surface).
     pan_limit: f32,
     pan_drag: Option<PanDrag>,
+    /// Zoomed out, how wide a display formula may spread into the page's
+    /// margins (`wide_room`); 0 at 100 % and above.
+    wide_room: f32,
     details: std::collections::HashMap<usize, FigureDetail>,
     /// A spring toward a scroll target (Expressive motion).
     scroll_target: Option<f32>,
@@ -1964,7 +1968,9 @@ impl NoteView {
             rebuilt = true;
         }
         let width_key = (width * 4.0) as u32;
-        if rebuilt || pane.laid_out != Some((key.revision, width_key)) {
+        let room = pane.wide_room;
+        let room_key = (room * 4.0) as u32;
+        if rebuilt || pane.laid_out != Some((key.revision, width_key, room_key)) {
             pane.preview = None;
             let started = Instant::now();
             // A page just built keeps the shaped lines of its unchanged items
@@ -1973,9 +1979,9 @@ impl NoteView {
             let mut layout = match reuse {
                 Some(reuse) => {
                     let old = std::mem::take(&mut pane.layout.items);
-                    pane.page.layout_reusing(width, window, &reuse, old)
+                    pane.page.layout_with_room(width, room, window, &reuse, old)
                 }
-                None => pane.page.layout(width, window),
+                None => pane.page.layout_with_room(width, room, window, &[], Vec::new()),
             };
             if debug_edit() {
                 eprintln!("reze: layout {:?} ({} items)", started.elapsed(), layout.items.len());
@@ -1986,7 +1992,7 @@ impl NoteView {
                 pane.scroll = pane.layout.reflow_scroll(&layout, pane.scroll, centre);
             }
             pane.layout = layout;
-            pane.laid_out = Some((key.revision, width_key));
+            pane.laid_out = Some((key.revision, width_key, room_key));
             pane.column = width;
             if let Some(hold) = &hold {
                 hold.restore(&pane.page, &pane.layout, &mut pane.scroll, &mut pane.scroll_target, reach);
@@ -3491,7 +3497,13 @@ impl Element for PageElement {
             // every other page is magnified whole, as a PDF.
             let reflows = kind == PaneKind::Editor && view.visible_mode() != Mode::Live;
             let magnify = |zoom: f32| if reflows { 1.0 } else { zoom };
-            let (column, limit) = column_geometry(pane_width, share, magnify(view.zoom));
+            // Opted in (Settings › Reading), a settled zoom below 100 %
+            // lays the page out again at the wider width (GTK
+            // `relayout_for_zoom`); a zoom in progress still magnifies.
+            let refit = !reflows && crate::zoom::refits();
+            let settled = magnify(view.zoom);
+            let (column, limit) = zoom_geometry(pane_width, share, settled, settled, refit);
+            view.pane_mut(kind).wide_room = wide_room(pane_width, column, settled, refit);
             // A completed picture must not invalidate the entire document on
             // a drag frame. The settled layout picks up all completed jobs.
             let preview = view.preview_zoom.map(|z| z / view.zoom);
@@ -3505,7 +3517,7 @@ impl Element for PageElement {
                 window.request_animation_frame();
             }
             let (column, limit) = if preview.is_some() {
-                column_geometry(pane_width, share, magnify(view.shown_zoom()))
+                zoom_geometry(pane_width, share, settled, magnify(view.shown_zoom()), refit)
             } else { (column, limit) };
             let pinching = view.pinch_start.is_some();
             let shown_zoom = view.shown_zoom();
@@ -3514,7 +3526,8 @@ impl Element for PageElement {
                 if pane.preview.as_ref().is_none_or(|old| old.ratio != ratio || old.layout.width != column) {
                     let height = f32::from(bounds.size.height) - 2.0 * TOP_PAD;
                     let centre = pane.zoom_focus.unwrap_or(height * 0.5);
-                    pane.preview = crate::zoom_preview::Preview::build(&pane.page, &pane.layout, pane.scroll, centre, height, column, ratio, window);
+                    let room = pane.wide_room * ratio;
+                    pane.preview = crate::zoom_preview::Preview::build(&pane.page, &pane.layout, pane.scroll, centre, height, column, room, ratio, window);
                 }
             } else {
                 pane.preview = None;
@@ -3865,6 +3878,36 @@ fn column_geometry(width: f32, share: f32, zoom: f32) -> (f32, f32) {
     (column, (column - available).max(0.0) / 2.0)
 }
 
+/// The column (and its sideways travel) for a page settled at zoom
+/// `settled` and shown at `shown` (the same but while a pinch, wheel or
+/// slider zoom is in progress). Magnified like a PDF, unless `refit` and
+/// settled below 100 %: then laid out as if the pane were 1/zoom as wide,
+/// so the column fills about as much of the pane as at 100 % with more
+/// words a line (GTK `relayout_for_zoom`, `laid_out`), and a zoom in
+/// progress magnifies that layout.
+fn zoom_geometry(width: f32, share: f32, settled: f32, shown: f32, refit: bool) -> (f32, f32) {
+    if !refit || settled >= 1.0 {
+        return column_geometry(width, share, shown);
+    }
+    let available = (width - 2.0 * SIDE_PAD).max(120.0);
+    let column = column_geometry(width / settled, share, settled).0.min(available) * (shown / settled);
+    (column, (column - available).max(0.0) / 2.0)
+}
+
+/// Zoomed out, how wide (screen px) a display formula wider than the
+/// `column` may spread: its width on screen at 100 % (column / zoom), up
+/// to the page less a 16 px gutter each side, magnified (the whole pane
+/// when re-fitted); 0 at 100 % and above or when that is no wider than
+/// the column. GTK `offer_wide_room`, which also rounds to 4 px.
+fn wide_room(width: f32, column: f32, zoom: f32, refit: bool) -> f32 {
+    if zoom >= 0.999 || column <= 0.0 {
+        return 0.0;
+    }
+    let page = if refit { width } else { width * zoom };
+    let room = ((column / zoom).min(page - 32.0 * zoom) / 4.0).floor() * 4.0;
+    if room > column { room } else { 0.0 }
+}
+
 /// How far up from the pane's bottom a press grabs the horizontal
 /// scrollbar (GTK's 16 px grab zone).
 const HBAR_GRAB: f32 = 16.0;
@@ -4032,6 +4075,42 @@ fn a_zoom_without_a_focal_point_keeps_the_line_starts() {
     let anchor = 300.0;
     let pan = pan_after_zoom(width, two, limit, 1.0, 2.0, 0.0, Some(anchor));
     assert!(((anchor - 0.0) / 1.0 - (anchor - pan) / 2.0).abs() < 1e-3);
+}
+
+#[test]
+fn a_zoom_out_refits_only_when_opted_in_and_settled() {
+    let (width, share) = (1400.0, 0.6);
+    // Off, or at 100 % and above: the PDF-like magnification.
+    for (settled, shown) in [(0.5, 0.5), (1.5, 1.5), (1.0, 0.8)] {
+        assert_eq!(zoom_geometry(width, share, settled, shown, false), column_geometry(width, share, shown));
+    }
+    assert_eq!(zoom_geometry(width, share, 1.5, 1.5, true), column_geometry(width, share, 1.5));
+    // On and settled at 50 %: the column fills about as much of the pane
+    // as at 100 % (more words a line), never wider than the pane.
+    let (hundred, _) = column_geometry(width, share, 1.0);
+    let (half, limit) = zoom_geometry(width, share, 0.5, 0.5, true);
+    assert!(half >= hundred && half <= width - 2.0 * SIDE_PAD, "{half}");
+    assert_eq!(limit, 0.0);
+    // A zoom in progress from there magnifies that layout.
+    let (moving, _) = zoom_geometry(width, share, 0.5, 0.6, true);
+    assert!((moving - half * 1.2).abs() < 1e-3);
+}
+
+#[test]
+fn zoomed_out_wide_formulas_get_the_margins() {
+    let width = 1400.0;
+    // None at 100 % and above.
+    assert_eq!(wide_room(width, 784.0, 1.0, false), 0.0);
+    assert_eq!(wide_room(width, 1568.0, 2.0, false), 0.0);
+    // At 50 %, magnified: the 100 % column's width, capped by the
+    // magnified page less its gutters (GTK: reader width - 32).
+    let column = 392.0;
+    assert_eq!(wide_room(width, column, 0.5, false), 684.0);
+    // A full-width column has nowhere wider to go than the page.
+    assert_eq!(wide_room(width, 1344.0 * 0.5, 0.5, false), 684.0);
+    assert_eq!(wide_room(width, 690.0, 0.5, false), 0.0);
+    // Re-fitted: up to the whole pane less the gutters.
+    assert_eq!(wide_room(width, 812.0, 0.5, true), 1384.0);
 }
 
 #[test]

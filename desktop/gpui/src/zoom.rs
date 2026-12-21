@@ -27,6 +27,15 @@ pub fn step(current: f32, direction: i32) -> f32 {
     clamp(next.unwrap_or(current))
 }
 
+/// Settings › Reading › "Re-fit the page when zoomed out" (GTK's
+/// `[Reading] ZoomOutReflow`), off by default: zoom magnifies the page
+/// like a PDF. The key it is saved under.
+pub const REFIT: &str = "zoomOutReflow";
+
+pub fn refits() -> bool {
+    crate::settings::flag(REFIT, false)
+}
+
 /// The percentage the zoom field shows (GTK's `percentage`).
 pub fn label(zoom: f32) -> String {
     format!("{:.0}%", zoom * 100.0)

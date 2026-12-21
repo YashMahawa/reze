@@ -513,6 +513,24 @@ fn paint_wide_edges(view: Bounds<Pixels>, content_h: f32, shift: f32, overflow: 
     }
 }
 
+/// How wide a block `natural` wide shows when its column is `inner` and
+/// `room` is offered: `None` when it fits the column or no more room is
+/// offered, else up to `room` (it scrolls sideways past that).
+fn spread_wide(natural: f32, inner: f32, room: f32) -> Option<f32> {
+    (natural - inner > WIDE_MIN && room > inner).then(|| natural.min(room))
+}
+
+#[test]
+fn a_wide_formula_spreads_into_the_offered_room() {
+    // No room, or a formula that fits: the column, as before.
+    assert_eq!(spread_wide(900.0, 600.0, 0.0), None);
+    assert_eq!(spread_wide(500.0, 600.0, 1000.0), None);
+    assert_eq!(spread_wide(900.0, 600.0, 580.0), None);
+    // Room enough to show it all, or only part (it still scrolls).
+    assert_eq!(spread_wide(900.0, 600.0, 1000.0), Some(900.0));
+    assert_eq!(spread_wide(1200.0, 600.0, 1000.0), Some(1000.0));
+}
+
 /// Where a figure `width` wide starts across its item, in the block's own
 /// (unscrolled) coordinates: centred when it fits, at the start when wide.
 fn figure_left(placed: &PlacedItem, width: f32) -> f32 {
@@ -574,6 +592,15 @@ impl Page {
     /// are shaped anew, and every item's place is worked out again, which
     /// is cheap next to shaping.
     pub fn layout_reusing(&self, width: f32, window: &mut Window, reuse: &[Option<(usize, isize)>], old: Vec<PlacedItem>) -> PageLayout {
+        self.layout_with_room(width, 0.0, window, reuse, old)
+    }
+
+    /// `layout_reusing`, with a display formula wider than its column free
+    /// to spread to `room` across, centred on it, into the page's margins
+    /// (GTK `ReaderView::set_wide_room`: zoomed out, a wide formula keeps
+    /// its size on screen and shows more of itself; prose never moves).
+    /// `room` 0 offers none.
+    pub fn layout_with_room(&self, width: f32, room: f32, window: &mut Window, reuse: &[Option<(usize, isize)>], old: Vec<PlacedItem>) -> PageLayout {
         let mut old: Vec<Option<PlacedItem>> = old.into_iter().map(Some).collect();
         let mut out = PageLayout { width, ..Default::default() };
         let mut y = 0.0f32;
@@ -620,7 +647,14 @@ impl Page {
                 }
                 None => place(item, inner, window),
             };
-            out.items.push(PlacedItem { x, y, width: inner, height, placed });
+            let (x, shown, height) = match &placed {
+                Placed::Figure { width: natural, height: drawn } if item.scrolls => match spread_wide(*natural, inner, room) {
+                    Some(shown) => (x - (shown - inner) / 2.0, shown, drawn + if natural - shown > WIDE_MIN { WIDE_ROOM } else { 0.0 }),
+                    None => (x, inner, height),
+                },
+                _ => (x, inner, height),
+            };
+            out.items.push(PlacedItem { x, y, width: shown, height, placed });
             y += height;
             if item.underline.is_some() {
                 y += 10.0;

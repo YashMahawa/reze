@@ -859,6 +859,15 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
             let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
         });
     let breaks_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(breaks).into_any_element();
+    // GTK's other Reading opt-in (`zoom::controls`, `ZoomOutReflow`).
+    let weak = cx.entity().downgrade();
+    let refit = gpui_material_components::SwitchTile::new("zoom-out-reflow", crate::i18n::tr("Re-fit the page when zoomed out"), crate::zoom::refits())
+        .supporting(crate::i18n::tr("Off: zoom magnifies the page like a PDF. On: a zoom below 100% lays the page out again at the wider width once it rests."))
+        .on_change(move |next, window, cx| {
+            crate::settings::set_flag(crate::zoom::REFIT, next);
+            let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+        });
+    let refit_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(refit).into_any_element();
     section(
         p,
         crate::i18n::tr("Reading"),
@@ -868,6 +877,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
             adjustment("Text size", size_row),
             adjustment("Reading width", width_row),
             lock_card,
+            refit_card,
             breaks_card,
             adjustment("Vertical spacing", line_row),
             adjustment("Touchpad scroll speed", speed_row),
