@@ -1218,12 +1218,17 @@ fn code_block(builder: &mut Builder, block: &Block) {
     let open = (line_count <= 12) != builder.cx.toggled.contains(&(CODE_TOGGLE + number));
     {
         // Reze's own fences show by their Reze names (`smd-tree` → `reze-tree`).
-        let name = if language.is_empty() {
+        let mut name = if language.is_empty() {
             "code".to_owned()
         } else {
             let name = language.to_lowercase();
             name.strip_prefix("smd-").map_or(name.clone(), |rest| format!("reze-{rest}"))
         };
+        // A visual fence that reaches here could not be drawn and shows as
+        // its code (GTK marks the chip).
+        if crate::visual::kind(&language).is_some() {
+            name.push_str(" ⚠");
+        }
         let lines_label = if line_count == 1 { crate::i18n::tr("1 line").to_owned() } else { crate::i18n::trf("{count} lines", &[("count", &line_count.to_string())]) };
         let head = crate::page::CodeHead {
             number,
@@ -1868,6 +1873,18 @@ fn a_tables_copy_button_takes_the_written_source() {
         _ => None,
     });
     assert_eq!(copied.as_deref(), Some(table));
+}
+
+#[test]
+fn a_visual_fence_that_fails_is_marked_on_its_header() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("```smd-steps\nno headings here\n```\n", &mut cx);
+    let name = page.items.iter().find_map(|item| match &item.kind {
+        ItemKind::CodeHead(head) => Some(head.language.to_string()),
+        _ => None,
+    });
+    assert_eq!(name.as_deref(), Some("reze-steps ⚠"));
 }
 
 #[test]

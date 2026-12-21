@@ -3870,6 +3870,22 @@ impl NoteView {
             // Read's items know where their blocks start in the Markdown.
             let pane = &mut self.reader;
             let index = pane.page.items.iter().enumerate().filter(|(_, item)| item.anchor.is_some_and(|at| at <= offset)).max_by_key(|(_, item)| item.anchor).map(|(index, _)| index);
+            // A jump into a folded code block opens it (GTK's `reveal_code`).
+            let folded = index.and_then(|index| match &pane.page.items[index].kind {
+                crate::page::ItemKind::CodeHead(head) if !head.open => Some(head.number),
+                _ => None,
+            });
+            if let Some(number) = folded.filter(|_| tries < 40) {
+                // Flipping the toggle of a closed block opens it.
+                let key = read::CODE_TOGGLE + number;
+                if !self.toggled.remove(&key) {
+                    self.toggled.insert(key);
+                }
+                self.reader.built = None;
+                cx.notify();
+                self.reveal_offset_when_laid_out(offset, tries + 1, cx);
+                return;
+            }
             if let Some(placed) = index.and_then(|index| pane.layout.items.get(index)) {
                 pane.scroll_target = Some((placed.y - 12.0).max(0.0));
                 cx.notify();

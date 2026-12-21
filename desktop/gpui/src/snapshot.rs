@@ -242,6 +242,22 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 let left = if *w > placed.width { 0.0 } else { (placed.width - w) / 2.0 };
                 image(&mut svg, x + left, placed.y, *w, *h, picture);
             }
+            (Placed::CodeHead(head), ItemKind::CodeHead(spec)) => {
+                let wash = |a: f32| Hsla { a, ..spec.accent };
+                let y = placed.y;
+                let (wx, wy, wd, _) = head.well;
+                rect(&mut svg, x + wx, y + wy, wd, wd, wash(0.14), wd / 2.0);
+                header_text(&mut svg, if spec.open { "▾" } else { "▸" }, x + wx + wd / 2.0, y + wy + wd / 2.0, wd * 0.6, spec.accent);
+                let (cx, cy, cw, ch) = head.chip;
+                rect(&mut svg, x + cx, y + cy, cw, ch, wash(0.12), ch / 2.0);
+                let size = 0.9 * spec.em;
+                header_text(&mut svg, &spec.language, x + cx + cw / 2.0, y + cy + ch / 2.0, size, spec.accent);
+                let count = f32::from(head.lines.width);
+                header_text(&mut svg, &spec.lines, x + head.count_x + count / 2.0, y + cy + ch / 2.0, size, spec.muted);
+                for (bx, by, bw, bh) in head.run.into_iter().chain(std::iter::once(head.copy)) {
+                    rect(&mut svg, x + bx, y + by, bw, bh, wash(0.12), bh / 2.0);
+                }
+            }
             (Placed::Rule, ItemKind::Rule { color: line }) => rect(&mut svg, x, placed.y, placed.width, 1.0, *line, 0.0),
             (Placed::StepHead(row), ItemKind::StepHead(head)) => {
                 let (dx, dy, w, h) = row.pill;
