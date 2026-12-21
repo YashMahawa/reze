@@ -12,7 +12,7 @@ use gpui::{
     div, prelude::*, px, svg, Animation, AnimationExt, App, ClickEvent, Context, Entity, EventEmitter, FontWeight,
     IntoElement, MouseButton, SharedString, Subscription, Window,
 };
-use gpui_material_components::{ChoiceOption, ChoiceTile, SliderEvent, SliderState, SliderTile, SliderValue, SwitchTile};
+use gpui_material_components::{ChoiceOption, ChoiceTile, SliderEvent, Slider, SliderState, SliderValue, SwitchTile};
 use serde_json::{json, Value};
 
 use crate::export::{Format, PAPER};
@@ -264,9 +264,27 @@ impl Render for ExportDialog {
                 .into_any_element();
             let slider = |number: &Number, cx: &App| {
                 let (suffix, digits) = (number.suffix, number.digits);
-                let _ = cx;
-                SliderTile::new(SharedString::from(format!("export-{}", number.key)), number.title, &number.state)
-                    .format_value(move |value| SharedString::from(format!("{value:.digits$}{suffix}")))
+                let value = Self::value(number, cx);
+                // GTK's `.export-value`: the number in a pill beside the name.
+                let pill = div()
+                    .px(px(10.0))
+                    .py(px(3.0))
+                    .rounded_full()
+                    .bg(self.palette.tertiary_container)
+                    .text_color(self.palette.on_tertiary_container)
+                    .text_size(crate::theme::ui(15.0))
+                    .font_weight(FontWeight(650.0))
+                    .child(SharedString::from(format!("{value:.digits$}{suffix}")));
+                div()
+                    .px(px(18.0))
+                    .py(px(4.0))
+                    .flex()
+                    .flex_col()
+                    .child(div().ui_row().items_center().justify_between().child(number.title).child(pill))
+                    .child(
+                        Slider::new(SharedString::from(format!("export-{}", number.key)), number.title, &number.state)
+                            .format_value(move |value| SharedString::from(format!("{value:.digits$}{suffix}"))),
+                    )
                     .into_any_element()
             };
             let weak = cx.entity().downgrade();

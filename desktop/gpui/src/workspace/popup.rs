@@ -198,7 +198,7 @@ impl Workspace {
             .when(note, |d| d.text_size(crate::theme::ui(16.0)).font_weight(FontWeight(500.0)))
             .when_some(item.icon, |d, name| d.child(crate::chrome::icon(name, 20.0).text_color(if item.disabled { Palette::alpha(p.text, 0.4) } else { p.text })))
             .child(div().flex_1().child(item.label.clone()))
-            .when_some(item.keys.clone(), |d, keys| d.child(div().text_size(crate::theme::ui(15.0)).text_color(p.muted).child(keys)));
+            .when_some(item.keys.clone(), |d, keys| d.child(div().flex_none().text_size(crate::theme::ui(15.0)).text_color(p.muted).child(keys)));
         let row = if item.disabled {
             row.text_color(Palette::alpha(p.text, 0.4)).into_any_element()
         } else {
@@ -291,7 +291,8 @@ impl Workspace {
             }
             Body::Menu(items) => panel.children(items.iter().map(|item| Self::menu_row(item, &p, false, cx))),
             Body::Note(items, counts) => panel
-                .w(px(268.0))
+                // As GTK's popover: this wide, or wider for its longest row.
+                .min_w(px(268.0))
                 .rounded(px(23.0))
                 .gap(px(2.0))
                 .children(items.iter().map(|item| Self::menu_row(item, &p, true, cx)))
