@@ -69,6 +69,8 @@ pub struct Workspace {
     find: Entity<TextField>,
     replace: Entity<TextField>,
     find_open: bool,
+    /// A search of a long note waiting for the typing to pause.
+    find_pending: Option<gpui::Task<()>>,
     replace_open: bool,
     find_options: crate::find::Options,
     pub palette: Palette,
@@ -217,6 +219,7 @@ impl Workspace {
             find,
             replace,
             find_open: false,
+            find_pending: None,
             replace_open: false,
             find_options: Default::default(),
             palette,
@@ -784,9 +787,26 @@ impl Workspace {
             FieldEvent::Changed(term) => {
                 let options = self.find_options;
                 let term = term.clone();
-                view.update(cx, |view, cx| view.set_find(term, options, cx));
+                self.find_pending = None;
+                if find_waits(&term, view.read(cx).text.len()) {
+                    self.find_pending = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(std::time::Duration::from_millis(75)).await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.find_pending = None;
+                            view.update(cx, |view, cx| view.set_find(term, options, cx));
+                            cx.notify();
+                        });
+                    }));
+                } else {
+                    view.update(cx, |view, cx| view.set_find(term, options, cx));
+                }
             }
-            FieldEvent::Submit { back } => view.update(cx, |view, cx| view.find_step(!back, cx)),
+            // A search still waiting runs now and shows its first match.
+            FieldEvent::Submit { back } => {
+                if !self.flush_find(cx) {
+                    view.update(cx, |view, cx| view.find_step(!back, cx));
+                }
+            }
             FieldEvent::Escape => self.close_find(window, cx),
             _ => {}
         }
@@ -799,12 +819,26 @@ impl Workspace {
             FieldEvent::Submit { back } => {
                 let with = self.replace.read(cx).text.clone();
                 let all = *back;
+                self.flush_find(cx);
                 view.update(cx, |view, cx| view.replace(&with, all, cx));
             }
             FieldEvent::Escape => self.close_find(window, cx),
             _ => {}
         }
         cx.notify();
+    }
+
+    /// Run a search that is still waiting; whether one was.
+    fn flush_find(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.find_pending.take().is_none() {
+            return false;
+        }
+        let term = self.find.read(cx).text.clone();
+        let options = self.find_options;
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| view.set_find(term, options, cx));
+        }
+        true
     }
 
     fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -847,6 +881,7 @@ impl Workspace {
 
     fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.find_open = false;
+        self.find_pending = None;
         if let Some(view) = self.current().cloned() {
             view.update(cx, |view, cx| view.close_find(cx));
         }
@@ -1635,13 +1670,17 @@ impl Workspace {
                     .child(toggle("word", "WholeWord", options.word).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(1, cx))))
                     .child(toggle("regex", "Regex", options.regex).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(2, cx))))
                     .child(crate::chrome::icon_button("find-prev", "FindPrevious", crate::i18n::tr("Previous match (Shift+Enter)"), &p, crate::chrome::act(cx, |this, _, cx| {
-                        if let Some(view) = this.current().cloned() {
-                            view.update(cx, |view, cx| view.find_step(false, cx));
+                        if !this.flush_find(cx) {
+                            if let Some(view) = this.current().cloned() {
+                                view.update(cx, |view, cx| view.find_step(false, cx));
+                            }
                         }
                     })))
                     .child(crate::chrome::icon_button("find-next", "FindNext", crate::i18n::tr("Next match (Enter)"), &p, crate::chrome::act(cx, |this, _, cx| {
-                        if let Some(view) = this.current().cloned() {
-                            view.update(cx, |view, cx| view.find_step(true, cx));
+                        if !this.flush_find(cx) {
+                            if let Some(view) = this.current().cloned() {
+                                view.update(cx, |view, cx| view.find_step(true, cx));
+                            }
                         }
                     })))
                     .child(crate::chrome::icon_button("find-replace", "FindReplace", crate::i18n::tr("Replace"), &p, crate::chrome::act(cx, |this, window, cx| {
@@ -1665,12 +1704,14 @@ impl Workspace {
                     .child(field_box(self.replace.clone()).child(crate::focus_ring::field(&self.replace, 21.0, cx)))
                     .child(crate::chrome::text_button("replace-one", crate::i18n::tr("Replace"), &p, crate::chrome::act(cx, |this, _, cx| {
                         let with = this.replace.read(cx).text.clone();
+                        this.flush_find(cx);
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.replace(&with, false, cx));
                         }
                     })))
                     .child(crate::chrome::text_button("replace-all", crate::i18n::tr("Replace all"), &p, crate::chrome::act(cx, |this, _, cx| {
                         let with = this.replace.read(cx).text.clone();
+                        this.flush_find(cx);
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.replace(&with, true, cx));
                         }
@@ -1933,13 +1974,17 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &FindWord, _, cx| this.toggle_option(1, cx)))
             .on_action(cx.listener(|this, _: &FindRegex, _, cx| this.toggle_option(2, cx)))
             .on_action(cx.listener(|this, _: &FindNext, _, cx| {
-                if let Some(view) = this.current().cloned() {
-                    view.update(cx, |view, cx| view.find_step(true, cx));
+                if !this.flush_find(cx) {
+                    if let Some(view) = this.current().cloned() {
+                        view.update(cx, |view, cx| view.find_step(true, cx));
+                    }
                 }
             }))
             .on_action(cx.listener(|this, _: &FindPrevious, _, cx| {
-                if let Some(view) = this.current().cloned() {
-                    view.update(cx, |view, cx| view.find_step(false, cx));
+                if !this.flush_find(cx) {
+                    if let Some(view) = this.current().cloned() {
+                        view.update(cx, |view, cx| view.find_step(false, cx));
+                    }
                 }
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
@@ -3045,6 +3090,18 @@ fn closing_asks_only_about_words_that_would_be_lost() {
     // A note with a file still dirty after the flush couldn't save.
     assert!(needs_close_prompt(true, true, false));
     assert!(needs_close_prompt(true, true, true));
+}
+
+/// GTK's debounce: a long note (32k) is searched once the typing pauses.
+fn find_waits(term: &str, length: usize) -> bool {
+    !term.is_empty() && length >= 32_768
+}
+
+#[test]
+fn only_long_notes_wait_to_search() {
+    assert!(!find_waits("a", 32_767));
+    assert!(find_waits("a", 32_768));
+    assert!(!find_waits("", 100_000), "clearing is instant");
 }
 
 /// The find bar's count. Close matches (no exact one) say so plainly in

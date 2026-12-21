@@ -450,6 +450,10 @@ fn replacement_for(regex: &regex::Regex, text: &str, range: &Range<usize>, with:
 
 /// The find bar's count: "2 / 7", or for close matches GTK's "No exact
 /// match · close 2 / 7".
+fn replaced_status(count: usize) -> String {
+    crate::i18n::trf("Replaced {count}", &[("count", &count.to_string())])
+}
+
 fn find_count(count: usize, current: Option<usize>, loose: bool) -> String {
     match (count, current) {
         (0, _) => crate::i18n::tr("No results").into(),
@@ -471,6 +475,10 @@ pub struct FindState {
     /// Whether `ranges` are only close matches (no exact one), GTK's
     /// `loose_ranges` fallback: marked cooler, never replaced.
     pub loose: bool,
+    /// The pattern does not compile.
+    invalid: bool,
+    /// How many Replace All changed, until the next search or edit.
+    replaced: Option<usize>,
     /// Read's own matches, in the text Read shows (GTK searches the
     /// reader view, not the Markdown under it).
     pub read: crate::read_find::ReadFind,
@@ -1820,8 +1828,12 @@ impl NoteView {
         state.current = None;
         state.loose = false;
         state.read_for = None;
+        state.invalid = false;
+        state.replaced = None;
         if !state.term.is_empty() {
-            if let Ok(regex) = crate::find::find_regex(&state.term, state.options) {
+            let regex = crate::find::find_regex(&state.term, state.options);
+            state.invalid = regex.is_err();
+            if let Ok(regex) = regex {
                 state.ranges = regex.find_iter(&self.text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
                 // No exact match: close ones, as GTK (never for a pattern).
                 if state.ranges.is_empty() && !state.options.regex {
@@ -1879,6 +1891,9 @@ impl NoteView {
     }
 
     pub fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if let Some(state) = self.find.as_mut() {
+            state.replaced = None;
+        }
         // Read steps through what it shows, and scrolls to it.
         if self.visible_mode() == Mode::Read {
             self.refresh_read_find();
@@ -1917,11 +1932,16 @@ impl NoteView {
         }
         let Ok(regex) = crate::find::find_regex(&state.term, state.options) else { return };
         if all {
+            let count = regex.find_iter(&self.text).count();
             let replaced = if state.options.regex { regex.replace_all(&self.text, with).into_owned() } else { regex.replace_all(&self.text, regex::NoExpand(with)).into_owned() };
             if replaced != self.text {
                 let len = self.text.len();
                 self.edit(0..len, &replaced, Some(0..0), "replace", cx);
             }
+            if let Some(state) = self.find.as_mut() {
+                state.replaced = Some(count);
+            }
+            cx.notify();
         } else if let Some(range) = state.current.and_then(|i| state.ranges.get(i).cloned()) {
             let new = replacement_for(&regex, &self.text, &range, with, state.options.regex);
             let end = range.start + new.len();
@@ -1946,6 +1966,8 @@ impl NoteView {
 
     pub fn find_status(&self) -> String {
         match &self.find {
+            Some(state) if state.invalid => crate::i18n::tr("Invalid pattern").into(),
+            Some(state) if state.replaced.is_some() => replaced_status(state.replaced.unwrap_or(0)),
             // Read counts what it shows.
             Some(state) if !state.term.is_empty() && self.visible_mode() == Mode::Read => find_count(state.read.ranges.len(), state.read.current, state.read.loose),
             Some(state) if !state.term.is_empty() => find_count(state.ranges.len(), state.current, state.loose),
@@ -4927,6 +4949,7 @@ fn find_count_says_when_matches_are_only_close() {
     assert_eq!(find_count(2, Some(0), true), "No exact match · close 1 / 2");
     assert_eq!(find_count(3, None, false), "3 found");
     assert_eq!(find_count(0, None, true), "No results");
+    assert_eq!(replaced_status(3), "Replaced 3");
     // The editor's fallback finds what the shared close matcher finds, in bytes.
     let text = "αβ: a time-series model";
     let found: Vec<_> = crate::find::loose_ranges("timeseries")(text).into_iter().map(|(a, b)| &text[a..b]).collect();
