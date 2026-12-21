@@ -259,6 +259,100 @@ impl PlacedItem {
     pub fn content_height(&self) -> f32 {
         if self.overflow() > 0.0 { (self.height - WIDE_ROOM).max(0.0) } else { self.height }
     }
+
+    /// Move the text offsets its shaped lines map to by `delta`: its item's
+    /// text moved with an edit before it (`Page::layout_reusing`).
+    pub fn shift_offsets(&mut self, delta: isize) {
+        if delta == 0 {
+            return;
+        }
+        match &mut self.placed {
+            Placed::Text(lines) => {
+                for (_, layout) in lines.iter_mut() {
+                    shift_layout(layout, delta);
+                }
+            }
+            Placed::Table { rows, .. } => {
+                for (_, _, layouts) in rows.iter_mut() {
+                    for layout in layouts.iter_mut() {
+                        shift_layout(layout, delta);
+                    }
+                }
+            }
+            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {}
+        }
+    }
+}
+
+/// `range` moved by `delta` bytes.
+pub fn shift_range(range: &mut Range<usize>, delta: isize) {
+    *range = range.start.wrapping_add_signed(delta)..range.end.wrapping_add_signed(delta);
+}
+
+fn shift_layout(layout: &mut Layout, delta: isize) {
+    shift_range(&mut layout.source, delta);
+    for line in &mut layout.lines {
+        shift_range(&mut line.source, delta);
+        for fragment in &mut line.fragments {
+            shift_range(&mut fragment.source, delta);
+        }
+    }
+}
+
+/// Whether `new` lays out exactly as `old` did, its text offsets moved by
+/// `delta`: the same text, looks, boxes, insets and indents, so `old`'s
+/// shaped lines can stand for it (`Page::layout_reusing`). Only text and
+/// tables, whose shaping is worth keeping; figures, rules and the deck and
+/// code tools are cheap to place again. Pictures must be the very same
+/// image, never one that merely has its size.
+pub fn same_layout(old: &Item, new: &Item, delta: isize) -> bool {
+    if old.left != new.left || old.right != new.right || !moved(&old.source, &new.source, delta) {
+        return false;
+    }
+    match (&old.kind, &new.kind) {
+        (ItemKind::Text(a), ItemKind::Text(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_paragraph(a, b, delta)),
+        (ItemKind::Table(a), ItemKind::Table(b)) => {
+            a.border == b.border && a.header_fill == b.header_fill && a.rows.len() == b.rows.len()
+                && a.rows.iter().zip(&b.rows).all(|(a, b)| {
+                    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.header == b.header && same_paragraph(&a.paragraph, &b.paragraph, delta))
+                })
+        }
+        _ => false,
+    }
+}
+
+fn moved(old: &Range<usize>, new: &Range<usize>, delta: isize) -> bool {
+    old.start.wrapping_add_signed(delta) == new.start && old.end.wrapping_add_signed(delta) == new.end
+}
+
+fn same_paragraph(a: &Paragraph, b: &Paragraph, delta: isize) -> bool {
+    a.leading == b.leading && a.align == b.align && a.first_indent == b.first_indent && a.indent == b.indent
+        && a.empty_size == b.empty_size && a.label == b.label && a.pieces.len() == b.pieces.len()
+        && a.pieces.iter().zip(&b.pieces).all(|(a, b)| same_piece(a, b, delta))
+}
+
+fn same_piece(a: &richtext::Piece, b: &richtext::Piece, delta: isize) -> bool {
+    use richtext::Piece;
+    match (a, b) {
+        (Piece::Text { text: t1, source: s1, look: l1, replaced: r1, link: k1 }, Piece::Text { text: t2, source: s2, look: l2, replaced: r2, link: k2 }) => {
+            moved(s1, s2, delta) && r1 == r2 && t1 == t2 && l1 == l2 && k1 == k2
+        }
+        (Piece::Box { width: w1, height: h1, descent: d1, source: s1, content: c1, link: k1 }, Piece::Box { width: w2, height: h2, descent: d2, source: s2, content: c2, link: k2 }) => {
+            moved(s1, s2, delta) && w1 == w2 && h1 == h2 && d1 == d2 && k1 == k2 && same_content(c1, c2)
+        }
+        (Piece::Hidden { source: s1 }, Piece::Hidden { source: s2 }) => moved(s1, s2, delta),
+        _ => false,
+    }
+}
+
+fn same_content(a: &BoxContent, b: &BoxContent) -> bool {
+    match (a, b) {
+        (BoxContent::Image(Some(a)), BoxContent::Image(Some(b))) => std::sync::Arc::ptr_eq(a, b),
+        (BoxContent::Image(None), BoxContent::Image(None)) | (BoxContent::Empty, BoxContent::Empty) => true,
+        (BoxContent::Bullet(a), BoxContent::Bullet(b)) => a == b,
+        (BoxContent::Task { done: d1, color: c1 }, BoxContent::Task { done: d2, color: c2 }) => d1 == d2 && c1 == c2,
+        _ => false,
+    }
 }
 
 // ---- Wide blocks (GTK's `wide.rs`) ------------------------------------------
@@ -470,6 +564,17 @@ pub fn callout_title_inset(em: f32) -> f32 {
 
 impl Page {
     pub fn layout(&self, width: f32, window: &mut Window) -> PageLayout {
+        self.layout_reusing(width, window, &[], Vec::new())
+    }
+
+    /// `layout`, keeping shaped lines: item `i` takes its layout from
+    /// `old` (the items of the last layout, at this same `width`) when
+    /// `reuse[i]` names the old item that lays out the same, with its text
+    /// offsets moved by the delta given (`crate::incremental`). The rest
+    /// are shaped anew, and every item's place is worked out again, which
+    /// is cheap next to shaping.
+    pub fn layout_reusing(&self, width: f32, window: &mut Window, reuse: &[Option<(usize, isize)>], old: Vec<PlacedItem>) -> PageLayout {
+        let mut old: Vec<Option<PlacedItem>> = old.into_iter().map(Some).collect();
         let mut out = PageLayout { width, ..Default::default() };
         let mut y = 0.0f32;
         let mut previous_below = 0.0f32;
@@ -505,57 +610,15 @@ impl Page {
             }
             let x = item.left;
             let inner = (width - item.left - item.right).max(40.0);
-            let start = item.source.start;
-            let (placed, height) = match &item.kind {
-                ItemKind::Text(paragraphs) => {
-                    let mut lines = Vec::with_capacity(paragraphs.len());
-                    let mut h = 0.0;
-                    // Label rows (the properties card) share one value column.
-                    let column = paragraphs.iter().filter(|p| p.label > 0.0)
-                        .map(|p| richtext::label_width(p, window).max(p.label))
-                        .fold(0.0f32, f32::max)
-                        .min(inner * 0.45);
-                    for paragraph in paragraphs {
-                        let first = paragraph.pieces.first().map_or(start, |p| p.source().start);
-                        let layout = if paragraph.label > 0.0 {
-                            let mut row = paragraph.clone();
-                            row.label = column;
-                            row.indent = column;
-                            richtext::layout(&row, inner, first, window)
-                        } else {
-                            richtext::layout(paragraph, inner, first, window)
-                        };
-                        lines.push((h, layout));
-                        h += lines.last().unwrap().1.height;
-                    }
-                    (Placed::Text(lines), h)
+            let kept = reuse.get(index).copied().flatten()
+                .and_then(|(at, delta)| old.get_mut(at).and_then(Option::take).map(|placed| (placed, delta)))
+                .filter(|(placed, _)| placed.width == inner);
+            let (placed, height) = match kept {
+                Some((mut kept, delta)) => {
+                    kept.shift_offsets(delta);
+                    (kept.placed, kept.height)
                 }
-                ItemKind::Figure { natural, .. } => {
-                    // A display formula keeps its size and scrolls (never
-                    // shrunk); a picture fits the column.
-                    let (w, h) = if item.scrolls && natural.0 > 0.0 && natural.1 > 0.0 { *natural } else { fit(*natural, inner) };
-                    let room = if w - inner > WIDE_MIN { WIDE_ROOM } else { 0.0 };
-                    (Placed::Figure { width: w, height: h }, h + room)
-                }
-                ItemKind::Rule { .. } => (Placed::Rule, 1.0),
-                ItemKind::Table(table) => {
-                    let (columns, rows, h) = layout_table(table, inner, start, window);
-                    let total = columns.last().map_or(0.0, |(x, w)| x + w);
-                    let room = if total - inner > WIDE_MIN { WIDE_ROOM } else { 0.0 };
-                    (Placed::Table { columns, rows }, h + room)
-                }
-                ItemKind::StepNav(nav) => {
-                    let shaped = layout_step_nav(nav, inner, window);
-                    (Placed::StepNav(Box::new(shaped)), STEP_HEIGHT)
-                }
-                ItemKind::StepHead(head) => {
-                    let placed = layout_step_head(head, inner, window);
-                    (Placed::StepHead(Box::new(placed)), if head.overlay { 0.0 } else { STEP_HEAD })
-                }
-                ItemKind::CodeHead(head) => {
-                    let placed = layout_code_head(head, inner, window);
-                    (Placed::CodeHead(Box::new(placed)), code_head_height(head.em))
-                }
+                None => place(item, inner, window),
             };
             out.items.push(PlacedItem { x, y, width: inner, height, placed });
             y += height;
@@ -632,6 +695,63 @@ impl Page {
             cursor = card.parent;
         }
         if read { item.anchor } else { Some(offset) }
+    }
+}
+
+/// One item's own layout `inner` wide, before it is placed: what it
+/// shows and its height.
+fn place(item: &Item, inner: f32, window: &mut Window) -> (Placed, f32) {
+    let start = item.source.start;
+    match &item.kind {
+        ItemKind::Text(paragraphs) => {
+            let mut lines = Vec::with_capacity(paragraphs.len());
+            let mut h = 0.0;
+            // Label rows (the properties card) share one value column.
+            let column = paragraphs.iter().filter(|p| p.label > 0.0)
+                .map(|p| richtext::label_width(p, window).max(p.label))
+                .fold(0.0f32, f32::max)
+                .min(inner * 0.45);
+            for paragraph in paragraphs {
+                let first = paragraph.pieces.first().map_or(start, |p| p.source().start);
+                let layout = if paragraph.label > 0.0 {
+                    let mut row = paragraph.clone();
+                    row.label = column;
+                    row.indent = column;
+                    richtext::layout(&row, inner, first, window)
+                } else {
+                    richtext::layout(paragraph, inner, first, window)
+                };
+                lines.push((h, layout));
+                h += lines.last().unwrap().1.height;
+            }
+            (Placed::Text(lines), h)
+        }
+        ItemKind::Figure { natural, .. } => {
+            // A display formula keeps its size and scrolls (never
+            // shrunk); a picture fits the column.
+            let (w, h) = if item.scrolls && natural.0 > 0.0 && natural.1 > 0.0 { *natural } else { fit(*natural, inner) };
+            let room = if w - inner > WIDE_MIN { WIDE_ROOM } else { 0.0 };
+            (Placed::Figure { width: w, height: h }, h + room)
+        }
+        ItemKind::Rule { .. } => (Placed::Rule, 1.0),
+        ItemKind::Table(table) => {
+            let (columns, rows, h) = layout_table(table, inner, start, window);
+            let total = columns.last().map_or(0.0, |(x, w)| x + w);
+            let room = if total - inner > WIDE_MIN { WIDE_ROOM } else { 0.0 };
+            (Placed::Table { columns, rows }, h + room)
+        }
+        ItemKind::StepNav(nav) => {
+            let shaped = layout_step_nav(nav, inner, window);
+            (Placed::StepNav(Box::new(shaped)), STEP_HEIGHT)
+        }
+        ItemKind::StepHead(head) => {
+            let placed = layout_step_head(head, inner, window);
+            (Placed::StepHead(Box::new(placed)), if head.overlay { 0.0 } else { STEP_HEAD })
+        }
+        ItemKind::CodeHead(head) => {
+            let placed = layout_code_head(head, inner, window);
+            (Placed::CodeHead(Box::new(placed)), code_head_height(head.em))
+        }
     }
 }
 

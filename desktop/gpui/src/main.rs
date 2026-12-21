@@ -22,6 +22,7 @@ mod gtk_ini;
 mod i18n;
 mod keymap;
 mod links;
+mod incremental;
 mod live;
 mod material;
 mod mcp;

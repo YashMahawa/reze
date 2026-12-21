@@ -53,26 +53,54 @@ const NEST: f32 = 36.0;
 /// Build the editor's page for `text` with the caret (or selection) at
 /// `active` (Live shows that place's Markdown).
 pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context) -> Page {
+    let mut decks = 0;
+    let mut page = build_part(text, 0..text.len(), flavor, active, &mut decks, cx);
+    page.text = text.to_owned();
+    page
+}
+
+/// `build` for the lines of `part` alone: from a line's start to the start
+/// of a later line (or the note's end). The part is parsed on its own, so
+/// it must be one `crate::incremental::part_starts` cuts, where parsing
+/// alone gives what the whole note gives there; its offsets are the
+/// note's, and the note's text is read around it as `build` reads it. The
+/// page's text is left empty and its cards are numbered from 0. `decks`:
+/// the step decks numbered before the part, counted on.
+pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active: Range<usize>, decks: &mut usize, cx: &mut Context) -> Page {
+    debug_assert!(part.end == text.len() || (part.end > part.start && text.as_bytes()[part.end - 1] == b'\n'));
     let palette = cx.palette;
     let em = cx.size;
+    let source = &text[part.clone()];
+    let at = part.start;
     let mut breaks = Vec::new();
-    let (spans, decorations) = if flavor == Flavor::Live {
-        smd_document::live_layout_with_breaks(text, true, |end| breaks.push(end))
+    let (mut spans, mut decorations) = if flavor == Flavor::Live {
+        smd_document::live_layout_with_breaks(source, true, |end| breaks.push(at + end))
     } else {
-        smd_document::live_layout(text, true)
+        smd_document::live_layout(source, true)
     };
+    if at > 0 {
+        for span in &mut spans {
+            span.bytes = span.bytes.start + at..span.bytes.end + at;
+        }
+        for decoration in &mut decorations {
+            match decoration {
+                LiveDecoration::Rule(range) | LiveDecoration::HeadingRule(range) | LiveDecoration::Callout(range, _)
+                | LiveDecoration::Quote(range) | LiveDecoration::Bullet(range, _) => *range = range.start + at..range.end + at,
+            }
+        }
+    }
     let mut breaks = breaks.into_iter().peekable();
     let mut previous_prose = false;
-    let mut page = Page { text: text.to_owned(), ..Default::default() };
+    let mut page = Page::default();
 
     // Live's widgets, by byte range.
     let mut elements: Vec<Element> = Vec::new();
     if flavor == Flavor::Live {
-        let raw = smd_document::live_elements_html(text);
+        let raw = smd_document::live_elements_html(source);
         let bounds: Vec<i32> = raw.iter().flat_map(|(range, _)| [range.start, range.end]).collect();
-        let bytes = char_to_byte(text, &bounds);
+        let bytes = char_to_byte(source, &bounds);
         for (index, (_, element)) in raw.into_iter().enumerate() {
-            let range = bytes[2 * index]..bytes[2 * index + 1];
+            let range = at + bytes[2 * index]..at + bytes[2 * index + 1];
             elements.push(Element { range, element });
         }
     }
@@ -80,7 +108,6 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
     // for coincident starts and visit each widget only once per layout.
     elements.sort_by_key(|element| element.range.start);
     let mut remaining = elements.as_slice();
-    let mut decks = 0;
     let touches = |range: &Range<usize>| active.start <= range.end && active.end >= range.start;
 
     // Cards from decorations, and per-line extras.
@@ -112,7 +139,7 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
     let mut remaining_bullets = bullets.as_slice();
 
     // Lines.
-    let mut line_start = 0usize;
+    let mut line_start = at;
     let mut skip_until = 0usize;
     // Keep front matter editable at the caret. Otherwise use the reader's
     // card and map clicks on the summary back to the original YAML.
@@ -141,11 +168,15 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
     let mut code_fence: Option<usize> = None;
     let lines: Vec<Range<usize>> = {
         let mut out = Vec::new();
-        for (at, _) in text.match_indices('\n') {
-            out.push(line_start..at);
-            line_start = at + 1;
+        for (found, _) in source.match_indices('\n') {
+            out.push(line_start..at + found);
+            line_start = at + found + 1;
         }
-        out.push(line_start..text.len());
+        // A part before the note's end stops at a line's start, which is
+        // the next part's.
+        if part.end == text.len() {
+            out.push(line_start..text.len());
+        }
         out
     };
     let indexed = spans_by_line(&lines, &spans);
@@ -178,8 +209,8 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
         // Count even the deck being edited so following cards keep their
         // own navigation state. A tap on the body reveals its source.
         if let Some(element) = elements.iter().find(|e| matches!(e.element, LiveElement::Steps(_))) {
-            let number = decks;
-            decks += 1;
+            let number = *decks;
+            *decks += 1;
             if !touches(&element.range) && line.start == element.range.start {
                 if let LiveElement::Steps(body) = &element.element {
                     if let Some(deck) = smd_document::parse_steps(body) {
