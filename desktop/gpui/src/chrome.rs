@@ -59,11 +59,25 @@ pub fn icon_button(
     p: &Palette,
     on: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    icon_button_enabled(id, name, label, p, true, on)
+}
+
+/// [`icon_button`], greyed out and inert unless `enabled`.
+pub fn icon_button_enabled(
+    id: &'static str,
+    name: &'static str,
+    label: &'static str,
+    p: &Palette,
+    enabled: bool,
+    on: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let ink = if enabled { p.text } else { Palette::alpha(p.text, 0.38) };
     ButtonPart::new(id, label, px(44.0))
         .height(px(44.0))
         .variant(ButtonVariant::Text)
         .colors(ButtonColors { content: Some(p.text), ..Default::default() })
-        .icon(icon(name, 22.0).text_color(p.text))
+        .icon(icon(name, 22.0).text_color(ink))
+        .disabled(!enabled)
         .on_activate(on)
         .tooltip(SharedString::from(format!("{id}-tip")), label)
 }

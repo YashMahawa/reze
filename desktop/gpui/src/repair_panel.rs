@@ -20,6 +20,16 @@ use crate::focus_ring::KeyFocus;
 use crate::motion;
 use crate::palette::Palette;
 
+/// Whether the wrench has anything to offer (GTK's `watch_button`).
+pub fn fixable(text: &str) -> bool {
+    !smd_document::repair::suggest_repairs(text).is_empty()
+}
+
+#[test]
+fn the_wrench_greys_out_for_a_clean_note() {
+    assert!(!fixable("# A note\n\nPlain words and $x^2$.\n"));
+}
+
 pub const NOTHING_TO_FIX: &str = "Nothing to fix: the formulas and Markdown in this note look fine.";
 
 pub enum RepairEvent {

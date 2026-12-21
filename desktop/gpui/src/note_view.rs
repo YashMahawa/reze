@@ -664,6 +664,11 @@ impl NoteView {
         Ok(cx.new(|cx| Self::new(Some(path), text, Some(container), mode, palette, cx)))
     }
 
+    /// Changes with every edit, for work that follows the words.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub fn title(&self) -> String {
         self.title_ref().into_owned()
     }

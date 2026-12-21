@@ -94,6 +94,11 @@ pub struct Workspace {
     folder_search: Option<(Entity<crate::folder_search::FolderSearch>, Subscription)>,
     more_open: bool,
     repair: Option<(Entity<crate::repair_panel::RepairPanel>, Subscription)>,
+    /// Whether the note has anything for Fix LaTeX, the note and revision
+    /// that was last looked at, and the pending look.
+    repairable: bool,
+    repair_seen: Option<(gpui::EntityId, u64)>,
+    repair_check: Option<gpui::Task<()>>,
     /// The picture and diagram viewer, while open.
     picture_load: Option<gpui::Task<()>>,
     viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
@@ -262,6 +267,9 @@ impl Workspace {
             setting_sliders: Vec::new(),
             more_open: false,
             repair: None,
+            repairable: true,
+            repair_seen: None,
+            repair_check: None,
             export_error: None,
             exporting: None,
             export: None,
@@ -1337,7 +1345,10 @@ impl Workspace {
             .gap(px(6.0))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!layout.tiny, |d| d.child(crate::chrome::icon_button("find", "MagnifyingGlass", crate::i18n::tr("Find in note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx)))))
-            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("repair", "Wrench", crate::i18n::tr("Fix LaTeX"), &p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx)))))
+            .when(!layout.compact, |d| {
+                let label = if self.repairable { "Fix LaTeX" } else { crate::repair_panel::NOTHING_TO_FIX };
+                d.child(crate::chrome::icon_button_enabled("repair", "Wrench", crate::i18n::tr(label), &p, self.repairable, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))))
+            })
             .when(!layout.compact, |d| d.child(crate::chrome::icon_button("share", "ShareNetwork", crate::i18n::tr("Share note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx)))))
             .child(self.more_menu(&p, layout, cx))
             .when(!layout.icons, |d| d.child(crate::chrome::filled_button("export", "Export", crate::i18n::tr("Export"), &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx)))))
@@ -1888,6 +1899,7 @@ impl Render for Workspace {
         self.follow_study(window, cx);
         self.follow_modal(window, cx);
         self.restore_place(cx);
+        self.follow_repairable(cx);
         let modal = self.modal_open();
         let p = self.palette.clone();
         if let Some(view) = self.current() {
@@ -2478,6 +2490,29 @@ impl Workspace {
             })
             .timeout(Some(std::time::Duration::from_secs(12)));
         self.snackbars.update(cx, |host, cx| host.push(snackbar, window, cx));
+    }
+
+    /// GTK's `watch_button`: once typing pauses for 0.9 s, look off the UI
+    /// thread for something to repair. A newer edit replaces the pending look.
+    fn follow_repairable(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.current().cloned() else { return };
+        let seen = (view.entity_id(), view.read(cx).revision());
+        if self.repair_seen == Some(seen) {
+            return;
+        }
+        self.repair_seen = Some(seen);
+        let view = view.downgrade();
+        self.repair_check = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(900)).await;
+            let Ok(text) = view.update(cx, |view, _| view.text.clone()) else { return };
+            let found = cx.background_executor().spawn(async move { crate::repair_panel::fixable(&text) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.repairable != found {
+                    this.repairable = found;
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     fn open_repairs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
