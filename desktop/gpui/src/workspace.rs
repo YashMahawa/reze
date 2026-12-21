@@ -100,6 +100,7 @@ pub struct Workspace {
     pub shortcut_note: Option<(&'static str, SharedString)>,
     /// Settings › Updates: the last check's message, and whether one runs.
     pub update_message: Option<SharedString>,
+    pub installation: crate::app_pages::Installation,
     pub update_checking: bool,
     /// Settings › Storage: the caches' size, the breakdown when shown,
     /// and the last message.
@@ -200,6 +201,7 @@ impl Workspace {
             recording: None,
             shortcut_note: None,
             update_message: None,
+            installation: Default::default(),
             update_checking: false,
             storage_bytes: None,
             storage_rows: None,
@@ -2787,8 +2789,11 @@ impl Workspace {
         self.update_message = Some(crate::i18n::tr("Asking GitHub for the latest release…").into());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let message = cx.background_executor().spawn(async { crate::app_pages::check() }).await;
+            let (message, installation) = cx.background_executor().spawn(async {
+                (crate::app_pages::check(), crate::app_pages::installation())
+            }).await;
             let _ = this.update(cx, |this, cx| {
+                this.installation = installation;
                 this.update_checking = false;
                 this.update_message = Some(message.into());
                 cx.notify();

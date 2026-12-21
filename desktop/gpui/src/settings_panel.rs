@@ -450,6 +450,15 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
                 .child("This is an experimental GPUI build from the GPUI-experimental branch. Release builds come from the release page."),
         )
         .child(div().ui_row().flex_wrap().gap(px(8.0)).child(check).child(open));
+    if workspace.installation.duplicate {
+        body = body.child(crate::i18n::tr("Reze is installed twice: by your package manager and as an AppImage in your home folder. The copy in your home folder runs instead of the package."));
+    }
+    if let Some(command) = workspace.installation.command {
+        let copy = crate::chrome::labeled_button("updates-copy", "ContentCopy", crate::i18n::tr("Copy command"), p, move |_, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(command.to_owned()));
+        });
+        body = body.child(div().ui_row().flex_wrap().gap(px(10.0)).child(command).child(copy));
+    }
     if let Some(message) = workspace.update_message.clone() {
         body = body.child(div().pt(px(4.0)).child(message));
     }

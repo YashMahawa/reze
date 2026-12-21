@@ -231,3 +231,64 @@ mod tests {
         assert_eq!(format_bytes(2048), "2.0 KB");
     }
 }
+
+#[derive(Default)]
+pub struct Installation {
+    pub command: Option<&'static str>,
+    pub duplicate: bool,
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn package_command(kind: &str) -> Option<&'static str> {
+    match kind.trim() {
+        "deb" => Some("sudo apt update && sudo apt install reze"),
+        "rpm" => Some("sudo dnf upgrade --refresh reze"),
+        "pacman" => Some("sudo pacman -Syu"),
+        "arch" => Some("yay -Syu reze-bin"),
+        "flatpak" => Some("flatpak update dev.agichaos.Reze"),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn installation() -> Installation {
+    Installation::default()
+}
+
+#[cfg(target_os = "linux")]
+pub fn installation() -> Installation {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let image = std::env::var_os("APPDIR").is_some_and(|dir| !dir.is_empty() && exe.starts_with(PathBuf::from(dir)))
+        && std::env::var_os("APPIMAGE").is_some_and(|path| PathBuf::from(path).is_file());
+    let marker = exe.parent().and_then(|dir| {
+        let root = dir.parent().filter(|root| dir.ends_with("bin") && root.join("VERSION").is_file()).unwrap_or(dir);
+        std::fs::read_to_string(root.join("install-kind")).ok()
+    });
+    let command = if image {
+        None
+    } else if std::env::var_os("FLATPAK_ID").is_some() {
+        package_command("flatpak")
+    } else {
+        marker.as_deref().and_then(package_command)
+    };
+    let system = ["/usr/lib/reze/install-kind", "/usr/lib/super-md/install-kind",
+        "/usr/share/applications/dev.agichaos.Reze.desktop", "/usr/share/applications/dev.supermd.SuperMD.desktop"]
+        .iter().any(|path| std::path::Path::new(path).is_file());
+    let duplicate = system && std::env::var_os("HOME").map(PathBuf::from).is_some_and(|home| {
+        let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from)
+            .filter(|path| path.is_absolute()).unwrap_or_else(|| home.join(".local/share"));
+        home.join(".local/lib/reze/Reze.AppImage").is_file()
+            || home.join(".local/lib/super-md/Super-MD.AppImage").is_file()
+            || data.join("applications/dev.agichaos.Reze.desktop").is_file()
+            || data.join("applications/dev.supermd.SuperMD.desktop").is_file()
+    });
+    Installation { command, duplicate }
+}
+
+#[test]
+fn update_commands_only_for_package_managed_copies() {
+    assert_eq!(package_command("deb\n"), Some("sudo apt update && sudo apt install reze"));
+    assert_eq!(package_command("flatpak"), Some("flatpak update dev.agichaos.Reze"));
+    assert_eq!(package_command("AppImage"), None);
+    assert_eq!(package_command("unknown"), None);
+}
