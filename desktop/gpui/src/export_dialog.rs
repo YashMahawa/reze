@@ -17,7 +17,6 @@ use serde_json::{json, Value};
 
 use crate::export::{Format, PAPER};
 use crate::focus_ring::KeyFocus;
-use crate::motion;
 use crate::palette::Palette;
 
 pub enum ExportEvent {
@@ -115,31 +114,25 @@ impl ExportDialog {
             Format::Markdown => ("Markdown", "File"),
             Format::Zip => ("ZIP", "Folder"),
         };
-        // M3 connected button group: the ends round, the middles square
-        // off, and the chosen one rounds fully.
-        let outer = px(24.0);
-        let inner = px(8.0);
-        let (left, right) = if on { (outer, outer) } else { (if index == 0 { outer } else { inner }, if index == 3 { outer } else { inner }) };
+        let hover = Palette::alpha(p.text, 0.07);
         div()
             .id(("export-format", index))
             .named(gpui::Role::RadioButton, label)
             .aria_toggled(gpui::Toggled::from(on))
             .flex_1()
-            .h(px(48.0))
+            .h(px(44.0))
             .ui_row()
             .items_center()
             .justify_center()
             .gap(px(8.0))
-            .rounded_tl(left)
-            .rounded_bl(left)
-            .rounded_tr(right)
-            .rounded_br(right)
-            .bg(if on { p.primary } else { p.secondary_container })
-            .text_color(if on { p.on_primary } else { p.on_secondary_container })
-            .font_weight(FontWeight(if on { 700.0 } else { 550.0 }))
+            .rounded_full()
+            .text_color(if on { p.on_primary } else { p.muted })
+            .text_size(crate::theme::ui(15.0))
+            .font_weight(FontWeight(600.0))
             .cursor_pointer()
-            .hover(|s| s.opacity(0.92))
-            .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(18.0)).text_color(if on { p.on_primary } else { p.on_secondary_container }))
+            .when(on, |d| d.bg(p.primary))
+            .when(!on, |d| d.hover(move |s| s.bg(hover)))
+            .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(16.0)).text_color(if on { p.on_primary } else { p.muted }))
             .child(label)
             .key_focus(p.primary)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -153,12 +146,73 @@ impl ExportDialog {
             .flex()
             .flex_col()
             .flex_none()
-            .rounded(px(20.0))
+            .rounded(px(24.0))
             .overflow_hidden()
-            .bg(self.palette.surface_low)
-            .child(div().px(px(16.0)).pt(px(14.0)).pb(px(4.0)).text_size(crate::theme::ui(14.0)).font_weight(FontWeight(700.0)).text_color(self.palette.primary).child(title))
+            .pb(px(10.0))
+            .bg(Palette::alpha(self.palette.text, 0.045))
+            .child(div().px(px(18.0)).pt(px(14.0)).pb(px(4.0)).text_size(crate::theme::ui(15.0)).font_weight(FontWeight(700.0)).text_color(self.palette.primary).child(title))
             .children(rows)
     }
+}
+
+// The shell of GTK's `chrome::dialog`, shared by every centred dialog.
+
+/// A dialog's width: the one asked for, 21 px clear of each side.
+pub(crate) fn dialog_width(wanted: f32, window: f32) -> f32 {
+    wanted.min((window - 42.0).max(260.0))
+}
+
+/// The dimming behind a dialog (`glass.rs` `Backdrop`).
+pub(crate) fn scrim(p: &Palette) -> gpui::Hsla {
+    gpui::Rgba { r: 0.03, g: 0.02, b: 0.02, a: if p.dark { 0.5 } else { 0.34 } }.into()
+}
+
+/// The card: `.modal-panel` on the frosted surface.
+pub(crate) fn sheet(p: &Palette, width: f32) -> gpui::Div {
+    div()
+        .w(px(width))
+        .flex()
+        .flex_col()
+        .rounded(px(27.0))
+        .overflow_hidden()
+        .bg(p.glass_low())
+        .border_1()
+        .border_color(p.outline)
+        .shadow(Palette::drop_shadow(16.0, 45.0, 0.42))
+        .text_color(p.text)
+}
+
+/// `.modal-heading`: the title centred, the close button at its end.
+pub(crate) fn heading(title: impl Into<SharedString>, close: impl IntoElement) -> gpui::Div {
+    div()
+        .ui_row()
+        .items_center()
+        .px(px(15.0))
+        .py(px(10.0))
+        .child(div().w(px(44.0)).flex_none())
+        .child(div().flex_1().min_w(px(0.0)).text_center().truncate().text_size(crate::theme::ui(19.0)).font_weight(FontWeight(650.0)).child(title.into()))
+        .child(div().w(px(44.0)).flex_none().child(close))
+}
+
+/// GTK's entrance: the card springs up 34 px while fading in from 0.45.
+/// Still with Expressive motion off.
+pub(crate) fn enter(card: gpui::Stateful<gpui::Div>, id: &'static str) -> gpui::AnyElement {
+    if !crate::theme::expressive() {
+        return card.mt(px(14.0)).into_any_element();
+    }
+    let seconds = smd_document::motion::SPRING_SECONDS;
+    card.with_animation(id, Animation::new(Duration::from_secs_f64(seconds)), move |el, delta| {
+        let value = smd_document::motion::spring(f64::from(delta) * seconds) as f32;
+        el.mt(px((14.0 + 34.0 * (1.0 - value)).max(0.0))).opacity((0.45 + value * 0.55).clamp(0.0, 1.0))
+    })
+    .into_any_element()
+}
+
+#[test]
+fn a_dialog_stays_inside_a_narrow_window() {
+    assert_eq!(dialog_width(640.0, 1280.0), 640.0);
+    assert_eq!(dialog_width(640.0, 500.0), 458.0);
+    assert_eq!(dialog_width(640.0, 200.0), 260.0);
 }
 
 /// The accent the PDF's Light Material theme uses: the palette's primary,
@@ -173,15 +227,18 @@ fn pdf_accent(p: &Palette) -> String {
 }
 
 impl Render for ExportDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette.clone();
+        let viewport = window.viewport_size();
+        let width = dialog_width(640.0, viewport.width.into());
+        let options_height = (f32::from(viewport.height) - 300.0).clamp(220.0, 560.0);
         let (hint, action) = match self.format {
             Format::Portable => (crate::i18n::tr("Editable Markdown and its images in one .reze file."), if self.sharing { crate::i18n::tr("Prepare share copy") } else { crate::i18n::tr("Export Reze…") }),
             Format::Markdown => (crate::i18n::tr("Editable Markdown with an accompanying assets folder."), crate::i18n::tr("Export Markdown…")),
             Format::Zip => (crate::i18n::tr("Markdown, images and SVG diagrams in one archive."), crate::i18n::tr("Export ZIP…")),
             Format::Pdf => (crate::i18n::tr("A print-ready PDF with vector maths and diagrams."), crate::i18n::tr("Export PDF…")),
         };
-        let mut formats = div().ui_row().gap(px(4.0));
+        let mut formats = div().ui_row().gap(px(4.0)).p(px(4.0)).rounded_full().bg(Palette::alpha(p.text, 0.06));
         for (index, format) in Format::ALL.into_iter().enumerate() {
             formats = formats.child(self.format_button(index, format, cx));
         }
@@ -237,47 +294,46 @@ impl Render for ExportDialog {
                 .flex()
                 .flex_col()
                 .gap(px(12.0))
-                .max_h(px(420.0))
+                .max_h(px(options_height))
                 .overflow_y_scroll()
                 .child(self.card(crate::i18n::tr("Page"), vec![paper, slider(&self.numbers[0], cx)]))
                 .child(self.card(crate::i18n::tr("Text"), vec![font, slider(&self.numbers[1], cx), slider(&self.numbers[2], cx), slider(&self.numbers[3], cx)]))
                 .child(self.card(crate::i18n::tr("Extras"), vec![numbers_on, themed]))
         });
-        let card = div()
-            .id("export-dialog")
-            .dialog(if self.sharing { crate::i18n::tr("Share note") } else { crate::i18n::tr("Export note") })
-            .w(px(640.0))
-            .max_w(gpui::relative(0.94))
+        let title = if self.sharing { crate::i18n::tr("Share note") } else { crate::i18n::tr("Export note") };
+        let close = crate::chrome::icon_button("export-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |_, _, cx| cx.emit(ExportEvent::Dismissed)));
+        let body = div()
             .flex()
             .flex_col()
             .gap(px(14.0))
-            .p(px(24.0))
-            .rounded(px(28.0))
-            .bg(p.surface_high)
-            .border_1()
-            .border_color(p.outline)
-            .shadow_lg()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(if self.sharing { crate::i18n::tr("Share note") } else { crate::i18n::tr("Export note") }))
+            .px(px(22.0))
+            .pt(px(4.0))
+            .pb(px(20.0))
             .child(formats)
-            .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(hint))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(16.0)).text_color(p.muted).child(hint))
             .children(pdf)
             .child(
                 div()
                     .ui_row()
                     .justify_end()
                     .gap(px(8.0))
+                    .mt(px(4.0))
+                    .text_size(crate::theme::ui(15.0))
                     .child(
                         div()
                             .id("export-cancel")
                             .named(gpui::Role::Button, crate::i18n::tr("Cancel"))
                             .h(px(44.0))
-                            .px(px(20.0))
+                            .px(px(16.0))
                             .ui_row()
                             .items_center()
                             .rounded_full()
-                            .text_color(p.primary)
+                            .font_weight(FontWeight(500.0))
                             .cursor_pointer()
+                            .hover({
+                                let hover = Palette::alpha(p.text, 0.08);
+                                move |s| s.bg(hover)
+                            })
                             .child(crate::i18n::tr("Cancel"))
                             .key_focus(p.primary)
                             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExportEvent::Dismissed))),
@@ -285,8 +341,8 @@ impl Render for ExportDialog {
                     .child(
                         div()
                             .id("export-go")
-                            .h(px(44.0))
-                            .px(px(22.0))
+                            .h(px(48.0))
+                            .px(px(28.0))
                             .ui_row()
                             .items_center()
                             .rounded_full()
@@ -302,12 +358,13 @@ impl Render for ExportDialog {
                                 cx.emit(ExportEvent::Export { format: this.format, options, sharing: this.sharing });
                             })),
                     ),
-            )
-            .with_animation(
-                "export-in",
-                Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
-                |el, delta| el.opacity(delta).mt(px(-18.0 * (1.0 - delta))),
             );
+        let card = sheet(&p, width)
+            .id("export-dialog")
+            .dialog(title)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(heading(title, close))
+            .child(body);
         div()
             .id("export-scrim")
             .occlude()
@@ -315,11 +372,10 @@ impl Render for ExportDialog {
             .inset_0()
             .ui_row()
             .justify_center()
-            .items_start()
-            .pt(px(70.0))
-            .bg(Palette::alpha(gpui::black(), 0.32))
+            .items_center()
+            .bg(scrim(&p))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(ExportEvent::Dismissed)))
-            .child(card)
+            .child(enter(card, "export-in"))
     }
 }
 

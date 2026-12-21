@@ -1188,40 +1188,38 @@ impl Workspace {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| answer(this, kind, window, cx)))
         };
         let body: SharedString = body.into();
+        let close = crate::chrome::icon_button("modal-close", "X", crate::i18n::tr("Close"), p, crate::chrome::act(cx, move |this, window, cx| answer(this, u8::MAX, window, cx)));
+        let card = crate::export_dialog::sheet(p, if id == "export-error" { 560.0 } else { 490.0 })
+            .max_w(gpui::relative(0.94))
+            .id((id, 9usize))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(crate::export_dialog::heading(title.clone(), close))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(20.0))
+                    .px(px(18.0))
+                    .pt(px(8.0))
+                    .pb(px(18.0))
+                    .child(div().id((id, 10usize)).max_h(px(240.0)).overflow_y_scroll().child(body.clone()))
+                    .child(div().ui_row().justify_end().gap(px(8.0))
+                        .when(!labels[0].is_empty(), |d| d.child(button(0, 0)))
+                        .child(button(1, 1)).child(button(2, 2))),
+            );
         div()
             .id(id)
-            .dialog(title.clone())
-            .aria_description(body.clone())
+            .dialog(title)
+            .aria_description(body)
             .occlude()
             .absolute()
             .inset_0()
             .ui_row()
             .items_center()
             .justify_center()
-            .bg(Palette::alpha(gpui::black(), 0.32))
+            .bg(crate::export_dialog::scrim(p))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| answer(this, u8::MAX, window, cx)))
-            .child(
-                div()
-                    .w(px(490.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(20.0))
-                    .p(px(24.0))
-                    .rounded(px(28.0))
-                    .bg(p.surface_high)
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(title))
-                    .child(div().id((id, 10usize)).max_h(px(240.0)).overflow_y_scroll().child(body))
-                    .child(div().ui_row().justify_end().gap(px(8.0))
-                        .when(!labels[0].is_empty(), |d| d.child(button(0, 0)))
-                        .child(button(1, 1)).child(button(2, 2)))
-                    .with_animation(
-                        (id, 9usize),
-                        Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
-                        |el, delta| el.opacity(delta),
-                    ),
-            )
+            .child(crate::export_dialog::enter(card, id))
             .into_any_element()
     }
 
@@ -2660,7 +2658,7 @@ impl Workspace {
     /// closed tab, save as, the quick switcher, then the note's counts.
     fn open_more(&mut self, layout: HeaderLayout, window: &mut Window, cx: &mut Context<Self>) {
         use crate::actions::keys;
-        use popup::Item;
+        use self::popup::Item;
         let tr = crate::i18n::tr;
         let (words, characters) = self.current().map(|view| {
             let text = &view.read(cx).text;
