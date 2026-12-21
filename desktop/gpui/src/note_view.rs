@@ -1757,7 +1757,7 @@ impl NoteView {
         result?;
         self.saved_text = self.text.clone();
         self.disk = crate::note::Disk::read(&path);
-        crate::recent::add(&path);
+        crate::recent::remember(&path);
         cx.emit(NoteEvent::Saved);
         cx.notify();
         Ok(())
@@ -1786,7 +1786,7 @@ impl NoteView {
         self.conflict = None;
         self.autosave = None;
         self.disk = crate::note::Disk::read(&path);
-        crate::recent::add(&path);
+        crate::recent::remember(&path);
         cx.emit(NoteEvent::Saved);
         cx.notify();
         Ok(())

@@ -24,6 +24,9 @@ use crate::note_view::{Mode, NoteEvent, NoteView};
 use crate::palette::Palette;
 use crate::text_field::{FieldEvent, TextField};
 
+mod popup;
+mod recent_panel;
+
 /// What a close in progress ends with, once every unsaved note is saved or
 /// let go: this window closing, or the whole app quitting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +47,9 @@ pub struct Workspace {
     sidebar: bool,
     sidebar_slide: Option<(std::time::Instant, f32)>,
     sidebar_tab: SidebarTab,
+    /// The open context menu or name prompt.
+    popup: Option<popup::Popup>,
+    recent: recent_panel::RecentList,
     folder: Option<PathBuf>,
     tree: Option<crate::workspace_tree::Entry>,
     expanded: HashSet<PathBuf>,
@@ -178,6 +184,8 @@ impl Workspace {
             sidebar: false,
             sidebar_slide: None,
             sidebar_tab: SidebarTab::Folder,
+            popup: None,
+            recent: Default::default(),
             folder: None,
             tree: None,
             expanded: HashSet::new(),
@@ -354,7 +362,7 @@ impl Workspace {
         let opened = NoteView::open_entity(path, self.palette.clone(), cx);
         match opened {
             Ok(view) => {
-                crate::recent::add(path);
+                crate::recent::remember(path);
                 self.add_tab(view, window, cx);
             }
             Err(error) => self.notify_text(format!("{} · {error}", crate::i18n::tr("Could not open note")), window, cx),
@@ -373,7 +381,7 @@ impl Workspace {
                     return None;
                 }
                 let view = NoteView::open_entity(path, self.palette.clone(), cx).ok()?;
-                crate::recent::add(path);
+                crate::recent::remember(path);
                 Some(view)
             }) else { continue };
             let view = opened.unwrap_or_else(|| self.untitled_view(cx));
@@ -1577,6 +1585,7 @@ impl Workspace {
             SidebarTab::Folder => self.folder_list(cx),
             SidebarTab::Contents => self.contents_list(cx),
         };
+        let recent = self.recent_panel(cx);
         div()
             .w(px(320.0))
             .when(crate::i18n::rtl(), |d| d.text_right())
@@ -1595,6 +1604,7 @@ impl Workspace {
             .child(div().px(px(6.0)).text_size(crate::theme::ui(21.0)).font_weight(FontWeight(750.0)).text_color(p.text).child(crate::i18n::tr("Your files")))
             .child(chips)
             .child(div().flex_1().min_h(px(0.0)).child(body))
+            .children(recent)
             .child(
                 div()
                     .id("new-window")
@@ -2054,6 +2064,7 @@ impl Render for Workspace {
                 })
         });
         let close_prompt = self.close_prompt_modal(cx);
+        let popup = self.popup_layer(cx);
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
@@ -2085,7 +2096,8 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.close_prompt.is_some() {
+                if this.close_popup(window, cx) {
+                } else if this.close_prompt.is_some() {
                     this.finish_close_prompt(unsaved::ESCAPE, window, cx);
                 } else if this.export_error.take().is_some() {
                     cx.notify();
@@ -2254,6 +2266,7 @@ impl Render for Workspace {
                     .children(export_error)
                     .children(close_prompt)
             }))
+            .children(popup)
             .child(self.snackbars.clone())
     }
 }
