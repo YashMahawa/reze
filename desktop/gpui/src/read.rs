@@ -353,7 +353,16 @@ impl<'a> Context<'a> {
         match render_cache::lookup_file(&key) {
             Got::Ready(bytes) => {
                 if key.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg")) {
-                    return self.figure("svg", std::str::from_utf8(&bytes).ok()?, 1024.0);
+                    let shown = self.figure("svg", std::str::from_utf8(&bytes).ok()?, 1024.0);
+                    // The viewer saves the file itself (GTK's `save_copy`)
+                    // and names it, as a bitmap picture's.
+                    if let Some(view) = self.viewable.take() {
+                        let stem = key.path.file_stem().filter(|_| embedded.is_none());
+                        let title = stem.map_or_else(|| view.title.clone(), |stem| stem.to_string_lossy().into_owned().into());
+                        let path = embedded.is_none().then(|| key.path.clone());
+                        self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title, svg: view.svg.clone(), pass: view.pass, path, target: None }));
+                    }
+                    return shown;
                 }
                 let palette = self.palette;
                 let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
@@ -1557,6 +1566,22 @@ fn portable_paths_resolve_per_note_without_disk_files() {
     assert_ne!(key, portable_picture(Some(&assets), name).unwrap().0);
     assert!(portable_picture(Some(&assets), "../assets/fl-round.svg").is_none());
     assert!(portable_picture(None, name).is_none());
+}
+
+#[test]
+fn a_local_svg_picture_keeps_its_file_for_the_viewer() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("plot.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>"#).unwrap();
+    let palette = Palette::resolve(&serde_json::json!({}), false);
+    let mut cx = Context::new(&palette, 18.0, 1.0, Some(dir.path().to_path_buf()));
+    for _ in 0..4 {
+        cx.picture("plot.svg");
+        render_cache::run_now(std::mem::take(&mut cx.jobs));
+    }
+    let view = cx.viewable.take().expect("shown");
+    assert!(view.svg.is_some(), "still zooms as a vector");
+    assert_eq!(view.path.as_deref(), Some(dir.path().join("plot.svg").as_path()), "Save a copy writes the .svg");
+    assert_eq!(&*view.title, "plot");
 }
 
 #[test]
