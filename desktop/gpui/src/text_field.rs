@@ -503,7 +503,8 @@ impl Element for FieldElement {
         let rtl = crate::richtext::strong_direction(&text).unwrap_or_else(crate::i18n::rtl);
         let font = gpui::Font {
             family: crate::fonts::READING.into(),
-            features: Default::default(),
+            // The centred field is a number (the zoom percentage): `tnum`.
+            features: if field.centered { gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])) } else { Default::default() },
             fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![crate::fonts::SANS.into(), crate::fonts::EMOJI.into()])),
             weight: gpui::FontWeight::MEDIUM,
             style: gpui::FontStyle::Normal,

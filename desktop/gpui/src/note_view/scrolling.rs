@@ -423,7 +423,8 @@ impl NoteView {
         let line = (font_size * 1.3).ceil();
         let font = gpui::Font {
             family: crate::fonts::READING.into(),
-            features: Default::default(),
+            // Steady digits as the percentage runs (GTK's `tnum`).
+            features: gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])),
             fallbacks: None,
             weight: gpui::FontWeight(650.0),
             style: gpui::FontStyle::Normal,

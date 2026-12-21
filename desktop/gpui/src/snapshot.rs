@@ -314,7 +314,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
             _ => {}
         }
         if let Some(line) = item.underline {
-            rect(&mut svg, x, placed.y + placed.height + 6.0, placed.width, 1.0, line, 0.0);
+            rect(&mut svg, x, placed.y + placed.height + placed.rule_gap(), placed.width, 1.0, line, 0.0);
         }
     }
     if !overlay.selection.is_empty() {

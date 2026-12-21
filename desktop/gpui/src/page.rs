@@ -278,6 +278,20 @@ impl PlacedItem {
         next.y + inside / self.height.max(1.0) * next.height + (offset - inside)
     }
 
+    /// How far under a heading's line its rule sits: GTK's .36em.
+    pub fn rule_gap(&self) -> f32 {
+        let size = match &self.placed {
+            Placed::Text(lines) => lines.last().and_then(|(_, layout)| layout.lines.last()).map(|line| {
+                line.fragments.iter().filter_map(|fragment| match &fragment.kind {
+                    richtext::FragmentKind::Text { shaped, .. } => Some(f32::from(shaped.font_size)),
+                    _ => None,
+                }).fold(0.0, f32::max)
+            }),
+            _ => None,
+        };
+        0.36 * size.filter(|size| *size > 0.0).unwrap_or(24.0)
+    }
+
     /// How much wider than the column a wide block is (a table, or a
     /// formula that keeps its size), or 0 when it fits.
     pub fn overflow(&self) -> f32 {
@@ -738,7 +752,7 @@ impl Page {
             out.items.push(PlacedItem { x, y, width: shown, height, placed });
             y += height;
             if item.underline.is_some() {
-                y += 10.0;
+                y += out.items.last().map_or(0.0, PlacedItem::rule_gap) + 1.0;
             }
             previous_below = item.below;
             previous_card = item.card;
@@ -1717,7 +1731,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             _ => {}
         }
         if let Some(color) = item.underline {
-            let y = placed.y + placed.height + 6.0;
+            let y = placed.y + placed.height + placed.rule_gap();
             window.paint_quad(gpui::fill(Bounds::new(at(placed.x, y), size(px(placed.width), px(1.0))), color));
         }
     }

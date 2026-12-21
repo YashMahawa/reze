@@ -3262,7 +3262,8 @@ fn late_links_are_dropped() {
 /// a cooler pill that matches their wash, with GTK's tooltip
 /// (`.find-status.loose`).
 fn find_status_chip(status: String, loose: bool, p: &Palette) -> AnyElement {
-    let chip = div().id("find-status").named(gpui::Role::Status, status.clone()).live().min_w(px(70.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(status);
+    let chip = div().id("find-status").named(gpui::Role::Status, status.clone()).live().min_w(px(70.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted)
+        .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))).child(status);
     if !loose {
         return chip.into_any_element();
     }

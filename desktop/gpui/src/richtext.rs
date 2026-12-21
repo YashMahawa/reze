@@ -83,6 +83,9 @@ impl Look {
         thread_local! {
             static FALLBACKS: gpui::FontFallbacks = gpui::FontFallbacks::from_fonts(vec![
                 crate::fonts::SANS.into(), crate::fonts::EMOJI.into(),
+                // Maths and symbol faces, where the system has them.
+                "Noto Sans Math".into(), "STIX Two Math".into(), "Noto Sans Symbols".into(),
+                "Noto Sans Symbols 2".into(), "DejaVu Sans".into(),
             ]);
             // Manrope's `liga` turns "(c)" into ©, "->" into → and "--" into
             // a dash, which changes what notes say (GTK's body tag sets
@@ -236,7 +239,9 @@ fn shaping_cuts(text: &str, rtl: bool) -> impl Iterator<Item = (usize, bool)> + 
             (end > last && end < cut).then_some((end, false))
         } else { None };
         last = cut;
-        space.into_iter().chain(std::iter::once((cut, true)))
+        // A dash stays on the line of the word before it (GTK's `dash_glue`).
+        let breaks = !text[cut..].starts_with(['\u{2013}', '\u{2014}']);
+        space.into_iter().chain(std::iter::once((cut, breaks)))
     })
 }
 
@@ -1012,6 +1017,7 @@ mod tests {
     #[test]
     fn break_opportunities_follow_spaces() {
         assert_eq!(super::shaping_cuts("one two three", false).collect::<Vec<_>>(), [(4, true), (8, true), (13, true)]);
+        assert_eq!(super::shaping_cuts("one \u{2014} two", false).next(), Some((4, false)));
         assert_eq!(super::shaping_cuts("אב גד", true).collect::<Vec<_>>(), [(4, false), (5, true), (9, true)]);
     }
 
