@@ -890,18 +890,11 @@ fn new_note_location(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
 
 fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let value = crate::theme::load();
-    use gpui_material_components::{ChoiceOption, ChoiceTile};
-    let mut families = cx.text_system().all_font_names();
-    families.sort_unstable();
-    families.dedup();
-    let mut options = vec![ChoiceOption::new("", crate::i18n::tr("Use default font"))];
-    options.extend(families.into_iter().filter(|name| !name.starts_with('.')).map(|name| ChoiceOption::new(name.clone(), name)));
-    let weak = cx.entity().downgrade();
-    let family = ChoiceTile::new("reading-font", crate::i18n::tr("Reading font"), options, crate::reading::family(&value).unwrap_or_default())
-        .on_select(move |name, window, cx| {
-            let _ = crate::theme::save("readingFont", json!(name.as_ref()));
-            let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
-        });
+    // GTK's searchable font list, each family in its own face.
+    let owner = cx.entity().downgrade();
+    let palette = p.clone();
+    let family = window.use_keyed_state("reading-font", cx, |window, cx| crate::font_picker::FontPicker::new(owner, palette, window, cx));
+    family.update(cx, |picker, _| picker.palette = p.clone());
     let weak = cx.entity().downgrade();
     let lock = gpui_material_components::SwitchTile::new("center-lock", crate::i18n::tr("Lock document to centre"), crate::reading::center_lock(&value))
         .on_change(move |next, window, cx| {

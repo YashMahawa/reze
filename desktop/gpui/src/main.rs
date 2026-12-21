@@ -21,6 +21,7 @@ mod export;
 mod edit_keys;
 mod export_dialog;
 mod folder_search;
+mod font_picker;
 mod fonts;
 mod gif;
 mod gtk_ini;
