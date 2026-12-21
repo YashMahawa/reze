@@ -1,6 +1,8 @@
 //! Monitor-relative type, using the same logical pixels as GTK.
+/// Reading › Text size of the screen base, grown by the desktop's text
+/// scaling as GTK's `ReadingFont::size` (not by Interface text size).
 pub fn body_size(logical_height: f32) -> f32 {
-    screen_base(logical_height) * crate::reading::text_percent() as f32 / 100.0
+    screen_base(logical_height) * crate::reading::text_percent() as f32 / 100.0 * crate::theme::system_text_scale() as f32
 }
 
 fn screen_base(height: f32) -> f32 {

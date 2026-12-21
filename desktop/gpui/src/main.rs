@@ -201,6 +201,19 @@ fn main() {
     crate::reading::apply(&crate::theme::load());
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
         fonts::register(cx);
+        // The desktop's text scaling, before the theme's type is set, and
+        // again whenever it changes (GTK's `connect_gtk_xft_dpi_notify`).
+        crate::theme::read_system_text_scale(cx);
+        cx.on_text_scale_factor_change(|cx| {
+            if !crate::theme::read_system_text_scale(cx) {
+                return;
+            }
+            for (workspace, handle) in crate::agents::workspaces() {
+                let Some(workspace) = workspace.upgrade() else { continue };
+                let _ = handle.update(cx, |_, window, cx| workspace.update(cx, |this, cx| this.settings_changed(window, cx)));
+            }
+        })
+        .detach();
         let system_dark = workspace::is_dark(cx.window_appearance());
         material::init(&palette::Palette::resolve(&crate::theme::load(), system_dark), cx);
         actions::bind(cx);

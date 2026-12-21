@@ -3459,7 +3459,7 @@ impl Render for NoteView {
                 self.schedule_release(cx);
             }
         }
-        self.split_available = Mode::split_fits(window.viewport_size().width.into(), crate::theme::interface_scale() as f32);
+        self.split_available = Mode::split_fits(window.viewport_size().width.into(), crate::theme::text_scale() as f32);
         self.schedule_proofread(cx);
         // Smooth scrolling toward a target (outline jumps), Expressive motion.
         for kind in [PaneKind::Editor, PaneKind::Reader] {

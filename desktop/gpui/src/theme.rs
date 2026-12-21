@@ -166,11 +166,118 @@ pub fn interface_scale() -> f64 {
     })
 }
 
-/// A chrome text size grown by the interface text size (GTK scales every
-/// `font-size` in its stylesheet the same way, never below 14 px).
+/// A chrome text size grown by the interface text size and the desktop's
+/// text scaling (GTK's `scale_css` scales every `font-size` in its
+/// stylesheet by both, never below 14 px).
 pub fn ui(size: f32) -> gpui::Pixels {
-    let scale = interface_scale() as f32;
-    gpui::px(if scale > 1.0 { (size * scale).max(14.0) } else { size })
+    gpui::px(ui_size(size, text_scale() as f32))
+}
+
+fn ui_size(size: f32, scale: f32) -> f32 {
+    // GTK also floors a shrunken size at 14 px; here a desktop scale below
+    // 1 shrinks chrome text as asked.
+    if scale > 1.0 {
+        (size * scale).max(14.0)
+    } else {
+        size * scale
+    }
+}
+
+thread_local! {
+    /// The desktop's text scaling factor (GTK's `gtk-xft-dpi` / 96 dpi).
+    static SYSTEM_TEXT: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) };
+}
+
+/// The desktop's own text scaling (GNOME/KDE "Text scaling factor" through
+/// the settings portal on Linux, Settings › Accessibility › Text size on
+/// Windows), as GTK's `settings::system_text_scale`. 1 until `read_system_text_scale`.
+pub fn system_text_scale() -> f64 {
+    SYSTEM_TEXT.with(std::cell::Cell::get)
+}
+
+/// Interface text size times the desktop's text scaling: what chrome text
+/// and layout breakpoints grow by.
+pub fn text_scale() -> f64 {
+    interface_scale() * system_text_scale()
+}
+
+/// GTK's clamp on the desktop factor (`settings::system_text_scale`).
+fn clamp_system_scale(scale: f64) -> f64 {
+    if scale.is_finite() && scale > 0.0 {
+        scale.clamp(0.75, 3.0)
+    } else {
+        1.0
+    }
+}
+
+/// Read the desktop's text scaling factor again; true when it changed.
+///
+/// Linux: GPUI's settings-portal value (Wayland). Under X11 GPUI keeps it at
+/// 1 because the desktop already folds the factor into `Xft.dpi`, which
+/// becomes the window's scale factor, so it isn't applied twice.
+/// Windows: `HKCU\Software\Microsoft\Accessibility\TextScaleFactor`.
+/// macOS has no desktop-wide text scale: 1.
+pub fn read_system_text_scale(cx: &gpui::App) -> bool {
+    let platform = f64::from(cx.text_scale_factor());
+    #[cfg(windows)]
+    let platform = platform * windows_text_scale();
+    let scale = clamp_system_scale(platform);
+    SYSTEM_TEXT.with(|cell| (cell.replace(scale) - scale).abs() > 0.001)
+}
+
+#[cfg(windows)]
+fn windows_text_scale() -> f64 {
+    use std::ffi::c_void;
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(
+            key: *mut c_void,
+            sub_key: *const u16,
+            value: *const u16,
+            flags: u32,
+            kind: *mut u32,
+            data: *mut c_void,
+            size: *mut u32,
+        ) -> i32;
+    }
+    // HKEY_CURRENT_USER is `(HKEY)(ULONG_PTR)(LONG)0x80000001`: sign-extended.
+    const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (sub_key, value) = (wide("Software\\Microsoft\\Accessibility"), wide("TextScaleFactor"));
+    let mut percent: u32 = 0;
+    let mut size: u32 = 4;
+    // SAFETY: both names are NUL-terminated UTF-16, and `percent` holds the
+    // 4-byte DWORD that RRF_RT_REG_DWORD restricts the read to.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER as *mut c_void,
+            sub_key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut percent as *mut u32).cast::<c_void>(),
+            &mut size,
+        )
+    };
+    if status == 0 && (100..=500).contains(&percent) {
+        f64::from(percent) / 100.0
+    } else {
+        1.0
+    }
+}
+
+#[test]
+fn chrome_text_follows_interface_and_desktop_scale_like_gtk() {
+    assert_eq!(ui_size(12.0, 1.0), 12.0);
+    assert_eq!(ui_size(12.0, 1.15), 14.0, "grown text never below 14 px");
+    assert_eq!(ui_size(20.0, 1.5), 30.0);
+    assert_eq!(ui_size(20.0, 0.75), 15.0);
+    assert_eq!(clamp_system_scale(1.25), 1.25);
+    assert_eq!(clamp_system_scale(0.5), 0.75);
+    assert_eq!(clamp_system_scale(9.0), 3.0);
+    assert_eq!(clamp_system_scale(0.0), 1.0);
+    assert_eq!(clamp_system_scale(f64::NAN), 1.0);
 }
 
 pub fn set_interface_scale(scale: f64) -> std::io::Result<Value> {

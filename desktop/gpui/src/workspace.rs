@@ -1087,7 +1087,7 @@ impl Workspace {
     fn header(&mut self, sidebar_shown: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mac = cfg!(target_os = "macos");
-        let layout = HeaderLayout::for_width(window.viewport_size().width.into(), crate::theme::interface_scale() as f32);
+        let layout = HeaderLayout::for_width(window.viewport_size().width.into(), crate::theme::text_scale() as f32);
         let left = div()
             .ui_row()
             .items_center()
@@ -1210,7 +1210,7 @@ impl Workspace {
     fn mode_bar(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
-        let scale = crate::theme::interface_scale() as f32;
+        let scale = crate::theme::text_scale() as f32;
         let compact = width < 930.0 * scale;
         let stacked = width < 600.0 * scale;
         let allow_split = Mode::split_fits(width, scale);
