@@ -451,6 +451,8 @@ impl Element for FieldElement {
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Self::PrepaintState {
         let field = self.field.read(cx);
         let (text, color) = if field.text.is_empty() { (field.placeholder.clone(), field.muted) } else { (SharedString::from(field.text.clone()), field.ink) };
+        // As GtkEntry: by the text's direction, else the interface's.
+        let rtl = crate::richtext::strong_direction(&text).unwrap_or_else(crate::i18n::rtl);
         let font = gpui::Font {
             family: crate::fonts::READING.into(),
             features: Default::default(),
@@ -460,11 +462,18 @@ impl Element for FieldElement {
         };
         let run = TextRun { len: text.len(), font, color, background_color: None, underline: None, strikethrough: None };
         let line = window.text_system().shape_line(text, px(field.size), &[run], None);
-        let left = if field.centered { bounds.left() + ((bounds.size.width - line.width) / 2.0).max(px(0.0)) } else { bounds.left() };
+        let left = if field.centered {
+            bounds.left() + ((bounds.size.width - line.width) / 2.0).max(px(0.0))
+        } else if rtl {
+            bounds.right() - line.width - px(2.0)
+        } else {
+            bounds.left()
+        };
         let top = bounds.top() + (bounds.size.height - px(field.size * 1.3)) / 2.0;
         let height = px(field.size * 1.3);
         let (selection, caret) = if field.text.is_empty() {
-            (None, Some(fill(Bounds::new(point(left, top), size(px(2.0), height)), field.accent)))
+            let start = if rtl && !field.centered { left + line.width } else { left };
+            (None, Some(fill(Bounds::new(point(start, top), size(px(2.0), height)), field.accent)))
         } else if field.selection.is_empty() {
             let x = line.x_for_index(field.caret());
             (None, Some(fill(Bounds::new(point(left + x, top), size(px(2.0), height)), field.accent)))
@@ -472,7 +481,7 @@ impl Element for FieldElement {
             let mut tint = field.accent;
             tint.a = 0.25;
             let (a, b) = (line.x_for_index(field.selection.start), line.x_for_index(field.selection.end));
-            (Some(fill(Bounds::from_corners(point(left + a, top), point(left + b, top + height)), tint)), None)
+            (Some(fill(Bounds::from_corners(point(left + a.min(b), top), point(left + a.max(b), top + height)), tint)), None)
         };
         (Some(line), selection, caret, left)
     }

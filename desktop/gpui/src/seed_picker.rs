@@ -202,6 +202,7 @@ impl SeedPicker {
         let bounds = self.tracks[part].get();
         let inner = (f32::from(bounds.size.width) - THUMB).max(1.0);
         let fraction = ((f32::from(x) - f32::from(bounds.origin.x) - THUMB / 2.0) / inner).clamp(0.0, 1.0);
+        let fraction = if crate::i18n::rtl() { 1.0 - fraction } else { fraction };
         self.set_value(part, f64::from(fraction) * SLIDERS[part].1);
         let text = seed::hex(self.shown());
         self.syncing = true;
@@ -255,10 +256,13 @@ impl SeedPicker {
         let stops = self.stops(part);
         let mut track = div().absolute().left_0().right_0().top(px((36.0 - TRACK) / 2.0)).h(px(TRACK)).rounded_full().overflow_hidden().ui_row();
         let last = stops.len().saturating_sub(2);
+        let rtl = crate::i18n::rtl();
         for (index, pair) in stops.windows(2).enumerate() {
             // Content isn't clipped to the rounded track, so the ends round themselves.
-            let segment = div().flex_1().h_full().bg(linear_gradient(90.0, linear_color_stop(color(pair[0]), 0.0), linear_color_stop(color(pair[1]), 1.0)));
-            track = track.child(segment.when(index == 0, |d| d.rounded_l_full()).when(index == last, |d| d.rounded_r_full()));
+            // Right to left, the row is reversed and each gradient with it.
+            let segment = div().flex_1().h_full().bg(linear_gradient(if rtl { 270.0 } else { 90.0 }, linear_color_stop(color(pair[0]), 0.0), linear_color_stop(color(pair[1]), 1.0)));
+            let (leftmost, rightmost) = if rtl { (last, 0) } else { (0, last) };
+            track = track.child(segment.when(index == leftmost, |d| d.rounded_l_full()).when(index == rightmost, |d| d.rounded_r_full()));
         }
         let fraction = (self.value(part) / SLIDERS[part].1).clamp(0.0, 1.0) as f32;
         let (scale, moving) = self.scale(part);
@@ -268,9 +272,9 @@ impl SeedPicker {
         let size = THUMB * scale;
         let thumb = div()
             .absolute()
-            .left(relative(fraction))
+            .when(!rtl, |d| d.left(relative(fraction)).ml(px(-size / 2.0)))
+            .when(rtl, |d| d.right(relative(fraction)).mr(px(-size / 2.0)))
             .top(px(18.0 - size / 2.0))
-            .ml(px(-size / 2.0))
             .size(px(size))
             .rounded_full()
             .bg(color(self.shown()))

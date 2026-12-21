@@ -1429,15 +1429,19 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     if let Some(image) = crate::pictures::icon(svg, ink, (side * scale * 2.0).round() as u32) {
                         // Centred on the title's first line, as GTK.
                         let first = layout.items.partition_point(|item| item.y < *y);
-                        let line_h = layout.items.get(first)
-                            .and_then(|item| match &item.placed {
-                                Placed::Text(lines) => lines.first()?.1.lines.first().map(|line| line.height),
-                                _ => None,
-                            })
-                            .unwrap_or(side * 1.5);
+                        let title = layout.items.get(first).and_then(|item| match &item.placed {
+                            Placed::Text(lines) => lines.first().map(|(_, paragraph)| (paragraph, item.x, item.width)),
+                            _ => None,
+                        });
+                        let line_h = title.and_then(|(paragraph, ..)| paragraph.lines.first()).map_or(side * 1.5, |line| line.height);
                         let first_y = layout.items.get(first).map_or(y + CARD_PAD, |item| item.y);
                         let top = first_y + (line_h - side) / 2.0 + 0.5;
-                        let icon_bounds = Bounds::new(at(x + CARD_PAD + 7.0, top), size(px(side), px(side)));
+                        // A right-to-left title starts at the right: its icon mirrors.
+                        let left = match title {
+                            Some((paragraph, item_x, item_width)) if paragraph.rtl => item_x + item_width - (x + CARD_PAD + 7.0 - item_x) - side,
+                            _ => x + CARD_PAD + 7.0,
+                        };
+                        let icon_bounds = Bounds::new(at(left, top), size(px(side), px(side)));
                         let _ = window.paint_image(icon_bounds, icon_bounds, Default::default(), image, 0, false);
                     }
                 }
@@ -1697,6 +1701,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         width: 200.0,
         height: 48.0,
         source: 0..20,
+        rtl: false,
     };
     let layout = PageLayout {
         width: 220.0,

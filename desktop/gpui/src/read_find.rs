@@ -408,7 +408,7 @@ mod tests {
         let mut shown = page("a\tbb\nccc\tdd\n");
         let table = Table { rows: Vec::new(), border: gpui::black(), header_fill: gpui::black(), markdown: "".into() };
         shown.items.push(Item::new(ItemKind::Table(table), 0..shown.text.len()));
-        let cell = |source: Range<usize>| Layout { lines: Vec::new(), width: 0.0, height: 0.0, source };
+        let cell = |source: Range<usize>| Layout { lines: Vec::new(), width: 0.0, height: 0.0, source, rtl: false };
         let rows = vec![(0.0, 30.0, vec![cell(0..1), cell(2..4)]), (30.0, 40.0, vec![cell(5..8), cell(9..11)])];
         let placed = PlacedItem { x: 10.0, y: 100.0, width: 300.0, height: 70.0, placed: Placed::Table { columns: vec![(0.0, 50.0), (50.0, 80.0)], rows } };
         let layout = PageLayout { items: vec![placed], ..Default::default() };

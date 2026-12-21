@@ -3043,14 +3043,31 @@ impl NoteView {
         cx.notify();
     }
 
+    /// Whether an arrow goes on through the text: → does, except in a
+    /// right-to-left paragraph, where ← does (GTK moves by what is seen).
+    fn forward(&self, rightwards: bool) -> bool {
+        let caret = self.caret();
+        let line = &self.text[self.line_start(caret)..self.line_end(caret)];
+        rightwards != crate::richtext::starts_right_to_left([line])
+    }
+
+    /// The character an arrow reaches from the caret.
+    fn neighbour(&self, rightwards: bool) -> usize {
+        if self.forward(rightwards) { self.next_boundary(self.caret()) } else { self.previous_boundary(self.caret()) }
+    }
+
+    fn word_neighbour(&self, rightwards: bool) -> usize {
+        if self.forward(rightwards) { self.next_word(self.caret()) } else { self.previous_word(self.caret()) }
+    }
+
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
         if self.wide_key(crate::page::Pan::Back, cx) || self.step_key(Some(-1), false, cx) {
             return;
         }
         if self.selection.is_empty() {
-            self.move_to(self.previous_boundary(self.caret()), cx);
+            self.move_to(self.neighbour(false), cx);
         } else {
-            self.move_to(self.selection.start, cx);
+            self.move_to(if self.forward(false) { self.selection.end } else { self.selection.start }, cx);
         }
     }
 
@@ -3059,9 +3076,9 @@ impl NoteView {
             return;
         }
         if self.selection.is_empty() {
-            self.move_to(self.next_boundary(self.caret()), cx);
+            self.move_to(self.neighbour(true), cx);
         } else {
-            self.move_to(self.selection.end, cx);
+            self.move_to(if self.forward(true) { self.selection.end } else { self.selection.start }, cx);
         }
     }
 
@@ -3074,11 +3091,11 @@ impl NoteView {
     }
 
     fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.previous_boundary(self.caret()), cx);
+        self.select_to(self.neighbour(false), cx);
     }
 
     fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.next_boundary(self.caret()), cx);
+        self.select_to(self.neighbour(true), cx);
     }
 
     fn select_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
@@ -3090,19 +3107,19 @@ impl NoteView {
     }
 
     fn word_left(&mut self, _: &WordLeft, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(self.previous_word(self.caret()), cx);
+        self.move_to(self.word_neighbour(false), cx);
     }
 
     fn word_right(&mut self, _: &WordRight, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(self.next_word(self.caret()), cx);
+        self.move_to(self.word_neighbour(true), cx);
     }
 
     fn select_word_left(&mut self, _: &SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.previous_word(self.caret()), cx);
+        self.select_to(self.word_neighbour(false), cx);
     }
 
     fn select_word_right(&mut self, _: &SelectWordRight, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.next_word(self.caret()), cx);
+        self.select_to(self.word_neighbour(true), cx);
     }
 
     fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {

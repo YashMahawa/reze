@@ -141,8 +141,10 @@ pub struct Fragment {
     pub source: Range<usize>,
     pub kind: FragmentKind,
     pub link: Option<SharedString>,
-    /// Left-to-right text (a Latin word, a number, a web address) inside a
-    /// right-to-left paragraph, kept in reading order when lines are mirrored.
+    /// Text running against its paragraph's direction: in a right-to-left
+    /// paragraph, left-to-right text (a Latin word, a number, a web
+    /// address), kept in reading order when lines are mirrored; in a
+    /// left-to-right one, right-to-left words, whose run is turned round.
     pub ltr: bool,
 }
 
@@ -181,6 +183,8 @@ pub struct Layout {
     pub width: f32,
     pub height: f32,
     pub source: Range<usize>,
+    /// The paragraph reads from the right.
+    pub rtl: bool,
 }
 
 /// A place in the paragraph for a text offset: the caret's x, its line's
@@ -207,8 +211,53 @@ fn shaping_cuts(text: &str, rtl: bool) -> impl Iterator<Item = (usize, bool)> + 
     })
 }
 
-fn starts_right_to_left<'a>(pieces: impl IntoIterator<Item = &'a str>) -> bool {
+pub(crate) fn starts_right_to_left<'a>(pieces: impl IntoIterator<Item = &'a str>) -> bool {
     pieces.into_iter().flat_map(str::chars).find(|c| c.is_alphabetic()).is_some_and(right_to_left_char)
+}
+
+/// Whether the paragraph reads from the right: its first letter does.
+pub(crate) fn paragraph_rtl(paragraph: &Paragraph) -> bool {
+    starts_right_to_left(paragraph.pieces.iter().filter_map(|piece| match piece {
+        Piece::Text { text, .. } => Some(text.as_ref()),
+        _ => None,
+    }))
+}
+
+fn has_right_to_left(text: &str) -> bool {
+    !text.is_ascii() && text.chars().any(right_to_left_char)
+}
+
+/// In a left-to-right paragraph: whether `segment` belongs to a
+/// right-to-left run. Its first letter says; spaces, marks and digits do
+/// when the letters on both sides are right-to-left.
+fn right_to_left_in_ltr(before: &str, segment: &str, after: &str) -> bool {
+    let letter = |c: &char| c.is_alphabetic();
+    match segment.chars().find(letter) {
+        Some(c) => right_to_left_char(c),
+        None => before.chars().rev().find(letter).is_some_and(right_to_left_char) && after.chars().find(letter).is_some_and(right_to_left_char),
+    }
+}
+
+/// Right-to-left words were placed in reading order from the left: mirror
+/// each run of them within its own span, so it reads from the right.
+fn turn_runs(fragments: &mut [Fragment]) {
+    let mut index = 0;
+    while index < fragments.len() {
+        if !fragments[index].ltr {
+            index += 1;
+            continue;
+        }
+        let mut end = index + 1;
+        while end < fragments.len() && fragments[end].ltr {
+            end += 1;
+        }
+        let left = fragments[index].x;
+        let right = fragments[end - 1].x + fragments[end - 1].width;
+        for fragment in &mut fragments[index..end] {
+            fragment.x = left + right - fragment.x - fragment.width;
+        }
+        index = end;
+    }
 }
 
 fn right_to_left_char(c: char) -> bool {
@@ -221,7 +270,7 @@ fn strong_char(c: char) -> Option<bool> {
 }
 
 /// The direction of text's first letter or digit, if it has one.
-fn strong_direction(text: &str) -> Option<bool> {
+pub(crate) fn strong_direction(text: &str) -> Option<bool> {
     text.chars().find_map(strong_char)
 }
 
@@ -260,13 +309,12 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     // and whether it starts in a right-to-left script.
     // Only RTL needs cross-piece context for neutral punctuation. In
     // ordinary LTR text stop at the first letter without copying the page.
-    let rtl = starts_right_to_left(paragraph.pieces.iter().filter_map(|piece| match piece {
-        Piece::Text { text, .. } => Some(text.as_ref()),
-        _ => None,
-    }));
+    let rtl = paragraph_rtl(paragraph);
+    // Right-to-left words inside a left-to-right paragraph.
+    let mixed = !rtl && paragraph.pieces.iter().any(|piece| matches!(piece, Piece::Text { text, .. } if has_right_to_left(text)));
     let mut whole = String::new();
     let mut piece_at = Vec::new();
-    if rtl {
+    if rtl || mixed {
         piece_at.reserve(paragraph.pieces.len());
         for piece in &paragraph.pieces {
             piece_at.push(whole.len());
@@ -325,10 +373,11 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                     continue;
                 }
                 let identity = !replaced && text.len() == source.len();
-                let cuts = shaping_cuts(text, rtl);
+                let alone = rtl || (mixed && has_right_to_left(text));
+                let cuts = shaping_cuts(text, alone);
                 // A right-to-left word's glyphs come out in visual order, which
                 // can't be cut by byte, so there each word is shaped alone.
-                let shaped = (!rtl).then(|| {
+                let shaped = (!alone).then(|| {
                     let run = look.run(text.len());
                     text_system.shape_line(text.clone(), px(look.size), &[run], None)
                 });
@@ -336,7 +385,15 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 let mut from = 0;
                 for (cut, breaks_after) in cuts {
                     let mut segment = std::borrow::Cow::Borrowed(&text[from..cut]);
-                    let ltr = rtl && {
+                    let ltr = if mixed {
+                        let at = piece_at[piece_index];
+                        let turned = right_to_left_in_ltr(&whole[..at + from], &segment, &whole[at + cut..]);
+                        if turned && strong_direction(&segment).is_none() {
+                            segment = std::borrow::Cow::Owned(mirror_brackets(&segment));
+                        }
+                        turned
+                    } else {
+                        rtl && {
                         let at = piece_at[piece_index];
                         match strong_direction(&segment) {
                             Some(right) => !right,
@@ -353,8 +410,9 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                                 ltr
                             }
                         }
+                        }
                     };
-                    let rules = (rtl && (look.underline || look.strike)).then_some(Rules { color: look.color, underline: look.underline, strike: look.strike });
+                    let rules = (alone && (look.underline || look.strike)).then_some(Rules { color: look.color, underline: look.underline, strike: look.strike });
                     let piece = match &mut cursor {
                         Some(cursor) => cursor.take_until(cut),
                         None => {
@@ -483,6 +541,10 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 index = end;
             }
         }
+    } else if mixed {
+        for line in &mut lines {
+            turn_runs(&mut line.fragments);
+        }
     }
 
     // 3. Heights and baselines.
@@ -506,8 +568,8 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         let last = line.fragments.iter().map(|f| f.source.end).max().unwrap_or(first);
         line.source = first..last.max(first);
         previous_end = line.source.end;
-        let used = line.fragments.last().map_or(0.0, |f| f.x + f.width);
-        let trailing = line.fragments.last().map_or(0.0, trailing_space_fragment);
+        let used = line.fragments.iter().map(|f| f.x + f.width).fold(0.0, f32::max);
+        let trailing = line.fragments.last().filter(|f| !f.ltr).map_or(0.0, trailing_space_fragment);
         line.align_shift = if rtl {
             // Mirrored lines already hug the right; centring moves them back.
             let left = line.fragments.iter().map(|f| f.x).fold(width, f32::min);
@@ -525,7 +587,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         y += height;
     }
     let source = lines.first().map_or(start..start, |l| l.source.start..lines.last().unwrap().source.end);
-    Layout { lines, width, height: y, source }
+    Layout { lines, width, height: y, source, rtl }
 }
 
 fn trailing_space_fragment(fragment: &Fragment) -> f32 {
@@ -864,6 +926,18 @@ mod tests {
     fn break_opportunities_follow_spaces() {
         assert_eq!(super::shaping_cuts("one two three", false).collect::<Vec<_>>(), [(4, true), (8, true), (13, true)]);
         assert_eq!(super::shaping_cuts("אב גד", true).collect::<Vec<_>>(), [(4, false), (5, true), (9, true)]);
+    }
+
+    #[test]
+    fn right_to_left_words_turn_round_inside_a_left_to_right_line() {
+        assert!(super::right_to_left_in_ltr("a ", "אב", " b"));
+        assert!(super::right_to_left_in_ltr("אב", " ", "גד"));
+        assert!(!super::right_to_left_in_ltr("אב", " ", "cd"));
+        assert!(!super::right_to_left_in_ltr("", "cd", ""));
+        let fragment = |x: f32, width: f32, ltr: bool| super::Fragment { x, width, source: 0..0, kind: super::FragmentKind::Hidden, link: None, ltr };
+        let mut line = [fragment(0.0, 10.0, false), fragment(10.0, 20.0, true), fragment(30.0, 5.0, true), fragment(35.0, 30.0, true), fragment(65.0, 8.0, false)];
+        super::turn_runs(&mut line);
+        assert_eq!(line.map(|f| f.x), [0.0, 45.0, 40.0, 10.0, 65.0]);
     }
 
     #[test]

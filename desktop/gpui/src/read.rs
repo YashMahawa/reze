@@ -1084,7 +1084,12 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 let item_below = if seen_text == texts { below } else { 0.0 };
                 first_text = false;
                 first_segment = false;
-                let item = builder.item(ItemKind::Text(lines), range, item_above, item_below, left);
+                // A right-to-left list item steps in from the right.
+                let turned = block.list_depth > 0 && lines.first().is_some_and(crate::richtext::paragraph_rtl);
+                let item = builder.item(ItemKind::Text(lines), range, item_above, item_below, if turned { 0.0 } else { left });
+                if turned {
+                    item.right += left;
+                }
                 if block.kind == BlockKind::Heading && block.level <= 2 && block.level == 2 {
                     item.underline = Some(palette.outline);
                 }
