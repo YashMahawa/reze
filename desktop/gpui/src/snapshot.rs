@@ -444,7 +444,7 @@ fn a_table_is_pictured_alone_and_whole() {
     use crate::page::{Cell, Item, PlacedItem, Table};
     let palette = crate::palette::Palette::resolve(&serde_json::json!({}), true);
     let mut page = Page::default();
-    let table = Table { rows: vec![vec![Cell { paragraph: Paragraph::default(), header: true }]], border: palette.outline, header_fill: palette.surface_high, markdown: "".into() };
+    let table = Table { rows: vec![vec![Cell { paragraph: Paragraph::default(), header: true }]], border: palette.outline, header_fill: palette.surface_high, markdown: "".into(), html: "".into() };
     page.items.push(Item::new(ItemKind::Table(table), 0..0));
     let mut layout = PageLayout::default();
     layout.items.push(PlacedItem { x: 30.0, y: 500.0, width: 100.0, height: 40.0, placed: Placed::Table { columns: vec![(0.0, 400.0)], rows: vec![(0.0, 40.0, vec![])] } });

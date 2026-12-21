@@ -46,6 +46,8 @@ pub struct Table {
     pub header_fill: Hsla,
     /// The table as Markdown, for its Copy button (GTK's `table_markdown`).
     pub markdown: SharedString,
+    /// The same as HTML, offered beside the Markdown.
+    pub html: SharedString,
 }
 
 /// GTK's table corner; no outer stroke, rows divided, no column lines.

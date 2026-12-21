@@ -1634,7 +1634,7 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     let markdown = rows.first().and_then(|row| row.source_start)
         .and_then(|at| smd_document::table_source(&builder.markdown, at))
         .unwrap_or_else(|| table_markdown(rows));
-    let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.8), header_fill: palette.surface_high, markdown: markdown.into() };
+    let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.8), header_fill: palette.surface_high, markdown: markdown.into(), html: table_html(rows).into() };
     for row in rows {
         let mut cells = Vec::new();
         for (column, runs) in crate::layout::cells(&row.runs).into_iter().enumerate() {
@@ -1774,6 +1774,32 @@ pub fn table_markdown(rows: &[Block]) -> String {
             out.push('\n');
         }
     }
+    out
+}
+
+/// The same table as HTML, for apps that paste rich text (GTK's
+/// `table_html`).
+pub fn table_html(rows: &[Block]) -> String {
+    let escape = |text: &str| {
+        text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;").replace('\n', "<br>")
+    };
+    let mut out = String::from("<table>\n");
+    for (index, row) in rows.iter().enumerate() {
+        out.push_str("<tr>");
+        let tag = if index == 0 { "th" } else { "td" };
+        for cell in crate::layout::cells(&row.runs) {
+            let text: String = cell
+                .iter()
+                .map(|run| match run.kind {
+                    RunKind::Math | RunKind::DisplayMath => run.source_syntax.clone().unwrap_or_else(|| format!("${}$", run.text)),
+                    _ => run.text.clone(),
+                })
+                .collect();
+            out.push_str(&format!("<{tag}>{}</{tag}>", escape(text.trim())));
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</table>\n");
     out
 }
 

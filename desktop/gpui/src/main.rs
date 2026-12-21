@@ -13,6 +13,7 @@ mod agents_page;
 mod app_dirs;
 mod app_pages;
 mod chrome;
+mod clipboard;
 mod focus_ring;
 mod cloudflared;
 mod assets;

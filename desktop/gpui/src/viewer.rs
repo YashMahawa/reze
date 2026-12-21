@@ -298,13 +298,12 @@ impl Viewer {
     }
 
     fn copy_as(&mut self, what: CopyAs, cx: &mut Context<Self>) {
-        match clipboard_item(&self.view, self.image.as_ref(), self.natural, self.palette.surface, what) {
-            Some(item) => {
-                cx.write_to_clipboard(item);
-                cx.emit(ViewerEvent::Notify(tr("Copied").to_owned()));
-            }
-            None => cx.emit(ViewerEvent::Notify(tr("Could not copy the picture.").to_owned())),
-        }
+        let message = if copy_to_clipboard(&self.view, self.image.as_ref(), self.natural, self.palette.surface, what, cx) {
+            "Copied"
+        } else {
+            "Could not copy the picture."
+        };
+        cx.emit(ViewerEvent::Notify(tr(message).to_owned()));
     }
 
     /// Save a copy…: the picture's own file, or a PNG of it.
@@ -741,9 +740,8 @@ pub fn is_gif(view: &Viewable, image: Option<&Arc<RenderImage>>) -> bool {
 }
 
 /// The clipboard entries for one choice. An SVG goes as text and as
-/// `image/svg+xml`, a GIF keeps its frames. (gpui 0.3.0's Linux clipboard
-/// offers only the text entries to other apps; images reach them on macOS
-/// and Windows.)
+/// `image/svg+xml`, a GIF keeps its frames. `crate::clipboard` puts them on
+/// the clipboard.
 pub fn clipboard_item(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (f32, f32), paper: gpui::Hsla, what: CopyAs) -> Option<gpui::ClipboardItem> {
     let picture = |format, bytes| gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(format, bytes));
     match what {
@@ -762,6 +760,19 @@ pub fn clipboard_item(view: &Viewable, image: Option<&Arc<RenderImage>>, natural
         }
         CopyAs::Png | CopyAs::Image => Some(picture(gpui::ImageFormat::Png, picture_png(view, image, natural, paper)?)),
     }
+}
+
+/// Copies a picture as `what`; `false` if it could not be. Where the copy is
+/// served here, an SVG or GIF also goes as a PNG, which clipboard histories
+/// and most apps take.
+pub fn copy_to_clipboard(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (f32, f32), paper: gpui::Hsla, what: CopyAs, cx: &mut gpui::App) -> bool {
+    let Some(mut item) = clipboard_item(view, image, natural, paper, what) else { return false };
+    if matches!(what, CopyAs::Svg | CopyAs::Gif) && crate::clipboard::served_here() {
+        if let Some(png) = picture_png(view, image, natural, paper) {
+            item.entries.extend(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, png)).entries);
+        }
+    }
+    crate::clipboard::copy(item, None, cx)
 }
 
 /// Straight-alpha RGBA laid over an opaque `paper`, so a drawing themed for
