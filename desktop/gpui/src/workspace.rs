@@ -54,6 +54,8 @@ pub struct Workspace {
     pub palette: Palette,
     focus: FocusHandle,
     settings_open: bool,
+    /// Whether a modal layer was up at the last render (`follow_modal`).
+    modal_shown: bool,
     settings_page: usize,
     untitled: usize,
     switcher: Option<(Entity<crate::switcher::QuickSwitcher>, Subscription)>,
@@ -169,6 +171,7 @@ impl Workspace {
             palette,
             focus: cx.focus_handle(),
             settings_open: false,
+            modal_shown: false,
             settings_page: 0,
             untitled: 0,
             switcher: None,
@@ -891,12 +894,6 @@ impl Workspace {
             }
         }
         self.pick_and_export(crate::export::Format::Pdf, options, false, window, cx);
-    }
-
-    fn modal_open(&self) -> bool {
-        self.close_prompt.is_some() || self.pdf_review.is_some() || self.settings_open
-            || self.viewer.is_some() || self.presenter.is_some() || self.switcher.is_some()
-            || self.folder_search.is_some() || self.repair.is_some() || self.export.is_some()
     }
 
     fn close_prompt_modal(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1657,6 +1654,65 @@ pub fn is_dark(appearance: WindowAppearance) -> bool {
     matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark)
 }
 
+/// Stops a command before any handler sees it (the capture phase).
+fn stop<A: gpui::Action>(_: &A, _: &mut Window, cx: &mut App) {
+    cx.stop_propagation();
+}
+
+/// While a modal layer is up, GTK guards the tab, mode, study and window
+/// commands with `!chrome::modal_open`, refuses the switcher and folder
+/// search over another layer, and the insensitive page takes no note keys.
+/// Here they all stop at the window root. Still allowed: Quit, New window
+/// and Save (GTK leaves them unguarded), Esc (it closes the layer) and the
+/// zoom keys (left to the zoom shortcuts' own handling). Divergence: GTK
+/// lets New note, Reopen tab, Save as and Export through to the window
+/// behind; they stop here, as nothing should change behind a dialog.
+fn block_while_modal(root: gpui::Div) -> gpui::Div {
+    root.capture_action(stop::<NewNote>)
+        .capture_action(stop::<Open>)
+        .capture_action(stop::<OpenFolder>)
+        .capture_action(stop::<SaveAs>)
+        .capture_action(stop::<Find>)
+        .capture_action(stop::<Replace>)
+        .capture_action(stop::<FindNext>)
+        .capture_action(stop::<FindPrevious>)
+        .capture_action(stop::<FindWord>)
+        .capture_action(stop::<FindRegex>)
+        .capture_action(stop::<QuickSwitcher>)
+        .capture_action(stop::<SearchFolder>)
+        .capture_action(stop::<CloseTab>)
+        .capture_action(stop::<NextTab>)
+        .capture_action(stop::<PreviousTab>)
+        .capture_action(stop::<MoveTabLeft>)
+        .capture_action(stop::<MoveTabRight>)
+        .capture_action(stop::<ReopenTab>)
+        .capture_action(stop::<Tab1>)
+        .capture_action(stop::<Tab2>)
+        .capture_action(stop::<Tab3>)
+        .capture_action(stop::<Tab4>)
+        .capture_action(stop::<Tab5>)
+        .capture_action(stop::<Tab6>)
+        .capture_action(stop::<Tab7>)
+        .capture_action(stop::<Tab8>)
+        .capture_action(stop::<Tab9>)
+        .capture_action(stop::<CloseWindow>)
+        .capture_action(stop::<Settings>)
+        .capture_action(stop::<Fullscreen>)
+        .capture_action(stop::<TypewriterScroll>)
+        .capture_action(stop::<ModeLive>)
+        .capture_action(stop::<ModeSource>)
+        .capture_action(stop::<ModeRead>)
+        .capture_action(stop::<ModeSplit>)
+        .capture_action(stop::<ToggleSidebar>)
+        .capture_action(stop::<ExportPdf>)
+        .capture_action(stop::<About>)
+        .capture_action(stop::<ReviewRepairs>)
+        .capture_action(stop::<DetachTab>)
+        .capture_action(stop::<InsertMedia>)
+        .capture_action(stop::<Undo>)
+        .capture_action(stop::<Redo>)
+}
+
 /// A 46 px round icon button with Material's hover and press state layers.
 impl Focusable for Workspace {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -1699,6 +1755,8 @@ impl Render for Workspace {
             self.settings_changed(window, cx);
         }
         self.follow_study(window, cx);
+        self.follow_modal(window, cx);
+        let modal = self.modal_open();
         let p = self.palette.clone();
         if let Some(view) = self.current() {
             let title = view.read(cx).title_ref();
@@ -1789,6 +1847,7 @@ impl Render for Workspace {
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
+            .when(modal, block_while_modal)
             .size_full()
             .flex()
             .flex_col()
@@ -1974,6 +2033,56 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    /// GTK's `chrome::modal_open`: a modal layer is over the page (Settings,
+    /// Export, LaTeX repairs, a prompt, the quick switcher, folder search or
+    /// the viewer). The presenter is not one: GTK shows it in its own window.
+    fn modal_open(&self) -> bool {
+        self.settings_open
+            || self.export.is_some()
+            || self.repair.is_some()
+            || self.pdf_review.is_some()
+            || self.close_prompt.is_some()
+            || self.switcher.is_some()
+            || self.folder_search.is_some()
+            || self.viewer.is_some()
+    }
+
+    /// Whether the keyboard is on the page under the modal layers: a note,
+    /// the Find bar or the sidebar filter.
+    fn page_focused(&self, window: &Window, cx: &App) -> bool {
+        let notes = self.tabs.iter().chain(self.presenter.as_ref().map(|(view, _)| view));
+        let mut handles: Vec<FocusHandle> = notes.map(|view| view.read(cx).focus_handle(cx)).collect();
+        handles.extend([&self.find, &self.replace, &self.filter].into_iter().map(|field| field.read(cx).focus_handle(cx)));
+        handles.iter().any(|handle| handle.contains_focused(window, cx))
+    }
+
+    /// GTK's `chrome::dialog` makes the page behind a modal layer
+    /// insensitive, so typing and the note's keys can't reach it: while a
+    /// layer is up the keyboard leaves the page for the window root, and
+    /// when the last layer closes with the keyboard nowhere in particular
+    /// it goes back to the note. Deferred: focus moves outside rendering.
+    fn follow_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.modal_open();
+        if open && self.page_focused(window, cx) {
+            cx.defer_in(window, |this, window, cx| {
+                if this.modal_open() {
+                    window.focus(&this.focus, cx);
+                }
+            });
+        }
+        if open == self.modal_shown {
+            return;
+        }
+        self.modal_shown = open;
+        if !open {
+            cx.defer_in(window, |this, window, cx| {
+                if !this.modal_open() && (window.focused(cx).is_none() || this.focus.is_focused(window)) {
+                    this.focus_note(window, cx);
+                }
+            });
+        }
+    }
+
     /// Study full screen follows the window, however it went full screen
     /// (F11, the header button, the system's own control): GTK's set_study.
     fn follow_study(&mut self, window: &mut Window, cx: &mut Context<Self>) {
