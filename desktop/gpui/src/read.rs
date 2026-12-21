@@ -107,6 +107,39 @@ pub const DETAILS_LINK: &str = "reze-details:";
 /// Foldable callouts share the details toggles, numbered from here.
 pub const CALLOUT_FOLDS: usize = 1 << 20;
 
+/// The block a Markdown byte `offset` falls in: the last one starting at or
+/// before it (what a `#heading` or `^block` link lands on).
+pub fn block_at(blocks: &[Block], offset: usize) -> Option<usize> {
+    blocks.iter().rposition(|block| block.source_start.or(block.heading_source).is_some_and(|start| start <= offset))
+}
+
+/// GTK's `reveal_sections` (main.rs): open every closed `<details>` and
+/// folded callout that holds block `target`, numbered as `render_blocks`
+/// numbers them in `toggled`, and only those. True when any changed.
+pub fn reveal_sections(blocks: &[Block], target: usize, toggled: &mut std::collections::HashSet<usize>) -> bool {
+    let mut changed = false;
+    let mut details = 0;
+    let mut callouts = CALLOUT_FOLDS;
+    for (index, block) in blocks.iter().take(target + 1).enumerate() {
+        let mut open = |number: usize, initial: bool| {
+            changed |= if initial { toggled.remove(&number) } else { toggled.insert(number) };
+        };
+        if let Some(section) = block.details {
+            if index < target && target <= index + section.body {
+                open(details, section.open);
+            }
+            details += 1;
+        }
+        if let Some(initial) = block.callout_start.as_ref().and(block.callout_fold) {
+            if !blocks[index..target].iter().any(|later| later.callout_end) {
+                open(callouts, initial);
+            }
+            callouts += 1;
+        }
+    }
+    changed
+}
+
 /// A foldable callout's title runs with its chevron, folded to the title.
 fn fold_callout_title(runs: &[smd_document::Run], open: bool) -> Vec<smd_document::Run> {
     let chevron = if open { "\u{2002}▾" } else { "\u{2002}▸" };
@@ -1601,4 +1634,21 @@ fn read_bullets_vary_by_depth_and_text_starts_forty_pixels_a_level() {
     assert_eq!(columns, [LIST_STEP, 2.0 * LIST_STEP, 3.0 * LIST_STEP, LIST_STEP]);
     let gaps: Vec<(f32, f32)> = rows.iter().map(|row| (row.2, row.3)).collect();
     assert_eq!(gaps, [(18.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 18.0)]);
+}
+
+#[test]
+fn jumping_into_a_folded_section_opens_only_its_own() {
+    let note = "> [!faq]- Folded\n> Hidden line\n\n> [!tip]- Other\n> Elsewhere\n\n<details>\n<summary>More</summary>\n\n## Deep\n\n</details>\n\n## Out\n";
+    let blocks = smd_document::rich_presentation_html(note);
+    let target = |needle: &str| block_at(&blocks, note.find(needle).unwrap()).unwrap();
+    let mut toggled = std::collections::HashSet::new();
+    assert!(reveal_sections(&blocks, target("Hidden line"), &mut toggled));
+    assert_eq!(toggled, std::collections::HashSet::from([CALLOUT_FOLDS]), "only the first callout opens");
+    assert!(!reveal_sections(&blocks, target("Hidden line"), &mut toggled), "already open");
+    assert!(reveal_sections(&blocks, target("Deep"), &mut toggled));
+    assert!(toggled.contains(&0), "the closed <details> opens");
+    assert!(!toggled.contains(&(CALLOUT_FOLDS + 1)), "the other callout stays folded");
+    let before = toggled.clone();
+    assert!(!reveal_sections(&blocks, target("## Out"), &mut toggled));
+    assert_eq!(toggled, before);
 }

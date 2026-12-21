@@ -3285,12 +3285,22 @@ impl NoteView {
             cx.emit(NoteEvent::Notify(crate::i18n::tr(message).to_owned(), None));
             return;
         };
+        // A target inside a closed `<details>` or a folded callout opens
+        // that section first (GTK's `reveal_sections`); Read is built again
+        // before it scrolls.
+        let blocks = self.reader.parsed.blocks(self.revision, &self.text);
+        let opened = read::block_at(blocks, offset).is_some_and(|target| read::reveal_sections(blocks, target, &mut self.toggled));
+        if opened {
+            self.reader.built = None;
+            cx.notify();
+        }
         self.reveal_offset_when_laid_out(offset, 0, cx);
     }
 
     fn reveal_offset_when_laid_out(&mut self, offset: usize, tries: u32, cx: &mut Context<Self>) {
         let pane = if self.visible_mode() == Mode::Read { &self.reader } else { &self.editor };
-        if pane.layout.items.is_empty() && tries < 40 {
+        // Wait for a first layout, or for a page being built again.
+        if (pane.layout.items.is_empty() || pane.built.is_none()) && tries < 40 {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
                 let _ = this.update(cx, |view, cx| view.reveal_offset_when_laid_out(offset, tries + 1, cx));
