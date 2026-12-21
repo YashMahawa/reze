@@ -1,7 +1,8 @@
 //! The note panes' own scrolling behaviour, kept out of `note_view.rs`:
 //! the kinetic glide after a touchpad lift-off (`momentum`) and the
 //! draggable, self-hiding page scrollbar with its section pill
-//! (`scrollbar`).
+//! (`scrollbar`), and the scroll of a drag-selection held at an edge
+//! (`autoscroll`).
 //!
 //! The glide moves `Pane::scroll` by relative steps, one per frame, so the
 //! scroll anchoring (`crate::scroll_anchor`) that corrects `scroll` while
@@ -17,7 +18,7 @@ use gpui::{
 };
 
 use super::scrollbar::{self, Thumb, LANE};
-use super::momentum;
+use super::{autoscroll, momentum};
 use super::{Mode, NoteView, Pane, PaneKind, TOP_PAD};
 use crate::palette::Palette;
 
@@ -40,6 +41,10 @@ pub(super) struct PaneScroll {
     bar_hover: bool,
     /// The thumb is held.
     bar_drag: Option<BarDrag>,
+    /// Where the pointer is while a selection is dragged in the pane.
+    drag_at: Option<Point<Pixels>>,
+    /// The last frame the edge auto-scroll moved the page.
+    auto_last: Option<Instant>,
 }
 
 /// A held thumb: where it was grabbed (from its top), and the note's
@@ -281,19 +286,35 @@ impl NoteView {
         }
         if event.pressed_button.is_none() {
             self.bar_pointer(kind, event.position, cx);
+        } else if self.selecting == Some(kind) && event.pressed_button == Some(MouseButton::Left) {
+            // Held at or past an edge, the selection scrolls the page.
+            let starting = self.pane(kind).scrolling.auto_last.is_none();
+            self.pane_mut(kind).scrolling.drag_at = Some(event.position);
+            if starting {
+                cx.notify();
+            }
         }
         false
     }
 
+    /// Whether a drag begun in the pane is under way: the thumb, a
+    /// selection, a wide block's strip.
+    fn drags_in(&self, kind: PaneKind) -> bool {
+        let pane = self.pane(kind);
+        pane.scrolling.bar_drag.is_some() || self.selecting == Some(kind) || pane.wide_drag.is_some()
+    }
+
     /// The pointer moved anywhere in the window (a capture listener the
-    /// pane registers only while it needs it): a thumb drag goes on
-    /// outside the pane, and leaving the pane ends its hover.
-    fn pointer_anywhere(&mut self, kind: PaneKind, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+    /// pane registers only while it needs it): a drag begun in the pane
+    /// goes on outside it, and leaving the pane ends its hover.
+    fn pointer_anywhere(&mut self, kind: PaneKind, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.pane(kind).viewport.contains(&event.position) {
             return;
         }
-        if self.pane(kind).scrolling.bar_drag.is_some() {
-            self.scroll_pointer(kind, event, cx);
+        // A drag begun in the pane (the thumb, a selection, a wide block's
+        // strip) follows the pointer outside it, as over it.
+        if event.pressed_button.is_some() && self.drags_in(kind) {
+            self.mouse_move(kind, event, window, cx);
             return;
         }
         if self.pane(kind).scrolling.bar_hover {
@@ -304,9 +325,12 @@ impl NoteView {
     }
 
     /// A button came up: a held thumb lets go, and the bar hides a
-    /// moment later.
+    /// moment later; an edge auto-scroll ends.
     pub(super) fn scroll_release(&mut self, cx: &mut Context<Self>) {
         for kind in [PaneKind::Editor, PaneKind::Reader] {
+            let pane = self.pane_mut(kind);
+            pane.scrolling.drag_at = None;
+            pane.scrolling.auto_last = None;
             if self.pane_mut(kind).scrolling.bar_drag.take().is_some() {
                 self.bar_wake(kind, cx);
                 cx.notify();
@@ -317,12 +341,12 @@ impl NoteView {
     /// While painting: listen to the pointer outside the pane too, while
     /// the pane needs it (see `pointer_anywhere`).
     pub(super) fn watch_pointer(&self, kind: PaneKind, view: WeakEntity<NoteView>, window: &mut Window) {
-        if !self.pane(kind).scrolling.watches_pointer() {
+        if !self.pane(kind).scrolling.watches_pointer() && !self.drags_in(kind) {
             return;
         }
-        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase == gpui::DispatchPhase::Capture {
-                let _ = view.update(cx, |view, cx| view.pointer_anywhere(kind, event, cx));
+                let _ = view.update(cx, |view, cx| view.pointer_anywhere(kind, event, window, cx));
             }
         });
     }
@@ -434,5 +458,57 @@ impl NoteView {
             text_x = text_x + title.width + px(gap);
         }
         let _ = percent.paint(point(text_x, text_y), px(font_size * 1.2), gpui::TextAlign::Left, None, window, cx);
+    }
+}
+
+// ---- Drag-selection auto-scroll ---------------------------------------------
+
+impl NoteView {
+    /// One frame of the edge auto-scroll (called from `render`): while a
+    /// selection is dragged with the pointer at or past the pane's top or
+    /// bottom, the page scrolls (faster the further out) and the
+    /// selection's end follows to the pointer's place on it.
+    pub(super) fn tick_auto_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(kind) = self.selecting else {
+            for pane in [&mut self.editor, &mut self.reader] {
+                pane.scrolling.drag_at = None;
+                pane.scrolling.auto_last = None;
+            }
+            return;
+        };
+        let pane = self.pane_mut(kind);
+        let Some(at) = pane.scrolling.drag_at else { return };
+        let speed = autoscroll::speed(f32::from(at.y), f32::from(pane.viewport.top()), f32::from(pane.viewport.bottom()));
+        if speed == 0.0 {
+            pane.scrolling.auto_last = None;
+            return;
+        }
+        let now = Instant::now();
+        let dt = pane.scrolling.auto_last.map_or(1.0 / 60.0, |last| now.saturating_duration_since(last).as_secs_f32()).min(0.05);
+        let before = pane.scroll;
+        pane.scroll = (pane.scroll + speed * dt).clamp(0.0, pane.max_scroll());
+        if (pane.scroll - before).abs() < 0.01 {
+            // At the page's end: wait for the pointer to move.
+            pane.scrolling.auto_last = None;
+            return;
+        }
+        pane.scrolling.auto_last = Some(now);
+        pane.scroll_target = None;
+        pane.scroll_frame = None;
+        let offset = self.offset_for(kind, at);
+        match kind {
+            PaneKind::Reader => self.read_selection.end = offset,
+            PaneKind::Editor => {
+                // The scroll is this tick's; keep the caret reveal out of it.
+                let (scroll, target) = (self.editor.scroll, self.editor.scroll_target);
+                self.select_to(offset, cx);
+                self.editor.scroll = scroll;
+                self.editor.scroll_target = target;
+            }
+        }
+        if self.visible_mode() == Mode::Split && crate::settings::split_scroll_sync() {
+            self.sync_split(kind);
+        }
+        window.request_animation_frame();
     }
 }

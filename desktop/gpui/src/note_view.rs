@@ -26,6 +26,7 @@ use crate::page::{Page, PageLayout};
 use crate::palette::Palette;
 use crate::read::{self, Context as BuildContext};
 
+mod autoscroll;
 mod momentum;
 mod scrollbar;
 mod scrolling;
@@ -3474,6 +3475,7 @@ impl Render for NoteView {
             }
         }
         self.tick_glides(window);
+        self.tick_auto_scroll(window, cx);
         let palette = self.palette.clone();
         let entity = cx.entity();
         let over_link = self.hover_link.is_some();
