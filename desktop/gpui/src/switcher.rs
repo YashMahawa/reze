@@ -55,6 +55,7 @@ pub fn commands() -> Vec<Candidate> {
         Candidate::command(crate::i18n::tr("Insert image or file…"), "insert_media", String::new()),
         Candidate::command(crate::i18n::tr("Open folder…"), "open_folder", String::new()),
         Candidate::command(crate::i18n::tr("Show or hide the sidebar"), "toggle_sidebar", String::new()),
+        Candidate::command(crate::i18n::tr("Toggle light and dark theme"), "toggle_theme", String::new()),
     ];
     commands.extend(reze_services::shortcuts::SHORTCUTS
         .iter()

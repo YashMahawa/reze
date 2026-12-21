@@ -207,6 +207,12 @@ impl Workspace {
             cx.observe_window_appearance(window, |this: &mut Self, window, cx| this.refresh_palette(window, cx)),
             // The desktop changed which caption buttons it wants.
             window.observe_button_layout_changed(|window, _| window.refresh()),
+            // Leaving the window ends a shortcut recording (GTK's focus-leave).
+            cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+                if !window.is_window_active() && this.recording.take().is_some() {
+                    cx.notify();
+                }
+            }),
             cx.subscribe_in(&filter, window, Self::filter_event),
             cx.subscribe_in(&find, window, Self::find_event),
             cx.subscribe_in(&replace, window, Self::replace_event),
@@ -2165,6 +2171,19 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ZoomOut, window, cx| this.zoom(-1, window, cx)))
             .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.zoom_reset(window, cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleTheme, window, cx| {
+                let now = crate::theme::scheme(&crate::theme::load(), is_dark(window.appearance()));
+                if let Err(error) = crate::theme::save("scheme", serde_json::json!(toggled_scheme(now))) {
+                    this.notify_text(error.to_string(), window, cx);
+                }
+                this.settings_changed(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Copy, window, cx| {
+                let Some(view) = this.current().cloned().filter(|_| !this.modal_open()) else { return };
+                if view.update(cx, |view, cx| view.copy_selected(window, cx)) {
+                    this.notify_text(crate::i18n::tr("Copied"), window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &FocusNext, window, cx| this.move_focus(true, window, cx)))
             .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| this.move_focus(false, window, cx)))
             .children(header)
@@ -2211,6 +2230,13 @@ impl Render for Workspace {
                     // A click on a layer's bare surface leaves focus where it
                     // is (the switcher's field keeps typing), as in GTK.
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    // A recording shortcut row lets go when the pointer
+                    // goes elsewhere (GTK's focus-leave).
+                    .capture_any_mouse_down(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+                        if this.recording.take().is_some() {
+                            cx.notify();
+                        }
+                    }))
                     .absolute()
                     .inset_0()
                     .children(settings)
@@ -3118,6 +3144,18 @@ impl Workspace {
 
 #[allow(dead_code)]
 fn unused(_: Hsla) {}
+
+/// GTK's "Toggle light and dark theme": light goes dark, anything dark
+/// goes light.
+fn toggled_scheme(now: &str) -> &'static str {
+    if now == "light" { "dark" } else { "light" }
+}
+
+#[test]
+fn the_theme_toggle_flips_between_light_and_dark() {
+    assert_eq!(toggled_scheme("light"), "dark");
+    assert_eq!(toggled_scheme("black"), "light");
+}
 
 fn may_autosave_on_close(has_path: bool, autosave: bool) -> bool {
     has_path && autosave

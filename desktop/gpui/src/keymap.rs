@@ -96,8 +96,32 @@ const NAMES: &[(&str, &str)] = &[
     ("Tab", "Tab"),
 ];
 
+/// The character a keypad key types, by GTK's or GPUI's name for it.
+fn keypad(name: &str) -> Option<&str> {
+    let bare = name.strip_prefix("KP_").unwrap_or(name);
+    match bare.to_ascii_lowercase().as_str() {
+        "add" => Some("+"),
+        "subtract" => Some("-"),
+        _ if name.starts_with("KP_") && bare.len() == 1 && bare.starts_with(|c: char| c.is_ascii_digit()) => Some(bare),
+        _ => None,
+    }
+}
+
+/// The keypad's twin of a combination on "+" or "-", which GPUI names
+/// "add" and "subtract" (GTK binds `KP_Add` and `KP_Subtract` too).
+pub fn keypad_twin(combo: &Combo) -> Option<Combo> {
+    let key = match combo.key.as_str() {
+        "+" => "add",
+        "-" => "subtract",
+        _ => return None,
+    };
+    let mut twin = combo.clone();
+    twin.key = key.into();
+    Some(twin)
+}
+
 /// A GTK accelerator ("<Control><Shift>Page_Up") as a combination; None
-/// for keys the shared table has no name for (keypad keys, Super).
+/// for keys the shared table has no name for (Super, other keypad keys).
 pub fn from_accel(accel: &str) -> Option<Combo> {
     let mut rest = accel.trim();
     let (mut ctrl, mut alt, mut shift) = (false, false, false);
@@ -111,7 +135,7 @@ pub fn from_accel(accel: &str) -> Option<Combo> {
         }
         rest = tail;
     }
-    let key = NAMES.iter().find(|(_, gtk)| gtk.eq_ignore_ascii_case(rest)).map_or(rest, |(ours, _)| *ours);
+    let key = keypad(rest).unwrap_or_else(|| NAMES.iter().find(|(_, gtk)| gtk.eq_ignore_ascii_case(rest)).map_or(rest, |(ours, _)| *ours));
     let mut combo = Combo::parse(key)?;
     combo.ctrl = ctrl;
     combo.alt = alt;
@@ -145,7 +169,7 @@ pub fn from_keystroke(keystroke: &gpui::Keystroke) -> Option<Combo> {
         "escape" => "Esc",
         "tab" => "Tab",
         "shift" | "control" | "alt" | "platform" | "function" | "cmd" | "ctrl" => return None,
-        other => other,
+        other => keypad(other).unwrap_or(other),
     };
     let mut combo = Combo::parse(key)?;
     combo.ctrl = if cfg!(target_os = "macos") { modifiers.platform } else { modifiers.control };
@@ -165,7 +189,10 @@ mod tests {
             assert_eq!(to_accel(&combo), accel);
         }
         assert_eq!(from_accel("<Control>t").map(|combo| combo.label()).as_deref(), Some("Ctrl+T"));
-        assert!(from_accel("<Control>KP_Add").is_none());
+        assert_eq!(from_accel("<Control>KP_Add"), from_accel("<Control>plus"));
+        assert_eq!(from_accel("<Control>KP_0"), from_accel("<Control>0"));
+        let minus = from_accel("<Control>minus").unwrap();
+        assert_eq!(keypad_twin(&minus).map(|twin| crate::actions::keystroke(&twin)).as_deref(), Some("secondary-subtract"));
     }
 
     #[test]

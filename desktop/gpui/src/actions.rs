@@ -125,6 +125,10 @@ pub fn bind(cx: &mut App) {
             if let Some(action) = app_action(shortcut.id) {
                 let keys_text = keystroke(&combo).replace("secondary", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" });
                 keys.push(KeyBinding::load(&keys_text, action, None, false, None, cx).ok());
+                if let (Some(twin), Some(action)) = (crate::keymap::keypad_twin(&combo), app_action(shortcut.id)) {
+                    let keys_text = keystroke(&twin).replace("secondary", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" });
+                    keys.push(KeyBinding::load(&keys_text, action, None, false, None, cx).ok());
+                }
             }
         }
     }
@@ -154,6 +158,11 @@ pub fn bind(cx: &mut App) {
         key(cx, "shift-tab", Untab, editor),
         key(cx, "secondary-a", SelectAll, editor),
         key(cx, "secondary-c", Copy, editor),
+        key(cx, "secondary-insert", Copy, editor),
+        // With focus elsewhere in the window, the note's selection still
+        // copies (GTK's window-wide Ctrl+C); text fields copy their own.
+        key(cx, "secondary-c", Copy, Some("Workspace")),
+        key(cx, "secondary-insert", Copy, Some("Workspace")),
         key(cx, "secondary-x", Cut, editor),
         key(cx, "secondary-v", Paste, editor),
         key(cx, "secondary-z", Undo, editor),

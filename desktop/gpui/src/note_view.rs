@@ -3439,6 +3439,17 @@ impl NoteView {
         }
     }
 
+    /// Copy what is selected, for Ctrl+C pressed outside the note; false
+    /// when nothing is.
+    pub fn copy_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let selected = if self.visible_mode() == Mode::Read { &self.read_selection } else { &self.selection };
+        if selected.is_empty() {
+            return false;
+        }
+        self.copy(&Copy, window, cx);
+        true
+    }
+
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         let text = if self.visible_mode() == Mode::Read {
             let range = ordered(self.read_selection.clone());
