@@ -2252,7 +2252,9 @@ impl NoteView {
                 cx.assets = Some(&document.assets);
             }
             cx.zoom = self.zoom;
-            cx.column = key.breaks as f32;
+            // Figures and web cards fill the column as it is now; equations
+            // break at the key's 16 px step.
+            cx.column = if key.breaks > 0 { key.breaks as f32 } else { width.floor().max(0.0) };
             cx.reveal = key.reveal.clone();
             cx.folded = key.folded.clone();
             cx.toggled = self.toggled.clone();

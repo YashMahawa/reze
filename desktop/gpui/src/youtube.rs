@@ -168,6 +168,11 @@ pub fn card_svg(id: &str, title: &str, picture: Option<&[u8]>, previews: bool) -
     )
 }
 
+/// How much larger than the screen's 100% the reading text is set.
+fn reading_zoom(text_percent: f64, system_scale: f64) -> f64 {
+    (text_percent / 100.0 * system_scale).clamp(0.25, 4.0)
+}
+
 thread_local! {
     static CARDS: std::cell::RefCell<HashMap<(String, String, bool, bool), Arc<Png>>> = std::cell::RefCell::new(HashMap::new());
 }
@@ -195,13 +200,22 @@ pub fn card(target: &str, title: &str) -> Option<(Arc<Png>, (f32, f32))> {
         cards.insert(key, png.clone());
         Some(png)
     })?;
-    let (width, height) = smd_document::editing::youtube_card_size(smd_document::editing::YOUTUBE_CARD_MAX_WIDTH, 1.0);
+    // The widest a card gets follows Text size (GTK's `reading_zoom`).
+    let zoom = reading_zoom(crate::reading::text_percent(), crate::theme::system_text_scale());
+    let (width, height) = smd_document::editing::youtube_card_size(f64::INFINITY, zoom);
     Some((png, (width as f32, height as f32)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cards_grow_with_the_text_size() {
+        assert_eq!(reading_zoom(100.0, 1.0), 1.0);
+        assert_eq!(reading_zoom(150.0, 1.0), 1.5);
+        assert_eq!(reading_zoom(1000.0, 2.0), 4.0);
+    }
 
     #[test]
     fn card_draws_offline_and_with_a_thumbnail() {

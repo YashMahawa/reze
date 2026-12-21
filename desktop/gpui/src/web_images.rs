@@ -31,11 +31,11 @@ pub enum Shown {
 }
 
 thread_local! {
-    static CARDS: std::cell::RefCell<HashMap<(String, String, bool, [u8; 9]), Arc<Png>>> = std::cell::RefCell::new(HashMap::new());
+    static CARDS: std::cell::RefCell<HashMap<(String, String, bool, [u8; 9], u32), Arc<Png>>> = std::cell::RefCell::new(HashMap::new());
 }
 
 /// The picture for `target` when it is a web address, else `None`.
-pub fn shown(target: &str, alt: &str, palette: &crate::palette::Palette, em: f32) -> Option<Shown> {
+pub fn shown(target: &str, alt: &str, palette: &crate::palette::Palette, em: f32, column: f32) -> Option<Shown> {
     let url = smd_portable::web_image_url(target)?;
     let dir = smd_portable::web_image_dir()?;
     let failed = match smd_portable::request_web_image(dir, &url, enabled(), |job| {
@@ -49,7 +49,8 @@ pub fn shown(target: &str, alt: &str, palette: &crate::palette::Palette, em: f32
         smd_portable::WebImage::Cached(path) => return Some(Shown::File(path)),
         smd_portable::WebImage::Placeholder { failed } => failed,
     };
-    let width = 640.0;
+    // As wide as the reading column (640 while it is not known).
+    let width = if column > 0.0 { f64::from(column.floor()) } else { 640.0 };
     let hex = |color| {
         let [r, g, b] = crate::palette::Palette::bytes(color);
         format!("#{r:02x}{g:02x}{b:02x}")
@@ -58,7 +59,7 @@ pub fn shown(target: &str, alt: &str, palette: &crate::palette::Palette, em: f32
         let [a, b, c] = [palette.surface_high, palette.text, palette.muted].map(crate::palette::Palette::bytes);
         [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]
     };
-    let key = (url.clone(), alt.to_owned(), failed, colors);
+    let key = (url.clone(), alt.to_owned(), failed, colors, width as u32);
     let card = smd_portable::web_image_card_text(&url, alt, failed, crate::i18n::tr("Image could not be loaded"));
     let svg = smd_portable::web_image_card(&card, width, f64::from(em), &hex(palette.surface_high), &hex(palette.text), &hex(palette.muted));
     let size = crate::render_cache::natural_size(&svg)?;

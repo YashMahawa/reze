@@ -129,6 +129,24 @@ pub struct Context<'a> {
     pub folded: Vec<std::ops::Range<usize>>,
 }
 
+/// GTK's `MAX_PICTURE_HEIGHT`: no picture or diagram is taller at 100%.
+const MAX_PICTURE_HEIGHT: f32 = 950.0;
+
+/// A picture's size held to the tallest one shown, keeping its shape.
+fn capped((w, h): (f32, f32)) -> (f32, f32) {
+    if h > MAX_PICTURE_HEIGHT {
+        (w * MAX_PICTURE_HEIGHT / h, MAX_PICTURE_HEIGHT)
+    } else {
+        (w, h)
+    }
+}
+
+#[test]
+fn tall_pictures_stop_at_950() {
+    assert_eq!(capped((800.0, 600.0)), (800.0, 600.0));
+    assert_eq!(capped((500.0, 1900.0)), (250.0, 950.0));
+}
+
 /// A deck's Previous, Next and dot links: `reze-step:<deck>:<step>`.
 pub const STEP_LINK: &str = "reze-step:";
 
@@ -352,12 +370,13 @@ impl<'a> Context<'a> {
     fn picture_titled_inner(&mut self, target: &str, title: &str) -> Option<(BoxContent, (f32, f32))> {
         // Measuring off-screen steps must never initiate a network request.
         if self.measuring && smd_portable::web_image_url(target).is_some() { return None; }
-        if let Some((png, natural)) = crate::youtube::card(target, title) {
-            return Some((BoxContent::Image(crate::pictures::png(&png)), natural));
+        if let Some((png, (w, h))) = crate::youtube::card(target, title) {
+            // The view's zoom magnifies a card as it does every picture.
+            return Some((BoxContent::Image(crate::pictures::png(&png)), (w * self.zoom, h * self.zoom)));
         }
-        match crate::web_images::shown(target, title, self.palette, self.size) {
+        match crate::web_images::shown(target, title, self.palette, self.size, self.column) {
             Some(crate::web_images::Shown::File(path)) => self.picture(&path.to_string_lossy()),
-            Some(crate::web_images::Shown::Card(png, natural)) => Some((BoxContent::Image(crate::pictures::png(&png)), natural)),
+            Some(crate::web_images::Shown::Card(png, (w, h))) => Some((BoxContent::Image(crate::pictures::png(&png)), (w * self.zoom, h * self.zoom))),
             None => self.picture(target),
         }
     }
@@ -394,7 +413,8 @@ impl<'a> Context<'a> {
                 self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: embedded.is_none().then(|| key.path.clone()), target: None }));
                 // Pictures are drawn at their own size in points (2× ones halve).
                 let density = if w > 1600.0 { 2.0 } else { 1.0 };
-                Some((BoxContent::Image(Some(image)), (w * self.zoom / density, h * self.zoom / density)))
+                let (w, h) = capped((w / density, h / density));
+                Some((BoxContent::Image(Some(image)), (w * self.zoom, h * self.zoom)))
             }
             Got::Failed => None,
             Got::Missing => {
@@ -421,7 +441,10 @@ impl<'a> Context<'a> {
                 let title = crate::i18n::tr(if language.eq_ignore_ascii_case("mermaid") { "Mermaid diagram" } else { "Diagram" });
                 self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: Some(svg.clone()), pass, path: None, target: None }));
                 let natural = (svg.natural.0, svg.natural.1);
-                let (w, h) = crate::visual::fit_block(language, natural, f64::from(width), 1400.0);
+                // The caller's width, or the column when that is wider: the
+                // page narrows a figure that does not fit.
+                let room = f64::from(width.max(self.column));
+                let (w, h) = crate::visual::fit_block(language, natural, room, f64::from(MAX_PICTURE_HEIGHT));
                 // Match the drag preview, including the natural-size cap on
                 // portrait diagrams. Rasterize only at the settled zoom.
                 // Keep a stable base image across zoom levels. Only visible
