@@ -47,6 +47,45 @@ fn portable_picture<'a>(assets: Option<&'a std::collections::BTreeMap<String, St
     Some((render_cache::FileKey { path, stamp }, data))
 }
 
+/// An inline `data:image/...;base64,` picture (GTK's `Image::Embedded`):
+/// keyed by a hash of the URI, with the file name's extension its type
+/// asks for (an SVG is drawn as a figure), decoded off the main thread by
+/// the render cache as a portable note's assets are.
+fn inline_picture(target: &str) -> Option<(render_cache::FileKey, &str)> {
+    use std::hash::{Hash, Hasher};
+    let data = target.trim();
+    let (header, _) = data.split_once(',')?;
+    let extension = match header.strip_prefix("data:")?.strip_suffix(";base64")? {
+        // The types `smd_portable::image_bytes` decodes.
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/avif" => "avif",
+        "image/svg+xml" => "svg",
+        _ => return None,
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    data.hash(&mut hasher);
+    let hash = hasher.finish();
+    let path = PathBuf::from(format!("/.reze-embedded/{hash:016x}/inline.{extension}"));
+    let stamp = render_cache::Stamp::embedded(hash, data.len());
+    Some((render_cache::FileKey { path, stamp }, data))
+}
+
+#[test]
+fn inline_data_pictures_are_keyed_by_their_type() {
+    let (key, data) = inline_picture(" data:image/svg+xml;base64,PHN2Zy8+ ").unwrap();
+    assert_eq!(data, "data:image/svg+xml;base64,PHN2Zy8+");
+    assert!(key.path.extension().is_some_and(|ext| ext == "svg"), "drawn as a figure");
+    let (png, _) = inline_picture("data:image/png;base64,AAAA").unwrap();
+    assert!(png.path.to_string_lossy().ends_with("/inline.png"));
+    assert_ne!(png.path, inline_picture("data:image/png;base64,AAAB").unwrap().0.path, "one entry per picture");
+    assert!(inline_picture("data:text/html;base64,AAAA").is_none());
+    assert!(inline_picture("data:image/png,raw").is_none(), "only base64, as smd_portable::image_bytes");
+    assert!(inline_picture("pictures/a.png").is_none());
+}
+
 /// What a page is built with.
 pub struct Context<'a> {
     pub palette: &'a Palette,
@@ -303,7 +342,7 @@ impl<'a> Context<'a> {
 
     /// A picture by its target: its image and natural size, when it can be read.
     pub fn picture(&mut self, target: &str) -> Option<(BoxContent, (f32, f32))> {
-        let (key, embedded) = match portable_picture(self.assets, target) {
+        let (key, embedded) = match portable_picture(self.assets, target).or_else(|| inline_picture(target)) {
             Some((key, data)) => (key, Some(data)),
             None => {
                 let path = crate::layout::picture_path(target, self.folder.as_deref())?;
