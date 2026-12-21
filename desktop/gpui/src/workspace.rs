@@ -61,6 +61,7 @@ pub struct Workspace {
     more_open: bool,
     repair: Option<(Entity<crate::repair_panel::RepairPanel>, Subscription)>,
     /// The picture and diagram viewer, while open.
+    picture_load: Option<gpui::Task<()>>,
     viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
     /// A step deck presented full screen (GTK's presenter), and whether
     /// presenting made the window full screen (Esc puts it back).
@@ -157,6 +158,7 @@ impl Workspace {
             untitled: 0,
             switcher: None,
             folder_search: None,
+            picture_load: None,
             viewer: None,
             presenter: None,
             recording: None,
@@ -272,6 +274,10 @@ impl Workspace {
     }
 
     pub fn open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::pictures::viewer_path(path) {
+            self.open_picture(path.to_path_buf(), window, cx);
+            return;
+        }
         let same = |other: &Path| other == path || (other.canonicalize().ok().is_some() && other.canonicalize().ok() == path.canonicalize().ok());
         if let Some(index) = self.tabs.iter().position(|tab| tab.read(cx).path.as_deref().is_some_and(same)) {
             self.activate(index, window, cx);
@@ -537,10 +543,7 @@ impl Workspace {
                 // A linked picture opens in the viewer, in its own colours.
                 // Other files are never launched from a note.
                 if let Some(path) = crate::links::resolve_file(&source, &root, &relative) {
-                    let image = std::fs::read(&path).ok().and_then(|bytes| crate::pictures::decode(&bytes));
-                    let title = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    let viewable = std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: None, pass: None, path: Some(path), target: None });
-                    self.open_viewer(viewable, image, None, window, cx);
+                    self.open_picture(path, window, cx);
                     return;
                 }
                 let handle = window.window_handle();
@@ -1720,7 +1723,7 @@ impl Render for Workspace {
                     this.finish_close_prompt(unsaved::ESCAPE, window, cx);
                 } else if this.pdf_review.is_some() {
                     this.finish_pdf_review(0, window, cx);
-                } else if this.viewer.take().is_some() {
+                } else if this.picture_load.take().is_some() || this.viewer.take().is_some() {
                     this.focus_note(window, cx);
                     cx.notify();
                 } else if this.close_presenter(window, cx) {
@@ -2148,8 +2151,24 @@ impl Workspace {
     }
 
     /// The immersive viewer over the whole window, as GTK's.
+    fn open_picture(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        // A second request or Escape drops the previous task. On launch the
+        // workspace has time to establish a host tab before the viewer opens.
+        self.picture_load = Some(cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx.background_executor().spawn(async move { crate::pictures::for_viewer(path) }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.picture_load = None;
+                match loaded {
+                    Some((view, image)) => this.open_viewer(view, image, None, window, cx),
+                    None => this.notify_text(crate::i18n::tr("The picture could not be read."), window, cx),
+                }
+            });
+        }));
+    }
+
     fn open_viewer(&mut self, view: std::sync::Arc<crate::page::Viewable>, image: Option<std::sync::Arc<gpui::RenderImage>>, note: Option<gpui::WeakEntity<NoteView>>, window: &mut Window, cx: &mut Context<Self>) {
         let palette = self.palette.clone();
+        self.picture_load = None;
         let target = view.target.clone().filter(|_| note.is_some());
         let viewer = cx.new(|cx| crate::viewer::Viewer::new(palette, view, image, target.is_some(), cx));
         let subscription = cx.subscribe_in(&viewer, window, move |this, _, event: &crate::viewer::ViewerEvent, window, cx| match event {

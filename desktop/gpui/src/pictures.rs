@@ -192,3 +192,53 @@ fn draw_icon(svg: &str, ink: [u8; 3], size: u32) -> Option<Arc<RenderImage>> {
     }
     Some(frame(rgba))
 }
+
+/// GTK opens a picture over the current note. Portable embeds omit BMP,
+/// which the standalone viewer can still decode.
+pub fn viewer_path(path: &std::path::Path) -> bool {
+    crate::paste::is_picture(path) || path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bmp"))
+}
+
+/// Read a local picture off the UI thread, retaining SVG geometry for zoom.
+pub fn for_viewer(path: std::path::PathBuf) -> Option<(Arc<crate::page::Viewable>, Option<Arc<RenderImage>>)> {
+    use std::hash::{Hash, Hasher};
+    let meta = path.metadata().ok()?;
+    if !meta.is_file() || meta.len() > smd_portable::MAX_FILE as u64 {
+        return None;
+    }
+    let bytes = std::fs::read(&path).ok()?;
+    let (svg, image) = if path.extension()?.eq_ignore_ascii_case("svg") {
+        let text = String::from_utf8(bytes).ok()?;
+        let natural = crate::render_cache::natural_size(&text)?;
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hash);
+        let svg = crate::render_cache::Svg { text, natural, id: hash.finish() };
+        (Some(Arc::new(svg)), None)
+    } else {
+        (None, Some(decode(&bytes)?))
+    };
+    let title = path.file_name()?.to_string_lossy().into_owned().into();
+    let view = crate::page::Viewable { title, svg, pass: None, path: Some(path), target: None };
+    Some((Arc::new(view), image))
+}
+
+#[test]
+fn picture_paths_open_in_the_viewer_and_keep_vector_geometry() {
+    use std::path::Path;
+    for name in ["X.PNG", "a.jpeg", "x.WeBp", "a.gif", "a.bmp", "a.svg"] {
+        assert!(viewer_path(Path::new(name)));
+    }
+    assert!(!viewer_path(Path::new("notes.png.md")));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plot.SVG");
+    std::fs::write(&path, r#"<svg xmlns="http://www.w3.org/2000/svg" width="37" height="22"/>"#).unwrap();
+    let (view, image) = for_viewer(path.clone()).unwrap();
+    assert_eq!(view.svg.as_ref().unwrap().natural, (37.0, 22.0));
+    assert!(image.is_none());
+    std::fs::write(&path, "broken").unwrap();
+    assert!(for_viewer(path).is_none());
+    let png = dir.path().join("sample.png");
+    image::RgbaImage::new(21, 33).save(&png).unwrap();
+    let (_, bitmap) = for_viewer(png).unwrap();
+    assert_eq!(pixel_size(&bitmap.unwrap()), (21.0, 33.0));
+}
