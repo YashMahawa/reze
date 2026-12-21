@@ -167,15 +167,24 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
             CardKind::Callout { accent, icon, icon_size } => {
                 rect(&mut svg, x, *y, *w, *h, card.fill, 14.0);
                 let (stroke, _) = color(*accent);
-                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="14" fill="none" stroke="{stroke}" stroke-opacity="0.35"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
+                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="14" fill="none" stroke="{stroke}" stroke-opacity="0.36"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
                 rect(&mut svg, x, *y + 12.0, 4.0, (*h - 24.0).max(1.0), *accent, 2.0);
                 if let Some(picture) = icon.and_then(|icon| crate::pictures::icon(icon, crate::palette::Palette::bytes(*accent), (*icon_size * 2.0) as u32)) {
-                    image(&mut svg, x + crate::page::CARD_PAD + 7.0, y + crate::page::CARD_PAD + 5.0, *icon_size, *icon_size, &picture);
+                    // Centred on the title's first line, as on screen.
+                    let first = layout.items.get(layout.items.partition_point(|item| item.y < *y));
+                    let line = first.and_then(|item| match &item.placed {
+                        Placed::Text(lines) => lines.first().and_then(|(_, text)| text.lines.first()),
+                        _ => None,
+                    }).map_or(*icon_size * 1.5, |line| line.height);
+                    let top = first.map_or(y + crate::page::CARD_PAD, |item| item.y) + (line - *icon_size) / 2.0 + 0.5;
+                    image(&mut svg, x + crate::page::CARD_PAD + 7.0, top, *icon_size, *icon_size, &picture);
                 }
             }
             CardKind::Quote { accent } => {
                 rect(&mut svg, x, *y, *w, *h, card.fill, 14.0);
-                rect(&mut svg, x, *y + 12.0, 4.0, (*h - 24.0).max(1.0), *accent, 2.0);
+                let (stroke, _) = color(*accent);
+                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="14" fill="none" stroke="{stroke}" stroke-opacity="0.3"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
+                rect(&mut svg, x, *y + 12.0, 4.0, (*h - 24.0).max(1.0), Hsla { a: 0.5, ..*accent }, 2.0);
             }
             CardKind::Code { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 14.0),
             CardKind::Properties { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),

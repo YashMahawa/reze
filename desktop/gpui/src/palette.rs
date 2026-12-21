@@ -122,20 +122,6 @@ impl Palette {
         let rgba = color.to_rgb();
         [(rgba.r * 255.0).round() as u8, (rgba.g * 255.0).round() as u8, (rgba.b * 255.0).round() as u8]
     }
-
-    /// A callout's accent by kind, as Read and Live tint callouts.
-    pub fn callout(&self, kind: &str) -> Hsla {
-        let value = match crate::read::callout_family(kind) {
-            "tip" | "success" => if self.dark { 0x7dd3a8 } else { 0x0a6249 },
-            "warning" => if self.dark { 0xfdba74 } else { 0x9a3412 },
-            "error" => if self.dark { 0xffb4ab } else { 0xba1a1a },
-            "question" => if self.dark { 0xc4b5fd } else { 0x5b3fd0 },
-            "example" => if self.dark { 0xd8b4fe } else { 0x7e22ce },
-            "quote" => return self.muted,
-            _ => return self.primary,
-        };
-        color(value)
-    }
 }
 
 fn theme_pattern(value: &Value, scheme: &str) -> Option<Pattern> {

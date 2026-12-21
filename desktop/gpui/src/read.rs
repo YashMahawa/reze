@@ -503,7 +503,7 @@ pub fn callout_icon(kind: &str) -> &'static str {
 
 /// A callout's fill: its accent over the paper.
 pub fn callout_fill(palette: &Palette, accent: Hsla) -> Hsla {
-    mix(palette.surface, accent, if palette.dark { 0.12 } else { 0.08 })
+    mix(palette.surface, accent, 0.08)
 }
 
 pub fn mix(a: Hsla, b: Hsla, amount: f32) -> Hsla {
@@ -643,6 +643,17 @@ pub fn build_blocks(markdown: &str, blocks: &[Block], cx: &mut Context) -> Page 
         properties_card(&mut builder, &properties);
     }
     render_blocks(&mut builder, blocks, None);
+    // GTK's `close_callout`: 1.55em outside a callout.
+    let gap = 1.55 * builder.cx.size;
+    let spans = builder.page.card_spans();
+    for (card, span) in spans.into_iter().enumerate() {
+        if let (Some((first, last, ..)), CardKind::Callout { .. }) = (span, &builder.page.cards[card].kind) {
+            let above = &mut builder.page.items[first].above;
+            *above = above.max(gap);
+            let below = &mut builder.page.items[last].below;
+            *below = below.max(gap);
+        }
+    }
     builder.page
 }
 
@@ -696,8 +707,8 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
             builder.callout_title = true;
         } else if block.quote_depth > 0 && builder.card == base {
             let palette = builder.cx.palette;
-            let fill = mix(palette.surface, palette.muted, if palette.dark { 0.10 } else { 0.06 });
-            builder.page.cards.push(Card { kind: CardKind::Quote { accent: Palette::alpha(palette.muted, 0.7) }, fill, parent: base });
+            let fill = mix(palette.surface, palette.muted, 0.05);
+            builder.page.cards.push(Card { kind: CardKind::Quote { accent: palette.muted }, fill, parent: base });
             builder.card = Some(builder.page.cards.len() - 1);
         } else if block.quote_depth == 0 && builder.card.is_some() && builder.card != base && !matches!(builder.page.cards[builder.card.unwrap()].kind, CardKind::Callout { .. }) {
             builder.card = base;
@@ -1040,7 +1051,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     let mut part_look = look.clone();
                     if in_title {
                         part_look.weight = FontWeight(820.0);
-                        part_look.size = base.size * 0.92;
+                        part_look.size = base.size * 0.89;
                         if let Some(card) = builder.card {
                             if let CardKind::Callout { accent, .. } = builder.page.cards[card].kind {
                                 part_look.color = accent;

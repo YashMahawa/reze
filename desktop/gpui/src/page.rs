@@ -599,6 +599,16 @@ pub struct PageLayout {
 }
 
 pub const CARD_PAD: f32 = 16.0;
+
+/// A card's padding above and below its content: GTK's `close_callout`
+/// (13 and 14 px, plus the callout's last child's .3em), else `CARD_PAD`.
+pub fn card_pads(kind: &CardKind) -> (f32, f32) {
+    match kind {
+        CardKind::Callout { icon_size, .. } => (13.0, 14.0 + 0.3 * icon_size / (1.15 * 0.89)),
+        CardKind::Quote { .. } => (13.0, 14.0),
+        _ => (CARD_PAD, CARD_PAD),
+    }
+}
 /// GTK's picture frame corner.
 pub const FRAME_RADIUS: f32 = 12.0;
 pub(crate) const CELL_PAD_X: f32 = 12.0;
@@ -657,18 +667,18 @@ impl Page {
                 gap = gap.max(12.0);
             }
             if closes {
-                y += CARD_PAD;
                 if let Some(prev) = previous_card {
+                    y += card_pads(&self.cards[prev].kind).1;
                     if let Some(parent) = self.cards[prev].parent {
                         if item.card != Some(parent) && !is_child_of(item.card, Some(parent)) {
-                            y += CARD_PAD;
+                            y += card_pads(&self.cards[parent].kind).1;
                         }
                     }
                 }
             }
             y += gap;
             if opens {
-                y += CARD_PAD;
+                y += item.card.map_or(CARD_PAD, |card| card_pads(&self.cards[card].kind).0);
                 if matches!(item.card.map(|i| &self.cards[i].kind), Some(CardKind::StepDeck { .. })) {
                     y += 20.0;
                 }
@@ -708,9 +718,9 @@ impl Page {
             previous_card = item.card;
         }
         if let Some(prev) = previous_card {
-            y += CARD_PAD;
-            if self.cards[prev].parent.is_some() {
-                y += CARD_PAD;
+            y += card_pads(&self.cards[prev].kind).1;
+            if let Some(parent) = self.cards[prev].parent {
+                y += card_pads(&self.cards[parent].kind).1;
             }
         }
         out.height = y + previous_below.min(24.0);
@@ -718,8 +728,9 @@ impl Page {
         for (card, span) in bounds.into_iter().enumerate() {
             let Some((first, last, min_left, min_right)) = span else { continue };
             let extra_top = if matches!(self.cards[card].kind, CardKind::StepDeck { .. }) { 20.0 } else { 0.0 };
-            let top = out.items[first].y - CARD_PAD - extra_top;
-            let bottom = out.items[last].y + out.items[last].height + CARD_PAD;
+            let (pad_top, pad_bottom) = card_pads(&self.cards[card].kind);
+            let top = out.items[first].y - pad_top - extra_top;
+            let bottom = out.items[last].y + out.items[last].height + pad_bottom;
             let left = (min_left - CARD_PAD).max(0.0);
             let right_margin = (min_right - CARD_PAD).max(0.0);
             out.cards.push((card, left, top, (width - left - right_margin).max(0.0), bottom - top));
@@ -727,7 +738,7 @@ impl Page {
         out
     }
 
-    fn card_spans(&self) -> Vec<Option<(usize, usize, f32, f32)>> {
+    pub(crate) fn card_spans(&self) -> Vec<Option<(usize, usize, f32, f32)>> {
         // Track every card's span including any nested cards (parents paint first).
         let mut bounds: Vec<Option<(usize, usize, f32, f32)>> = vec![None; self.cards.len()];
         for (index, item) in self.items.iter().enumerate() {
@@ -1427,7 +1438,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
         let bounds = Bounds::new(at(*x, *y), size(px(*w), px(*h)));
         match &card.kind {
             CardKind::Callout { accent, icon, icon_size } => {
-                window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(Hsla { a: 0.35, ..*accent }));
+                window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(Hsla { a: 0.36, ..*accent }));
                 paint_callout_bar(bounds, *accent, window);
                 if let Some(svg) = icon {
                     let ink = crate::palette::Palette::bytes(*accent);
@@ -1455,8 +1466,9 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 }
             }
             CardKind::Quote { accent } => {
-                window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)));
-                paint_callout_bar(bounds, *accent, window);
+                // A plain quote is quieter (GTK: border .3, bar .5).
+                window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(Hsla { a: 0.3, ..*accent }));
+                paint_callout_bar(bounds, Hsla { a: 0.5, ..*accent }, window);
             }
             CardKind::Code { fill, border } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(*border));
@@ -1900,4 +1912,15 @@ fn long_decks_scrub_to_nearest_step_and_clamp_outside() {
     assert_eq!(scrub_step(0.49, 17, false), 8);
     assert_eq!(scrub_step(1.4, 17, false), 16);
     assert_eq!(scrub_step(0.25, 17, true), 12);
+}
+
+#[test]
+fn callouts_and_quotes_take_gtk_padding() {
+    let ink: Hsla = gpui::black();
+    let em = 18.0;
+    let (top, bottom) = card_pads(&CardKind::Callout { accent: ink, icon: None, icon_size: callout_icon_size(em) });
+    assert_eq!(top, 13.0);
+    assert!((bottom - (14.0 + 0.3 * em)).abs() < 1e-4);
+    assert_eq!(card_pads(&CardKind::Quote { accent: ink }), (13.0, 14.0));
+    assert_eq!(card_pads(&CardKind::Code { fill: ink, border: ink }), (CARD_PAD, CARD_PAD));
 }

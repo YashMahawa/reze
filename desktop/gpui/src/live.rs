@@ -162,8 +162,8 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 card_ranges.push((range.clone(), page.cards.len() - 1));
             }
             LiveDecoration::Quote(range) => {
-                let fill = read::mix(palette.surface, palette.muted, if palette.dark { 0.10 } else { 0.06 });
-                page.cards.push(Card { kind: CardKind::Quote { accent: Palette::alpha(palette.muted, 0.7) }, fill, parent: None });
+                let fill = read::mix(palette.surface, palette.muted, 0.05);
+                page.cards.push(Card { kind: CardKind::Quote { accent: palette.muted }, fill, parent: None });
                 card_ranges.push((range.clone(), page.cards.len() - 1));
             }
             LiveDecoration::HeadingRule(range) => heading_rules.push(range.clone()),
@@ -748,7 +748,7 @@ fn apply(look: &mut Look, style: LiveStyle, palette: &Palette, flavor: Flavor, e
         }
         LiveStyle::CalloutTitle => {
             look.weight = FontWeight(820.0);
-            look.size = em * 0.92;
+            look.size = em * 0.89;
         }
         _ => {}
     }
