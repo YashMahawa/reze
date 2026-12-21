@@ -68,6 +68,10 @@ pub struct Workspace {
     /// The workspace's root; `folder` is what the list shows, at or below it.
     root: Option<PathBuf>,
     files: folder_tree::FolderState,
+    /// Each tab's own folder list (root and folder shown), and the tab the
+    /// list shows now.
+    places: std::collections::HashMap<gpui::EntityId, (PathBuf, PathBuf)>,
+    located: Option<gpui::EntityId>,
     filter: Entity<TextField>,
     find: Entity<TextField>,
     replace: Entity<TextField>,
@@ -241,6 +245,8 @@ impl Workspace {
             folder: None,
             root: None,
             files: Default::default(),
+            places: Default::default(),
+            located: None,
             filter,
             find,
             replace,
@@ -321,10 +327,10 @@ impl Workspace {
         if this.tabs.is_empty() {
             this.new_note(window, cx);
         }
-        let folder = folder.or_else(|| this.tabs.first().and_then(|tab| tab.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf)));
         if let Some(folder) = folder {
             this.set_folder(folder, cx);
         }
+        this.follow_location(cx);
         this.style_fields(cx);
         this
     }
@@ -532,6 +538,10 @@ impl Workspace {
         self.record_view_place(&view, cx);
         self.placed.remove(&view.entity_id());
         self.tab_subscriptions.remove(&view.entity_id());
+        self.places.remove(&view.entity_id());
+        if self.located == Some(view.entity_id()) {
+            self.located = None;
+        }
         if let Some(path) = view.read(cx).path.clone() {
             crate::closed_tabs::closed(path);
         }
@@ -710,7 +720,7 @@ impl Workspace {
                                 if this.folder.as_ref().is_some_and(|folder| path.starts_with(folder)) {
                                     this.rescan_folder(cx);
                                 }
-                                this.open_path(&path, window, cx);
+                                this.open_within(&path, window, cx);
                                 if let Some(opened) = this.current().cloned() {
                                     // A named heading outranks where the
                                     // note was last read.
@@ -808,6 +818,8 @@ impl Workspace {
     // ---- Folder ---------------------------------------------------------------
 
     fn set_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        self.keep_location();
+        self.located = self.current().map(Entity::entity_id);
         self.folder = Some(folder.clone());
         self.root = Some(folder.clone());
         for tab in &self.tabs {
@@ -1951,6 +1963,7 @@ impl Render for Workspace {
         self.follow_study(window, cx);
         self.follow_modal(window, cx);
         self.restore_place(cx);
+        self.follow_location(cx);
         self.follow_repairable(cx);
         let modal = self.modal_open();
         let p = self.palette.clone();
@@ -2873,7 +2886,7 @@ impl Workspace {
             this.folder_search = None;
             window.focus(&this.focus, cx);
             if let crate::folder_search::SearchEvent::Open(hit) = event {
-                this.open_path(&hit.path, window, cx);
+                this.open_within(&hit.path, window, cx);
                 if let Some(view) = this.current().cloned() {
                     let span = hit.span.clone();
                     view.update(cx, |view, cx| view.select_range(span, cx));
@@ -2917,7 +2930,7 @@ impl Workspace {
             window.focus(&this.focus, cx);
             if let SwitcherEvent::Chosen(choice) = event {
                 match choice {
-                    Choice::Note(path) => this.open_path(path, window, cx),
+                    Choice::Note(path) => this.open_within(path, window, cx),
                     Choice::Command(id) => {
                         if let Some(action) = crate::actions::app_action(id) {
                             window.dispatch_action(action, cx);

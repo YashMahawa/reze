@@ -247,6 +247,105 @@ fn save_expanded(cx: &gpui::App) {
         .detach();
 }
 
+// ---- Which folder a tab shows --------------------------------------------
+
+/// GTK's `location_for`: a note's own folder, inside the workspace `root`
+/// when it belongs to it. Returns the root and the folder shown.
+fn location_for(root: Option<&Path>, note: &Path) -> Option<(PathBuf, PathBuf)> {
+    let folder = note.parent()?.to_path_buf();
+    let root = root.filter(|root| note.starts_with(root)).map_or_else(|| folder.clone(), Path::to_path_buf);
+    Some((root, folder))
+}
+
+impl Workspace {
+    /// Keep what the list shows for the tab it was showing it for.
+    pub(super) fn keep_location(&mut self) {
+        if let (Some(id), Some(root), Some(folder)) = (self.located, self.root.clone(), self.folder.clone()) {
+            self.places.insert(id, (root, folder));
+        }
+    }
+
+    /// Each tab has its own folder list, as in GTK: show the active one's,
+    /// by default its note's folder.
+    pub(super) fn follow_location(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.current().cloned() else { return };
+        let id = view.entity_id();
+        if self.located == Some(id) {
+            return;
+        }
+        self.keep_location();
+        let place = self.places.get(&id).cloned().or_else(|| view.read(cx).path.as_deref().and_then(|path| location_for(None, path)));
+        let Some((root, folder)) = place else {
+            // An unsaved note stays where the list is.
+            self.located = self.folder.is_some().then_some(id);
+            return;
+        };
+        self.located = Some(id);
+        self.root = Some(root.clone());
+        view.update(cx, |view, _| view.workspace_root = Some(root));
+        if self.folder.as_ref() != Some(&folder) {
+            self.folder = Some(folder);
+            self.watch_folder(cx);
+        }
+    }
+
+    /// Open from Recent, the switcher, search or a link: the list shows the
+    /// note's folder and can still go up to the workspace.
+    pub(super) fn open_within(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let place = location_for(self.root.as_deref(), path);
+        self.open_in(path, place, window, cx);
+    }
+
+    /// Open from the folder list: the list stays as it is.
+    pub(super) fn open_listed(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let place = self.root.clone().zip(self.folder.clone());
+        self.open_in(path, place, window, cx);
+    }
+
+    fn open_in(&mut self, path: &Path, place: Option<(PathBuf, PathBuf)>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_path(path, window, cx);
+        // A tab already open keeps its own.
+        if let (Some(id), Some(place)) = (self.current().map(Entity::entity_id), place) {
+            self.places.entry(id).or_insert(place);
+        }
+    }
+}
+
+/// GTK's plain button beside the folder name: a filled 34 px square.
+/// `flip` turns the icon upside down (GTK's `reverse-icon`).
+fn square_button(
+    id: &'static str,
+    name: &'static str,
+    label: &'static str,
+    p: &Palette,
+    enabled: bool,
+    flip: bool,
+    on: impl Fn(&mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    let (hover, ring) = (Palette::alpha(p.text, 0.12), p.primary);
+    let image = crate::chrome::icon(name, 16.0).text_color(p.text);
+    let image = if flip { image.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI))) } else { image };
+    div()
+        .id(id)
+        .named(gpui::Role::Button, label)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(34.0))
+        .rounded(px(10.0))
+        .bg(p.surface_high)
+        .child(image)
+        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into())).into())
+        .when(!enabled, |d| d.opacity(0.5))
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .key_focus(ring)
+                .on_click(move |_, window, cx| on(window, cx))
+        })
+}
+
 // ---- The list in the window ---------------------------------------------
 
 impl Workspace {
@@ -340,6 +439,7 @@ impl Workspace {
         let folder_name = self.folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("No folder").into());
         let current = self.current().and_then(|view| view.read(cx).path.clone());
         let parent = self.folder.as_deref().filter(|folder| self.root.as_deref() != Some(*folder)).and_then(Path::parent).map(Path::to_path_buf);
+        let can_go_up = parent.is_some();
         let reveal = self.reveal_active(current.as_deref(), cx);
         let width = f32::from(self.pane_width()) - 24.0;
         let scan = self.files.scan.clone();
@@ -400,7 +500,7 @@ impl Workspace {
                             set_expanded(&path, !is_expanded(&path), cx);
                             cx.notify();
                         } else {
-                            this.open_path(&path, window, cx);
+                            this.open_listed(&path, window, cx);
                         }
                     }))
                     .into_any_element()
@@ -416,11 +516,13 @@ impl Workspace {
                     .ui_row()
                     .items_center()
                     .gap(px(6.0))
-                    .when_some(parent, |d, parent| {
-                        d.child(crate::chrome::icon_button("parent-folder", "CaretLeft", crate::i18n::tr("Parent folder"), &p, crate::chrome::act(cx, move |this, _, cx| this.browse_folder(parent.clone(), cx))))
-                    })
+                    .child(square_button("parent-folder", "CaretDown", crate::i18n::tr("Parent folder"), &p, can_go_up, true, crate::chrome::act(cx, move |this, _, cx| {
+                        if let Some(parent) = parent.clone() {
+                            this.browse_folder(parent, cx);
+                        }
+                    })))
                     .child(div().flex_1().px(px(6.0)).min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
-                    .child(crate::chrome::icon_button("collapse-folders", "Contents", crate::i18n::tr("Collapse all folders"), &p, crate::chrome::act(cx, |this, _, cx| this.collapse_folders(cx)))),
+                    .child(square_button("collapse-folders", "Contents", crate::i18n::tr("Collapse all folders"), &p, true, false, crate::chrome::act(cx, |this, _, cx| this.collapse_folders(cx)))),
             )
             .child(
                 div()
@@ -515,6 +617,14 @@ mod tests {
         let shown = names(&found.nodes, "sig", true);
         assert!(shown.contains(&"sig.md".to_owned()) && shown.contains(&"signals".to_owned()));
         assert!(!shown.contains(&"other".to_owned()));
+    }
+
+    #[test]
+    fn a_note_shows_its_folder_inside_the_workspace_when_it_belongs() {
+        let note = Path::new("/d/Anime/ECE.md");
+        assert_eq!(location_for(Some(Path::new("/d")), note), Some(("/d".into(), "/d/Anime".into())));
+        assert_eq!(location_for(Some(Path::new("/x")), note), Some(("/d/Anime".into(), "/d/Anime".into())));
+        assert_eq!(location_for(None, note), Some(("/d/Anime".into(), "/d/Anime".into())));
     }
 
     #[test]

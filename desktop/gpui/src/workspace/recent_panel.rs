@@ -47,7 +47,7 @@ impl Workspace {
         use crate::i18n::tr;
         let (open, pin, remove) = (note.clone(), note.clone(), note);
         let items = vec![
-            Item::new("recent-open", tr("Open note"), move |this, window, cx| this.open_path(&open, window, cx)),
+            Item::new("recent-open", tr("Open note"), move |this, window, cx| this.open_within(&open, window, cx)),
             Item::new("recent-pin-item", if pinned { tr("Unpin note") } else { tr("Pin note") }, move |this, _, cx| {
                 crate::recent::toggle_pin(&pin);
                 this.recent_changed(cx);
@@ -173,7 +173,7 @@ impl Workspace {
                                 div().flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(p.text)
                                     .child(StyledText::new(line).with_highlights([(quiet, faint)]))
                             })
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_path(&open, window, cx))),
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_within(&open, window, cx))),
                     )
                     .child(
                         action("recent-pin", "icons/PushPin.svg", pinned, if pinned { p.primary } else { p.text }, if pinned { tr("Unpin note") } else { tr("Pin note") }.into())

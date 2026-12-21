@@ -63,7 +63,7 @@ impl Workspace {
                 if is_folder {
                     this.browse_folder(target.clone(), cx);
                 } else {
-                    this.open_path(&target, window, cx);
+                    this.open_listed(&target, window, cx);
                 }
             }));
         }
@@ -77,7 +77,7 @@ impl Workspace {
                 match new_note(&note) {
                     Ok(()) => {
                         this.show_in_tree(&note, cx);
-                        this.open_path(&note, window, cx);
+                        this.open_listed(&note, window, cx);
                     }
                     Err(error) => this.notify_text(crate::i18n::trf("Could not create the note: {error}", &[("error", &error.to_string())]), window, cx),
                 }
