@@ -58,6 +58,7 @@ mod theme;
 mod theme_controls;
 mod tooltip;
 mod viewer;
+mod zoom;
 mod zoom_preview;
 mod http;
 mod web_images;

@@ -127,7 +127,7 @@ impl Workspace {
         let filter = cx.new(|cx| TextField::new(crate::i18n::tr("Filter this folder"), cx));
         let find = cx.new(|cx| TextField::new(crate::i18n::tr("Find in note"), cx));
         let replace = cx.new(|cx| TextField::new(crate::i18n::tr("Replace with"), cx));
-        let zoom_slider = cx.new(|_| gpui_material_components::SliderState::new().min(0.5).max(3.0).step(0.05).default_value(1.0f32));
+        let zoom_slider = cx.new(|_| gpui_material_components::SliderState::new().min(crate::zoom::MIN).max(crate::zoom::MAX).step(0.05).default_value(1.0f32));
         let mut subscriptions = vec![
             cx.subscribe_in(&zoom_slider, window, Self::zoom_dragged),
             cx.observe_window_appearance(window, |this: &mut Self, window, cx| this.refresh_palette(window, cx)),
@@ -1210,9 +1210,9 @@ impl Workspace {
             .ui_row()
             .items_center()
             .gap(px(10.0))
-            .child(crate::chrome::icon_button("zoom-out", "Minus", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-0.1, window, cx))))
+            .child(crate::chrome::icon_button("zoom-out", "Minus", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-1, window, cx))))
             .when(!compact, |d| d.child(div().w(px(if width < 1060.0 * scale { 128.0 } else { 170.0 })).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider))))
-            .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(0.1, window, cx))))
+            .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(1, window, cx))))
             .child(
                 div()
                     .id("zoom-reset")
@@ -1263,11 +1263,11 @@ impl Workspace {
         }
     }
 
-    fn zoom(&mut self, by: f32, window: &mut Window, cx: &mut Context<Self>) {
+    /// One of GTK's round zoom steps up (`direction` > 0) or down.
+    fn zoom(&mut self, direction: i32, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.current().cloned() {
             let zoom = view.update(cx, |view, cx| {
-                let zoom = ((view.shown_zoom() + by) * 20.0).round() / 20.0;
-                view.slider_zoom(zoom.clamp(0.5, 3.0), true, cx);
+                view.slider_zoom(crate::zoom::step(view.shown_zoom(), direction), true, cx);
                 view.zoom
             });
             self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));
@@ -1285,7 +1285,7 @@ impl Workspace {
         if let Some(view) = self.current().cloned() {
             view.update(cx, |view, cx| {
                 let commit = matches!(event, gpui_material_components::SliderEvent::Release(_));
-                view.slider_zoom(zoom.clamp(0.5, 3.0), commit, cx);
+                view.slider_zoom(crate::zoom::clamp(zoom), commit, cx);
             });
         }
         cx.notify();

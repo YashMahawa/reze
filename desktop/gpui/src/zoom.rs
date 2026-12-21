@@ -1,0 +1,72 @@
+//! The reading zoom's range, keyboard steps and percentage field, as GTK's
+//! `zoom.rs` has them. Zoom here is a factor (1.0 = 100 %).
+
+/// GTK's `MIN` and `MAX` (40 % and 300 %).
+pub const MIN: f32 = 0.4;
+pub const MAX: f32 = 3.0;
+
+/// The round values keyboard zoom (Ctrl+= and Ctrl+-) and the −/+ buttons
+/// step through, as a PDF viewer's zoom menu: never 121 % from two ×1.1
+/// steps (GTK's `STEPS`).
+const STEPS: [f32; 14] = [0.40, 0.50, 0.67, 0.75, 0.80, 0.90, 1.00, 1.10, 1.25, 1.50, 1.75, 2.00, 2.50, 3.00];
+
+/// `zoom` inside the reading range.
+pub fn clamp(zoom: f32) -> f32 {
+    zoom.clamp(MIN, MAX)
+}
+
+/// The next round step above (`direction` > 0) or below (< 0) `current`;
+/// a value between steps (after a pinch) goes to the neighbouring step
+/// (GTK's `step`, with its half-percent tolerance).
+pub fn step(current: f32, direction: i32) -> f32 {
+    let next = if direction > 0 {
+        STEPS.iter().copied().find(|value| *value > current + 0.005)
+    } else {
+        STEPS.iter().rev().copied().find(|value| *value < current - 0.005)
+    };
+    clamp(next.unwrap_or(current))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn near(actual: f32, expected: f32) {
+        assert!((actual - expected).abs() < 1e-4, "{actual} != {expected}");
+    }
+
+    #[test]
+    fn keyboard_zoom_steps_through_round_values() {
+        // GTK's `keyboard_zoom_steps_through_round_values`, as factors.
+        let mut value = 1.0;
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            value = step(value, 1);
+            seen.push(value);
+        }
+        assert_eq!(seen, [1.10, 1.25, 1.50, 1.75]);
+        for _ in 0..4 {
+            value = step(value, -1);
+        }
+        near(value, 1.0);
+        near(step(1.21, 1), 1.25);
+        near(step(1.21, -1), 1.10);
+        near(step(3.0, 1), 3.0);
+        near(step(0.4, -1), 0.4);
+        near(step(1.0, -1), 0.9);
+        near(step(1.0, 1), 1.1);
+        // Within half a percent of a step counts as on it.
+        near(step(1.004, 1), 1.1);
+        near(step(0.996, -1), 0.9);
+    }
+
+    #[test]
+    fn zoom_range_is_gtks() {
+        near(clamp(0.1), 0.4);
+        near(clamp(9.0), 3.0);
+        near(clamp(1.3), 1.3);
+        // Out of range values step back in.
+        near(step(0.2, -1), 0.4);
+        near(step(4.0, 1), 3.0);
+    }
+}

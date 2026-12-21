@@ -2247,7 +2247,7 @@ impl NoteView {
             }
             Moved if event.delta.is_finite() && event.delta != 0.0 => {
                 let start = *self.pinch_start.get_or_insert(self.zoom);
-                let next = pinch_delta(start, self.shown_zoom(), event.delta).clamp(0.5, 3.0);
+                let next = crate::zoom::clamp(pinch_delta(start, self.shown_zoom(), event.delta));
                 self.preview_zoom = Some(next);
                 cx.notify();
             }
@@ -2268,7 +2268,7 @@ impl NoteView {
                 ScrollDelta::Lines(lines) => lines.y,
             };
             if lines.is_finite() && lines != 0.0 {
-                let next = (self.shown_zoom() * (lines.clamp(-9.0, 9.0) * 0.06).exp()).clamp(0.5, 3.0);
+                let next = crate::zoom::clamp(self.shown_zoom() * (lines.clamp(-9.0, 9.0) * 0.06).exp());
                 self.zoom_focus(kind, event.position);
                 self.slider_zoom(next, false, cx);
                 // Accumulate sub-percent touchpad deltas before snapping. Only
@@ -3006,11 +3006,12 @@ impl NoteView {
     }
 
     fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
-        self.slider_zoom((self.shown_zoom() + 0.1).min(3.0), true, cx);
+        // GTK's round steps (110, 125, 150 %…), not ±10 %.
+        self.slider_zoom(crate::zoom::step(self.shown_zoom(), 1), true, cx);
     }
 
     fn zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
-        self.slider_zoom((self.shown_zoom() - 0.1).max(0.5), true, cx);
+        self.slider_zoom(crate::zoom::step(self.shown_zoom(), -1), true, cx);
     }
 
     fn zoom_reset(&mut self, _: &ZoomReset, _: &mut Window, cx: &mut Context<Self>) {
