@@ -1165,7 +1165,29 @@ impl NoteView {
     fn after_move(&mut self, cx: &mut Context<Self>) {
         self.reveal_caret();
         self.restart_blink(cx);
+        // A drag sets PRIMARY once, on release (`mouse_up`).
+        if self.selecting.is_none() {
+            self.sync_primary(PaneKind::Editor, cx);
+        }
         cx.notify();
+    }
+
+    /// Linux's PRIMARY selection follows the selection, as GtkTextView's
+    /// does, so a middle click elsewhere pastes it. An empty selection
+    /// leaves PRIMARY as it was (gpui can't give up ownership).
+    fn sync_primary(&self, kind: PaneKind, cx: &mut Context<Self>) {
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        {
+            let selected = match kind {
+                PaneKind::Reader => self.reader.page.text.get(ordered(self.read_selection.clone())),
+                PaneKind::Editor => self.text.get(self.selection.clone()),
+            };
+            if let Some(text) = selected.filter(|text| !text.is_empty()) {
+                cx.write_to_primary(ClipboardItem::new_string(text.to_owned()));
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let _ = (kind, cx);
     }
 
     fn clamp(&self, offset: usize) -> usize {
@@ -2139,12 +2161,36 @@ impl NoteView {
     }
 
     fn mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        self.selecting = None;
+        let selected = self.selecting.take();
         for kind in [PaneKind::Editor, PaneKind::Reader] {
             if let Some((index, ..)) = self.pane_mut(kind).wide_drag.take() {
                 self.wide_poke(kind, index, cx);
             }
         }
+        // A finished click or drag selection becomes PRIMARY (GTK).
+        if let Some(kind) = selected {
+            self.sync_primary(kind, cx);
+        }
+    }
+
+    /// Middle click on Linux pastes the PRIMARY selection where clicked,
+    /// as GtkTextView does, in an editable pane only; the selection there
+    /// is left alone rather than replaced.
+    fn middle_click(&mut self, kind: PaneKind, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        {
+            if kind != PaneKind::Editor || !self.editable() {
+                return;
+            }
+            let Some(item) = cx.read_from_primary() else { return };
+            window.focus(&self.focus, cx);
+            let offset = self.offset_for(kind, event.position);
+            self.move_to(offset, cx);
+            self.goal_x = None;
+            self.paste_item(&item, cx);
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let _ = (kind, event, window, cx);
     }
 
     fn zoom_focus(&mut self, kind: PaneKind, position: Point<Pixels>) {
@@ -2554,11 +2600,13 @@ impl NoteView {
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
         if self.visible_mode() == Mode::Read {
             self.read_selection = 0..self.reader.page.text.len();
+            self.sync_primary(PaneKind::Reader, cx);
             cx.notify();
             return;
         }
         self.selection = 0..self.text.len();
         self.reversed = false;
+        self.sync_primary(PaneKind::Editor, cx);
         cx.notify();
     }
 
@@ -2715,7 +2763,13 @@ impl NoteView {
             return;
         }
         let Some(item) = cx.read_from_clipboard() else { return };
-        let pasted = crate::paste::choose(&item, &self.text[..self.selection.start], |path| path.is_file());
+        self.paste_item(&item, cx);
+    }
+
+    /// Paste `item` (the clipboard, or PRIMARY on a middle click) at the
+    /// selection, through `crate::paste`.
+    fn paste_item(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) {
+        let pasted = crate::paste::choose(item, &self.text[..self.selection.start], |path| path.is_file());
         match pasted {
             None => {}
             Some(crate::paste::Pasted::Files(files)) => self.insert_files(files, cx),
@@ -3157,6 +3211,9 @@ impl Render for NoteView {
                 .cursor(if over_link && kind == PaneKind::Reader { CursorStyle::PointingHand } else { CursorStyle::IBeam })
                 .on_mouse_down(MouseButton::Left, cx.listener(move |view, event, window, cx| view.mouse_down(kind, event, window, cx)))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, _, cx| view.right_click(kind, event, cx)))
+                .when(cfg!(any(target_os = "linux", target_os = "freebsd")), |this| {
+                    this.on_mouse_down(MouseButton::Middle, cx.listener(move |view, event, window, cx| view.middle_click(kind, event, window, cx)))
+                })
                 .on_mouse_move(cx.listener(move |view, event, window, cx| view.mouse_move(kind, event, window, cx)))
                 .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))

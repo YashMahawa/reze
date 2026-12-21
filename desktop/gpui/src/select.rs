@@ -1,7 +1,7 @@
 //! Selection helpers that need no window, after GTK's `GtkTextView`:
-//! the word or line a double or triple click takes and what a click does
-//! to Read's selection, where a drop lands, and how an opening pair wraps a selection (GTK
-//! `editing.rs`: `typed_char`). `note_view` applies them.
+//! the word or line a double or triple click takes, what a click does to
+//! Read's selection, where a drop lands, and how an opening pair wraps a
+//! selection (GTK `editing.rs`: `typed_char`). `note_view` applies them.
 
 use std::ops::Range;
 
