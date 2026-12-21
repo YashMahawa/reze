@@ -273,7 +273,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         .overflow_hidden()
         .bg(p.surface_low)
         .child(
-            gpui_material_components::SwitchTile::new("appearance-motion", crate::i18n::tr("Expressive motion"), crate::theme::expressive())
+            gpui_material_components::SwitchTile::new("appearance-motion", crate::i18n::tr("Expressive motion"), crate::theme::motion_setting())
                 .supporting(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))
                 .on_change(move |next, window, cx| {
                     let _ = crate::theme::set_expressive(next);
@@ -682,7 +682,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
             }
         });
-    let reduce = SwitchTile::new("a11y-motion", crate::i18n::tr("Reduce motion"), !crate::theme::expressive())
+    let reduce = SwitchTile::new("a11y-motion", crate::i18n::tr("Reduce motion"), !crate::theme::motion_setting())
         .supporting(crate::i18n::tr("Turns off springs, slides and fades."))
         .on_change(move |next, window, cx| {
             let _ = crate::theme::set_expressive(!next);

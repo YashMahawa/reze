@@ -135,8 +135,14 @@ thread_local! {
     static EXPRESSIVE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Whether Expressive motion is on (springs), as GTK's Settings › Appearance.
+/// Whether springs run: Expressive motion is on and the desktop allows
+/// animations (GTK's `apply_motion`).
 pub fn expressive() -> bool {
+    motion_setting() && desktop_animations()
+}
+
+/// The saved switch alone, as Settings shows it.
+pub fn motion_setting() -> bool {
     EXPRESSIVE.with(|cell| {
         cell.get().unwrap_or_else(|| {
             let on = load()["motion"].as_bool().unwrap_or(true);
@@ -144,6 +150,65 @@ pub fn expressive() -> bool {
             on
         })
     })
+}
+
+/// The desktop's own animation preference (GTK's `gtk-enable-animations`),
+/// asked once: a change applies at the next start.
+pub fn desktop_animations() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| cfg!(test) || !desktop_reduces_motion())
+}
+
+#[cfg(target_os = "macos")]
+fn desktop_reduces_motion() -> bool {
+    #[allow(unused_unsafe)]
+    unsafe {
+        objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    }
+}
+
+/// "Show animations in Windows" (`SPI_GETCLIENTAREAANIMATION`).
+#[cfg(windows)]
+fn desktop_reduces_motion() -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, data: *mut std::ffi::c_void, flags: u32) -> i32;
+    }
+    let mut on: i32 = 1;
+    // SAFETY: the action writes one BOOL to the pointer given.
+    let ok = unsafe { SystemParametersInfoW(0x1042, 0, (&mut on as *mut i32).cast(), 0) };
+    ok != 0 && on == 0
+}
+
+/// GNOME keeps the switch in dconf, so ask `gsettings` (once); GTK's and
+/// KDE's own files are read too.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn desktop_reduces_motion() -> bool {
+    let config = std::env::var_os("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty()).map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
+    let read = |name: &str| config.as_ref().and_then(|dir| std::fs::read_to_string(dir.join(name)).ok()).unwrap_or_default();
+    let gsettings = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default();
+    animations_off(&read("gtk-4.0/settings.ini"), &read("kdeglobals"), &gsettings)
+}
+
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
+fn animations_off(gtk: &str, kde: &str, gsettings: &str) -> bool {
+    crate::gtk_ini::get(gtk, "Settings", "gtk-enable-animations").is_some_and(|value| value == "0" || value.eq_ignore_ascii_case("false"))
+        || crate::gtk_ini::get(kde, "KDE", "AnimationDurationFactor").and_then(|value| value.parse::<f64>().ok()) == Some(0.0)
+        || gsettings.trim() == "false"
+}
+
+#[test]
+fn any_desktop_switch_turns_motion_off() {
+    assert!(!animations_off("", "", "true\n"));
+    assert!(animations_off("[Settings]\ngtk-enable-animations=false\n", "", ""));
+    assert!(animations_off("", "[KDE]\nAnimationDurationFactor=0\n", ""));
+    assert!(animations_off("", "", "false\n"));
 }
 
 /// Accessibility › Interface text size, as GTK's: Default, Large,
