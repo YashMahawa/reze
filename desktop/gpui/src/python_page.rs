@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use gpui::{AnimationExt, div, prelude::*, px, ClickEvent, Context, Entity, FontWeight, IntoElement, PathPromptOptions, SharedString, Window};
+use gpui::{AnimationExt, div, prelude::*, px, svg, ClickEvent, Context, Entity, FontWeight, IntoElement, PathPromptOptions, SharedString, Window};
 
 use crate::focus_ring::KeyFocus;
 use crate::palette::Palette;
@@ -31,8 +31,13 @@ pub struct PythonPage {
     pub palette: Palette,
     found: Option<Vec<Interpreter>>,
     packages: Option<Vec<(String, String)>>,
-    /// The running pip, with its last line of progress.
-    busy: Option<(Arc<AtomicBool>, Arc<Mutex<String>>)>,
+    /// The running pip's stop flag.
+    busy: Option<Arc<AtomicBool>>,
+    /// The last pip run's output (bounded: `push_log`), shown under Show
+    /// details once a run started, opened by itself when it failed.
+    log: Arc<Mutex<Vec<String>>>,
+    log_shown: bool,
+    log_open: bool,
     message: Option<SharedString>,
     setup: Setup,
     /// A result shown under the setup buttons ("Python 3.13 is ready.").
@@ -67,6 +72,9 @@ impl PythonPage {
             found: None,
             packages: None,
             busy: None,
+            log: Arc::new(Mutex::new(Vec::new())),
+            log_shown: false,
+            log_open: false,
             message: None,
             setup: Setup::Idle,
             notice: None,
@@ -319,56 +327,69 @@ impl PythonPage {
         cx.notify();
     }
 
-    /// pip `action` ("install" or "uninstall") for `spec`, as GTK runs it.
+    /// pip `action` ("install", "update" or "remove") for `spec`, as GTK's
+    /// `Packages::pip`: live output into the log, then the new list and a
+    /// result line ("pandas 2.2.3 installed.").
     fn pip(&mut self, action: &'static str, spec: String, cx: &mut Context<Self>) {
         if self.busy.is_some() || spec.is_empty() {
             return;
         }
         if !python::valid_spec(&spec) {
-            self.message = Some("That doesn't look like a package name.".into());
+            self.message = Some(crate::i18n::tr("That doesn't look like a package name.").into());
             cx.notify();
             return;
         }
-        let Some(current) = self.current() else { return };
-        if current.managed {
-            self.message = Some(
-                "This Python is managed by your system and doesn't take packages. Choose a virtual environment or another Python."
-                    .into(),
-            );
-            cx.notify();
-            return;
+        // A managed Python or one without pip gets the fix card instead.
+        let Some(current) = self.current().filter(|current| !current.managed && current.pip) else { return };
+        let stop = Arc::new(AtomicBool::new(false));
+        self.busy = Some(stop.clone());
+        if let Ok(mut log) = self.log.lock() {
+            log.clear();
         }
-        let (stop, line) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(String::new())));
-        self.busy = Some((stop.clone(), line.clone()));
-        self.message = Some(format!("{} {}…", if action == "install" { "Installing" } else { "Removing" }, python::spec_name(&spec)).into());
+        self.log_shown = true;
+        self.log_open = false;
+        let name = python::spec_name(&spec).to_owned();
+        let doing = if action == "remove" { "Removing {name}…" } else { "Installing {name}…" };
+        self.message = Some(crate::i18n::trf(doing, &[("name", &name)]).into());
         cx.notify();
         let python = current.path.clone();
-        let (progress, done_spec) = (line.clone(), spec.clone());
+        let log = self.log.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (result, list) = cx
                 .background_executor()
                 .spawn(async move {
-                    let args: Vec<&str> = if action == "install" { vec!["install", spec.as_str()] } else { vec!["uninstall", "-y", spec.as_str()] };
-                    python::pip(&python, &args, &stop, &|step| {
+                    let args: Vec<&str> = match action {
+                        "remove" if python::has_uv() => vec!["uninstall", spec.as_str()],
+                        "remove" => vec!["uninstall", "--yes", spec.as_str()],
+                        "update" => vec!["install", "--upgrade", spec.as_str()],
+                        _ => vec!["install", spec.as_str()],
+                    };
+                    let result = python::pip(&python, &args, &stop, &|step| {
                         if let python::Progress::Line(text) = step {
-                            if let Ok(mut last) = progress.lock() {
-                                *last = text;
+                            if let Ok(mut log) = log.lock() {
+                                push_log(&mut log, &text);
                             }
                         }
-                    })
+                    });
+                    (result, python::packages(&python))
                 })
                 .await;
             let _ = this.update(cx, |page, cx| {
                 page.busy = None;
-                let name = python::spec_name(&done_spec).to_owned();
-                page.message = Some(match result {
-                    Ok(()) if action == "install" => format!("Installed {name}."),
-                    Ok(()) => format!("Removed {name}."),
-                    Err(error) => error,
+                let version = list.iter().find(|(installed, _)| same_package(installed, &name)).map(|(_, version)| version.clone()).unwrap_or_default();
+                let message = match (&result, action) {
+                    (Ok(()), "remove") => crate::i18n::trf("{name} removed.", &[("name", &name)]),
+                    (Ok(()), _) => crate::i18n::trf("{name} {version} installed.", &[("name", &name), ("version", &version)]),
+                    (Err(_), "remove") => crate::i18n::trf("Couldn't remove {name}.", &[("name", &name)]),
+                    (Err(_), _) => crate::i18n::trf("Couldn't install {name}.", &[("name", &name)]),
+                };
+                page.message = Some(message.into());
+                // A failure opens the details, as GTK's expander.
+                page.log_open = result.is_err();
+                if result.is_ok() {
+                    page.spec.update(cx, |field, cx| field.set_text("", cx));
                 }
-                .into());
-                page.spec.update(cx, |field, cx| field.set_text("", cx));
-                page.list_packages(cx);
+                page.packages = Some(list);
                 cx.notify();
             });
         })
@@ -378,10 +399,64 @@ impl PythonPage {
     }
 
     fn stop(&mut self) {
-        if let Some((stop, _)) = &self.busy {
+        if let Some(stop) = &self.busy {
             stop.store(true, Ordering::Relaxed);
         }
     }
+
+    /// Settings closed: end a running pip or install with its helpers, as
+    /// GTK's page does when its window goes (`connect_destroy`).
+    pub fn cancel(&mut self) {
+        self.stop();
+        if let Setup::Installing { stop, .. } = &self.setup {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Drop for PythonPage {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+/// The most pip lines kept, and the longest line, so a long install's log
+/// stays small.
+const LOG_LINES: usize = 400;
+const LOG_LINE_CHARS: usize = 500;
+
+/// Add one line of pip's output to `log`: a progress bar redrawn with `\r`
+/// keeps only its last state, a very long line is cut, and only the last
+/// `LOG_LINES` lines are kept.
+fn push_log(log: &mut Vec<String>, line: &str) {
+    let line = line.trim_end();
+    let line = line.rsplit('\r').find(|part| !part.trim().is_empty()).unwrap_or("");
+    let mut kept: String = line.chars().take(LOG_LINE_CHARS).collect();
+    if kept.len() < line.len() {
+        kept.push('…');
+    }
+    log.push(kept);
+    if log.len() > LOG_LINES {
+        let extra = log.len() - LOG_LINES;
+        log.drain(..extra);
+    }
+}
+
+/// Whether two package names are the same package (PEP 503: case, `_`,
+/// `.` and `-` don't matter), as pip compares them.
+fn same_package(a: &str, b: &str) -> bool {
+    let normal = |name: &str| name.trim().to_ascii_lowercase().replace(['_', '.'], "-");
+    normal(a) == normal(b)
+}
+
+/// Whether `name` is among the installed packages (a popular chip's check).
+fn has_package(list: &[(String, String)], name: &str) -> bool {
+    list.iter().any(|(installed, _)| same_package(installed, name))
+}
+
+/// "Installed (12)", GTK's heading over the list.
+fn installed_label(count: usize) -> String {
+    crate::i18n::trf("Installed ({count})", &[("count", &count.to_string())])
 }
 
 impl PythonPage {
@@ -487,6 +562,153 @@ impl PythonPage {
             part = part.child(div().px(px(4.0)).text_color(p.muted).child(notice.clone()));
         }
         part
+    }
+
+    /// The Packages card, as GTK's `Packages`: the name field and Install
+    /// (Stop while pip runs), the popular chips (ticked when installed), the
+    /// last result, Show details with pip's whole output, and "Installed
+    /// (N)" with Update and Remove on each package.
+    fn packages_part(&self, p: &Palette, current: &Interpreter, busy: bool, mut packages: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        let tr = crate::i18n::tr;
+        let list: &[(String, String)] = self.packages.as_deref().unwrap_or(&[]);
+        let mut popular = div().ui_row().flex_wrap().gap(px(8.0)).px(px(8.0)).pb(px(4.0));
+        for name in python::POPULAR {
+            let have = has_package(list, name);
+            let click = cx.listener(move |page, _: &ClickEvent, _, cx| page.pip("install", name.to_owned(), cx));
+            popular = popular.child(
+                div()
+                    .id(SharedString::from(format!("popular-{name}")))
+                    .px(px(14.0))
+                    .h(px(34.0))
+                    .ui_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .rounded(px(10.0))
+                    .border_1()
+                    .when(have, |d| {
+                        d.bg(Palette::alpha(p.primary, 0.14))
+                            .border_color(Palette::alpha(p.primary, 0.30))
+                            .child(svg().path("icons/Check.svg").size(px(16.0)).flex_none().text_color(p.primary))
+                    })
+                    .when(!have, |d| {
+                        d.border_color(p.outline)
+                            .cursor_pointer()
+                            .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
+                            .key_focus(p.primary)
+                            .on_click(click)
+                    })
+                    .child(name),
+            );
+        }
+        let install_row = div()
+            .ui_row()
+            .items_center()
+            .gap(px(8.0))
+            .p(px(8.0))
+            .child(div().flex_1().h(px(44.0)).px(px(14.0)).ui_row().items_center().rounded(px(14.0)).border_1().border_color(p.outline).relative().child(self.spec.clone()).child(crate::focus_ring::field(&self.spec, 14.0, cx)))
+            .child(if busy {
+                crate::chrome::text_button("python-stop", tr("Stop"), p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
+                    page.stop();
+                    cx.notify();
+                }))
+                .into_any_element()
+            } else {
+                crate::chrome::filled_button("python-install", "DownloadSimple", tr("Install"), p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
+                    let spec = page.spec.read(cx).text.trim().to_owned();
+                    page.pip("install", spec, cx);
+                }))
+                .into_any_element()
+            });
+        packages = packages
+            .child(div().px(px(8.0)).pt(px(4.0)).text_color(p.muted).child(crate::i18n::trf("Installed in {python}", &[("python", &current.label().0)])))
+            .child(install_row)
+            .child(div().px(px(8.0)).text_size(crate::theme::ui(13.0)).font_weight(FontWeight(600.0)).text_color(p.muted).child(tr("Popular")))
+            .child(popular);
+        if let Some(message) = &self.message {
+            // While pip runs, its latest line follows the result line.
+            let last = if busy { self.log.lock().ok().and_then(|log| log.last().cloned()).filter(|line| !line.is_empty()) } else { None };
+            let line = last.map_or_else(|| message.to_string(), |last| format!("{message} {last}"));
+            packages = packages.child(div().px(px(8.0)).pt(px(4.0)).child(line));
+        }
+        if self.log_shown {
+            let open = self.log_open;
+            packages = packages.child(
+                div()
+                    .id("python-details")
+                    .mx(px(4.0))
+                    .px(px(6.0))
+                    .h(px(34.0))
+                    .ui_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .rounded(px(8.0))
+                    .cursor_pointer()
+                    .text_color(p.muted)
+                    .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
+                    .child(svg().path(if open { "icons/CaretDown.svg" } else { "icons/CaretRight.svg" }).size(px(16.0)).flex_none().text_color(p.muted))
+                    .child(tr("Show details"))
+                    .key_focus(p.primary)
+                    .on_click(cx.listener(|page, _: &ClickEvent, _, cx| {
+                        page.log_open = !page.log_open;
+                        cx.notify();
+                    })),
+            );
+            if open {
+                let lines = self.log.lock().map(|log| log.clone()).unwrap_or_default();
+                packages = packages.child(
+                    div()
+                        .id("python-log")
+                        .mx(px(8.0))
+                        .min_h(px(140.0))
+                        .max_h(px(220.0))
+                        .overflow_y_scroll()
+                        .rounded(px(12.0))
+                        .bg(p.surface_high)
+                        .p(px(10.0))
+                        .flex()
+                        .flex_col()
+                        .font_family(crate::fonts::MONO)
+                        .text_size(crate::theme::ui(12.5))
+                        .children(lines.into_iter().map(|line| div().child(line))),
+                );
+            }
+        }
+        match &self.packages {
+            None => packages.child(div().p(px(8.0)).text_color(p.muted).child(tr("Listing packages…"))),
+            Some(list) => {
+                packages = packages.child(
+                    div().px(px(8.0)).pt(px(10.0)).text_size(crate::theme::ui(13.0)).font_weight(FontWeight(600.0)).text_color(p.muted).child(installed_label(list.len())),
+                );
+                for (index, (name, version)) in list.iter().enumerate() {
+                    let mut row = div()
+                        .ui_row()
+                        .items_center()
+                        .gap(px(10.0))
+                        .min_h(px(40.0))
+                        .px(px(8.0))
+                        .child(div().font_weight(FontWeight(600.0)).child(name.clone()))
+                        .child(div().flex_1().text_color(p.muted).truncate().child(version.clone()));
+                    for (label, action) in [(tr("Update"), "update"), (tr("Remove"), "remove")] {
+                        let spec = name.clone();
+                        row = row.child(
+                            div()
+                                .id((if action == "update" { "python-update" } else { "python-remove" }, index))
+                                .px(px(10.0))
+                                .py(px(4.0))
+                                .rounded(px(8.0))
+                                .cursor_pointer()
+                                .text_color(p.primary)
+                                .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
+                                .child(label)
+                                .key_focus(p.primary)
+                                .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.pip(action, spec.clone(), cx))),
+                        );
+                    }
+                    packages = packages.child(row);
+                }
+                packages
+            }
+        }
     }
 
     /// The Packages card for a Python that takes none yet (GTK's
@@ -595,97 +817,16 @@ impl Render for PythonPage {
         }
         let setup = self.setup_part(&p, none_found, cx);
         let mut packages = panel(&p);
-        let busy = self.busy.as_ref().map(|(_, line)| line.lock().map(|line| line.clone()).unwrap_or_default());
+        let busy = self.busy.is_some();
         if self.found.is_none() {
             packages = packages.child(div().p(px(8.0)).text_color(p.muted).child(crate::i18n::tr("Looking for Python…")));
         } else if let Some(fix) = current.as_ref().and_then(|current| self.fix_part(&p, current, cx)) {
             packages = fix;
         } else if let Some(current) = &current {
-            let installed: Vec<String> = self.packages.iter().flatten().map(|(name, _)| name.to_ascii_lowercase()).collect();
-            let mut popular = div().ui_row().flex_wrap().gap(px(8.0)).p(px(8.0));
-            for name in python::POPULAR {
-                if installed.iter().any(|have| have == name) {
-                    continue;
-                }
-                popular = popular.child(
-                    div()
-                        .id(SharedString::from(format!("popular-{name}")))
-                        .px(px(14.0))
-                        .h(px(34.0))
-                        .ui_row()
-                        .items_center()
-                        .rounded(px(10.0))
-                        .border_1()
-                        .border_color(p.outline)
-                        .cursor_pointer()
-                        .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
-                        .child(format!("+ {name}"))
-                        .key_focus(p.primary)
-                        .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.pip("install", name.to_owned(), cx))),
-                );
-            }
-            let install_row = div()
-                .ui_row()
-                .items_center()
-                .gap(px(8.0))
-                .p(px(8.0))
-                .child(div().flex_1().h(px(44.0)).px(px(14.0)).ui_row().items_center().rounded(px(14.0)).border_1().border_color(p.outline).relative().child(self.spec.clone()).child(crate::focus_ring::field(&self.spec, 14.0, cx)))
-                .child(if busy.is_some() {
-                    crate::chrome::text_button("python-stop", crate::i18n::tr("Stop"), &p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
-                        page.stop();
-                        cx.notify();
-                    }))
-                    .into_any_element()
-                } else {
-                    crate::chrome::filled_button("python-install", "DownloadSimple", crate::i18n::tr("Install"), &p, crate::chrome::act(cx, |page: &mut PythonPage, _, cx| {
-                        let spec = page.spec.read(cx).text.trim().to_owned();
-                        page.pip("install", spec, cx);
-                    }))
-                    .into_any_element()
-                });
-            packages = packages
-                .child(div().px(px(8.0)).pt(px(4.0)).text_color(p.muted).child(format!("Installed in {}", current.label().0)))
-                .child(install_row)
-                .child(popular);
-            match &self.packages {
-                None => packages = packages.child(div().p(px(8.0)).text_color(p.muted).child("Listing packages…")),
-                Some(list) if list.is_empty() => packages = packages.child(div().p(px(8.0)).text_color(p.muted).child("No packages yet.")),
-                Some(list) => {
-                    for (index, (name, version)) in list.iter().enumerate() {
-                        let spec = name.clone();
-                        packages = packages.child(
-                            div()
-                                .ui_row()
-                                .items_center()
-                                .gap(px(10.0))
-                                .min_h(px(40.0))
-                                .px(px(8.0))
-                                .child(div().flex_1().child(name.clone()))
-                                .child(div().text_color(p.muted).child(version.clone()))
-                                .child(
-                                    div()
-                                        .id(("python-remove", index))
-                                        .px(px(10.0))
-                                        .py(px(4.0))
-                                        .rounded(px(8.0))
-                                        .cursor_pointer()
-                                        .text_color(p.primary)
-                                        .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
-                                        .child(crate::i18n::tr("Remove"))
-                                        .key_focus(p.primary)
-                                        .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.pip("uninstall", spec.clone(), cx))),
-                                ),
-                        );
-                    }
-                }
-            }
+            packages = self.packages_part(&p, current, busy, packages, cx);
         } else {
             packages = packages.child(div().p(px(8.0)).text_color(p.muted).child(crate::i18n::tr(python::NOT_SET_UP)));
         }
-        let status = self.message.clone().map(|message| {
-            let line = busy.filter(|line| !line.is_empty()).map(|line| format!("{message} {line}")).unwrap_or_else(|| message.to_string());
-            div().pt(px(6.0)).child(line)
-        });
         div()
             .w_full()
             .flex()
@@ -698,7 +839,51 @@ impl Render for PythonPage {
             .child(setup)
             .child(heading(&p, crate::i18n::tr("Packages")))
             .child(packages)
-            .children(status)
             .child(div().pt(px(8.0)).text_color(p.muted).child(crate::i18n::tr("Local Python is not sandboxed. Only run cells from notes you trust.")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pip_log_stays_bounded() {
+        let mut log = Vec::new();
+        for number in 0..(LOG_LINES + 25) {
+            push_log(&mut log, &format!("line {number}"));
+        }
+        assert_eq!(log.len(), LOG_LINES);
+        assert_eq!(log.first().map(String::as_str), Some("line 25"));
+        assert_eq!(log.last().map(String::as_str), Some(format!("line {}", LOG_LINES + 24)).as_deref());
+        // A redrawn progress bar keeps its last state; trailing space goes.
+        push_log(&mut log, "  10%\r  55%\r 100% done   \r");
+        assert_eq!(log.last().map(String::as_str), Some(" 100% done"));
+        // A huge line is cut on a character boundary and marked.
+        push_log(&mut log, &"é".repeat(LOG_LINE_CHARS * 3));
+        let cut = log.last().unwrap();
+        assert_eq!(cut.chars().count(), LOG_LINE_CHARS + 1);
+        assert!(cut.ends_with('…'));
+        push_log(&mut log, "");
+        assert_eq!(log.last().map(String::as_str), Some(""));
+        assert_eq!(log.len(), LOG_LINES);
+    }
+
+    #[test]
+    fn installed_packages_are_counted_and_ticked() {
+        let list = vec![
+            ("NumPy".to_owned(), "2.1.0".to_owned()),
+            ("scikit_learn".to_owned(), "1.5.2".to_owned()),
+            ("zope.interface".to_owned(), "7.0".to_owned()),
+        ];
+        assert_eq!(installed_label(list.len()), "Installed (3)");
+        assert_eq!(installed_label(0), "Installed (0)");
+        assert!(has_package(&list, "numpy"));
+        assert!(has_package(&list, "scikit-learn"));
+        assert!(has_package(&list, "Zope-Interface"));
+        assert!(!has_package(&list, "pandas"));
+        assert!(!has_package(&[], "numpy"));
+        assert!(same_package("Pillow", "pillow"));
+        assert!(!same_package("numpy", "numpy2"));
     }
 }
