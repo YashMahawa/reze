@@ -382,7 +382,7 @@ impl Workspace {
                     .rounded_full()
                     .cursor_pointer()
                     .text_size(size)
-                    .when(selected, |d| d.bg(p.primary_container).text_color(p.on_primary_container).font_weight(FontWeight(650.0)))
+                    .when(selected, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container).font_weight(FontWeight(650.0)))
                     .when(!selected, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                     .when(is_dir, |d| d.child(crate::motion::chevron(&node.path, !open, p.muted)))
                     .when(!is_dir, |d| d.child(div().w(px(14.0))))
