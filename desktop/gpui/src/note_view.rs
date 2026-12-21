@@ -100,6 +100,11 @@ pub struct Pane {
     /// in place sideways too, as a PDF viewer's.
     zoom_anchor_x: Option<f32>,
     painted_zoom: Option<f32>,
+    /// The page's sideways travel each way (0 while it fits), as last
+    /// painted, and a middle-button pan or horizontal scrollbar drag in
+    /// progress (GTK's zoom surface).
+    pan_limit: f32,
+    pan_drag: Option<PanDrag>,
     details: std::collections::HashMap<usize, FigureDetail>,
     /// A spring toward a scroll target (Expressive motion).
     scroll_target: Option<f32>,
@@ -115,6 +120,17 @@ pub struct Pane {
     /// A drag along a wide block's indicator: the block, where the
     /// pointer started across the page, and the offset then.
     wide_drag: Option<(usize, f32, f32)>,
+}
+
+/// A drag that moves a magnified page (GTK `zoom_surface.rs`): the
+/// middle button pans both ways, the horizontal scrollbar sideways.
+#[derive(Clone, Copy)]
+struct PanDrag {
+    button: MouseButton,
+    from: Point<Pixels>,
+    pan_x: f32,
+    scroll: f32,
+    bar: bool,
 }
 
 pub(crate) struct FigureDetail {
@@ -2231,6 +2247,71 @@ impl NoteView {
         let _ = (kind, event, window, cx);
     }
 
+    /// A middle-button press on a magnified page (or one wider than the
+    /// pane) starts a pan, as GTK's middle-button `GestureDrag`; a left
+    /// press on the horizontal scrollbar drags it, jumping the thumb under
+    /// the pointer first. Anything else goes on to selection and paste.
+    fn pan_press(&mut self, kind: PaneKind, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        let magnified = self.shown_zoom() > 1.0;
+        let pane = self.pane_mut(kind);
+        let width = f32::from(pane.viewport.size.width);
+        let bar = event.button == MouseButton::Left
+            && pane.pan_limit > 0.0
+            && event.position.y >= pane.viewport.bottom() - px(HBAR_GRAB)
+            && event.position.y <= pane.viewport.bottom();
+        let middle = event.button == MouseButton::Middle && (pane.pan_limit > 0.0 || magnified);
+        if !bar && !middle {
+            return;
+        }
+        if bar {
+            let x = f32::from(event.position.x - pane.viewport.origin.x);
+            if let Some((left, thumb, _)) = hbar_geometry(width, pane.pan_limit, pane.pan_x) {
+                if x < left || x > left + thumb {
+                    pane.pan_x = hbar_warp(width, pane.pan_limit, x);
+                }
+            }
+        }
+        pane.pan_drag = Some(PanDrag { button: event.button, from: event.position, pan_x: pane.pan_x, scroll: pane.scroll, bar });
+        pane.scroll_target = None;
+        pane.scroll_frame = None;
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// The pointer moved during a pan or scrollbar drag (anywhere in the
+    /// window): the page follows the hand, as GTK's `drag_update`.
+    fn pan_drag_move(&mut self, kind: PaneKind, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(drag) = self.pane(kind).pan_drag else { return };
+        if event.pressed_button != Some(drag.button) {
+            self.pane_mut(kind).pan_drag = None;
+            cx.notify();
+            return;
+        }
+        let dx = f32::from(event.position.x - drag.from.x);
+        let dy = f32::from(event.position.y - drag.from.y);
+        let pane = self.pane_mut(kind);
+        let width = f32::from(pane.viewport.size.width);
+        if drag.bar {
+            let per_px = hbar_geometry(width, pane.pan_limit, drag.pan_x).map_or(0.0, |(_, _, per_px)| per_px);
+            pane.pan_x = drag.pan_x - dx * per_px;
+        } else {
+            pane.pan_x = drag.pan_x + dx;
+            let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(pane.viewport.size.height)).max(0.0);
+            pane.scroll = (drag.scroll - dy).clamp(0.0, max);
+        }
+        pane.pan_x = pane.pan_x.clamp(-pane.pan_limit, pane.pan_limit);
+        if !drag.bar && self.visible_mode() == Mode::Split && crate::settings::split_scroll_sync() {
+            self.sync_split(kind);
+        }
+        cx.notify();
+    }
+
+    fn pan_drag_end(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
+        if self.pane_mut(kind).pan_drag.take().is_some() {
+            cx.notify();
+        }
+    }
+
     fn zoom_focus(&mut self, kind: PaneKind, position: Point<Pixels>) {
         let pane = self.pane_mut(kind);
         pane.zoom_focus = Some(f32::from(position.y - pane.viewport.origin.y) - TOP_PAD);
@@ -3260,6 +3341,9 @@ impl Render for NoteView {
                 .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
                 .on_scroll(cx.listener(move |view, event, window, cx| view.scroll(kind, event, window, cx)))
                 .on_pinch(cx.listener(move |view, event, _, cx| view.pinch(kind, event, cx)))
+                // Before selection or paste see it: a middle-button pan or
+                // a press on the horizontal scrollbar of a magnified page.
+                .capture_any_mouse_down(cx.listener(move |view, event: &MouseDownEvent, _, cx| view.pan_press(kind, event, cx)))
                 .child(PageElement { view: entity.clone(), kind })
         };
         let mut body = gpui::div().ui_row().size_full();
@@ -3437,17 +3521,23 @@ impl Element for PageElement {
                 if !pinching { pane.zoom_focus = None; }
             }
             let shown = magnify(shown_zoom);
-            if let Some(old) = pane.painted_zoom.filter(|old| (old - shown).abs() > 1e-4) {
+            let zoomed = pane.painted_zoom.filter(|old| (old - shown).abs() > 1e-4);
+            if let Some(old) = zoomed {
                 if crate::reading::centered() {
                     pane.pan_x = 0.0;
                 } else {
-                    let under = pane.zoom_anchor_x.unwrap_or(0.0) - pane.pan_x;
-                    pane.pan_x += under * (1.0 - shown / old);
+                    pane.pan_x = pan_after_zoom(pane_width, column, limit, old, shown, pane.pan_x, pane.zoom_anchor_x);
                 }
+            } else if limit > 0.0 && pane.pan_limit <= 0.0 && !crate::reading::centered() {
+                // Unlocked, a page that has just grown wider than the pane
+                // (opened magnified, or the pane narrowed) starts at its
+                // line starts (GTK `size_allocate`, `line_starts_pan`).
+                pane.pan_x = line_starts_pan(limit);
             }
             pane.painted_zoom = Some(shown);
             if preview.is_none() && !pinching { pane.zoom_anchor_x = None; }
             pane.pan_x = pane.pan_x.clamp(-limit, limit);
+            pane.pan_limit = limit;
             let left = bounds.origin.x + px((pane_width - column) / 2.0 + pane.pan_x);
             pane.origin = point(left, bounds.origin.y + px(TOP_PAD));
             pane.viewport = bounds;
@@ -3461,6 +3551,21 @@ impl Element for PageElement {
 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
         let kind = self.kind;
+        // A pan or horizontal scrollbar drag follows the pointer anywhere
+        // in the window until the button is let go.
+        if self.view.read(cx).pane(kind).pan_drag.is_some() {
+            let (moved, released) = (self.view.downgrade(), self.view.downgrade());
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Bubble {
+                    let _ = moved.update(cx, |view, cx| view.pan_drag_move(kind, event, cx));
+                }
+            });
+            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Bubble {
+                    let _ = released.update(cx, |view, cx| view.pan_drag_end(kind, cx));
+                }
+            });
+        }
         let focused = self.view.read(cx).focus.is_focused(window);
         if kind == PaneKind::Editor {
             let focus = self.view.read(cx).focus.clone();
@@ -3581,6 +3686,12 @@ impl Element for PageElement {
                 let top = 8.0 + (track - thumb) * pane.scroll / (content_h - view_h);
                 let bar = Bounds::new(point(bounds.right() - px(9.0), bounds.top() + px(top)), size(px(5.0), px(thumb)));
                 window.paint_quad(gpui::fill(bar, Palette::alpha(palette.muted, 0.35)).corner_radii(px(2.5)));
+            }
+            // GTK's horizontal scrollbar while the page is wider than the pane.
+            if let Some((x, thumb, _)) = hbar_geometry(f32::from(bounds.size.width), pane.pan_limit, pane.pan_x) {
+                let held = pane.pan_drag.is_some_and(|drag| drag.bar);
+                let bar = Bounds::new(point(bounds.left() + px(x), bounds.bottom() - px(9.0)), size(px(thumb), px(5.0)));
+                window.paint_quad(gpui::fill(bar, Palette::alpha(palette.muted, if held { 0.6 } else { 0.35 })).corner_radii(px(2.5)));
             }
         });
         });
@@ -3754,6 +3865,62 @@ fn column_geometry(width: f32, share: f32, zoom: f32) -> (f32, f32) {
     (column, (column - available).max(0.0) / 2.0)
 }
 
+/// How far up from the pane's bottom a press grabs the horizontal
+/// scrollbar (GTK's 16 px grab zone).
+const HBAR_GRAB: f32 = 16.0;
+
+/// The pan after a zoom from `old` to `new` (`column` and `limit` at
+/// `new`). Pointer zoom keeps the point under the pointer (`anchor`, from
+/// the pane's centre) in place; keyboard, slider and typed zoom has no
+/// focal point and, while the line starts were on screen, keeps them where
+/// they were rather than pushing them off the left edge (GTK `apply`);
+/// otherwise it zooms about the pane's centre. Clamped by the caller.
+fn pan_after_zoom(width: f32, column: f32, limit: f32, old: f32, new: f32, pan_x: f32, anchor: Option<f32>) -> f32 {
+    if let Some(anchor) = anchor {
+        let under = anchor - pan_x;
+        return pan_x + under * (1.0 - new / old);
+    }
+    let old_left = (width - column * old / new) / 2.0 + pan_x;
+    if limit > 0.0 && old_left >= 0.0 {
+        old_left - (width - column) / 2.0
+    } else {
+        pan_x * new / old
+    }
+}
+
+/// The pan that shows a page wider than the pane from its line starts,
+/// `SIDE_PAD` from the pane's left edge (GTK `line_starts_pan`, 16 px:
+/// here the page's own gutter, which the pan never goes past).
+fn line_starts_pan(limit: f32) -> f32 {
+    limit
+}
+
+/// The horizontal scrollbar of a pane `width` wide whose page pans
+/// `limit` each way: the thumb's left and width from the pane's left
+/// edge, and how far the page pans per pixel the thumb moves; `None`
+/// while the page fits. Line starts (pan `limit`) put the thumb left.
+fn hbar_geometry(width: f32, limit: f32, pan_x: f32) -> Option<(f32, f32, f32)> {
+    if limit <= 0.0 || width <= 64.0 {
+        return None;
+    }
+    let track = width - 16.0;
+    let thumb = (track * width / (width + 2.0 * limit)).max(36.0).min(track);
+    let travel = track - thumb;
+    if travel <= 0.0 {
+        return None;
+    }
+    let along = (limit - pan_x.clamp(-limit, limit)) / (2.0 * limit);
+    Some((8.0 + travel * along, thumb, 2.0 * limit / travel))
+}
+
+/// The pan that centres the scrollbar thumb on `x` (from the pane's left),
+/// as GTK's trough click warps the slider.
+fn hbar_warp(width: f32, limit: f32, x: f32) -> f32 {
+    let Some((_, thumb, per_px)) = hbar_geometry(width, limit, limit) else { return 0.0 };
+    let left = (x - thumb / 2.0 - 8.0).max(0.0);
+    (limit - left * per_px).clamp(-limit, limit)
+}
+
 // Wayland reports successive differences of the gesture’s absolute
 // scale. Compounding those differences makes zoom depend on event rate.
 pub(crate) fn pinch_delta(start: f32, current: f32, delta: f32) -> f32 {
@@ -3844,6 +4011,47 @@ fn horizontal_pan_only_exposes_zoomed_overflow() {
         assert!(limit > 0.0);
         assert_eq!((width - column) / 2.0 + limit, SIDE_PAD);
     }
+}
+
+#[test]
+fn a_zoom_without_a_focal_point_keeps_the_line_starts() {
+    let width = 1400.0;
+    let (one, _) = column_geometry(width, 0.6, 1.0);
+    let (two, limit) = column_geometry(width, 0.6, 2.0);
+    assert!(limit > 0.0);
+    // Centred at 100 %, a keyboard zoom to 200 % keeps the column's left
+    // edge on screen: clamped, the line starts sit at the gutter.
+    let pan = pan_after_zoom(width, two, limit, 1.0, 2.0, 0.0, None).clamp(-limit, limit);
+    assert!(((width - two) / 2.0 + pan - SIDE_PAD).abs() < 1e-3);
+    // Line starts already scrolled off: zoom about the centre, as before.
+    let off = pan_after_zoom(width, two, limit, 1.8, 2.0, -limit, None);
+    assert!((off - -limit * 2.0 / 1.8).abs() < 1e-3);
+    // A page that still fits zooms about the centre.
+    assert_eq!(pan_after_zoom(width, one * 0.8, 0.0, 1.0, 0.8, 0.0, None), 0.0);
+    // A pointer zoom keeps the point under the pointer.
+    let anchor = 300.0;
+    let pan = pan_after_zoom(width, two, limit, 1.0, 2.0, 0.0, Some(anchor));
+    assert!(((anchor - 0.0) / 1.0 - (anchor - pan) / 2.0).abs() < 1e-3);
+}
+
+#[test]
+fn horizontal_scrollbar_tracks_the_pan() {
+    assert!(hbar_geometry(800.0, 0.0, 0.0).is_none());
+    let (width, limit) = (800.0, 200.0);
+    // Line starts: thumb at the left; the far edge: at the right.
+    let (left, thumb, per_px) = hbar_geometry(width, limit, line_starts_pan(limit)).unwrap();
+    assert_eq!(left, 8.0);
+    assert!((thumb - (width - 16.0) * width / (width + 2.0 * limit)).abs() < 1e-3);
+    let (right, ..) = hbar_geometry(width, limit, -limit).unwrap();
+    assert!((right + thumb - (width - 8.0)).abs() < 1e-3);
+    // Moving the thumb its whole travel pans the page its whole travel.
+    assert!(((right - left) * per_px - 2.0 * limit).abs() < 1e-3);
+    // A trough click centres the thumb under the pointer.
+    let pan = hbar_warp(width, limit, width / 2.0);
+    let (at, ..) = hbar_geometry(width, limit, pan).unwrap();
+    assert!((at + thumb / 2.0 - width / 2.0).abs() < 1e-3);
+    assert_eq!(hbar_warp(width, limit, 0.0), limit);
+    assert_eq!(hbar_warp(width, limit, width), -limit);
 }
 
 #[test]
