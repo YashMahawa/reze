@@ -12,7 +12,7 @@ actions!(
         SelectWordRight, Home, End, SelectHome, SelectEnd, DocStart, DocEnd, PageUp, PageDown, SelectAll, Backspace,
         Delete, DeleteWordLeft, DeleteWordRight, Enter, Tab, Untab, Copy, Cut, Paste, Undo, Redo, Bold, Italic,
         InlineCode, Strikethrough, InsertLink, Heading1, Heading2, Heading3, Paragraph, ToggleTask, ZoomIn, ZoomOut,
-        ZoomReset, Escape
+        ZoomReset, Escape, InlineMath, PastePlain
     ]
 );
 
@@ -156,6 +156,10 @@ pub fn bind(cx: &mut App) {
         key(cx, "secondary-e", InlineCode, editor),
         key(cx, "secondary-k", InsertLink, editor),
         key(cx, "secondary-shift-x", Strikethrough, editor),
+        // GTK's editor keys: Ctrl+Shift+M wraps inline maths, Ctrl+Shift+V
+        // pastes plain text. Ctrl+1…6 (the tab keys) set headings there.
+        key(cx, "secondary-shift-m", InlineMath, editor),
+        key(cx, "secondary-shift-v", PastePlain, editor),
         key(cx, "secondary-shift-1", Heading1, editor),
         key(cx, "secondary-shift-2", Heading2, editor),
         key(cx, "secondary-shift-3", Heading3, editor),

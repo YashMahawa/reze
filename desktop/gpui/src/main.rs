@@ -15,6 +15,7 @@ mod cloudflared;
 mod assets;
 mod artwork;
 mod export;
+mod edit_keys;
 mod export_dialog;
 mod folder_search;
 mod fonts;

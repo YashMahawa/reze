@@ -3094,16 +3094,17 @@ impl NoteView {
         if !self.editable() {
             return;
         }
-        let (start, end) = (self.selection.start, self.selection.end);
-        let to_char = |text: &str, byte: usize| text[..byte].chars().count();
-        let edit = smd_document::editing::toggle_inline(&self.text, to_char(&self.text, start), to_char(&self.text, end), marker);
-        let byte = |chars: usize, text: &str| text.char_indices().nth(chars).map_or(text.len(), |(at, _)| at);
-        let s = byte(edit.start, &self.text);
-        let e = byte(edit.end, &self.text);
-        let mut next = self.text.clone();
-        next.replace_range(s..e, &edit.text);
-        let sel = byte(edit.select.0, &next)..byte(edit.select.1, &next);
-        self.edit(s..e, &edit.text, Some(sel), "format", cx);
+        let change = crate::edit_keys::toggle_marker(&self.text, self.selection.clone(), marker);
+        self.edit(change.range, &change.text, Some(change.select), "format", cx);
+    }
+
+    /// Ctrl+Shift+M: inline maths, as GTK's `toggle("$")`.
+    fn inline_math(&mut self, _: &InlineMath, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle("$", cx);
+    }
+
+    fn paste_plain_action(&mut self, _: &PastePlain, _: &mut Window, cx: &mut Context<Self>) {
+        self.paste_plain(cx);
     }
 
     fn bold(&mut self, _: &Bold, _: &mut Window, cx: &mut Context<Self>) {
@@ -3141,11 +3142,19 @@ impl NoteView {
         if !self.editable() {
             return;
         }
-        let start = self.line_start(self.caret());
-        let end = self.line_end(self.caret());
-        let line = smd_document::editing::set_heading(&self.text[start..end], level);
-        let at = start + line.len();
-        self.edit(start..end, &line, Some(at..at), "format", cx);
+        let change = crate::edit_keys::heading_lines(&self.text, self.selection.clone(), level);
+        self.edit(change.range, &change.text, Some(change.select), "format", cx);
+    }
+
+    /// Ctrl+1…6, the tab-number keys: while writing they set the heading
+    /// level (GTK's `tabs.rs` routes "tab" to `editing::heading`); in Read
+    /// they go on to the workspace and switch tabs.
+    fn tab_heading(&mut self, level: usize, cx: &mut Context<Self>) {
+        if self.editable() {
+            self.heading(level, cx);
+        } else {
+            cx.propagate();
+        }
     }
 
     fn heading_1(&mut self, _: &Heading1, _: &mut Window, cx: &mut Context<Self>) {
@@ -3163,6 +3172,11 @@ impl NoteView {
 
     fn toggle_task(&mut self, _: &ToggleTask, _: &mut Window, cx: &mut Context<Self>) {
         if !self.editable() {
+            return;
+        }
+        // Ctrl+Enter on a link follows it, as GTK's editor does.
+        if let Some(href) = crate::edit_keys::link_at_caret(&self.text, self.caret()) {
+            cx.emit(NoteEvent::OpenLink(href));
             return;
         }
         let start = self.line_start(self.caret());
@@ -3531,6 +3545,14 @@ impl Render for NoteView {
             .on_action(cx.listener(Self::heading_3))
             .on_action(cx.listener(Self::paragraph_action))
             .on_action(cx.listener(Self::toggle_task))
+            .on_action(cx.listener(Self::inline_math))
+            .on_action(cx.listener(Self::paste_plain_action))
+            .on_action(cx.listener(|view, _: &Tab1, _, cx| view.tab_heading(1, cx)))
+            .on_action(cx.listener(|view, _: &Tab2, _, cx| view.tab_heading(2, cx)))
+            .on_action(cx.listener(|view, _: &Tab3, _, cx| view.tab_heading(3, cx)))
+            .on_action(cx.listener(|view, _: &Tab4, _, cx| view.tab_heading(4, cx)))
+            .on_action(cx.listener(|view, _: &Tab5, _, cx| view.tab_heading(5, cx)))
+            .on_action(cx.listener(|view, _: &Tab6, _, cx| view.tab_heading(6, cx)))
             .on_action(cx.listener(Self::zoom_in))
             .on_action(cx.listener(Self::zoom_out))
             .on_action(cx.listener(Self::zoom_reset))
