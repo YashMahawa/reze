@@ -44,7 +44,7 @@ impl Workspace {
                 self.tab_scroll.scroll_to_item(self.active);
             }
         }
-        let mut strip = div().id("tabs").named(gpui::Role::TabList, tr("Open notes")).ui_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll().track_scroll(&self.tab_scroll);
+        let mut strip = div().id("tabs").named(gpui::Role::TabList, tr("Open notes")).ui_row().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll().track_scroll(&self.tab_scroll);
         for (index, tab) in self.tabs.iter().enumerate() {
             let view = tab.read(cx);
             let active = index == self.active;
