@@ -2,6 +2,7 @@
 //! commands, as the GTK build's (`linux-gtk/src/quick_switcher.rs`). The
 //! ranking and the folder walk are smd-document's, shared by every desktop.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -210,7 +211,7 @@ impl Render for QuickSwitcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette.clone();
         let status = self.status(cx);
-        let mut list = div().id("switcher-list").track_scroll(&self.scroll).flex().flex_col().max_h(px(380.0)).overflow_y_scroll();
+        let mut list = div().id("switcher-list").role(gpui::Role::ListBox).track_scroll(&self.scroll).flex().flex_col().max_h(px(380.0)).overflow_y_scroll();
         for (row, (index, letters)) in self.shown.iter().enumerate() {
             let Some(item) = self.items.get(*index) else { continue };
             let selected = row == self.selected;
@@ -231,6 +232,9 @@ impl Render for QuickSwitcher {
             };
             let entry = div()
                 .id(("switcher-row", row))
+                .named(gpui::Role::ListBoxOption, item.name.clone())
+                .aria_description(under.clone())
+                .aria_selected(selected)
                 .ui_row()
                 .items_center()
                 .gap(px(12.0))
@@ -273,6 +277,7 @@ impl Render for QuickSwitcher {
         let hint = format!("↑↓ choose · Enter opens · {} searches inside notes", search_keys());
         let card = div()
             .id("quick-switcher")
+            .dialog(crate::i18n::tr("Quick switcher"))
             .w(px(640.0))
             .max_w(gpui::relative(0.92))
             .flex()

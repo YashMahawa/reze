@@ -5,6 +5,7 @@
 //! snippet cleaned of Markdown, at most 500 matches and 50 a note. The
 //! scan runs in the background; a newer query cancels an older one.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::collections::HashSet;
 use std::fs;
@@ -326,6 +327,8 @@ impl FolderSearch {
         let p = &self.palette;
         div()
             .id(id)
+            .named(gpui::Role::CheckBox, label)
+            .aria_toggled(gpui::Toggled::from(on))
             .ui_row()
             .items_center()
             .gap(px(6.0))
@@ -367,6 +370,7 @@ impl Render for FolderSearch {
                 list = list.child(
                     div()
                         .id(("search-note", index))
+                        .named(gpui::Role::Button, name.clone())
                         .ui_row()
                         .items_center()
                         .gap(px(10.0))
@@ -386,6 +390,7 @@ impl Render for FolderSearch {
             list = list.child(
                 div()
                     .id(("search-hit", index))
+                    .named(gpui::Role::Button, format!("{}: {}{}{}", hit.line, before, hit.matched, after))
                     .ui_row()
                     .items_center()
                     .gap(px(14.0))
@@ -419,6 +424,7 @@ impl Render for FolderSearch {
         }
         let card = div()
             .id("folder-search")
+            .dialog(crate::i18n::tr("Search across notes"))
             .w(px(700.0))
             .max_w(gpui::relative(0.92))
             .flex()

@@ -4,6 +4,7 @@
 //! Choices are written to the shared settings file, so the GTK and AppKit
 //! apps see them too.
 
+use crate::a11y::Named;
 use crate::focus_ring::KeyFocus;
 use crate::i18n::UiLayout;
 use std::time::Duration;
@@ -47,6 +48,8 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         nav = nav.child(
             div()
                 .id(("settings-page", index)).flex_none()
+                .named(gpui::Role::Tab, title)
+                .aria_selected(on)
                 .when(compact, |d| d.justify_center().tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(title.into())).into()))
                 .h(px(48.0))
                 .px(px(16.0))
@@ -89,6 +92,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         crate::chrome::act(cx, |this, _, cx| this.close_settings(cx)));
     let dialog = div()
         .id("settings")
+        .dialog(crate::i18n::tr("Settings"))
         .when(crate::i18n::rtl(), |d| d.text_right())
         .w(px(1060.0))
         .h(px(740.0))
@@ -187,6 +191,8 @@ fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static s
         row = row.child(
             div()
                 .id((id, index))
+                .named(gpui::Role::RadioButton, crate::i18n::tr(label))
+                .aria_toggled(gpui::Toggled::from(on))
                 .flex_none().flex_grow(1.0).px(px(12.0)).whitespace_nowrap()
                 .min_h(crate::theme::ui(44.0))
                 .ui_row()
@@ -224,6 +230,8 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         swatches = swatches.child(
             crate::theme_controls::swatch(id, on, p.dark, p)
                 .id(("accent", index))
+                .aria_toggled(gpui::Toggled::from(on))
+                .named(gpui::Role::RadioButton, crate::i18n::tr(label))
                 .key_focus(p.primary)
                 .when(!themed, |d| d.cursor_pointer())
                 .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr(label).into())).into())
@@ -553,7 +561,7 @@ fn language(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         }
     });
     let restart = (crate::i18n::resolve(&chosen) != crate::i18n::current())
-        .then(|| div().px(px(16.0)).pb(px(12.0)).font_weight(FontWeight(600.0)).child(tr("Restart Reze to apply.")));
+        .then(|| div().id("language-restart").named(gpui::Role::Status, tr("Restart Reze to apply.")).live().px(px(16.0)).pb(px(12.0)).font_weight(FontWeight(600.0)).child(tr("Restart Reze to apply.")));
     let interface_card = div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(interface).children(restart);
     let installed = crate::spell::installed();
     let picked = crate::spell::effective();
@@ -618,6 +626,8 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         sizes = sizes.child(
             div()
                 .id(("text-scale", index))
+                .named(gpui::Role::RadioButton, crate::i18n::tr(label))
+                .aria_toggled(gpui::Toggled::from(on))
                 .flex_none().flex_grow(1.0)
                 .when(current >= 1.25, |d| d.min_w(gpui::relative(0.46)))
                 .px(px(16.0)).whitespace_nowrap()
@@ -982,6 +992,8 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
         list = list.child(
             div()
                 .id(("shortcut", index))
+                .named(gpui::Role::Button, crate::i18n::tr(shortcut.label))
+                .aria_value(bindings.combos(id).iter().map(|combo| combo.label()).collect::<Vec<_>>().join(", "))
                 .flex().flex_col().flex_none()
                 .px(px(14.0)).py(px(8.0))
                 .rounded(px(12.0))

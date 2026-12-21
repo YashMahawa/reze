@@ -4,6 +4,7 @@
 //! request. Nothing changes until they're applied, and applying is one
 //! undo step.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -64,6 +65,7 @@ impl RepairPanel {
         let p = &self.palette;
         div()
             .id(id)
+            .named(gpui::Role::Button, label)
             .h(px(36.0))
             .px(px(16.0))
             .ui_row()
@@ -131,6 +133,7 @@ impl Render for RepairPanel {
                 .child(
                     div()
                         .id(("repair-original", index))
+                        .named(gpui::Role::Button, if open { crate::i18n::tr("Hide original") } else { crate::i18n::tr("Original source") })
                         .text_size(crate::theme::ui(13.0))
                         .text_color(p.primary)
                         .font_weight(FontWeight(650.0))
@@ -158,6 +161,7 @@ impl Render for RepairPanel {
         let apply_label = if selected == 1 { crate::i18n::tr("Apply 1 repair").to_owned() } else { crate::i18n::trf("Apply {count} repairs", &[("count", &selected.to_string())]) };
         let card = div()
             .id("repair-panel")
+            .dialog(crate::i18n::tr("Review LaTeX repairs"))
             .w(px(760.0))
             .max_w(gpui::relative(0.92))
             .flex()
@@ -186,6 +190,7 @@ impl Render for RepairPanel {
                     .child(
                         div()
                             .id("repair-cancel")
+                            .named(gpui::Role::Button, crate::i18n::tr("Cancel"))
                             .h(px(44.0))
                             .px(px(20.0))
                             .ui_row()
@@ -200,6 +205,7 @@ impl Render for RepairPanel {
                     .child(
                         div()
                             .id("repair-apply")
+                            .named(gpui::Role::Button, apply_label.clone())
                             .h(px(44.0))
                             .px(px(22.0))
                             .ui_row()

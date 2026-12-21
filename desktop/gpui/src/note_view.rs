@@ -4,6 +4,7 @@
 //! (`page`, `richtext`): caret, selection, IME, clipboard, undo, list
 //! continuation and the Markdown shortcuts, as the GTK editor has them.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -1065,6 +1066,7 @@ impl NoteView {
 
         let mut list = gpui::div()
             .id("note-context-menu")
+            .role(gpui::Role::Menu)
             .occlude()
             .min_w(px(232.0))
             .max_h(px(560.0))
@@ -1085,6 +1087,7 @@ impl NoteView {
                 let enabled = run.is_some();
                 let mut row = gpui::div()
                     .id(id)
+                    .named(gpui::Role::MenuItem, label.clone())
                     .h(px(36.0))
                     .px(px(14.0))
                     .ui_row()
@@ -3847,10 +3850,18 @@ impl Render for NoteView {
         let entity = cx.entity();
         let over_link = self.link_hover.over_link();
         let over_bar = (self.editor.scrolling.over_bar(), self.reader.scrolling.over_bar());
+        // Built only while a screen reader is listening.
+        let spoken = window.is_a11y_active().then(|| (crate::a11y::excerpt(&self.text), crate::a11y::excerpt(&self.reader.page.text)));
+        let reading = self.visible_mode() == Mode::Read;
         let pane = |kind: PaneKind, cx: &mut Context<Self>| {
             let on_bar = if kind == PaneKind::Editor { over_bar.0 } else { over_bar.1 };
             gpui::div()
                 .id(if kind == PaneKind::Editor { "note-editor-pane" } else { "note-reader-pane" })
+                .role(if kind == PaneKind::Editor { gpui::Role::MultilineTextInput } else { gpui::Role::Document })
+                .aria_label(crate::i18n::tr(if kind == PaneKind::Editor { "Editing" } else { "Read" }))
+                .when_some(spoken.as_ref(), |d, (note, page)| d.aria_value(if kind == PaneKind::Editor { note.clone() } else { page.clone() }))
+                // The note holds the keys; this is what it is typing into.
+                .when((kind == PaneKind::Editor) != reading, |d| d.aria_active_descendant())
                 // Leaving the pane (or typing) ends a link's hover preview.
                 .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
                     // Whichever side the pointer is in leads Split's scroll.
@@ -4479,6 +4490,7 @@ impl NoteView {
         let button = |id: &'static str, label: &'static str, primary: bool| {
             gpui::div()
                 .id(id)
+                .named(gpui::Role::Button, label)
                 .h(px(40.0))
                 .px(px(18.0))
                 .ui_row()
@@ -4494,6 +4506,10 @@ impl NoteView {
                 .child(label)
         };
         gpui::div()
+            .id("conflict-banner")
+            .named(gpui::Role::Alert, crate::i18n::tr("Changed on disk"))
+            .aria_description(crate::i18n::tr("Another program changed this note while you were editing. Reload its version, or keep yours and save over it."))
+            .live()
             .ui_row()
             .items_center()
             .gap(px(14.0))

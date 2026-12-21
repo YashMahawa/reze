@@ -4,6 +4,7 @@
 //! server behind a Cloudflare tunnel), with one-click Add, configs to copy,
 //! step-by-step guides and the skill .zip. Commands run off the UI thread.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -189,8 +190,10 @@ impl AgentsPage {
     fn pill(&self, id: impl Into<SharedString>, label: impl Into<SharedString>, enabled: bool, primary: bool, on: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let p = &self.palette;
         let (fill, ink) = if primary { (p.primary, p.on_primary) } else { (p.secondary_container, p.on_secondary_container) };
+        let label: SharedString = label.into();
         div()
             .id(id.into())
+            .named(gpui::Role::Button, label.clone())
             .h(px(36.0))
             .px(px(16.0))
             .ui_row()
@@ -204,7 +207,7 @@ impl AgentsPage {
             .font_weight(FontWeight(600.0))
             .when(!enabled, |d| d.opacity(0.45))
             .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)).key_focus(p.primary).on_click(cx.listener(move |page, _: &ClickEvent, window, cx| on(page, window, cx))))
-            .child(label.into())
+            .child(label)
     }
 
     fn copy_pill(&self, id: &str, text: impl Fn() -> Option<String> + 'static, enabled: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
@@ -216,8 +219,11 @@ impl AgentsPage {
 
     fn toggle(&self, id: &'static str, on: bool, act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let p = &self.palette;
+        let label = tr(if id == "live-access" { "Live Agent Access" } else { "Put the access token in the link" });
         div()
             .id(id)
+            .named(gpui::Role::Switch, label)
+            .aria_toggled(gpui::Toggled::from(on))
             .w(px(52.0))
             .h(px(32.0))
             .flex_none()
@@ -462,6 +468,8 @@ impl AgentsPage {
             modes = modes.child(
                 div()
                     .id(if choice == Mode::Quick { "mode-quick" } else { "mode-named" })
+                    .named(gpui::Role::RadioButton, label)
+                    .aria_toggled(gpui::Toggled::from(on))
                     .flex_1()
                     .h(px(40.0))
                     .ui_row()
@@ -545,6 +553,8 @@ impl Render for AgentsPage {
             tabs = tabs.child(
                 div()
                     .id(if kind == TabKind::Local { "agents-local" } else { "agents-cloud" })
+                    .named(gpui::Role::Tab, label)
+                    .aria_selected(on)
                     .flex_1()
                     .h(px(42.0))
                     .ui_row()

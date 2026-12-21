@@ -2,6 +2,7 @@
 //! platform's input method, selection, clipboard and a placeholder, drawn
 //! in Reze's pill style.
 
+use crate::a11y::Named;
 use std::ops::Range;
 
 use gpui::prelude::*;
@@ -291,6 +292,9 @@ impl Focusable for TextField {
 impl Render for TextField {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
+            .id("text-field")
+            .named(gpui::Role::TextInput, self.placeholder.clone())
+            .aria_value(self.text.clone())
             .key_context("TextField")
             .track_focus(&self.focus)
             .cursor(CursorStyle::IBeam)

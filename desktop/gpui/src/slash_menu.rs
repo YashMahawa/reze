@@ -11,6 +11,7 @@
 //! it right, and it closes itself once the query is no longer one (GTK
 //! refreshes on typed characters only).
 
+use crate::a11y::Named;
 use std::ops::Range;
 
 use gpui::prelude::*;
@@ -370,7 +371,7 @@ impl NoteView {
         let (y, above) = place(f32::from(line.top()), f32::from(line.bottom()), f32::from(window.viewport_size().height), height);
         let position: Point<Pixels> = point(line.left(), px(y));
 
-        let mut rows = gpui::div().id("caret-menu-rows").track_scroll(&menu.scroll).max_h(px(MAX_ROWS_HEIGHT)).overflow_y_scroll().flex().flex_col();
+        let mut rows = gpui::div().id("caret-menu-rows").role(gpui::Role::ListBox).track_scroll(&menu.scroll).max_h(px(MAX_ROWS_HEIGHT)).overflow_y_scroll().flex().flex_col();
         if menu.rows.is_empty() {
             rows = rows.child(gpui::div().px(px(12.0)).py(px(10.0)).text_color(p.muted).child(crate::i18n::tr(menu.empty)));
         }
@@ -378,6 +379,8 @@ impl NoteView {
             let selected = index == menu.selected;
             let mut item = gpui::div()
                 .id(("caret-menu-row", index))
+                .named(gpui::Role::ListBoxOption, row.title.clone())
+                .aria_selected(selected)
                 .flex_none()
                 .h(px(ROW))
                 .px(px(12.0))

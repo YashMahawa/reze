@@ -4,6 +4,7 @@
 //! slim title bar and a floating pill of controls that fade when idle.
 //! Vector diagrams are drawn again, sharper, once the zoom settles.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -369,6 +370,7 @@ impl Viewer {
         let label: SharedString = label.into();
         let mut button = div()
             .id(id)
+            .named(gpui::Role::Button, label.clone())
             .flex_none()
             .h(px(40.0))
             .min_w(px(40.0))
@@ -465,6 +467,7 @@ impl Render for Viewer {
             .child(
                 div()
                     .id("viewer-close")
+                    .named(gpui::Role::Button, tr("Close (Esc)"))
                     .flex_none()
                     .size(px(44.0))
                     .rounded(px(8.0))

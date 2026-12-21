@@ -8,6 +8,7 @@
 //! colours change once a slider is let go, a swatch is picked, or typing in
 //! the hex field pauses, as in GTK.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -309,6 +310,17 @@ impl SeedPicker {
         )
         .absolute()
         .inset_0();
+        // A screen reader's step up or down.
+        let stepper = cx.entity().downgrade();
+        let step = |by: f64| {
+            let picker = stepper.clone();
+            move |_: Option<&gpui::accesskit::ActionData>, _: &mut Window, cx: &mut gpui::App| {
+                let _ = picker.update(cx, |picker, cx| {
+                    picker.set_value(part, picker.value(part) + by);
+                    picker.commit(cx);
+                });
+            }
+        };
         div()
             .flex()
             .flex_col()
@@ -323,6 +335,13 @@ impl SeedPicker {
             .child(
                 div()
                     .id(("seed-slider", part))
+                    .named(gpui::Role::Slider, tr(SLIDERS[part].0))
+                    .aria_numeric_value(self.value(part))
+                    .aria_min_numeric_value(0.0)
+                    .aria_max_numeric_value(SLIDERS[part].1)
+                    .aria_numeric_value_step(1.0)
+                    .on_a11y_action(gpui::AccessibleAction::Increment, step(1.0))
+                    .on_a11y_action(gpui::AccessibleAction::Decrement, step(-1.0))
                     .relative()
                     .w_full()
                     .h(px(36.0))
@@ -382,6 +401,8 @@ impl Render for SeedPicker {
             swatches = swatches.child(
                 div()
                     .id(("seed-swatch", index))
+                    .named(gpui::Role::RadioButton, seed::hex(value))
+                    .aria_toggled(gpui::Toggled::from(on))
                     .size(px(40.0))
                     .rounded_full()
                     .bg(color(value))
@@ -396,6 +417,7 @@ impl Render for SeedPicker {
         }
         let reset = div()
             .id("seed-reset")
+            .named(gpui::Role::Button, tr("Reset"))
             .h(px(40.0))
             .px(px(18.0))
             .ui_row()

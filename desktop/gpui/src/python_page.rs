@@ -7,6 +7,7 @@
 //! ones a click away. Discovery, installs and pip run off the main thread;
 //! nothing is downloaded or run until a button is pressed.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -585,6 +586,7 @@ impl PythonPage {
             popular = popular.child(
                 div()
                     .id(SharedString::from(format!("popular-{name}")))
+                    .named(gpui::Role::Button, name)
                     .px(px(14.0))
                     .h(px(34.0))
                     .ui_row()
@@ -642,6 +644,8 @@ impl PythonPage {
             packages = packages.child(
                 div()
                     .id("python-details")
+                    .named(gpui::Role::Button, tr("Show details"))
+                    .aria_expanded(open)
                     .mx(px(4.0))
                     .px(px(6.0))
                     .h(px(34.0))
@@ -700,6 +704,7 @@ impl PythonPage {
                         row = row.child(
                             div()
                                 .id((if action == "update" { "python-update" } else { "python-remove" }, index))
+                                .named(gpui::Role::Button, format!("{label} {spec}"))
                                 .px(px(10.0))
                                 .py(px(4.0))
                                 .rounded(px(8.0))
@@ -776,6 +781,8 @@ impl Render for PythonPage {
                     list = list.child(
                         div()
                             .id(("python", index))
+                            .named(gpui::Role::RadioButton, title.clone())
+                            .aria_toggled(gpui::Toggled::from(on))
                             .ui_row()
                             .items_center()
                             .gap(px(14.0))

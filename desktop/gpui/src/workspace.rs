@@ -4,6 +4,7 @@
 //! (Live, Source, Read, Split; zoom), the side pane (the folder's files or
 //! the note's contents) and the note itself, with the find bar over it.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -1084,11 +1085,15 @@ impl Workspace {
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.92))
                 .child(labels[index])
+                .named(gpui::Role::Button, labels[index])
                 .key_focus(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| answer(this, kind, window, cx)))
         };
+        let body: SharedString = body.into();
         div()
             .id(id)
+            .dialog(title.clone())
+            .aria_description(body.clone())
             .occlude()
             .absolute()
             .inset_0()
@@ -1109,7 +1114,7 @@ impl Workspace {
                     .shadow_lg()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(title))
-                    .child(div().id((id, 10usize)).max_h(px(240.0)).overflow_y_scroll().child(body.into()))
+                    .child(div().id((id, 10usize)).max_h(px(240.0)).overflow_y_scroll().child(body))
                     .child(div().ui_row().justify_end().gap(px(8.0))
                         .when(!labels[0].is_empty(), |d| d.child(button(0, 0)))
                         .child(button(1, 1)).child(button(2, 2)))
@@ -1304,7 +1309,7 @@ impl Workspace {
 
     fn tab_strip(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
-        let mut strip = div().id("tabs").ui_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll();
+        let mut strip = div().id("tabs").named(gpui::Role::TabList, crate::i18n::tr("Open notes")).ui_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll();
         for (index, tab) in self.tabs.iter().enumerate() {
             let view = tab.read(cx);
             let active = index == self.active;
@@ -1312,6 +1317,8 @@ impl Workspace {
             strip = strip.child(
                 div()
                     .id(("tab", index)).flex_none().max_w(px(290.0))
+                    .named(gpui::Role::Tab, title.clone())
+                    .aria_selected(active)
                     .ui_row()
                     .items_center()
                     .gap(px(10.0))
@@ -1330,6 +1337,7 @@ impl Workspace {
                     .child(
                         div()
                             .id(("close-tab", index)).flex_none()
+                            .named(gpui::Role::Button, crate::i18n::tr("Close note tab"))
                             .size(px(28.0))
                             .ui_row()
                             .items_center()
@@ -1358,11 +1366,13 @@ impl Workspace {
         let stacked = width < 600.0 * scale;
         let allow_split = Mode::split_fits(width, scale);
         let shown_mode = mode.visible(allow_split);
-        let mut modes = div().id("mode-strip").min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(6.0));
+        let mut modes = div().id("mode-strip").role(gpui::Role::RadioGroup).min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(6.0));
         for (index, each) in Mode::ALL.into_iter().filter(|each| allow_split || *each != Mode::Split).enumerate() {
             let active = each == shown_mode;
             let pill = div()
                 .id(("mode", index)).flex_none().whitespace_nowrap()
+                .named(gpui::Role::RadioButton, crate::i18n::tr(each.label()))
+                .aria_toggled(gpui::Toggled::from(active))
                 .h(px(40.0))
                 .px(px(if compact { 10.0 } else { 20.0 }))
                 .ui_row()
@@ -1395,6 +1405,7 @@ impl Workspace {
                 // (or leave the field); a double-click resets to 100 %.
                 div()
                     .id("zoom-percent")
+                    .named(gpui::Role::Group, crate::i18n::tr("Zoom percentage"))
                     .h(px(40.0))
                     // Keep the slider stationary when the percentage changes digits.
                     .w(crate::theme::ui(92.0))
@@ -1547,6 +1558,8 @@ impl Workspace {
                 .when(on, |d| d.bg(p.primary).text_color(p.on_primary))
                 .when(!on, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
                 .key_focus_keeping(p.primary)
+                .named(gpui::Role::Tab, label)
+                .aria_selected(on)
                 .child(label)
         };
         let chips = div()
@@ -1585,6 +1598,7 @@ impl Workspace {
             .child(
                 div()
                     .id("new-window")
+                    .named(gpui::Role::Button, crate::i18n::tr("New window"))
                     .h(px(44.0))
                     .ui_row()
                     .items_center()
@@ -1620,6 +1634,10 @@ impl Workspace {
                 let path = entry.path.clone();
                 let row = div()
                     .id(SharedString::from(format!("row-{}", entry.path.display())))
+                    .named(gpui::Role::TreeItem, name.clone())
+                    .aria_level(depth + 1)
+                    .aria_selected(selected)
+                    .when(is_dir, |d| d.aria_expanded(open))
                     .ui_row()
                     .items_center()
                     .gap(px(10.0))
@@ -1677,6 +1695,7 @@ impl Workspace {
             .child(
                 div()
                     .id("search-notes")
+                    .named(gpui::Role::Button, crate::i18n::tr("Search across notes"))
                     .ui_row()
                     .items_center()
                     .gap(px(10.0))
@@ -1691,7 +1710,7 @@ impl Workspace {
                     .key_focus(p.primary)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_search(window, cx))),
             )
-            .child(div().id("tree").flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows))
+            .child(div().id("tree").named(gpui::Role::Tree, crate::i18n::tr("Your files")).flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows))
             .into_any_element()
     }
 
@@ -1703,6 +1722,8 @@ impl Workspace {
             let view = view.clone();
             div()
                 .id(("heading", index))
+                .named(gpui::Role::TreeItem, title.clone())
+                .aria_level(usize::from(level))
                 .h(px(40.0))
                 .ui_padding(px(10.0 + 16.0 * f32::from(level.saturating_sub(1))), px(10.0))
                 .ui_row()
@@ -1716,7 +1737,7 @@ impl Workspace {
                 .key_focus_keeping(p.primary)
                 .on_click(move |_, _, cx| view.update(cx, |view, cx| view.reveal_source_offset(offset, cx)))
         });
-        div().id("contents").size_full().overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows).into_any_element()
+        div().id("contents").named(gpui::Role::Tree, crate::i18n::tr("Contents")).size_full().overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows).into_any_element()
     }
 
     fn find_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -1725,8 +1746,15 @@ impl Workspace {
         let loose = self.current().is_some_and(|view| view.read(cx).find_loose());
         let options = self.find_options;
         let toggle = |id: &'static str, icon: &'static str, on: bool| {
+            let label = crate::i18n::tr(match id {
+                "case" => "Match case",
+                "word" => "Match whole word",
+                _ => "Regular Expression",
+            });
             div()
                 .id(id)
+                .named(gpui::Role::Button, label)
+                .aria_toggled(gpui::Toggled::from(on))
                 .size(px(36.0))
                 .ui_row()
                 .items_center()
@@ -2422,6 +2450,7 @@ impl Workspace {
         let bar = (shown > 0.0).then(|| {
             div()
                 .id("study-bar")
+                .role(gpui::Role::Toolbar)
                 .occlude()
                 .absolute()
                 .left_0()
@@ -3155,7 +3184,7 @@ fn closing_asks_only_about_words_that_would_be_lost() {
 /// a cooler pill that matches their wash, with GTK's tooltip
 /// (`.find-status.loose`).
 fn find_status_chip(status: String, loose: bool, p: &Palette) -> AnyElement {
-    let chip = div().id("find-status").min_w(px(70.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(status);
+    let chip = div().id("find-status").named(gpui::Role::Status, status.clone()).live().min_w(px(70.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(status);
     if !loose {
         return chip.into_any_element();
     }

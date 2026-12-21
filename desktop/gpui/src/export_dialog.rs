@@ -4,6 +4,7 @@
 //! PDF options file. Share opens it on Portable and offers the copy to
 //! other apps when it's ready.
 
+use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::time::Duration;
 
@@ -121,6 +122,8 @@ impl ExportDialog {
         let (left, right) = if on { (outer, outer) } else { (if index == 0 { outer } else { inner }, if index == 3 { outer } else { inner }) };
         div()
             .id(("export-format", index))
+            .named(gpui::Role::RadioButton, label)
+            .aria_toggled(gpui::Toggled::from(on))
             .flex_1()
             .h(px(48.0))
             .ui_row()
@@ -242,6 +245,7 @@ impl Render for ExportDialog {
         });
         let card = div()
             .id("export-dialog")
+            .dialog(if self.sharing { crate::i18n::tr("Share note") } else { crate::i18n::tr("Export note") })
             .w(px(640.0))
             .max_w(gpui::relative(0.94))
             .flex()
@@ -266,6 +270,7 @@ impl Render for ExportDialog {
                     .child(
                         div()
                             .id("export-cancel")
+                            .named(gpui::Role::Button, crate::i18n::tr("Cancel"))
                             .h(px(44.0))
                             .px(px(20.0))
                             .ui_row()
