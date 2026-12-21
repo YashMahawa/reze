@@ -557,7 +557,7 @@ impl NoteView {
     /// screen; else, for Left and Right (`nearest`), the deck on screen
     /// nearest the middle of the view.
     pub(super) fn key_deck(&self, nearest: bool) -> Option<usize> {
-        let pane = &self.reader;
+        let pane = if self.visible_mode() == Mode::Live { &self.editor } else { &self.reader };
         if let Some(deck) = pane.scrolling.hover_deck {
             return Some(deck);
         }

@@ -352,16 +352,16 @@ pub struct NoteView {
     /// The picture or table under the pointer, which shows its Copy button (GTK's
     /// table tools), by pane and item.
     hover_copy: Option<(PaneKind, usize)>,
-    /// The step deck last clicked in Read, which the arrow keys, Home and
-    /// End step through (GTK: a focused deck).
+    /// A captured drag on the long-deck slider.
     scrub: Option<(PaneKind, usize, f32, f32, usize)>,
     /// Resolve media through the owner without giving a temporary
     /// presentation the path or save identity of the source document.
     pub presenter_owner: Option<gpui::WeakEntity<NoteView>>,
     fit_presenter: bool,
+    fitted_stage: Option<(usize, u32, u32)>,
+    /// The last clicked deck, while it remains on screen.
     pub active_deck: Option<usize>,
-    /// A two-finger swipe across a step deck: the deck, the sideways
-    /// distance so far, and whether it already turned a step.
+    /// A drag and its release glide, with at most one neighbouring page.
     deck_swipe: Option<decks::Swipe>,
     /// Where notes are looked up from (the window's folder).
     pub workspace_root: Option<PathBuf>,
@@ -490,6 +490,7 @@ impl NoteView {
             scrub: None,
             presenter_owner: None,
             fit_presenter: true,
+            fitted_stage: None,
             active_deck: None,
             deck_swipe: None,
             workspace_root: None,
@@ -2723,13 +2724,14 @@ impl NoteView {
             let delta = if forward != crate::i18n::rtl() { 1 } else { -1 };
             self.step_key(Some(delta), false, cx);
             cx.stop_propagation();
-        } else if self.presenter_owner.is_none() && stroke.key == "f5" {
+        } else if self.presenter_owner.is_none()
+            && (stroke.key == "f5" || (stroke.key == "f" && self.reader_takes_keys() && self.key_deck(false).is_some())) {
             let live = self.visible_mode() == Mode::Live;
             let pane = if live { &self.editor } else { &self.reader };
             if !live && !self.reader_takes_keys() { return; }
-            let deck = if live { self.active_deck } else { self.key_deck(true) };
+            let Some(deck) = self.key_deck(true) else { return };
             if let Some(head) = pane.page.items.iter().find_map(|item| match &item.kind {
-                crate::page::ItemKind::StepHead(head) if deck.is_none_or(|d| d == head.deck) => Some(head),
+                crate::page::ItemKind::StepHead(head) if deck == head.deck => Some(head),
                 _ => None,
             }) {
                 cx.emit(NoteEvent::Present(head.source.clone(), head.deck, self.shown_step(head.deck)));
@@ -3700,11 +3702,21 @@ impl Element for PageElement {
             }
             view.settle_slide(kind, window, _cx);
             let pane_width = f32::from(bounds.size.width);
-            let share = crate::reading::column_share();
+            let auto_fit = view.presenter_owner.is_some() && view.fit_presenter;
+            if auto_fit {
+                let stage = (view.shown_step(0), pane_width as u32, f32::from(bounds.size.height) as u32);
+                if view.fitted_stage != Some(stage) {
+                    view.fitted_stage = Some(stage);
+                    view.zoom = 1.45;
+                }
+            }
+            // A fitted slide uses the available stage, independent of a
+            // narrow reading preference or the text size chosen to fit it.
+            let share = if auto_fit { 0.92 } else { crate::reading::column_share() };
             // Source reflows to the magnified type, as a code editor's zoom;
             // every other page is magnified whole, as a PDF.
             let reflows = kind == PaneKind::Editor && view.visible_mode() != Mode::Live;
-            let magnify = |zoom: f32| if reflows { 1.0 } else { zoom };
+            let magnify = |zoom: f32| if reflows || auto_fit { 1.0 } else { zoom };
             // Opted in (Settings › Reading), a settled zoom below 100 %
             // lays the page out again at the wider width (GTK
             // `relayout_for_zoom`); a zoom in progress still magnifies.
