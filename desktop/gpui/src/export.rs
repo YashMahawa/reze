@@ -83,11 +83,21 @@ fn picture(source: &Source, target: &str) -> Option<Vec<u8>> {
     std::fs::read(path).ok()
 }
 
+fn check_target(target: &Path) -> anyhow::Result<()> {
+    if target.symlink_metadata().is_ok_and(|meta| meta.is_symlink()) {
+        anyhow::bail!("{}", crate::i18n::tr("Choose a destination that is not a symbolic link."));
+    }
+    Ok(())
+}
+
 fn write_atomically(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let extension = target.extension().and_then(|e| e.to_str()).unwrap_or("out");
-    let partial = target.with_extension(format!("{extension}.partial"));
-    std::fs::write(&partial, bytes)?;
-    std::fs::rename(&partial, target)?;
+    use std::io::Write;
+    check_target(target)?;
+    let folder = target.parent().ok_or_else(|| anyhow::anyhow!("No export folder"))?;
+    let mut output = tempfile::NamedTempFile::new_in(folder)?;
+    output.write_all(bytes)?;
+    output.as_file().sync_all()?;
+    output.persist(target)?;
     Ok(())
 }
 
@@ -113,6 +123,8 @@ fn packed(source: &Source) -> anyhow::Result<smd_core::portable::PortableDocumen
 }
 
 pub fn run(format: Format, source: &Source, options: &serde_json::Value, target: &Path) -> anyhow::Result<()> {
+    check_target(target)?;
+    anyhow::ensure!(source.text.len() <= 20_000_000, "{}", crate::i18n::tr("The export supports up to 20 MB of note text."));
     match format {
         Format::Pdf => pdf(source, options, target),
         Format::Portable => write_atomically(target, &packed(source)?.encode_compressed()?),
@@ -121,17 +133,14 @@ pub fn run(format: Format, source: &Source, options: &serde_json::Value, target:
             // picture already there under the same name is not replaced.
             let packed = packed(source)?;
             let folder = target.parent().unwrap_or(Path::new("."));
-            for (name, data) in &packed.assets {
-                let into = folder.join(name);
-                if into.exists() {
-                    let (_, bytes) = smd_core::portable::image_bytes(data)?;
-                    if std::fs::read(&into)? != bytes {
-                        anyhow::bail!("{name} already exists; choose another folder.");
-                    }
-                }
+            // write_assets checks path types and returns only files created
+            // by this call. Never remove an existing shared picture on failure.
+            let created = smd_core::portable::write_assets(folder, &packed.assets)?;
+            let result = write_atomically(target, packed.markdown.as_bytes());
+            if result.is_err() {
+                for file in created { let _ = std::fs::remove_file(file); }
             }
-            smd_core::portable::write_assets(folder, &packed.assets)?;
-            write_atomically(target, packed.markdown.as_bytes())
+            result
         }
         Format::Zip => {
             let mut vault = smd_core::obsidian::Vault::default();
@@ -166,4 +175,20 @@ mod tests {
         run(Format::Zip, &source, &serde_json::json!({}), &out.join("Cat.zip")).unwrap();
         assert!(std::fs::read(out.join("Cat.zip")).unwrap().starts_with(b"PK"));
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn export_never_follows_a_partial_symlink_or_replaces_a_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let victim = dir.path().join("other.md");
+    let target = dir.path().join("note.md");
+    std::fs::write(&victim, "untouched").unwrap();
+    std::os::unix::fs::symlink(&victim, dir.path().join("note.md.partial")).unwrap();
+    write_atomically(&target, b"new").unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+    let link = dir.path().join("link.md");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert!(write_atomically(&link, b"lost").is_err());
+    assert!(link.is_symlink());
 }

@@ -1087,7 +1087,8 @@ impl Workspace {
             if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension)) {
                 return refuse(&this, format!("Choose a filename ending in .{extension}."), cx);
             }
-            if own.as_deref().is_some_and(|own| own == target) {
+            if own.as_deref().is_some_and(|own| own == target ||
+                own.canonicalize().ok().zip(target.canonicalize().ok()).is_some_and(|(a, b)| a == b)) {
                 return refuse(&this, crate::i18n::tr("Choose a different path to preserve the original note.").into(), cx);
             }
             let _ = this.update_in(cx, |this, window, cx| {
