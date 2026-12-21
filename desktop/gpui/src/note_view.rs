@@ -1215,15 +1215,7 @@ impl NoteView {
     }
 
     fn word_at(&self, offset: usize) -> Range<usize> {
-        for (index, word) in self.text.split_word_bound_indices() {
-            if offset >= index && offset <= index + word.len() && word.chars().any(|c| c.is_alphanumeric()) {
-                return index..index + word.len();
-            }
-            if index > offset {
-                break;
-            }
-        }
-        offset..offset
+        crate::select::word_range(&self.text, offset)
     }
 
     // ---- Editing ----------------------------------------------------------
@@ -2071,7 +2063,10 @@ impl NoteView {
         let offset = pane.layout.offset_at(&pane.page, at);
         self.selecting = Some(kind);
         if kind == PaneKind::Reader {
-            self.read_selection = offset..offset;
+            // GTK's Read view: double click a word, triple click a line,
+            // Shift+click extends from the anchor.
+            let next = crate::select::read_click(&self.reader.page.text, self.read_selection.clone(), offset, event.click_count, event.modifiers.shift);
+            self.read_selection = next;
             cx.notify();
             return;
         }

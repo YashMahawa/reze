@@ -41,6 +41,7 @@ mod reading;
 mod repair_panel;
 mod richtext;
 mod scroll_anchor;
+mod select;
 mod settings;
 mod seed_picker;
 mod session_store;
