@@ -49,6 +49,7 @@ pub const KEYS: &[(&str, &str, &str, Kind)] = &[
     ("restore_position", "Session", "RestorePosition", Kind::Bool),
     ("newNoteLocation", "Session", "NewNoteLocation", Kind::Text),
     ("language", "Interface", "Language", Kind::Text),
+    ("sidebarWidth", "Window", "SidebarWidth", Kind::Number),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

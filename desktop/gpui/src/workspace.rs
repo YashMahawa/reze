@@ -26,6 +26,7 @@ use crate::text_field::{FieldEvent, TextField};
 
 mod popup;
 mod recent_panel;
+mod resize;
 
 /// What a close in progress ends with, once every unsaved note is saved or
 /// let go: this window closing, or the whole app quitting.
@@ -47,6 +48,9 @@ pub struct Workspace {
     sidebar: bool,
     sidebar_slide: Option<(std::time::Instant, f32)>,
     sidebar_tab: SidebarTab,
+    sidebar_width: f32,
+    /// The pane's edge is being dragged; kept when let go.
+    resizing: bool,
     /// The open context menu or name prompt.
     popup: Option<popup::Popup>,
     recent: recent_panel::RecentList,
@@ -184,6 +188,8 @@ impl Workspace {
             sidebar: false,
             sidebar_slide: None,
             sidebar_tab: SidebarTab::Folder,
+            sidebar_width: resize::saved_width(),
+            resizing: false,
             popup: None,
             recent: Default::default(),
             folder: None,
@@ -1587,7 +1593,8 @@ impl Workspace {
         };
         let recent = self.recent_panel(cx);
         div()
-            .w(px(320.0))
+            .relative()
+            .w(self.pane_width())
             .when(crate::i18n::rtl(), |d| d.text_right())
             .h_full()
             .flex()
@@ -1622,6 +1629,7 @@ impl Workspace {
                     .key_focus(p.primary)
                     .on_click(|_, _, cx| cx.dispatch_action(&NewWindow)),
             )
+            .child(self.resize_handle())
             .into_any_element()
     }
 
@@ -2003,11 +2011,11 @@ impl Render for Workspace {
         // In study full screen the sidebar only ever overlays the page.
         let docked = !study && self.sidebar && window.viewport_size().width >= px(800.0);
         let sidebar = (slide > 0.0).then(|| {
-            let offset = px(320.0 * (slide - 1.0));
+            let offset = self.pane_width() * (slide - 1.0);
             div().id("sidebar-drawer").occlude().absolute().top_0().bottom_0()
                 .when(crate::i18n::rtl(), |d| d.right(offset))
                 .when(!crate::i18n::rtl(), |d| d.left(offset))
-                .w(px(320.0)).child(self.sidebar(cx))
+                .w(self.pane_width()).child(self.sidebar(cx))
         });
         let note = self.current().cloned();
         // Strong focus rings: the note, when the keyboard is in use (GTK's
@@ -2068,6 +2076,9 @@ impl Render for Workspace {
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
+            .on_drag_move::<resize::ResizeEdge>(cx.listener(Self::resize_dragged))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.resize_done()))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.resize_done()))
             .when(modal, block_while_modal)
             .size_full()
             .flex()
@@ -2220,7 +2231,7 @@ impl Render for Workspace {
                     .min_h(px(0.0))
                     .relative()
                     .overflow_hidden()
-                    .when(docked, |d| d.child(div().w(px(320.0)).flex_none()))
+                    .when(docked, |d| d.child(div().w(self.pane_width()).flex_none()))
                     .child(
                         div()
                             .relative()
