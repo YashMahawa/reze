@@ -59,6 +59,48 @@ pub fn field(field: &Entity<TextField>, radius: f32, cx: &App) -> impl IntoEleme
     ring(field.focus_handle(cx), When::Focused, field.accent, radius, 1.0)
 }
 
+/// The ring a focused entry wears whatever the setting, as the Find bar's in
+/// GTK (libadwaita's `entry:focus-within`, in the accent): 2 px just inside
+/// the box's edge, or `field`'s with Strong focus rings.
+pub fn entry(field: &Entity<TextField>, radius: f32, cx: &App) -> impl IntoElement {
+    let field = field.read(cx);
+    let (focus, color) = (field.focus_handle(cx), field.accent);
+    canvas(
+        |_, _, _| (),
+        move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+            if !focus.is_focused(window) {
+                return;
+            }
+            let (width, out) = entry_ring(crate::theme::strong_focus());
+            let out_by = px(out);
+            let bounds = Bounds::new(
+                gpui::point(bounds.origin.x - out_by, bounds.origin.y - out_by),
+                gpui::size(bounds.size.width + out_by * 2.0, bounds.size.height + out_by * 2.0),
+            );
+            window.paint_quad(
+                gpui::fill(bounds, gpui::transparent_black())
+                    .corner_radii(px(radius + out))
+                    .border_widths(px(width))
+                    .border_color(color),
+            );
+        },
+    )
+    .absolute()
+    .top(px(0.0))
+    .bottom(px(0.0))
+    .left(px(0.0))
+    .right(px(0.0))
+}
+
+/// An entry ring's (width, reach outside the box's edge).
+fn entry_ring(strong: bool) -> (f32, f32) {
+    if strong {
+        (WIDTH, 1.0)
+    } else {
+        (2.0, 0.0)
+    }
+}
+
 /// The inner ring a keyboard-focused row or pill wears: GTK's default
 /// focus outline (2 px, a little translucent), or 3 px fully opaque with
 /// Strong focus rings, as `ring`. Inset, so a clipping parent never cuts it.
@@ -94,6 +136,12 @@ impl<E: InteractiveElement> KeyFocus for E {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_entry_is_ringed_even_without_strong_rings() {
+        assert_eq!(entry_ring(false), (2.0, 0.0));
+        assert_eq!(entry_ring(true), (WIDTH, 1.0));
+    }
 
     #[test]
     fn rings_only_with_the_setting_and_focus() {

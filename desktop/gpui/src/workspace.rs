@@ -1759,7 +1759,7 @@ impl Workspace {
                     .ui_row()
                     .items_center()
                     .gap(px(7.0))
-                    .child(field_box(self.find.clone()).child(crate::focus_ring::field(&self.find, 14.0, cx)))
+                    .child(field_box(self.find.clone()).child(crate::focus_ring::entry(&self.find, 14.0, cx)))
                     .child(find_status_chip(status, loose, &p))
                     .child(option("find-prev", "FindPrevious", tr("Previous match (Shift+Enter)"), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if !this.flush_find(cx) {
@@ -1798,7 +1798,7 @@ impl Workspace {
                     .ui_row()
                     .items_center()
                     .gap(px(7.0))
-                    .child(field_box(self.replace.clone()).child(crate::focus_ring::field(&self.replace, 14.0, cx)))
+                    .child(field_box(self.replace.clone()).child(crate::focus_ring::entry(&self.replace, 14.0, cx)))
                     .child(pill("replace-one", tr("Replace")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         let with = this.replace.read(cx).text.clone();
                         this.flush_find(cx);
