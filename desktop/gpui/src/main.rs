@@ -9,6 +9,8 @@ mod actions;
 mod agent_clients;
 mod agents;
 mod agents_page;
+#[cfg(target_os = "linux")]
+mod app_dirs;
 mod app_pages;
 mod chrome;
 mod focus_ring;
@@ -187,6 +189,9 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
 }
 
 fn main() {
+    // Super MD's settings folders become Reze's before anything reads them.
+    #[cfg(target_os = "linux")]
+    app_dirs::migrate();
     // Before any thread starts (GTK's main does the same first).
     memory::tune_allocator();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("agent")) {
