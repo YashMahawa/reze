@@ -37,6 +37,7 @@ mod python_page;
 mod pictures;
 mod read;
 mod read_find;
+mod slash_menu;
 mod reading;
 mod repair_panel;
 mod richtext;

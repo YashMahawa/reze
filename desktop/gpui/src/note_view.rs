@@ -309,6 +309,8 @@ pub struct NoteView {
     _proofread: Option<Task<()>>,
     /// The right-click menu, while open (GTK's context_menu).
     pub ctx_menu: Option<ContextMenu>,
+    /// The `/` insert menu at the caret, while open (`slash_menu.rs`).
+    pub caret_menus: crate::slash_menu::CaretMenus,
     /// The link under the pointer, where, and since when (hover previews).
     hover_link: Option<(SharedString, Point<Pixels>, std::time::Instant)>,
     /// The table under the pointer, which shows its Copy button (GTK's
@@ -422,6 +424,7 @@ impl NoteView {
             proofread_for: None,
             _proofread: None,
             ctx_menu: None,
+            caret_menus: Default::default(),
             hover_link: None,
             hover_table: None,
             active_deck: None,
@@ -1259,8 +1262,16 @@ impl NoteView {
 
     // ---- Editing ----------------------------------------------------------
 
-    fn editable(&self) -> bool {
+    pub(crate) fn editable(&self) -> bool {
         self.visible_mode() != Mode::Read
+    }
+
+    /// Where byte `offset` shows in the editor, in window coordinates: a
+    /// caret-wide box as tall as its line (the caret menus point at it).
+    pub(crate) fn caret_bounds(&self, offset: usize) -> Bounds<Pixels> {
+        let pane = &self.editor;
+        let (x, y, h) = pane.layout.caret(&pane.page, offset);
+        Bounds::new(point(pane.origin.x + px(x), pane.origin.y + px(y - pane.scroll)), size(px(2.0), px(h)))
     }
 
     /// Replace `range` with `new`, select `select` (absolute offsets after
@@ -3158,11 +3169,13 @@ impl EntityInputHandler for NoteView {
                     let start = range.start - back;
                     let caret = start + pair.insert.chars().take(pair.caret).map(char::len_utf8).sum::<usize>();
                     self.edit(start..range.start + forward, &pair.insert, Some(caret..caret), "type", cx);
+                    self.caret_menu_typed(text, cx);
                     return;
                 }
             }
         }
         self.edit(range, text, None, "type", cx);
+        self.caret_menu_typed(text, cx);
     }
 
     fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, selected: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
@@ -3264,6 +3277,12 @@ impl Render for NoteView {
             // Files dropped on the note go in as GTK's drop does.
             .on_drop(cx.listener(|view, paths: &gpui::ExternalPaths, window, cx| view.drop_files(paths.paths().to_vec(), window, cx)))
             .size_full()
+            // The caret menu's keys come first while it is open.
+            .capture_action(cx.listener(Self::caret_menu_up))
+            .capture_action(cx.listener(Self::caret_menu_down))
+            .capture_action(cx.listener(Self::caret_menu_enter))
+            .capture_action(cx.listener(Self::caret_menu_tab))
+            .capture_action(cx.listener(Self::caret_menu_escape))
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))
             .on_action(cx.listener(Self::up))
@@ -3319,6 +3338,7 @@ impl Render for NoteView {
                     .child(gpui::div().flex_1().min_h(px(0.0)).child(body)),
             )
             .children(self.context_menu_view(cx))
+            .children(self.caret_menu_view(window, cx))
             .children(self.link_preview_view(cx))
     }
 }
