@@ -346,9 +346,9 @@ pub struct NoteView {
     pub caret_menus: crate::slash_menu::CaretMenus,
     /// The link under the pointer and its preview (`link_hover.rs`).
     link_hover: link_hover::LinkHover,
-    /// The table under the pointer, which shows its Copy button (GTK's
+    /// The picture or table under the pointer, which shows its Copy button (GTK's
     /// table tools), by pane and item.
-    hover_table: Option<(PaneKind, usize)>,
+    hover_copy: Option<(PaneKind, usize)>,
     /// The step deck last clicked in Read, which the arrow keys, Home and
     /// End step through (GTK: a focused deck).
     pub active_deck: Option<usize>,
@@ -478,7 +478,7 @@ impl NoteView {
             ctx_menu: None,
             caret_menus: Default::default(),
             link_hover: Default::default(),
-            hover_table: None,
+            hover_copy: None,
             active_deck: None,
             deck_swipe: None,
             workspace_root: None,
@@ -847,13 +847,23 @@ impl NoteView {
 
     /// The pointer moved with no button down: track the link under it, and
     /// show its preview once it rests there (GTK's link tooltips).
+    fn copy_picture(view: &crate::page::Viewable, image: Option<&std::sync::Arc<gpui::RenderImage>>, cx: &mut Context<Self>) {
+        match crate::viewer::picture_png(view, image, (0.0, 0.0)) {
+                    Some(bytes) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
+                        cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the picture.").into(), None));
+                    }
+                    None => cx.emit(NoteEvent::Notify(crate::i18n::tr("Could not copy the picture.").into(), None)),
+                }
+    }
+
     fn hover(&mut self, kind: PaneKind, position: Point<Pixels>, cx: &mut Context<Self>) {
         // Read shows links; the editor's are links too in Live and Source.
         let at = self.page_point(kind, position);
         let pane = self.pane(kind);
-        let table = pane.layout.table_at(&pane.page, at).map(|index| (kind, index));
-        if table != self.hover_table {
-            self.hover_table = table;
+        let table = pane.layout.table_at(&pane.page, at).or_else(|| pane.layout.figure_index_at(&pane.page, at)).map(|index| (kind, index));
+        if table != self.hover_copy {
+            self.hover_copy = table;
             cx.notify();
         }
         let pane = self.pane(kind);
@@ -894,13 +904,7 @@ impl NoteView {
             let (view, image) = (view.clone(), image.clone());
             let label = if view.svg.is_some() { tr("Copy as PNG") } else { tr("Copy image") };
             rows.push(("ctx-copy-png".into(), label.into(), false, Some(Box::new(move |_, _, cx| {
-                match crate::viewer::picture_png(&view, image.as_ref(), (0.0, 0.0)) {
-                    Some(bytes) => {
-                        cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
-                        cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the picture.").into(), None));
-                    }
-                    None => cx.emit(NoteEvent::Notify(crate::i18n::tr("Could not copy the picture.").into(), None)),
-                }
+                Self::copy_picture(&view, image.as_ref(), cx);
             }))));
             sections.push(rows);
         }
@@ -2117,9 +2121,17 @@ impl NoteView {
             cx.notify();
             return;
         }
-        // A shown table's Copy button: the table as Markdown.
-        if let Some((pane_kind, index)) = self.hover_table.filter(|(pane_kind, _)| *pane_kind == kind) {
+        // Pictures copy as PNG, tables as Markdown.
+        if let Some((pane_kind, index)) = self.hover_copy.filter(|(pane_kind, _)| *pane_kind == kind) {
             let pane = self.pane(pane_kind);
+            if let Some((x, y, side)) = pane.layout.figure_copy_rect(&pane.page, index) {
+                if (x..=x + side).contains(&at.x) && (y..=y + side).contains(&at.y) {
+                    if let Some((view, image)) = pane.layout.figure_at(&pane.page, at) {
+                        Self::copy_picture(&view, image.as_ref(), cx);
+                        return;
+                    }
+                }
+            }
             if let (Some((x, y, side)), Some(crate::page::ItemKind::Table(table))) = (pane.layout.table_copy_rect(index), pane.page.items.get(index).map(|item| &item.kind)) {
                 if at.x >= x && at.x <= x + side && at.y >= y && at.y <= y + side {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(table.markdown.to_string()));
@@ -3785,10 +3797,10 @@ impl Element for PageElement {
                     crate::read_find::paint_over(&find.read, page, layout, origin, bounds, palette, window);
                 }
             }
-            // The table under the pointer shows its Copy button at its
+            // The picture or table under the pointer shows its Copy button at its
             // top-right corner, as GTK's table tools.
-            if let Some((_, index)) = view.hover_table.filter(|(pane_kind, _)| *pane_kind == kind && pane.preview.is_none()) {
-                if let Some((x, y, side)) = layout.table_copy_rect(index) {
+            if let Some((_, index)) = view.hover_copy.filter(|(pane_kind, _)| *pane_kind == kind && pane.preview.is_none()) {
+                if let Some((x, y, side)) = layout.table_copy_rect(index).or_else(|| layout.figure_copy_rect(page, index)) {
                     let button = Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(side), px(side)));
                     window.paint_quad(gpui::fill(button, palette.surface_high).corner_radii(px(side / 2.0)).border_widths(px(1.0)).border_color(Palette::alpha(palette.outline, 0.8)));
                     let icon = side * 0.56;

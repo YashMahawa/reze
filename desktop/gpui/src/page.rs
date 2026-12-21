@@ -50,6 +50,9 @@ pub struct Table {
 /// The Copy button's side, and its inset from a table's top-right corner.
 pub const TABLE_COPY: f32 = 30.0;
 const TABLE_COPY_INSET: f32 = 6.0;
+/// A picture's hover Copy button and its inset from the top-right corner.
+pub const FIGURE_COPY: f32 = 36.0;
+const FIGURE_COPY_INSET: f32 = 10.0;
 
 #[derive(Clone)]
 pub struct StepNav {
@@ -1205,25 +1208,44 @@ impl PageLayout {
     }
 
     pub fn figure_at(&self, page: &Page, at: Point<f32>) -> Option<(std::sync::Arc<Viewable>, Option<std::sync::Arc<gpui::RenderImage>>)> {
-        let index = self.item_at(at.y)?;
-        let placed = &self.items[index];
-        if at.y < placed.y || at.y > placed.y + placed.height {
-            return None;
-        }
-        let (Placed::Figure { width, .. }, ItemKind::Figure { content, link: None, view: Some(view), .. }) = (&placed.placed, &page.items[index].kind) else {
-            return None;
-        };
-        let left = self.figure_x(index, *width);
-        // A wide formula is seen only through its block's window.
-        let (from, to) = if placed.overflow() > 0.0 { (placed.x, placed.x + placed.width) } else { (left, left + width) };
-        if at.x < from || at.x > to {
-            return None;
-        }
+        let index = self.figure_index_at(page, at)?;
+        let ItemKind::Figure { content, view: Some(view), .. } = &page.items[index].kind else { return None };
         let image = match content {
             BoxContent::Image(image) => image.clone(),
             _ => None,
         };
         Some((view.clone(), image))
+    }
+
+    /// The picture or diagram (one the viewer opens) under `at`, by index.
+    pub fn figure_index_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
+        let index = self.item_at(at.y)?;
+        let placed = &self.items[index];
+        if at.y < placed.y || at.y > placed.y + placed.height {
+            return None;
+        }
+        let (Placed::Figure { width, .. }, ItemKind::Figure { link: None, view: Some(_), .. }) = (&placed.placed, &page.items[index].kind) else {
+            return None;
+        };
+        let left = self.figure_x(index, *width);
+        // A wide formula is seen only through its block's window.
+        let (from, to) = if placed.overflow() > 0.0 { (placed.x, placed.x + placed.width) } else { (left, left + width) };
+        (at.x >= from && at.x <= to).then_some(index)
+    }
+
+    /// Where picture `index`'s hover Copy button sits: (x, y, side) on the
+    /// page, at its top-right corner (GTK's `media_copy::attach_hover`: 36
+    /// px, 10 px in; none on pictures under 48 × 32 or still drawing).
+    pub fn figure_copy_rect(&self, page: &Page, index: usize) -> Option<(f32, f32, f32)> {
+        let placed = self.items.get(index)?;
+        let (Placed::Figure { width, height }, ItemKind::Figure { content: BoxContent::Image(Some(_)), view: Some(_), .. }) = (&placed.placed, &page.items.get(index)?.kind) else {
+            return None;
+        };
+        if *width < 48.0 || *height < 32.0 || placed.overflow() > 0.0 {
+            return None;
+        }
+        let x = self.figure_x(index, *width) + width - FIGURE_COPY - FIGURE_COPY_INSET;
+        Some((x, placed.y + FIGURE_COPY_INSET, FIGURE_COPY))
     }
 
     /// Where the caret for `offset` is drawn: (x, y, height) on the page.
