@@ -1013,7 +1013,8 @@ impl NoteView {
             self.hover_copy = table;
             cx.notify();
         }
-        let code = self.pane(kind).layout.code_head_at(&self.pane(kind).page, at);
+        let pane = self.pane(kind);
+        let code = pane.layout.code_head_at(&pane.page, at).or_else(|| pane.layout.dot_at(&pane.page, at));
         if code != self.code_hover.map(|(_, hit, _)| hit) {
             self.code_hover = code.map(|hit| (kind, hit, Instant::now()));
             cx.notify();
@@ -2569,6 +2570,8 @@ impl NoteView {
                         self.show_copied(number, cx);
                     }
                 }
+                // Dots are only hovered here; a click follows their link.
+                crate::page::CodeHit::Dot(..) => {}
             }
             return;
         }

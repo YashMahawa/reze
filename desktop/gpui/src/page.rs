@@ -67,6 +67,8 @@ pub struct StepNav {
     pub count: usize,
     pub prev: SharedString,
     pub next: SharedString,
+    /// Each step's dot tooltip ("Step 2: label"), when the deck has dots.
+    pub names: Vec<SharedString>,
     pub font_size: f32,
     pub primary: Hsla,
     pub on_primary: Hsla,
@@ -153,6 +155,8 @@ pub enum CodeHit {
     Fold(usize),
     Run(usize),
     Copy(usize),
+    /// A step deck's progress dot: (deck, step).
+    Dot(usize, usize),
 }
 
 pub fn code_head_height(em: f32) -> f32 {
@@ -541,12 +545,29 @@ pub struct CodeLook {
     pub on_accent: Hsla,
 }
 
-/// A small inverse pill naming a code header button, under it.
-fn paint_code_tip(label: &'static str, button: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+/// The step whose dot (x, y, width, height, step) is within 4 px of `x`.
+fn dot_under(dots: &[(f32, f32, f32, f32, usize)], x: f32) -> Option<usize> {
+    dots.iter().find(|(left, _, width, ..)| x >= left - 4.0 && x <= left + width + 4.0).map(|dot| dot.4)
+}
+
+#[test]
+fn a_dot_reaches_a_little_past_itself() {
+    let dots = [(10.0, 0.0, 22.0, 6.0, 0), (40.0, 0.0, 6.0, 6.0, 1)];
+    assert_eq!(dot_under(&dots, 7.0), Some(0));
+    assert_eq!(dot_under(&dots, 49.0), Some(1));
+    assert_eq!(dot_under(&dots, 55.0), None);
+}
+
+/// A small inverse pill naming a code header button or step dot, under it.
+fn paint_code_tip(label: SharedString, button: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let size_px = f32::from(crate::theme::ui(13.0));
-    let text = step_head_label(label.into(), size_px, gpui::hsla(0.0, 0.0, 0.96, 1.0), window);
+    let text = step_head_label(label, size_px, gpui::hsla(0.0, 0.0, 0.96, 1.0), window);
     let (width, height) = (f32::from(text.width) + 20.0, size_px * 1.25 + 12.0);
-    let origin = point(button.center().x - px(width / 2.0), button.bottom() + px(6.0));
+    // Kept inside the page: a long step name near an edge slides in.
+    let clip = window.content_mask().bounds;
+    let left = f32::from(button.center().x) - width / 2.0;
+    let left = left.min(f32::from(clip.right()) - width - 4.0).max(f32::from(clip.left()) + 4.0);
+    let origin = point(px(left), button.bottom() + px(6.0));
     window.paint_layer(|window| {
         window.paint_quad(gpui::fill(Bounds::new(origin, size(px(width), px(height))), gpui::hsla(0.0, 0.0, 0.18, 0.96)).corner_radii(px(8.0)));
         let _ = text.paint(point(origin.x + px(10.0), origin.y + px(6.0)), px(size_px * 1.25), gpui::TextAlign::Left, None, window, cx);
@@ -1344,6 +1365,17 @@ impl PageLayout {
         (at.x >= placed.x + left - 4.0 && at.x <= placed.x + right + 8.0).then_some(CodeHit::Fold(spec.number))
     }
 
+    /// The step dot under `at`, as far around it as a click reaches.
+    pub fn dot_at(&self, page: &Page, at: Point<f32>) -> Option<CodeHit> {
+        let index = self.item_at_point(at)?;
+        let (placed, item) = (&self.items[index], &page.items[index]);
+        let (Placed::StepNav(nav_placed), ItemKind::StepNav(nav)) = (&placed.placed, &item.kind) else { return None };
+        if at.y < placed.y || at.y > placed.y + placed.height {
+            return None;
+        }
+        dot_under(&nav_placed.dots, at.x - placed.x).map(|step| CodeHit::Dot(nav.deck, step))
+    }
+
     /// The table under `at`, by item index.
     pub fn table_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
         let index = self.item_at_point(at)?;
@@ -1590,7 +1622,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
         }
     }
     // Painted after everything, over the text below its button.
-    let mut code_tip: Option<(&'static str, Bounds<Pixels>)> = None;
+    let mut code_tip: Option<(SharedString, Bounds<Pixels>)> = None;
     for index in layout.visible_items(f32::from(clip.top() - origin.y) - 12.0, f32::from(clip.bottom() - origin.y)) {
         let placed = &layout.items[index];
         let item = &page.items[index];
@@ -1703,9 +1735,9 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 }
                 if look.tip {
                     if copying {
-                        code_tip = Some((crate::i18n::tr(if copied { "Copied" } else { "Copy code" }), rect(placed_head.copy)));
+                        code_tip = Some((crate::i18n::tr(if copied { "Copied" } else { "Copy code" }).into(), rect(placed_head.copy)));
                     } else if let Some(run) = placed_head.run.filter(|_| running) {
-                        code_tip = Some((crate::i18n::tr(if head.running { "Stop" } else { "Run" }), rect(run)));
+                        code_tip = Some((crate::i18n::tr(if head.running { "Stop" } else { "Run" }).into(), rect(run)));
                     }
                 }
             }
@@ -1747,6 +1779,13 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     let cx_text = placed.x + (placed.width - f32::from(counter.width)) / 2.0;
                     let _ = counter.paint(at(cx_text, cy), px(f32::from(counter.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
                 } else {
+                    if let Some(CodeHit::Dot(deck, step)) = wide.code.hover.filter(|_| wide.code.tip) {
+                        let dot = placed_nav.dots.iter().find(|dot| deck == nav.deck && dot.4 == step);
+                        if let (Some(&(dx, dy, dw, dh, _)), Some(name)) = (dot, nav.names.get(step)) {
+                            let dot = Bounds::new(at(placed.x + dx, placed.y + dy), size(px(dw), px(dh + 4.0)));
+                            code_tip = Some((name.clone(), dot));
+                        }
+                    }
                     for (dx, dy, dw, dh, target) in &placed_nav.dots {
                         let color = dot_color(*target, nav);
                         window.paint_quad(gpui::fill(Bounds::new(at(placed.x + dx, placed.y + dy), size(px(*dw), px(*dh))), color).corner_radii(px(*dh / 2.0)));

@@ -1480,7 +1480,13 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     builder.card = card;
     builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.5) }, builder.page.text.len()..builder.page.text.len(), 0.85 * em, 0.65 * em, 0.0);
+    // GTK's dot tooltips; past 15 steps a track replaces the dots.
+    let names = (0..count)
+        .filter(|_| count <= 15)
+        .map(|index| SharedString::from(crate::i18n::trf("Step {number}: {label}", &[("number", &(index + 1).to_string()), ("label", &deck.label(index))])))
+        .collect();
     let nav = crate::page::StepNav {
+        names,
         body_items,
         deck: number,
         current,
