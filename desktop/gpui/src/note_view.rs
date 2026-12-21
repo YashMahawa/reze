@@ -2565,6 +2565,11 @@ impl NoteView {
                 self.show_step(deck, crate::page::scrub_step((at.x - left) / width, count, crate::i18n::rtl()), cx);
                 return;
             }
+            // Live's "Edit step Markdown": the caret goes into the deck.
+            if let Some(start) = pane.layout.edit_step_at(&pane.page, at) {
+                self.move_to(start, cx);
+                return;
+            }
             if let Some(deck) = pane.layout.present_at(&pane.page, at) {
                 let source = pane.page.items.iter().find_map(|item| match &item.kind {
                     crate::page::ItemKind::StepHead(head) if head.deck == deck => Some(head.source.clone()),

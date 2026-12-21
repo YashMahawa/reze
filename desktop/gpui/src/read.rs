@@ -588,6 +588,8 @@ struct Builder<'c, 'p> {
     decks: usize,
     /// The Markdown the blocks being built were parsed from.
     markdown: std::rc::Rc<str>,
+    /// Building a deck for Live, which can edit it.
+    live: bool,
 }
 
 impl Builder<'_, '_> {
@@ -654,7 +656,7 @@ fn read_reuses_blocks_only_for_the_current_revision() {
 }
 
 pub fn build_blocks(markdown: &str, blocks: &[Block], cx: &mut Context) -> Page {
-    let mut builder = Builder { cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0, markdown: markdown.into() };
+    let mut builder = Builder { cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0, markdown: markdown.into(), live: false };
     if let Some(properties) = crate::properties::parse(markdown) {
         properties_card(&mut builder, &properties);
     }
@@ -1311,7 +1313,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
 pub fn live_deck(cx: &mut Context, deck: &smd_document::StepDeck, number: usize) -> Page {
     let mut builder = Builder {
         cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None,
-        details_seen: 0, callouts_seen: 0, decks: number, markdown: "".into(),
+        details_seen: 0, callouts_seen: 0, decks: number, markdown: "".into(), live: true,
     };
     step_deck(&mut builder, deck);
     builder.page
@@ -1362,7 +1364,10 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     // each of N height measurements grows quadratically with deck size.
     let source: SharedString = if builder.cx.measuring { "".into() } else { deck.to_markdown().into() };
     let head_size = f32::from(crate::theme::ui(13.0)).clamp(11.0, 18.0);
-    let room = crate::page::step_head_room(label.chars().count() as f32 * head_size * 0.62);
+    let mut room = crate::page::step_head_room(label.chars().count() as f32 * head_size * 0.62);
+    if builder.live {
+        room += crate::page::STEP_HEAD + 8.0;
+    }
     let head = |builder: &mut Builder, overlay: bool, above: f32| {
         let spec = crate::page::StepHead {
             deck: number,
@@ -1370,6 +1375,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
             label: label.clone().into(),
             font_size: head_size,
             overlay,
+            edit: builder.live,
             pill: Palette::alpha(palette.primary, 0.14),
             text: palette.primary,
             button: Palette::alpha(palette.text, 0.07),

@@ -94,6 +94,8 @@ pub struct StepHead {
     pub label: SharedString,
     pub font_size: f32,
     pub overlay: bool,
+    /// Live's "Edit step Markdown" button, left of the pill.
+    pub edit: bool,
     pub pill: Hsla,
     pub text: Hsla,
     pub button: Hsla,
@@ -112,6 +114,7 @@ pub struct StepHeadPlaced {
     pub(crate) label: gpui::ShapedLine,
     pub(crate) pill: (f32, f32, f32, f32),
     pub(crate) present: (f32, f32, f32, f32),
+    pub(crate) edit: Option<(f32, f32, f32, f32)>,
 }
 
 /// GTK's code header (`.code-header`): a caret in a tonal circle, the
@@ -936,7 +939,8 @@ fn layout_step_head(head: &StepHead, width: f32, window: &mut Window) -> StepHea
     let present = (width - STEP_HEAD, 0.0, STEP_HEAD, STEP_HEAD);
     let pill = (present.0 - 8.0 - pill_width, (STEP_HEAD - STEP_PILL_HEIGHT) / 2.0, pill_width, STEP_PILL_HEIGHT);
     let mirror = |r: (f32, f32, f32, f32)| if crate::i18n::rtl() { (width - r.0 - r.2, r.1, r.2, r.3) } else { r };
-    StepHeadPlaced { label, pill: mirror(pill), present: mirror(present) }
+    let edit = head.edit.then(|| (pill.0 - 8.0 - STEP_HEAD, 0.0, STEP_HEAD, STEP_HEAD));
+    StepHeadPlaced { label, pill: mirror(pill), present: mirror(present), edit: edit.map(mirror) }
 }
 
 fn layout_code_head(head: &CodeHead, width: f32, window: &mut Window) -> CodeHeadPlaced {
@@ -1285,6 +1289,16 @@ impl PageLayout {
         })
     }
 
+    /// The offset of the deck whose Edit button is under `at` (Live).
+    pub fn edit_step_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
+        self.items.iter().zip(&page.items).find_map(|(placed, item)| {
+            let Placed::StepHead(head) = &placed.placed else { return None };
+            let (x, y, w, h) = head.edit?;
+            let (x, y) = (placed.x + x, placed.y + y);
+            (at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h).then_some(item.source.start)
+        })
+    }
+
     /// The code header control under `at`: Copy, Run, or the fold row.
     pub fn code_head_at(&self, page: &Page, at: Point<f32>) -> Option<CodeHit> {
         let index = self.item_at_point(at)?;
@@ -1609,6 +1623,12 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let icon = STEP_HEAD * 0.56;
                 let glyph = Bounds::new(point(button.origin.x + px((STEP_HEAD - icon) / 2.0), button.origin.y + px((STEP_HEAD - icon) / 2.0)), size(px(icon), px(icon)));
                 let _ = window.paint_svg(glyph, "icons/Fullscreen.svg".into(), None, gpui::TransformationMatrix::unit(), head.icon, cx);
+                if let Some(edit) = placed_head.edit {
+                    let button = rect(edit);
+                    window.paint_quad(gpui::fill(button, head.button).corner_radii(px(STEP_HEAD / 2.0)));
+                    let glyph = Bounds::new(point(button.origin.x + px((STEP_HEAD - icon) / 2.0), button.origin.y + px((STEP_HEAD - icon) / 2.0)), size(px(icon), px(icon)));
+                    let _ = window.paint_svg(glyph, "icons/Code.svg".into(), None, gpui::TransformationMatrix::unit(), head.icon, cx);
+                }
             }
             (Placed::CodeHead(placed_head), ItemKind::CodeHead(head)) => {
                 let rect = |r: (f32, f32, f32, f32)| Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));

@@ -258,6 +258,13 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                     rect(&mut svg, x + bx, y + by, bw, bh, wash(0.12), bh / 2.0);
                 }
             }
+            (Placed::StepHead(head), ItemKind::StepHead(spec)) => {
+                let (px_, py_, pw, ph) = head.pill;
+                rect(&mut svg, x + px_, placed.y + py_, pw, ph, spec.pill, ph / 2.0);
+                header_text(&mut svg, &head.label.text, x + px_ + pw / 2.0, placed.y + py_ + ph / 2.0, spec.font_size, spec.text);
+                let (bx, by, bw, bh) = head.present;
+                rect(&mut svg, x + bx, placed.y + by, bw, bh, spec.button, bh / 2.0);
+            }
             (Placed::Rule, ItemKind::Rule { color: line }) => rect(&mut svg, x, placed.y, placed.width, 1.0, *line, 0.0),
             (Placed::StepHead(row), ItemKind::StepHead(head)) => {
                 let (dx, dy, w, h) = row.pill;
