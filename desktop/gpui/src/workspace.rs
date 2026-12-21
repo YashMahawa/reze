@@ -283,7 +283,7 @@ impl Workspace {
                 crate::recent::add(path);
                 self.add_tab(view, window, cx);
             }
-            Err(error) => eprintln!("reze: could not open {}: {error:#}", path.display()),
+            Err(error) => self.notify_text(format!("{} · {error}", crate::i18n::tr("Could not open note")), window, cx),
         }
     }
 
@@ -757,7 +757,9 @@ impl Workspace {
             self.save_as(window, cx);
             return;
         }
-        self.save_existing(&view, window, cx);
+        if self.save_existing(&view, window, cx) {
+            self.notify_text(crate::i18n::tr("Note saved"), window, cx);
+        }
     }
 
     fn save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -784,6 +786,9 @@ impl Workspace {
                         }
                     }
                 });
+                if saved && !close_after_save {
+                    this.notify_text(crate::i18n::tr("Note saved"), window, cx);
+                }
                 if close_after_save {
                     if unsaved::closes_after_save(saved) {
                         this.saved_for_close(&view, window, cx);

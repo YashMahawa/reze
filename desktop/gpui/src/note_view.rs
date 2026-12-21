@@ -438,6 +438,9 @@ impl NoteView {
 
     pub fn check_disk(&mut self, cx: &mut Context<Self>) {
         let (Some(path), Some(known)) = (self.path.clone(), self.disk) else { return };
+        if check_note_file(&path).is_err() {
+            return;
+        }
         let Some(now) = known.changed(&path) else { return };
         if self.dirty() {
             if self.conflict != Some(now) {
@@ -453,7 +456,7 @@ impl NoteView {
     /// Read the file again, replacing the words (as one undo step).
     fn reload(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(path) = self.path.clone() else { return false };
-        let Ok((text, container)) = crate::note::open(&path) else { return false };
+        let Ok((text, container)) = open_note(&path) else { return false };
         self.container = Some(container);
         self.disk = crate::note::Disk::read(&path);
         self.saved_text = text.clone();
@@ -506,13 +509,13 @@ impl NoteView {
 
     /// Open `path` (Markdown or a portable note).
     pub fn open(path: &Path, mode: Mode, palette: Palette, cx: &mut Context<Self>) -> anyhow::Result<Self> {
-        let (text, container) = crate::note::open(path)?;
+        let (text, container) = open_note(path)?;
         Ok(Self::new(Some(path.to_path_buf()), text, Some(container), mode, palette, cx))
     }
 
     /// Open `path` as a new view.
     pub fn open_entity(path: &Path, palette: Palette, cx: &mut App) -> anyhow::Result<Entity<Self>> {
-        let (text, container) = crate::note::open(path)?;
+        let (text, container) = open_note(path)?;
         let mode = crate::settings::mode_for(&text);
         let path = path.to_path_buf();
         Ok(cx.new(|cx| Self::new(Some(path), text, Some(container), mode, palette, cx)))
@@ -1507,6 +1510,9 @@ impl NoteView {
         if self.conflict.is_some() {
             anyhow::bail!("{} changed on disk", path.display());
         }
+        if self.disk.is_some() {
+            check_note_file(&path)?;
+        }
         if let (Some(known), Some(now)) = (&self.disk, crate::note::Disk::read(&path)) {
             if &now != known && self.saved_text != std::fs::read_to_string(&path).unwrap_or_default() {
                 anyhow::bail!("{} changed on disk", path.display());
@@ -1537,6 +1543,8 @@ impl NoteView {
         }
         self.saved_text = self.text.clone();
         self.path = Some(path.clone());
+        self.conflict = None;
+        self.autosave = None;
         self.disk = crate::note::Disk::read(&path);
         crate::recent::add(&path);
         cx.emit(NoteEvent::Saved);
@@ -3745,4 +3753,33 @@ fn percent_encode(text: &str) -> String {
 #[test]
 fn search_queries_are_percent_encoded() {
     assert_eq!(percent_encode("a b&c/ü"), "a+b%26c%2F%C3%BC");
+}
+
+#[test]
+fn note_input_rejects_binary_text_and_non_files_before_decoding() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sample.md");
+    std::fs::write(&path, b"first\0second").unwrap();
+    assert!(open_note(&path).is_err());
+    assert!(open_note(dir.path()).is_err());
+    std::fs::File::create(&path).unwrap().set_len(smd_portable::MAX_FILE as u64 + 1).unwrap();
+    assert!(check_note_file(&path).is_err());
+    std::fs::write(&path, "valid").unwrap();
+    assert_eq!(open_note(&path).unwrap().0, "valid");
+}
+
+fn open_note(path: &Path) -> anyhow::Result<(String, Container)> {
+    check_note_file(path)?;
+    let (text, container) = crate::note::open(path)?;
+    anyhow::ensure!(!text.contains('\0'), "{}", crate::i18n::tr("Open a Markdown or Reze note."));
+    Ok((text, container))
+}
+
+// Check before reading, including when another application replaces an
+// open note with a pipe or an oversized file between watcher ticks.
+fn check_note_file(path: &Path) -> anyhow::Result<()> {
+    let meta = path.metadata()?;
+    anyhow::ensure!(meta.is_file(), "{}", crate::i18n::tr("Choose a regular note file."));
+    anyhow::ensure!(meta.len() <= smd_portable::MAX_FILE as u64, "{}", crate::i18n::tr("Note exceeds 120 MB."));
+    Ok(())
 }
