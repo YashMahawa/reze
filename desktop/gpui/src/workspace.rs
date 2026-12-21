@@ -24,6 +24,7 @@ use crate::note_view::{Mode, NoteEvent, NoteView};
 use crate::palette::Palette;
 use crate::text_field::{FieldEvent, TextField};
 
+mod entry_menu;
 mod folder_tree;
 mod outline;
 mod popup;
@@ -58,6 +59,8 @@ pub struct Workspace {
     recent: recent_panel::RecentList,
     outline: outline::OutlineState,
     folder: Option<PathBuf>,
+    /// The workspace's root; `folder` is what the list shows, at or below it.
+    root: Option<PathBuf>,
     files: folder_tree::FolderState,
     filter: Entity<TextField>,
     find: Entity<TextField>,
@@ -198,6 +201,7 @@ impl Workspace {
             recent: Default::default(),
             outline: Default::default(),
             folder: None,
+            root: None,
             files: Default::default(),
             filter,
             find,
@@ -309,7 +313,7 @@ impl Workspace {
     }
 
     fn add_tab(&mut self, view: Entity<NoteView>, window: &mut Window, cx: &mut Context<Self>) {
-        let root = self.folder.clone();
+        let root = self.root.clone();
         view.update(cx, |view, _| view.workspace_root = root);
         let subscription = cx.subscribe_in(&view, window, |this, view, event: &NoteEvent, window, cx| match event {
             NoteEvent::Edited | NoteEvent::Saved => {
@@ -647,7 +651,7 @@ impl Workspace {
             Some(Destination::Heading(heading)) => view.update(cx, |view, cx| view.open_heading(&heading, cx)),
             Some(Destination::Note { relative, heading }) => {
                 let Some(source) = view.read(cx).path.clone() else { return };
-                let root = self.folder.clone().filter(|folder| source.canonicalize().ok().zip(folder.canonicalize().ok()).is_some_and(|(note, folder)| note.starts_with(folder))).or_else(|| source.parent().map(Path::to_path_buf));
+                let root = self.root.clone().filter(|folder| source.canonicalize().ok().zip(folder.canonicalize().ok()).is_some_and(|(note, folder)| note.starts_with(folder))).or_else(|| source.parent().map(Path::to_path_buf));
                 let Some(root) = root else { return };
                 // A linked picture opens in the viewer, in its own colours.
                 // Other files are never launched from a note.
@@ -765,11 +769,20 @@ impl Workspace {
 
     fn set_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         self.folder = Some(folder.clone());
+        self.root = Some(folder.clone());
         for tab in &self.tabs {
             let root = folder.clone();
             tab.update(cx, |view, _| view.workspace_root = Some(root));
         }
         self.watch_folder(cx);
+    }
+
+    /// The folder list's "Open folder" and "Parent folder": show another
+    /// folder of the same workspace (GTK's `Location`).
+    fn browse_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        self.folder = Some(folder);
+        self.watch_folder(cx);
+        cx.notify();
     }
 
     // ---- Find -----------------------------------------------------------------

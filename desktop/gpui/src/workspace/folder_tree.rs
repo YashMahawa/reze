@@ -15,7 +15,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime};
 
 use gpui::prelude::*;
-use gpui::{div, px, svg, AnyElement, ClickEvent, Context, Entity, FontWeight, HighlightStyle, ScrollHandle, SharedString, StyledText, Task, UnderlineStyle, Window};
+use gpui::{div, px, svg, AnyElement, ClickEvent, Context, Entity, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, ScrollHandle, SharedString, StyledText, Task, UnderlineStyle, Window};
 
 use super::{SidebarTab, Workspace};
 use crate::a11y::Named;
@@ -320,6 +320,7 @@ impl Workspace {
         let query = self.filter.read(cx).text.clone();
         let folder_name = self.folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("No folder").into());
         let current = self.current().and_then(|view| view.read(cx).path.clone());
+        let parent = self.folder.as_deref().filter(|folder| self.root.as_deref() != Some(*folder)).and_then(Path::parent).map(Path::to_path_buf);
         let reveal = self.reveal_active(current.as_deref(), cx);
         let width = f32::from(self.pane_width()) - 24.0;
         let scan = self.files.scan.clone();
@@ -340,6 +341,7 @@ impl Workspace {
                 let is_dir = node.dir;
                 let selected = current.as_deref() == Some(node.path.as_path());
                 let path = node.path.clone();
+                let entry = node.path.clone();
                 let name = SharedString::from(node.name.clone());
                 let size = crate::theme::ui(16.0);
                 let indent = 8.0 + 20.0 * depth as f32;
@@ -369,6 +371,10 @@ impl Workspace {
                     .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
                     .when(cut, |d| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(name.clone())).into()))
                     .key_focus_keeping(p.primary)
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.entry_menu(Some((entry.clone(), is_dir)), event.position, window, cx);
+                    }))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         if is_dir {
                             set_expanded(&path, !is_expanded(&path), cx);
@@ -385,7 +391,16 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
+            .child(
+                div()
+                    .ui_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .when_some(parent, |d, parent| {
+                        d.child(crate::chrome::icon_button("parent-folder", "CaretLeft", crate::i18n::tr("Parent folder"), &p, crate::chrome::act(cx, move |this, _, cx| this.browse_folder(parent.clone(), cx))))
+                    })
+                    .child(div().px(px(6.0)).min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name)),
+            )
             .child(
                 div()
                     .ui_row()
@@ -421,7 +436,21 @@ impl Workspace {
             )
             .children(error.map(|error| div().px(px(6.0)).text_color(p.muted).child(error)))
             .when(empty, |d| d.child(div().px(px(6.0)).text_color(p.muted).child(crate::i18n::tr("No names here match. Search across notes looks inside every note."))))
-            .child(div().id("tree").named(gpui::Role::Tree, crate::i18n::tr("Your files")).track_scroll(&self.files.scroll).flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(tree))
+            .child(
+                div()
+                    .id("tree")
+                    .named(gpui::Role::Tree, crate::i18n::tr("Your files"))
+                    .track_scroll(&self.files.scroll)
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    // Empty space stands for the shown folder itself.
+                    .on_mouse_down(MouseButton::Right, cx.listener(|this, event: &MouseDownEvent, window, cx| this.entry_menu(None, event.position, window, cx)))
+                    .children(tree),
+            )
             .into_any_element()
     }
 }

@@ -128,6 +128,15 @@ impl TextField {
         cx.notify();
     }
 
+    /// Select `range` (a name without its extension, as file managers do).
+    pub fn select(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        if self.text.get(range.clone()).is_some() {
+            self.selection = range;
+            self.reversed = false;
+            cx.notify();
+        }
+    }
+
     /// Replace the text with the caret at its end (a value shown, not typed).
     pub fn show_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.history = History::default();
