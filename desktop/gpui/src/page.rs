@@ -1289,6 +1289,29 @@ impl PageLayout {
         })
     }
 
+    /// Whether page point `at` is over words (an I-beam), not a margin or
+    /// a picture (an arrow).
+    pub fn text_at(&self, at: Point<f32>) -> bool {
+        self.item_at_point(at).and_then(|index| self.items.get(index)).is_some_and(|placed| {
+            matches!(placed.placed, Placed::Text(_) | Placed::Table { .. })
+                && at.x >= placed.x && at.x <= placed.x + placed.width
+                && at.y >= placed.y && at.y <= placed.y + placed.height
+        })
+    }
+
+    /// Where the picture, formula or table under `at` starts in the note.
+    pub fn object_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
+        let index = self.item_at_point(at)?;
+        let (placed, item) = (self.items.get(index)?, page.items.get(index)?);
+        let inside = at.y >= placed.y && at.y <= placed.y + placed.height && at.x >= placed.x && at.x <= placed.x + placed.width;
+        (inside && matches!(item.kind, ItemKind::Figure { .. } | ItemKind::Table(_))).then_some(item.source.start)
+    }
+
+    /// Live's "Edit table Markdown" button, under table `index`'s Copy.
+    pub fn table_edit_rect(&self, index: usize) -> Option<(f32, f32, f32)> {
+        self.table_copy_rect(index).map(|(x, y, side)| (x, y + side + 4.0, side))
+    }
+
     /// The offset of the deck whose Edit button is under `at` (Live).
     pub fn edit_step_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
         self.items.iter().zip(&page.items).find_map(|(placed, item)| {
@@ -1327,6 +1350,8 @@ impl PageLayout {
         let width = columns.last().map_or(0.0, |(x, w)| x + w);
         let height = rows.last().map_or(0.0, |(y, h, _)| y + h);
         let reach = (width + TABLE_COPY + 2.0 * TABLE_COPY_INSET).min(placed.width);
+        // Down to Live's Edit button under Copy on a one-row table.
+        let height = height.max(2.0 * TABLE_COPY + TABLE_COPY_INSET + 4.0);
         let inside = at.x >= placed.x && at.x <= placed.x + reach && at.y >= placed.y && at.y <= placed.y + height;
         (inside && matches!(page.items[index].kind, ItemKind::Table(_))).then_some(index)
     }

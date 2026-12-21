@@ -2534,6 +2534,20 @@ impl NoteView {
                 }
             }
         }
+        // Live's table pencil, and a Shift+click on a drawn object, put the
+        // caret in its Markdown (GTK).
+        if kind == PaneKind::Editor && self.mode == Mode::Live {
+            let pane = self.pane(kind);
+            let pencil = self.hover_copy.filter(|(pane_kind, _)| *pane_kind == kind).and_then(|(_, index)| {
+                let (x, y, side) = pane.layout.table_edit_rect(index)?;
+                ((x..=x + side).contains(&at.x) && (y..=y + side).contains(&at.y)).then(|| pane.page.items.get(index).map(|item| item.source.start)).flatten()
+            });
+            let object = event.modifiers.shift.then(|| pane.layout.object_at(&pane.page, at)).flatten();
+            if let Some(start) = pencil.or(object) {
+                self.move_to(start, cx);
+                return;
+            }
+        }
         // A plain click on a task's box ticks it, in Read and Live (GTK).
         let modified = event.modifiers.shift || event.modifiers.control || event.modifiers.alt || event.modifiers.platform;
         if event.click_count == 1 && !modified && self.tick_task_at(kind, at, cx) {
@@ -4619,6 +4633,15 @@ impl Element for PageElement {
                     let icon = side * 0.56;
                     let glyph = Bounds::new(point(button.origin.x + px((side - icon) / 2.0), button.origin.y + px((side - icon) / 2.0)), size(px(icon), px(icon)));
                     let _ = window.paint_svg(glyph, "icons/ContentCopy.svg".into(), None, gpui::TransformationMatrix::unit(), palette.text, cx);
+                }
+                if kind == PaneKind::Editor && view.visible_mode() == Mode::Live {
+                    if let Some((x, y, side)) = layout.table_edit_rect(index) {
+                        let button = Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(side), px(side)));
+                        window.paint_quad(gpui::fill(button, palette.surface_high).corner_radii(px(side / 2.0)).border_widths(px(1.0)).border_color(Palette::alpha(palette.outline, 0.8)));
+                        let icon = side * 0.56;
+                        let glyph = Bounds::new(point(button.origin.x + px((side - icon) / 2.0), button.origin.y + px((side - icon) / 2.0)), size(px(icon), px(icon)));
+                        let _ = window.paint_svg(glyph, "icons/EditNote.svg".into(), None, gpui::TransformationMatrix::unit(), palette.text, cx);
+                    }
                 }
             }
             // Proofreading: GTK's red wave under misspellings, blue under grammar.

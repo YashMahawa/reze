@@ -456,16 +456,20 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 apply(&mut look, *style, palette, flavor, em);
             }
             if marker {
-                look.color = if flavor == Flavor::Source { palette.primary } else { Palette::alpha(palette.muted, 0.8) };
+                look.color = if flavor == Flavor::Source { source_color(smd_document::syntax::source_ink(palette.dark).marker) } else { Palette::alpha(palette.muted, 0.8) };
                 look.background = None;
             }
             if in_code && flavor == Flavor::Source && !fence {
-                look.color = palette.code_text;
+                look.color = source_color(smd_document::syntax::source_ink(palette.dark).code);
             }
             if let Some(kind) = syntax_at(&syntax, from, to) {
                 syntax_look(&mut look, kind, palette);
             } else if quiet_fence {
                 look.color = Palette::alpha(palette.muted, 0.8);
+            }
+            // A ticked task's words are quiet (GTK's `task_done`).
+            if flavor == Flavor::Live && !is_active && task.as_ref().is_some_and(|(range, done)| *done && from >= range.end) {
+                look.color = palette.muted;
             }
             let link = link_for(&links, from, to);
             paragraph.pieces.push(Piece::Text { text: SharedString::from(segment.to_owned()), source: from..to, look, replaced: false, link });
@@ -752,6 +756,26 @@ fn apply(look: &mut Look, style: LiveStyle, palette: &Palette, flavor: Flavor, e
         }
         _ => {}
     }
+    // GTK's Source colours (`smd_document::syntax::source_ink`).
+    if flavor == Flavor::Source {
+        let ink = smd_document::syntax::source_ink(palette.dark);
+        match style {
+            LiveStyle::Heading(_) => look.color = ink.heading.map_or(palette.primary, source_color),
+            LiveStyle::Code => look.color = source_color(ink.code),
+            LiveStyle::Math => look.color = source_color(ink.math),
+            LiveStyle::MathCommand => look.color = source_color(ink.command),
+            LiveStyle::Link => {
+                look.color = source_color(ink.link);
+                look.underline = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn source_color(hex: &str) -> Hsla {
+    let [r, g, b] = smd_document::syntax::rgb(hex);
+    gpui::rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).into()
 }
 
 /// An inline widget (formula, small picture) as a box.
