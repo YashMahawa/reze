@@ -18,6 +18,7 @@ use gpui::{
     PinchEvent, Pixels, Point, RenderImage, ScrollDelta, ScrollEvent, SharedString, Task, Window,
 };
 
+use crate::crisp::{Raster, Sharp};
 use crate::i18n::tr;
 use crate::page::Viewable;
 use crate::palette::Palette;
@@ -56,9 +57,13 @@ pub struct Viewer {
     image: Option<Arc<RenderImage>>,
     /// The picture's own pixels, for 1:1 and the readout.
     natural: (f32, f32),
-    /// A sharper drawing of a vector at a zoom.
-    detail: Option<((u32, u32), Arc<RenderImage>)>,
-    detail_task: Option<((u32, u32), Task<()>)>,
+    /// A sharper drawing of a vector at a zoom, the one last asked for,
+    /// and the timer and drawing behind it.
+    detail: Option<Sharp>,
+    wanted: Option<Raster>,
+    detail_task: Option<Task<()>>,
+    /// Draws the whole of a vector that came without a raster.
+    base_task: Option<Task<()>>,
     pinch_start: Option<(f32, Point<f32>)>,
     zoom: f32,
     pan: Point<f32>,
@@ -104,7 +109,9 @@ impl Viewer {
             image,
             natural,
             detail: None,
+            wanted: None,
             detail_task: None,
+            base_task: None,
             pinch_start: None,
             zoom: 1.0,
             pan: point(0.0, 0.0),
@@ -238,35 +245,43 @@ impl Viewer {
         if self.spring.is_some() || self.bounds.get().size.width < px(40.0) {
             return;
         }
-
-        let scale = f64::from(window.scale_factor());
-        let (w, h) = self.fitted(window.scale_factor());
-        let (w, h) = (f64::from(w * self.zoom), f64::from(h * self.zoom));
-        let raster = crate::visual::raster_size((w, h), scale);
-        let pixels = (raster.0 as u32, raster.1 as u32);
-        if self.detail_task.as_ref().is_some_and(|(size, _)| *size == pixels) { return; }
-        // Dropping an obsolete timer prevents raster jobs during continuous
-        // zoom and stale results replacing the latest requested resolution.
-        self.detail_task = None;
-        if self.detail.as_ref().is_some_and(|(size, _)| *size == pixels) { return; }
+        let scale = window.scale_factor();
+        let (w, h) = self.fitted(scale);
         let pass = self.view.pass;
-        self.detail_task = Some((pixels, cx.spawn(async move |this, cx| {
+        // A file opened on its own has no raster yet: without one, panning
+        // and zooming out would leave holes around the redrawn part.
+        if self.image.is_none() && self.base_task.is_none() {
+            if let Some(raster) = crate::crisp::plan((f64::from(w * scale), f64::from(h * scale)), [0.0, 0.0, 1.0, 1.0]) {
+                let svg = svg.clone();
+                self.base_task = Some(cx.spawn(async move |this, cx| {
+                    let image = cx.background_executor().spawn(async move { crate::crisp::render(&svg.text, raster, pass) }).await;
+                    let _ = this.update(cx, |viewer, cx| {
+                        viewer.image = image;
+                        cx.notify();
+                    });
+                }));
+            }
+        }
+        let (w, h) = (w * self.zoom, h * self.zoom);
+        let shown = shown_part(self.canvas_size(), (w, h), (self.pan.x, self.pan.y));
+        let full = (f64::from(w * scale), f64::from(h * scale));
+        if self.wanted.is_some_and(|raster| raster.covers(full, shown)) {
+            return;
+        }
+        let Some(raster) = crate::crisp::plan(full, shown) else { return };
+        self.wanted = Some(raster);
+        // Replacing the task drops the obsolete timer and its result, so
+        // nothing is drawn during a continuous zoom.
+        self.detail_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(140)).await;
-            let image = cx
-                .background_executor()
-                .spawn(async move {
-                    let png = crate::render_cache::svg_png(&svg.text, raster, 1.0)?;
-                    crate::pictures::png_with(&Arc::new(png), pass)
-                })
-                .await;
+            let image = cx.background_executor().spawn(async move { crate::crisp::render(&svg.text, raster, pass) }).await;
             let _ = this.update(cx, |viewer, cx| {
-                viewer.detail_task = None;
-                if let Some(image) = image {
-                    viewer.detail = Some((pixels, image));
+                if let Some(image) = image.filter(|_| viewer.wanted == Some(raster)) {
+                    viewer.detail = Some(Sharp { raster, image });
                     cx.notify();
                 }
             });
-        })));
+        }));
     }
 
     /// The picture as PNG bytes: the file itself when it is one, else drawn.
@@ -492,7 +507,7 @@ impl Render for Viewer {
         // Recoloured for the page (as Read), a diagram keeps the page's paper.
         let on_page = sits_on_page(self.vector(), self.view.pass.map(|look| look.mode));
         let backdrop = if on_page { p.surface } else { p.surface.blend(Palette::alpha(p.text, 0.045)) };
-        let (image, zoom, pan, bounds_cell) = (self.detail.as_ref().map(|(_, image)| image.clone()).or_else(|| self.image.clone()), self.zoom, self.pan, self.bounds.clone());
+        let (image, detail, zoom, pan, bounds_cell) = (self.image.clone(), self.detail.clone(), self.zoom, self.pan, self.bounds.clone());
         let (natural, vector) = (self.natural, self.vector());
         let picture = canvas(
             move |area, window, _| {
@@ -502,14 +517,20 @@ impl Render for Viewer {
                 fit_size((area.size.width.into(), area.size.height.into()), natural, vector, scale)
             },
             move |area, fitted, window, cx| {
-                let Some(image) = image else { return };
-                // A GIF plays while the viewer shows it (`gif`).
-                let (image, frame) = crate::gif::shown(&image);
                 let (w, h) = (fitted.0 * zoom, fitted.1 * zoom);
                 let origin = point(area.center().x - px(w / 2.0) + px(pan.x), area.center().y - px(h / 2.0) + px(pan.y));
                 let placed = Bounds::new(origin, size(px(w), px(h)));
                 window.with_content_mask(Some(ContentMask { bounds: area }), |window| {
-                    let _ = window.paint_image(placed, placed, Default::default(), image, frame, false);
+                    let base = |window: &mut Window| {
+                        let Some(image) = &image else { return };
+                        // A GIF plays while the viewer shows it (`gif`).
+                        let (image, frame) = crate::gif::shown(image);
+                        let _ = window.paint_image(placed, placed, Default::default(), image, frame, false);
+                    };
+                    match &detail {
+                        Some(sharp) => crate::crisp::paint(placed, sharp, px(0.0), window, base),
+                        None => base(window),
+                    }
                 });
                 crate::gif::pump(window, cx);
             },
@@ -660,6 +681,27 @@ fn only_themed_drawings_sit_on_the_page() {
     assert!(!sits_on_page(true, Some(Mode::Original)));
     assert!(!sits_on_page(true, None));
     assert!(!sits_on_page(false, Some(Mode::Auto)));
+}
+
+/// The fractions (left, top, right, bottom) in view of a picture `shown`
+/// large, centred on the canvas and moved by `pan`.
+fn shown_part(canvas: (f32, f32), shown: (f32, f32), pan: (f32, f32)) -> [f64; 4] {
+    let side = |canvas: f32, shown: f32, pan: f32| {
+        let start = (canvas - shown) / 2.0 + pan;
+        let share = |at: f32| f64::from((at - start) / shown.max(1.0)).clamp(0.0, 1.0);
+        (share(0.0), share(canvas))
+    };
+    let (x, y) = (side(canvas.0, shown.0, pan.0), side(canvas.1, shown.1, pan.1));
+    [x.0, y.0, x.1, y.1]
+}
+
+#[test]
+fn the_viewer_knows_which_part_of_a_picture_is_in_view() {
+    assert_eq!(shown_part((800.0, 600.0), (400.0, 300.0), (0.0, 0.0)), [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(shown_part((800.0, 600.0), (1600.0, 1200.0), (0.0, 0.0)), [0.25, 0.25, 0.75, 0.75]);
+    assert_eq!(shown_part((800.0, 600.0), (1600.0, 1200.0), (400.0, -300.0)), [0.0, 0.5, 0.5, 1.0]);
+    let gone = shown_part((800.0, 600.0), (400.0, 300.0), (900.0, 0.0));
+    assert_eq!((gone[0], gone[2]), (0.0, 0.0));
 }
 
 /// Compute from the current canvas, including the first frame after a resize.

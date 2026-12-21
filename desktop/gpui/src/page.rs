@@ -1202,7 +1202,7 @@ impl PageLayout {
     }
 
     /// Where figure `index`, `width` wide, starts on the page, scrolled.
-    fn figure_x(&self, index: usize, width: f32) -> f32 {
+    pub(crate) fn figure_x(&self, index: usize, width: f32) -> f32 {
         let placed = &self.items[index];
         placed.x + figure_left(placed, width) - self.shift_at(index)
     }
@@ -1622,7 +1622,7 @@ impl PageLayout {
 /// column, with `wide`'s edge fades and indicator.
 #[allow(clippy::too_many_arguments)]
 pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Bounds<Pixels>,
-    window: &mut Window, cx: &mut App, wide: &WideLook, detail: impl Fn(usize) -> Option<&'a BoxContent>) {
+    window: &mut Window, cx: &mut App, wide: &WideLook, detail: impl Fn(usize) -> Option<&'a crate::crisp::Sharp>) {
     let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
     // A wide block's window: its column, content and indicator room.
     let window_of = |placed: &PlacedItem| Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(placed.height)));
@@ -1704,17 +1704,22 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let radius = px(if frame.is_some() { FRAME_RADIUS } else { 8.0 });
                 let overflow = placed.overflow();
                 let mask = (overflow > 0.0).then(|| gpui::ContentMask { bounds: window_of(placed) });
-                let picture = detail(index).unwrap_or(content);
+                let sharp = detail(index).filter(|_| matches!(content, BoxContent::Image(Some(_))));
                 window.with_content_mask(mask, |window| {
                     if matches!(content, BoxContent::Image(None) | BoxContent::Empty) {
                         window.paint_quad(gpui::fill(bounds, gpui::hsla(0.0, 0.0, 0.5, 0.08)).corner_radii(radius));
                     }
-                    match (frame, picture) {
+                    let base = |window: &mut Window| match (frame, content) {
                         (Some(_), BoxContent::Image(Some(image))) => {
                             let (image, frame) = crate::gif::shown(image);
                             let _ = window.paint_image(bounds, bounds, gpui::Corners::all(radius), image, frame, false);
                         }
                         (_, content) => richtext::paint_box(content, bounds, window),
+                    };
+                    match sharp {
+                        // Redrawn at the size shown (vectors only).
+                        Some(sharp) => crate::crisp::paint(bounds, sharp, if frame.is_some() { radius } else { px(0.0) }, window, base),
+                        None => base(window),
                     }
                     if let Some(edge) = frame {
                         window.paint_quad(gpui::outline(bounds, *edge, gpui::BorderStyle::Solid).corner_radii(radius));

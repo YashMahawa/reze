@@ -172,8 +172,10 @@ struct PanDrag {
 }
 
 pub(crate) struct FigureDetail {
-    key: (u64, u32, u32, Option<crate::media::Look>),
-    pub(crate) image: Option<crate::richtext::BoxContent>,
+    key: (u64, Option<crate::media::Look>),
+    /// The last redraw, stretched while a newer one is drawn.
+    pub(crate) image: Option<crate::crisp::Sharp>,
+    wanted: crate::crisp::Raster,
     _task: Task<()>,
 }
 
@@ -181,6 +183,9 @@ impl Pane {
     fn update_details(&mut self, kind: PaneKind, scale: f32, cx: &mut Context<NoteView>) {
         use crate::page::{ItemKind, Placed};
         use crate::richtext::BoxContent;
+        // The viewport on the page, which paints at `origin` less the scroll.
+        let seen_x = (f32::from(self.viewport.left() - self.origin.x), f32::from(self.viewport.right() - self.origin.x));
+        let seen_y = (f32::from(self.viewport.top() - self.origin.y) + self.scroll, f32::from(self.viewport.bottom() - self.origin.y) + self.scroll);
         let height = f32::from(self.viewport.size.height);
         let visible = self.layout.visible_items(self.scroll - TOP_PAD, self.scroll + height);
         let overscan = (height * 0.5).max(160.0);
@@ -198,32 +203,41 @@ impl Pane {
                 self.details.remove(&index);
                 continue;
             };
-            let pixels = crate::visual::raster_size((f64::from(*width), f64::from(*height)), f64::from(scale));
-            if pixels.0 <= f64::from(crate::pictures::pixel_size(base).0) {
+            let full = (f64::from(*width * scale), f64::from(*height * scale));
+            if full.0 <= f64::from(crate::pictures::pixel_size(base).0) + 0.5 {
                 self.details.remove(&index);
                 continue;
             }
+            let placed = &self.layout.items[index];
+            let x = self.layout.figure_x(index, *width);
+            let (mut from, mut to) = seen_x;
+            // A wide figure is seen only through its block's window.
+            if placed.overflow() > 0.0 {
+                from = from.max(placed.x);
+                to = to.min(placed.x + placed.width);
+            }
+            let share = |at: f32, start: f32, length: f32| f64::from((at - start) / length.max(1.0)).clamp(0.0, 1.0);
+            let shown = [share(from, x, *width), share(seen_y.0, placed.y, *height), share(to, x, *width), share(seen_y.1, placed.y, *height)];
             let pass = view.pass;
-            let key = (svg.id, pixels.0 as u32, pixels.1 as u32, pass);
-            if self.details.get(&index).is_some_and(|d| d.key == key) { continue; }
+            let key = (svg.id, pass);
+            if self.details.get(&index).is_some_and(|d| d.key == key && d.wanted.covers(full, shown)) { continue; }
+            let Some(raster) = crate::crisp::plan(full, shown) else { continue };
+            let previous = self.details.remove(&index).filter(|d| d.key == key).and_then(|d| d.image);
             let svg = svg.clone();
             let task = cx.spawn(async move |this, cx| {
                 // A fast scroll drops the task before decoding any pixels.
                 cx.background_executor().timer(Duration::from_millis(90)).await;
-                let image = cx.background_executor().spawn(async move {
-                    let png = crate::render_cache::svg_png(&svg.text, pixels, 1.0)?;
-                    crate::pictures::png_with(&std::sync::Arc::new(png), pass)
-                }).await;
+                let image = cx.background_executor().spawn(async move { crate::crisp::render(&svg.text, raster, pass) }).await;
                 let Some(image) = image else { return };
                 let _ = this.update(cx, |view, cx| {
                     let details = &mut view.pane_mut(kind).details;
-                    if let Some(detail) = details.get_mut(&index).filter(|d| d.key == key) {
-                        detail.image = Some(BoxContent::Image(Some(image)));
+                    if let Some(detail) = details.get_mut(&index).filter(|d| d.key == key && d.wanted == raster) {
+                        detail.image = Some(crate::crisp::Sharp { raster, image });
                         cx.notify();
                     }
                 });
             });
-            self.details.insert(index, FigureDetail { key, image: None, _task: task });
+            self.details.insert(index, FigureDetail { key, image: previous, wanted: raster, _task: task });
         }
         // Count new visible jobs first. Never evict visible detail, but
         // bound nearby decoded RGBA even on HiDPI displays.
@@ -233,7 +247,7 @@ impl Pane {
             if visible.contains(index) { return true; }
             if !keep.contains(index) || detail.image.is_none() { return false; }
             nearby += 1;
-            pixels += u64::from(detail.key.1) * u64::from(detail.key.2);
+            pixels += detail.wanted.pixels();
             true
         });
         const SPARE_PIXELS: u64 = 4 * 1024 * 1024; // 16 MiB per pane
@@ -248,8 +262,7 @@ impl Pane {
             });
             let mut left = SPARE_PIXELS;
             for index in ranked {
-                let key = self.details[&index].key;
-                let cost = u64::from(key.1) * u64::from(key.2);
+                let cost = self.details[&index].wanted.pixels();
                 if spare == 0 || cost > left {
                     self.details.remove(&index);
                 } else {
@@ -4658,7 +4671,7 @@ impl Element for PageElement {
                 };
                 let detail = pane.details.get(&(preview.first_item + index))?;
                 let crate::page::ItemKind::Figure { view: Some(figure), .. } = &page.items[index].kind else { return None };
-                if figure.svg.as_ref()?.id != detail.key.0 || figure.pass != detail.key.3 { return None; }
+                if figure.svg.as_ref()?.id != detail.key.0 || figure.pass != detail.key.1 { return None; }
                 detail.image.as_ref()
             });
             if let Some(swipe) = view.deck_swipe.as_ref().filter(|_| pane.preview.is_none()) {

@@ -803,7 +803,7 @@ thread_local! {
 
 /// An SVG's tree; the system fonts are loaded (once a thread) only for one
 /// with text in it.
-fn parse(svg: &str) -> Option<usvg::Tree> {
+pub fn parse(svg: &str) -> Option<usvg::Tree> {
     if svg.contains("<text") {
         OPTIONS.with(|options| usvg::Tree::from_str(svg, options)).ok()
     } else {
