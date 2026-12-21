@@ -9,6 +9,23 @@ use std::path::{Path, PathBuf};
 
 use smd_document::links::{classify, Link};
 
+/// GTK's browser-focus helper (Hyprland may keep a browser from taking focus).
+#[cfg(target_os = "linux")]
+#[path = "../../linux-gtk/src/hypr_focus.rs"]
+mod hypr_focus;
+
+/// Open a web or mail address, then bring the browser forward under
+/// Hyprland. GPUI reports no launch result, so focus is asked for at once.
+pub fn open_url(url: &str, cx: &mut gpui::App) {
+    #[cfg(target_os = "linux")]
+    let launched = hypr_focus::watch(url);
+    cx.open_url(url);
+    #[cfg(target_os = "linux")]
+    if let Some(launched) = launched {
+        let _ = launched.send(true);
+    }
+}
+
 pub enum Destination {
     External(String),
     Heading(String),
