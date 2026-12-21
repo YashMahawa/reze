@@ -41,6 +41,10 @@ pub struct Pattern {
     pub kind: String,
     pub color: Hsla,
     pub spacing: f32,
+    /// Degrees: the stripes' and the gradient's direction, the paws' turn.
+    pub angle: f32,
+    /// A paw print's width.
+    pub size: f32,
 }
 
 fn color(value: u32) -> Hsla {
@@ -54,8 +58,9 @@ impl Palette {
 
     pub fn with_scheme(value: &Value, scheme: &'static str) -> Self {
         let dark = scheme != "light";
-        // The System accent has no colours of its own off macOS's AppKit
-        // app; it paints in Reze red here.
+        // The System accent takes the desktop's Material palette where one
+        // is found (Caelestia's, as GTK's `system_color`); any role it
+        // leaves out, and every role elsewhere, paints in Reze red.
         let fallback = serde_json::json!({ "scheme": scheme, "accent": "red" });
         let role = |name: &str| {
             theme::role(value, scheme, name)
@@ -133,12 +138,27 @@ fn theme_pattern(value: &Value, scheme: &str) -> Option<Pattern> {
     let document = theme::theme(value);
     let variant = &document["variants"][if scheme == "light" { "light" } else { "dark" }]["background"];
     let kind = variant["pattern"].as_str()?.to_owned();
-    if kind == "none" {
+    if !matches!(kind.as_str(), "dots" | "grid" | "diagonal" | "gradient" | "paws") {
         return None;
     }
-    let hex = variant["color"].as_str().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok())?;
-    let opacity = variant["opacity"].as_f64().unwrap_or(0.05) as f32;
+    let hex = variant["color"].as_str().and_then(crate::seed::seed_of)?;
+    // GTK's `pattern_layers` ranges and defaults.
+    let number = |key: &str, fallback: f64, low: f64, high: f64| variant[key].as_f64().filter(|value| value.is_finite()).unwrap_or(fallback).clamp(low, high) as f32;
     let mut color = color(hex);
-    color.a = opacity.clamp(0.0, 0.3);
-    Some(Pattern { kind, color, spacing: variant["spacing"].as_f64().unwrap_or(24.0).clamp(8.0, 96.0) as f32 })
+    color.a = number("opacity", 0.06, 0.0, 0.25);
+    let spacing = number("spacing", 24.0, 12.0, 192.0).round();
+    Some(Pattern { kind, color, spacing, angle: number("angle", 0.0, 0.0, 360.0), size: number("size", 24.0, 8.0, 64.0).min(spacing * 0.8) })
+}
+
+#[test]
+fn patterns_take_gtk_ranges() {
+    let value = serde_json::json!({"theme": {"variants": {"light": {"background": {"pattern": "paws", "color": "#7255a5", "opacity": 0.9, "spacing": 4, "angle": 135, "size": 60}}}}});
+    let pattern = theme_pattern(&value, "light").unwrap();
+    assert_eq!((pattern.kind.as_str(), pattern.spacing, pattern.angle), ("paws", 12.0, 135.0));
+    assert!((pattern.color.a - 0.25).abs() < 1e-6);
+    assert!((pattern.size - 9.6).abs() < 1e-4);
+    let odd = serde_json::json!({"theme": {"variants": {"light": {"background": {"pattern": "stars", "color": "#7255a5"}}}}});
+    assert!(theme_pattern(&odd, "light").is_none());
+    let bad = serde_json::json!({"theme": {"variants": {"light": {"background": {"pattern": "dots", "color": "url(x)"}}}}});
+    assert!(theme_pattern(&bad, "light").is_none());
 }

@@ -1712,6 +1712,11 @@ fn dirs_home() -> Option<PathBuf> {
 }
 
 pub fn is_dark(appearance: WindowAppearance) -> bool {
+    // GTK's `system_dark`: Caelestia's palette mode first, then the
+    // desktop's preference (GNOME's colour-scheme reaches GPUI through the
+    // appearance portal), then GTK's own settings.
+    #[cfg(target_os = "linux")]
+    if let Some(dark) = crate::theme::caelestia_dark() { return dark; }
     #[cfg(target_os = "linux")]
     if crate::theme::desktop_dark() { return true; }
     matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark)

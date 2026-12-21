@@ -441,10 +441,98 @@ pub fn role(value: &Value, scheme: &str, role: &str) -> Option<Rgb> {
     if let Some(color) = palette(accent).and_then(|doc| doc["seed"].as_str()).and_then(seed::seed_of).and_then(from_seed) {
         return Some(color);
     }
+    // The desktop's Material palette (Caelestia's, on Linux), else the
+    // caller's own fallback: macOS's colours, or Reze red.
     if accent == "system" {
-        return None;
+        return system_role(scheme, role);
     }
     seed::seed_of(DEFAULT_SEED).and_then(from_seed)
+}
+
+/// A desktop Material palette (Caelestia's `scheme.json`): its mode and
+/// its colours by Material name.
+type SystemPalette = (String, Vec<(String, Rgb)>);
+
+/// Caelestia's palette, as GTK's `system_color` reads it (once): the file
+/// named by `SUPERMD_SYSTEM_PALETTE`, else `$XDG_STATE_HOME/caelestia/
+/// scheme.json`. Only on Linux; elsewhere `None`.
+fn system_palette() -> Option<&'static SystemPalette> {
+    static PALETTE: OnceLock<Option<SystemPalette>> = OnceLock::new();
+    PALETTE
+        .get_or_init(|| {
+            if !cfg!(target_os = "linux") {
+                return None;
+            }
+            let path = std::env::var_os("SUPERMD_SYSTEM_PALETTE").filter(|path| !path.is_empty()).map(PathBuf::from).or_else(|| {
+                std::env::var_os("XDG_STATE_HOME")
+                    .filter(|dir| !dir.is_empty())
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+                    .map(|state| state.join("caelestia/scheme.json"))
+            })?;
+            if std::fs::metadata(&path).ok()?.len() > 100_000 {
+                return None;
+            }
+            parse_system_palette(&std::fs::read(path).ok()?)
+        })
+        .as_ref()
+}
+
+fn parse_system_palette(bytes: &[u8]) -> Option<SystemPalette> {
+    let data: Value = serde_json::from_slice(bytes).ok()?;
+    let mode = data["mode"].as_str()?.to_owned();
+    let table = data.get("colours").or_else(|| data.get("colors"))?.as_object()?;
+    let colors = table
+        .iter()
+        .filter_map(|(key, value)| {
+            let raw = value.as_str()?.trim_start_matches('#');
+            let valid = raw.len() == 6 && raw.chars().all(|c| c.is_ascii_hexdigit());
+            valid.then(|| u32::from_str_radix(raw, 16).ok()).flatten().map(|color| (key.clone(), color))
+        })
+        .collect();
+    Some((mode, colors))
+}
+
+/// A role from `palette`, when its mode is the scheme painted (GTK: the
+/// desktop palette applies only to the matching light or dark scheme, and
+/// never to Pure black).
+fn palette_role(palette: &SystemPalette, scheme: &str, role: &str) -> Option<Rgb> {
+    let name = match role {
+        "surface" => "surface",
+        "surface-low" => "surfaceContainerLow",
+        "surface-high" => "surfaceContainerHigh",
+        "outline" => "outlineVariant",
+        "text" => "onSurface",
+        "muted" => "onSurfaceVariant",
+        "primary" => "primary",
+        "on-primary" => "onPrimary",
+        "primary-container" => "primaryContainer",
+        "on-primary-container" => "onPrimaryContainer",
+        "secondary-container" => "secondaryContainer",
+        "on-secondary-container" => "onSecondaryContainer",
+        "tertiary" => "tertiary",
+        "on-tertiary" => "onTertiary",
+        "tertiary-container" => "tertiaryContainer",
+        "on-tertiary-container" => "onTertiaryContainer",
+        _ => return None,
+    };
+    let (mode, colors) = palette;
+    let wanted = if scheme == "light" { "light" } else { "dark" };
+    if scheme == "black" || mode != wanted {
+        return None;
+    }
+    colors.iter().find(|(key, _)| key == name).map(|(_, color)| *color)
+}
+
+/// The desktop's colour for `role` in `scheme`, when it has one.
+pub fn system_role(scheme: &str, role: &str) -> Option<Rgb> {
+    palette_role(system_palette()?, scheme, role)
+}
+
+/// Whether Caelestia's palette is dark, when there is one: GTK's
+/// `system_dark` asks it before the desktop's colour-scheme preference.
+pub fn caelestia_dark() -> Option<bool> {
+    system_palette().map(|(mode, _)| mode != "light")
 }
 
 /// The fill behind code blocks (GTK's `code_background`): light paper uses
@@ -515,10 +603,28 @@ mod tests {
     }
 
     #[test]
-    fn system_accent_leaves_colours_to_macos() {
+    fn system_accent_leaves_colours_to_the_desktop() {
+        // macOS's own colours, or (Linux) Caelestia's palette when present.
         let value = json!({"accent": "system"});
-        assert_eq!(role(&value, "light", "surface"), None);
-        assert_eq!(code_background(&value, "light"), None);
+        assert_eq!(role(&value, "light", "surface"), system_role("light", "surface"));
+        if system_role("light", "surface").is_none() {
+            assert_eq!(code_background(&value, "light"), None);
+        }
+    }
+
+    #[test]
+    fn caelestia_palette_applies_only_to_its_own_mode() {
+        let bytes = br##"{"mode":"dark","colours":{"primary":"ffb4a9","surfaceContainerLow":"#19120B","onSurface":"f5e2d2","bad":"12345","worse":7}}"##;
+        let palette = parse_system_palette(bytes).unwrap();
+        assert_eq!(palette.1.len(), 3);
+        assert_eq!(palette_role(&palette, "dark", "primary"), Some(0xffb4a9));
+        assert_eq!(palette_role(&palette, "dark", "surface-low"), Some(0x19120b));
+        assert_eq!(palette_role(&palette, "dark", "text"), Some(0xf5e2d2));
+        assert_eq!(palette_role(&palette, "light", "primary"), None);
+        assert_eq!(palette_role(&palette, "black", "primary"), None);
+        assert_eq!(palette_role(&palette, "dark", "heading"), None);
+        assert!(parse_system_palette(br#"{"colours":{}}"#).is_none());
+        assert!(parse_system_palette(br#"{"mode":"light","colors":{"primary":"c42424"}}"#).is_some());
     }
 
     #[test]

@@ -3888,35 +3888,7 @@ fn paint_line_numbers(view: &NoteView, page: &Page, layout: &PageLayout, origin:
 }
 
 fn paint_pattern(pattern: &crate::palette::Pattern, bounds: Bounds<Pixels>, scroll: f32, window: &mut Window) {
-    let step = pattern.spacing.max(8.0);
-    let offset = scroll % step;
-    match pattern.kind.as_str() {
-        "dots" => {
-            let mut y = f32::from(bounds.top()) - offset;
-            while y < f32::from(bounds.bottom()) {
-                let mut x = f32::from(bounds.left());
-                while x < f32::from(bounds.right()) {
-                    window.paint_quad(gpui::fill(Bounds::new(point(px(x), px(y)), size(px(2.0), px(2.0))), pattern.color).corner_radii(px(1.0)));
-                    x += step;
-                }
-                y += step;
-            }
-        }
-        _ => {
-            // Diagonal and other patterns: thin diagonal hairlines.
-            let h = f32::from(bounds.size.height);
-            let mut x = f32::from(bounds.left()) - h - offset;
-            while x < f32::from(bounds.right()) {
-                let mut builder = gpui::PathBuilder::stroke(px(1.0));
-                builder.move_to(point(px(x), bounds.bottom()));
-                builder.line_to(point(px(x + h), bounds.top()));
-                if let Ok(path) = builder.build() {
-                    window.paint_path(path, pattern.color);
-                }
-                x += step;
-            }
-        }
-    }
+    crate::pattern::paint(pattern, bounds, scroll, window);
 }
 
 #[allow(dead_code)]
