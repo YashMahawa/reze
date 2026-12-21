@@ -1177,15 +1177,15 @@ impl NoteView {
             .min_w(px(232.0))
             .max_h(px(560.0))
             .overflow_y_scroll()
-            .p(px(6.0))
+            .p(px(8.0))
             .flex()
             .flex_col()
-            .rounded(px(16.0))
-            .bg(p.surface_high)
+            .rounded(px(19.0))
+            .bg(p.glass_low())
             .border_1()
-            .border_color(Palette::alpha(p.outline, 0.6))
-            .shadow_lg()
-            .text_size(crate::theme::ui(14.0))
+            .border_color(p.outline)
+            .shadow(Palette::drop_shadow(10.0, 30.0, 0.38))
+            .text_size(crate::theme::ui(15.0))
             .text_color(p.text);
         let count = sections.len();
         for (index, rows) in sections.into_iter().enumerate() {
@@ -1194,14 +1194,17 @@ impl NoteView {
                 let mut row = gpui::div()
                     .id(id)
                     .named(gpui::Role::MenuItem, label.clone())
-                    .h(px(36.0))
+                    .h(px(40.0))
                     .px(px(14.0))
                     .ui_row()
                     .items_center()
-                    .rounded(px(10.0))
+                    .rounded(px(12.0))
                     .when(strong, |d| d.font_weight(gpui::FontWeight(600.0)))
-                    .when(!enabled, |d| d.text_color(Palette::alpha(p.muted, 0.7)))
-                    .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(Palette::alpha(p.text, 0.08))))
+                    .when(!enabled, |d| d.text_color(Palette::alpha(p.text, 0.4)))
+                    .when(enabled, |d| d.cursor_pointer().hover({
+                        let hover = p.surface_high;
+                        move |s| s.bg(hover)
+                    }))
                     .child(label);
                 if let Some(run) = run {
                     row = row.on_click(cx.listener(move |view, _: &gpui::ClickEvent, window, cx| {
@@ -1213,7 +1216,7 @@ impl NoteView {
                 list = list.child(row);
             }
             if index + 1 < count {
-                list = list.child(gpui::div().h(px(1.0)).mx(px(8.0)).my(px(4.0)).bg(Palette::alpha(p.outline, 0.5)));
+                list = list.child(gpui::div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(Palette::alpha(p.outline, 0.7)));
             }
         }
         Some(
