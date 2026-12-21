@@ -56,8 +56,64 @@ pub fn spring(t: f32) -> f32 {
     1.0 - (-damping * omega * t).exp() * ((omega * (1.0 - damping * damping).sqrt() * t).cos())
 }
 
+/// The disclosure chevron last flipped, so only it turns (rows rebuilt for
+/// other reasons stay put).
+static TURNED: std::sync::Mutex<Option<(u64, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+fn chevron_key(key: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A click is about to open or close the chevron of `key`.
+pub fn turned(key: impl std::hash::Hash) {
+    *TURNED.lock().unwrap_or_else(|poison| poison.into_inner()) = Some((chevron_key(key), std::time::Instant::now()));
+}
+
+/// The chevron's turn from pointing down: none when open, a quarter towards
+/// the text when closed.
+fn chevron_angle(closed: bool, rtl: bool) -> f32 {
+    match (closed, rtl) {
+        (false, _) => 0.0,
+        (true, false) => -std::f32::consts::FRAC_PI_2,
+        (true, true) => std::f32::consts::FRAC_PI_2,
+    }
+}
+
+/// A disclosure chevron that turns over 160 ms when it was just clicked
+/// (GTK's `style.css`).
+pub fn chevron(key: impl std::hash::Hash, closed: bool, color: gpui::Hsla) -> gpui::AnyElement {
+    use gpui::{Animation, AnimationExt, IntoElement, Styled};
+    let key = chevron_key(key);
+    let rtl = crate::i18n::rtl();
+    let turn = |angle: f32| gpui::Transformation::rotate(gpui::radians(angle));
+    let to = chevron_angle(closed, rtl);
+    let icon = gpui::svg().path("icons/CaretDown.svg").size(gpui::px(14.0)).text_color(color);
+    let recent = TURNED
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .is_some_and(|(last, at)| last == key && at.elapsed().as_millis() < 400);
+    if !recent || !crate::theme::expressive() {
+        return icon.with_transformation(turn(to)).into_any_element();
+    }
+    let from = chevron_angle(!closed, rtl);
+    icon.with_animation(("chevron", key.wrapping_mul(2) + u64::from(closed)), Animation::new(std::time::Duration::from_millis(160)).with_easing(emphasized), move |icon, delta| {
+        icon.with_transformation(turn(from + (to - from) * delta))
+    })
+    .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_closed_chevron_points_at_the_text() {
+        assert_eq!(super::chevron_angle(false, false), 0.0);
+        assert!(super::chevron_angle(true, false) < 0.0);
+        assert!(super::chevron_angle(true, true) > 0.0);
+    }
+
     #[test]
     fn curves_start_and_end_in_place() {
         for curve in [super::emphasized, super::emphasized_decelerate, super::emphasized_accelerate] {

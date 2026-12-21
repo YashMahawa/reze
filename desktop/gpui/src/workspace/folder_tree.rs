@@ -384,7 +384,7 @@ impl Workspace {
                     .text_size(size)
                     .when(selected, |d| d.bg(p.primary_container).text_color(p.on_primary_container).font_weight(FontWeight(650.0)))
                     .when(!selected, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
-                    .when(is_dir, |d| d.child(svg().path("icons/CaretDown.svg").size(px(14.0)).text_color(p.muted).when(!open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(if crate::i18n::rtl() { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 }))))))
+                    .when(is_dir, |d| d.child(crate::motion::chevron(&node.path, !open, p.muted)))
                     .when(!is_dir, |d| d.child(div().w(px(14.0))))
                     .child(svg().path(if is_dir { "icons/FolderOpen.svg" } else { "icons/File.svg" }).size(px(18.0)).text_color(if is_dir { p.tertiary } else { p.muted }))
                     .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
@@ -396,6 +396,7 @@ impl Workspace {
                     }))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         if is_dir {
+                            crate::motion::turned(&path);
                             set_expanded(&path, !is_expanded(&path), cx);
                             cx.notify();
                         } else {

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use gpui::prelude::*;
-use gpui::{div, px, svg, AnyElement, ClickEvent, Context, Entity, EntityId, FontWeight, Pixels, ScrollHandle, SharedString, Window};
+use gpui::{div, px, AnyElement, ClickEvent, Context, Entity, EntityId, FontWeight, Pixels, ScrollHandle, SharedString, Window};
 
 use super::{SidebarTab, Workspace};
 use crate::a11y::Named;
@@ -184,12 +184,11 @@ impl Workspace {
                         d.cursor_pointer()
                             .hover(|s| s.bg(Palette::alpha(p.text, 0.09)))
                             .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(chevron_tip.clone().into())).into())
-                            .child(svg().path("icons/CaretDown.svg").size(px(14.0)).text_color(Palette::alpha(p.text, 0.7)).when(fold == Fold::Closed, |s| {
-                                s.with_transformation(gpui::Transformation::rotate(gpui::radians(if crate::i18n::rtl() { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 })))
-                            }))
+                            .child(crate::motion::chevron(("outline", index), fold == Fold::Closed, Palette::alpha(p.text, 0.7)))
                             .key_focus_keeping(p.primary)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
+                                crate::motion::turned(("outline", index));
                                 let open = this.outline.open.entry(note).or_default();
                                 if !open.remove(&id) {
                                     open.insert(id.clone());
