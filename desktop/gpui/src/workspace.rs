@@ -1261,6 +1261,7 @@ impl Workspace {
             });
             self.zoom_slider.update(cx, |slider, cx| slider.set_value(1.0, window, cx));
         }
+        cx.notify();
     }
 
     /// One of GTK's round zoom steps up (`direction` > 0) or down.
@@ -1844,6 +1845,12 @@ impl Render for Workspace {
                     window.toggle_fullscreen();
                 }
             }))
+            // Zoom answers wherever focus is (sidebar, find bar, tabs, the
+            // zoom field), as GTK binds it at window level (`Zoom::bind`).
+            // A focused note handles these itself first.
+            .on_action(cx.listener(|this, _: &ZoomIn, window, cx| this.zoom(1, window, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, window, cx| this.zoom(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.zoom_reset(window, cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
             .children(header)
             .children(tabs)
