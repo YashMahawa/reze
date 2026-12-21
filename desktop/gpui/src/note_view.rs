@@ -4134,7 +4134,12 @@ impl Render for NoteView {
         let over = self.over;
         let over_bar = (self.editor.scrolling.over_bar(), self.reader.scrolling.over_bar());
         // Built only while a screen reader is listening.
-        let spoken = window.is_a11y_active().then(|| (crate::a11y::excerpt(&self.text), crate::a11y::excerpt(&self.reader.page.text)));
+        let spoken = window.is_a11y_active().then(|| {
+            let (from, to) = (self.selection.start, self.selection.end);
+            let editor = crate::a11y::Spoken::new(&self.text, if self.reversed { to } else { from }, self.caret());
+            let read = crate::a11y::Spoken::new(&self.reader.page.text, self.read_selection.start, self.read_selection.end);
+            (crate::a11y::excerpt(&self.text), crate::a11y::excerpt(&self.reader.page.text), editor, read)
+        });
         let reading = self.visible_mode() == Mode::Read;
         let pane = |kind: PaneKind, cx: &mut Context<Self>| {
             let on_bar = if kind == PaneKind::Editor { over_bar.0 } else { over_bar.1 };
@@ -4142,7 +4147,10 @@ impl Render for NoteView {
                 .id(if kind == PaneKind::Editor { "note-editor-pane" } else { "note-reader-pane" })
                 .role(if kind == PaneKind::Editor { gpui::Role::MultilineTextInput } else { gpui::Role::Document })
                 .aria_label(crate::i18n::tr(if kind == PaneKind::Editor { "Editing" } else { "Read" }))
-                .when_some(spoken.as_ref(), |d, (note, page)| d.aria_value(if kind == PaneKind::Editor { note.clone() } else { page.clone() }))
+                .when_some(spoken.as_ref(), |d, (note, page, editor, read)| {
+                    let (value, lines) = if kind == PaneKind::Editor { (note, editor) } else { (page, read) };
+                    d.aria_value(value.clone()).text_lines(lines.clone())
+                })
                 // The note holds the keys; this is what it is typing into.
                 .when((kind == PaneKind::Editor) != reading, |d| d.aria_active_descendant())
                 // Leaving the pane (or typing) ends a link's hover preview.
