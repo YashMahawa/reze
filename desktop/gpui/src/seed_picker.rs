@@ -47,8 +47,9 @@ pub struct SeedPicker {
     /// The saved seed.
     seed: Rgb,
     dragging: Option<usize>,
-    /// When each thumb last grew or shrank, and which way.
-    springs: [Option<(Instant, bool)>; 3],
+    /// When each thumb last started to grow or shrink, from what scale to
+    /// what.
+    springs: [Option<(Instant, f32, f32)>; 3],
     tracks: [Rc<Cell<Bounds<Pixels>>>; 3],
     hex: Entity<TextField>,
     hex_error: bool,
@@ -194,7 +195,9 @@ impl SeedPicker {
 
     fn press(&mut self, part: usize, x: Pixels, cx: &mut Context<Self>) {
         self.dragging = Some(part);
-        self.springs[part] = Some((Instant::now(), true));
+        // A press or release in mid-spring turns round from where the thumb
+        // is, as GTK's oscillator does, not from the far end.
+        self.springs[part] = Some((Instant::now(), self.scale(part).0, GROWN));
         self.drag(x, cx);
     }
 
@@ -214,7 +217,7 @@ impl SeedPicker {
 
     fn release(&mut self, cx: &mut Context<Self>) {
         if let Some(part) = self.dragging.take() {
-            self.springs[part] = Some((Instant::now(), false));
+            self.springs[part] = Some((Instant::now(), self.scale(part).0, 1.0));
             self.commit(cx);
         }
     }
@@ -223,11 +226,9 @@ impl SeedPicker {
     fn scale(&self, part: usize) -> (f32, bool) {
         match self.springs[part] {
             None => (1.0, false),
-            Some((since, grow)) => {
+            Some((since, from, to)) => {
                 let t = (since.elapsed().as_secs_f32() / SPRING.as_secs_f32()).min(1.0);
-                let eased = crate::motion::spring(t);
-                let (from, to) = if grow { (1.0, GROWN) } else { (GROWN, 1.0) };
-                (from + (to - from) * eased, t < 1.0)
+                (from + (to - from) * crate::motion::spring(t), t < 1.0)
             }
         }
     }
