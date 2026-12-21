@@ -122,6 +122,8 @@ mod properties;
 mod closed_tabs;
 // The GTK app's SVG theming and the Windows app's folder walker, as the
 // AppKit app shares them.
+#[path = "../../linux-gtk/src/math_break.rs"]
+mod math_break;
 #[path = "../../linux-gtk/src/svg_theme.rs"]
 #[allow(dead_code)]
 mod svg_theme;

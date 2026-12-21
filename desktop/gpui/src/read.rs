@@ -1544,9 +1544,20 @@ fn table(builder: &mut Builder, rows: &[Block]) {
                 let (look, link) = run_look(builder.cx, &base, run);
                 match run.kind {
                     RunKind::Math | RunKind::DisplayMath => {
-                        let (content, w, h, d) = builder.cx.formula(&run.text, false, look.color, base.size);
+                        // Long formulas break after top-level relations and
+                        // operators, so a narrow cell wraps between the parts
+                        // (GTK's `table::populate_cell`).
+                        let mut parts = if run.text.len() <= 8192 { crate::math_break::pieces(&run.text) } else { vec![run.text.clone()] };
+                        // A part the engine cannot typeset alone: keep it whole.
+                        if parts.len() > 1 && parts.iter().any(|tex| builder.cx.formula_failed(tex, false)) {
+                            parts = vec![run.text.clone()];
+                        }
                         let source = builder.push_text(&run.text);
-                        pieces.push(Piece::Box { width: w, height: h, descent: d, source, content, link });
+                        for (tex, range) in parts.iter().zip(piece_ranges(&run.text, &parts)) {
+                            let (content, w, h, d) = builder.cx.formula(tex, false, look.color, base.size);
+                            let source = source.start + range.start..source.start + range.end;
+                            pieces.push(Piece::Box { width: w, height: h, descent: d, source, content, link: link.clone() });
+                        }
                     }
                     _ => {
                         let text = run.text.replace('\n', " ");
@@ -1561,6 +1572,38 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     }
     let end = builder.page.text.len();
     builder.item(ItemKind::Table(table), start..end, 1.2 * em, 1.2 * em, 0.0);
+}
+
+/// The bytes of `tex` each of its `math_break` parts stands for, together
+/// covering it all, so a selection maps onto the right box.
+fn piece_ranges(tex: &str, parts: &[String]) -> Vec<std::ops::Range<usize>> {
+    let mut cursor = 0;
+    let starts: Vec<usize> = parts
+        .iter()
+        .map(|part| {
+            let body = ["\\displaystyle ", "\\textstyle "].iter().find_map(|style| part.strip_prefix(style)).unwrap_or(part);
+            let body = body.strip_suffix("{}").unwrap_or(body);
+            let at = tex[cursor..].find(body).map_or(cursor, |found| cursor + found);
+            cursor = (at + body.len()).min(tex.len());
+            at
+        })
+        .collect();
+    (0..parts.len())
+        .map(|index| {
+            let from = if index == 0 { 0 } else { starts[index] };
+            from..starts.get(index + 1).copied().unwrap_or(tex.len())
+        })
+        .collect()
+}
+
+#[test]
+fn a_broken_table_formula_covers_its_source() {
+    let tex = r"\displaystyle I_D = k_n'\dfrac{W}{L} V_{OV} V_{DS} + \lambda V_{DS}";
+    let parts = crate::math_break::pieces(tex);
+    assert!(parts.len() > 1);
+    let ranges = piece_ranges(tex, &parts);
+    assert_eq!(ranges.iter().map(|range| &tex[range.clone()]).collect::<String>(), tex);
+    assert_eq!(piece_ranges("x", &["x".to_owned()]), [0..1]);
 }
 
 /// A table as Markdown, as GTK copies it: a header row, its rule, then the
