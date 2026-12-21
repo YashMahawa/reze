@@ -257,6 +257,8 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
                         id.to_owned()
                     };
                     if next != current {
+                        let before = if crate::seed::seed_of(&current).is_some() { "custom" } else { current.as_str() };
+                        crate::theme_controls::picked(id, before);
                         save("accent", json!(next), cx, true);
                         this.settings_changed(window, cx);
                         if crate::theme_controls::kind(id) == crate::theme_controls::Kind::Cat {

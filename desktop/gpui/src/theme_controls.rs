@@ -8,8 +8,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use gpui::{div, img, linear_color_stop, linear_gradient, prelude::*, px, rgb, svg, AnyElement, Div, Hsla, RenderImage};
+use gpui::{div, img, linear_color_stop, linear_gradient, prelude::*, px, rgb, svg, Animation, AnimationExt, AnyElement, Div, Hsla, RenderImage};
 use serde_json::{json, Value};
 
 use crate::palette::Palette;
@@ -98,14 +99,70 @@ fn css(color: Rgb) -> String {
     format!("#{color:06x}")
 }
 
-/// GTK's sleepy cat face on a 24-unit grid.
-fn cat_svg(fur: Rgb, face: Rgb) -> String {
+/// GTK's sleepy cat face on a 24-unit grid, turned `degrees` and grown
+/// `grow` about its middle (mid-wiggle).
+fn cat_svg(fur: Rgb, face: Rgb, degrees: i32, grow: i32) -> String {
+    let middle = SIZE / 2.0;
+    let grow = 1.0 + grow as f32 / 100.0;
     let scale = SIZE / 28.0;
     let offset = SIZE / 2.0 - 12.0 * scale;
     let (fur, face) = (css(fur), css(face));
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}"><rect width="{SIZE}" height="{SIZE}" fill="{fur}"/><g transform="translate({offset} {offset}) scale({scale})"><g fill="{face}"><path d="M4.4 11 L5 3.4 L10.4 7.4 Z M19.6 11 L19 3.4 L13.6 7.4 Z"/><ellipse cx="12" cy="13.6" rx="8.2" ry="6.6"/></g><path d="M5 15.2 L1.4 14.4 M5.2 16.6 L1.8 17.6 M19 15.2 L22.6 14.4 M18.8 16.6 L22.2 17.6" stroke="{face}" stroke-width="0.7" stroke-linecap="round" fill="none"/><path d="M7.4 13.6 A1.7 1.7 0 0 0 9.8 13.6 M14.2 13.6 A1.7 1.7 0 0 0 16.6 13.6" stroke="{fur}" stroke-width="1.2" fill="none"/><path d="M11 15.4 L13 15.4 L12 16.6 Z" fill="{fur}"/></g></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}"><rect width="{SIZE}" height="{SIZE}" fill="{fur}"/><g transform="translate({middle} {middle}) rotate({degrees}) scale({grow}) translate({} {}) translate({offset} {offset}) scale({scale})"><g fill="{face}"><path d="M4.4 11 L5 3.4 L10.4 7.4 Z M19.6 11 L19 3.4 L13.6 7.4 Z"/><ellipse cx="12" cy="13.6" rx="8.2" ry="6.6"/></g><path d="M5 15.2 L1.4 14.4 M5.2 16.6 L1.8 17.6 M19 15.2 L22.6 14.4 M18.8 16.6 L22.2 17.6" stroke="{face}" stroke-width="0.7" stroke-linecap="round" fill="none"/><path d="M7.4 13.6 A1.7 1.7 0 0 0 9.8 13.6 M14.2 13.6 A1.7 1.7 0 0 0 16.6 13.6" stroke="{fur}" stroke-width="1.2" fill="none"/><path d="M11 15.4 L13 15.4 L12 16.6 Z" fill="{fur}"/></g></svg>"#,
+        -middle, -middle
     )
+}
+
+/// GTK's `cubic-bezier(.34, 1.56, .64, 1)`: overshoots and settles.
+fn springy(t: f32) -> f32 {
+    crate::motion::bezier(0.34, 1.56, 0.64, 1.0, t)
+}
+
+/// The swatch's corner: a circle, or the chosen one's rounded square
+/// (GTK's 15px of 44).
+fn corner(chosen: bool) -> f32 {
+    if chosen { SIZE * 15.0 / 44.0 } else { SIZE / 2.0 }
+}
+
+const MORPH: Duration = Duration::from_millis(460);
+const WIGGLE: Duration = Duration::from_millis(680);
+
+/// GTK's `cat-wiggle` at `t`: whole degrees and percent grown, so the few
+/// frames it takes are drawn once.
+fn wiggle(t: f32) -> (i32, i32) {
+    const FRAMES: [(f32, f32, f32); 5] = [(0.0, 0.0, 0.0), (0.25, -10.0, 10.0), (0.55, 8.0, 5.0), (0.8, -3.0, 0.0), (1.0, 0.0, 0.0)];
+    let t = t.clamp(0.0, 1.0);
+    let next = FRAMES.iter().position(|frame| frame.0 >= t).unwrap_or(4).max(1);
+    let (from, to) = (FRAMES[next - 1], FRAMES[next]);
+    let along = springy((t - from.0) / (to.0 - from.0));
+    let mix = |a: f32, b: f32| (a + (b - a) * along).round() as i32;
+    (mix(from.1, to.1), mix(from.2, to.2))
+}
+
+#[test]
+fn the_cat_wiggles_and_comes_to_rest() {
+    assert_eq!(wiggle(0.0), (0, 0));
+    assert_eq!(wiggle(0.25), (-10, 10));
+    assert_eq!(wiggle(0.55), (8, 5));
+    assert_eq!(wiggle(1.0), (0, 0));
+}
+
+/// The last choice (which swatch, the one before, when, and a count), so
+/// only those two move and a repeat choice moves again.
+static PICKED: std::sync::Mutex<Option<(String, String, Instant, usize)>> = std::sync::Mutex::new(None);
+
+/// A click is about to choose the swatch `next` in place of `before`.
+pub fn picked(next: &str, before: &str) {
+    let mut last = PICKED.lock().unwrap_or_else(|poison| poison.into_inner());
+    let count = last.as_ref().map_or(0, |last| last.3 + 1);
+    *last = Some((next.to_owned(), before.to_owned(), Instant::now(), count));
+}
+
+/// The count of the choice still moving swatch `id`, if any.
+fn moving(id: &str) -> Option<usize> {
+    let last = PICKED.lock().unwrap_or_else(|poison| poison.into_inner());
+    let (next, before, at, count) = last.as_ref()?;
+    ((id == next || id == before) && at.elapsed() < WIGGLE && crate::theme::expressive()).then_some(*count)
 }
 
 fn hsv(hue: f64, saturation: f64, value: f64) -> Rgb {
@@ -146,7 +203,7 @@ fn multi_svg(top: Rgb, left: Rgb, right: Rgb) -> String {
     let half = SIZE / 2.0;
     let (top, left, right) = (css(top), css(left), css(right));
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}"><defs><clipPath id="c"><circle cx="{half}" cy="{half}" r="{half}"/></clipPath></defs><g clip-path="url(#c)"><rect width="{SIZE}" height="{half}" fill="{top}"/><rect y="{half}" width="{half}" height="{half}" fill="{left}"/><rect x="{half}" y="{half}" width="{half}" height="{half}" fill="{right}"/></g></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}"><rect width="{SIZE}" height="{half}" fill="{top}"/><rect y="{half}" width="{half}" height="{half}" fill="{left}"/><rect x="{half}" y="{half}" width="{half}" height="{half}" fill="{right}"/></svg>"#
     )
 }
 
@@ -154,69 +211,93 @@ fn quarters_svg(tl: Rgb, tr: Rgb, bl: Rgb, br: Rgb) -> String {
     let half = SIZE / 2.0;
     let (tl, tr, bl, br) = (css(tl), css(tr), css(bl), css(br));
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}"><defs><clipPath id="c"><circle cx="{half}" cy="{half}" r="{half}"/></clipPath></defs><g clip-path="url(#c)"><rect width="{half}" height="{half}" fill="{tl}"/><rect x="{half}" width="{half}" height="{half}" fill="{tr}"/><rect y="{half}" width="{half}" height="{half}" fill="{bl}"/><rect x="{half}" y="{half}" width="{half}" height="{half}" fill="{br}"/></g></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}"><rect width="{half}" height="{half}" fill="{tl}"/><rect x="{half}" width="{half}" height="{half}" fill="{tr}"/><rect y="{half}" width="{half}" height="{half}" fill="{bl}"/><rect x="{half}" y="{half}" width="{half}" height="{half}" fill="{br}"/></svg>"#
     )
 }
 
-/// A theme colour swatch, as GTK draws it, round, with the check on a
-/// surface dot when chosen.
+/// What a swatch is painted with.
+#[derive(Clone)]
+enum Face {
+    Picture(Arc<RenderImage>),
+    Split(Hsla, Hsla),
+    Solid(Hsla),
+    /// Redrawn while it wiggles.
+    Cat(Rgb, Rgb),
+}
+
+fn cat(fur: Rgb, ink: Rgb, dark: bool, (degrees, grow): (i32, i32)) -> Option<Arc<RenderImage>> {
+    drawn(&format!("cat-{fur:06x}-{ink:06x}-{degrees}-{grow}"), dark, || cat_svg(fur, ink, degrees, grow))
+}
+
+/// A theme colour swatch, as GTK draws it: round, and the chosen one a
+/// rounded square in a ring, with the check on a surface dot.
 pub fn swatch(id: &str, chosen: bool, dark: bool, p: &Palette) -> Div {
     let kind = kind(id);
     let colors = colors(id, kind, dark, p);
-    let face = div().size(px(SIZE)).rounded_full().overflow_hidden().relative().flex();
+    let picture = |image: Option<Arc<RenderImage>>, other: Hsla| image.map_or(Face::Solid(other), Face::Picture);
     let face = match (kind, colors.as_slice()) {
-        (Kind::Custom, _) => match drawn("custom", dark, || wheel_svg(dark)) {
-            Some(image) => face.child(img(image).size(px(SIZE)).rounded_full()),
-            None => face.bg(p.primary),
-        },
-        (Kind::Cat, [fur, ink, ..]) => {
-            let (fur, ink) = (*fur, *ink);
-            match drawn(&format!("cat-{fur:06x}-{ink:06x}"), dark, || cat_svg(fur, ink)) {
-                Some(image) => face.child(img(image).size(px(SIZE)).rounded_full()),
-                None => face.bg(fill(fur)),
-            }
-        }
+        (Kind::Custom, _) => picture(drawn("custom", dark, || wheel_svg(dark)), p.primary),
+        (Kind::Cat, [fur, ink, ..]) => Face::Cat(*fur, *ink),
         // Split on the diagonal: the desktop's accent and its container.
-        (Kind::System, [primary, container, ..]) => face.bg(linear_gradient(135.0, linear_color_stop(fill(*primary), 0.5), linear_color_stop(fill(*container), 0.5))),
-        // Material's palette swatch: a half and two quarters, cleanly circular.
+        (Kind::System, [primary, container, ..]) => Face::Split(fill(*primary), fill(*container)),
+        // Material's palette swatch: a half and two quarters.
         (Kind::Multi, [top, left, right, ..]) => {
             let (top, left, right) = (*top, *left, *right);
-            match drawn(&format!("multi-{top:06x}-{left:06x}-{right:06x}"), dark, || multi_svg(top, left, right)) {
-                Some(image) => face.child(img(image).size(px(SIZE)).rounded_full()),
-                None => face.bg(fill(top)),
-            }
+            picture(drawn(&format!("multi-{top:06x}-{left:06x}-{right:06x}"), dark, || multi_svg(top, left, right)), fill(top))
         }
-        // Four tones of one seed, in quarters, cleanly circular.
+        // Four tones of one seed, in quarters.
         (Kind::Reze, [primary, secondary, tertiary, surface, ..]) => {
             let (primary, secondary, tertiary, surface) = (*primary, *secondary, *tertiary, *surface);
-            match drawn(&format!("reze-{primary:06x}-{tertiary:06x}-{secondary:06x}-{surface:06x}"), dark, || quarters_svg(primary, tertiary, secondary, surface)) {
-                Some(image) => face.child(img(image).size(px(SIZE)).rounded_full()),
-                None => face.bg(fill(primary)),
-            }
+            picture(drawn(&format!("reze-{primary:06x}-{tertiary:06x}-{secondary:06x}-{surface:06x}"), dark, || quarters_svg(primary, tertiary, secondary, surface)), fill(primary))
         }
-        (_, [solid, ..]) => face.bg(fill(*solid)),
-        _ => face.bg(p.primary),
+        (_, [solid, ..]) => Face::Solid(fill(*solid)),
+        _ => Face::Solid(p.primary),
     };
-    let face = face.border_1().border_color(gpui::hsla(0.0, 0.0, 0.5, 0.22)).when(chosen && kind != Kind::Cat, |d| {
-        d.child(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().size(px(22.0)).rounded_full().bg(p.surface).flex().items_center().justify_center().child(svg().path("icons/Check.svg").size(px(15.0)).text_color(p.text))),
-        )
-    });
-    div()
-        .size(px(SIZE + 8.0))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .border_2()
-        .border_color(if chosen && kind == Kind::Cat { p.text } else { gpui::transparent_black() })
-        .child(face)
+    let (surface, text) = (p.surface, p.text);
+    // The ring and face with corners of `radius`, the cat mid-`turn`.
+    let shape = move |radius: f32, turn: (i32, i32)| -> Div {
+        let base = div().size(px(SIZE)).rounded(px(radius)).overflow_hidden().relative().flex().border_1().border_color(gpui::hsla(0.0, 0.0, 0.5, 0.22));
+        let painted = match &face {
+            Face::Picture(image) => base.child(img(image.clone()).size(px(SIZE)).rounded(px(radius))),
+            Face::Split(primary, container) => base.bg(linear_gradient(135.0, linear_color_stop(*primary, 0.5), linear_color_stop(*container, 0.5))),
+            Face::Solid(color) => base.bg(*color),
+            Face::Cat(fur, ink) => match cat(*fur, *ink, dark, turn) {
+                Some(image) => base.child(img(image).size(px(SIZE)).rounded(px(radius))),
+                None => base.bg(fill(*fur)),
+            },
+        };
+        let painted = painted.when(chosen && kind != Kind::Cat, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().size(px(22.0)).rounded_full().bg(surface).flex().items_center().justify_center().child(svg().path("icons/Check.svg").size(px(15.0)).text_color(text))),
+            )
+        });
+        div()
+            .size(px(SIZE + 8.0))
+            .rounded(px(radius + 4.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .border_2()
+            .border_color(if chosen { text } else { gpui::transparent_black() })
+            .child(painted)
+    };
+    // The outer corner, for the focus ring round the swatch.
+    let holder = div().size(px(SIZE + 8.0)).rounded(px(corner(chosen) + 4.0));
+    let Some(count) = moving(id) else {
+        return holder.child(shape(corner(chosen), (0, 0)));
+    };
+    let wiggles = chosen && kind == Kind::Cat;
+    let (from, to) = (corner(!chosen), corner(chosen));
+    holder.child(div().with_animation((gpui::SharedString::from(format!("swatch-{id}")), count), Animation::new(WIGGLE), move |wrap, delta| {
+        let morph = springy(delta * WIGGLE.as_secs_f32() / MORPH.as_secs_f32());
+        wrap.child(shape(from + (to - from) * morph, if wiggles { wiggle(delta) } else { (0, 0) }))
+    }))
 }
 
 /// The line under the swatches (GTK's `Swatches::mark`): the chosen
