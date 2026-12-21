@@ -194,6 +194,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
         let view = cx.new(|cx| workspace::Workspace::new(notes, folder, restore, window, cx));
         let palette = view.read(cx).palette.clone();
         material::apply(&palette, window, cx);
+        memory::watch_frames(window);
         view
     });
     cx.spawn(async move |_| {

@@ -9,10 +9,55 @@
 //! Windows and musl they do nothing.
 //!
 //! `REZE_DEBUG_MEMORY=1` logs the process memory around each trim.
+//! `REZE_DEBUG_FRAMES=1` logs slow frames.
 
 use std::sync::mpsc;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Frame-to-frame times of one window: GTK's `watch_frames`.
+#[derive(Default)]
+struct FrameLog {
+    last: Option<Instant>,
+    frames: u64,
+}
+
+impl FrameLog {
+    /// What to print for a frame at `now`; `active` is false for a window
+    /// gpui paces down, whose long gaps are not slow frames.
+    fn frame(&mut self, now: Instant, active: bool) -> Vec<String> {
+        let mut lines = Vec::new();
+        self.frames += 1;
+        if let Some(gap) = self.last.replace(now).map(|last| now.saturating_duration_since(last)) {
+            // A second or more is a pause (hidden window, suspend).
+            if active && gap > Duration::from_micros(16_700) && gap < Duration::from_secs(1) {
+                lines.push(format!("frame: slow frame {:.1} ms", gap.as_secs_f64() * 1000.0));
+            }
+        }
+        if self.frames % 600 == 0 {
+            lines.push(format!("frame: {} frames", self.frames));
+        }
+        lines
+    }
+}
+
+/// `REZE_DEBUG_FRAMES=1`: log each frame of `window` slower than 16 ms (it
+/// keeps the frame clock running, so debugging only). Without it nothing
+/// is scheduled.
+pub fn watch_frames(window: &mut gpui::Window) {
+    if std::env::var_os("REZE_DEBUG_FRAMES").is_some() {
+        next_frame(window, FrameLog::default());
+    }
+}
+
+fn next_frame(window: &mut gpui::Window, mut log: FrameLog) {
+    window.on_next_frame(move |window, _| {
+        for line in log.frame(Instant::now(), window.is_window_active()) {
+            eprintln!("{line}");
+        }
+        next_frame(window, log);
+    });
+}
 
 /// How long the app must be quiet after the last request before trimming.
 const SETTLE: Duration = Duration::from_millis(1500);
@@ -301,6 +346,22 @@ fn rollup_of(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_slow_frames_of_an_active_window_are_logged() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut log = FrameLog::default();
+        assert!(log.frame(at(0), true).is_empty(), "the first frame has no gap");
+        assert!(log.frame(at(16), true).is_empty());
+        assert_eq!(log.frame(at(56), true), ["frame: slow frame 40.0 ms"]);
+        assert!(log.frame(at(96), false).is_empty(), "paced down while inactive");
+        assert!(log.frame(at(2096), true).is_empty(), "a pause");
+        for frame in 6..600 {
+            assert!(log.frame(at(2096 + frame), true).is_empty());
+        }
+        assert_eq!(log.frame(at(2096 + 600), true), ["frame: 600 frames"]);
+    }
 
     #[test]
     fn rollup_reads_the_kernels_fields_in_megabytes() {
