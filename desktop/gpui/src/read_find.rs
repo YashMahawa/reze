@@ -276,7 +276,7 @@ pub fn cell_rect(page: &Page, layout: &PageLayout, offset: usize) -> Option<(f32
     rows.iter().find_map(|(top, height, cells)| {
         let column = cells.iter().position(|cell| cell.source.contains(&offset))?;
         let (left, width) = *columns.get(column)?;
-        Some((placed.x + left, placed.y + top, width, *height))
+        Some((placed.x - layout.shift_at(index) + left, placed.y + top, width, *height))
     })
 }
 
@@ -406,7 +406,7 @@ mod tests {
         use crate::richtext::Layout;
         // "a\tbb\nccc\tdd\n" laid out as a two by two table.
         let mut shown = page("a\tbb\nccc\tdd\n");
-        let table = Table { rows: Vec::new(), border: gpui::black(), header_fill: gpui::black(), markdown: "".into(), html: "".into() };
+        let table = Table { rows: Vec::new(), border: gpui::black(), header_fill: gpui::black(), body_fill: gpui::black(), scale: 1.0, markdown: "".into(), html: "".into() };
         shown.items.push(Item::new(ItemKind::Table(table), 0..shown.text.len()));
         let cell = |source: Range<usize>| Layout { lines: Vec::new(), width: 0.0, height: 0.0, source, rtl: false };
         let rows = vec![(0.0, 30.0, vec![cell(0..1), cell(2..4)]), (30.0, 40.0, vec![cell(5..8), cell(9..11)])];

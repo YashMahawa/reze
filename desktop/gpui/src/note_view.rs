@@ -1019,10 +1019,12 @@ impl NoteView {
             self.code_hover = code.map(|hit| (kind, hit, Instant::now()));
             cx.notify();
         }
+        let live = kind == PaneKind::Editor && self.visible_mode() == Mode::Live;
         let pane = self.pane(kind);
         let copy = table.is_some_and(|(_, index)| {
-            let rect = pane.layout.figure_copy_rect(&pane.page, index).or_else(|| pane.layout.table_copy_rect(index));
-            rect.is_some_and(|(x, y, side)| (x..=x + side).contains(&at.x) && (y..=y + side).contains(&at.y))
+            let rect = pane.layout.figure_copy_rect(&pane.page, index).or_else(|| pane.layout.table_copy_rect(index, live));
+            let edit = pane.layout.table_edit_rect(index).filter(|_| live);
+            [rect, edit].into_iter().flatten().any(|(x, y, side)| (x..=x + side).contains(&at.x) && (y..=y + side).contains(&at.y))
         });
         let over = if copy { pointer::Over::Button } else { pointer::Over::at(&pane.layout, &pane.page, at, kind == PaneKind::Reader) };
         if self.over != (kind, over) {
@@ -2523,7 +2525,7 @@ impl NoteView {
                     }
                 }
             }
-            if let (Some((x, y, side)), Some(crate::page::ItemKind::Table(table))) = (pane.layout.table_copy_rect(index), pane.page.items.get(index).map(|item| &item.kind)) {
+            if let (Some((x, y, side)), Some(crate::page::ItemKind::Table(table))) = (pane.layout.table_copy_rect(index, kind == PaneKind::Editor && self.mode == Mode::Live), pane.page.items.get(index).map(|item| &item.kind)) {
                 if at.x >= x && at.x <= x + side && at.y >= y && at.y <= y + side {
                     // GTK's menu button: Copy as Markdown, Copy as image.
                     let table = Some((index, table.markdown.clone(), table.html.clone()));
@@ -4347,6 +4349,24 @@ impl Render for NoteView {
     }
 }
 
+/// A table's or picture's tool button (GTK `.media-copy`): a tonal circle
+/// with a soft shadow and hairline, tinted under the pointer.
+fn paint_tool(button: Bounds<Pixels>, icon: &'static str, palette: &Palette, window: &mut Window, cx: &mut App) {
+    let side = f32::from(button.size.width);
+    let radius = px(side / 2.0);
+    let shadow = gpui::BoxShadow::new(px(0.0), px(1.0), gpui::hsla(0.0, 0.0, 0.0, 0.18)).blur_radius(px(3.0));
+    window.paint_drop_shadows(button, gpui::Corners::all(radius), &[shadow]);
+    let fill = if button.contains(&window.mouse_position()) {
+        crate::read::mix(palette.surface_high, palette.primary, 0.2)
+    } else {
+        Palette::alpha(palette.surface_high, 0.94)
+    };
+    window.paint_quad(gpui::fill(button, fill).corner_radii(radius).border_widths(px(1.0)).border_color(Palette::alpha(palette.outline, 0.8)));
+    let inset = px((side - 18.0) / 2.0);
+    let glyph = Bounds::new(point(button.origin.x + inset, button.origin.y + inset), size(px(18.0), px(18.0)));
+    let _ = window.paint_svg(glyph, icon.into(), None, gpui::TransformationMatrix::unit(), palette.text, cx);
+}
+
 /// GTK's error underline: a small wave from `from` to `to` at `y`.
 fn paint_wave(window: &mut Window, from: Pixels, to: Pixels, y: Pixels, color: Hsla) {
     if to <= from {
@@ -4655,21 +4675,13 @@ impl Element for PageElement {
             // The picture or table under the pointer shows its Copy button at its
             // top-right corner, as GTK's table tools.
             if let Some((_, index)) = view.hover_copy.filter(|(pane_kind, _)| *pane_kind == kind && pane.preview.is_none()) {
-                if let Some((x, y, side)) = layout.table_copy_rect(index).or_else(|| layout.figure_copy_rect(page, index)) {
-                    let button = Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(side), px(side)));
-                    window.paint_quad(gpui::fill(button, palette.surface_high).corner_radii(px(side / 2.0)).border_widths(px(1.0)).border_color(Palette::alpha(palette.outline, 0.8)));
-                    let icon = side * 0.56;
-                    let glyph = Bounds::new(point(button.origin.x + px((side - icon) / 2.0), button.origin.y + px((side - icon) / 2.0)), size(px(icon), px(icon)));
-                    let _ = window.paint_svg(glyph, "icons/ContentCopy.svg".into(), None, gpui::TransformationMatrix::unit(), palette.text, cx);
+                let live = kind == PaneKind::Editor && view.visible_mode() == Mode::Live;
+                let tool = |(x, y, side): (f32, f32, f32)| Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(side), px(side)));
+                if let Some(rect) = layout.table_copy_rect(index, live).or_else(|| layout.figure_copy_rect(page, index)) {
+                    paint_tool(tool(rect), "icons/ContentCopy.svg", palette, window, cx);
                 }
-                if kind == PaneKind::Editor && view.visible_mode() == Mode::Live {
-                    if let Some((x, y, side)) = layout.table_edit_rect(index) {
-                        let button = Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(side), px(side)));
-                        window.paint_quad(gpui::fill(button, palette.surface_high).corner_radii(px(side / 2.0)).border_widths(px(1.0)).border_color(Palette::alpha(palette.outline, 0.8)));
-                        let icon = side * 0.56;
-                        let glyph = Bounds::new(point(button.origin.x + px((side - icon) / 2.0), button.origin.y + px((side - icon) / 2.0)), size(px(icon), px(icon)));
-                        let _ = window.paint_svg(glyph, "icons/EditNote.svg".into(), None, gpui::TransformationMatrix::unit(), palette.text, cx);
-                    }
+                if let Some(rect) = layout.table_edit_rect(index).filter(|_| live) {
+                    paint_tool(tool(rect), "icons/EditNote.svg", palette, window, cx);
                 }
             }
             // Proofreading: GTK's red wave under misspellings, blue under grammar.

@@ -1663,7 +1663,7 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     let markdown = rows.first().and_then(|row| row.source_start)
         .and_then(|at| smd_document::table_source(&builder.markdown, at))
         .unwrap_or_else(|| table_markdown(rows));
-    let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.8), header_fill: palette.surface_high, markdown: markdown.into(), html: table_html(rows).into() };
+    let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.8), header_fill: palette.surface_high, body_fill: palette.surface_low, scale: builder.cx.zoom, markdown: markdown.into(), html: table_html(rows).into() };
     for row in rows {
         let mut cells = Vec::new();
         for (column, runs) in crate::layout::cells(&row.runs).into_iter().enumerate() {
@@ -1671,13 +1671,20 @@ fn table(builder: &mut Builder, rows: &[Block]) {
                 builder.page.text.push('\t');
             }
             let mut base = builder.cx.body();
-            base.size = em * 0.94;
             if row.table_header {
                 base.weight = FontWeight(650.0);
             }
             let mut pieces = Vec::new();
             for run in &runs {
-                let (look, link) = run_look(builder.cx, &base, run);
+                let (mut look, link) = run_look(builder.cx, &base, run);
+                // GTK's cell `<tt>`: monospace words, no pill or code ink.
+                if run.kind == RunKind::Code {
+                    look.pill = None;
+                    look.size = base.size;
+                    if link.is_none() {
+                        look.color = base.color;
+                    }
+                }
                 match run.kind {
                     RunKind::Math | RunKind::DisplayMath => {
                         // Long formulas break after top-level relations and
@@ -1702,7 +1709,7 @@ fn table(builder: &mut Builder, rows: &[Block]) {
                     }
                 }
             }
-            cells.push(Cell { paragraph: para(pieces, 1.4, base.size), header: row.table_header });
+            cells.push(Cell { paragraph: para(pieces, builder.cx.leading, base.size), header: row.table_header });
         }
         builder.newline();
         table.rows.push(cells);

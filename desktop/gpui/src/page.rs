@@ -44,6 +44,10 @@ pub struct Table {
     pub rows: Vec<Vec<Cell>>,
     pub border: Hsla,
     pub header_fill: Hsla,
+    /// GTK's `.table-cell`: the body rows' tonal surface.
+    pub body_fill: Hsla,
+    /// The zoom: GTK magnifies the padding, corner and dividers with the text.
+    pub scale: f32,
     /// The table as Markdown, for its Copy button (GTK's `table_markdown`).
     pub markdown: SharedString,
     /// The same as HTML, offered beside the Markdown.
@@ -52,9 +56,52 @@ pub struct Table {
 
 /// GTK's table corner; no outer stroke, rows divided, no column lines.
 pub const TABLE_RADIUS: f32 = 16.0;
-/// The Copy button's side, and its inset from a table's top-right corner.
-pub const TABLE_COPY: f32 = 30.0;
-const TABLE_COPY_INSET: f32 = 6.0;
+/// The line between rows (GTK's grid `row_spacing`).
+const TABLE_ROW_GAP: f32 = 1.0;
+/// A table tool button (GTK `.media-copy`), the room beside a narrow table
+/// for the tools (`GUTTER`), their spacing, and their inset over a wide one.
+pub const TABLE_COPY: f32 = 36.0;
+const TABLE_GUTTER: f32 = 48.0;
+const TABLE_TOOL_GAP: f32 = 6.0;
+const TABLE_TOOL_INSET: f32 = 8.0;
+
+/// GTK's `table.tools`: (Copy, Edit) corners from the table's top left, for
+/// a table `table` wide in a column `column` wide. Beside a narrow table
+/// they stack in the gutter; over a full-width one's corner they sit in a
+/// row, Edit (Live only) at the right of Copy.
+fn table_tools(table: f32, column: f32, live: bool) -> ((f32, f32), (f32, f32)) {
+    let step = TABLE_COPY + TABLE_TOOL_GAP;
+    if column - table >= TABLE_GUTTER {
+        let x = table + TABLE_GUTTER - TABLE_COPY;
+        ((x, 0.0), (x, step))
+    } else {
+        let x = table - TABLE_TOOL_INSET - TABLE_COPY;
+        ((if live { x - step } else { x }, TABLE_TOOL_INSET), (x, TABLE_TOOL_INSET))
+    }
+}
+
+/// Where a cell's words start in its column and row: GTK's side padding,
+/// and centred up and down (`valign: center`).
+pub(crate) fn cell_origin(scale: f32, row: f32, words: f32) -> (f32, f32) {
+    (CELL_PAD_X * scale, (row - words) / 2.0)
+}
+
+fn table_scale(kind: &ItemKind) -> f32 {
+    match kind {
+        ItemKind::Table(table) => table.scale,
+        _ => 1.0,
+    }
+}
+
+#[test]
+fn table_tools_sit_as_gtk() {
+    // Narrow: stacked in the gutter, flush with its far edge.
+    assert_eq!(table_tools(200.0, 600.0, true), ((212.0, 0.0), (212.0, 42.0)));
+    // Full width: over the corner; Live's Copy makes room for Edit.
+    assert_eq!(table_tools(600.0, 600.0, false).0, (556.0, 8.0));
+    assert_eq!(table_tools(600.0, 600.0, true), ((514.0, 8.0), (556.0, 8.0)));
+    assert_eq!(cell_origin(2.0, 70.0, 30.0), (24.0, 20.0));
+}
 /// A picture's hover Copy button and its inset from the top-right corner.
 pub const FIGURE_COPY: f32 = 36.0;
 const FIGURE_COPY_INSET: f32 = 10.0;
@@ -380,7 +427,7 @@ pub fn same_layout(old: &Item, new: &Item, delta: isize) -> bool {
     match (&old.kind, &new.kind) {
         (ItemKind::Text(a), ItemKind::Text(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_paragraph(a, b, delta)),
         (ItemKind::Table(a), ItemKind::Table(b)) => {
-            a.border == b.border && a.header_fill == b.header_fill && a.rows.len() == b.rows.len()
+            a.border == b.border && a.header_fill == b.header_fill && a.body_fill == b.body_fill && a.scale == b.scale && a.rows.len() == b.rows.len()
                 && a.rows.iter().zip(&b.rows).all(|(a, b)| {
                     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.header == b.header && same_paragraph(&a.paragraph, &b.paragraph, delta))
                 })
@@ -1059,20 +1106,21 @@ fn layout_table(table: &Table, width: f32, start: usize, window: &mut Window) ->
     // Each column as the shared rule measures it: the longest cell on one
     // line, its longest word (GTK's 76 to 260 px at 16 px) and its widest
     // formula or picture, which never shrinks.
+    // GTK's numbers: a cell asks for its words and 29 px, its longest word
+    // and 32 px (76 to 260), a formula and 32 px.
+    let s = table.scale;
     let mut measures = vec![ColumnMeasure { longest_word: 0.0, widest_object: 0.0, one_line: 0.0 }; columns];
-    let mut em = 16.0f32;
     for row in &table.rows {
         for (column, cell) in row.iter().enumerate() {
             let layout = richtext::layout(&cell.paragraph, 10_000.0, start, window);
             let used = layout.lines.iter().map(|l| l.fragments.last().map_or(0.0, |f| f.x + f.width)).fold(0.0, f32::max);
-            em = cell.paragraph.empty_size.max(1.0);
             let measure = &mut measures[column];
-            measure.one_line = measure.one_line.max(used + 2.0 * CELL_PAD_X);
+            measure.one_line = measure.one_line.max(used + 29.0 * s);
             for fragment in layout.lines.iter().flat_map(|line| &line.fragments) {
-                let padded = fragment.width + 2.0 * CELL_PAD_X;
+                let padded = fragment.width + 32.0 * s;
                 match fragment.kind {
                     richtext::FragmentKind::Text { .. } => {
-                        let word = padded.clamp(76.0 * em / 16.0, 260.0 * em / 16.0);
+                        let word = padded.clamp(76.0 * s, 260.0 * s);
                         measure.longest_word = measure.longest_word.max(word);
                     }
                     _ => measure.widest_object = measure.widest_object.max(padded),
@@ -1080,9 +1128,12 @@ fn layout_table(table: &Table, width: f32, start: usize, window: &mut Window) ->
             }
         }
     }
+    for measure in &mut measures {
+        measure.one_line = measure.one_line.max(measure.longest_word);
+    }
     // GTK's `balance`: the one rule every Reze reader shares (it scrolls
     // sideways when even the least widths do not fit).
-    let (widths, _) = table_column_widths(&measures, width, em);
+    let (widths, _) = table_column_widths(&measures, width, 16.0 * s);
     let mut x = 0.0;
     let mut placed_columns = Vec::with_capacity(columns);
     for w in &widths {
@@ -1092,14 +1143,17 @@ fn layout_table(table: &Table, width: f32, start: usize, window: &mut Window) ->
     let mut rows = Vec::with_capacity(table.rows.len());
     let mut y = 0.0;
     for row in &table.rows {
+        if !rows.is_empty() {
+            y += TABLE_ROW_GAP * s;
+        }
         let mut layouts = Vec::with_capacity(row.len());
         let mut tallest = 0.0f32;
         for (column, cell) in row.iter().enumerate() {
-            let layout = richtext::layout(&cell.paragraph, (widths[column] - 2.0 * CELL_PAD_X).max(10.0), start, window);
+            let layout = richtext::layout(&cell.paragraph, (widths[column] - 2.0 * CELL_PAD_X * s).max(10.0), start, window);
             tallest = tallest.max(layout.height);
             layouts.push(layout);
         }
-        let h = tallest + 2.0 * CELL_PAD_Y;
+        let h = tallest + 2.0 * CELL_PAD_Y * s;
         rows.push((y, h, layouts));
         y += h;
     }
@@ -1207,8 +1261,11 @@ impl PageLayout {
             Placed::Table { columns, rows } => {
                 let row = rows.iter().rposition(|(top, ..)| local.y >= *top).unwrap_or(0);
                 let column = columns.iter().rposition(|(left, _)| local.x >= *left).unwrap_or(0);
-                match rows.get(row).and_then(|(top, _, cells)| cells.get(column).map(|cell| (top, cell))) {
-                    Some((top, cell)) => cell.offset_at(point(local.x - columns[column].0 - CELL_PAD_X, local.y - top - CELL_PAD_Y)),
+                match rows.get(row).and_then(|(top, height, cells)| cells.get(column).map(|cell| (top, height, cell))) {
+                    Some((top, height, cell)) => {
+                        let (dx, dy) = cell_origin(table_scale(&item.kind), *height, cell.height);
+                        cell.offset_at(point(local.x - columns[column].0 - dx, local.y - top - dy))
+                    }
                     None => item.source.start,
                 }
             }
@@ -1247,8 +1304,10 @@ impl PageLayout {
             (Placed::Table { columns, rows }, _) => {
                 let row = rows.iter().rposition(|(top, ..)| local.y >= *top)?;
                 let column = columns.iter().rposition(|(left, _)| local.x >= *left)?;
-                let (top, _, cells) = &rows[row];
-                cells.get(column)?.link_at(point(local.x - columns[column].0 - CELL_PAD_X, local.y - top - CELL_PAD_Y))
+                let (top, height, cells) = &rows[row];
+                let cell = cells.get(column)?;
+                let (dx, dy) = cell_origin(table_scale(&page.items[index].kind), *height, cell.height);
+                cell.link_at(point(local.x - columns[column].0 - dx, local.y - top - dy))
             }
             (Placed::StepNav(placed_nav), ItemKind::StepNav(nav)) => {
                 let in_rect = |r: (f32, f32, f32, f32)| local.x >= r.0 && local.x <= r.0 + r.2 && local.y >= r.1 && local.y <= r.1 + r.3;
@@ -1330,9 +1389,9 @@ impl PageLayout {
         (inside && matches!(item.kind, ItemKind::Figure { .. } | ItemKind::Table(_))).then_some(item.source.start)
     }
 
-    /// Live's "Edit table Markdown" button, under table `index`'s Copy.
+    /// Live's "Edit table Markdown" button, beside table `index`'s Copy.
     pub fn table_edit_rect(&self, index: usize) -> Option<(f32, f32, f32)> {
-        self.table_copy_rect(index).map(|(x, y, side)| (x, y + side + 4.0, side))
+        self.table_tool(index, true, true)
     }
 
     /// The offset of the deck whose Edit button is under `at` (Live).
@@ -1383,26 +1442,27 @@ impl PageLayout {
         let Placed::Table { columns, rows } = &placed.placed else { return None };
         let width = columns.last().map_or(0.0, |(x, w)| x + w);
         let height = rows.last().map_or(0.0, |(y, h, _)| y + h);
-        let reach = (width + TABLE_COPY + 2.0 * TABLE_COPY_INSET).min(placed.width);
+        let reach = (width + TABLE_GUTTER).min(placed.width);
         // Down to Live's Edit button under Copy on a one-row table.
-        let height = height.max(2.0 * TABLE_COPY + TABLE_COPY_INSET + 4.0);
+        let height = height.max(2.0 * TABLE_COPY + TABLE_TOOL_GAP);
         let inside = at.x >= placed.x && at.x <= placed.x + reach && at.y >= placed.y && at.y <= placed.y + height;
         (inside && matches!(page.items[index].kind, ItemKind::Table(_))).then_some(index)
     }
 
-    /// Where table `index`'s Copy button sits: (x, y, side) on the page.
-    pub fn table_copy_rect(&self, index: usize) -> Option<(f32, f32, f32)> {
+    /// Where table `index`'s Copy button sits: (x, y, side) on the page
+    /// (`live`: beside Live's Edit button).
+    pub fn table_copy_rect(&self, index: usize, live: bool) -> Option<(f32, f32, f32)> {
+        self.table_tool(index, live, false)
+    }
+
+    fn table_tool(&self, index: usize, live: bool, edit: bool) -> Option<(f32, f32, f32)> {
         let placed = self.items.get(index)?;
         let Placed::Table { columns, .. } = &placed.placed else { return None };
-        // A wide table's button sits over its visible corner.
+        // A wide table's buttons sit over its visible corner.
         let width = columns.last().map_or(0.0, |(x, w)| x + w).min(placed.width);
-        // Beside a narrow table, over a full-width one's corner (GTK).
-        let x = if placed.width - width >= TABLE_COPY + 2.0 * TABLE_COPY_INSET {
-            placed.x + width + TABLE_COPY_INSET
-        } else {
-            placed.x + width - TABLE_COPY - TABLE_COPY_INSET
-        };
-        Some((x, placed.y + TABLE_COPY_INSET, TABLE_COPY))
+        let (copy, pencil) = table_tools(width, placed.width, live);
+        let (x, y) = if edit { pencil } else { copy };
+        Some((placed.x + x, placed.y + y, TABLE_COPY))
     }
 
     pub fn scrub_at(&self, page: &Page, at: Point<f32>) -> Option<(usize, f32, f32, usize)> {
@@ -1478,11 +1538,12 @@ impl PageLayout {
                 (placed.x + caret.x, placed.y + top + caret.y, caret.height)
             }
             Placed::Table { columns, rows } => {
-                for (top, _, cells) in rows {
+                for (top, height, cells) in rows {
                     for (column, cell) in cells.iter().enumerate() {
                         if offset >= cell.source.start && offset <= cell.source.end {
                             let caret = cell.caret(offset, false);
-                            return (placed.x - shift + columns[column].0 + CELL_PAD_X + caret.x, placed.y + top + CELL_PAD_Y + caret.y, caret.height);
+                            let (dx, dy) = cell_origin(table_scale(&item.kind), *height, cell.height);
+                            return (placed.x - shift + columns[column].0 + dx + caret.x, placed.y + top + dy + caret.y, caret.height);
                         }
                     }
                 }
@@ -1520,10 +1581,11 @@ impl PageLayout {
                     // Only the visible part of a wide table.
                     let left = placed.x - self.shift_at(index);
                     let wide = placed.overflow() > 0.0;
-                    for (top, _, cells) in rows {
+                    for (top, height, cells) in rows {
                         for (column, cell) in cells.iter().enumerate() {
+                            let (dx, dy) = cell_origin(table_scale(&item.kind), *height, cell.height);
                             for (x, y, w, h) in richtext::range_rects(cell, range.clone()) {
-                                let rect = (left + columns[column].0 + CELL_PAD_X + x, placed.y + top + CELL_PAD_Y + y, w, h);
+                                let rect = (left + columns[column].0 + dx + x, placed.y + top + dy + y, w, h);
                                 if !wide {
                                     out.push(rect);
                                 } else if let Some(rect) = clip_across(rect, placed.x, placed.x + placed.width) {
@@ -1801,20 +1863,21 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let x0 = placed.x - shift;
                 let mask = (overflow > 0.0).then(|| gpui::ContentMask { bounds: window_of(placed) });
                 window.with_content_mask(mask, |window| {
+                    let radius = px(TABLE_RADIUS * table.scale);
                     for (row_index, (top, h, cells)) in rows.iter().enumerate() {
                         let header = table.rows[row_index].first().is_some_and(|cell| cell.header);
-                        if header {
-                            let radius = px(TABLE_RADIUS);
-                            let top_radius = if row_index == 0 { radius } else { px(0.0) };
-                            let bottom_radius = if row_index + 1 == rows.len() { radius } else { px(0.0) };
-                            let header = Bounds::new(at(x0, placed.y + top), size(px(total_w), px(*h)));
-                            window.paint_quad(gpui::fill(header, table.header_fill).corner_radii(gpui::Corners {
-                                top_left: top_radius, top_right: top_radius,
-                                bottom_left: bottom_radius, bottom_right: bottom_radius,
-                            }));
-                        }
+                        let top_radius = if row_index == 0 { radius } else { px(0.0) };
+                        let bottom_radius = if row_index + 1 == rows.len() { radius } else { px(0.0) };
+                        let row = Bounds::new(at(x0, placed.y + top), size(px(total_w), px(*h)));
+                        let fill = if header { table.header_fill } else { table.body_fill };
+                        window.paint_quad(gpui::fill(row, fill).corner_radii(gpui::Corners {
+                            top_left: top_radius, top_right: top_radius,
+                            bottom_left: bottom_radius, bottom_right: bottom_radius,
+                        }));
+                        // The divider lies in the gap above the row, on the page.
                         if row_index > 0 {
-                            window.paint_quad(gpui::fill(Bounds::new(at(x0, placed.y + top), size(px(total_w), px(1.0))), table.border));
+                            let gap = TABLE_ROW_GAP * table.scale;
+                            window.paint_quad(gpui::fill(Bounds::new(at(x0, placed.y + top - gap), size(px(total_w), px(gap))), table.border));
                         }
                         for (column, cell) in cells.iter().enumerate() {
                             let (left, width) = columns[column];
@@ -1822,7 +1885,8 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                             if overflow > 0.0 && (left + width < shift || left > shift + placed.width) {
                                 continue;
                             }
-                            richtext::paint(cell, at(x0 + left + CELL_PAD_X, placed.y + top + CELL_PAD_Y), clip, window, cx);
+                            let (dx, dy) = cell_origin(table.scale, *h, cell.height);
+                            richtext::paint(cell, at(x0 + left + dx, placed.y + top + dy), clip, window, cx);
                         }
                     }
                     if overflow > 0.0 {

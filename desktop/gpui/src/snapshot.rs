@@ -346,16 +346,25 @@ pub fn table_svg(page: &Page, layout: &PageLayout, index: usize, palette: &crate
 /// A laid-out table with its top left at (`x`, `y`).
 fn table_shape(svg: &mut String, table: &crate::page::Table, columns: &[(f32, f32)], rows: &[(f32, f32, Vec<Layout>)], x: f32, y: f32, ink: Hsla) {
     let total_w = columns.last().map_or(0.0, |(left, w)| left + w);
-    for (row_index, (row_top, h, cells)) in rows.iter().enumerate() {
-        if table.rows[row_index].first().is_some_and(|cell| cell.header) {
-            rect(svg, x, y + row_top, total_w, *h, table.header_fill, 0.0);
-        }
+    // The rows' fills, clipped to the rounded card (GTK's overflow hidden).
+    let total_h = rows.last().map_or(0.0, |(top, h, _)| top + h);
+    let clip = format!("table-{x:.0}-{y:.0}");
+    let _ = write!(svg, r#"<clipPath id="{clip}"><rect x="{x:.1}" y="{y:.1}" width="{total_w:.1}" height="{total_h:.1}" rx="{}"/></clipPath><g clip-path="url(#{clip})">"#, crate::page::TABLE_RADIUS * table.scale);
+    let mut bottom = 0.0;
+    for (row_index, (row_top, h, _)) in rows.iter().enumerate() {
+        let header = table.rows[row_index].first().is_some_and(|cell| cell.header);
+        rect(svg, x, y + row_top, total_w, *h, if header { table.header_fill } else { table.body_fill }, 0.0);
         if row_index > 0 {
-            rect(svg, x, y + row_top, total_w, 1.0, table.border, 0.0);
+            rect(svg, x, y + bottom, total_w, row_top - bottom, table.border, 0.0);
         }
+        bottom = row_top + h;
+    }
+    svg.push_str("</g>");
+    for (row_index, (row_top, h, cells)) in rows.iter().enumerate() {
         for (column, cell) in cells.iter().enumerate() {
             let source = table.rows[row_index].get(column).map(|cell| &cell.paragraph);
-            paragraph(svg, cell, source, x + columns[column].0 + crate::page::CELL_PAD_X, y + row_top + crate::page::CELL_PAD_Y, ink);
+            let (dx, dy) = crate::page::cell_origin(table.scale, *h, cell.height);
+            paragraph(svg, cell, source, x + columns[column].0 + dx, y + row_top + dy, ink);
         }
     }
 }
@@ -444,7 +453,7 @@ fn a_table_is_pictured_alone_and_whole() {
     use crate::page::{Cell, Item, PlacedItem, Table};
     let palette = crate::palette::Palette::resolve(&serde_json::json!({}), true);
     let mut page = Page::default();
-    let table = Table { rows: vec![vec![Cell { paragraph: Paragraph::default(), header: true }]], border: palette.outline, header_fill: palette.surface_high, markdown: "".into(), html: "".into() };
+    let table = Table { rows: vec![vec![Cell { paragraph: Paragraph::default(), header: true }]], border: palette.outline, header_fill: palette.surface_high, body_fill: palette.surface_low, scale: 1.0, markdown: "".into(), html: "".into() };
     page.items.push(Item::new(ItemKind::Table(table), 0..0));
     let mut layout = PageLayout::default();
     layout.items.push(PlacedItem { x: 30.0, y: 500.0, width: 100.0, height: 40.0, placed: Placed::Table { columns: vec![(0.0, 400.0)], rows: vec![(0.0, 40.0, vec![])] } });
