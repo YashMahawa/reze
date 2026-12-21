@@ -1697,8 +1697,15 @@ impl NoteView {
         crate::note::save_atomic(&path, &mut container, &text)?;
         self.container = Some(container);
         if text != self.text {
+            // Portable Save As rewrites data: URLs into short asset names.
+            // Source selections and pending search hits use byte offsets.
+            self.selection = after_pack(&self.text, &text, self.selection.clone());
+            self.marked = None;
+            self.goal_x = None;
+            self.last_edit = None;
             self.text = text;
             self.revision += 1;
+            self.refresh_find();
         }
         self.saved_text = self.text.clone();
         self.path = Some(path.clone());
@@ -4446,4 +4453,32 @@ fn untitled_picture_survives_markdown_without_a_base_folder() {
     assert!(uri.starts_with("data:image/svg+xml;base64,"));
     assert!(smd_portable::image_bytes(&uri).is_ok());
     assert!(draft_picture("png", b"bad").is_err());
+}
+
+fn after_pack(old: &str, new: &str, selection: Range<usize>) -> Range<usize> {
+    let (prefix, suffix) = crate::incremental::common_ends(old.as_bytes(), new.as_bytes());
+    let remap = |at: usize| {
+        let at = at.min(old.len());
+        let mapped = if at >= old.len() - suffix {
+            new.len() - (old.len() - at)
+        } else if at <= prefix {
+            at
+        } else {
+            new.len() - suffix
+        };
+        new.floor_char_boundary(mapped)
+    };
+    remap(selection.start)..remap(selection.end)
+}
+
+#[test]
+fn portable_save_as_keeps_a_selection_after_an_inline_image() {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="16"/>"#;
+    let old = format!("![orbit]({})\n\nMoon 🌙", draft_picture("svg", svg).unwrap());
+    let path = tempfile::tempdir().unwrap();
+    let (_, new) = crate::note::save_as(&path.path().join("deck.reze"), None, None, &old).unwrap();
+    assert!(new.len() < old.len());
+    let start = old.find("Moon").unwrap();
+    assert_eq!(&new[after_pack(&old, &new, start..old.len())], "Moon 🌙");
+    assert_eq!(after_pack(&old, &new, old.len()..old.len()), new.len()..new.len());
 }

@@ -317,7 +317,7 @@ fn shift_item(item: &mut Item, delta: isize) {
 
 /// The lengths of the common start and end of `old` and `new`, not
 /// overlapping in either.
-fn common_ends(old: &[u8], new: &[u8]) -> (usize, usize) {
+pub(crate) fn common_ends(old: &[u8], new: &[u8]) -> (usize, usize) {
     const STEP: usize = 64;
     let most = old.len().min(new.len());
     let mut prefix = 0;
