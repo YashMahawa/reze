@@ -42,6 +42,42 @@ fn char_to_byte(text: &str, chars: &[i32]) -> Vec<usize> {
     out
 }
 
+/// What Live opens as source besides the markers of the caret's line, as
+/// GTK's `reveal_at` and `held_open` (live_projection.rs).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Reveal {
+    /// The caret, or where it was before the selection began.
+    pub point: usize,
+    /// That position's line: block widgets on it are open.
+    pub line: Range<usize>,
+    /// While text is selected, only what it reaches stays open, so Select
+    /// All does not expand the note.
+    pub selection: Option<Range<usize>>,
+    /// Find's shown match opens whatever hides it.
+    pub found: Option<Range<usize>>,
+}
+
+impl Reveal {
+    fn found_in(&self, range: &Range<usize>) -> bool {
+        self.found.as_ref().is_some_and(|found| found.start < range.end && range.start < found.end)
+    }
+
+    fn selected(&self, range: &Range<usize>) -> bool {
+        self.selection.as_ref().is_none_or(|selection| selection.start < range.end && range.start < selection.end)
+    }
+
+    /// A block widget (table, picture, diagram, display formula) or a
+    /// whole card: open while the held line is one of its lines.
+    pub fn block(&self, range: &Range<usize>) -> bool {
+        self.found_in(range) || (self.line.start <= range.end && self.line.end >= range.start && self.selected(range))
+    }
+
+    /// An inline formula or picture: open only while the caret is on it.
+    pub fn inline(&self, range: &Range<usize>) -> bool {
+        self.found_in(range) || (range.start <= self.point && self.point <= range.end && self.selected(range))
+    }
+}
+
 struct Element {
     range: Range<usize>,
     element: LiveElement,
@@ -109,6 +145,9 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     elements.sort_by_key(|element| element.range.start);
     let mut remaining = elements.as_slice();
     let touches = |range: &Range<usize>| active.start <= range.end && active.end >= range.start;
+    let reveal = cx.reveal.clone();
+    let block_open = |range: &Range<usize>| reveal.as_ref().map_or_else(|| touches(range), |reveal| reveal.block(range));
+    let inline_open = |range: &Range<usize>| reveal.as_ref().map_or_else(|| touches(range), |reveal| reveal.inline(range));
 
     // Cards from decorations, and per-line extras.
     let mut card_ranges: Vec<(Range<usize>, usize)> = Vec::new();
@@ -144,7 +183,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     // Keep front matter editable at the caret. Otherwise use the reader's
     // card and map clicks on the summary back to the original YAML.
     if flavor == Flavor::Live {
-        if let Some(span) = spans.iter().find(|s| s.style == LiveStyle::Properties && s.bytes.start == 0 && !touches(&s.bytes)) {
+        if let Some(span) = spans.iter().find(|s| s.style == LiveStyle::Properties && s.bytes.start == 0 && !block_open(&s.bytes)) {
             let summary = read::build(&text[span.bytes.clone()], cx);
             if matches!(summary.cards.first().map(|card| &card.kind), Some(CardKind::Properties { .. })) {
                 let card = page.cards.len();
@@ -209,7 +248,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         if let Some(element) = elements.iter().find(|e| matches!(e.element, LiveElement::Steps(_))) {
             let number = *decks;
             *decks += 1;
-            if !touches(&element.range) && line.start == element.range.start {
+            if !block_open(&element.range) && line.start == element.range.start {
                 if let LiveElement::Steps(body) = &element.element {
                     if let Some(deck) = smd_document::parse_steps(body) {
                         let widget = read::live_deck(cx, &deck, number);
@@ -231,7 +270,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             }
         }
         // A widget that starts here and is not being edited replaces its lines.
-        if let Some(element) = elements.iter().find(|e| e.element.display() && !touches(&e.range)) {
+        if let Some(element) = elements.iter().find(|e| e.element.display() && !block_open(&e.range)) {
             // Only quote markers may come before it: a quoted table or
             // formula is drawn too.
             if line.start == element.range.start || line_text[..element.range.start - line.start].trim_start_matches([' ', '\t', '>']).is_empty() {
@@ -322,7 +361,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         // Inline widgets on this line (formulas, pictures) away from the caret.
         let inline: Vec<&Element> = elements
             .iter()
-            .filter(|e| !e.element.display() && e.range.end <= line.end && !touches(&e.range))
+            .filter(|e| !e.element.display() && e.range.end <= line.end && !inline_open(&e.range))
             .collect();
         // Cut points: span edges and inline widgets.
         let mut cuts: Vec<usize> = vec![line.start, line.end];
@@ -1136,4 +1175,31 @@ fn live_tables_keep_their_formatting() {
     assert!(look("it").0);
     assert!(look("no").1);
     assert_eq!(look("go").2.as_deref(), Some("x.md"));
+}
+
+#[test]
+fn only_the_element_under_the_caret_opens_and_a_selection_opens_nothing_new() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let text = "a $x$ and $y$\n\n$$\nz\n$$\n\nEnd";
+    let second = text.find("$y$").unwrap();
+    let block = text.find("$$").unwrap();
+    let shown = |point: usize, selection: Option<Range<usize>>| {
+        let mut cx = Context::new(&palette, 18.0, 1.0, None);
+        let line = if point < block { 0..text.find('\n').unwrap() } else { block..block + 2 };
+        cx.reveal = Some(Reveal { point, line: line.clone(), selection, found: None });
+        let page = build(text, Flavor::Live, line, &mut cx);
+        let boxes = page.items.iter().filter_map(|item| match &item.kind {
+            ItemKind::Text(rows) => Some(rows.iter().flat_map(|row| &row.pieces).filter(|piece| matches!(piece, Piece::Box { .. })).count()),
+            _ => None,
+        }).sum::<usize>();
+        let figures = page.items.iter().filter(|item| matches!(item.kind, ItemKind::Figure { .. })).count();
+        (boxes, figures)
+    };
+    assert_eq!(shown(0, None), (2, 1));
+    assert_eq!(shown(second + 1, None), (1, 1));
+    // Select All from the start keeps every widget drawn.
+    assert_eq!(shown(0, Some(0..text.len())), (2, 1));
+    // A block opened by the caret stays open while selected within.
+    assert_eq!(shown(block, None).1, 0);
+    assert_eq!(shown(block, Some(0..text.len())).1, 0);
 }

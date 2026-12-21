@@ -122,6 +122,9 @@ pub struct Context<'a> {
     /// The reading column's width, to break display formulas that are
     /// wider onto lines when that setting is on (0: unknown, never break).
     pub column: f32,
+    /// What of the note Live shows as source beyond the caret's own line
+    /// (`None`: every widget the active range touches).
+    pub reveal: Option<crate::live::Reveal>,
 }
 
 /// A deck's Previous, Next and dot links: `reze-step:<deck>:<step>`.
@@ -245,6 +248,7 @@ impl<'a> Context<'a> {
             viewable: None,
             image_uses: Default::default(),
             column: 0.0,
+            reveal: None,
         }
     }
 

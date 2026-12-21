@@ -260,6 +260,8 @@ struct BuildKey {
     /// The `<details>` and callout toggles, in Read.
     toggles: u64,
     active: Option<Range<usize>>,
+    /// Live's opened source beyond the caret's line (`live::Reveal`).
+    reveal: Option<crate::live::Reveal>,
     flavor: Option<Flavor>,
     palette: u64,
     size: u32,
@@ -323,6 +325,11 @@ pub struct NoteView {
     pub reader: Pane,
     focus: FocusHandle,
     selecting: Option<PaneKind>,
+    /// The caret when nothing was last selected (Live keeps what was open
+    /// there while a selection lasts), and where the last first click
+    /// landed (a double click selects there even if the text has moved).
+    reveal_held: usize,
+    press_offset: usize,
     /// Read's own selection (its shown text).
     read_selection: Range<usize>,
     pub palette: Palette,
@@ -480,6 +487,8 @@ impl NoteView {
             reader: Pane::default(),
             focus: cx.focus_handle(),
             selecting: None,
+            reveal_held: 0,
+            press_offset: 0,
             read_selection: 0..0,
             palette_key: palette_key(&palette),
             palette,
@@ -1910,10 +1919,32 @@ impl NoteView {
 
     // ---- Panes ------------------------------------------------------------
 
-    fn active_region(&self) -> Range<usize> {
-        let start = self.line_start(self.selection.start);
-        let end = self.line_end(self.selection.end);
-        start..end
+    /// The lines Live shows the markers of (the caret's) and what else it
+    /// opens. While the button is held nothing changes, so the words do
+    /// not move under a click or a drag (GTK's `held`).
+    fn live_reveal(&mut self) -> (Range<usize>, crate::live::Reveal) {
+        if self.selecting == Some(PaneKind::Editor) {
+            if let Some(built) = self.editor.built.as_ref().filter(|built| built.revision == self.revision) {
+                if let (Some(active), Some(reveal)) = (&built.active, &built.reveal) {
+                    return (active.clone(), reveal.clone());
+                }
+            }
+        }
+        let caret = self.caret();
+        let selected = !self.selection.is_empty();
+        if !selected {
+            self.reveal_held = caret;
+        }
+        let held = self.clamp(self.reveal_held);
+        // A selection taken to a line's end (triple click) is still on it.
+        let shown = if selected && !self.reversed && self.text[..caret].ends_with('\n') { caret - 1 } else { caret };
+        let line = |at: usize| self.line_start(at)..self.line_end(at);
+        let found = self.find.as_ref()
+            .and_then(|find| find.current.and_then(|index| find.ranges.get(index)))
+            .filter(|range| selected && **range == self.selection)
+            .cloned();
+        let reveal = crate::live::Reveal { point: held, line: line(held), selection: selected.then(|| self.selection.clone()), found };
+        (line(shown), reveal)
     }
 
     pub fn shown_zoom(&self) -> f32 {
@@ -1988,10 +2019,17 @@ impl NoteView {
             0
         };
         let pictures = crate::render_cache::landed();
+        let (active, reveal) = if flavor == Some(Flavor::Live) {
+            let (active, reveal) = self.live_reveal();
+            (Some(active), Some(reveal))
+        } else {
+            (None, None)
+        };
         let mut key = BuildKey {
             revision: self.revision,
             toggles,
-            active: (flavor == Some(Flavor::Live)).then(|| self.active_region()),
+            active,
+            reveal,
             flavor,
             palette: self.palette_key,
             size: (size * 100.0) as u32,
@@ -2021,7 +2059,7 @@ impl NoteView {
         let shift_ratio = pane.built.as_ref().filter(|old| old.size > 0 && key.size > 0).map_or(1.0, |old| key.size as f32 / old.size as f32);
         let reflow = pane.built.as_ref().is_some_and(|old| {
             old.revision == key.revision && old.flavor == key.flavor
-                && old.active == key.active && (old.size != key.size || (pane.column - width).abs() >= 0.25)
+                && old.active == key.active && old.reveal == key.reveal && (old.size != key.size || (pane.column - width).abs() >= 0.25)
         });
         // Anything but an edit, a zoom or a resize (pictures, previews,
         // Python output or formulas landing; a toggle; Live's shown source
@@ -2040,6 +2078,7 @@ impl NoteView {
             }
             cx.zoom = self.zoom;
             cx.column = key.breaks as f32;
+            cx.reveal = key.reveal.clone();
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
@@ -2356,6 +2395,16 @@ impl NoteView {
             }
         }
         let offset = pane.layout.offset_at(&pane.page, at);
+        // Showing a line's syntax moves its words, so a double or triple
+        // click selects where the first click landed (GTK's `press_mark`).
+        let offset = if kind != PaneKind::Editor {
+            offset
+        } else if event.click_count <= 1 {
+            self.press_offset = offset;
+            offset
+        } else {
+            self.clamp(self.press_offset)
+        };
         self.selecting = Some(kind);
         if kind == PaneKind::Reader {
             // GTK's Read view: double click a word, triple click a line,
@@ -2432,6 +2481,8 @@ impl NoteView {
         // A finished click or drag selection becomes PRIMARY (GTK).
         if let Some(kind) = selected {
             self.sync_primary(kind, cx);
+            // Live now shows the syntax where the caret landed.
+            cx.notify();
         }
     }
 

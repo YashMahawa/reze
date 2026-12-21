@@ -52,6 +52,9 @@ struct Part {
     /// The caret or selection, from the part's start, when it reached the
     /// part (Live shows the Markdown there).
     active: Option<(isize, isize)>,
+    /// `Context::reveal` likewise: point, line, selection and found, from
+    /// the part's start (-2 when there is none).
+    reveal: Option<[isize; 7]>,
     /// Step decks numbered before it, and how many it numbered.
     decks: (usize, usize),
     /// Code blocks numbered before it, and the ones it added.
@@ -129,10 +132,15 @@ impl LiveCache {
         let mut stats = Stats { parts: starts.len(), ..Default::default() };
         for (index, &start) in starts.iter().enumerate() {
             let end = starts.get(index + 1).copied().unwrap_or(new_len);
-            let touched = flavor == Flavor::Live && active.start <= end && active.end >= start;
-            let part_active = touched.then(|| {
-                let relative = |at: usize| (at as isize - start as isize).clamp(-1, (end - start) as isize + 1);
-                (relative(active.start), relative(active.end))
+            let meets = |range: &Range<usize>| range.start <= end && range.end >= start;
+            let touched = flavor == Flavor::Live
+                && (meets(&active) || cx.reveal.as_ref().is_some_and(|reveal| meets(&reveal.line) || reveal.found.as_ref().is_some_and(meets)));
+            let relative = |at: usize| (at as isize - start as isize).clamp(-1, (end - start) as isize + 1);
+            let part_active = touched.then(|| (relative(active.start), relative(active.end)));
+            let part_reveal = cx.reveal.as_ref().filter(|_| touched).map(|reveal| {
+                let pair = |range: &Option<Range<usize>>| range.as_ref().map_or((-2, -2), |range| (relative(range.start), relative(range.end)));
+                let (selection, found) = (pair(&reveal.selection), pair(&reveal.found));
+                [relative(reveal.point), relative(reveal.line.start), relative(reveal.line.end), selection.0, selection.1, found.0, found.1]
             });
             // The same bytes (with the margin `build_part` reads) before the
             // edit, or after it, moved.
@@ -154,6 +162,7 @@ impl LiveCache {
                     && (range.start == 0) == (start == 0)
                     && (range.end == old_len) == (end == new_len)
                     && part.active == part_active
+                    && part.reveal == part_reveal
                     && (part.decks.1 == 0 || part.decks.0 == decks)
                     && (part.code.1.is_empty() || part.code.0 == cx.code.len())
                     && part.images.iter().all(|(target, before, _)| cx.image_uses.get(target).copied().unwrap_or(0) == *before)
@@ -189,6 +198,7 @@ impl LiveCache {
                         items: item_base..page.items.len(),
                         cards: card_base..page.cards.len(),
                         active: part_active,
+                        reveal: part_reveal,
                         decks: (decks - part.decks.1, part.decks.1),
                         code: (cx.code.len() - part.code.1.len(), part.code.1.clone()),
                         images: part.images.clone(),
@@ -243,6 +253,7 @@ impl LiveCache {
                         items: item_base..page.items.len(),
                         cards: card_base..page.cards.len(),
                         active: part_active,
+                        reveal: part_reveal,
                         decks: (decks_before, decks - decks_before),
                         code: (code_before, cx.code[code_before..].to_vec()),
                         images,
@@ -738,6 +749,27 @@ mod tests {
             let all = text.len();
             edit(&mut text, &mut cache, &mut last, 0, all, "", "empty");
             edit(&mut text, &mut cache, &mut last, 0, 0, base.as_str(), "pasted back");
+        }
+    }
+
+    #[test]
+    fn incremental_live_matches_a_whole_build_with_a_selection() {
+        let text = note();
+        let palette = palette();
+        let mut cache = LiveCache { min_part: 0, ..Default::default() };
+        let mut last = Page::default();
+        let caret = text.find("| a | b |").unwrap();
+        let line = caret..caret + "| a | b |".len();
+        let found = text.find("k = ").unwrap();
+        for (selection, found) in [(None, None), (Some(0..text.len()), None), (Some(caret..caret + 30), None), (None, Some(found..found + 1))] {
+            let reveal = live::Reveal { point: caret, line: line.clone(), selection, found };
+            let mut cx = Context::new(&palette, 18.0, 1.0, None);
+            cx.reveal = Some(reveal.clone());
+            let (page, _, _) = cache.build(&text, Flavor::Live, line.clone(), 7, std::mem::take(&mut last), &mut cx);
+            let mut whole = Context::new(&palette, 18.0, 1.0, None);
+            whole.reveal = Some(reveal);
+            assert_eq!(print(&page), print(&live::build(&text, Flavor::Live, line.clone(), &mut whole)));
+            last = page;
         }
     }
 
