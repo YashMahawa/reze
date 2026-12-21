@@ -9,9 +9,17 @@ fn screen_base(height: f32) -> f32 {
     (80.0 / 3.0) * (height / 900.0).clamp(0.85, 2.0)
 }
 
+/// The logical height of the screen last drawn on, for callers without a
+/// window (GTK's `screen_base`).
+static SCREEN_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(900);
+
+pub fn set_screen_height(height: f32) {
+    SCREEN_HEIGHT.store(height.round() as u32, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[cfg(target_os = "macos")]
 pub fn body() -> f64 {
-    f64::from(body_size(900.0))
+    f64::from(body_size(SCREEN_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32))
 }
 
 #[test]

@@ -428,6 +428,8 @@ pub struct NoteView {
     zoom_glide: Option<(f32, std::time::Instant)>,
     pinch_start: Option<f32>,
     display: Option<(Bounds<Pixels>, f32, f32)>,
+    /// When the screen was last asked for its height.
+    display_checked: Option<Instant>,
 }
 
 /// How long a hidden tab or mode keeps its pages: `REZE_RELEASE_AFTER`
@@ -578,6 +580,7 @@ impl NoteView {
             zoom_glide: None,
             pinch_start: None,
             display: None,
+            display_checked: None,
         };
         if let Some(path) = &view.path {
             view.disk = crate::note::Disk::read(path);
@@ -4380,9 +4383,14 @@ impl Element for PageElement {
             // GPUI enumerates displays on lookup. Keep that out of scroll frames.
             let frame = window.bounds();
             let scale = window.scale_factor();
-            if view.display.is_none_or(|(old, factor, _)| old != frame || factor != scale) {
+            // A move to another monitor need not change the window's frame
+            // (Wayland), so the screen is also asked again now and then.
+            let stale = view.display_checked.is_none_or(|at| at.elapsed() >= Duration::from_secs(2));
+            if stale || view.display.is_none_or(|(old, factor, _)| old != frame || factor != scale) {
+                view.display_checked = Some(Instant::now());
                 let height = window.display(_cx).map_or(900.0, |display| f32::from(display.bounds().size.height));
                 view.display = Some((frame, scale, height));
+                crate::style::set_screen_height(height);
             }
             view.settle_slide(kind, window, _cx);
             view.advance_zoom_glide(window, _cx);
