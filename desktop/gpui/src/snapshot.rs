@@ -284,27 +284,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                     rect(&mut svg, x + dx, placed.y + dy, dw, dh, if index == nav.current { nav.primary } else { Hsla { a: 0.42, ..nav.muted } }, dh / 2.0);
                 }
             }
-            (Placed::Table { columns, rows }, ItemKind::Table(table)) => {
-                let total_w = columns.last().map_or(0.0, |(left, w)| left + w);
-                let total_h = rows.last().map_or(0.0, |(row_top, h, _)| row_top + h);
-                for (row_index, (row_top, h, cells)) in rows.iter().enumerate() {
-                    if table.rows[row_index].first().is_some_and(|cell| cell.header) {
-                        rect(&mut svg, x, placed.y + row_top, total_w, *h, table.header_fill, 0.0);
-                    }
-                    if row_index > 0 {
-                        rect(&mut svg, x, placed.y + row_top, total_w, 1.0, table.border, 0.0);
-                    }
-                    for (column, cell) in cells.iter().enumerate() {
-                        let source = table.rows[row_index].get(column).map(|cell| &cell.paragraph);
-                        paragraph(&mut svg, cell, source, x + columns[column].0 + 14.0, placed.y + row_top + 9.0, ink);
-                    }
-                }
-                for (column_left, _) in columns.iter().skip(1) {
-                    rect(&mut svg, x + column_left, placed.y, 1.0, total_h, table.border, 0.0);
-                }
-                let (stroke, alpha) = color(table.border);
-                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{total_w:.1}" height="{total_h:.1}" fill="none" stroke="{stroke}" stroke-opacity="{alpha:.3}"/>"#, x + 0.5, placed.y + 0.5);
-            }
+            (Placed::Table { columns, rows }, ItemKind::Table(table)) => table_shape(&mut svg, table, columns, rows, x, placed.y, ink),
             _ => {}
         }
         if let Some(line) = item.underline {
@@ -320,8 +300,54 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
     svg
 }
 
-/// Draw `svg` at `scale`, with the app's own fonts, as PNG or JPEG bytes.
+/// The table at item `index` alone, whole (a wide one unscrolled), on the
+/// page colour: what "Copy as image" puts on the clipboard.
+pub fn table_svg(page: &Page, layout: &PageLayout, index: usize, palette: &crate::palette::Palette) -> Option<String> {
+    let placed = layout.items.get(index)?;
+    let (Placed::Table { columns, rows }, ItemKind::Table(table)) = (&placed.placed, &page.items.get(index)?.kind) else {
+        return None;
+    };
+    let width = columns.last().map_or(0.0, |(left, w)| left + w) + 2.0;
+    let height = rows.last().map_or(0.0, |(top, h, _)| top + h) + 2.0;
+    let (paper, _) = color(palette.surface);
+    let mut svg = String::new();
+    let _ = write!(svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0}" height="{height:.0}" viewBox="-1 -1 {width:.1} {height:.1}"><rect x="-1" y="-1" width="{width:.1}" height="{height:.1}" fill="{paper}"/>"#);
+    table_shape(&mut svg, table, columns, rows, 0.0, 0.0, palette.text);
+    svg.push_str("</svg>");
+    Some(svg)
+}
+
+/// A laid-out table with its top left at (`x`, `y`).
+fn table_shape(svg: &mut String, table: &crate::page::Table, columns: &[(f32, f32)], rows: &[(f32, f32, Vec<Layout>)], x: f32, y: f32, ink: Hsla) {
+    let total_w = columns.last().map_or(0.0, |(left, w)| left + w);
+    let total_h = rows.last().map_or(0.0, |(row_top, h, _)| row_top + h);
+    for (row_index, (row_top, h, cells)) in rows.iter().enumerate() {
+        if table.rows[row_index].first().is_some_and(|cell| cell.header) {
+            rect(svg, x, y + row_top, total_w, *h, table.header_fill, 0.0);
+        }
+        if row_index > 0 {
+            rect(svg, x, y + row_top, total_w, 1.0, table.border, 0.0);
+        }
+        for (column, cell) in cells.iter().enumerate() {
+            let source = table.rows[row_index].get(column).map(|cell| &cell.paragraph);
+            paragraph(svg, cell, source, x + columns[column].0 + 14.0, y + row_top + 9.0, ink);
+        }
+    }
+    for (column_left, _) in columns.iter().skip(1) {
+        rect(svg, x + column_left, y, 1.0, total_h, table.border, 0.0);
+    }
+    let (stroke, alpha) = color(table.border);
+    let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{total_w:.1}" height="{total_h:.1}" fill="none" stroke="{stroke}" stroke-opacity="{alpha:.3}"/>"#, x + 0.5, y + 0.5);
+}
+
+/// Draw `svg` at `scale`, with the app's own fonts, as PNG or JPEG bytes,
+/// within what an agent may be sent.
 pub fn raster(svg: &str, scale: f32, jpeg: bool) -> Option<(Vec<u8>, u32, u32)> {
+    raster_within(svg, scale, jpeg, 1280.0, 1024 * 1024)
+}
+
+/// `raster` with its own width and size bounds.
+pub fn raster_within(svg: &str, scale: f32, jpeg: bool, max_width: f32, max_bytes: usize) -> Option<(Vec<u8>, u32, u32)> {
     // The fonts SVG figures use, loaded once for the app (the app's faces
     // and the system's).
     let mut options = resvg::usvg::Options::default();
@@ -331,8 +357,7 @@ pub fn raster(svg: &str, scale: f32, jpeg: bool) -> Option<(Vec<u8>, u32, u32)> 
     let tree = resvg::usvg::Tree::from_str(svg, &options).ok()?;
     let width = tree.size().width();
     let height = tree.size().height();
-    let mut scale = scale.min(1280.0 / width).min(8192.0 / height);
-    const MAX_BYTES: usize = 1024 * 1024;
+    let mut scale = scale.min(max_width / width).min(8192.0 / height);
     while scale > 0.0 {
         let w = (width * scale).round().max(1.0) as u32;
         let h = (height * scale).round().max(1.0) as u32;
@@ -344,11 +369,11 @@ pub fn raster(svg: &str, scale: f32, jpeg: bool) -> Option<(Vec<u8>, u32, u32)> 
             for quality in [85, 70, 55] {
                 let mut bytes = Vec::new();
                 image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality).encode_image(&rgb).ok()?;
-                if bytes.len() <= MAX_BYTES { return Some((bytes, w, h)); }
+                if bytes.len() <= max_bytes { return Some((bytes, w, h)); }
             }
         } else {
             let bytes = pixmap.encode_png().ok()?;
-            if bytes.len() <= MAX_BYTES { return Some((bytes, w, h)); }
+            if bytes.len() <= max_bytes { return Some((bytes, w, h)); }
         }
         if w == 1 && h == 1 { break; }
         scale *= 0.75;
@@ -392,4 +417,21 @@ fn snapshot_includes_gutter_find_and_selection_in_viewport_coordinates() {
     assert!(rendered.contains(">1</text>"));
     assert!(rendered.contains("viewBox=\"0 -12.0 300.0 180.0\""));
     assert_eq!(rendered.matches("<rect ").count(), 3);
+}
+
+#[test]
+fn a_table_is_pictured_alone_and_whole() {
+    use crate::page::{Cell, Item, PlacedItem, Table};
+    let palette = crate::palette::Palette::resolve(&serde_json::json!({}), true);
+    let mut page = Page::default();
+    let table = Table { rows: vec![vec![Cell { paragraph: Paragraph::default(), header: true }]], border: palette.outline, header_fill: palette.surface_high, markdown: "".into() };
+    page.items.push(Item::new(ItemKind::Table(table), 0..0));
+    let mut layout = PageLayout::default();
+    layout.items.push(PlacedItem { x: 30.0, y: 500.0, width: 100.0, height: 40.0, placed: Placed::Table { columns: vec![(0.0, 400.0)], rows: vec![(0.0, 40.0, vec![])] } });
+    // Wider than its column: the picture still has all of it.
+    let picture = table_svg(&page, &layout, 0, &palette).unwrap();
+    assert!(picture.contains("viewBox=\"-1 -1 402.0 42.0\""), "{picture}");
+    let (_, w, h) = raster_within(&picture, 2.0, false, 8192.0, usize::MAX).unwrap();
+    assert_eq!((w, h), (804, 84));
+    assert!(table_svg(&page, &layout, 1, &palette).is_none());
 }

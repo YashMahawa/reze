@@ -865,7 +865,7 @@ impl NoteView {
         });
         let picture = pane.layout.figure_at(&pane.page, at);
         let table = pane.layout.table_at(&pane.page, at).and_then(|index| match &pane.page.items[index].kind {
-            crate::page::ItemKind::Table(table) => Some(table.markdown.clone()),
+            crate::page::ItemKind::Table(table) => Some((index, table.markdown.clone())),
             _ => None,
         });
         // The code block or formula there, from the note's source: the
@@ -881,7 +881,7 @@ impl NoteView {
             smd_document::copyable_at(&self.text, characters as i32)
         });
         self.link_hover.hide(Instant::now());
-        self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling, selection, link, picture, table, block });
+        self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling, selection, link, picture, table, tools: false, block });
         cx.notify();
     }
 
@@ -911,6 +911,21 @@ impl NoteView {
             }
             None => cx.emit(NoteEvent::Notify(crate::i18n::tr("Could not copy the picture.").into(), None)),
         }
+    }
+
+    /// GTK's "Copy as image": the table drawn at twice its size.
+    fn copy_table_image(&mut self, kind: PaneKind, index: usize, cx: &mut Context<Self>) {
+        let pane = self.pane(kind);
+        let png = crate::snapshot::table_svg(&pane.page, &pane.layout, index, &self.palette)
+            .and_then(|svg| crate::snapshot::raster_within(&svg, 2.0, false, 8192.0, usize::MAX));
+        let message = match png {
+            Some((bytes, ..)) => {
+                cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
+                "Copied the picture."
+            }
+            None => "Could not copy the picture.",
+        };
+        cx.emit(NoteEvent::Notify(crate::i18n::tr(message).into(), None));
     }
 
     /// The pointer moved with no button down: track the link under it, and
@@ -966,12 +981,19 @@ impl NoteView {
             }))));
             sections.push(rows);
         }
-        if let Some(markdown) = menu.table.clone() {
-            sections.push(vec![("ctx-table".into(), tr("Copy as Markdown").into(), false, Some(Box::new(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(markdown.to_string()));
-                cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the table as Markdown.").into(), None));
-            })))]);
+        if let Some((index, markdown)) = menu.table.clone() {
+            let kind = menu.kind;
+            // GTK also offers `text/html` beside the Markdown; gpui 0.3.0's
+            // clipboard has no HTML entry.
+            sections.push(vec![
+                ("ctx-table".into(), tr("Copy as Markdown").into(), false, Some(Box::new(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(markdown.to_string()));
+                    cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the table as Markdown.").into(), None));
+                }))),
+                ("ctx-table-image".into(), tr("Copy as image").into(), false, Some(Box::new(move |view, _, cx| view.copy_table_image(kind, index, cx)))),
+            ]);
         }
+
         match menu.block.clone() {
             Some(smd_document::Copyable::Code(code)) => sections.push(vec![("ctx-code".into(), tr("Copy code").into(), false, Some(Box::new(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
@@ -1037,6 +1059,9 @@ impl NoteView {
             note.push(("ctx-live".into(), tr("Edit in Live").into(), false, Some(Box::new(|_, window, cx| window.dispatch_action(Box::new(crate::actions::ModeLive), cx)))));
         }
         sections.push(note);
+        if menu.tools {
+            sections.retain(|rows| rows.iter().any(|(id, ..)| id.to_string().starts_with("ctx-table")));
+        }
 
         let mut list = gpui::div()
             .id("note-context-menu")
@@ -2350,8 +2375,11 @@ impl NoteView {
             }
             if let (Some((x, y, side)), Some(crate::page::ItemKind::Table(table))) = (pane.layout.table_copy_rect(index), pane.page.items.get(index).map(|item| &item.kind)) {
                 if at.x >= x && at.x <= x + side && at.y >= y && at.y <= y + side {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(table.markdown.to_string()));
-                    cx.emit(NoteEvent::Notify("Copied the table as Markdown.".into(), None));
+                    // GTK's menu button: Copy as Markdown, Copy as image.
+                    let table = Some((index, table.markdown.clone()));
+                    self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling: None, selection: String::new(), link: None, picture: None, table, tools: true, block: None });
+                    cx.stop_propagation();
+                    cx.notify();
                     return;
                 }
             }
@@ -4777,8 +4805,10 @@ pub struct ContextMenu {
     selection: String,
     link: Option<SharedString>,
     picture: Option<(std::sync::Arc<crate::page::Viewable>, Option<std::sync::Arc<gpui::RenderImage>>)>,
-    /// A table's Markdown.
-    table: Option<SharedString>,
+    /// A table's item and Markdown.
+    table: Option<(usize, SharedString)>,
+    /// Opened from a table's Copy button: only its copies are offered.
+    tools: bool,
     block: Option<smd_document::Copyable>,
 }
 
