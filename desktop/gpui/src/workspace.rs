@@ -536,7 +536,7 @@ impl Workspace {
 
     fn release_inactive(&self, cx: &mut Context<Self>) {
         if let Some(view) = self.current() {
-            view.update(cx, |view, _| view.release_large_layout());
+            view.update(cx, |view, cx| view.release_large_layout(cx));
         }
     }
 

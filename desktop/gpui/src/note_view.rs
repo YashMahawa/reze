@@ -305,6 +305,10 @@ pub struct NoteView {
     _blink: Option<Task<()>>,
     _pictures: Option<Task<()>>,
     _disk_watch: Option<Task<()>>,
+    /// The tab is in the background (`release_large_layout` until it is
+    /// drawn again), and the pending release of what hidden views hold.
+    hidden: bool,
+    _release: Option<Task<()>>,
     /// The file's state another program wrote under unsaved edits, until
     /// the writer reloads it or keeps theirs. Autosave waits meanwhile.
     pub conflict: Option<crate::note::Disk>,
@@ -354,6 +358,25 @@ pub struct NoteView {
     wheel_settle: Option<Task<()>>,
     pinch_start: Option<f32>,
     display: Option<(Bounds<Pixels>, f32, f32)>,
+}
+
+/// How long a hidden tab or mode keeps its pages: `REZE_RELEASE_AFTER`
+/// seconds when set (GTK's `SUPERMD_RELEASE_AFTER`), else 90 s.
+fn release_delay(setting: Option<&str>) -> Duration {
+    Duration::from_secs(setting.and_then(|seconds| seconds.trim().parse().ok()).unwrap_or(90))
+}
+
+/// Which panes a release frees, `(editor, reader)`: both of a background
+/// tab, else the one the visible mode doesn't show.
+fn panes_to_release(hidden_tab: bool, visible: Mode) -> (bool, bool) {
+    if hidden_tab {
+        return (true, true);
+    }
+    match visible {
+        Mode::Read => (true, false),
+        Mode::Live | Mode::Source => (false, true),
+        Mode::Split => (false, false),
+    }
 }
 
 /// What replaces the match at `range`: `with` as typed, or with `$1`
@@ -433,6 +456,8 @@ impl NoteView {
             _blink: None,
             _pictures: None,
             _disk_watch: None,
+            hidden: false,
+            _release: None,
             conflict: None,
             toggled: Default::default(),
             cells: Default::default(),
@@ -577,9 +602,13 @@ impl NoteView {
         self.text != self.saved_text
     }
 
-    /// Large inactive documents can retain hundreds of MiB in shaped text.
+    /// The tab went to the background. Large inactive documents can retain
+    /// hundreds of MiB in shaped text, so theirs goes at once; any other
+    /// tab's pages go once it has stayed hidden a while (`schedule_release`).
     /// Drop only reconstructible page data, keeping the edit and scroll state.
-    pub fn release_large_layout(&mut self) {
+    pub fn release_large_layout(&mut self, cx: &mut Context<Self>) {
+        self.hidden = true;
+        self.schedule_release(cx);
         self.wheel_settle = None;
         self.pinch_start = None;
         self.preview_zoom = None;
@@ -593,6 +622,55 @@ impl NoteView {
             *pane = Pane { scroll: pane.scroll, ..Pane::default() };
         }
         self._pictures = None;
+        crate::memory::trim_soon();
+    }
+
+    /// GTK's schedule_release: once a tab or mode has stayed hidden for
+    /// 90 s (`REZE_RELEASE_AFTER` seconds to test), drop the pages it holds
+    /// (`release_hidden`). A newer call restarts the wait.
+    fn schedule_release(&mut self, cx: &mut Context<Self>) {
+        let after = release_delay(std::env::var("REZE_RELEASE_AFTER").ok().as_deref());
+        self._release = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(after).await;
+            let _ = this.update(cx, |view, cx| {
+                view._release = None;
+                view.release_hidden(cx);
+            });
+        }));
+    }
+
+    /// GTK's release_hidden, whatever the note's size: the pages of a
+    /// background tab, or the pane the mode doesn't show (Read's page in
+    /// Live and Source, the editor's in Read), with their shaped text,
+    /// pictures and formulas. They're built again on return; the text,
+    /// undo history and scroll places stay.
+    fn release_hidden(&mut self, cx: &mut Context<Self>) {
+        let (editor, reader) = panes_to_release(self.hidden, self.visible_mode());
+        let mut released = false;
+        for (release, pane) in [(editor, &mut self.editor), (reader, &mut self.reader)] {
+            if release && pane.built.is_some() {
+                *pane = Pane { scroll: pane.scroll, ..Pane::default() };
+                released = true;
+            }
+        }
+        if reader && released {
+            self.read_selection = 0..0;
+            self.reader.parsed = Default::default();
+        }
+        if self.hidden {
+            self._pictures = None;
+            self.editor.details.clear();
+            self.reader.details.clear();
+        }
+        if released {
+            if crate::memory::debugging() {
+                eprintln!("memory: released hidden views of {}", self.title_ref());
+            }
+            // Their pictures are no longer in use: trim them once idle,
+            // and return the freed pages to the system.
+            crate::pictures::schedule_sweep(cx);
+            crate::memory::trim_soon();
+        }
     }
 
     pub fn invalidate_reading(&mut self, cx: &mut Context<Self>) {
@@ -617,6 +695,8 @@ impl NoteView {
         // Keep the reading place: the editor's top line maps to Read's block.
         let was_reading = self.visible_mode() == Mode::Read;
         self.mode = mode;
+        // The pane this mode hides goes after a while (GTK: unmap).
+        self.schedule_release(cx);
         if mode == Mode::Read && !was_reading {
             self.reader.scroll = self.editor.scroll;
         } else {
@@ -3327,6 +3407,15 @@ pub const TOP_PAD: f32 = 36.0;
 
 impl Render for NoteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.hidden {
+            // In front again: keep what it shows; the pane its mode hides
+            // may still go after a while.
+            self.hidden = false;
+            self._release = None;
+            if self.visible_mode() != Mode::Split {
+                self.schedule_release(cx);
+            }
+        }
         self.split_available = Mode::split_fits(window.viewport_size().width.into(), crate::theme::interface_scale() as f32);
         self.schedule_proofread(cx);
         // Smooth scrolling toward a target (outline jumps), Expressive motion.
@@ -4233,4 +4322,23 @@ fn find_count_says_when_matches_are_only_close() {
     let text = "αβ: a time-series model";
     let found: Vec<_> = crate::find::loose_ranges("timeseries")(text).into_iter().map(|(a, b)| &text[a..b]).collect();
     assert_eq!(found, ["time-series"]);
+}
+
+#[test]
+fn hidden_views_release_after_ninety_seconds_unless_told_otherwise() {
+    assert_eq!(release_delay(None), Duration::from_secs(90));
+    assert_eq!(release_delay(Some("5")), Duration::from_secs(5));
+    assert_eq!(release_delay(Some(" 0 ")), Duration::ZERO);
+    assert_eq!(release_delay(Some("soon")), Duration::from_secs(90));
+}
+
+#[test]
+fn a_release_frees_the_panes_nobody_sees() {
+    for mode in Mode::ALL {
+        assert_eq!(panes_to_release(true, mode), (true, true), "a background tab lets go of both in {mode:?}");
+    }
+    assert_eq!(panes_to_release(false, Mode::Read), (true, false));
+    assert_eq!(panes_to_release(false, Mode::Live), (false, true));
+    assert_eq!(panes_to_release(false, Mode::Source), (false, true));
+    assert_eq!(panes_to_release(false, Mode::Split), (false, false), "Split shows both");
 }
