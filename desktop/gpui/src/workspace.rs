@@ -54,6 +54,8 @@ pub struct Workspace {
     active: usize,
     sidebar: bool,
     sidebar_slide: Option<(std::time::Instant, f32)>,
+    /// A theme change fading in: when, and the paper left behind.
+    theme_veil: Option<(std::time::Instant, Hsla)>,
     sidebar_tab: SidebarTab,
     sidebar_width: f32,
     /// The pane's edge is being dragged; kept when let go.
@@ -226,6 +228,7 @@ impl Workspace {
             active: 0,
             sidebar: false,
             sidebar_slide: None,
+            theme_veil: None,
             sidebar_tab: SidebarTab::Folder,
             sidebar_width: resize::saved_width(),
             resizing: false,
@@ -2011,6 +2014,15 @@ impl Render for Workspace {
         });
         let close_prompt = self.close_prompt_modal(cx);
         let popup = self.popup_layer(cx);
+        // Frames are asked for only while the old paper is still fading.
+        let veil = self.theme_veil.and_then(|(since, paper)| {
+            let opacity = motion::theme_veil(since.elapsed())?;
+            window.request_animation_frame();
+            Some(div().absolute().inset_0().bg(Palette::alpha(paper, opacity)))
+        });
+        if veil.is_none() {
+            self.theme_veil = None;
+        }
         div()
             .key_context("Workspace")
             .track_focus(&self.focus)
@@ -2257,6 +2269,7 @@ impl Render for Workspace {
             }))
             .children(popup)
             .child(self.snackbars.clone())
+            .children(veil)
     }
 }
 
@@ -3141,8 +3154,12 @@ impl Workspace {
     /// Settings changed something every window shows: read them again.
     pub fn settings_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crate::reading::apply(&crate::theme::load());
+        let before = self.palette.clone();
         self.palette.scheme = "";
         self.refresh_palette(window, cx);
+        if self.palette != before && crate::theme::expressive() {
+            self.theme_veil = Some((std::time::Instant::now(), before.surface));
+        }
         for tab in &self.tabs {
             tab.update(cx, |view, cx| view.invalidate_reading(cx));
         }

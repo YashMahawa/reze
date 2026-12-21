@@ -56,6 +56,21 @@ pub fn spring(t: f32) -> f32 {
     1.0 - (-damping * omega * t).exp() * ((omega * (1.0 - damping * damping).sqrt() * t).cos())
 }
 
+/// How much of the old theme's paper still covers the window, `since` the
+/// change (GTK's `crossfade`: 360 ms, easing out); `None` once it is gone.
+pub fn theme_veil(since: std::time::Duration) -> Option<f32> {
+    let left = 1.0 - since.as_secs_f32() / 0.36;
+    (left > 0.0).then(|| left.min(1.0).powi(3))
+}
+
+#[test]
+fn a_theme_change_fades_out_and_ends() {
+    use std::time::Duration;
+    assert_eq!(theme_veil(Duration::ZERO), Some(1.0));
+    assert!(theme_veil(Duration::from_millis(180)).is_some_and(|left| (left - 0.125).abs() < 1e-4));
+    assert_eq!(theme_veil(Duration::from_millis(360)), None);
+}
+
 /// The disclosure chevron last flipped, so only it turns (rows rebuilt for
 /// other reasons stay put).
 static TURNED: std::sync::Mutex<Option<(u64, std::time::Instant)>> = std::sync::Mutex::new(None);
