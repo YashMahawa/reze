@@ -71,6 +71,8 @@ pub struct Workspace {
     find_open: bool,
     /// A search of a long note waiting for the typing to pause.
     find_pending: Option<gpui::Task<()>>,
+    /// Counts followed links: a note found late for an earlier one is dropped.
+    link_request: u64,
     replace_open: bool,
     find_options: crate::find::Options,
     pub palette: Palette,
@@ -220,6 +222,7 @@ impl Workspace {
             replace,
             find_open: false,
             find_pending: None,
+            link_request: 0,
             replace_open: false,
             find_options: Default::default(),
             palette,
@@ -640,6 +643,8 @@ impl Workspace {
     /// `[[New note]]` is made beside this one), pictures open in the viewer.
     fn follow_link(&mut self, view: Entity<NoteView>, target: String, window: &mut Window, cx: &mut Context<Self>) {
         use crate::links::Destination;
+        self.link_request = self.link_request.wrapping_add(1);
+        let request = self.link_request;
         match Destination::parse(target.trim()) {
             Some(Destination::External(uri)) => cx.open_url(&uri),
             Some(Destination::Heading(heading)) => view.update(cx, |view, cx| view.open_heading(&heading, cx)),
@@ -665,7 +670,10 @@ impl Workspace {
                         })
                         .await;
                     let _ = handle.update(cx, |_, window, cx| {
-                        let _ = this.update(cx, |this, cx| match found {
+                        let _ = this.update(cx, |this, cx| if !link_wanted(request, this.link_request, this.current() == Some(&view), this.overlay_open()) {
+                            // Another link, tab or sheet came first (GTK's
+                            // `link_request`); a note just made stays made.
+                        } else { match found {
                             Some(Ok(path)) => {
                                 // A note the link just made shows in the folder list too.
                                 if this.folder.as_ref().is_some_and(|folder| path.starts_with(folder)) {
@@ -683,13 +691,20 @@ impl Workspace {
                             }
                             Some(Err(error)) => this.notify_text(crate::i18n::trf("Could not create the note. {error}", &[("error", &error.to_string())]), window, cx),
                             None => this.notify_text(crate::i18n::tr("Could not find the linked note in this workspace."), window, cx),
-                        });
+                        }});
                     });
                 })
                 .detach();
             }
             None => self.notify_text(crate::i18n::tr("This link format is unsupported."), window, cx),
         }
+    }
+
+    /// Whether a sheet or overlay is over the note.
+    fn overlay_open(&self) -> bool {
+        self.popup.is_some() || self.switcher.is_some() || self.folder_search.is_some() || self.settings_open
+            || self.viewer.is_some() || self.export.is_some() || self.repair.is_some() || self.pdf_review.is_some()
+            || self.close_prompt.is_some()
     }
 
     /// GTK's `record_position`: remember where the shown tab is read.
@@ -3117,6 +3132,19 @@ fn only_long_notes_wait_to_search() {
     assert!(!find_waits("a", 32_767));
     assert!(find_waits("a", 32_768));
     assert!(!find_waits("", 100_000), "clearing is instant");
+}
+
+/// Whether a note found for link number `request` is still the one to open.
+fn link_wanted(request: u64, latest: u64, same_note: bool, overlay: bool) -> bool {
+    request == latest && same_note && !overlay
+}
+
+#[test]
+fn late_links_are_dropped() {
+    assert!(link_wanted(2, 2, true, false));
+    assert!(!link_wanted(1, 2, true, false), "a later link");
+    assert!(!link_wanted(2, 2, false, false), "another tab");
+    assert!(!link_wanted(2, 2, true, true), "a sheet opened");
 }
 
 /// The find bar's count. Close matches (no exact one) say so plainly in
