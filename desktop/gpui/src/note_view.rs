@@ -365,16 +365,18 @@ pub struct NoteView {
     pub conflict: Option<crate::note::Disk>,
     /// Read's `<details>` sections and foldable callouts toggled against
     /// how they start.
-    toggled: std::collections::HashSet<usize>,
+    /// Shared with each build (`read::Context`), copied only if it changes
+    /// while one holds it, as `cells` and `steps` are.
+    toggled: std::rc::Rc<std::collections::HashSet<usize>>,
     /// Python cells' runs by code block number, the code each ran, and a
     /// stop flag for the ones running.
-    cells: std::collections::HashMap<usize, (String, crate::read::PyCell)>,
+    cells: std::rc::Rc<std::collections::HashMap<usize, (String, crate::read::PyCell)>>,
     stops: std::collections::HashMap<usize, std::sync::Arc<std::sync::atomic::AtomicBool>>,
     cells_generation: u64,
     /// Read's code blocks, by number, from the last build.
     code: Vec<String>,
     /// The step each deck in Read shows.
-    steps: std::collections::HashMap<usize, usize>,
+    steps: std::rc::Rc<std::collections::HashMap<usize, usize>>,
     /// Misspellings and grammar slips (byte ranges) for the revision
     /// they were found in, and the pending check.
     spelling: Vec<Range<usize>>,
@@ -523,7 +525,7 @@ impl NoteView {
             reader_leads: false,
             split_seen: (0.0, 0),
             read_selection: 0..0,
-            palette_key: palette_key(&palette),
+            palette_key: 0,
             palette,
             find: None,
             caret_visible: true,
@@ -771,10 +773,10 @@ impl NoteView {
     }
 
     pub fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
-        let key = palette_key(&palette);
-        if key != self.palette_key || palette.artwork != self.palette.artwork {
+        if palette != self.palette {
             self.palette = palette;
-            self.palette_key = key;
+            // A version, so what was built for the old colours is rebuilt.
+            self.palette_key += 1;
             cx.notify();
         }
     }
@@ -1206,7 +1208,7 @@ impl NoteView {
         let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         self.stops.insert(number, stop.clone());
-        self.cells.insert(number, (code.clone(), crate::read::PyCell::Running));
+        std::rc::Rc::make_mut(&mut self.cells).insert(number, (code.clone(), crate::read::PyCell::Running));
         self.cells_generation += 1;
         cx.notify();
         let ran = code.clone();
@@ -1217,7 +1219,7 @@ impl NoteView {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.stops.remove(&number);
-                view.cells.insert(number, (code, crate::read::PyCell::Done(std::sync::Arc::new(result))));
+                std::rc::Rc::make_mut(&mut view.cells).insert(number, (code, crate::read::PyCell::Done(std::sync::Arc::new(result))));
                 view.cells_generation += 1;
                 cx.notify();
             });
@@ -2508,9 +2510,7 @@ impl NoteView {
             match hit {
                 crate::page::CodeHit::Fold(number) => {
                     let key = crate::read::CODE_TOGGLE + number;
-                    if !self.toggled.remove(&key) {
-                        self.toggled.insert(key);
-                    }
+                    flip(&mut self.toggled, key);
                     cx.notify();
                 }
                 crate::page::CodeHit::Run(number) => self.run_cell(number, cx),
@@ -2558,15 +2558,13 @@ impl NoteView {
             if follow || (self.mode == Mode::Live && link.starts_with(crate::read::STEP_LINK)) {
                 if let Some(number) = link.strip_prefix(crate::read::DETAILS_LINK).and_then(|n| n.parse::<usize>().ok()) {
                     // A summary or a foldable callout's title: show or hide it.
-                    if !self.toggled.remove(&number) {
-                        self.toggled.insert(number);
-                    }
+                    flip(&mut self.toggled, number);
                     cx.notify();
                     return;
                 }
                 if let Some((deck, step)) = link.strip_prefix(crate::read::STEP_LINK).and_then(|rest| rest.split_once(':')) {
                     if let (Ok(deck), Ok(step)) = (deck.parse::<usize>(), step.parse::<usize>()) {
-                        self.steps.insert(deck, step);
+                        std::rc::Rc::make_mut(&mut self.steps).insert(deck, step);
                         cx.notify();
                     }
                     return;
@@ -3122,7 +3120,7 @@ impl NoteView {
             None => count - 1,
         };
         if target != current {
-            self.steps.insert(deck, target);
+            std::rc::Rc::make_mut(&mut self.steps).insert(deck, target);
             cx.notify();
         }
         true
@@ -3161,7 +3159,7 @@ impl NoteView {
 
     /// Show `step` of `deck` (the presenter opens on the reader's step).
     pub fn show_step(&mut self, deck: usize, step: usize, cx: &mut Context<Self>) {
-        self.steps.insert(deck, step);
+        std::rc::Rc::make_mut(&mut self.steps).insert(deck, step);
         self.active_deck = Some(deck);
         cx.notify();
     }
@@ -3766,7 +3764,7 @@ impl NoteView {
             return;
         }
         let blocks = self.reader.parsed.blocks(self.revision, &self.text);
-        let opened = read::block_at(blocks, offset).is_some_and(|target| read::reveal_sections(blocks, target, &mut self.toggled));
+        let opened = read::block_at(blocks, offset).is_some_and(|target| read::reveal_sections(blocks, target, std::rc::Rc::make_mut(&mut self.toggled)));
         if opened {
             self.reader.built = None;
             cx.notify();
@@ -3882,11 +3880,21 @@ fn debug_edit() -> bool {
     *ON
 }
 
-fn palette_key(palette: &Palette) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    format!("{palette:?}").hash(&mut hasher);
-    hasher.finish()
+/// Fold or unfold section `key`.
+fn flip(toggled: &mut std::rc::Rc<std::collections::HashSet<usize>>, key: usize) {
+    let toggled = std::rc::Rc::make_mut(toggled);
+    if !toggled.remove(&key) {
+        toggled.insert(key);
+    }
+}
+
+#[test]
+fn a_fold_flips_without_touching_a_build_in_hand() {
+    let mut toggled = std::rc::Rc::default();
+    flip(&mut toggled, 3);
+    let held = toggled.clone();
+    flip(&mut toggled, 3);
+    assert!(toggled.is_empty() && held.contains(&3));
 }
 
 impl EntityInputHandler for NoteView {

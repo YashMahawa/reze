@@ -965,7 +965,7 @@ fn live_decks_preserve_step_numbers_while_editing_an_earlier_deck() {
     let text = format!("{deck}\n\n{deck}\n\nEnd");
     let palette = Palette::resolve(&serde_json::json!({}), true);
     let mut cx = Context::new(&palette, 18.0, 1.0, None);
-    cx.steps.insert(1, 1);
+    std::rc::Rc::make_mut(&mut cx.steps).insert(1, 1);
     for (caret, expected) in [(12, vec![(1, 1)]), (text.len(), vec![(0, 0), (1, 1)])] {
         let page = build(&text, Flavor::Live, caret..caret, &mut cx);
         let nav: Vec<_> = page.items.iter().filter_map(|item| match &item.kind {

@@ -107,13 +107,13 @@ pub struct Context<'a> {
     measuring: bool,
     /// `<details>` sections and foldable callouts toggled against how they
     /// start (GTK's numbering: callouts from `CALLOUT_FOLDS`).
-    pub toggled: std::collections::HashSet<usize>,
+    pub toggled: std::rc::Rc<std::collections::HashSet<usize>>,
     /// Python cells' runs, by the code block's number, with the code they ran.
-    pub cells: std::collections::HashMap<usize, (String, PyCell)>,
+    pub cells: std::rc::Rc<std::collections::HashMap<usize, (String, PyCell)>>,
     /// Every code block's text, by number, for Run and Copy.
     pub code: Vec<String>,
     /// The step each deck shows, by deck number (first step otherwise).
-    pub steps: std::collections::HashMap<usize, usize>,
+    pub steps: std::rc::Rc<std::collections::HashMap<usize, usize>>,
     /// What the last picture or diagram made opens in the viewer as; taken
     /// by the item that shows it.
     pub viewable: Option<std::sync::Arc<crate::page::Viewable>>,
@@ -283,7 +283,7 @@ impl<'a> Context<'a> {
     pub fn measure_step(&mut self, deck: &smd_document::StepDeck, step: usize) -> Page {
         self.preloading = true;
         self.measuring = true;
-        self.steps.insert(0, step);
+        std::rc::Rc::make_mut(&mut self.steps).insert(0, step);
         let page = live_deck(self, deck, 0);
         self.jobs.clear();
         self.code.clear();

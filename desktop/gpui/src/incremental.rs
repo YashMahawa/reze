@@ -604,11 +604,11 @@ mod tests {
     fn check(cache: &mut LiveCache, last: &mut Page, text: &str, flavor: Flavor, active: Range<usize>, label: &str) -> Stats {
         let palette = palette();
         let mut cx = Context::new(&palette, 18.0, 1.0, None);
-        cx.steps.insert(1, 1);
+        std::rc::Rc::make_mut(&mut cx.steps).insert(1, 1);
         let previous = last.clone();
         let (page, reuse, stats) = cache.build(text, flavor, active.clone(), 7, std::mem::take(last), &mut cx);
         let mut whole_cx = Context::new(&palette, 18.0, 1.0, None);
-        whole_cx.steps.insert(1, 1);
+        std::rc::Rc::make_mut(&mut whole_cx.steps).insert(1, 1);
         let whole = live::build(text, flavor, active.clone(), &mut whole_cx);
         let (got, want) = (print(&page), print(&whole));
         for (index, (got, want)) in got.iter().zip(&want).enumerate() {
