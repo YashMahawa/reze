@@ -1,0 +1,483 @@
+//! The side pane's folder list (GTK's `workspace.rs` `sidebar` and
+//! `track_active_note`, and `note_folders.rs`): folders that hold notes or
+//! are still empty, notes including `.txt`, which folders are open (kept in
+//! `native-gtk-folders.json`), the filter with its ranking and marked
+//! letters, and the open note revealed.
+//!
+//! GTK watches folders with `GFileMonitor`. No file-watcher crate is in
+//! Cargo.lock, so while the list shows, the walked folders' times are
+//! checked every two seconds (off the UI thread) and a change rescans.
+
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, SystemTime};
+
+use gpui::prelude::*;
+use gpui::{div, px, svg, AnyElement, ClickEvent, Context, Entity, FontWeight, HighlightStyle, ScrollHandle, SharedString, StyledText, Task, UnderlineStyle, Window};
+
+use super::{SidebarTab, Workspace};
+use crate::a11y::Named;
+use crate::focus_ring::KeyFocus;
+use crate::i18n::UiLayout;
+use crate::palette::Palette;
+use crate::text_field::{FieldEvent, TextField};
+
+/// Entries read at most per walk (GTK's `MAX_WALK`); folders beyond stay.
+const MAX_WALK: usize = 40_000;
+/// Folders whose times are checked, nearest the root first.
+const MAX_WATCHED: usize = 512;
+/// Expanded folders remembered, at most.
+const MAX_EXPANDED: usize = 2000;
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Node {
+    pub(super) path: PathBuf,
+    name: String,
+    dir: bool,
+    children: Vec<Node>,
+}
+
+type Stamp = (PathBuf, Option<SystemTime>);
+
+struct Scan {
+    nodes: Vec<Node>,
+    watched: Vec<Stamp>,
+    error: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct FolderState {
+    scan: Option<Rc<Scan>>,
+    generation: u64,
+    /// The folder and note last revealed, so a folder closed by hand stays
+    /// closed.
+    revealed: Option<(PathBuf, Option<PathBuf>)>,
+    scroll: ScrollHandle,
+    watch: Option<Task<()>>,
+}
+
+fn modified(folder: &Path) -> Option<SystemTime> {
+    std::fs::metadata(folder).and_then(|meta| meta.modified()).ok()
+}
+
+struct Walk {
+    seen: usize,
+    limit: usize,
+    watched: Vec<(usize, Stamp)>,
+}
+
+impl Walk {
+    /// The rows under `folder`, and whether it is worth showing: it holds a
+    /// note somewhere below, is empty (a place for a new note), or could
+    /// not be read to the end.
+    fn folder(&mut self, folder: &Path, depth: usize) -> (Vec<Node>, bool) {
+        self.watched.push((depth, (folder.to_path_buf(), modified(folder))));
+        if depth > 64 || self.seen >= self.limit {
+            return (Vec::new(), true);
+        }
+        let Ok(entries) = std::fs::read_dir(folder) else { return (Vec::new(), true) };
+        let (mut folders, mut notes) = (Vec::new(), Vec::new());
+        let (mut any, mut keep) = (false, false);
+        for entry in entries.flatten() {
+            any = true;
+            self.seen += 1;
+            if self.seen > self.limit {
+                keep = true;
+                break;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(kind) = entry.file_type() else { continue };
+            let path = entry.path();
+            if kind.is_dir() {
+                if name.starts_with('.') || matches!(name.as_str(), "node_modules" | "target" | "__pycache__") {
+                    continue;
+                }
+                let (children, shown) = self.folder(&path, depth + 1);
+                if shown {
+                    keep = true;
+                    folders.push(Node { path, name, dir: true, children });
+                }
+            } else if crate::links::is_note_path(&path) && (kind.is_file() || (kind.is_symlink() && path.is_file())) {
+                keep = true;
+                notes.push(Node { path, name, dir: false, children: Vec::new() });
+            }
+        }
+        let by_name = |a: &Node, b: &Node| a.name.to_lowercase().cmp(&b.name.to_lowercase());
+        folders.sort_by(by_name);
+        notes.sort_by(by_name);
+        folders.extend(notes);
+        (folders, keep || !any)
+    }
+}
+
+fn scan(root: &Path, limit: usize) -> Scan {
+    let error = std::fs::read_dir(root).err().map(|error| error.to_string());
+    let mut walk = Walk { seen: 0, limit, watched: Vec::new() };
+    let (nodes, _) = walk.folder(root, 0);
+    walk.watched.sort_by_key(|(depth, _)| *depth);
+    let watched = walk.watched.into_iter().take(MAX_WATCHED).map(|(_, stamp)| stamp).collect();
+    Scan { nodes, watched, error }
+}
+
+struct Shown<'a> {
+    node: &'a Node,
+    depth: usize,
+    open: bool,
+    /// The name's characters the filter matched.
+    letters: Vec<usize>,
+}
+
+/// GTK's filter and sorter, level by level: names that match (folders too),
+/// the best match first while filtering; open folders list their own.
+fn rows<'a>(nodes: &'a [Node], query: &str, open: &dyn Fn(&Path) -> bool, depth: usize, out: &mut Vec<Shown<'a>>) {
+    let filtering = !query.trim().is_empty();
+    let mut level: Vec<(i64, &Node, Vec<usize>)> = nodes
+        .iter()
+        .filter_map(|node| {
+            if !filtering {
+                return Some((0, node, Vec::new()));
+            }
+            let (score, letters) = smd_document::switcher::match_name(&node.name, query)?;
+            Some((score, node, letters))
+        })
+        .collect();
+    if filtering {
+        level.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.dir.cmp(&a.1.dir)).then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase())));
+    }
+    for (_, node, letters) in level {
+        let expanded = node.dir && open(&node.path);
+        out.push(Shown { node, depth, open: expanded, letters });
+        if expanded {
+            rows(&node.children, query, open, depth + 1, out);
+        }
+    }
+}
+
+/// The byte ranges of the matched characters, neighbours joined.
+fn marked(name: &str, letters: &[usize]) -> Vec<Range<usize>> {
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for (index, (at, letter)) in name.char_indices().enumerate() {
+        if letters.contains(&index) {
+            let end = at + letter.len_utf8();
+            match ranges.last_mut() {
+                Some(last) if last.end == at => last.end = end,
+                _ => ranges.push(at..end),
+            }
+        }
+    }
+    ranges
+}
+
+fn holds(nodes: &[Node], path: &Path) -> bool {
+    nodes.iter().any(|node| node.path == path || (node.dir && path.starts_with(&node.path) && holds(&node.children, path)))
+}
+
+// ---- Which folders are open --------------------------------------------
+
+fn expanded_file() -> Option<PathBuf> {
+    crate::theme::config_dir().map(|dir| dir.join("native-gtk-folders.json"))
+}
+
+static EXPANDED: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| {
+    let saved = expanded_file()
+        .filter(|file| std::fs::metadata(file).is_ok_and(|meta| meta.len() <= 1 << 20))
+        .and_then(|file| std::fs::read(file).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    Mutex::new(saved)
+});
+
+fn expanded() -> std::sync::MutexGuard<'static, Vec<String>> {
+    EXPANDED.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+fn is_expanded(folder: &Path) -> bool {
+    let key = folder.to_string_lossy();
+    expanded().iter().any(|known| *known == key)
+}
+
+/// True when the list changed.
+fn remember(list: &mut Vec<String>, key: String, open: bool) -> bool {
+    match (list.iter().position(|known| *known == key), open) {
+        (Some(_), true) | (None, false) => false,
+        (Some(index), false) => {
+            list.remove(index);
+            true
+        }
+        (None, true) => {
+            list.push(key);
+            let excess = list.len().saturating_sub(MAX_EXPANDED);
+            list.drain(..excess);
+            true
+        }
+    }
+}
+
+pub(super) fn set_expanded(folder: &Path, open: bool, cx: &gpui::App) {
+    if !remember(&mut expanded(), folder.to_string_lossy().into_owned(), open) {
+        return;
+    }
+    cx.background_executor()
+        .spawn(async {
+            // One writer at a time, each writing the list as it is then.
+            static WRITING: Mutex<()> = Mutex::new(());
+            let _one = WRITING.lock().unwrap_or_else(|error| error.into_inner());
+            let Some(file) = expanded_file() else { return };
+            let list = expanded().clone();
+            let partial = file.with_extension("json.partial");
+            let saved = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
+                .and_then(|_| std::fs::write(&partial, serde_json::to_vec(&list)?))
+                .and_then(|_| std::fs::rename(&partial, &file));
+            if let Err(error) = saved {
+                log::warn!("could not save the folder list state: {error}");
+            }
+        })
+        .detach();
+}
+
+// ---- The list in the window ---------------------------------------------
+
+impl Workspace {
+    /// Walk the shown folder again, off the UI thread.
+    pub(super) fn rescan_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder.clone() else { return };
+        self.files.generation += 1;
+        let generation = self.files.generation;
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { scan(&folder, MAX_WALK) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.files.generation != generation {
+                    return;
+                }
+                let same = this.files.scan.as_ref().is_some_and(|old| old.nodes == found.nodes && old.error == found.error);
+                this.files.scan = Some(Rc::new(found));
+                if !same {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Start over on a new folder: forget the old walk and watch this one.
+    pub(super) fn watch_folder(&mut self, cx: &mut Context<Self>) {
+        self.files.scan = None;
+        self.files.revealed = None;
+        self.rescan_folder(cx);
+        self.files.watch = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let Ok(watched) = this.update(cx, |this, _| {
+                let listed = this.sidebar && this.sidebar_tab == SidebarTab::Folder;
+                this.files.scan.clone().filter(|_| listed).map(|scan| scan.watched.clone())
+            }) else {
+                break;
+            };
+            let Some(watched) = watched else { continue };
+            let changed = cx.background_executor().spawn(async move { watched.iter().any(|(folder, stamp)| modified(folder) != *stamp) }).await;
+            if changed && this.update(cx, |this, cx| this.rescan_folder(cx)).is_err() {
+                break;
+            }
+        }));
+    }
+
+    /// Typing in the filter; Esc empties it first (GTK).
+    pub(super) fn filter_event(&mut self, _: &Entity<TextField>, event: &FieldEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let FieldEvent::Escape = event {
+            if self.filter.read(cx).text.is_empty() {
+                window.dispatch_action(Box::new(crate::actions::Escape), cx);
+            } else {
+                self.filter.update(cx, |field, cx| field.show_text("", cx));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Open the folders down to the active note, once per note (GTK's
+    /// `track_active_note`). True when it should be scrolled to.
+    fn reveal_active(&mut self, note: Option<&Path>, cx: &mut Context<Self>) -> bool {
+        let (Some(folder), Some(scan)) = (self.folder.clone(), self.files.scan.clone()) else { return false };
+        let target = (folder.clone(), note.map(Path::to_path_buf));
+        if self.files.revealed.as_ref() == Some(&target) {
+            return false;
+        }
+        if let Some(note) = note.filter(|note| note.starts_with(&folder)) {
+            // Not listed yet (just made): try again after the next walk.
+            if !holds(&scan.nodes, note) {
+                return false;
+            }
+            for above in note.ancestors().skip(1).take_while(|above| *above != folder) {
+                set_expanded(above, true, cx);
+            }
+        }
+        self.files.revealed = Some(target);
+        true
+    }
+
+    pub(super) fn folder_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let query = self.filter.read(cx).text.clone();
+        let folder_name = self.folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("No folder").into());
+        let current = self.current().and_then(|view| view.read(cx).path.clone());
+        let reveal = self.reveal_active(current.as_deref(), cx);
+        let width = f32::from(self.pane_width()) - 24.0;
+        let scan = self.files.scan.clone();
+        let mut shown = Vec::new();
+        if let Some(scan) = &scan {
+            rows(&scan.nodes, &query, &is_expanded, 0, &mut shown);
+        }
+        if reveal {
+            if let Some(index) = shown.iter().position(|row| current.as_deref() == Some(row.node.path.as_path())) {
+                self.files.scroll.scroll_to_item(index);
+            }
+        }
+        let empty = scan.is_some() && shown.is_empty() && !query.trim().is_empty();
+        let error = scan.as_ref().and_then(|scan| scan.error.clone());
+        let tree: Vec<AnyElement> = shown
+            .into_iter()
+            .map(|Shown { node, depth, open, letters }| {
+                let is_dir = node.dir;
+                let selected = current.as_deref() == Some(node.path.as_path());
+                let path = node.path.clone();
+                let name = SharedString::from(node.name.clone());
+                let size = crate::theme::ui(16.0);
+                let indent = 8.0 + 20.0 * depth as f32;
+                let cut = super::outline::truncated(window, &name, size, if selected { 650.0 } else { 400.0 }, width - indent - 12.0 - 14.0 - 18.0 - 20.0);
+                let bold = HighlightStyle { font_weight: Some(FontWeight(800.0)), underline: Some(UnderlineStyle { thickness: px(1.0), ..Default::default() }), ..Default::default() };
+                let label = StyledText::new(name.clone()).with_highlights(marked(&name, &letters).into_iter().map(|range| (range, bold)));
+                div()
+                    .id(SharedString::from(format!("row-{}", node.path.display())))
+                    .named(gpui::Role::TreeItem, name.clone())
+                    .aria_level(depth + 1)
+                    .aria_selected(selected)
+                    .when(is_dir, |d| d.aria_expanded(open))
+                    .ui_row()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(10.0))
+                    .h(px(46.0))
+                    .ui_padding(px(indent), px(12.0))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_size(size)
+                    .when(selected, |d| d.bg(p.primary_container).text_color(p.on_primary_container).font_weight(FontWeight(650.0)))
+                    .when(!selected, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                    .when(is_dir, |d| d.child(svg().path("icons/CaretDown.svg").size(px(14.0)).text_color(p.muted).when(!open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(if crate::i18n::rtl() { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 }))))))
+                    .when(!is_dir, |d| d.child(div().w(px(14.0))))
+                    .child(svg().path(if is_dir { "icons/FolderOpen.svg" } else { "icons/File.svg" }).size(px(18.0)).text_color(if is_dir { p.tertiary } else { p.muted }))
+                    .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+                    .when(cut, |d| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(name.clone())).into()))
+                    .key_focus_keeping(p.primary)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        if is_dir {
+                            set_expanded(&path, !is_expanded(&path), cx);
+                            cx.notify();
+                        } else {
+                            this.open_path(&path, window, cx);
+                        }
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
+            .child(
+                div()
+                    .ui_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .h(px(48.0))
+                    .px(px(14.0))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(p.outline)
+                    .relative()
+                    .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.muted))
+                    .child(self.filter.clone())
+                    .child(crate::focus_ring::field(&self.filter, 24.0, cx)),
+            )
+            .child(
+                div()
+                    .id("search-notes")
+                    .named(gpui::Role::Button, crate::i18n::tr("Search across notes"))
+                    .ui_row()
+                    .items_center()
+                    .gap(px(10.0))
+                    .h(px(44.0))
+                    .px(px(18.0))
+                    .rounded_full()
+                    .bg(p.secondary_container)
+                    .text_color(p.on_secondary_container)
+                    .cursor_pointer()
+                    .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.on_secondary_container))
+                    .child(crate::i18n::tr("Search across notes"))
+                    .key_focus(p.primary)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_search(window, cx))),
+            )
+            .children(error.map(|error| div().px(px(6.0)).text_color(p.muted).child(error)))
+            .when(empty, |d| d.child(div().px(px(6.0)).text_color(p.muted).child(crate::i18n::tr("No names here match. Search across notes looks inside every note."))))
+            .child(div().id("tree").named(gpui::Role::Tree, crate::i18n::tr("Your files")).track_scroll(&self.files.scroll).flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(tree))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn tree(paths: &[&str]) -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        for path in paths {
+            let full = root.path().join(path);
+            if path.ends_with('/') {
+                fs::create_dir_all(&full).unwrap();
+            } else {
+                fs::create_dir_all(full.parent().unwrap()).unwrap();
+                fs::write(&full, "x").unwrap();
+            }
+        }
+        root
+    }
+
+    fn names(nodes: &[Node], query: &str, open: bool) -> Vec<String> {
+        let mut shown = Vec::new();
+        rows(nodes, query, &|_| open, 0, &mut shown);
+        shown.into_iter().map(|row| row.node.name.clone()).collect()
+    }
+
+    #[test]
+    fn keeps_empty_and_text_folders_and_hides_asset_trees() {
+        let root = tree(&["top.md", "assets/a.png", "code/src/main.rs", "empty/", "text/only.TXT", "course/week1/n.reze", ".git/x.md"]);
+        let found = scan(root.path(), MAX_WALK);
+        assert_eq!(names(&found.nodes, "", false), ["course", "empty", "text", "top.md"]);
+    }
+
+    #[test]
+    fn filtering_hides_folders_that_do_not_match() {
+        let root = tree(&["signals/a.md", "other/signals.md", "sig.md"]);
+        let found = scan(root.path(), MAX_WALK);
+        let shown = names(&found.nodes, "sig", true);
+        assert!(shown.contains(&"sig.md".to_owned()) && shown.contains(&"signals".to_owned()));
+        assert!(!shown.contains(&"other".to_owned()));
+    }
+
+    #[test]
+    fn matched_letters_become_joined_byte_ranges() {
+        assert_eq!(marked("é-ab", &[0, 2, 3]), [0..2, 3..5]);
+    }
+
+    #[test]
+    fn expanded_folders_are_remembered_once() {
+        let mut list = Vec::new();
+        assert!(remember(&mut list, "/a".into(), true));
+        assert!(!remember(&mut list, "/a".into(), true));
+        assert!(remember(&mut list, "/a".into(), false));
+        assert!(list.is_empty());
+    }
+}

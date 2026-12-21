@@ -24,6 +24,7 @@ use crate::note_view::{Mode, NoteEvent, NoteView};
 use crate::palette::Palette;
 use crate::text_field::{FieldEvent, TextField};
 
+mod folder_tree;
 mod outline;
 mod popup;
 mod recent_panel;
@@ -57,8 +58,7 @@ pub struct Workspace {
     recent: recent_panel::RecentList,
     outline: outline::OutlineState,
     folder: Option<PathBuf>,
-    tree: Option<crate::workspace_tree::Entry>,
-    expanded: HashSet<PathBuf>,
+    files: folder_tree::FolderState,
     filter: Entity<TextField>,
     find: Entity<TextField>,
     replace: Entity<TextField>,
@@ -181,7 +181,7 @@ impl Workspace {
             // GTK commits a typed zoom on Enter and when focus leaves.
             cx.on_blur(&zoom_focus, window, |this: &mut Self, window, cx| this.commit_zoom_field(window, cx)),
             cx.observe_window_appearance(window, |this: &mut Self, window, cx| this.refresh_palette(window, cx)),
-            cx.subscribe(&filter, |_, _, _: &FieldEvent, cx| cx.notify()),
+            cx.subscribe_in(&filter, window, Self::filter_event),
             cx.subscribe_in(&find, window, Self::find_event),
             cx.subscribe_in(&replace, window, Self::replace_event),
         ];
@@ -198,8 +198,7 @@ impl Workspace {
             recent: Default::default(),
             outline: Default::default(),
             folder: None,
-            tree: None,
-            expanded: HashSet::new(),
+            files: Default::default(),
             filter,
             find,
             replace,
@@ -671,8 +670,8 @@ impl Workspace {
                         let _ = this.update(cx, |this, cx| match found {
                             Some(Ok(path)) => {
                                 // A note the link just made shows in the folder list too.
-                                if let Some(folder) = this.folder.clone().filter(|folder| path.starts_with(folder) && this.tree.is_some()) {
-                                    this.set_folder(folder, cx);
+                                if this.folder.as_ref().is_some_and(|folder| path.starts_with(folder)) {
+                                    this.rescan_folder(cx);
                                 }
                                 this.open_path(&path, window, cx);
                                 if let Some(opened) = this.current().cloned() {
@@ -770,15 +769,7 @@ impl Workspace {
             let root = folder.clone();
             tab.update(cx, |view, _| view.workspace_root = Some(root));
         }
-        self.tree = None;
-        cx.spawn(async move |this, cx| {
-            let scanned = cx.background_executor().spawn(async move { crate::workspace_tree::Entry::scan(folder, || false) }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.tree = Some(scanned);
-                cx.notify();
-            });
-        })
-        .detach();
+        self.watch_folder(cx);
     }
 
     // ---- Find -----------------------------------------------------------------
@@ -1599,7 +1590,7 @@ impl Workspace {
                 cx.notify();
             })));
         let body = match tab {
-            SidebarTab::Folder => self.folder_list(cx),
+            SidebarTab::Folder => self.folder_list(window, cx),
             SidebarTab::Contents => self.contents_list(window, cx),
         };
         let recent = self.recent_panel(cx);
@@ -1641,105 +1632,6 @@ impl Workspace {
                     .on_click(|_, _, cx| cx.dispatch_action(&NewWindow)),
             )
             .child(self.resize_handle())
-            .into_any_element()
-    }
-
-    fn folder_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette.clone();
-        let filter = self.filter.read(cx).text.to_lowercase();
-        let folder_name = self.folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("No folder").into());
-        let current = self.current().and_then(|view| view.read(cx).path.clone());
-        let mut rows: Vec<AnyElement> = Vec::new();
-        if let Some(tree) = &self.tree {
-            let mut stack: Vec<(&crate::workspace_tree::Entry, usize)> = tree.children.iter().rev().map(|child| (child, 0)).collect();
-            while let Some((entry, depth)) = stack.pop() {
-                let is_dir = !entry.children.is_empty() || entry.path.is_dir();
-                let name = entry.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                if !filter.is_empty() && !is_dir && !name.to_lowercase().contains(&filter) {
-                    continue;
-                }
-                let open = is_dir && (self.expanded.contains(&entry.path) || !filter.is_empty());
-                let selected = current.as_deref() == Some(entry.path.as_path());
-                let path = entry.path.clone();
-                let row = div()
-                    .id(SharedString::from(format!("row-{}", entry.path.display())))
-                    .named(gpui::Role::TreeItem, name.clone())
-                    .aria_level(depth + 1)
-                    .aria_selected(selected)
-                    .when(is_dir, |d| d.aria_expanded(open))
-                    .ui_row()
-                    .items_center()
-                    .gap(px(10.0))
-                    .h(px(46.0))
-                    .ui_padding(px(8.0 + 20.0 * depth as f32), px(12.0))
-                    .rounded_full()
-                    .cursor_pointer()
-                    .text_size(crate::theme::ui(16.0))
-                    .when(selected, |d| d.bg(p.primary_container).text_color(p.on_primary_container).font_weight(FontWeight(650.0)))
-                    .when(!selected, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
-                    .when(is_dir, |d| d.child(svg().path("icons/CaretDown.svg").size(px(14.0)).text_color(p.muted).when(!open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(if crate::i18n::rtl() { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 }))))))
-                    .when(!is_dir, |d| d.child(div().w(px(14.0))))
-                    .child(svg().path(if is_dir { "icons/FolderOpen.svg" } else { "icons/File.svg" }).size(px(18.0)).text_color(if is_dir { p.tertiary } else { p.muted }))
-                    .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(name))
-                    .key_focus_keeping(p.primary)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        if is_dir {
-                            if !this.expanded.remove(&path) {
-                                this.expanded.insert(path.clone());
-                            }
-                            cx.notify();
-                        } else {
-                            this.open_path(&path, window, cx);
-                        }
-                    }));
-                rows.push(row.into_any_element());
-                if open {
-                    for child in entry.children.iter().rev() {
-                        stack.push((child, depth + 1));
-                    }
-                }
-            }
-        }
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
-            .child(
-                div()
-                    .ui_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .h(px(48.0))
-                    .px(px(14.0))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(p.outline)
-                    .relative()
-                    .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.muted))
-                    .child(self.filter.clone())
-                    .child(crate::focus_ring::field(&self.filter, 24.0, cx)),
-            )
-            .child(
-                div()
-                    .id("search-notes")
-                    .named(gpui::Role::Button, crate::i18n::tr("Search across notes"))
-                    .ui_row()
-                    .items_center()
-                    .gap(px(10.0))
-                    .h(px(44.0))
-                    .px(px(18.0))
-                    .rounded_full()
-                    .bg(p.secondary_container)
-                    .text_color(p.on_secondary_container)
-                    .cursor_pointer()
-                    .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.on_secondary_container))
-                    .child(crate::i18n::tr("Search across notes"))
-                    .key_focus(p.primary)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_search(window, cx))),
-            )
-            .child(div().id("tree").named(gpui::Role::Tree, crate::i18n::tr("Your files")).flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows))
             .into_any_element()
     }
 
