@@ -1696,69 +1696,94 @@ impl Workspace {
         let status = self.current().map(|view| view.read(cx).find_status()).unwrap_or_default();
         let loose = self.current().is_some_and(|view| view.read(cx).find_loose());
         let options = self.find_options;
-        let toggle = |id: &'static str, icon: &'static str, on: bool| {
-            let label = crate::i18n::tr(match id {
-                "case" => "Match case",
-                "word" => "Match whole word",
-                _ => "Regular Expression",
-            });
+        // `.find-bar button.find-option`: 44 px circles on the page's
+        // surface, the accent while on.
+        let option = |id: &'static str, icon: &'static str, label: &'static str, on: bool| {
+            let fill = if on { p.primary } else { p.surface };
+            let hover = if on { p.primary } else { p.surface.blend(Palette::alpha(p.text, 0.1)) };
+            let ink = if on { p.on_primary } else { p.text };
             div()
                 .id(id)
                 .named(gpui::Role::Button, label)
-                .aria_toggled(gpui::Toggled::from(on))
-                .size(px(36.0))
+                .flex_none()
+                .size(px(44.0))
                 .ui_row()
                 .items_center()
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .when(on, |d| d.bg(p.primary_container))
-                .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
-                .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(18.0)).text_color(if on { p.on_primary_container } else { p.text }))
+                .bg(fill)
+                .hover(move |s| s.bg(hover))
+                .child(crate::chrome::icon(icon, 20.0).text_color(ink))
+                .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into())).into())
+                .key_focus(p.primary)
         };
-        let field_box = |child: Entity<TextField>| div().ui_row().items_center().h(px(42.0)).w(px(300.0)).px(px(16.0)).rounded_full().bg(p.surface_high).relative().child(child);
+        // The Replace pills (`.find-option.find-text`).
+        let pill = |id: &'static str, label: &'static str| {
+            let hover = p.surface.blend(Palette::alpha(p.text, 0.1));
+            div()
+                .id(id)
+                .named(gpui::Role::Button, label)
+                .flex_none()
+                .h(px(44.0))
+                .px(px(16.0))
+                .ui_row()
+                .items_center()
+                .rounded_full()
+                .cursor_pointer()
+                .bg(p.surface)
+                .hover(move |s| s.bg(hover))
+                .child(label)
+                .key_focus(p.primary)
+        };
+        let field_box = |child: Entity<TextField>| div().ui_row().items_center().flex_1().min_w(px(0.0)).h(px(44.0)).px(px(14.0)).rounded(px(14.0)).bg(p.surface).border_1().border_color(p.outline).relative().child(child);
+        let tr = crate::i18n::tr;
         let mut bar = div()
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .p(px(10.0))
-            .rounded(px(26.0))
-            .bg(p.surface_low)
+            .p(px(14.0))
+            .rounded(px(24.0))
+            .bg(p.surface_high)
             .border_1()
-            .border_color(Palette::alpha(p.outline, 0.7))
-            .shadow_lg()
+            .border_color(p.outline)
+            .shadow(Palette::drop_shadow(6.0, 24.0, 0.34))
+            .text_color(p.text)
+            .text_size(crate::theme::ui(16.0))
             .child(
                 div()
                     .ui_row()
                     .items_center()
-                    .gap(px(6.0))
-                    .child(field_box(self.find.clone()).child(crate::focus_ring::field(&self.find, 21.0, cx)))
+                    .gap(px(7.0))
+                    .child(field_box(self.find.clone()).child(crate::focus_ring::field(&self.find, 14.0, cx)))
                     .child(find_status_chip(status, loose, &p))
-                    .child(toggle("case", "MatchCase", options.case).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(0, cx))))
-                    .child(toggle("word", "WholeWord", options.word).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(1, cx))))
-                    .child(toggle("regex", "Regex", options.regex).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(2, cx))))
-                    .child(crate::chrome::icon_button("find-prev", "FindPrevious", crate::i18n::tr("Previous match (Shift+Enter)"), &p, crate::chrome::act(cx, |this, _, cx| {
+                    .child(option("find-prev", "FindPrevious", tr("Previous match (Shift+Enter)"), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if !this.flush_find(cx) {
                             if let Some(view) = this.current().cloned() {
                                 view.update(cx, |view, cx| view.find_step(false, cx));
                             }
                         }
                     })))
-                    .child(crate::chrome::icon_button("find-next", "FindNext", crate::i18n::tr("Next match (Enter)"), &p, crate::chrome::act(cx, |this, _, cx| {
+                    .child(option("find-next", "FindNext", tr("Next match (Enter)"), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if !this.flush_find(cx) {
                             if let Some(view) = this.current().cloned() {
                                 view.update(cx, |view, cx| view.find_step(true, cx));
                             }
                         }
                     })))
-                    .child(crate::chrome::icon_button("find-replace", "FindReplace", crate::i18n::tr("Replace"), &p, crate::chrome::act(cx, |this, window, cx| {
+                    .child(option("case", "MatchCase", tr("Match case"), options.case).aria_toggled(gpui::Toggled::from(options.case)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(0, cx))))
+                    // Whole word and regular expression show only while on
+                    // (Alt+W, Alt+R), as GTK's.
+                    .when(options.word, |d| d.child(option("word", "WholeWord", tr("Match whole word"), true).aria_toggled(gpui::Toggled::from(true)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(1, cx)))))
+                    .when(options.regex, |d| d.child(option("regex", "Regex", tr("Regular expression"), true).aria_toggled(gpui::Toggled::from(true)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(2, cx)))))
+                    .child(option("find-replace", "FindReplace", tr("Find and replace"), self.replace_open).aria_toggled(gpui::Toggled::from(self.replace_open)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.replace_open = !this.replace_open;
                         if this.replace_open {
                             this.markdown_for_replace(window, cx);
                         }
                         cx.notify();
                     })))
-                    .child(crate::chrome::icon_button("find-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, window, cx| this.close_find(window, cx)))),
+                    .child(option("find-close", "X", tr("Close search (Esc)"), false).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_find(window, cx)))),
             );
         // Replace edits the Markdown: its row shows only where the Markdown
         // is (Source, Split), as GTK's.
@@ -1768,16 +1793,16 @@ impl Workspace {
                 div()
                     .ui_row()
                     .items_center()
-                    .gap(px(6.0))
-                    .child(field_box(self.replace.clone()).child(crate::focus_ring::field(&self.replace, 21.0, cx)))
-                    .child(crate::chrome::text_button("replace-one", crate::i18n::tr("Replace"), &p, crate::chrome::act(cx, |this, _, cx| {
+                    .gap(px(7.0))
+                    .child(field_box(self.replace.clone()).child(crate::focus_ring::field(&self.replace, 14.0, cx)))
+                    .child(pill("replace-one", tr("Replace")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         let with = this.replace.read(cx).text.clone();
                         this.flush_find(cx);
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.replace(&with, false, cx));
                         }
                     })))
-                    .child(crate::chrome::text_button("replace-all", crate::i18n::tr("Replace all"), &p, crate::chrome::act(cx, |this, _, cx| {
+                    .child(pill("replace-all", tr("Replace all")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         let with = this.replace.read(cx).text.clone();
                         this.flush_find(cx);
                         if let Some(view) = this.current().cloned() {
@@ -1786,9 +1811,8 @@ impl Workspace {
                     }))),
             );
         }
-        if !crate::theme::expressive() { return bar.into_any_element(); }
-        bar.with_animation("find-in", Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta).mt(px(-14.0 * (1.0 - delta))))
-            .into_any_element()
+        // GTK shows the card at once: no entrance.
+        bar.into_any_element()
     }
 }
 
@@ -1878,7 +1902,17 @@ impl Focusable for Workspace {
 /// The study bar's height and slide (GTK: 56 px, a 220 ms slide down),
 /// and how near the top edge the pointer brings it in.
 const STUDY_BAR: f32 = 56.0;
-const FIND_GAP: f32 = 14.0;
+const FIND_GAP: f32 = 12.0;
+
+/// The find card's natural width, as GTK's: a 40-character entry, the
+/// status and its round buttons (`toggles`: whole word and regex, shown
+/// only while on) 7 px apart, inside 14 px padding and a 1 px border.
+fn find_bar_width(toggles: usize) -> f32 {
+    const ENTRY: f32 = 390.0;
+    const STATUS: f32 = 70.0;
+    let buttons = (5 + toggles) as f32;
+    2.0 * (14.0 + 1.0) + ENTRY + 7.0 + STATUS + buttons * (7.0 + 44.0)
+}
 
 /// The Find bar's top edge, below the study bar's visible part when the
 /// window is in study full screen (`study` is how far the bar has slid in).
@@ -1887,11 +1921,11 @@ fn find_top(study: Option<f32>) -> f32 {
 }
 const STUDY_SLIDE_MS: f32 = 220.0;
 
-/// The find bar's height: 10 px padding and a 1 px border around a row of
-/// 44 px buttons, and the 42 px replace row 8 px under it when shown.
+/// The find bar's height: 14 px padding and a 1 px border around a row of
+/// 44 px controls, and the replace row 8 px under it when shown.
 fn find_bar_height(replace_row: bool) -> f32 {
-    let rows = if replace_row { 44.0 + 8.0 + 42.0 } else { 44.0 };
-    rows + 2.0 * 10.0 + 2.0
+    let rows = if replace_row { 44.0 + 8.0 + 44.0 } else { 44.0 };
+    rows + 2.0 * 14.0 + 2.0
 }
 
 /// The note's top inset while the find bar is open: the bar's top, its
@@ -2225,7 +2259,20 @@ impl Render for Workspace {
                             .child(div().absolute().left_0().right_0().bottom_0().top(px(note_top)).children(note).children(note_ring))
                             // `occlude`: a click in the bar (e.g. into "Replace with") must not
                             // also reach the note under it and move its caret.
-                            .children(find.map(|bar| div().id("find-bar").occlude().absolute().top(px(find_y)).ui_end(px(24.0)).child(bar))),
+                            // Centred over the note, 24 px clear of its sides.
+                            .children(find.map(|bar| {
+                                let options = self.find_options;
+                                let width = find_bar_width(usize::from(options.word) + usize::from(options.regex));
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .right_0()
+                                    .top(px(find_y))
+                                    .px(px(24.0))
+                                    .flex()
+                                    .justify_center()
+                                    .child(div().id("find-bar").occlude().w(px(width)).max_w_full().min_w(px(0.0)).child(bar))
+                            })),
                     )
                     // Intercept outside taps only while the drawer overlays
                     // the note. Docked sidebars leave the editor interactive.
@@ -3257,7 +3304,7 @@ fn late_links_are_dropped() {
 /// a cooler pill that matches their wash, with GTK's tooltip
 /// (`.find-status.loose`).
 fn find_status_chip(status: String, loose: bool, p: &Palette) -> AnyElement {
-    let chip = div().id("find-status").named(gpui::Role::Status, status.clone()).live().min_w(px(70.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted)
+    let chip = div().id("find-status").named(gpui::Role::Status, status.clone()).live().flex_none().min_w(px(70.0)).px(px(5.0)).text_color(p.muted)
         .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))).child(status);
     if !loose {
         return chip.into_any_element();
@@ -3277,18 +3324,24 @@ fn find_status_chip(status: String, loose: bool, p: &Palette) -> AnyElement {
 
 #[test]
 fn the_note_starts_below_the_find_bar() {
-    assert_eq!(find_inset(find_top(None), false), 14.0 + 66.0 + 8.0);
-    assert_eq!(find_inset(find_top(None), true), 14.0 + 116.0 + 8.0);
+    assert_eq!(find_inset(find_top(None), false), 12.0 + 74.0 + 8.0);
+    assert_eq!(find_inset(find_top(None), true), 12.0 + 126.0 + 8.0);
     // It follows the study bar sliding in.
-    assert_eq!(find_inset(find_top(Some(1.0)), false), 14.0 + 56.0 + 66.0 + 8.0);
+    assert_eq!(find_inset(find_top(Some(1.0)), false), 12.0 + 56.0 + 74.0 + 8.0);
+}
+
+#[test]
+fn the_find_card_grows_with_the_toggles_that_are_on() {
+    assert_eq!(find_bar_width(0), 752.0);
+    assert_eq!(find_bar_width(2), 854.0);
 }
 
 #[test]
 fn find_bar_clears_the_study_bar() {
-    assert_eq!(find_top(None), 14.0);
-    assert_eq!(find_top(Some(0.0)), 14.0);
-    assert_eq!(find_top(Some(0.5)), 14.0 + 28.0);
-    assert_eq!(find_top(Some(1.0)), 14.0 + 56.0);
+    assert_eq!(find_top(None), 12.0);
+    assert_eq!(find_top(Some(0.0)), 12.0);
+    assert_eq!(find_top(Some(0.5)), 12.0 + 28.0);
+    assert_eq!(find_top(Some(1.0)), 12.0 + 56.0);
 }
 
 #[test]
