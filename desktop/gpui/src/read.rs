@@ -1537,7 +1537,7 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     let markdown = rows.first().and_then(|row| row.source_start)
         .and_then(|at| smd_document::table_source(&builder.markdown, at))
         .unwrap_or_else(|| table_markdown(rows));
-    let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.55), header_fill: palette.surface_high, markdown: markdown.into() };
+    let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.8), header_fill: palette.surface_high, markdown: markdown.into() };
     for row in rows {
         let mut cells = Vec::new();
         for (column, runs) in crate::layout::cells(&row.runs).into_iter().enumerate() {
@@ -1547,7 +1547,7 @@ fn table(builder: &mut Builder, rows: &[Block]) {
             let mut base = builder.cx.body();
             base.size = em * 0.94;
             if row.table_header {
-                base.weight = FontWeight(700.0);
+                base.weight = FontWeight(650.0);
             }
             let mut pieces = Vec::new();
             for run in &runs {

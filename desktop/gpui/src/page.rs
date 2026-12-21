@@ -9,6 +9,7 @@ use std::ops::Range;
 use gpui::{point, px, size, App, Bounds, Hsla, Pixels, Point, SharedString, Window};
 
 use crate::richtext::{self, BoxContent, Layout, Paragraph};
+use smd_document::table_layout::{table_column_widths, ColumnMeasure};
 
 #[derive(Clone)]
 pub enum CardKind {
@@ -47,6 +48,8 @@ pub struct Table {
     pub markdown: SharedString,
 }
 
+/// GTK's table corner; no outer stroke, rows divided, no column lines.
+pub const TABLE_RADIUS: f32 = 16.0;
 /// The Copy button's side, and its inset from a table's top-right corner.
 pub const TABLE_COPY: f32 = 30.0;
 const TABLE_COPY_INSET: f32 = 6.0;
@@ -598,8 +601,8 @@ pub struct PageLayout {
 pub const CARD_PAD: f32 = 16.0;
 /// GTK's picture frame corner.
 pub const FRAME_RADIUS: f32 = 12.0;
-const CELL_PAD_X: f32 = 14.0;
-const CELL_PAD_Y: f32 = 9.0;
+pub(crate) const CELL_PAD_X: f32 = 12.0;
+pub(crate) const CELL_PAD_Y: f32 = 9.0;
 /// Fixed icon and gap in both Read and Live, independent of text zoom.
 pub const CALLOUT_TITLE_INSET: f32 = 36.0;
 
@@ -958,28 +961,33 @@ pub fn fit(natural: (f32, f32), width: f32) -> (f32, f32) {
 
 fn layout_table(table: &Table, width: f32, start: usize, window: &mut Window) -> (Vec<(f32, f32)>, Vec<(f32, f32, Vec<Layout>)>, f32) {
     let columns = table.rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
-    // Natural widths: each column's widest cell laid out without wrapping.
-    let mut natural = vec![0.0f32; columns];
-    let mut minimum = vec![0.0f32; columns];
+    // Each column as the shared rule measures it: the longest cell on one
+    // line, its longest word (GTK's 76 to 260 px at 16 px) and its widest
+    // formula or picture, which never shrinks.
+    let mut measures = vec![ColumnMeasure { longest_word: 0.0, widest_object: 0.0, one_line: 0.0 }; columns];
+    let mut em = 16.0f32;
     for row in &table.rows {
         for (column, cell) in row.iter().enumerate() {
             let layout = richtext::layout(&cell.paragraph, 10_000.0, start, window);
             let used = layout.lines.iter().map(|l| l.fragments.last().map_or(0.0, |f| f.x + f.width)).fold(0.0, f32::max);
-            natural[column] = natural[column].max(used + 2.0 * CELL_PAD_X);
-            // GTK's word cap: a word wider than about 16 em (260 px at
-            // 16 px) breaks by characters; a formula or picture never
-            // shrinks, so the table scrolls instead.
-            let cap = 16.25 * cell.paragraph.empty_size.max(1.0);
+            em = cell.paragraph.empty_size.max(1.0);
+            let measure = &mut measures[column];
+            measure.one_line = measure.one_line.max(used + 2.0 * CELL_PAD_X);
             for fragment in layout.lines.iter().flat_map(|line| &line.fragments) {
-                let width = match fragment.kind {
-                    richtext::FragmentKind::Text { .. } => fragment.width.min(cap),
-                    _ => fragment.width,
-                };
-                minimum[column] = minimum[column].max(width + 2.0 * CELL_PAD_X);
+                let padded = fragment.width + 2.0 * CELL_PAD_X;
+                match fragment.kind {
+                    richtext::FragmentKind::Text { .. } => {
+                        let word = padded.clamp(76.0 * em / 16.0, 260.0 * em / 16.0);
+                        measure.longest_word = measure.longest_word.max(word);
+                    }
+                    _ => measure.widest_object = measure.widest_object.max(padded),
+                }
             }
         }
     }
-    let widths = table_widths(&natural, &minimum, width);
+    // GTK's `balance`: the one rule every Reze reader shares (it scrolls
+    // sideways when even the least widths do not fit).
+    let (widths, _) = table_column_widths(&measures, width, em);
     let mut x = 0.0;
     let mut placed_columns = Vec::with_capacity(columns);
     for w in &widths {
@@ -1613,11 +1621,10 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let x0 = placed.x - shift;
                 let mask = (overflow > 0.0).then(|| gpui::ContentMask { bounds: window_of(placed) });
                 window.with_content_mask(mask, |window| {
-                    let frame = Bounds::new(at(x0, placed.y), size(px(total_w), px(total_h)));
                     for (row_index, (top, h, cells)) in rows.iter().enumerate() {
                         let header = table.rows[row_index].first().is_some_and(|cell| cell.header);
                         if header {
-                            let radius = px(14.0);
+                            let radius = px(TABLE_RADIUS);
                             let top_radius = if row_index == 0 { radius } else { px(0.0) };
                             let bottom_radius = if row_index + 1 == rows.len() { radius } else { px(0.0) };
                             let header = Bounds::new(at(x0, placed.y + top), size(px(total_w), px(*h)));
@@ -1638,7 +1645,6 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                             richtext::paint(cell, at(x0 + left + CELL_PAD_X, placed.y + top + CELL_PAD_Y), clip, window, cx);
                         }
                     }
-                    window.paint_quad(gpui::outline(frame, table.border, gpui::BorderStyle::Solid).corner_radii(px(14.0)));
                     if overflow > 0.0 {
                         let shown = wide.indicator.filter(|(shown_at, _)| *shown_at == index).map_or(0.0, |(_, shown)| shown);
                         paint_wide_edges(window_of(placed), total_h, shift, overflow, backdrop(page, item, wide.paper), wide.accent, shown, window);
@@ -1739,37 +1745,13 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
     assert_eq!(layout.task_at(&page, point(20.0, 80.0), true), Some((40, true)));
 }
 
-/// Reserve the widest word or formula before distributing room for prose.
-/// When even those cannot all fit, every column keeps its minimum and the
-/// table scrolls sideways (GTK's `balance` + `wide::make`): cells are never
-/// squashed below a word or formula.
-fn table_widths(natural: &[f32], minimum: &[f32], width: f32) -> Vec<f32> {
-    let total: f32 = natural.iter().sum();
-    if total <= width { return natural.to_vec(); }
-    let needed: f32 = minimum.iter().sum();
-    if needed > width {
-        return minimum.iter().map(|min| min.max(2.0 * CELL_PAD_X + 10.0)).collect();
-    }
-    let fraction = (width - needed) / (total - needed);
-    minimum.iter().zip(natural).map(|(min, max)| min + (max - min) * fraction).collect()
-}
-
 #[test]
 fn narrow_table_keeps_words_and_formulas_whole_and_scrolls() {
-    // DSA's tree table has short task labels next to wide recurrences:
-    // they keep their minimums and the table scrolls (never squashed).
-    assert_eq!(table_widths(&[300.0, 960.0], &[166.0, 510.0], 510.0), [166.0, 510.0]);
-    assert_eq!(table_widths(&[900.0, 240.0, 800.0], &[500.0, 90.0, 450.0], 510.0), [500.0, 90.0, 450.0]);
-    let natural = [96.0, 225.0, 960.0];
-    let minimum = [96.0, 134.0, 180.0];
-    for width in [160.0, 410.0, 515.0] {
-        let widths = table_widths(&natural, &minimum, width);
-        // Columns that fit fill the column exactly; ones that cannot keep
-        // their minimums.
-        assert!((widths.iter().sum::<f32>() - width.max(410.0)).abs() < 0.01);
-        for (w, min) in widths.iter().zip(minimum) { assert!(*w >= min); }
-        assert_eq!(widths[0], 96.0);
-    }
+    let measure = |word: f32, object: f32, line: f32| ColumnMeasure { longest_word: word, widest_object: object, one_line: line };
+    // A wide recurrence keeps its size: the table scrolls.
+    let (widths, scroll) = table_column_widths(&[measure(166.0, 0.0, 300.0), measure(90.0, 510.0, 960.0)], 510.0, 16.0);
+    assert!(scroll);
+    assert!(widths[0] >= 166.0 && widths[1] >= 510.0, "{widths:?}");
 }
 
 #[test]

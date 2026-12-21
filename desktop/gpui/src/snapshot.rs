@@ -321,7 +321,6 @@ pub fn table_svg(page: &Page, layout: &PageLayout, index: usize, palette: &crate
 /// A laid-out table with its top left at (`x`, `y`).
 fn table_shape(svg: &mut String, table: &crate::page::Table, columns: &[(f32, f32)], rows: &[(f32, f32, Vec<Layout>)], x: f32, y: f32, ink: Hsla) {
     let total_w = columns.last().map_or(0.0, |(left, w)| left + w);
-    let total_h = rows.last().map_or(0.0, |(row_top, h, _)| row_top + h);
     for (row_index, (row_top, h, cells)) in rows.iter().enumerate() {
         if table.rows[row_index].first().is_some_and(|cell| cell.header) {
             rect(svg, x, y + row_top, total_w, *h, table.header_fill, 0.0);
@@ -331,14 +330,9 @@ fn table_shape(svg: &mut String, table: &crate::page::Table, columns: &[(f32, f3
         }
         for (column, cell) in cells.iter().enumerate() {
             let source = table.rows[row_index].get(column).map(|cell| &cell.paragraph);
-            paragraph(svg, cell, source, x + columns[column].0 + 14.0, y + row_top + 9.0, ink);
+            paragraph(svg, cell, source, x + columns[column].0 + crate::page::CELL_PAD_X, y + row_top + crate::page::CELL_PAD_Y, ink);
         }
     }
-    for (column_left, _) in columns.iter().skip(1) {
-        rect(svg, x + column_left, y, 1.0, total_h, table.border, 0.0);
-    }
-    let (stroke, alpha) = color(table.border);
-    let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{total_w:.1}" height="{total_h:.1}" fill="none" stroke="{stroke}" stroke-opacity="{alpha:.3}"/>"#, x + 0.5, y + 0.5);
 }
 
 /// Draw `svg` at `scale`, with the app's own fonts, as PNG or JPEG bytes,
