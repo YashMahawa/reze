@@ -10,7 +10,7 @@ use crate::i18n::UiLayout;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{div, px, svg, Animation, AnimationExt, AnyElement, ClickEvent, Context, FontWeight, SharedString, Window};
+use gpui::{div, px, svg, Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Window};
 use serde_json::{json, Value};
 
 use crate::motion;
@@ -162,6 +162,11 @@ fn section(p: &Palette, title: &str, intro: &str, cards: Vec<AnyElement>) -> Any
         .into_any_element()
 }
 
+/// A helper line inside a card, under its control (GTK's `settings::note`).
+fn note(p: &Palette, text: &'static str) -> Div {
+    div().px(px(20.0)).pb(px(16.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(text)
+}
+
 fn card(p: &Palette, title: &str, body: impl IntoElement) -> AnyElement {
     div()
         .flex()
@@ -254,17 +259,16 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
                     if next != current {
                         save("accent", json!(next), cx, true);
                         this.settings_changed(window, cx);
+                        if crate::theme_controls::kind(id) == crate::theme_controls::Kind::Cat {
+                            crate::theme_controls::meow();
+                        }
                     } else {
                         cx.notify();
                     }
                 })),
         );
     }
-    let accent_name = if custom_seed.is_some() {
-        crate::i18n::tr("Custom")
-    } else {
-        crate::theme::ACCENTS.iter().find(|(id, _)| *id == accent).map_or(crate::i18n::tr("Custom"), |(_, label)| crate::i18n::tr(label))
-    };
+    let caption = crate::theme_controls::caption(&accent);
     let picker = custom_seed.filter(|_| !themed).map(|seed| workspace.seed_picker(seed, cx));
     let weak = cx.entity().downgrade();
     let motion_tile = div()
@@ -286,7 +290,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         .flex_col()
         .gap(px(10.0))
         .child(swatches)
-        .child(div().text_color(p.muted).child(accent_name.to_owned()))
+        .child(div().text_color(p.muted).child(caption))
         .children(picker)
         .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
             "Each color tints the whole app, paper included. System follows your desktop accent; multicolor palettes add a quiet background pattern.",
@@ -929,6 +933,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
                 .ui_row()
                 .child(crate::chrome::text_button("font-import", crate::i18n::tr("Import font…"), p, crate::chrome::act(cx, |this, window, cx| this.import_font(window, cx)))),
         )
+        .child(note(p, crate::i18n::tr("TTF and OTF fonts stay private to the app and also appear in PDF export and sharing.")))
         .into_any_element();
     let adjustment = |_: &'static str, control: AnyElement| {
         div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(control).into_any_element()
@@ -960,7 +965,14 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
         vec![
             font_card,
             adjustment("Text size", size_row),
-            adjustment("Reading width", width_row),
+            div()
+                .w_full()
+                .rounded(px(22.0))
+                .overflow_hidden()
+                .bg(p.surface_low)
+                .child(width_row)
+                .child(note(p, crate::i18n::tr("Adapts to this window and fullscreen, without a fixed pixel limit.")))
+                .into_any_element(),
             lock_card,
             refit_card,
             breaks_card,

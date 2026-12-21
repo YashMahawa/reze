@@ -219,6 +219,74 @@ pub fn swatch(id: &str, chosen: bool, dark: bool, p: &Palette) -> Div {
         .child(face)
 }
 
+/// The line under the swatches (GTK's `Swatches::mark`): the chosen
+/// colour's name and what kind of theme it is.
+pub fn caption(id: &str) -> String {
+    use crate::i18n::tr;
+    let label = crate::theme::ACCENTS.iter().find(|(known, _)| *known == id).map_or("Custom", |(_, label)| label);
+    // A hex seed is the Custom swatch.
+    let kind = if seed::seed_of(id).is_some() { Kind::Custom } else { kind(id) };
+    let label = if kind == Kind::Custom { "Custom" } else { label };
+    let kind = match kind {
+        Kind::System => tr("Follows your desktop"),
+        Kind::Reze => tr("Reze palette"),
+        Kind::Mono => tr("Material palette from one color"),
+        Kind::Multi => tr("Multicolor palette"),
+        Kind::Cat => tr("Cozy cats behind your notes"),
+        Kind::Custom => tr("Your own color"),
+    };
+    format!("{} · {kind}", tr(label))
+}
+
+#[test]
+fn captions_name_the_colour_and_its_kind() {
+    assert_eq!(caption("red"), "Reze red · Reze palette");
+    assert_eq!(caption("#336699"), "Custom · Your own color");
+    assert_eq!(caption("lazy-sunday"), "Lazy Sunday · Cozy cats behind your notes");
+}
+
+/// The meow GTK, AppKit and Windows play when the Lazy Sunday cats arrive.
+const MEOW: &[u8] = include_bytes!("../../windows-native/src/meow.wav");
+
+/// One short meow, played by the system; silent when nothing can play it.
+#[cfg(windows)]
+pub fn meow() {
+    #[link(name = "winmm")]
+    extern "system" {
+        fn PlaySoundW(sound: *const u16, module: *mut std::ffi::c_void, flags: u32) -> i32;
+    }
+    // SND_ASYNC | SND_NODEFAULT | SND_MEMORY.
+    // SAFETY: the sound is a whole WAV file that lives as long as the program.
+    unsafe { PlaySoundW(MEOW.as_ptr().cast(), std::ptr::null_mut(), 0x0007) };
+}
+
+#[cfg(not(windows))]
+pub fn meow() {
+    // The desktop's event sounds switched off (GTK's `gtk-enable-event-sounds`).
+    let silenced = std::env::var_os("HOME")
+        .and_then(|home| std::fs::read_to_string(PathBuf::from(home).join(".config/gtk-4.0/settings.ini")).ok())
+        .and_then(|text| crate::gtk_ini::get(&text, "Settings", "gtk-enable-event-sounds"))
+        .is_some_and(|value| value == "0" || value.eq_ignore_ascii_case("false"));
+    if silenced {
+        return;
+    }
+    let Some(path) = crate::youtube::cache_root().map(|root| root.join("reze/meow.wav")) else { return };
+    std::thread::spawn(move || {
+        if !path.is_file() {
+            let written = path.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_ok()) && std::fs::write(&path, MEOW).is_ok();
+            if !written {
+                return;
+            }
+        }
+        let players: &[&str] = if cfg!(target_os = "macos") { &["afplay"] } else { &["pw-play", "paplay", "aplay"] };
+        for player in players {
+            if std::process::Command::new(player).arg(&path).status().is_ok_and(|status| status.success()) {
+                break;
+            }
+        }
+    });
+}
+
 /// The preset themes GTK bundles.
 pub fn presets() -> &'static [Value] {
     static PRESETS: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
