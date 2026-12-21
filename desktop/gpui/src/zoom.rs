@@ -45,6 +45,35 @@ pub fn glide(current: f32, goal: f32, ms: f32) -> f32 {
     }
 }
 
+/// The page point a zoom gesture holds still: an item, how far down inside
+/// it, and how far into the whitespace beside it (at 100 %). It outlives
+/// relayouts, so preview and settled page agree on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Held {
+    pub item: usize,
+    inside: f32,
+    gap: f32,
+}
+
+impl Held {
+    /// The point at `y`, in an item at `top`, `height` tall, laid out at `zoom`.
+    pub fn take(item: usize, top: f32, height: f32, y: f32, zoom: f32) -> Self {
+        let height = height.max(0.0);
+        let offset = y - top;
+        let inside = offset.clamp(0.0, height);
+        let gap = offset - inside;
+        // The margin above the first item is the page's own: it never scales.
+        let gap = if item == 0 && gap < 0.0 { gap } else { gap / zoom };
+        Self { item, inside: inside / height.max(1.0), gap }
+    }
+
+    /// Where the point is once that item sits at `top`, `height` tall, at `zoom`.
+    pub fn place(&self, top: f32, height: f32, zoom: f32) -> f32 {
+        let scale = if self.item == 0 && self.gap < 0.0 { 1.0 } else { zoom };
+        top + self.inside * height.max(1.0) + self.gap * scale
+    }
+}
+
 /// Settings › Reading › "Re-fit the page when zoomed out" (GTK's
 /// `[Reading] ZoomOutReflow`), off by default: zoom magnifies the page
 /// like a PDF. The key it is saved under.

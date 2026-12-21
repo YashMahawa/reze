@@ -142,7 +142,8 @@ impl Preview {
     pub fn build(
         source: &Page,
         old: &PageLayout,
-        scroll: f32,
+        held: crate::zoom::Held,
+        zoom: f32,
         centre: f32,
         height: f32,
         width: f32,
@@ -150,12 +151,13 @@ impl Preview {
         ratio: f32,
         window: &mut Window,
     ) -> Option<Self> {
-        let y = scroll + centre;
-        let index = old.item_at(y)?;
-        let anchor = &old.items[index];
+        let index = held.item;
+        let anchor = old.items.get(index)?;
+        let y = held.place(anchor.y, anchor.height, zoom);
         // Zooming out can shrink both the type and the number of wrapped
         // lines. Include an extra screen of context around the anchor.
-        let extent = height.max(200.0) / ratio.min(1.0).powi(2);
+        // Zoomed in, less of the page shows: shape no more than that.
+        let extent = height.max(200.0) / if ratio > 1.0 { ratio } else { ratio * ratio };
         let range = old.visible_items(y - extent, y + extent);
         let first_item = range.start;
         let local = index.checked_sub(first_item)?;
@@ -169,12 +171,10 @@ impl Preview {
             .collect();
         layout.shift = shift;
         let item = layout.items.get(local)?;
-        let scroll = if scroll == 0.0 {
-            0.0
-        } else {
-            (anchor.reflow_y(item, y) - centre)
-                .clamp(0.0, (layout.height - height).max(0.0))
-        };
+        let scroll = (held.place(item.y, item.height, zoom * ratio) - centre)
+            .min((layout.height - height).max(0.0));
+        // A slice further down may start above its own first item.
+        let scroll = if first_item == 0 { scroll.max(0.0) } else { scroll };
         Some(Self {
             first_item,
             page,

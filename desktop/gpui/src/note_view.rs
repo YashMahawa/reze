@@ -110,6 +110,8 @@ pub struct Pane {
     /// and the zoom last painted: a zoom keeps the point under the pointer
     /// in place sideways too, as a PDF viewer's.
     zoom_anchor_x: Option<f32>,
+    /// The page point the gesture holds, and how far down the pane.
+    zoom_hold: Option<(crate::zoom::Held, f32)>,
     painted_zoom: Option<f32>,
     /// The page's sideways travel each way (0 while it fits), as last
     /// painted, and a middle-button pan or horizontal scrollbar drag in
@@ -2887,6 +2889,8 @@ impl NoteView {
             pane.scroll = (drag.scroll - dy).clamp(0.0, max);
         }
         pane.pan_x = pane.pan_x.clamp(-pane.pan_limit, pane.pan_limit);
+        pane.zoom_hold = None;
+        pane.preview = None;
         if !drag.bar && self.visible_mode() == Mode::Split && crate::settings::split_scroll_sync() {
             self.sync_split(kind);
         }
@@ -2915,6 +2919,7 @@ impl NoteView {
                 self.zoom_focus(kind, event.position);
             }
             Moved if event.delta.is_finite() && event.delta != 0.0 => {
+                self.zoom_focus(kind, event.position);
                 let start = *self.pinch_start.get_or_insert(self.zoom);
                 let next = crate::zoom::clamp(pinch_delta(start, self.shown_zoom(), event.delta));
                 self.preview_zoom = Some(next);
@@ -2952,10 +2957,12 @@ impl NoteView {
                 // Accumulate sub-percent touchpad deltas before snapping. Only
                 // the last event in a burst rebuilds the full document.
                 self.wheel_settle = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(Duration::from_millis(130)).await;
+                    // GTK's settle delay: a resting finger does not rebuild.
+                    cx.background_executor().timer(Duration::from_millis(220)).await;
                     let _ = this.update(cx, |view, cx| {
                         let zoom = snap_zoom(view.zoom, view.shown_zoom());
                         view.preview_zoom = None;
+                        view.wheel_settle = None;
                         view.commit_zoom(zoom, cx);
                         cx.notify();
                     });
@@ -2980,6 +2987,8 @@ impl NoteView {
         // A page magnified past the pane scrolls sideways, centre lock or
         // not (GTK): the lock centres it again at the next zoom.
         pane.pan_x += dx;
+        pane.zoom_hold = None;
+        pane.preview = None;
         let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(pane.viewport.size.height)).max(0.0);
         pane.scroll = (pane.scroll - delta).clamp(0.0, max);
         pane.scroll_target = None;
@@ -4527,18 +4536,44 @@ impl Element for PageElement {
             pane.overflow = overflow;
             limit = limit.max(overflow);
             let pinching = view.pinch_start.is_some();
+            let gesture = preview.is_some() || pinching || view.wheel_settle.is_some() || view.zoom_glide.is_some();
+            let zoom = view.zoom;
             let shown_zoom = view.shown_zoom();
             let pane = view.pane_mut(kind);
+            let height = f32::from(bounds.size.height) - 2.0 * TOP_PAD;
             if let Some(ratio) = preview {
                 if pane.preview.as_ref().is_none_or(|old| old.ratio != ratio || old.layout.width != column) {
-                    let height = f32::from(bounds.size.height) - 2.0 * TOP_PAD;
-                    let centre = pane.zoom_focus.unwrap_or(height * 0.5);
+                    // Without a pointer, GTK's focus: the top, else 35 % down.
+                    let centre = pane.zoom_focus.or(pane.zoom_hold.map(|(_, at)| at))
+                        .unwrap_or(if pane.scroll < 1.0 { -TOP_PAD } else { height * 0.35 });
+                    // The same spot keeps its point; a new one takes what is
+                    // on screen there now.
+                    let held = match pane.zoom_hold {
+                        Some((held, at)) if (at - centre).abs() < 0.5 => Some(held),
+                        _ => match &pane.preview {
+                            Some(old) => hold_at(&old.layout, old.first_item, old.scroll + centre, zoom * old.ratio),
+                            None => hold_at(&pane.layout, 0, pane.scroll + centre, zoom),
+                        },
+                    };
+                    pane.zoom_hold = held.map(|held| (held, centre));
                     let room = pane.wide_room * ratio;
-                    pane.preview = crate::zoom_preview::Preview::build(&pane.page, &pane.layout, pane.scroll, centre, height, column, room, ratio, window);
+                    pane.preview = held.and_then(|held| {
+                        crate::zoom_preview::Preview::build(&pane.page, &pane.layout, held, zoom, centre, height, column, room, ratio, window)
+                    });
                 }
             } else {
                 pane.preview = None;
-                if !pinching { pane.zoom_focus = None; }
+            }
+            // The settled page follows the held point too: nothing moves on
+            // release, and a scroll mid-gesture starts from what is shown.
+            if let Some((held, centre)) = pane.zoom_hold {
+                if let Some(item) = pane.layout.items.get(held.item) {
+                    pane.scroll = (held.place(item.y, item.height, zoom) - centre).max(0.0);
+                }
+            }
+            if !gesture {
+                pane.zoom_focus = None;
+                pane.zoom_hold = None;
             }
             let shown = magnify(shown_zoom);
             let zoomed = pane.painted_zoom.filter(|old| (old - shown).abs() > 1e-4);
@@ -4955,6 +4990,13 @@ fn column_geometry(width: f32, share: f32, zoom: f32) -> (f32, f32) {
     (column, (column - available).max(0.0) / 2.0)
 }
 
+/// The page point at `y` of `layout`, whose first item is the page's `first`.
+fn hold_at(layout: &PageLayout, first: usize, y: f32, zoom: f32) -> Option<crate::zoom::Held> {
+    let index = layout.item_at(y)?;
+    let item = layout.items.get(index)?;
+    Some(crate::zoom::Held::take(first + index, item.y, item.height, y, zoom))
+}
+
 /// The column (and its sideways travel) for a page settled at zoom
 /// `settled` and shown at `shown` (the same but while a pinch, wheel or
 /// slider zoom is in progress). Magnified like a PDF, unless `refit` and
@@ -5169,6 +5211,42 @@ fn a_zoom_without_a_focal_point_keeps_the_line_starts() {
 }
 
 #[test]
+fn a_zoom_session_keeps_the_point_under_the_pointer() {
+    let (width, share) = (1000.0, 0.6);
+    let (base, _) = column_geometry(width, share, 1.0);
+    // Two blocks and the gap between, all magnified alike.
+    let item = |index: usize, zoom: f32| (if index == 0 { 8.0 * zoom } else { 128.0 * zoom }, 100.0 * zoom);
+    // The pointer: across from the pane's centre, and down from the page's
+    // top margin.
+    let (x, y) = (20.0, 150.0);
+    let (mut zoom, mut pan, mut scroll) = (2.0f32, 0.0f32, 140.0f32);
+    let step = |new: f32, zoom: &mut f32, pan: &mut f32, scroll: &mut f32| {
+        let index = usize::from(*scroll + y >= item(1, *zoom).0);
+        let (top, height) = item(index, *zoom);
+        let held = crate::zoom::Held::take(index, top, height, *scroll + y, *zoom);
+        // The point under the pointer, in 100 % units from the column's centre.
+        let across = (x - *pan) / *zoom;
+        let (column, limit) = column_geometry(width, share, new);
+        *pan = pan_after_zoom(width, column, limit, *zoom, new, *pan, Some(x)).clamp(-limit, limit);
+        let (top, height) = item(index, new);
+        *scroll = (held.place(top, height, new) - y).max(0.0);
+        *zoom = new;
+        assert!((*pan + across * base * new / base - x).abs() < 1.0, "across at {new}");
+        assert!((held.place(top, height, new) - *scroll - y).abs() < 1.0, "down at {new}");
+    };
+    step(2.5, &mut zoom, &mut pan, &mut scroll);
+    // The reader pans; further zooming starts from there.
+    pan += 60.0;
+    for new in [3.0, 2.5, 2.2, 2.4] {
+        step(new, &mut zoom, &mut pan, &mut scroll);
+    }
+    // Settling at the same zoom moves nothing.
+    let before = (pan, scroll);
+    step(zoom, &mut zoom, &mut pan, &mut scroll);
+    assert!((pan - before.0).abs() < 1.0 && (scroll - before.1).abs() < 1.0);
+}
+
+#[test]
 fn a_zoom_out_refits_only_when_opted_in_and_settled() {
     let (width, share) = (1400.0, 0.6);
     // Off, or at 100 % and above: the PDF-like magnification.
@@ -5209,7 +5287,7 @@ fn horizontal_scrollbar_tracks_the_pan() {
     assert!(hbar_geometry(800.0, 0.0, 0.0).is_none());
     let (width, limit) = (800.0, 200.0);
     // Line starts: thumb at the left; the far edge: at the right.
-    let (left, thumb, per_px) = hbar_geometry(width, limit, line_starts_pan(limit)).unwrap();
+    let (left, thumb, per_px) = hbar_geometry(width, limit, limit).unwrap();
     assert_eq!(left, 8.0);
     assert!((thumb - (width - 16.0) * width / (width + 2.0 * limit)).abs() < 1e-3);
     let (right, ..) = hbar_geometry(width, limit, -limit).unwrap();
