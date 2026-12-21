@@ -47,8 +47,8 @@ struct Element {
     element: LiveElement,
 }
 
-/// One list level's indent in Live.
-const NEST: f32 = 36.0;
+/// One list level's indent in Live: Read's (GTK `sync_lists`, 40 px a level).
+const NEST: f32 = read::LIST_STEP;
 
 /// Build the editor's page for `text` with the caret (or selection) at
 /// `active` (Live shows that place's Markdown).
@@ -129,7 +129,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             }
             LiveDecoration::HeadingRule(range) => heading_rules.push(range.clone()),
             LiveDecoration::Rule(range) => rules.push(range.clone()),
-            LiveDecoration::Bullet(range, _) if flavor == Flavor::Live => bullets.push(range.start),
+            LiveDecoration::Bullet(range, depth) if flavor == Flavor::Live => bullets.push((range.start, *depth)),
             LiveDecoration::Bullet(..) => {}
         }
     }
@@ -203,8 +203,8 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         remaining = &remaining[remaining.partition_point(|e| e.range.start < line.start)..];
         let (elements, rest) = remaining.split_at(remaining.partition_point(|e| e.range.start <= line.end));
         remaining = rest;
-        remaining_bullets = &remaining_bullets[remaining_bullets.partition_point(|&at| at < line.start)..];
-        let (bullets_here, rest) = remaining_bullets.split_at(remaining_bullets.partition_point(|&at| at <= line.end));
+        remaining_bullets = &remaining_bullets[remaining_bullets.partition_point(|&(at, _)| at < line.start)..];
+        let (bullets_here, rest) = remaining_bullets.split_at(remaining_bullets.partition_point(|&(at, _)| at <= line.end));
         remaining_bullets = rest;
         // Count even the deck being edited so following cards keep their
         // own navigation state. A tap on the body reveals its source.
@@ -310,9 +310,10 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     // bullets, which take the place of their indent.
                     let outer = bullets_here.len().saturating_sub(1);
                     left = NEST * usize::from(depth.saturating_sub(1)).saturating_sub(outer) as f32;
+                    // The bullet hangs left of the text, which starts at
+                    // 40 px a level as in GTK; items keep no gap between them.
                     if !is_active && !bullets_here.is_empty() {
-                        left += NEST - 8.0;
-                        below = 0.35 * em;
+                        left += NEST - read::LIST_MARKER;
                     }
                 }
                 _ => {}
@@ -393,9 +394,10 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 // A task item shows its box, not a bullet too (GTK's Live);
                 // the shared decorations mark a quoted task's dash as a bullet.
                 let task_follows = task.as_ref().is_some_and(|(range, _)| range.start >= to && text[to..range.start].trim().is_empty());
-                if matches!(segment.trim(), "-" | "*" | "+") && bullets_here.binary_search(&to).is_ok() && !task_follows {
-                    paragraph.pieces.push(Piece::Box { width: 28.0, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary), link: None });
-                    if Some(&to) != bullets_here.last() {
+                let bullet = bullets_here.binary_search_by_key(&to, |&(at, _)| at).ok().map(|found| bullets_here[found].1);
+                if let Some(depth) = bullet.filter(|_| matches!(segment.trim(), "-" | "*" | "+") && !task_follows) {
+                    paragraph.pieces.push(Piece::Box { width: read::LIST_MARKER, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary, depth), link: None });
+                    if bullets_here.last().map(|&(at, _)| at) != Some(to) {
                         let next = Paragraph {
                             first_indent: paragraph.first_indent + NEST,
                             leading: paragraph.leading,
@@ -440,7 +442,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             let unquoted = line_text.trim_start_matches(|c: char| c == '>' || c == ' ' || c == '\t');
             if crate::hang::prefix(unquoted) > 0 && (is_active || !unquoted.starts_with('#')) {
                 paragraph.indent = if !is_active && !bullets_here.is_empty() {
-                    paragraph.first_indent + 28.0
+                    paragraph.first_indent + read::LIST_MARKER
                 } else { em * 1.2 };
             }
         } else if prefix > 0 {
@@ -976,7 +978,7 @@ fn nested_markers_stay_on_their_line_and_source_keeps_literal_text() {
         for item in page.items {
             if let ItemKind::Text(lines) = item.kind {
                 for piece in lines.iter().flat_map(|line| &line.pieces) {
-                    if let Piece::Box { content: BoxContent::Bullet(_), source, .. } = piece {
+                    if let Piece::Box { content: BoxContent::Bullet(..), source, .. } = piece {
                         ranges.push(source.clone());
                     }
                 }
@@ -1114,7 +1116,7 @@ fn task_items_show_their_box_without_a_bullet() {
                 for piece in rows.iter().flat_map(|row| &row.pieces) {
                     match piece {
                         Piece::Box { content: BoxContent::Task { .. }, .. } => boxes += 1,
-                        Piece::Box { content: BoxContent::Bullet(_), .. } => bullets += 1,
+                        Piece::Box { content: BoxContent::Bullet(..), .. } => bullets += 1,
                         _ => {}
                     }
                 }

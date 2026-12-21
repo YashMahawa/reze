@@ -86,8 +86,9 @@ impl Look {
 pub enum BoxContent {
     /// A picture (formula, image); `None` while it is being drawn.
     Image(Option<Arc<RenderImage>>),
-    /// A list bullet: a filled dot.
-    Bullet(Hsla),
+    /// A list bullet at a list depth (1 = top level): GTK's `•`, `◦`, `▪`
+    /// (`bullet_shape`).
+    Bullet(Hsla, u8),
     /// A task box, ticked or not.
     Task { done: bool, color: Hsla },
     /// Room only (a placeholder the size of a picture not drawn yet).
@@ -732,10 +733,17 @@ pub fn paint_box(content: &BoxContent, bounds: Bounds<Pixels>, window: &mut Wind
         BoxContent::Image(Some(image)) => {
             let _ = window.paint_image(bounds, bounds, Default::default(), image.clone(), 0, false);
         }
-        BoxContent::Bullet(color) => {
-            let d = (bounds.size.width.min(bounds.size.height) * 0.32).max(px(4.0));
+        BoxContent::Bullet(color, depth) => {
+            let side = bounds.size.width.min(bounds.size.height);
             let center = bounds.center();
-            window.paint_quad(gpui::fill(Bounds::new(point(center.x - d / 2.0, center.y - d / 2.0), size(d, d)), *color).corner_radii(d / 2.0));
+            let (d, ring) = bullet_metrics(f32::from(side), *depth);
+            let d = px(d);
+            let mark = Bounds::new(point(center.x - d / 2.0, center.y - d / 2.0), size(d, d));
+            match bullet_shape(*depth) {
+                BulletShape::Disc => window.paint_quad(gpui::fill(mark, *color).corner_radii(d / 2.0)),
+                BulletShape::Ring => window.paint_quad(gpui::outline(mark, *color, gpui::BorderStyle::Solid).border_widths(px(ring)).corner_radii(d / 2.0)),
+                BulletShape::Square => window.paint_quad(gpui::fill(mark, *color).corner_radii(d * 0.12)),
+            }
         }
         BoxContent::Task { done, color } => {
             let d = bounds.size.width.min(bounds.size.height) * 0.78;
@@ -753,6 +761,51 @@ pub fn paint_box(content: &BoxContent, bounds: Bounds<Pixels>, window: &mut Wind
         }
         BoxContent::Image(None) | BoxContent::Empty => {}
     }
+}
+
+/// GTK's list bullets by depth (`reader_layout::bullet`): `•` for the top
+/// two levels, a hollow `◦` (Manrope at weight 200) for the third, a small
+/// square `▪` below that. `depth` counts from 1 at the top level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BulletShape {
+    Disc,
+    Ring,
+    Square,
+}
+
+pub fn bullet_shape(depth: u8) -> BulletShape {
+    match depth {
+        0 | 1 => BulletShape::Disc,
+        2 => BulletShape::Ring,
+        _ => BulletShape::Square,
+    }
+}
+
+/// A bullet's (diameter or side, ring stroke) in a marker box
+/// `side` across: the disc about .36 em as GTK's scaled glyph, the ring as
+/// wide with a thin stroke, the square a little smaller, as `▪` is.
+pub fn bullet_metrics(side: f32, depth: u8) -> (f32, f32) {
+    let disc = (side * 0.32).max(4.0);
+    match bullet_shape(depth) {
+        BulletShape::Disc => (disc, 0.0),
+        BulletShape::Ring => (disc, (disc * 0.16).max(1.0)),
+        BulletShape::Square => ((side * 0.26).max(3.5), 0.0),
+    }
+}
+
+#[test]
+fn bullets_vary_by_depth_like_gtk() {
+    assert_eq!(bullet_shape(1), BulletShape::Disc);
+    assert_eq!(bullet_shape(0), BulletShape::Disc);
+    assert_eq!(bullet_shape(2), BulletShape::Ring);
+    assert_eq!(bullet_shape(3), BulletShape::Square);
+    assert_eq!(bullet_shape(9), BulletShape::Square);
+    let (disc, _) = bullet_metrics(25.0, 1);
+    let (ring, stroke) = bullet_metrics(25.0, 2);
+    let (square, _) = bullet_metrics(25.0, 3);
+    assert_eq!(disc, ring);
+    assert!(stroke >= 1.0 && stroke < ring / 2.0);
+    assert!(square < disc);
 }
 
 fn check_path(square: Bounds<Pixels>) -> Option<gpui::Path> {

@@ -349,7 +349,7 @@ fn same_content(a: &BoxContent, b: &BoxContent) -> bool {
     match (a, b) {
         (BoxContent::Image(Some(a)), BoxContent::Image(Some(b))) => std::sync::Arc::ptr_eq(a, b),
         (BoxContent::Image(None), BoxContent::Image(None)) | (BoxContent::Empty, BoxContent::Empty) => true,
-        (BoxContent::Bullet(a), BoxContent::Bullet(b)) => a == b,
+        (BoxContent::Bullet(a, d1), BoxContent::Bullet(b, d2)) => a == b && d1 == d2,
         (BoxContent::Task { done: d1, color: c1 }, BoxContent::Task { done: d2, color: c2 }) => d1 == d2 && c1 == c2,
         _ => false,
     }
@@ -1587,7 +1587,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
     let text = Layout {
         lines: vec![
             line(0.0, vec![fragment(0.0, 2..5, BoxContent::Task { done: false, color }), fragment(28.0, 6..10, BoxContent::Empty)]),
-            line(24.0, vec![fragment(0.0, 13..16, BoxContent::Task { done: true, color }), fragment(28.0, 17..20, BoxContent::Bullet(color))]),
+            line(24.0, vec![fragment(0.0, 13..16, BoxContent::Task { done: true, color }), fragment(28.0, 17..20, BoxContent::Bullet(color, 1))]),
         ],
         width: 200.0,
         height: 48.0,

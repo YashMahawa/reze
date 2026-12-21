@@ -544,7 +544,7 @@ mod tests {
     fn content_print(content: &BoxContent) -> String {
         match content {
             BoxContent::Image(image) => format!("image {}", image.is_some()),
-            BoxContent::Bullet(color) => format!("bullet {color:?}"),
+            BoxContent::Bullet(color, depth) => format!("bullet {color:?} {depth}"),
             BoxContent::Task { done, color } => format!("task {done} {color:?}"),
             BoxContent::Empty => "empty".into(),
         }

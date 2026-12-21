@@ -386,9 +386,26 @@ pub fn mix(a: Hsla, b: Hsla, amount: f32) -> Hsla {
     gpui::Rgba { r: channel(a.r, b.r), g: channel(a.g, b.g), b: channel(a.b, b.b), a: 1.0 }.into()
 }
 
+/// One list level's indent (GTK's `ul`/`ol` 40 px, `hang::LIST_STEP`).
+pub const LIST_STEP: f32 = crate::hang::LIST_STEP as f32;
+/// The box a bullet or task box hangs in, left of the item's text.
+pub const LIST_MARKER: f32 = 28.0;
+
+/// GTK's list margins (`reader_layout::apply`): an `li` has none, so items
+/// sit flush; a top-level list opens and closes with 1 em, and a nested
+/// list opens with none. (above, below) for an item `depth` deep (1 = top).
+fn list_item_gaps(depth: u8, previous_item: bool, next_item: bool, em: f32) -> (f32, f32) {
+    let above = if previous_item || depth > 1 { 0.0 } else { em };
+    let below = if next_item { 0.0 } else { em };
+    (above, below)
+}
+
 struct Builder<'c, 'p> {
     cx: &'c mut Context<'p>,
     page: Page,
+    /// Whether the blocks before and after the one being built are list
+    /// items (for `list_item_gaps`).
+    list_neighbours: (bool, bool),
     /// The card open now (callout or quote), with its index.
     card: Option<usize>,
     callout_title: bool,
@@ -462,7 +479,7 @@ fn read_reuses_blocks_only_for_the_current_revision() {
 }
 
 pub fn build_blocks(markdown: &str, blocks: &[Block], cx: &mut Context) -> Page {
-    let mut builder = Builder { cx, page: Page::default(), card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0 };
+    let mut builder = Builder { cx, page: Page::default(), list_neighbours: (false, false), card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0 };
     if let Some(properties) = crate::properties::parse(markdown) {
         properties_card(&mut builder, &properties);
     }
@@ -505,6 +522,10 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
             }
         }
         builder.anchor = block.source_start;
+        builder.list_neighbours = (
+            index.checked_sub(1).is_some_and(|before| blocks[before].list_depth > 0),
+            blocks.get(index + 1).is_some_and(|after| after.list_depth > 0),
+        );
         // Cards: a callout runs to its end; a plain quote while quoted.
         if let Some(kind) = &block.callout_start {
             let accent = callout_accent(builder.cx.palette, kind);
@@ -739,10 +760,10 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
         below = b * base.size;
         if block.level <= 3 { leading = heading_leading; }
     }
-    let list_indent = 36.0 * f32::from(block.list_depth);
+    let list_indent = LIST_STEP * f32::from(block.list_depth);
     if block.list_depth > 0 {
-        above = 0.0;
-        below = 0.35 * em;
+        let (previous_item, next_item) = builder.list_neighbours;
+        (above, below) = list_item_gaps(block.list_depth, previous_item, next_item, em);
     }
     // Callout titles: the first line of the callout's first block.
     let title = std::mem::take(&mut builder.callout_title);
@@ -827,7 +848,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                         if let Some(marker) = crate::hang::list_marker(text) {
                             let marker_source = builder.push_text(marker);
                             let line = lines.last_mut().unwrap();
-                            let pieces = marker_pieces(marker, marker_source, &base, palette);
+                            let pieces = marker_pieces(marker, block.list_depth, marker_source, &base, palette);
                             line.pieces.extend(pieces);
                             if marker.contains('☑') {
                                 look.color = palette.muted;
@@ -861,8 +882,10 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     builder.newline();
     segments.push(Segment::Text(lines, text_start..end));
     // Hanging indents for list items.
-    let marker_width = if block.list_depth > 0 { 28.0 } else { 0.0 };
-    let left = if block.list_depth > 0 { list_indent - 8.0 } else { 0.0 };
+    // The text starts 40 px a level in (GTK's `hang::hanging`); the marker
+    // hangs in the box left of it.
+    let marker_width = if block.list_depth > 0 { LIST_MARKER } else { 0.0 };
+    let left = if block.list_depth > 0 { list_indent - LIST_MARKER } else { 0.0 };
     let texts = segments.iter().filter(|segment| matches!(segment, Segment::Text(lines, _) if lines.iter().any(|line| !line.pieces.is_empty()))).count();
     let (mut first_text, mut seen_text, mut first_segment) = (true, 0usize, true);
     for segment in segments {
@@ -936,12 +959,12 @@ enum Segment {
     Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32, bool),
 }
 
-fn marker_pieces(marker: &str, source: std::ops::Range<usize>, base: &Look, palette: &Palette) -> Vec<Piece> {
+fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: &Look, palette: &Palette) -> Vec<Piece> {
     let size = base.size;
     let mut pieces = Vec::new();
     let trimmed = marker.trim_end();
     if trimmed == "•" {
-        pieces.push(Piece::Box { width: 28.0, height: size, descent: size * 0.25, source, content: BoxContent::Bullet(palette.primary), link: None });
+        pieces.push(Piece::Box { width: LIST_MARKER, height: size, descent: size * 0.25, source, content: BoxContent::Bullet(palette.primary, depth), link: None });
     } else if trimmed.ends_with('☐') || trimmed.ends_with('☑') {
         let done = trimmed.ends_with('☑');
         let number = trimmed.trim_end_matches(['☐', '☑']).trim_end();
@@ -951,7 +974,7 @@ fn marker_pieces(marker: &str, source: std::ops::Range<usize>, base: &Look, pale
             look.color = palette.muted;
             pieces.push(Piece::Text { text: format!("{number} ").into(), source: source.start..box_start, look, replaced: false, link: None });
         }
-        pieces.push(Piece::Box { width: 28.0, height: size, descent: size * 0.22, source: box_start..source.end, content: BoxContent::Task { done, color: palette.primary }, link: None });
+        pieces.push(Piece::Box { width: LIST_MARKER, height: size, descent: size * 0.22, source: box_start..source.end, content: BoxContent::Task { done, color: palette.primary }, link: None });
     } else {
         let mut look = base.clone();
         look.color = palette.muted;
@@ -1073,7 +1096,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
 /// Render a single inactive Live widget through the same builder as Read.
 pub fn live_deck(cx: &mut Context, deck: &smd_document::StepDeck, number: usize) -> Page {
     let mut builder = Builder {
-        cx, page: Page::default(), card: None, callout_title: false, anchor: None,
+        cx, page: Page::default(), list_neighbours: (false, false), card: None, callout_title: false, anchor: None,
         details_seen: 0, callouts_seen: 0, decks: number,
     };
     step_deck(&mut builder, deck);
@@ -1543,4 +1566,39 @@ fn properties_card_rows_share_a_label_column_and_tags_are_pills() {
     let pills = rows[2].pieces.iter().filter(|piece| matches!(piece, Piece::Text { look, .. } if look.chip.is_some())).count();
     assert_eq!(pills, 2);
     assert!(page.items.iter().any(|item| matches!(item.kind, ItemKind::Rule { .. }) && item.card.is_some()));
+}
+
+#[test]
+fn list_items_sit_flush_and_only_a_top_level_list_has_margins() {
+    let em = 18.0;
+    assert_eq!(list_item_gaps(1, false, true, em), (em, 0.0), "first item opens the list");
+    assert_eq!(list_item_gaps(1, true, true, em), (0.0, 0.0), "items between");
+    assert_eq!(list_item_gaps(2, true, true, em), (0.0, 0.0), "a nested list opens with none");
+    assert_eq!(list_item_gaps(2, false, false, em), (0.0, em));
+    assert_eq!(list_item_gaps(1, true, false, em), (0.0, em), "last item closes it");
+}
+
+#[test]
+fn read_bullets_vary_by_depth_and_text_starts_forty_pixels_a_level() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("Intro\n\n- one\n  - two\n    - three\n- four\n\nAfter\n", &mut cx);
+    // (text column, depth, above, below) of each bulleted item.
+    let rows: Vec<(f32, u8, f32, f32)> = page
+        .items
+        .iter()
+        .filter_map(|item| {
+            let ItemKind::Text(lines) = &item.kind else { return None };
+            lines.first()?.pieces.iter().find_map(|piece| match piece {
+                Piece::Box { content: BoxContent::Bullet(_, depth), width, .. } => Some((item.left + *width, *depth, item.above, item.below)),
+                _ => None,
+            })
+        })
+        .collect();
+    let depths: Vec<u8> = rows.iter().map(|row| row.1).collect();
+    assert_eq!(depths, [1, 2, 3, 1]);
+    let columns: Vec<f32> = rows.iter().map(|row| row.0).collect();
+    assert_eq!(columns, [LIST_STEP, 2.0 * LIST_STEP, 3.0 * LIST_STEP, LIST_STEP]);
+    let gaps: Vec<(f32, f32)> = rows.iter().map(|row| (row.2, row.3)).collect();
+    assert_eq!(gaps, [(18.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 18.0)]);
 }

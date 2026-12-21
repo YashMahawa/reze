@@ -110,10 +110,15 @@ fn paragraph(svg: &mut String, layout: &Layout, paragraph: Option<&Paragraph>, x
                     let top = baseline - (height - descent);
                     match content {
                         BoxContent::Image(Some(picture)) => image(svg, left, top, fragment.width, *height, picture),
-                        BoxContent::Bullet(dot) => {
-                            let d = (fragment.width.min(*height) * 0.32).max(4.0);
+                        BoxContent::Bullet(dot, depth) => {
+                            let (d, ring) = crate::richtext::bullet_metrics(fragment.width.min(*height), *depth);
                             let (fill, _) = color(*dot);
-                            let _ = write!(svg, r#"<circle cx="{:.1}" cy="{:.1}" r="{:.1}" fill="{fill}"/>"#, left + fragment.width / 2.0, top + height / 2.0, d / 2.0);
+                            let (cx, cy) = (left + fragment.width / 2.0, top + height / 2.0);
+                            let _ = match crate::richtext::bullet_shape(*depth) {
+                                crate::richtext::BulletShape::Disc => write!(svg, r#"<circle cx="{cx:.1}" cy="{cy:.1}" r="{:.1}" fill="{fill}"/>"#, d / 2.0),
+                                crate::richtext::BulletShape::Ring => write!(svg, r#"<circle cx="{cx:.1}" cy="{cy:.1}" r="{:.1}" fill="none" stroke="{fill}" stroke-width="{ring:.1}"/>"#, (d - ring) / 2.0),
+                                crate::richtext::BulletShape::Square => write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{d:.1}" height="{d:.1}" rx="{:.1}" fill="{fill}"/>"#, cx - d / 2.0, cy - d / 2.0, d * 0.12),
+                            };
                         }
                         BoxContent::Task { done, color: tick } => {
                             let d = fragment.width.min(*height) * 0.78;
