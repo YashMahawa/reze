@@ -396,6 +396,11 @@ pub struct NoteView {
     hover_copy: Option<(PaneKind, usize)>,
     /// What the pointer is over, for its cursor.
     over: (PaneKind, pointer::Over),
+    /// The code header control under the pointer and since when, whether it
+    /// is held down, and the block just copied.
+    code_hover: Option<(PaneKind, crate::page::CodeHit, Instant)>,
+    code_pressed: bool,
+    code_copied: Option<(usize, Instant)>,
     /// A captured drag on the long-deck slider.
     scrub: Option<(PaneKind, usize, f32, f32, usize)>,
     /// Resolve media through the owner without giving a temporary
@@ -551,6 +556,9 @@ impl NoteView {
             link_hover: Default::default(),
             hover_copy: None,
             over: (PaneKind::Editor, pointer::Over::Text),
+            code_hover: None,
+            code_pressed: false,
+            code_copied: None,
             scrub: None,
             presenter_owner: None,
             fit_presenter: true,
@@ -990,6 +998,11 @@ impl NoteView {
         let table = pane.layout.table_at(&pane.page, at).or_else(|| pane.layout.figure_index_at(&pane.page, at)).map(|index| (kind, index));
         if table != self.hover_copy {
             self.hover_copy = table;
+            cx.notify();
+        }
+        let code = self.pane(kind).layout.code_head_at(&self.pane(kind).page, at);
+        if code != self.code_hover.map(|(_, hit, _)| hit) {
+            self.code_hover = code.map(|hit| (kind, hit, Instant::now()));
             cx.notify();
         }
         let pane = self.pane(kind);
@@ -2507,6 +2520,8 @@ impl NoteView {
         }
         let pane = self.pane(kind);
         if let Some(hit) = pane.layout.code_head_at(&pane.page, at) {
+            self.code_pressed = true;
+            cx.notify();
             match hit {
                 crate::page::CodeHit::Fold(number) => {
                     let key = crate::read::CODE_TOGGLE + number;
@@ -2517,7 +2532,7 @@ impl NoteView {
                 crate::page::CodeHit::Copy(number) => {
                     if let Some(code) = self.code.get(number) {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.trim_end_matches('\n').to_owned()));
-                        cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the code.").into(), None));
+                        self.show_copied(number, cx);
                     }
                 }
             }
@@ -2627,6 +2642,24 @@ impl NoteView {
         self.goal_x = None;
     }
 
+    /// The Copy button's check, for 1.6 s (GTK's `code_header`).
+    fn show_copied(&mut self, number: usize, cx: &mut Context<Self>) {
+        let at = Instant::now();
+        self.code_copied = Some((number, at));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1600)).await;
+            let _ = this.update(cx, |view, cx| {
+                // A later copy keeps its own time.
+                if view.code_copied.is_some_and(|(_, since)| since == at) {
+                    view.code_copied = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// A press on a fold arrow in Source's gutter folds or opens it.
     fn click_fold(&mut self, at: Point<f32>, cx: &mut Context<Self>) -> bool {
         let pane = &self.editor;
@@ -2695,6 +2728,9 @@ impl NoteView {
 
     fn mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         self.scrub = None;
+        if std::mem::take(&mut self.code_pressed) {
+            cx.notify();
+        }
         self.scroll_release(cx);
         let selected = self.selecting.take();
         for kind in [PaneKind::Editor, PaneKind::Reader] {
@@ -4497,7 +4533,19 @@ impl Element for PageElement {
             if indicator.is_some_and(|(_, shown)| shown < 1.0) {
                 window.request_animation_frame();
             }
-            let wide = crate::page::WideLook { paper: palette.surface, accent: palette.primary, indicator };
+            let hover = view.code_hover.filter(|(pane_kind, ..)| *pane_kind == kind);
+            let tip = hover.is_some_and(|(.., since)| since.elapsed() >= Duration::from_millis(500));
+            if hover.is_some() && !tip {
+                window.request_animation_frame();
+            }
+            let code = crate::page::CodeLook {
+                copied: view.code_copied.map(|(number, _)| number),
+                hover: hover.map(|(_, hit, _)| hit),
+                pressed: view.code_pressed,
+                tip,
+                on_accent: palette.on_primary,
+            };
+            let wide = crate::page::WideLook { paper: palette.surface, accent: palette.primary, indicator, code };
             crate::page::paint(page, layout, origin, bounds, window, cx, &wide, |index| {
                 // A drag lays out only a slice. Reuse its sharp pixels without
                 // launching new raster jobs or confusing local and page indices.

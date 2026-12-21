@@ -496,6 +496,32 @@ pub struct WideLook {
     pub paper: Hsla,
     pub accent: Hsla,
     pub indicator: Option<(usize, f32)>,
+    pub code: CodeLook,
+}
+
+/// The code headers' pointer state (GTK's `.code-header` button states).
+#[derive(Clone, Copy, Default)]
+pub struct CodeLook {
+    /// The block just copied: its Copy button shows a check.
+    pub copied: Option<usize>,
+    pub hover: Option<CodeHit>,
+    pub pressed: bool,
+    /// The pointer has rested: show the button's tooltip.
+    pub tip: bool,
+    /// Text on the accent fill.
+    pub on_accent: Hsla,
+}
+
+/// A small inverse pill naming a code header button, under it.
+fn paint_code_tip(label: &'static str, button: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let size_px = f32::from(crate::theme::ui(13.0));
+    let text = step_head_label(label.into(), size_px, gpui::hsla(0.0, 0.0, 0.96, 1.0), window);
+    let (width, height) = (f32::from(text.width) + 20.0, size_px * 1.25 + 12.0);
+    let origin = point(button.center().x - px(width / 2.0), button.bottom() + px(6.0));
+    window.paint_layer(|window| {
+        window.paint_quad(gpui::fill(Bounds::new(origin, size(px(width), px(height))), gpui::hsla(0.0, 0.0, 0.18, 0.96)).corner_radii(px(8.0)));
+        let _ = text.paint(point(origin.x + px(10.0), origin.y + px(6.0)), px(size_px * 1.25), gpui::TextAlign::Left, None, window, cx);
+    });
 }
 
 /// The colour behind `item`: the paper under the cards it sits on.
@@ -1491,6 +1517,8 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             }
         }
     }
+    // Painted after everything, over the text below its button.
+    let mut code_tip: Option<(&'static str, Bounds<Pixels>)> = None;
     for index in layout.visible_items(f32::from(clip.top() - origin.y) - 12.0, f32::from(clip.bottom() - origin.y)) {
         let placed = &layout.items[index];
         let item = &page.items[index];
@@ -1554,8 +1582,15 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             (Placed::CodeHead(placed_head), ItemKind::CodeHead(head)) => {
                 let rect = |r: (f32, f32, f32, f32)| Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));
                 let fs = 0.9 * head.em;
+                let look = wide.code;
+                let folding = look.hover == Some(CodeHit::Fold(head.number));
                 let well = rect(placed_head.well);
-                window.paint_quad(gpui::fill(well, Hsla { a: 0.14, ..head.accent }).corner_radii(px(placed_head.well.2 / 2.0)));
+                if folding {
+                    let (from, to) = (placed_head.well.0.min(placed_head.count_x), (placed_head.chip.0 + placed_head.chip.2).max(placed_head.count_x + f32::from(placed_head.lines.width)));
+                    let summary = rect((from - 2.0, placed_head.well.1 - 2.0, to - from + 10.0, placed_head.well.3 + 4.0));
+                    window.paint_quad(gpui::fill(summary, Hsla { a: 0.07, ..head.accent }).corner_radii(summary.size.height / 2.0));
+                }
+                window.paint_quad(gpui::fill(well, Hsla { a: if folding { 0.22 } else { 0.14 }, ..head.accent }).corner_radii(px(placed_head.well.2 / 2.0)));
                 let caret = 1.25 * fs;
                 let glyph = Bounds::new(point(well.origin.x + (well.size.width - px(caret)) / 2.0, well.origin.y + (well.size.height - px(caret)) / 2.0), size(px(caret), px(caret)));
                 // Folded, the caret points along the line (towards the text's end).
@@ -1567,18 +1602,34 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let text_y = chip.origin.y + (chip.size.height - line_height) / 2.0;
                 let _ = placed_head.language.paint(point(chip.origin.x + px(0.7 * fs), text_y), line_height, gpui::TextAlign::Left, None, window, cx);
                 let _ = placed_head.lines.paint(point(at(placed.x + placed_head.count_x, 0.0).x, text_y), line_height, gpui::TextAlign::Left, None, window, cx);
-                let mut button = |r: (f32, f32, f32, f32), icon: &'static str, fill: Hsla, ink: Hsla| {
+                let mut button = |r: (f32, f32, f32, f32), icon: &'static str, fill: Hsla, ink: Hsla, pressed: bool| {
                     let b = rect(r);
-                    window.paint_quad(gpui::fill(b, fill).corner_radii(px(r.2 / 2.0)));
+                    // Pressed, the circle squares off (GTK's shape morph).
+                    let radius = if pressed { 0.6 * fs } else { r.2 / 2.0 };
+                    window.paint_quad(gpui::fill(b, fill).corner_radii(px(radius)));
                     let d = r.2 * 0.52;
                     let glyph = Bounds::new(point(b.origin.x + px((r.2 - d) / 2.0), b.origin.y + px((r.3 - d) / 2.0)), size(px(d), px(d)));
                     let _ = window.paint_svg(glyph, SharedString::from(format!("icons/{icon}.svg")), None, gpui::TransformationMatrix::unit(), ink, cx);
                 };
+                let running = look.hover == Some(CodeHit::Run(head.number));
                 if let Some(run) = placed_head.run {
-                    let fill = Hsla { a: if head.running { 0.22 } else { 0.12 }, ..head.accent };
-                    button(run, if head.running { "Stop" } else { "PlayArrow" }, fill, head.accent);
+                    let fill = Hsla { a: if head.running || running { 0.22 } else { 0.12 }, ..head.accent };
+                    button(run, if head.running { "Stop" } else { "PlayArrow" }, fill, head.accent, running && look.pressed);
                 }
-                button(placed_head.copy, "ContentCopy", Hsla { a: 0.12, ..head.accent }, head.text);
+                let copying = look.hover == Some(CodeHit::Copy(head.number));
+                let copied = look.copied == Some(head.number);
+                if copied {
+                    button(placed_head.copy, "Check", head.accent, look.on_accent, copying && look.pressed);
+                } else {
+                    button(placed_head.copy, "ContentCopy", Hsla { a: if copying { 0.22 } else { 0.12 }, ..head.accent }, head.text, copying && look.pressed);
+                }
+                if look.tip {
+                    if copying {
+                        code_tip = Some((crate::i18n::tr(if copied { "Copied" } else { "Copy code" }), rect(placed_head.copy)));
+                    } else if let Some(run) = placed_head.run.filter(|_| running) {
+                        code_tip = Some((crate::i18n::tr(if head.running { "Stop" } else { "Run" }), rect(run)));
+                    }
+                }
             }
             (Placed::Rule, ItemKind::Rule { color }) => {
                 window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(1.0))), *color));
@@ -1669,6 +1720,9 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             let y = placed.y + placed.height + 6.0;
             window.paint_quad(gpui::fill(Bounds::new(at(placed.x, y), size(px(placed.width), px(1.0))), color));
         }
+    }
+    if let Some((label, button)) = code_tip {
+        paint_code_tip(label, button, window, cx);
     }
 }
 
