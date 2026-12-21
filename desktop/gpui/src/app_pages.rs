@@ -250,6 +250,35 @@ fn package_command(kind: &str) -> Option<&'static str> {
     }
 }
 
+/// The `install-kind` file packaged installs carry beside the app.
+fn install_marker(exe: &std::path::Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    let root = dir.parent().filter(|root| dir.ends_with("bin") && root.join("VERSION").is_file()).unwrap_or(dir);
+    Some(root.join("install-kind"))
+}
+
+/// The desktop application id, as GTK's `application_id`: packaged installs
+/// use the one their desktop entry names; development and preview builds
+/// keep their own, so both can run side by side.
+pub fn application_id() -> &'static str {
+    let exe = std::env::current_exe().unwrap_or_default();
+    id_for(install_marker(&exe).is_some_and(|marker| marker.is_file()))
+}
+
+fn id_for(packaged: bool) -> &'static str {
+    if packaged {
+        "dev.agichaos.Reze"
+    } else {
+        "dev.agichaos.RezePreview"
+    }
+}
+
+#[test]
+fn packaged_copies_take_the_desktop_entry_id() {
+    assert_eq!(id_for(true), "dev.agichaos.Reze");
+    assert_eq!(id_for(false), "dev.agichaos.RezePreview");
+}
+
 #[cfg(not(target_os = "linux"))]
 pub fn installation() -> Installation {
     Installation::default()
@@ -260,10 +289,7 @@ pub fn installation() -> Installation {
     let exe = std::env::current_exe().unwrap_or_default();
     let image = std::env::var_os("APPDIR").is_some_and(|dir| !dir.is_empty() && exe.starts_with(PathBuf::from(dir)))
         && std::env::var_os("APPIMAGE").is_some_and(|path| PathBuf::from(path).is_file());
-    let marker = exe.parent().and_then(|dir| {
-        let root = dir.parent().filter(|root| dir.ends_with("bin") && root.join("VERSION").is_file()).unwrap_or(dir);
-        std::fs::read_to_string(root.join("install-kind")).ok()
-    });
+    let marker = install_marker(&exe).and_then(|marker| std::fs::read_to_string(marker).ok());
     let command = if image {
         None
     } else if std::env::var_os("FLATPAK_ID").is_some() {

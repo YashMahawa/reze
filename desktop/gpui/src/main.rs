@@ -168,7 +168,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
         }),
         window_decorations: Some(WindowDecorations::Client),
         window_min_size: Some(size(px(360.0), px(420.0))),
-        app_id: Some("dev.vexlor.reze".into()),
+        app_id: Some(app_pages::application_id().into()),
         ..Default::default()
     };
     let opening = gpui_material_foundation::MaterialRoot::open_window(options, cx, move |window, cx| {
