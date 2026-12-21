@@ -139,9 +139,18 @@ fn paragraph(svg: &mut String, layout: &Layout, paragraph: Option<&Paragraph>, x
     }
 }
 
+pub struct Overlay<'a> {
+    pub palette: &'a crate::palette::Palette,
+    pub selection: std::ops::Range<usize>,
+    pub matches: Option<(&'a [std::ops::Range<usize>], Option<usize>, bool)>,
+    pub gutter: Option<(&'a [usize], usize, f32)>,
+}
+
 /// The part of `page` from `top` down `height` points, `width` wide with
 /// the column `left` points in, as SVG.
-pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, height: f32, paper: Hsla, ink: Hsla) -> String {
+pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, height: f32, overlay: Overlay<'_>) -> String {
+    let palette = overlay.palette;
+    let (paper, ink) = (palette.surface, palette.text);
     let mut svg = String::new();
     let (fill, _) = color(paper);
     let _ = write!(svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0}" height="{height:.0}" viewBox="0 {top:.1} {width:.1} {height:.1}"><rect x="0" y="{top:.1}" width="{width:.1}" height="{height:.1}" fill="{fill}"/>"#);
@@ -182,12 +191,36 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
             }
         }
     }
+    if let (Some((ranges, current, loose)), Some(span)) =
+        (overlay.matches, crate::read_find::shown_span(page, layout, top, top + height))
+    {
+        let first = ranges.partition_point(|range| range.end < span.start);
+        for (index, range) in ranges.iter().enumerate().skip(first) {
+            if range.start > span.end { break; }
+            let wash = crate::read_find::wash(palette, Some(index) == current, loose);
+            for (x, y, w, h) in layout.range_rects(page, range.clone()) {
+                if shown(y, h) { rect(&mut svg, x + left, y, w, h, wash, 3.0); }
+            }
+        }
+    }
     for (index, placed) in layout.items.iter().enumerate() {
         if !shown(placed.y, placed.height + 12.0) {
             continue;
         }
         let item = &page.items[index];
-        let x = placed.x + offset;
+        let x = placed.x + offset - layout.shift_at(index);
+        if let Some((lines, caret, size)) = overlay.gutter {
+            if let Ok(i) = lines.binary_search(&item.source.start) {
+                let current = lines.partition_point(|&start| start <= caret) == i + 1;
+                let color = if current { palette.primary } else { palette.muted };
+                let number = (i + 1).to_string();
+                let mid = placed.y + match &placed.placed {
+                    Placed::Text(rows) => rows.first().and_then(|(_, row)| row.lines.first()).map_or(placed.height, |line| line.height),
+                    _ => placed.height,
+                } / 2.0;
+                header_text(&mut svg, &number, left - 32.0 - number.len() as f32 * size * 0.3, mid, size, color);
+            }
+        }
         match (&placed.placed, &item.kind) {
             (Placed::Text(lines), ItemKind::Text(paragraphs)) => {
                 for (number, (line_top, text)) in lines.iter().enumerate() {
@@ -278,6 +311,11 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
             rect(&mut svg, x, placed.y + placed.height + 6.0, placed.width, 1.0, line, 0.0);
         }
     }
+    if !overlay.selection.is_empty() {
+        for (x, y, w, h) in layout.range_rects(page, overlay.selection) {
+            if shown(y, h) { rect(&mut svg, x + left, y, w, h, palette.selection, 0.0); }
+        }
+    }
     svg.push_str("</svg>");
     svg
 }
@@ -331,4 +369,27 @@ fn snapshot_respects_remote_limits_for_both_formats() {
         assert_eq!((w, h), (1280, 64));
         assert!(bytes.len() <= 1024 * 1024);
     }
+}
+
+#[test]
+fn snapshot_includes_gutter_find_and_selection_in_viewport_coordinates() {
+    use crate::page::{Item, PlacedItem};
+    let palette = crate::palette::Palette::resolve(&serde_json::json!({}), true);
+    let mut page = Page::default();
+    page.items.push(Item::new(ItemKind::Figure {
+        content: BoxContent::Empty, natural: (80.0, 24.0), caption: None,
+        link: None, view: None, frame: None,
+    }, 0..4));
+    let mut layout = PageLayout::default();
+    layout.items.push(PlacedItem {
+        x: 0.0, y: 15.0, width: 80.0, height: 24.0,
+        placed: Placed::Figure { width: 80.0, height: 24.0 },
+    });
+    let rendered = svg(&page, &layout, 80.0, -12.0, 300.0, 180.0, Overlay {
+        palette: &palette, selection: 0..4, matches: Some((&[0..4], Some(0), false)),
+        gutter: Some((&[0], 0, 16.0)),
+    });
+    assert!(rendered.contains(">1</text>"));
+    assert!(rendered.contains("viewBox=\"0 -12.0 300.0 180.0\""));
+    assert_eq!(rendered.matches("<rect ").count(), 3);
 }

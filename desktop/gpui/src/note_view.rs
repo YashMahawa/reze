@@ -1206,7 +1206,20 @@ impl NoteView {
             return None;
         }
         let left = f32::from(pane.origin.x - pane.viewport.origin.x);
-        let svg = crate::snapshot::svg(&pane.page, &pane.layout, left, pane.scroll, w, h, self.palette.surface, self.palette.text);
+        let top = pane.scroll - f32::from(pane.origin.y - pane.viewport.origin.y);
+        let reading = matches!(self.mode, Mode::Read | Mode::Split);
+        let overlay = crate::snapshot::Overlay {
+            palette: &self.palette,
+            selection: if reading { ordered(self.read_selection.clone()) } else { self.selection.clone() },
+            matches: self.find.as_ref().and_then(|find| match self.mode {
+                Mode::Split => None,
+                Mode::Read => Some((find.read.ranges.as_slice(), find.read.current, find.read.loose)),
+                _ => Some((find.ranges.as_slice(), find.current, find.loose)),
+            }),
+            gutter: (self.mode == Mode::Source && crate::settings::line_numbers())
+                .then(|| (pane.source_lines.as_slice(), self.caret(), self.text_size() * 0.8 * 0.92)),
+        };
+        let svg = crate::snapshot::svg(&pane.page, &pane.layout, left, top, w, h, overlay);
         crate::snapshot::raster(&svg, width as f32 / w, jpeg)
     }
 
