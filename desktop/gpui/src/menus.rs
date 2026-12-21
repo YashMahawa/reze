@@ -9,28 +9,28 @@ use crate::actions::*;
 pub fn set(cx: &mut App) {
     cx.set_menus(vec![
         Menu::new("Reze").items([
-            MenuItem::action("About Reze", About),
+            MenuItem::action(named("About Reze", "About", ""), About),
             MenuItem::separator(),
-            MenuItem::action("Settings…", Settings),
+            MenuItem::action(named("Settings…", "Settings", "…"), Settings),
             MenuItem::separator(),
-            MenuItem::os_submenu("Services", SystemMenuType::Services),
+            MenuItem::os_submenu(crate::i18n::tr("Services"), SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action("Quit Reze", Quit),
+            MenuItem::action(crate::i18n::tr("Quit Reze"), Quit),
         ]),
         Menu::new("File").items([
-            MenuItem::action("New Tab", NewNote),
-            MenuItem::action("New Window", NewWindow),
-            MenuItem::action("Open…", Open),
-            MenuItem::action("Open Folder…", OpenFolder),
-            MenuItem::action("Quick Switcher", QuickSwitcher),
+            MenuItem::action(crate::i18n::tr("New Tab"), NewNote),
+            MenuItem::action(crate::i18n::tr("New Window"), NewWindow),
+            MenuItem::action(named("Open…", "Open", "…"), Open),
+            MenuItem::action(crate::i18n::tr("Open Folder…"), OpenFolder),
+            MenuItem::action(crate::i18n::tr("Quick Switcher"), QuickSwitcher),
             MenuItem::separator(),
-            MenuItem::action("Close Tab", CloseTab),
-            MenuItem::action("Reopen Closed Tab", ReopenTab),
-            MenuItem::action("Close Window", CloseWindow),
+            MenuItem::action(named("Close Tab", "Close note tab", ""), CloseTab),
+            MenuItem::action(crate::i18n::tr("Reopen Closed Tab"), ReopenTab),
+            MenuItem::action(crate::i18n::tr("Close Window"), CloseWindow),
             MenuItem::action(crate::i18n::tr("Save"), Save),
-            MenuItem::action("Save As…", SaveAs),
+            MenuItem::action(crate::i18n::tr("Save As…"), SaveAs),
             MenuItem::separator(),
-            MenuItem::action("Move Tab to New Window", DetachTab),
+            MenuItem::action(named("Move Tab to New Window", "Move to new window", ""), DetachTab),
             MenuItem::separator(),
             MenuItem::action(crate::i18n::tr("Export PDF…"), ExportPdf),
         ]),
@@ -41,15 +41,15 @@ pub fn set(cx: &mut App) {
             MenuItem::os_action(crate::i18n::tr("Cut"), Cut, OsAction::Cut),
             MenuItem::os_action(crate::i18n::tr("Copy"), Copy, OsAction::Copy),
             MenuItem::os_action(crate::i18n::tr("Paste"), Paste, OsAction::Paste),
-            MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            MenuItem::os_action(crate::i18n::tr("Select All"), SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
-            MenuItem::action("Find…", Find),
-            MenuItem::action("Find and Replace…", Replace),
-            MenuItem::action("Find Next", FindNext),
-            MenuItem::action("Find Previous", FindPrevious),
-            MenuItem::action("Match Whole Word", FindWord),
-            MenuItem::action("Regular Expression", FindRegex),
-            MenuItem::action("Search Across Notes…", SearchFolder),
+            MenuItem::action(named("Find…", "Find", "…"), Find),
+            MenuItem::action(named("Find and Replace…", "Find and replace", "…"), Replace),
+            MenuItem::action(named("Find Next", "Find next match", ""), FindNext),
+            MenuItem::action(named("Find Previous", "Find previous match", ""), FindPrevious),
+            MenuItem::action(crate::i18n::tr("Match Whole Word"), FindWord),
+            MenuItem::action(crate::i18n::tr("Regular Expression"), FindRegex),
+            MenuItem::action(named("Search Across Notes…", "Search across notes", "…"), SearchFolder),
         ]),
         Menu::new("View").items([
             MenuItem::action(crate::i18n::tr("Live"), ModeLive),
@@ -57,20 +57,30 @@ pub fn set(cx: &mut App) {
             MenuItem::action(crate::i18n::tr("Read"), ModeRead),
             MenuItem::action(crate::i18n::tr("Split"), ModeSplit),
             MenuItem::separator(),
-            MenuItem::action("Zoom In", ZoomIn),
-            MenuItem::action("Zoom Out", ZoomOut),
-            MenuItem::action("Actual Size", ZoomReset),
+            MenuItem::action(crate::i18n::tr("Zoom In"), ZoomIn),
+            MenuItem::action(crate::i18n::tr("Zoom Out"), ZoomOut),
+            MenuItem::action(crate::i18n::tr("Actual Size"), ZoomReset),
             MenuItem::separator(),
-            MenuItem::action("Toggle Sidebar", ToggleSidebar),
-            MenuItem::action("Typewriter Scrolling", TypewriterScroll),
-            MenuItem::action("Enter Full Screen", Fullscreen),
-            MenuItem::action("Show Next Tab", NextTab),
-            MenuItem::action("Show Previous Tab", PreviousTab),
+            MenuItem::action(crate::i18n::tr("Toggle Sidebar"), ToggleSidebar),
+            MenuItem::action(crate::i18n::tr("Typewriter Scrolling"), TypewriterScroll),
+            MenuItem::action(named("Enter Full Screen", "Toggle fullscreen", ""), Fullscreen),
+            MenuItem::action(named("Show Next Tab", "Next tab", ""), NextTab),
+            MenuItem::action(named("Show Previous Tab", "Previous tab", ""), PreviousTab),
         ]),
         Menu::new("Window").items([
-            MenuItem::action("Move Tab Left", MoveTabLeft),
-            MenuItem::action("Move Tab Right", MoveTabRight),
-            MenuItem::action("Move Tab to New Window", DetachTab),
+            MenuItem::action(crate::i18n::tr("Move Tab Left"), MoveTabLeft),
+            MenuItem::action(crate::i18n::tr("Move Tab Right"), MoveTabRight),
+            MenuItem::action(named("Move Tab to New Window", "Move to new window", ""), DetachTab),
         ]),
     ]);
+}
+
+/// The AppKit app's English, or GTK's translation of the same command where
+/// GTK words it differently.
+fn named(english: &'static str, gtk: &'static str, more: &str) -> String {
+    if crate::i18n::current() == "en" {
+        english.to_owned()
+    } else {
+        format!("{}{more}", crate::i18n::tr(gtk))
+    }
 }

@@ -56,7 +56,7 @@ pub struct PythonPage {
 
 impl PythonPage {
     pub fn new(palette: Palette, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
-        let spec = cx.new(|cx| TextField::new("Package, like numpy or pandas==2.2", cx));
+        let spec = cx.new(|cx| TextField::new(crate::i18n::tr("Package name, e.g. pandas"), cx));
         spec.update(cx, |field, cx| {
             field.set_colors(palette.text, palette.muted, palette.primary);
             cx.notify();

@@ -75,7 +75,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         8 => agents(&p, workspace, cx),
         9 => shortcuts(&p, workspace, cx),
         10 => about(&p),
-        _ => section(&p, PAGES[page].0, "This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply.", Vec::new()),
+        _ => section(&p, PAGES[page].0, crate::i18n::tr("This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply."), Vec::new()),
     };
     let motion = crate::theme::expressive();
     let content = if motion {
@@ -447,7 +447,7 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
         .child(
             div()
                 .text_color(p.muted)
-                .child("This is an experimental GPUI build from the GPUI-experimental branch. Release builds come from the release page."),
+                .child(crate::i18n::tr("This is an experimental GPUI build from the GPUI-experimental branch. Release builds come from the release page.")),
         )
         .child(div().ui_row().flex_wrap().gap(px(8.0)).child(check).child(open));
     if workspace.installation.duplicate {
@@ -465,8 +465,8 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
     section(
         p,
         crate::i18n::tr("Updates"),
-        &format!("Reze {} (GPUI). Checking asks GitHub for the latest published release; nothing is downloaded or installed.", env!("CARGO_PKG_VERSION")),
-        vec![card(p, &format!("Version {}", env!("CARGO_PKG_VERSION")), body)],
+        &crate::i18n::trf("Reze {version} (GPUI). Checking asks GitHub for the latest published release; nothing is downloaded or installed.", &[("version", env!("CARGO_PKG_VERSION"))]),
+        vec![card(p, &crate::i18n::trf("Version {version}", &[("version", env!("CARGO_PKG_VERSION"))]), body)],
     )
 }
 
@@ -507,14 +507,14 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
     if let Some(message) = workspace.storage_message.clone() {
         summary = summary.child(div().text_color(p.muted).child(message));
     }
-    let mut cards = vec![card(p, &format!("Cached previews and thumbnails: {}", crate::app_pages::format_bytes(bytes)), summary)];
+    let mut cards = vec![card(p, &crate::i18n::trf("Cached previews and thumbnails: {size}", &[("size", &crate::app_pages::format_bytes(bytes))]), summary)];
     if let Some((rows, complete)) = &workspace.storage_rows {
         if !complete {
             cards.push(div().text_color(p.muted).child(crate::i18n::tr("Some folders could not be measured fully.")).into_any_element());
         }
         let mut list = div().w_full().flex().flex_col().rounded(px(22.0)).bg(p.surface_low).p(px(8.0));
         for (label, class, bytes, files) in rows {
-            let count = if *files == 1 { crate::i18n::tr("1 file").to_owned() } else { format!("{files} files") };
+            let count = if *files == 1 { crate::i18n::tr("1 file").to_owned() } else { crate::i18n::trf("{count} files", &[("count", &files.to_string())]) };
             list = list.child(
                 div()
                     .ui_row()
@@ -532,7 +532,7 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
         }
         cards.push(list.into_any_element());
     }
-    section(p, crate::i18n::tr("App storage"), "What Reze keeps on this computer.", cards)
+    section(p, crate::i18n::tr("App storage"), crate::i18n::tr("What Reze keeps on this computer."), cards)
 }
 
 /// GTK's Language page: the interface language (after a restart) and the
@@ -641,7 +641,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         p,
         crate::i18n::tr("Interface text size"),
         div().flex().flex_col().gap(px(10.0)).child(sizes).child(
-            div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child("Menus, buttons and settings grow with this. Note text follows Reading › Text size."),
+            div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr("Menus, buttons and settings grow with this. Note text follows Reading › Text size.")),
         ),
     );
     let weak = cx.entity().downgrade();
@@ -655,7 +655,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             }
         });
     let reduce = SwitchTile::new("a11y-motion", crate::i18n::tr("Reduce motion"), !crate::theme::expressive())
-        .supporting("Turns off springs, slides and fades.")
+        .supporting(crate::i18n::tr("Turns off springs, slides and fades."))
         .on_change(move |next, window, cx| {
             let _ = crate::theme::set_expressive(!next);
             let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
@@ -665,7 +665,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     section(
         p,
         crate::i18n::tr("Accessibility"),
-        "Larger interface text, clearer focus and calmer motion.",
+        crate::i18n::tr("Larger interface text, clearer focus and calmer motion."),
         vec![
             size_card,
             switches.into_any_element(),
@@ -673,7 +673,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 .pt(px(6.0))
                 .text_size(crate::theme::ui(14.0))
                 .text_color(p.muted)
-                .child(format!("{shortcut} opens Settings. Screen readers announce buttons, switches and messages where the platform lets GPUI apps take part."))
+                .child(crate::i18n::trf("{shortcut} opens Settings. Screen readers announce buttons, switches and messages where the platform lets GPUI apps take part.", &[("shortcut", shortcut)]))
                 .into_any_element(),
         ],
     )
@@ -835,7 +835,7 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .child(div().pt(px(18.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Writing assistance")))
         .child(assistance)
         .child(div().pt(px(6.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(
-            "Review LaTeX repairs (the wrench button in the toolbar) lists every suggested fix in the open note before anything changes.",
+            crate::i18n::tr("Review LaTeX repairs (the wrench button in the toolbar) lists every suggested fix in the open note before anything changes."),
         ))
         .into_any_element()
 }
@@ -928,7 +928,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
     section(
         p,
         crate::i18n::tr("Reading"),
-        "How notes read in every mode.",
+        crate::i18n::tr("How notes read in every mode."),
         vec![
             font_card,
             adjustment("Text size", size_row),
@@ -1015,7 +1015,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
         p,
         crate::i18n::tr("Keyboard shortcuts"),
         if cfg!(target_os = "macos") {
-            "Select a shortcut, then press the combination you want. ⌘, ⌥ and function keys are supported. Delete disables a shortcut."
+            crate::i18n::tr("Select a shortcut, then press the combination you want. ⌘, ⌥ and function keys are supported. Delete disables a shortcut.")
         } else {
             crate::i18n::tr("Select a shortcut, then press the combination you want. Ctrl, Alt and function keys are supported. Backspace disables a shortcut.")
         },
@@ -1032,13 +1032,13 @@ fn about(p: &Palette) -> AnyElement {
         .flex_col()
         .gap(px(10.0))
         .child(div().text_color(p.muted).child("© Yash Mahawar · MIT License"))
-        .child(div().text_color(p.muted).child("Drawn with GPUI on the GPU, on the same Rust document engine as Reze for Linux, Windows, macOS and Android."))
+        .child(div().text_color(p.muted).child(crate::i18n::tr("Drawn with GPUI on the GPU, on the same Rust document engine as Reze for Linux, Windows, macOS and Android.")))
         .child(div().pt(px(4.0)).ui_row().child(report));
     section(
         p,
         crate::i18n::tr("About"),
         concat!("Reze ", env!("CARGO_PKG_VERSION"), " (GPUI experimental build)"),
-        vec![card(p, "One app, every desktop", body)],
+        vec![card(p, crate::i18n::tr("One app, every desktop"), body)],
     )
 }
 

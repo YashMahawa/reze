@@ -1182,7 +1182,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
             let name = language.to_lowercase();
             name.strip_prefix("smd-").map_or(name.clone(), |rest| format!("reze-{rest}"))
         };
-        let lines_label = if line_count == 1 { "1 line".to_owned() } else { format!("{line_count} lines") };
+        let lines_label = if line_count == 1 { crate::i18n::tr("1 line").to_owned() } else { crate::i18n::trf("{count} lines", &[("count", &line_count.to_string())]) };
         let head = crate::page::CodeHead {
             number,
             language: name.into(),
@@ -1429,7 +1429,7 @@ fn cell_output(builder: &mut Builder, number: usize, cell: &PyCell, code_look: &
             let mut look = builder.cx.body();
             look.color = palette.muted;
             look.italic = true;
-            texts.push(("Running…".to_owned(), look));
+            texts.push((crate::i18n::tr("Running…").to_owned(), look));
         }
         PyCell::Done(result) => match result.as_ref() {
             Ok(output) => {
@@ -1443,7 +1443,7 @@ fn cell_output(builder: &mut Builder, number: usize, cell: &PyCell, code_look: &
                 if texts.is_empty() && figures.is_empty() && output.missing.is_none() {
                     let mut look = builder.cx.body();
                     look.color = palette.muted;
-                    texts.push(("Ran with no output.".to_owned(), look));
+                    texts.push((crate::i18n::tr("The cell ran without output.").to_owned(), look));
                 }
             }
             Err(reason) => {

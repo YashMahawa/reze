@@ -167,6 +167,131 @@ pub fn trf(source: &'static str, values: &[(&str, &str)]) -> String {
 mod tests {
     use super::*;
 
+    /// GPUI's own wording that GTK's catalogs don't carry: shown in English
+    /// until GTK gains the string (its catalogs may hold GTK's sources only).
+    const UNTRANSLATED: &[&str] = &[
+        "The note changed; read it again and retry.",
+        "Use a hostname like notes.example.com.",
+        "Copy the tunnel token from the Cloudflare dashboard first.",
+        "Not found.",
+        "Drafts and recovered copies",
+        "Searches every note in the workspace folder and the open tabs.",
+        "Searches the open notes. Open a folder to search it too.",
+        "Services",
+        "Quit Reze",
+        "New Tab",
+        "Open Folder…",
+        "Save As…",
+        "Toggle Sidebar",
+        "No results",
+        "Copied the picture.",
+        "Could not copy the picture.",
+        "Copied the SVG.",
+        "Copied the table as Markdown.",
+        "Copied the code.",
+        "Copied the LaTeX.",
+        "It is not a self-contained SVG image.",
+        "This kind of image can't be read.",
+        "That doesn't look like a package name.",
+        "Install python3 with your package manager, then come back here.",
+        "Use the default Python",
+        "Installed in {python}",
+        "Listing packages…",
+        "Working…",
+        "Running…",
+        "This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply.",
+        "This is an experimental GPUI build from the GPUI-experimental branch. Release builds come from the release page.",
+        "Reze {version} (GPUI). Checking asks GitHub for the latest published release; nothing is downloaded or installed.",
+        "Version {version}",
+        "What Reze keeps on this computer.",
+        "Automatic",
+        "Menus, buttons and settings grow with this. Note text follows Reading › Text size.",
+        "Turns off springs, slides and fades.",
+        "Larger interface text, clearer focus and calmer motion.",
+        "{shortcut} opens Settings. Screen readers announce buttons, switches and messages where the platform lets GPUI apps take part.",
+        "Review LaTeX repairs (the wrench button in the toolbar) lists every suggested fix in the open note before anything changes.",
+        "How notes read in every mode.",
+        "Select a shortcut, then press the combination you want. ⌘, ⌥ and function keys are supported. Delete disables a shortcut.",
+        "Drawn with GPUI on the GPU, on the same Rust document engine as Reze for Linux, Windows, macOS and Android.",
+        "One app, every desktop",
+        "Open folder…",
+        "Show or hide the sidebar",
+        "1 command",
+        "Could not save the picture.",
+        "Insert",
+        "No folder",
+        "Could not save shortcuts. {error}",
+        "Could not save the setting. {error}",
+    ];
+
+    /// The literal text of every `tr("…")` and `trf("…", …)` in a source.
+    fn marked(source: &str) -> Vec<String> {
+        let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let mut found = Vec::new();
+        for name in ["tr(", "trf("] {
+            for (at, _) in code.match_indices(name) {
+                if code[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let Some(rest) = code[at + name.len()..].trim_start().strip_prefix('"') else { continue };
+                let mut text = String::new();
+                let mut chars = rest.chars();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => match chars.next() {
+                            Some('n') => text.push('\n'),
+                            Some(other) => text.push(other),
+                            None => {}
+                        },
+                        other => text.push(other),
+                    }
+                }
+                found.push(text);
+            }
+        }
+        found
+    }
+
+    fn sources(folder: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") && path.file_name().is_some_and(|n| n != "i18n.rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn marked_strings_are_found() {
+        let source = r#"tr("One \"two\""); crate::i18n::trf(
+            "{count} notes", &[]); str("no"); tr(label);"#;
+        assert_eq!(marked(source), ["One \"two\"", "{count} notes"]);
+    }
+
+    /// A marked string is in GTK's catalogs, or listed above as GPUI's own:
+    /// a typo in a key would otherwise silently stay English.
+    #[test]
+    fn marked_strings_are_in_the_catalogs() {
+        let mut files = Vec::new();
+        sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut missing = Vec::new();
+        for (code, _, catalog) in LANGUAGES.iter().skip(1) {
+            let catalog: HashMap<String, String> = serde_json::from_str(catalog).unwrap();
+            let keys: std::collections::HashSet<String> = catalog.keys().map(|key| loose(key)).collect();
+            for file in &files {
+                for text in marked(&std::fs::read_to_string(file).unwrap()) {
+                    if !keys.contains(&loose(&text)) && !UNTRANSLATED.contains(&text.as_str()) {
+                        missing.push(format!("{code}: {}: {text:?}", file.display()));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "not in the catalogs:\n{}", missing.join("\n"));
+    }
+
     #[test]
     fn locales_match_gtk() {
         assert_eq!(match_locales(&["pt_BR.UTF-8".into()]), "pt-BR");

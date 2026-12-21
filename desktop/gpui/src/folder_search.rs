@@ -302,20 +302,22 @@ impl FolderSearch {
         }
         if self.field.read(cx).text.trim().is_empty() {
             return match &self.root {
-                Some(_) => "Searches every note in the workspace folder and the open tabs.".into(),
-                None => "Searches the open notes. Open a folder to search it too.".into(),
+                Some(_) => crate::i18n::tr("Searches every note in the workspace folder and the open tabs.").into(),
+                None => crate::i18n::tr("Searches the open notes. Open a folder to search it too.").into(),
             };
         }
         let mut message = match self.results.hits.len() {
             0 => crate::i18n::tr("No matches").to_owned(),
             1 => crate::i18n::tr("1 match").to_owned(),
-            count => format!("{count} matches"),
+            count => crate::i18n::trf("{count} matches", &[("count", &count.to_string())]),
         };
         if self.results.limited {
-            message.push_str(" · Refine the search for more specific results");
+            message.push_str(" · ");
+            message.push_str(crate::i18n::tr("Refine the search for more specific results"));
         }
         if self.results.skipped > 0 {
-            message.push_str(&format!(" · {} files or folders could not be read", self.results.skipped));
+            message.push_str(" · ");
+            message.push_str(&crate::i18n::trf("{count} files or folders could not be read", &[("count", &self.results.skipped.to_string())]));
         }
         message
     }
@@ -360,7 +362,7 @@ impl Render for FolderSearch {
                     .to_string_lossy()
                     .into_owned();
                 let count = hits[index..].iter().take_while(|other| other.path == hit.path).count();
-                let count = if count == 1 { crate::i18n::tr("1 match").to_owned() } else { format!("{count} matches") };
+                let count = if count == 1 { crate::i18n::tr("1 match").to_owned() } else { crate::i18n::trf("{count} matches", &[("count", &count.to_string())]) };
                 let first = hit.clone();
                 list = list.child(
                     div()

@@ -358,7 +358,7 @@ impl AgentsPage {
                     tr("Agents can reach the notes open here until you press Stop or quit Reze.").to_owned()
                 },
             ),
-            Status::Failed(reason) => ("error", tr("Could not get a link").to_owned(), reason.clone()),
+            Status::Failed(reason) => ("error", tr("Could not get a link").to_owned(), crate::i18n::tr_dynamic(reason)),
         };
         let running = matches!(status, Status::Starting(..) | Status::Online { .. });
         let action = match (running, named, &status) {

@@ -109,7 +109,7 @@ impl Render for RepairPanel {
                         .items_start()
                         .gap(px(10.0))
                         .child(
-                            Checkbox::new(("repair-check", index), SharedString::from(format!("Apply repair {}", index + 1)), state)
+                            Checkbox::new(("repair-check", index), SharedString::from(crate::i18n::trf("Apply repair {number}", &[("number", &(index + 1).to_string())])), state)
                                 .show_label(false)
                                 .on_change(move |next, _, cx| {
                                     let _ = weak.update(cx, |this, cx| {
@@ -123,8 +123,8 @@ impl Render for RepairPanel {
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.0))
-                                .child(div().font_weight(FontWeight(650.0)).text_size(crate::theme::ui(15.0)).child(repair.reason))
-                                .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(format!("Line {line}"))),
+                                .child(div().font_weight(FontWeight(650.0)).text_size(crate::theme::ui(15.0)).child(crate::i18n::tr(repair.reason)))
+                                .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(crate::i18n::trf("Line {line}", &[("line", &line.to_string())]))),
                         ),
                 )
                 .child(self.code(&repair.after))
@@ -155,7 +155,7 @@ impl Render for RepairPanel {
                 });
             list = list.child(item);
         }
-        let apply_label = if selected == 1 { crate::i18n::tr("Apply 1 repair").to_owned() } else { format!("Apply {selected} repairs") };
+        let apply_label = if selected == 1 { crate::i18n::tr("Apply 1 repair").to_owned() } else { crate::i18n::trf("Apply {count} repairs", &[("count", &selected.to_string())]) };
         let card = div()
             .id("repair-panel")
             .w(px(760.0))
@@ -171,7 +171,7 @@ impl Render for RepairPanel {
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Review LaTeX repairs")))
-            .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(format!("{selected} of {total} selected")))
+            .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::trf("{selected} of {total} selected", &[("selected", &selected.to_string()), ("total", &total.to_string())])))
             .child(div().text_size(crate::theme::ui(15.0)).child(
                 crate::i18n::tr("Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected."),
             ))

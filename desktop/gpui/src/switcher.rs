@@ -49,8 +49,8 @@ pub fn commands() -> Vec<Candidate> {
         Candidate::command(crate::i18n::tr("Export PDF…"), "export_pdf", String::new()),
         Candidate::command(crate::i18n::tr("Review LaTeX repairs"), "review_repairs", String::new()),
         Candidate::command(crate::i18n::tr("Move to new window"), "detach_tab", String::new()),
-        Candidate::command("Open folder…", "open_folder", String::new()),
-        Candidate::command("Show or hide the sidebar", "toggle_sidebar", String::new()),
+        Candidate::command(crate::i18n::tr("Open folder…"), "open_folder", String::new()),
+        Candidate::command(crate::i18n::tr("Show or hide the sidebar"), "toggle_sidebar", String::new()),
     ];
     commands.extend(reze_services::shortcuts::SHORTCUTS
         .iter()
@@ -160,18 +160,19 @@ impl QuickSwitcher {
         if query.trim_start().starts_with('>') {
             return match rows {
                 0 => crate::i18n::tr("No command matches.").into(),
-                1 => "1 command".into(),
-                count => format!("{count} commands"),
+                1 => crate::i18n::tr("1 command").into(),
+                count => crate::i18n::trf("{count} commands", &[("count", &count.to_string())]),
             };
         }
         let total = self.items.iter().filter(|item| item.action.is_none()).count();
         match (query.trim().is_empty(), rows) {
             (true, _) if total == 1 => crate::i18n::tr("1 note · open and recent first").into(),
-            (true, _) => format!("{total} notes · open and recent first"),
-            (false, 0) => format!("No note name matches. {} searches inside notes.", search_keys()),
+            (true, _) => crate::i18n::trf("{total} notes · open and recent first", &[("total", &total.to_string())]),
+            // GTK names its own shortcut; this computer's goes in its place.
+            (false, 0) => crate::i18n::tr("No note name matches. Ctrl+Shift+F searches inside notes.").replace("Ctrl+Shift+F", &search_keys()),
             (false, 1) => crate::i18n::tr("1 note").into(),
-            (false, count) if count >= MAX_RESULTS => format!("Best {MAX_RESULTS} of many"),
-            (false, count) => format!("{count} notes"),
+            (false, count) if count >= MAX_RESULTS => crate::i18n::trf("Best {count} of many", &[("count", &MAX_RESULTS.to_string())]),
+            (false, count) => crate::i18n::trf("{count} notes", &[("count", &count.to_string())]),
         }
     }
 }

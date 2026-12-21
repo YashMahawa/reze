@@ -41,7 +41,7 @@ fn categories() -> Vec<Category> {
     if let Some(data) = crate::theme::data_dir() {
         drafts.push(data.join("recovered"));
     }
-    kept.push(Category { label: "Drafts and recovered copies", class: Class::Protected, paths: drafts });
+    kept.push(Category { label: crate::i18n::tr("Drafts and recovered copies"), class: Class::Protected, paths: drafts });
     kept.push(Category { label: crate::i18n::tr("Cached previews and thumbnails"), class: Class::Clearable, paths: caches() });
     kept
 }
@@ -190,8 +190,8 @@ pub fn check() -> String {
             .map_err(|_| crate::i18n::tr("The update service sent an unreadable reply.").to_owned())
             .and_then(|release| newer(&release, current))
         {
-            Ok(Some(latest)) => format!("Reze {latest} is available. Open the release page to download it."),
-            Ok(None) => format!("You have the latest version ({current})."),
+            Ok(Some(latest)) => crate::i18n::trf("Reze {latest} is available. Open the release page to download it.", &[("latest", &latest.to_string())]),
+            Ok(None) => crate::i18n::trf("You have the latest version ({version}).", &[("version", &current.to_string())]),
             Err(reason) => reason,
         },
     }

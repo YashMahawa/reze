@@ -853,7 +853,7 @@ impl Workspace {
     /// (or linked when already beside it), other files linked.
     fn insert_media(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.current().cloned() else { return };
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Insert".into()) });
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(crate::i18n::tr("Insert").into()) });
         cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
                 let _ = view.update(cx, |view, cx| view.insert_files(paths, cx));
@@ -990,7 +990,7 @@ impl Workspace {
         let Some(view) = self.current().cloned() else { return };
         if format == Format::Pdf {
             if let Err(error) = crate::export::save_options(&options) {
-                self.notify_text(format!("Could not save PDF settings. {error}"), window, cx);
+                self.notify_text(crate::i18n::trf("Could not save PDF settings. {error}", &[("error", &error.to_string())]), window, cx);
             }
             // GTK's review before typesetting: broken delimiters otherwise
             // print as raw TeX or fail the export.
@@ -1042,7 +1042,7 @@ impl Workspace {
 
     fn pdf_review_prompt(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (count, _) = self.pdf_review.as_ref()?;
-        let title = if *count == 1 { crate::i18n::tr("1 LaTeX issue found").to_owned() } else { format!("{count} LaTeX issues found") };
+        let title = if *count == 1 { crate::i18n::tr("1 LaTeX issue found").to_owned() } else { crate::i18n::trf("{count} LaTeX issues found", &[("count", &count.to_string())]) };
         Some(self.choice_modal(
             "pdf-review",
             title,
@@ -1150,7 +1150,7 @@ impl Workspace {
                 let _ = this.update_in(cx, |this, window, cx| this.notify_text(message, window, cx));
             };
             if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension)) {
-                return refuse(&this, format!("Choose a filename ending in .{extension}."), cx);
+                return refuse(&this, crate::i18n::trf("Choose a filename ending in .{extension}.", &[("extension", extension)]), cx);
             }
             if own.as_deref().is_some_and(|own| own == target ||
                 own.canonicalize().ok().zip(target.canonicalize().ok()).is_some_and(|(a, b)| a == b)) {
@@ -1177,18 +1177,18 @@ impl Workspace {
                 match result {
                     Ok(()) if sharing => {
                         let path = target.clone();
-                        let snackbar = gpui_material_components::Snackbar::new(format!("Share copy ready: {name}"))
+                        let snackbar = gpui_material_components::Snackbar::new(crate::i18n::trf("Share copy ready: {name}", &[("name", &name)]))
                             .action(crate::i18n::tr("Open with…"), move |_, cx| cx.open_with_system(&path))
                             .timeout(Some(std::time::Duration::from_secs(12)));
                         this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
                     }
                     Ok(()) => {
-                        let snackbar = gpui_material_components::Snackbar::new(format!("Exported {name}")).timeout(Some(std::time::Duration::from_secs(6)));
+                        let snackbar = gpui_material_components::Snackbar::new(crate::i18n::trf("Exported {name}", &[("name", &name)])).timeout(Some(std::time::Duration::from_secs(6)));
                         this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
                     }
                     Err(error) => {
                         let title = crate::i18n::tr(if format == Format::Pdf { "Could not export the PDF." } else { "Could not export the note." });
-                        let reason = format!("{error:#}");
+                        let reason = crate::i18n::tr_dynamic(&format!("{error:#}"));
                         let weak = cx.entity().downgrade();
                         let snackbar = gpui_material_components::Snackbar::new(title)
                             .action(crate::i18n::tr("Show details"), move |_, cx| {
@@ -1604,7 +1604,7 @@ impl Workspace {
     fn folder_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let filter = self.filter.read(cx).text.to_lowercase();
-        let folder_name = self.folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "No folder".into());
+        let folder_name = self.folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("No folder").into());
         let current = self.current().and_then(|view| view.read(cx).path.clone());
         let mut rows: Vec<AnyElement> = Vec::new();
         if let Some(tree) = &self.tree {
@@ -1758,12 +1758,12 @@ impl Workspace {
                     .child(toggle("case", "MatchCase", options.case).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(0, cx))))
                     .child(toggle("word", "WholeWord", options.word).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(1, cx))))
                     .child(toggle("regex", "Regex", options.regex).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(2, cx))))
-                    .child(crate::chrome::icon_button("find-prev", "FindPrevious", "Previous match", &p, crate::chrome::act(cx, |this, _, cx| {
+                    .child(crate::chrome::icon_button("find-prev", "FindPrevious", crate::i18n::tr("Previous match (Shift+Enter)"), &p, crate::chrome::act(cx, |this, _, cx| {
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.find_step(false, cx));
                         }
                     })))
-                    .child(crate::chrome::icon_button("find-next", "FindNext", "Next match", &p, crate::chrome::act(cx, |this, _, cx| {
+                    .child(crate::chrome::icon_button("find-next", "FindNext", crate::i18n::tr("Next match (Enter)"), &p, crate::chrome::act(cx, |this, _, cx| {
                         if let Some(view) = this.current().cloned() {
                             view.update(cx, |view, cx| view.find_step(true, cx));
                         }
@@ -2149,7 +2149,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &TypewriterScroll, window, cx| {
                 let on = !crate::settings::typewriter();
                 crate::settings::set_typewriter(on);
-                this.notify_text(if on { "Typewriter scrolling on" } else { "Typewriter scrolling off" }, window, cx);
+                this.notify_text(crate::i18n::tr(if on { "Typewriter scrolling on" } else { "Typewriter scrolling off" }), window, cx);
             }))
             .on_action(cx.listener(|this, _: &About, _, cx| {
                 this.settings_page = crate::settings_panel::ABOUT;
@@ -2498,7 +2498,7 @@ impl Workspace {
         let text = view.read(cx).text.clone();
         let repairs = smd_document::repair::suggest_repairs(&text);
         if repairs.is_empty() {
-            self.notify_text(crate::repair_panel::NOTHING_TO_FIX, window, cx);
+            self.notify_text(crate::i18n::tr(crate::repair_panel::NOTHING_TO_FIX), window, cx);
             return;
         }
         let palette = self.palette.clone();
@@ -2513,7 +2513,7 @@ impl Workspace {
                 let message = match applied {
                     None => crate::i18n::tr("The note changed. Open the review again to see current repairs.").to_owned(),
                     Some(1) => crate::i18n::tr("Applied 1 repair.").to_owned(),
-                    Some(count) => format!("Applied {count} repairs."),
+                    Some(count) => crate::i18n::trf("Applied {count} repairs.", &[("count", &count.to_string())]),
                 };
                 this.notify_text(message, window, cx);
             }
@@ -2860,7 +2860,7 @@ impl Workspace {
     pub fn clear_storage(&mut self, cx: &mut Context<Self>) {
         self.storage_message = Some(match crate::app_pages::clear_caches() {
             Ok(()) => crate::i18n::tr("Cleared. The cache is rebuilt when needed.").into(),
-            Err(error) => format!("Could not clear it: {error}").into(),
+            Err(error) => crate::i18n::trf("Could not clear it: {error}", &[("error", &error.to_string())]).into(),
         });
         let details = self.storage_rows.is_some();
         self.measure_storage(details, cx);
@@ -2914,7 +2914,7 @@ impl Workspace {
                     .find(|other| other.id != id && bindings.combos(other.id).contains(combo))
             });
             if let Some(other) = taken {
-                self.shortcut_note = Some((id, format!("That shortcut conflicts with {}.", other.label).into()));
+                self.shortcut_note = Some((id, crate::i18n::trf("That shortcut conflicts with {action}.", &[("action", crate::i18n::tr(other.label))]).into()));
             } else {
                 bindings.set(id, combo);
                 self.apply_shortcuts(bindings, window, cx);
@@ -2927,7 +2927,7 @@ impl Workspace {
     /// Keep and bind new shortcuts.
     pub fn apply_shortcuts(&mut self, bindings: reze_services::shortcuts::Bindings, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(error) = crate::keymap::store(bindings) {
-            self.notify_text(format!("Could not save shortcuts. {error}"), window, cx);
+            self.notify_text(crate::i18n::trf("Could not save shortcuts. {error}", &[("error", &error.to_string())]), window, cx);
         }
         cx.clear_key_bindings();
         crate::actions::bind(cx);
@@ -2986,7 +2986,7 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| {
                     match crate::theme::save("newNoteLocation", serde_json::Value::String(folder.to_string_lossy().into_owned())) {
                         Ok(_) => this.settings_changed(window, cx),
-                        Err(error) => this.notify_text(format!("Could not save the setting. {error}"), window, cx),
+                        Err(error) => this.notify_text(crate::i18n::trf("Could not save the setting. {error}", &[("error", &error.to_string())]), window, cx),
                     }
                 });
             });

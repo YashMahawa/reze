@@ -615,7 +615,7 @@ impl NoteView {
             match recover_copy(self.path.as_deref(), &self.text) {
                 Ok(copy) => Some(copy),
                 Err(error) => {
-                    cx.emit(NoteEvent::Notify(format!("Could not keep a copy of your edits, so the note was not reloaded. {error}"), None));
+                    cx.emit(NoteEvent::Notify(crate::i18n::trf("Could not keep a copy of your edits, so the note was not reloaded. {error}", &[("error", &error.to_string())]), None));
                     return;
                 }
             }
@@ -964,7 +964,7 @@ impl NoteView {
                 rows.push((SharedString::from(format!("ctx-spell-{index}")), guess.clone(), true, Some(Box::new(move |view, _, cx| view.spell_choice(Some(chosen.clone()), cx)))));
             }
             sections.push(rows);
-            sections.push(vec![("ctx-spell-learn".into(), format!("Add “{word}” to dictionary"), false, Some(Box::new(|view, _, cx| view.spell_choice(None, cx))))]);
+            sections.push(vec![("ctx-spell-learn".into(), crate::i18n::trf("Add “{word}” to dictionary", &[("word", &word)]), false, Some(Box::new(|view, _, cx| view.spell_choice(None, cx))))]);
         }
         if let Some((view, image)) = &menu.picture {
             let mut rows: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
@@ -1604,7 +1604,7 @@ impl NoteView {
             None => match self.store_picture(file, &extension, &name) {
                 Ok(target) => target,
                 Err(error) => {
-                    cx.emit(NoteEvent::Notify(format!("Could not save the image. {error}"), None));
+                    cx.emit(NoteEvent::Notify(crate::i18n::trf("Could not save the image. {error}", &[("error", &error.to_string())]), None));
                     return None;
                 }
             },
@@ -1648,11 +1648,11 @@ impl NoteView {
     /// `stem-YYYYMMDD-HHMMSS.ext`. Returns the link target.
     fn store_bytes(&mut self, bytes: &[u8], extension: &str, stem: &str) -> anyhow::Result<String> {
         if bytes.len() > smd_portable::MAX_IMAGE {
-            anyhow::bail!("Images up to 25 MB can be added to a note.");
+            anyhow::bail!(crate::i18n::tr("Images up to 25 MB can be added to a note."));
         }
         // A kept SVG is made inert first, as exports make theirs.
         let bytes: std::borrow::Cow<[u8]> = if extension == "svg" {
-            smd_portable::inert_svg_bytes(bytes).ok_or_else(|| anyhow::anyhow!("It is not a self-contained SVG image."))?.into()
+            smd_portable::inert_svg_bytes(bytes).ok_or_else(|| anyhow::anyhow!(crate::i18n::tr("It is not a self-contained SVG image.")))?.into()
         } else {
             bytes.into()
         };
@@ -2403,7 +2403,7 @@ impl NoteView {
                 crate::page::CodeHit::Copy(number) => {
                     if let Some(code) = self.code.get(number) {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.trim_end_matches('\n').to_owned()));
-                        cx.emit(NoteEvent::Notify("Copied the code.".into(), None));
+                        cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the code.").into(), None));
                     }
                 }
             }
@@ -2464,7 +2464,7 @@ impl NoteView {
                 if let Some(number) = link.strip_prefix(crate::read::COPY_LINK).and_then(|n| n.parse::<usize>().ok()) {
                     if let Some(code) = self.code.get(number) {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.trim_end_matches('\n').to_owned()));
-                        cx.emit(NoteEvent::Notify("Copied the code.".into(), None));
+                        cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the code.").into(), None));
                     }
                     return;
                 }
@@ -3352,11 +3352,11 @@ impl NoteView {
     fn paste_image(&mut self, bytes: Vec<u8>, format: gpui::ImageFormat, cx: &mut Context<Self>) {
         let stored = match crate::paste::image_file(bytes, format) {
             Some((bytes, extension)) => self.store_bytes(&bytes, extension, "pasted"),
-            None => Err(anyhow::anyhow!("This kind of image can't be read.")),
+            None => Err(anyhow::anyhow!(crate::i18n::tr("This kind of image can't be read."))),
         };
         match stored {
             Ok(target) => self.insert_block(&format!("![{}]({target})", crate::i18n::tr("Image")), cx),
-            Err(error) => cx.emit(NoteEvent::Notify(format!("Could not save the image. {error}"), None)),
+            Err(error) => cx.emit(NoteEvent::Notify(crate::i18n::trf("Could not save the image. {error}", &[("error", &error.to_string())]), None)),
         }
     }
 
