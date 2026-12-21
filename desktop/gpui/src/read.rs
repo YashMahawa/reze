@@ -1830,3 +1830,22 @@ fn nested_cards_and_quotes_step_in_within_their_parent() {
     assert!(code.left > body.left + 22.0 && code.right >= body.right + crate::page::CARD_PAD, "{} {} {} {}", code.left, body.left, code.right, body.right);
     assert_eq!(find("Inner quote").left, find("Outer quote").left + 20.0);
 }
+
+#[test]
+fn settled_math_uses_device_pixels_at_each_zoom() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut first = 0.0;
+    for zoom in [1.0_f32, 3.0] {
+        // NoteView::text_size includes zoom. Applying it again to the
+        // raster scale would quadruple texture memory at 200%.
+        let mut cx = Context::new(&palette, 18.0 * zoom, 2.0, None);
+        cx.zoom = zoom;
+        let draw = |cx: &mut Context| cx.formula(r"\sum_{k=1}^{37} k", true, palette.text, cx.body().size);
+        let _ = draw(&mut cx);
+        render_cache::run_now(std::mem::take(&mut cx.jobs));
+        let (BoxContent::Image(Some(image)), w, h, _) = draw(&mut cx) else { panic!("missing formula") };
+        let (x, y) = crate::pictures::pixel_size(&image);
+        assert!((x - 2.0 * w).abs() <= 1.0 && (y - 2.0 * h).abs() <= 1.0);
+        if zoom == 1.0 { first = x; } else { assert!((x - 3.0 * first).abs() <= 3.0); }
+    }
+}
