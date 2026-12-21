@@ -6,12 +6,22 @@
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
-use gpui::{div, px, svg, AnyElement, ClickEvent, Context, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Window};
+use gpui::{div, px, svg, AnyElement, ClickEvent, Context, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, Pixels, Point, SharedString, StyledText, Window};
 
 use super::popup::Item;
 use super::Workspace;
 use crate::i18n::UiLayout;
 use crate::palette::Palette;
+
+/// A row's pitch in GTK; the list shows six whole ones.
+const ROW: f32 = 40.0;
+
+/// The row's text, and where its quieter folder part lies.
+fn row_line(name: &str, folder: &str) -> (String, std::ops::Range<usize>) {
+    let line = format!("{name}  {folder}");
+    let end = line.len();
+    (line, name.len()..end)
+}
 
 /// The list as last read, and `crate::recent::changes()` then.
 #[derive(Default)]
@@ -133,6 +143,7 @@ impl Workspace {
                     .group(group.clone())
                     .ui_row()
                     .flex_none()
+                    .h(px(ROW))
                     .items_center()
                     .gap(px(2.0))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -155,8 +166,13 @@ impl Workspace {
                             .tab_index(0)
                             .focus_visible(|s| s.bg(p.surface_high))
                             .tooltip(tooltip(note.display().to_string().into()))
-                            .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(p.text).child(name))
-                            .child(div().flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(crate::theme::ui(14.0)).text_color(Palette::alpha(p.text, 0.55)).child(folder))
+                            .child({
+                                // One line cut once at its end, as GTK's label.
+                                let (line, quiet) = row_line(&name, &folder);
+                                let faint = HighlightStyle { color: Some(Palette::alpha(p.text, 0.55)), ..Default::default() };
+                                div().flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(p.text)
+                                    .child(StyledText::new(line).with_highlights([(quiet, faint)]))
+                            })
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_path(&open, window, cx))),
                     )
                     .child(
@@ -184,7 +200,7 @@ impl Workspace {
                 .border_t_1()
                 .border_color(Palette::alpha(p.outline, 0.6))
                 .child(header)
-                .child(div().id("recent-list").flex().flex_col().max_h(px(240.0)).overflow_y_scroll().children(rows))
+                .child(div().id("recent-list").flex().flex_col().max_h(px(ROW * 6.0)).overflow_y_scroll().children(rows))
                 .into_any_element(),
         )
     }
@@ -193,6 +209,12 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_follows_the_name_quietly() {
+        let (line, quiet) = row_line("é.md", "Sem 3");
+        assert_eq!(&line[quiet], "  Sem 3");
+    }
 
     #[test]
     fn a_row_names_the_note_and_its_folder() {
