@@ -36,6 +36,8 @@ pub struct ExportDialog {
     pub format: Format,
     sharing: bool,
     paper: String,
+    family: String,
+    fonts: Vec<String>,
     numbers: Vec<Number>,
     page_numbers: bool,
     themed: bool,
@@ -48,6 +50,12 @@ impl EventEmitter<ExportEvent> for ExportDialog {}
 impl ExportDialog {
     pub fn new(sharing: bool, palette: Palette, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let saved = crate::export::saved_options();
+        let family = pdf_family(&saved);
+        let mut fonts = cx.text_system().all_font_names();
+        fonts.retain(|name| !name.starts_with('.'));
+        fonts.extend(["Manrope".to_owned(), family.clone()]);
+        fonts.sort_unstable();
+        fonts.dedup();
         let mut numbers = Vec::new();
         let mut subscriptions = Vec::new();
         for (key, title, suffix, digits, (min, max, step), default) in [
@@ -65,6 +73,8 @@ impl ExportDialog {
             format: if sharing { Format::Portable } else { Format::Pdf },
             sharing,
             paper: saved["pageSize"].as_str().filter(|key| PAPER.iter().any(|(k, _)| k == key)).unwrap_or("a4").to_owned(),
+            family,
+            fonts,
             numbers,
             page_numbers: saved["pageNumbers"].as_bool().unwrap_or(true),
             themed: saved["themed"].as_bool().unwrap_or(false),
@@ -83,7 +93,7 @@ impl ExportDialog {
     pub fn options(&self, cx: &App) -> Value {
         let mut options = json!({
             "pageSize": self.paper,
-            "fontFamily": "Manrope",
+            "fontFamily": self.family,
             "pageNumbers": self.page_numbers,
             "themed": self.themed,
             "themeAccent": pdf_accent(&self.palette),
@@ -182,6 +192,16 @@ impl Render for ExportDialog {
                     });
                 })
                 .into_any_element();
+            let weak = cx.entity().downgrade();
+            let font = ChoiceTile::new("export-font", crate::i18n::tr("Document font"),
+                self.fonts.iter().map(|name| ChoiceOption::new(name.clone(), name.clone())), self.family.clone())
+                .on_select(move |name, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.family = name.to_string();
+                        cx.notify();
+                    });
+                })
+                .into_any_element();
             let slider = |number: &Number, cx: &App| {
                 let (suffix, digits) = (number.suffix, number.digits);
                 let _ = cx;
@@ -217,7 +237,7 @@ impl Render for ExportDialog {
                 .max_h(px(420.0))
                 .overflow_y_scroll()
                 .child(self.card(crate::i18n::tr("Page"), vec![paper, slider(&self.numbers[0], cx)]))
-                .child(self.card(crate::i18n::tr("Text"), vec![slider(&self.numbers[1], cx), slider(&self.numbers[2], cx), slider(&self.numbers[3], cx)]))
+                .child(self.card(crate::i18n::tr("Text"), vec![font, slider(&self.numbers[1], cx), slider(&self.numbers[2], cx), slider(&self.numbers[3], cx)]))
                 .child(self.card(crate::i18n::tr("Extras"), vec![numbers_on, themed]))
         });
         let card = div()
@@ -296,4 +316,14 @@ impl Render for ExportDialog {
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(ExportEvent::Dismissed)))
             .child(card)
     }
+}
+
+fn pdf_family(options: &Value) -> String {
+    options["fontFamily"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("Manrope").to_owned()
+}
+
+#[test]
+fn pdf_family_respects_the_saved_choice() {
+    assert_eq!(pdf_family(&json!({"fontFamily": "Georgia"})), "Georgia");
+    assert_eq!(pdf_family(&json!({"fontFamily": " "})), "Manrope");
 }
