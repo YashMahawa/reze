@@ -402,6 +402,9 @@ impl Workspace {
             crate::closed_tabs::closed(path);
         }
         self.tabs.remove(index);
+        // Its pages, pictures and undo history are freed: return them to
+        // the system once closing settles (GTK's close_tab → trim_soon).
+        crate::memory::trim_soon();
         if self.tabs.is_empty() {
             self.new_note(window, cx);
         }

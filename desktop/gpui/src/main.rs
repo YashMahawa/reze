@@ -27,6 +27,7 @@ mod live;
 mod material;
 mod mcp;
 mod media;
+mod memory;
 mod menus;
 mod motion;
 mod note_view;
@@ -166,6 +167,8 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
 }
 
 fn main() {
+    // Before any thread starts (GTK's main does the same first).
+    memory::tune_allocator();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("agent")) {
         match std::env::args_os().nth(2).as_deref().and_then(|s| s.to_str()) {
             Some("mcp") => {
@@ -227,5 +230,9 @@ fn main() {
         }
         open_window(notes, folder, last, cx);
         cx.activate(true);
+        // Start-up leaves freed heap behind (parsing, fonts, the first
+        // layout): hand it back once the first window has settled (GTK's
+        // connect_activate).
+        memory::trim_soon();
     });
 }
