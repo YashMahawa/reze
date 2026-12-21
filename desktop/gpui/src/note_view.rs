@@ -33,6 +33,7 @@ mod momentum;
 mod scrollbar;
 mod scrolling;
 mod link_hover;
+mod pointer;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
@@ -391,6 +392,8 @@ pub struct NoteView {
     /// The picture or table under the pointer, which shows its Copy button (GTK's
     /// table tools), by pane and item.
     hover_copy: Option<(PaneKind, usize)>,
+    /// What the pointer is over, for its cursor.
+    over: (PaneKind, pointer::Over),
     /// A captured drag on the long-deck slider.
     scrub: Option<(PaneKind, usize, f32, f32, usize)>,
     /// Resolve media through the owner without giving a temporary
@@ -545,6 +548,7 @@ impl NoteView {
             caret_menus: Default::default(),
             link_hover: Default::default(),
             hover_copy: None,
+            over: (PaneKind::Editor, pointer::Over::Text),
             scrub: None,
             presenter_owner: None,
             fit_presenter: true,
@@ -983,6 +987,16 @@ impl NoteView {
         let table = pane.layout.table_at(&pane.page, at).or_else(|| pane.layout.figure_index_at(&pane.page, at)).map(|index| (kind, index));
         if table != self.hover_copy {
             self.hover_copy = table;
+            cx.notify();
+        }
+        let pane = self.pane(kind);
+        let copy = table.is_some_and(|(_, index)| {
+            let rect = pane.layout.figure_copy_rect(&pane.page, index).or_else(|| pane.layout.table_copy_rect(index));
+            rect.is_some_and(|(x, y, side)| (x..=x + side).contains(&at.x) && (y..=y + side).contains(&at.y))
+        });
+        let over = if copy { pointer::Over::Button } else { pointer::Over::at(&pane.layout, &pane.page, at, kind == PaneKind::Reader) };
+        if self.over != (kind, over) {
+            self.over = (kind, over);
             cx.notify();
         }
         let pane = self.pane(kind);
@@ -3978,7 +3992,7 @@ impl Render for NoteView {
         self.tick_auto_scroll(window, cx);
         let palette = self.palette.clone();
         let entity = cx.entity();
-        let over_link = self.link_hover.over_link();
+        let over = self.over;
         let over_bar = (self.editor.scrolling.over_bar(), self.reader.scrolling.over_bar());
         // Built only while a screen reader is listening.
         let spoken = window.is_a11y_active().then(|| (crate::a11y::excerpt(&self.text), crate::a11y::excerpt(&self.reader.page.text)));
@@ -4008,7 +4022,13 @@ impl Render for NoteView {
                 // Any button's press ends a touchpad glide (GTK), before a
                 // middle-button pan or anything else claims it.
                 .capture_any_mouse_down(cx.listener(|view, _: &MouseDownEvent, _, _| view.stop_glides()))
-                .cursor(if on_bar { CursorStyle::Arrow } else if over_link && kind == PaneKind::Reader { CursorStyle::PointingHand } else { CursorStyle::IBeam })
+                .cursor(if on_bar {
+                    CursorStyle::Arrow
+                } else if over.0 == kind {
+                    over.1.cursor(kind == PaneKind::Reader)
+                } else {
+                    CursorStyle::IBeam
+                })
                 .on_mouse_down(MouseButton::Left, cx.listener(move |view, event, window, cx| view.mouse_down(kind, event, window, cx)))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, _, cx| view.right_click(kind, event, cx)))
                 .when(cfg!(any(target_os = "linux", target_os = "freebsd")), |this| {

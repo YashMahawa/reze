@@ -148,6 +148,7 @@ impl LinkHover {
     }
 
     /// Whether the pointer is over a link (the hand cursor).
+    #[cfg(test)]
     pub fn over_link(&self) -> bool {
         self.hovered.is_some()
     }
