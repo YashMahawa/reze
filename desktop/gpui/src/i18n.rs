@@ -222,6 +222,7 @@ mod tests {
         "No folder",
         "Could not save shortcuts. {error}",
         "Could not save the setting. {error}",
+        "Close the notes in this folder before renaming it.",
     ];
 
     /// The literal text of every `tr("…")` and `trf("…", …)` in a source.

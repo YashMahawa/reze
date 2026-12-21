@@ -163,6 +163,8 @@ pub struct Workspace {
     /// The tab being dragged, until it is dropped or let go.
     dragging: Option<Entity<NoteView>>,
     tab_scroll: gpui::ScrollHandle,
+    /// The tab last scrolled into view, so scrolling away by hand holds.
+    revealed_tab: Option<gpui::EntityId>,
 }
 
 impl Workspace {
@@ -272,6 +274,7 @@ impl Workspace {
             conflicted: HashSet::new(),
             dragging: None,
             tab_scroll: Default::default(),
+            revealed_tab: None,
         };
         this.restore(restore, window, cx);
         this.receive_tab(window, cx);

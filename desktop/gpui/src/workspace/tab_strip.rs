@@ -35,6 +35,15 @@ impl Workspace {
 
     pub(super) fn tab_strip(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
+        // GTK's `reveal_tab`: a newly shown tab scrolls into sight. A wheel
+        // over the strip already scrolls it sideways in GPUI.
+        let shown = self.current().map(Entity::entity_id);
+        if shown != self.revealed_tab {
+            self.revealed_tab = shown;
+            if shown.is_some() {
+                self.tab_scroll.scroll_to_item(self.active);
+            }
+        }
         let mut strip = div().id("tabs").named(gpui::Role::TabList, tr("Open notes")).ui_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll().track_scroll(&self.tab_scroll);
         for (index, tab) in self.tabs.iter().enumerate() {
             let view = tab.read(cx);
