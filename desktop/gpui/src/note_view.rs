@@ -1354,6 +1354,31 @@ impl NoteView {
         }
     }
 
+    /// Files dropped on the note, as GTK's `DropTarget` (`editing.rs`):
+    /// refused in Read; else the caret first moves to the drop point
+    /// (`links::drop_position`: below the last block, the note's end) and
+    /// the files go in there. Only the editor pane takes drops, as only
+    /// GTK's editor view has the drop target.
+    fn drop_files(&mut self, files: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() || files.is_empty() {
+            return;
+        }
+        // gpui sets the mouse position to the drop point before it hands
+        // the drop to listeners (FileDropEvent::Submit).
+        let position = window.mouse_position();
+        let pane = self.pane(PaneKind::Editor);
+        if !pane.viewport.contains(&position) {
+            return;
+        }
+        let at = self.page_point(PaneKind::Editor, position);
+        let bottom = pane.layout.items.last().map(|placed| placed.y + placed.height);
+        let hit = pane.layout.offset_at(&pane.page, at);
+        let offset = crate::select::drop_offset(at.y, bottom, hit, self.text.len());
+        self.move_to(offset, cx);
+        self.goal_x = None;
+        self.insert_files(files, cx);
+    }
+
     /// The Markdown for a picture file: linked in place when it sits beside
     /// a Markdown note, else copied into the note (GTK's insert_files).
     fn picture_markdown(&mut self, file: &Path, cx: &mut Context<Self>) -> Option<String> {
@@ -3154,7 +3179,7 @@ impl Render for NoteView {
             .key_context("Editor")
             .track_focus(&self.focus)
             // Files dropped on the note go in as GTK's drop does.
-            .on_drop(cx.listener(|view, paths: &gpui::ExternalPaths, _, cx| view.insert_files(paths.paths().to_vec(), cx)))
+            .on_drop(cx.listener(|view, paths: &gpui::ExternalPaths, window, cx| view.drop_files(paths.paths().to_vec(), window, cx)))
             .size_full()
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))

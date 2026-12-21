@@ -1,6 +1,6 @@
 //! Selection helpers that need no window, after GTK's `GtkTextView`:
 //! the word or line a double or triple click takes and what a click does
-//! to Read's selection, and how an opening pair wraps a selection (GTK
+//! to Read's selection, where a drop lands, and how an opening pair wraps a selection (GTK
 //! `editing.rs`: `typed_char`). `note_view` applies them.
 
 use std::ops::Range;
@@ -51,6 +51,16 @@ pub fn read_click(text: &str, current: Range<usize>, offset: usize, clicks: usiz
         3 => line_range(text, offset),
         _ if shift => floor(text, current.start)..offset,
         _ => offset..offset,
+    }
+}
+
+/// Where a drop lands, as GTK's `links::drop_position`: below the last
+/// block (or on an empty page) at the end of the note, else at `hit`, the
+/// offset under the pointer (side margins already clamp to the column).
+pub fn drop_offset(y: f32, content_bottom: Option<f32>, hit: usize, len: usize) -> usize {
+    match content_bottom {
+        Some(bottom) if y < bottom => hit.min(len),
+        _ => len,
     }
 }
 
@@ -126,5 +136,14 @@ mod tests {
         assert_eq!(&text[inner], "héllo");
         assert_eq!(wrap_pair('a', "x"), None);
         assert_eq!(wrap_pair(')', "x"), None);
+    }
+
+    #[test]
+    fn a_drop_below_the_last_block_goes_at_the_end() {
+        assert_eq!(drop_offset(10.0, Some(200.0), 4, 50), 4);
+        assert_eq!(drop_offset(250.0, Some(200.0), 4, 50), 50);
+        assert_eq!(drop_offset(200.0, Some(200.0), 4, 50), 50);
+        assert_eq!(drop_offset(0.0, None, 0, 0), 0);
+        assert_eq!(drop_offset(5.0, Some(200.0), 99, 50), 50);
     }
 }
