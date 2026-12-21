@@ -116,6 +116,11 @@ impl Palette {
         Hsla { a: alpha, ..color }
     }
 
+    /// The window's own ground: GTK's 0.985 cap on surfaces.
+    pub fn window_paper(surface: Hsla) -> Hsla {
+        Hsla { a: if cfg!(target_os = "linux") { surface.a.min(0.985) } else { surface.a }, ..surface }
+    }
+
     /// 8-bit sRGB of a colour (for figures drawn by the engine).
     pub fn bytes(color: Hsla) -> [u8; 3] {
         let rgba = color.to_rgb();
@@ -175,4 +180,12 @@ fn patterns_take_gtk_ranges() {
     assert!(theme_pattern(&odd, "light").is_none());
     let bad = serde_json::json!({"theme": {"variants": {"light": {"background": {"pattern": "dots", "color": "url(x)"}}}}});
     assert!(theme_pattern(&bad, "light").is_none());
+}
+
+#[test]
+fn the_window_ground_is_never_quite_opaque_on_linux() {
+    let paper = Palette::window_paper(gpui::white());
+    assert!(paper.a >= 0.985);
+    assert_eq!(paper.a < 1.0, cfg!(target_os = "linux"));
+    assert_eq!(Palette::window_paper(Palette::alpha(gpui::white(), 0.5)).a, 0.5);
 }

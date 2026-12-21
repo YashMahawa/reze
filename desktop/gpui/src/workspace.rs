@@ -2039,7 +2039,7 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .bg(p.surface)
+            .bg(Palette::window_paper(p.surface))
             .text_color(p.text)
             .font_family(crate::fonts::SANS)
             .text_size(crate::theme::ui(16.0))

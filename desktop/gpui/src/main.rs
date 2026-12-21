@@ -163,6 +163,16 @@ fn command_line_paths_are_kept_absolute() {
     assert!(folder.is_some_and(|folder| folder.is_absolute() && folder.ends_with("src")));
 }
 
+/// GTK's surfaces are a hair under opaque (see `palette::window_paper`),
+/// so the compositor blurs the desktop behind the window.
+fn window_background() -> gpui::WindowBackgroundAppearance {
+    if cfg!(target_os = "linux") {
+        gpui::WindowBackgroundAppearance::Blurred
+    } else {
+        gpui::WindowBackgroundAppearance::Opaque
+    }
+}
+
 pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate::session::Window, cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
     let options = WindowOptions {
@@ -173,6 +183,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
             traffic_light_position: Some(gpui::point(px(22.0), px(30.0))),
         }),
         window_decorations: Some(WindowDecorations::Client),
+        window_background: window_background(),
         window_min_size: Some(size(px(360.0), px(420.0))),
         app_id: Some(app_pages::application_id().into()),
         ..Default::default()
