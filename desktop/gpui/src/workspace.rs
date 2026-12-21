@@ -1608,6 +1608,20 @@ fn find_top(study: Option<f32>) -> f32 {
     FIND_GAP + STUDY_BAR * study.unwrap_or(0.0).clamp(0.0, 1.0)
 }
 const STUDY_SLIDE_MS: f32 = 220.0;
+
+/// The find bar's height: 10 px padding and a 1 px border around a row of
+/// 44 px buttons, and the 42 px replace row 8 px under it when shown.
+fn find_bar_height(replace_row: bool) -> f32 {
+    let rows = if replace_row { 44.0 + 8.0 + 42.0 } else { 44.0 };
+    rows + 2.0 * 10.0 + 2.0
+}
+
+/// The note's top inset while the find bar is open: the bar's top, its
+/// height and GTK's 8 px gap (`find::reserve_inset`).
+fn find_inset(find_y: f32, replace_row: bool) -> f32 {
+    const GAP: f32 = 8.0;
+    find_y + find_bar_height(replace_row) + GAP
+}
 const STUDY_EDGE: f32 = 56.0;
 
 impl Render for Workspace {
@@ -1664,6 +1678,14 @@ impl Render for Workspace {
         // with it, frame by frame, and back up as it leaves (GTK's
         // `clear_of_study`).
         let find_y = find_top(study.then(|| self.study_position(std::time::Instant::now())));
+        // While the bar is open the note starts below it, not behind it
+        // (GTK's `reserve_inset`), following the replace row and the study bar.
+        let note_top = if self.find_open {
+            let replace_row = self.replace_open && self.current().is_some_and(|view| view.read(cx).shows_markdown());
+            find_inset(find_y, replace_row)
+        } else {
+            0.0
+        };
         let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());
@@ -1840,8 +1862,7 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w(px(0.0))
                             .h_full()
-                            .children(note)
-                            .children(note_ring)
+                            .child(div().absolute().left_0().right_0().bottom_0().top(px(note_top)).children(note).children(note_ring))
                             // `occlude`: a click in the bar (e.g. into "Replace with") must not
                             // also reach the note under it and move its caret.
                             .children(find.map(|bar| div().id("find-bar").occlude().absolute().top(px(find_y)).ui_end(px(24.0)).child(bar))),
@@ -2684,6 +2705,14 @@ fn find_status_chip(status: String, loose: bool, p: &Palette) -> AnyElement {
             cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr("No exact match. Showing close matches: spacing and punctuation ignored, small typos allowed.").into())).into()
         })
         .into_any_element()
+}
+
+#[test]
+fn the_note_starts_below_the_find_bar() {
+    assert_eq!(find_inset(find_top(None), false), 14.0 + 66.0 + 8.0);
+    assert_eq!(find_inset(find_top(None), true), 14.0 + 116.0 + 8.0);
+    // It follows the study bar sliding in.
+    assert_eq!(find_inset(find_top(Some(1.0)), false), 14.0 + 56.0 + 66.0 + 8.0);
 }
 
 #[test]
