@@ -355,7 +355,9 @@ pub struct NoteView {
     /// The step deck last clicked in Read, which the arrow keys, Home and
     /// End step through (GTK: a focused deck).
     scrub: Option<(PaneKind, usize, f32, f32, usize)>,
-    pub presenting: bool,
+    /// Resolve media through the owner without giving a temporary
+    /// presentation the path or save identity of the source document.
+    pub presenter_owner: Option<gpui::WeakEntity<NoteView>>,
     fit_presenter: bool,
     pub active_deck: Option<usize>,
     /// A two-finger swipe across a step deck: the deck, the sideways
@@ -486,7 +488,7 @@ impl NoteView {
             link_hover: Default::default(),
             hover_copy: None,
             scrub: None,
-            presenting: false,
+            presenter_owner: None,
             fit_presenter: true,
             active_deck: None,
             deck_swipe: None,
@@ -1879,7 +1881,7 @@ impl NoteView {
     }
 
     pub fn slider_zoom(&mut self, zoom: f32, commit: bool, cx: &mut Context<Self>) {
-        if self.presenting { self.fit_presenter = false; }
+        if self.presenter_owner.is_some() { self.fit_presenter = false; }
         self.wheel_settle = None;
         self.pinch_start = None;
         if commit {
@@ -1897,7 +1899,7 @@ impl NoteView {
     }
 
     /// Build and lay out `kind`'s page for the column `width` wide.
-    fn prepare(&mut self, kind: PaneKind, width: f32, window: &mut Window) -> Option<u64> {
+    fn prepare(&mut self, kind: PaneKind, width: f32, window: &mut Window, app: &App) -> Option<u64> {
         let size = self.text_size();
         let scale = window.scale_factor();
         let flavor = match (kind, self.mode) {
@@ -1935,6 +1937,14 @@ impl NoteView {
             breaks: if read::breaks_equations() { (width / 16.0).floor().max(0.0) as u32 * 16 } else { 0 },
         };
         let mut watch = None;
+        let owner = self.presenter_owner.as_ref().and_then(|owner| owner.upgrade());
+        let (path, container) = match &owner {
+            Some(owner) => {
+                let note = owner.read(app);
+                (&note.path, &note.container)
+            }
+            None => (&self.path, &self.container),
+        };
         let pane = match kind {
             PaneKind::Editor => &mut self.editor,
             PaneKind::Reader => &mut self.reader,
@@ -1957,8 +1967,8 @@ impl NoteView {
         };
         let mut rebuilt = false;
         if pane.built.as_ref() != Some(&key) {
-            let mut cx = BuildContext::new(&self.palette, size, scale, read::folder_of(self.path.as_deref()));
-            if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = &self.container {
+            let mut cx = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
+            if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = container {
                 cx.assets = Some(&document.assets);
             }
             cx.zoom = self.zoom;
@@ -2040,10 +2050,10 @@ impl NoteView {
                 None => pane.page.layout_with_room(width, room, window, &[], Vec::new()),
             };
             if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
-                let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(self.path.as_deref()));
+                let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
                 sizing.zoom = self.zoom;
                 sizing.column = key.breaks as f32;
-                if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = &self.container {
+                if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = container {
                     sizing.assets = Some(&document.assets);
                 }
                 pane.tracks.reserve(&pane.page, &mut layout, &mut sizing, window);
@@ -2693,12 +2703,12 @@ impl NoteView {
         if stroke.modifiers != Default::default() || event.is_held && stroke.key == "f5" {
             return;
         }
-        if self.presenting && matches!(stroke.key.as_str(), "space" | "pageup" | "pagedown") {
+        if self.presenter_owner.is_some() && matches!(stroke.key.as_str(), "space" | "pageup" | "pagedown") {
             let forward = stroke.key != "pageup";
             let delta = if forward != crate::i18n::rtl() { 1 } else { -1 };
             self.step_key(Some(delta), false, cx);
             cx.stop_propagation();
-        } else if !self.presenting && stroke.key == "f5" {
+        } else if self.presenter_owner.is_none() && stroke.key == "f5" {
             let live = self.visible_mode() == Mode::Live;
             let pane = if live { &self.editor } else { &self.reader };
             if !live && !self.reader_takes_keys() { return; }
@@ -3692,9 +3702,9 @@ impl Element for PageElement {
             let preview = view.preview_zoom.map(|z| z / view.zoom);
             let current = view.pane(kind).built.as_ref();
             if preview.is_none() || current.is_none_or(|key| key.revision != view.revision) {
-                if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
+                if let Some(seen) = view.prepare(kind, column, window, _cx) { view.watch_pictures(seen, _cx); }
             }
-            if view.presenting && view.fit_presenter && preview.is_none() {
+            if view.presenter_owner.is_some() && view.fit_presenter && preview.is_none() {
                 let room = f32::from(bounds.size.height) - 2.0 * TOP_PAD;
                 let fitted = decks::fit(view.zoom, view.reader.layout.height, room);
                 if fitted < view.zoom {

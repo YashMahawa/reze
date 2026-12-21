@@ -148,9 +148,11 @@ impl NoteView {
                 _ => None,
             });
             let Some(deck) = source.and_then(|s| smd_document::parse_steps(s)) else { return false };
-            let mut scratch = BuildContext::new(&self.palette, self.text_size(), window.scale_factor(), read::folder_of(self.path.as_deref()));
+            let owner = self.presenter_owner.as_ref().and_then(|owner| owner.upgrade());
+            let note = owner.as_ref().map(|owner| owner.read(cx)).unwrap_or(self);
+            let mut scratch = BuildContext::new(&self.palette, self.text_size(), window.scale_factor(), read::folder_of(note.path.as_deref()));
             scratch.zoom = self.zoom;
-            if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = &self.container {
+            if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = &note.container {
                 scratch.assets = Some(&document.assets);
             }
             let page = scratch.measure_step(&deck, neighbor);

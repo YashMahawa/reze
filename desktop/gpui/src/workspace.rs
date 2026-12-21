@@ -2638,7 +2638,7 @@ impl Workspace {
             let mut view = NoteView::new(None, text, None, Mode::Read, palette, cx);
             view.show_step(0, step, cx);
             view.slider_zoom(1.45, true, cx);
-            view.presenting = true;
+            view.presenter_owner = Some(owner.clone());
             view
         });
         let subscription = cx.subscribe_in(&view, window, |this, _, event: &NoteEvent, window, cx| match event {
