@@ -64,6 +64,8 @@ pub struct Viewer {
     pan: Point<f32>,
     spring: Option<Spring>,
     drag: Option<(Point<Pixels>, Point<f32>)>,
+    /// The copy choices, open at this window point.
+    menu: Option<Point<Pixels>>,
     pointer: Option<Point<Pixels>>,
     active_at: Instant,
     over_controls: bool,
@@ -108,6 +110,7 @@ impl Viewer {
             pan: point(0.0, 0.0),
             spring: None,
             drag: None,
+            menu: None,
             pointer: None,
             active_at: Instant::now(),
             over_controls: false,
@@ -271,9 +274,27 @@ impl Viewer {
         picture_png(&self.view, self.image.as_ref(), self.natural, self.palette.surface)
     }
 
-    fn copy(&mut self, cx: &mut Context<Self>) {
-        let what = copy_choices(self.vector(), is_gif(&self.view, self.image.as_ref()));
-        self.copy_as(what[what.len() - 1], cx);
+    /// The Copy button (GTK's `copy_now`): the one choice at once, or a
+    /// menu of them at `at`.
+    fn copy(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        match copy_choices(self.vector(), is_gif(&self.view, self.image.as_ref())) {
+            [only] => self.copy_as(*only, cx),
+            _ => self.open_menu(at, cx),
+        }
+    }
+
+    fn open_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.drag = None;
+        self.menu = Some(at);
+        self.wake(cx);
+    }
+
+    fn escape(&mut self, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            self.wake(cx);
+        } else {
+            cx.emit(ViewerEvent::Close);
+        }
     }
 
     fn copy_as(&mut self, what: CopyAs, cx: &mut Context<Self>) {
@@ -310,9 +331,11 @@ impl Viewer {
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let step = if event.keystroke.modifiers.shift { 240.0 } else { 60.0 };
         match event.keystroke.key.as_str() {
-            "escape" => cx.emit(ViewerEvent::Close),
-            "+" | "=" => self.animate_to(self.zoom * 1.25, None, false, cx),
-            "-" | "_" => self.animate_to(self.zoom / 1.25, None, false, cx),
+            "escape" => self.escape(cx),
+            // The keypad's "add" and "subtract"; its digits and arrows
+            // arrive as the main ones (GTK's `KP_*`).
+            "+" | "=" | "add" => self.animate_to(self.zoom * 1.25, None, false, cx),
+            "-" | "_" | "subtract" => self.animate_to(self.zoom / 1.25, None, false, cx),
             "0" => self.fit(cx),
             "1" => self.actual(None, window, cx),
             "left" => self.pan_by(step, 0.0, cx),
@@ -396,6 +419,50 @@ impl Viewer {
         let tip = label.clone();
         button.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into())
     }
+
+    /// The copy choices (GTK's `popup_choices`): right-click on the picture,
+    /// or the Copy button of a drawing.
+    fn copy_menu(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let at = self.menu?;
+        let p = &self.palette;
+        let mut list = div()
+            .id("viewer-menu")
+            .role(gpui::Role::Menu)
+            .occlude()
+            .min_w(px(200.0))
+            .p(px(6.0))
+            .flex()
+            .flex_col()
+            .rounded(px(16.0))
+            .bg(p.surface_high)
+            .border_1()
+            .border_color(Palette::alpha(p.outline, 0.6))
+            .shadow_lg()
+            .text_size(crate::theme::ui(14.0))
+            .text_color(p.text);
+        for &what in copy_choices(self.vector(), is_gif(&self.view, self.image.as_ref())) {
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("viewer-menu-{what:?}")))
+                    .named(gpui::Role::MenuItem, what.label())
+                    .h(px(36.0))
+                    .px(px(14.0))
+                    .ui_row()
+                    .items_center()
+                    .rounded(px(10.0))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(Palette::alpha(p.text, 0.08)))
+                    .child(what.label())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.menu = None;
+                        this.copy_as(what, cx);
+                        this.wake(cx);
+                    })),
+            );
+        }
+        let list = list.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        Some(gpui::deferred(gpui::anchored().position(at).snap_to_window_with_margin(px(8.0)).child(list)).with_priority(2).into_any_element())
+    }
 }
 
 impl Render for Viewer {
@@ -404,7 +471,7 @@ impl Render for Viewer {
         self.want_detail(window, cx);
         let p = self.palette.clone();
         let scale = window.scale_factor();
-        let idle = !self.over_controls && self.drag.is_none() && self.active_at.elapsed() >= IDLE;
+        let idle = !self.over_controls && self.drag.is_none() && self.menu.is_none() && self.active_at.elapsed() >= IDLE;
         let target_fade = if idle { 0.0 } else { 1.0 };
         if !crate::theme::expressive() {
             self.fade = target_fade;
@@ -414,7 +481,7 @@ impl Render for Viewer {
             window.request_animation_frame();
         }
         // One timer per viewer, independent of frame rate and pointer traffic.
-        if !idle && !self.hide_scheduled && !self.over_controls && self.drag.is_none() {
+        if !idle && !self.hide_scheduled && !self.over_controls && self.drag.is_none() && self.menu.is_none() {
             self.hide_scheduled = true;
             let wait = IDLE.saturating_sub(self.active_at.elapsed()) + Duration::from_millis(30);
             cx.spawn(async move |this, cx| {
@@ -424,7 +491,7 @@ impl Render for Viewer {
             .detach();
         }
         // Recoloured for the page (as Read), a diagram keeps the page's paper.
-        let on_page = self.view.pass.is_some_and(|look| look.touches()) || self.vector();
+        let on_page = sits_on_page(self.vector(), self.view.pass.map(|look| look.mode));
         let backdrop = if on_page { p.surface } else { p.surface.blend(Palette::alpha(p.text, 0.045)) };
         let (image, zoom, pan, bounds_cell) = (self.detail.as_ref().map(|(_, image)| image.clone()).or_else(|| self.image.clone()), self.zoom, self.pan, self.bounds.clone());
         let (natural, vector) = (self.natural, self.vector());
@@ -514,7 +581,7 @@ impl Render for Viewer {
             .child(self.button("viewer-fit", tr("Fit"), None, |this, _, cx| this.fit(cx), cx))
             .child(self.button("viewer-actual", "1:1", None, |this, window, cx| this.actual(None, window, cx), cx))
             .child(divider())
-            .child(self.button("viewer-copy", tr("Copy picture"), Some("ContentCopy"), |this, _, cx| this.copy(cx), cx))
+            .child(self.button("viewer-copy", tr("Copy picture"), Some("ContentCopy"), |this, window, cx| this.copy(window.mouse_position(), cx), cx))
             .child(self.button("viewer-save", tr("Save a copy…"), Some("DownloadSimple"), |this, _, cx| this.save(cx), cx))
             .when(self.editable, |d| {
                 d.child(divider())
@@ -529,7 +596,7 @@ impl Render for Viewer {
             .id("viewer")
             .track_focus(&self.focus)
             .key_context("Viewer")
-            .on_action(cx.listener(|_, _: &CloseViewer, _, cx| cx.emit(ViewerEvent::Close)))
+            .on_action(cx.listener(|this, _: &CloseViewer, _, cx| this.escape(cx)))
             .occlude()
             .absolute()
             .inset_0()
@@ -557,10 +624,15 @@ impl Render for Viewer {
                     }
                     return;
                 }
+                // A click beside the menu only closes it.
+                if this.menu.take().is_some() {
+                    return this.wake(cx);
+                }
                 this.spring = None;
                 this.drag = Some((event.position, this.pan));
                 this.wake(cx);
             }))
+            .on_mouse_down(MouseButton::Right, cx.listener(|this, event: &MouseDownEvent, _, cx| this.open_menu(event.position, cx)))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| {
                 this.drag = None;
                 this.wake(cx);
@@ -571,7 +643,24 @@ impl Render for Viewer {
                 d.child(top)
                     .child(div().absolute().bottom(px(18.0)).left_0().right_0().ui_row().justify_center().child(controls))
             })
+            .children(self.copy_menu(cx))
     }
+}
+
+/// A diagram recoloured onto the reading page's paper is shown on that paper;
+/// photos, and drawings kept in their own colours, get a tinted backdrop
+/// (GTK's `sits_on_page`).
+fn sits_on_page(vector: bool, mode: Option<crate::media::Mode>) -> bool {
+    vector && matches!(mode, Some(crate::media::Mode::Auto | crate::media::Mode::Monochrome))
+}
+
+#[test]
+fn only_themed_drawings_sit_on_the_page() {
+    use crate::media::Mode;
+    assert!(sits_on_page(true, Some(Mode::Auto)));
+    assert!(!sits_on_page(true, Some(Mode::Original)));
+    assert!(!sits_on_page(true, None));
+    assert!(!sits_on_page(false, Some(Mode::Auto)));
 }
 
 /// Compute from the current canvas, including the first frame after a resize.
