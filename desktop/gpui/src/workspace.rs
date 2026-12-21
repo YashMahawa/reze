@@ -2439,6 +2439,19 @@ impl Workspace {
             self.sidebar = self.study_sidebar;
             self.sidebar_slide = None;
         }
+        // The header (or study bar) button that was pressed is gone now, and
+        // keys sent to a vanished focus miss the window's Escape.
+        if !self.modal_open() && self.popup.is_none() {
+            let finding = self.find_open
+                && [&self.find, &self.replace].into_iter().any(|field| field.read(cx).focus_handle(cx).contains_focused(window, cx));
+            if !finding {
+                if self.current().is_some() {
+                    self.focus_note(window, cx);
+                } else {
+                    window.focus(&self.focus, cx);
+                }
+            }
+        }
     }
 
     fn study_position(&mut self, now: std::time::Instant) -> f32 {
