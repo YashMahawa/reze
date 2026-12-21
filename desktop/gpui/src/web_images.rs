@@ -20,7 +20,7 @@ pub fn enabled() -> bool {
     crate::settings::flag("webImages", true)
 }
 
-fn fetch(url: &str) -> Option<Vec<u8>> {
+pub(crate) fn fetch(url: &str) -> Option<Vec<u8>> {
     crate::http::get(url, 25 * 1024 * 1024, 20, "*/*")
 }
 

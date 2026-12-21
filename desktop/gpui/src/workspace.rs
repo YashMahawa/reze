@@ -77,6 +77,8 @@ pub struct Workspace {
     /// A step deck presented full screen (GTK's presenter), and whether
     /// presenting made the window full screen (Esc puts it back).
     presenter: Option<(Entity<NoteView>, bool, gpui::WeakEntity<NoteView>, usize)>,
+    export_error: Option<(String, String)>,
+    exporting: Option<(crate::export::Format, crate::export::ExportJob, Entity<NoteView>)>,
     export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
     pdf_review: Option<(usize, serde_json::Value)>,
     close_prompt: Option<Entity<NoteView>>,
@@ -215,6 +217,8 @@ impl Workspace {
             setting_sliders: Vec::new(),
             more_open: false,
             repair: None,
+            export_error: None,
+            exporting: None,
             export: None,
             pdf_review: None,
             close_prompt: None,
@@ -399,6 +403,10 @@ impl Workspace {
         if self.close_prompt.is_some() {
             return;
         }
+        if self.exporting.as_ref().is_some_and(|(_, _, tab)| tab == &view) {
+            self.show_export_progress(window, cx);
+            return;
+        }
         if !self.flush_for_close(&view, window, cx) {
             self.active = index;
             window.focus(&self.focus, cx);
@@ -488,6 +496,10 @@ impl Workspace {
     /// window may go now (the session is kept); otherwise a prompt is up
     /// and answering it goes on with the close, or Cancel ends it.
     fn ready_to_close(&mut self, closing: Closing, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.exporting.is_some() {
+            self.show_export_progress(window, cx);
+            return false;
+        }
         // Quitting outranks closing one window.
         let closing = if self.closing == Some(Closing::App) { Closing::App } else { closing };
         if self.close_prompt.is_some() {
@@ -905,7 +917,23 @@ impl Workspace {
     }
 
     /// GTK's export sheet; Share opens it on the portable format.
+    fn show_export_progress(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((format, job, _)) = &self.exporting else { return };
+        let toast = if *format == crate::export::Format::Pdf {
+            let job = job.clone();
+            gpui_material_components::Snackbar::new(crate::i18n::tr("Typesetting PDF…"))
+                .action(crate::i18n::tr("Cancel"), move |_, _| job.cancel())
+        } else {
+            gpui_material_components::Snackbar::new(crate::i18n::tr("Exporting note…"))
+        };
+        self.snackbars.update(cx, |host, cx| host.replace(toast.timeout(None), window, cx));
+    }
+
     fn open_export(&mut self, sharing: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.exporting.is_some() {
+            self.show_export_progress(window, cx);
+            return;
+        }
         if self.export.is_some() || self.current().is_none() {
             return;
         }
@@ -996,7 +1024,7 @@ impl Workspace {
         &self,
         id: &'static str,
         title: String,
-        body: &'static str,
+        body: impl Into<SharedString>,
         labels: [&'static str; 3],
         cx: &mut Context<Self>,
         answer: fn(&mut Self, u8, &mut Window, &mut Context<Self>),
@@ -1046,8 +1074,10 @@ impl Workspace {
                     .shadow_lg()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(title))
-                    .child(body)
-                    .child(div().ui_row().justify_end().gap(px(8.0)).child(button(0, 0)).child(button(1, 1)).child(button(2, 2)))
+                    .child(div().id((id, 10usize)).max_h(px(240.0)).overflow_y_scroll().child(body.into()))
+                    .child(div().ui_row().justify_end().gap(px(8.0))
+                        .when(!labels[0].is_empty(), |d| d.child(button(0, 0)))
+                        .child(button(1, 1)).child(button(2, 2)))
                     .with_animation(
                         (id, 9usize),
                         Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
@@ -1091,28 +1121,49 @@ impl Workspace {
                 own.canonicalize().ok().zip(target.canonicalize().ok()).is_some_and(|(a, b)| a == b)) {
                 return refuse(&this, crate::i18n::tr("Choose a different path to preserve the original note.").into(), cx);
             }
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.notify_text(if format == Format::Pdf { crate::i18n::tr("Typesetting PDF…") } else { crate::i18n::tr("Exporting note…") }, window, cx)
+            let job = crate::export::ExportJob::default();
+            let started = this.update_in(cx, |this, window, cx| {
+                if this.exporting.is_some() || !this.tabs.contains(&view) { return false; }
+                this.exporting = Some((format, job.clone(), view));
+                this.show_export_progress(window, cx);
+                true
             });
+            if !matches!(started, Ok(true)) { return; }
             let written = target.clone();
-            let result = cx.background_executor().spawn(async move { crate::export::run(format, &source, &options, &written) }).await;
+            let worker = job.clone();
+            let result = cx.background_executor().spawn(async move { crate::export::run(format, &source, &options, &written, &worker) }).await;
             let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(()) if sharing => {
-                    let path = target.clone();
-                    let snackbar = gpui_material_components::Snackbar::new(format!("Share copy ready: {name}"))
-                        .action(crate::i18n::tr("Open with…"), move |_, cx| cx.open_with_system(&path))
-                        .timeout(Some(std::time::Duration::from_secs(12)));
-                    this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.exporting = None;
+                if job.cancelled() {
+                    this.notify_text(crate::i18n::tr("PDF export canceled."), window, cx);
+                    return;
                 }
-                Ok(()) => {
-                    let snackbar = gpui_material_components::Snackbar::new(format!("Exported {name}")).timeout(Some(std::time::Duration::from_secs(6)));
-                    this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
-                }
-                Err(error) => {
-                    let what = if format == Format::Pdf { "the PDF" } else { "the note" };
-                    let snackbar = gpui_material_components::Snackbar::new(format!("Could not export {what}. {error}"));
-                    this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
+                match result {
+                    Ok(()) if sharing => {
+                        let path = target.clone();
+                        let snackbar = gpui_material_components::Snackbar::new(format!("Share copy ready: {name}"))
+                            .action(crate::i18n::tr("Open with…"), move |_, cx| cx.open_with_system(&path))
+                            .timeout(Some(std::time::Duration::from_secs(12)));
+                        this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
+                    }
+                    Ok(()) => {
+                        let snackbar = gpui_material_components::Snackbar::new(format!("Exported {name}")).timeout(Some(std::time::Duration::from_secs(6)));
+                        this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
+                    }
+                    Err(error) => {
+                        let title = crate::i18n::tr(if format == Format::Pdf { "Could not export the PDF." } else { "Could not export the note." });
+                        let reason = format!("{error:#}");
+                        let weak = cx.entity().downgrade();
+                        let snackbar = gpui_material_components::Snackbar::new(title)
+                            .action(crate::i18n::tr("Show details"), move |_, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.export_error = Some((title.to_owned(), reason.clone()));
+                                    cx.notify();
+                                });
+                            });
+                        this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
+                    }
                 }
             });
         })
@@ -1926,6 +1977,16 @@ impl Render for Workspace {
         let repair = self.repair.as_ref().map(|(view, _)| view.clone());
         let export = self.export.as_ref().map(|(view, _)| view.clone());
         let pdf_review = self.pdf_review_prompt(cx);
+        let export_error = self.export_error.as_ref().map(|(title, reason)| {
+            self.choice_modal("export-error", title.clone(), reason.clone(),
+                ["", crate::i18n::tr("Copy"), crate::i18n::tr("Close")], cx,
+                |this, choice, _, cx| {
+                    if let Some((_, reason)) = this.export_error.take() {
+                        if choice == 1 { cx.write_to_clipboard(gpui::ClipboardItem::new_string(reason)); }
+                    }
+                    cx.notify();
+                })
+        });
         let close_prompt = self.close_prompt_modal(cx);
         div()
             .key_context("Workspace")
@@ -1960,6 +2021,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 if this.close_prompt.is_some() {
                     this.finish_close_prompt(unsaved::ESCAPE, window, cx);
+                } else if this.export_error.take().is_some() {
+                    cx.notify();
                 } else if this.pdf_review.is_some() {
                     this.finish_pdf_review(0, window, cx);
                 } else if this.picture_load.take().is_some() || this.viewer.take().is_some() {
@@ -2122,6 +2185,7 @@ impl Render for Workspace {
                     .children(export)
                     .children(viewer)
                     .children(pdf_review)
+                    .children(export_error)
                     .children(close_prompt)
             }))
             .child(self.snackbars.clone())
@@ -2134,6 +2198,7 @@ impl Workspace {
     /// the viewer). The presenter is not one: GTK shows it in its own window.
     fn modal_open(&self) -> bool {
         self.settings_open
+            || self.export_error.is_some()
             || self.export.is_some()
             || self.repair.is_some()
             || self.pdf_review.is_some()

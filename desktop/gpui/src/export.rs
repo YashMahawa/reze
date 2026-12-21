@@ -70,17 +70,28 @@ pub fn save_options(options: &serde_json::Value) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let partial = path.with_extension("json.partial");
-    std::fs::write(&partial, options.to_string())?;
-    std::fs::rename(&partial, &path)
+    write_atomically(&path, options.to_string().as_bytes()).map_err(std::io::Error::other)
 }
 
-fn picture(source: &Source, target: &str) -> Option<Vec<u8>> {
+fn picture(source: &Source, target: &str, remote: bool) -> Option<Vec<u8>> {
+    if target.starts_with("data:") {
+        return smd_portable::image_bytes(target).ok().map(|(_, bytes)| bytes);
+    }
+    if let Some(url) = smd_portable::web_image_url(target) {
+        if !crate::web_images::enabled() { return None; }
+        let folder = smd_portable::web_image_dir()?;
+        let cached = if remote {
+            smd_portable::load_web_image(&folder, &url, crate::web_images::fetch)
+        } else {
+            smd_portable::cached_web_image(&folder, &url)
+        }?;
+        return std::fs::read(cached).ok();
+    }
     if let Some(data) = source.held.get(target) {
         return smd_core::portable::image_bytes(data).ok().map(|(_, bytes)| bytes);
     }
-    let path = crate::layout::picture_path(target, source.folder.as_deref())?;
-    std::fs::read(path).ok()
+    let data = smd_core::portable::local_image(source.folder.as_deref()?, target).ok()?;
+    smd_portable::image_bytes(&data).ok().map(|(_, bytes)| bytes)
 }
 
 fn check_target(target: &Path) -> anyhow::Result<()> {
@@ -101,10 +112,33 @@ fn write_atomically(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn pdf(source: &Source, options: &serde_json::Value, target: &Path) -> anyhow::Result<()> {
+/// Cancellation wins until publication begins. A late press cannot turn a
+/// successfully written file into a cancellation notice.
+#[derive(Clone, Default)]
+pub struct ExportJob(std::sync::Arc<std::sync::atomic::AtomicU8>);
+
+impl ExportJob {
+    pub fn cancel(&self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let _ = self.0.compare_exchange(0, 1, SeqCst, SeqCst);
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst) == 1
+    }
+
+    fn publish(&self, target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+        use std::sync::atomic::Ordering::SeqCst;
+        anyhow::ensure!(self.0.compare_exchange(0, 2, SeqCst, SeqCst).is_ok(), "PDF export canceled.");
+        write_atomically(target, bytes)
+    }
+}
+
+fn pdf(source: &Source, options: &serde_json::Value, target: &Path, job: &ExportJob) -> anyhow::Result<()> {
     let mut assets = HashMap::new();
     for name in smd_core::image_sources(&source.text) {
-        if let Some(bytes) = picture(source, &name) {
+        anyhow::ensure!(!job.cancelled(), "PDF export canceled.");
+        if let Some(bytes) = picture(source, &name, true) {
             assets.insert(name, bytes);
         }
     }
@@ -112,26 +146,33 @@ pub fn pdf(source: &Source, options: &serde_json::Value, target: &Path) -> anyho
     if parsed.validate().is_err() {
         parsed = smd_core::PdfOptions::default();
     }
+    anyhow::ensure!(!job.cancelled(), "PDF export canceled.");
     let bytes = smd_core::export(&source.text, &parsed, &assets)?;
-    write_atomically(target, &bytes)
+    job.publish(target, &bytes)
 }
 
-fn packed(source: &Source) -> anyhow::Result<smd_core::portable::PortableDocument> {
+fn packed(source: &Source, cached: bool) -> anyhow::Result<smd_core::portable::PortableDocument> {
     smd_core::portable::pack_into(&source.text, source.held.clone(), |name| {
+        if cached && smd_portable::web_image_url(name).is_some() {
+            let Some(bytes) = picture(source, name, false) else { return Ok(None) };
+            if let Some((extension, bytes)) = smd_portable::accept_web_image(&bytes) {
+                return Ok(Some(smd_portable::asset_data(&format!("assets/web.{extension}"), &bytes)?));
+            }
+        }
         Ok(source.folder.as_deref().and_then(|folder| smd_core::portable::local_image(folder, name).ok()))
     })
 }
 
-pub fn run(format: Format, source: &Source, options: &serde_json::Value, target: &Path) -> anyhow::Result<()> {
+pub fn run(format: Format, source: &Source, options: &serde_json::Value, target: &Path, job: &ExportJob) -> anyhow::Result<()> {
     check_target(target)?;
     anyhow::ensure!(source.text.len() <= 20_000_000, "{}", crate::i18n::tr("The export supports up to 20 MB of note text."));
     match format {
-        Format::Pdf => pdf(source, options, target),
-        Format::Portable => write_atomically(target, &packed(source)?.encode_compressed()?),
+        Format::Pdf => pdf(source, options, target, job),
+        Format::Portable => write_atomically(target, &packed(source, true)?.encode_compressed()?),
         Format::Markdown => {
             // The note with its pictures in assets/ beside it; a different
             // picture already there under the same name is not replaced.
-            let packed = packed(source)?;
+            let packed = packed(source, false)?;
             let folder = target.parent().unwrap_or(Path::new("."));
             // write_assets checks path types and returns only files created
             // by this call. Never remove an existing shared picture on failure.
@@ -145,7 +186,7 @@ pub fn run(format: Format, source: &Source, options: &serde_json::Value, target:
         Format::Zip => {
             let mut vault = smd_core::obsidian::Vault::default();
             let resolve = |name: &str| -> Option<(String, Vec<u8>)> {
-                let bytes = picture(source, name)?;
+                let bytes = picture(source, name, false)?;
                 let mime = smd_core::portable::sniff_image(&bytes).or_else(|| smd_core::portable::asset_mime(name))?;
                 Some((mime.to_owned(), bytes))
             };
@@ -166,13 +207,13 @@ mod tests {
         let source = Source { text: "# Cat\n\n![a cat](cat.svg)\n".into(), held: BTreeMap::new(), folder: Some(dir.path().into()), stem: "Cat".into() };
         let out = dir.path().join("out");
         std::fs::create_dir(&out).unwrap();
-        run(Format::Markdown, &source, &serde_json::json!({}), &out.join("Cat.md")).unwrap();
+        run(Format::Markdown, &source, &serde_json::json!({}), &out.join("Cat.md"), &ExportJob::default()).unwrap();
         let written = std::fs::read_to_string(out.join("Cat.md")).unwrap();
         assert!(written.contains("](assets/"), "{written}");
         assert!(out.join("assets").read_dir().unwrap().count() == 1);
-        run(Format::Portable, &source, &serde_json::json!({}), &out.join("Cat.reze")).unwrap();
+        run(Format::Portable, &source, &serde_json::json!({}), &out.join("Cat.reze"), &ExportJob::default()).unwrap();
         assert!(std::fs::metadata(out.join("Cat.reze")).unwrap().len() > 0);
-        run(Format::Zip, &source, &serde_json::json!({}), &out.join("Cat.zip")).unwrap();
+        run(Format::Zip, &source, &serde_json::json!({}), &out.join("Cat.zip"), &ExportJob::default()).unwrap();
         assert!(std::fs::read(out.join("Cat.zip")).unwrap().starts_with(b"PK"));
     }
 }
@@ -191,4 +232,18 @@ fn export_never_follows_a_partial_symlink_or_replaces_a_link() {
     std::os::unix::fs::symlink(&target, &link).unwrap();
     assert!(write_atomically(&link, b"lost").is_err());
     assert!(link.is_symlink());
+}
+
+#[test]
+fn cancellation_cannot_overwrite_or_misreport_an_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("saved.pdf");
+    let first = ExportJob::default();
+    first.publish(&output, b"original").unwrap();
+    first.cancel();
+    assert!(!first.cancelled());
+    let second = ExportJob::default();
+    second.cancel();
+    assert!(second.publish(&output, b"cancelled").is_err());
+    assert_eq!(std::fs::read(output).unwrap(), b"original");
 }
