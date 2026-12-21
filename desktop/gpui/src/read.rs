@@ -392,7 +392,7 @@ impl<'a> Context<'a> {
             Got::Failed => None,
             Got::Missing => {
                 self.waiting = true;
-                if let Some(data) = embedded {
+                if let Some(data) = embedded.filter(|_| !self.measuring) {
                     render_cache::embed(key.path.clone(), std::sync::Arc::from(data));
                 }
                 self.jobs.push(Job::File(key));
@@ -1274,7 +1274,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     };
     // GTK's heading row: the title, then the "2 / 5" pill and Present.
     let label = format!("{} / {count}", current + 1);
-    let source: SharedString = deck.to_markdown().into();
+    // Scratch pages have no Present action. Serializing all N steps on
+    // each of N height measurements grows quadratically with deck size.
+    let source: SharedString = if builder.cx.measuring { "".into() } else { deck.to_markdown().into() };
     let head_size = f32::from(crate::theme::ui(13.0)).clamp(11.0, 18.0);
     let room = crate::page::step_head_room(label.chars().count() as f32 * head_size * 0.62);
     let head = |builder: &mut Builder, overlay: bool, above: f32| {
@@ -1851,4 +1853,15 @@ fn settled_math_uses_device_pixels_at_each_zoom() {
         assert!((x - 2.0 * w).abs() <= 1.0 && (y - 2.0 * h).abs() <= 1.0);
         if zoom == 1.0 { first = x; } else { assert!((x - 3.0 * first).abs() <= 3.0); }
     }
+}
+
+#[test]
+fn measuring_hidden_steps_neither_copies_the_deck_nor_submits_jobs() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let deck = smd_document::parse_steps("## One\n\nFirst\n\n## Two\n\nSecond $x$\n").unwrap();
+    let page = cx.measure_step(&deck, 1);
+    assert!(page.text.contains("Second"));
+    assert!(page.items.iter().any(|item| matches!(&item.kind, ItemKind::StepHead(head) if head.source.is_empty())));
+    assert!(cx.take_jobs().is_empty());
 }
