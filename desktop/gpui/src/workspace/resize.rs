@@ -9,7 +9,9 @@ use crate::palette::Palette;
 
 const MIN: f32 = 220.0;
 const MAX: f32 = 560.0;
-const DEFAULT: f32 = 320.0;
+/// GTK's natural width. A saved width is only ever written by a drag, so it
+/// is the person's own choice and is kept.
+const DEFAULT: f32 = 264.0;
 const KEY: &str = "sidebarWidth";
 
 /// The drag's payload: the edge is being pulled.
@@ -24,8 +26,12 @@ fn width_at(x: f32, window: f32, rtl: bool) -> f32 {
     clamp(if rtl { window - x } else { x })
 }
 
+fn width_from(saved: Option<f64>) -> f32 {
+    saved.map_or(DEFAULT, |width| clamp(width as f32))
+}
+
 pub(super) fn saved_width() -> f32 {
-    crate::theme::load()[KEY].as_f64().map_or(DEFAULT, |width| clamp(width as f32))
+    width_from(crate::theme::load()[KEY].as_f64())
 }
 
 impl Workspace {
@@ -76,6 +82,12 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_undragged_pane_is_gtks_width_and_a_dragged_one_is_kept() {
+        assert_eq!(width_from(None), 264.0);
+        assert_eq!(width_from(Some(320.0)), 320.0);
+    }
 
     #[test]
     fn the_edge_stays_between_gtks_limits() {
