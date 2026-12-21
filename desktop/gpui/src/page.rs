@@ -719,6 +719,8 @@ pub struct PageLayout {
     /// these offsets change on a sideways scroll, never the layout; read
     /// through `shift_at`, which clamps them to the block's overflow.
     pub shift: std::collections::HashMap<usize, f32>,
+    /// Room added above a presented deck's controls to fill the screen.
+    pub(crate) stretch: f32,
 }
 
 pub const CARD_PAD: f32 = 16.0;
@@ -1973,6 +1975,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         cards: Vec::new(),
         slide: false,
         shift: Default::default(),
+        stretch: 0.0,
     };
     let mut page = Page::default();
     page.items = vec![Item::new(ItemKind::Text(Vec::new()), 0..20)];

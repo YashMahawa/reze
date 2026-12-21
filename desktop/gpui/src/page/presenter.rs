@@ -18,7 +18,40 @@ fn inline_cards_take_tall_pictures_beside_their_text_when_wide() {
     assert!(!beside_inline(900.0, 1.0, 39));
 }
 
+/// The new filler for a slide `height` tall (including `old` filler) in a
+/// stage `room` tall.
+fn filler(old: f32, height: f32, room: f32) -> f32 {
+    (old + room - height).max(0.0)
+}
+
+#[test]
+fn filler_fills_the_stage_and_follows_resizes() {
+    assert_eq!(filler(0.0, 400.0, 700.0), 300.0);
+    assert_eq!(filler(300.0, 700.0, 700.0), 300.0);
+    assert_eq!(filler(300.0, 700.0, 600.0), 200.0);
+    assert_eq!(filler(300.0, 700.0, 300.0), 0.0);
+    assert_eq!(filler(0.0, 900.0, 700.0), 0.0);
+}
+
 impl PageLayout {
+    /// Grow or shrink the gap above a presented deck's controls, so the card
+    /// fills `room` and Previous/Next stay put from step to step.
+    pub fn fill(&mut self, page: &Page, room: f32) {
+        let Some(nav) = page.items.iter().position(|item| matches!(item.kind, ItemKind::StepNav(_))) else { return };
+        let Some(rule) = nav.checked_sub(1).filter(|&rule| rule < self.items.len()) else { return };
+        let stretch = filler(self.stretch, self.height, room);
+        let change = stretch - self.stretch;
+        if change.abs() < 0.01 { return; }
+        let cut = self.items[rule].y;
+        for item in &mut self.items[rule..] { item.y += change; }
+        for (_, _, y, _, height) in &mut self.cards {
+            if *y >= cut { *y += change; }
+            else if *y + *height > cut { *height += change; }
+        }
+        self.height += change;
+        self.stretch = stretch;
+    }
+
     pub fn present(&mut self, page: &Page, window: &mut Window) {
         let Some((nav, spec)) = page.items.iter().enumerate().find_map(|(i, item)| match &item.kind {
             ItemKind::StepNav(spec) => Some((i, spec)),

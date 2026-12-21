@@ -4479,11 +4479,16 @@ impl Element for PageElement {
             }
             if view.presenter_owner.is_some() && view.fit_presenter && preview.is_none() {
                 let room = f32::from(bounds.size.height) - 2.0 * TOP_PAD;
-                let fitted = decks::fit(view.zoom, view.reader.layout.height, room);
+                let fitted = decks::fit(view.zoom, view.reader.layout.height - view.reader.layout.stretch, room);
                 if fitted < view.zoom {
                     view.zoom = fitted;
                     window.request_animation_frame();
                 }
+            }
+            if view.presenter_owner.is_some() && preview.is_none() {
+                let room = (f32::from(bounds.size.height) - 2.0 * TOP_PAD) / magnify(view.zoom);
+                let Pane { page, layout, .. } = &mut view.reader;
+                layout.fill(page, room);
             }
             // Read's page changed under an open search: find again in it,
             // and draw once more so the bar's count follows.
