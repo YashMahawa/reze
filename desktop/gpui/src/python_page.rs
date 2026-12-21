@@ -24,6 +24,8 @@ pub struct PythonPage {
     message: Option<SharedString>,
     spec: Entity<TextField>,
     folder: Option<PathBuf>,
+    /// Bumped by each discovery, so a slower earlier one never lands last.
+    generation: u64,
     _spec_events: gpui::Subscription,
 }
 
@@ -40,16 +42,35 @@ impl PythonPage {
                 this.pip("install", spec, cx);
             }
         });
-        let mut page = Self { palette, found: None, packages: None, busy: None, message: None, spec, folder, _spec_events: events };
+        let mut page = Self { palette, found: None, packages: None, busy: None, message: None, spec, folder, generation: 0, _spec_events: events };
         page.discover(cx);
         page
     }
 
+    /// The workspace's folder, when Settings shows: a different one is
+    /// looked through again, so its `.venv` is listed (GTK lists the
+    /// environments of the note last shown each time the page opens).
+    pub fn set_folder(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        if self.folder == folder {
+            return;
+        }
+        self.folder = folder;
+        self.found = None;
+        self.packages = None;
+        self.discover(cx);
+        cx.notify();
+    }
+
     fn discover(&mut self, cx: &mut Context<Self>) {
         let folder = self.folder.clone();
+        self.generation += 1;
+        let generation = self.generation;
         cx.spawn(async move |this, cx| {
             let found = cx.background_executor().spawn(async move { python::discover(folder.as_deref()) }).await;
             let _ = this.update(cx, |page, cx| {
+                if page.generation != generation {
+                    return;
+                }
                 page.found = Some(found);
                 page.list_packages(cx);
                 cx.notify();

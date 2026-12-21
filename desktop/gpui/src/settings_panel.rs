@@ -416,9 +416,13 @@ fn python(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -
     let folder = workspace.folder_path();
     let page = workspace
         .python_page
-        .get_or_insert_with(|| cx.new(|cx| crate::python_page::PythonPage::new(p.clone(), folder, cx)))
+        .get_or_insert_with(|| cx.new(|cx| crate::python_page::PythonPage::new(p.clone(), folder.clone(), cx)))
         .clone();
-    page.update(cx, |page, _| page.palette = p.clone());
+    page.update(cx, |page, cx| {
+        page.palette = p.clone();
+        // Another folder opened since: list its environments instead.
+        page.set_folder(folder, cx);
+    });
     page.into_any_element()
 }
 

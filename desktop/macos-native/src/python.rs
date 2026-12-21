@@ -1,9 +1,12 @@
 //! Python for code blocks, never bundled, as GTK's `python_env.rs` and
-//! `python_cell.rs` with the Mac's places: Reze uses a Python already on
-//! the Mac (Homebrew, python.org, Xcode's, virtual, conda, pyenv and uv
-//! environments), or installs its own in one click, and installs packages
-//! with pip (or uv when present). Cells run GTK's runner script, so a cell
-//! behaves the same in every edition. See handoff/python-optional-design.md.
+//! `python_cell.rs`: Reze uses a Python already on the computer (on a Mac
+//! Homebrew, python.org and Xcode's; on Linux the system's; on Windows
+//! python.org's; and virtual, conda, pyenv and uv environments everywhere),
+//! or installs its own in one click, and installs packages with pip (or uv
+//! when present). Shared by the AppKit app and the GPUI app on all three
+//! systems; each system's places, tools and pinned build are chosen below.
+//! Cells run GTK's runner script, so a cell behaves the same in every
+//! edition. See handoff/python-optional-design.md.
 //!
 //! Local Python is trusted user code, not a sandbox, but it never gets an
 //! agent credential, the runner never imports from the note's folder, and a
@@ -24,9 +27,14 @@ use std::time::{Duration, Instant};
 /// The pinned standalone CPython Reze installs when asked (the release and
 /// version the GTK and Windows apps pin; checksums from its SHA256SUMS).
 const RELEASE: &str = "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18%2B20261208-";
-const BUILDS: [(&str, &str, u64); 2] = [
+/// (target, sha256, size in bytes) for every system: the Mac's, GTK's
+/// (`python_env.rs`) and the Windows app's (`python.rs`) pins.
+const BUILDS: [(&str, &str, u64); 5] = [
     ("aarch64-apple-darwin", "84822e190b61355cb221ae0f376a29e386f0017e908876914c6bc0a15886b45a", 22_533_496),
     ("x86_64-apple-darwin", "6680a3d717b40d522eb4b5bc3ee564b12d78e1b9dfb4a04630d8f158640aa1d0", 22_007_255),
+    ("x86_64-unknown-linux-gnu", "7bbc44ee15a9fc40f164506682064d1014695a9cbec99e3c1cba7ae7e37a2f4b", 31_121_343),
+    ("aarch64-unknown-linux-gnu", "a430cb35e503b93af0722a968e98e04eeb708b088de08b5c9961efe345cd7083", 26_821_183),
+    ("x86_64-pc-windows-msvc", "6d098792842b513c60c6e96f087257553cc705b9e06e8d7a200e10021eaf1c05", 22_422_103),
 ];
 pub const POPULAR: [&str; 6] = ["numpy", "pandas", "matplotlib", "scipy", "sympy", "seaborn"];
 
@@ -116,7 +124,7 @@ impl Interpreter {
     /// "Python 3.12" and the kind and home ("Virtual environment · ~/notes/.venv").
     pub fn label(&self) -> (String, String) {
         let short = self.version.rsplit_once('.').map_or(self.version.as_str(), |v| v.0);
-        let dir = self.path.parent().map(|dir| if dir.ends_with("bin") { dir.parent().unwrap_or(dir) } else { dir });
+        let dir = self.path.parent().map(|dir| if dir.ends_with("bin") || dir.ends_with("Scripts") { dir.parent().unwrap_or(dir) } else { dir });
         let home = dir.map(tilde).unwrap_or_default();
         let kind = match self.kind {
             Kind::System => "System",
@@ -142,19 +150,49 @@ fn home() -> PathBuf {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// Reze's own data folder (~/Library/Application Support/reze; the probe's
-/// own settings folder under `REZE_CONFIG_DIR`).
+/// Reze's own data folder: on a Mac ~/Library/Application Support/reze
+/// (the probe's own settings folder under `REZE_CONFIG_DIR`); on Linux
+/// GTK's ~/.local/share/reze and on Windows the Windows app's
+/// %LOCALAPPDATA%\Reze, so each app shares the Python Reze installs.
+#[cfg(target_os = "macos")]
 fn data_dir() -> PathBuf {
-    // Elsewhere (the GPUI build on Linux) GTK's own place, so both apps
-    // share the Python Reze installs.
-    if !cfg!(target_os = "macos") {
-        return std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| home().join(".local/share"))
-            .join("reze");
-    }
     crate::theme::config_dir().unwrap_or_else(|| home().join("Library/Application Support/reze"))
+}
+
+#[cfg(windows)]
+fn data_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home().join("AppData").join("Local"))
+        .join("Reze")
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn data_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home().join(".local/share"))
+        .join("reze")
+}
+
+/// The python inside a `python -m venv` environment.
+fn env_python(env: &Path) -> PathBuf {
+    if cfg!(windows) {
+        env.join("Scripts").join("python.exe")
+    } else {
+        env.join("bin").join("python3")
+    }
+}
+
+/// The python of an install prefix (a standalone build, conda, pyenv, uv).
+fn prefix_python(prefix: &Path) -> PathBuf {
+    if cfg!(windows) {
+        prefix.join("python.exe")
+    } else {
+        prefix.join("bin").join("python3")
+    }
 }
 
 /// Where the one-click Python and its environment live.
@@ -167,13 +205,64 @@ pub fn own_installed() -> bool {
 }
 
 fn own_env_python() -> PathBuf {
-    own_root().join("env/bin/python3")
+    env_python(&own_root().join("env"))
 }
 
-/// The build for this Mac: (target, sha256, size in bytes).
+/// The pinned build for `os` and `arch` (`std::env::consts`' names):
+/// (target, sha256, size in bytes). None where nothing is pinned (32-bit,
+/// Windows on Arm, other systems): Settings then offers no install.
+fn build_for(os: &str, arch: &str) -> Option<(&'static str, &'static str, u64)> {
+    let system = match os {
+        "macos" => "-apple-darwin",
+        "linux" => "-unknown-linux-gnu",
+        "windows" => "-pc-windows-msvc",
+        _ => return None,
+    };
+    BUILDS.iter().copied().find(|(target, _, _)| target.strip_suffix(system) == Some(arch))
+}
+
+/// The build for this computer.
 fn build() -> Option<(&'static str, &'static str, u64)> {
-    let arch = std::env::consts::ARCH;
-    BUILDS.iter().copied().find(|(target, _, _)| target.starts_with(arch))
+    build_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// Whether Reze can install its own Python here.
+#[allow(dead_code)] // The GPUI page's; the AppKit page installs on Macs only.
+pub fn can_install() -> bool {
+    build().is_some()
+}
+
+/// The download for a pinned `target`.
+fn build_url(target: &str) -> String {
+    format!("{RELEASE}{target}-install_only_stripped.tar.gz")
+}
+
+/// `%SystemRoot%\System32`, where Windows keeps curl, tar and taskkill.
+#[cfg(windows)]
+fn system32() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join("System32")
+}
+
+/// A system tool the install runs (`curl`, `tar`): the Mac's own copies;
+/// on Windows those shipped in System32 (as the Windows app), never one
+/// looked up by name; on Linux PATH's, as GTK.
+#[cfg(target_os = "macos")]
+fn tool(name: &str) -> PathBuf {
+    Path::new("/usr/bin").join(name)
+}
+
+#[cfg(windows)]
+fn tool(name: &str) -> PathBuf {
+    system32().join(format!("{name}.exe"))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn tool(name: &str) -> PathBuf {
+    PathBuf::from(name)
 }
 
 /// A Python process with nothing inherited that could steer it (Python
@@ -285,8 +374,7 @@ fn terminate(pid: u32) {
 #[cfg(windows)]
 fn terminate(pid: u32) {
     use std::os::windows::process::CommandExt;
-    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    let _ = Command::new(root.join("System32").join("taskkill.exe"))
+    let _ = Command::new(system32().join("taskkill.exe"))
         .args(["/T", "/F", "/PID"])
         .arg(pid.to_string())
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
@@ -364,9 +452,12 @@ fn system_stub_ready() -> bool {
     developer.iter().any(|dir| dir.join("usr/bin/python3").is_file())
 }
 
-/// Folders that hold Pythons on a Mac besides PATH: a Finder-launched app
-/// gets only /usr/bin:/bin:/usr/sbin:/sbin.
-fn mac_dirs() -> Vec<PathBuf> {
+/// Folders that hold Pythons besides PATH. On a Mac a Finder-launched app
+/// gets only /usr/bin:/bin:/usr/sbin:/sbin, so Homebrew's and python.org's
+/// are added; on Windows python.org's per-user installs; on Linux PATH
+/// already has them (GTK looks nowhere else) but for ~/.local/bin.
+#[cfg(target_os = "macos")]
+fn extra_dirs() -> Vec<PathBuf> {
     let home = home();
     let mut dirs = vec![PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin"), home.join(".local/bin")];
     for version in children(Path::new("/Library/Frameworks/Python.framework/Versions")) {
@@ -375,6 +466,30 @@ fn mac_dirs() -> Vec<PathBuf> {
         }
     }
     dirs
+}
+
+#[cfg(windows)]
+fn extra_dirs() -> Vec<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|path| path.is_absolute());
+    local.map(|local| children(&local.join("Programs").join("Python"))).unwrap_or_default()
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn extra_dirs() -> Vec<PathBuf> {
+    vec![home().join(".local/bin")]
+}
+
+/// PATH's folders and `extra_dirs`, where Pythons and uv are looked for.
+/// Only absolute folders: a relative PATH entry names whatever folder the
+/// app started in. Never the Microsoft Store's stubs, which open the Store
+/// instead of running (the Windows app's rule).
+fn search_dirs() -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default();
+    path.into_iter().chain(extra_dirs()).filter(|dir| dir.is_absolute() && !store_stub(dir)).collect()
+}
+
+fn store_stub(dir: &Path) -> bool {
+    cfg!(windows) && dir.to_string_lossy().to_ascii_lowercase().contains("windowsapps")
 }
 
 fn python_name(name: &str) -> bool {
@@ -388,9 +503,8 @@ fn python_name(name: &str) -> bool {
 fn candidates(folder: Option<&Path>) -> Vec<PathBuf> {
     let home = home();
     let mut found = vec![own_env_python()];
-    let path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default();
     let mut seen_dirs = std::collections::HashSet::new();
-    for dir in path.into_iter().chain(mac_dirs()) {
+    for dir in search_dirs() {
         let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
         if !seen_dirs.insert(dir.clone()) {
             continue;
@@ -407,32 +521,47 @@ fn candidates(folder: Option<&Path>) -> Vec<PathBuf> {
         }
     }
     for name in [".venv", "venv"] {
-        found.push(home.join(name).join("bin/python3"));
+        found.push(env_python(&home.join(name)));
     }
     for env in children(&home.join(".virtualenvs")) {
-        found.push(env.join("bin/python3"));
+        found.push(env_python(&env));
     }
     for version in children(&home.join(".pyenv/versions")) {
-        found.push(version.join("bin/python3"));
+        found.push(prefix_python(&version));
     }
     let conda = ["miniconda3", "anaconda3", "miniforge3", "mambaforge", ".conda"].map(|base| home.join(base));
-    for base in conda.into_iter().chain(["/opt/miniconda3", "/opt/anaconda3", "/opt/homebrew/Caskroom/miniforge/base"].map(PathBuf::from)) {
-        found.push(base.join("bin/python3"));
+    let shared: &[&str] = if cfg!(windows) { &[] } else { &["/opt/miniconda3", "/opt/anaconda3", "/opt/homebrew/Caskroom/miniforge/base"] };
+    for base in conda.into_iter().chain(shared.iter().map(|base| PathBuf::from(*base))) {
+        found.push(prefix_python(&base));
         for env in children(&base.join("envs")) {
-            found.push(env.join("bin/python3"));
+            found.push(prefix_python(&env));
         }
     }
-    for version in children(&home.join(".local/share/uv/python")) {
-        found.push(version.join("bin/python3"));
+    for version in children(&uv_pythons()) {
+        found.push(prefix_python(&version));
     }
     for env in children(&data_dir().join("envs")) {
-        found.push(env.join("bin/python3"));
+        found.push(env_python(&env));
     }
     // The open folder's environments may be on PATH too: never probe them
     // (or anything else inside the folder) while discovering.
     let project = project_envs(folder);
     found.retain(|path| outside_folder(path, folder, &project, &home));
     found
+}
+
+/// Where `uv python install` puts Pythons: uv's data folder
+/// (`$XDG_DATA_HOME/uv/python`, as GTK; %APPDATA%\uv\python on Windows).
+fn uv_pythons() -> PathBuf {
+    if cfg!(windows) {
+        let roaming = std::env::var_os("APPDATA").map(PathBuf::from).filter(|path| path.is_absolute());
+        return roaming.unwrap_or_else(|| home().join("AppData").join("Roaming")).join("uv").join("python");
+    }
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home().join(".local/share"))
+        .join("uv/python")
 }
 
 /// Whether discovery may run `path`: it is in none of the open folder's
@@ -616,8 +745,9 @@ pub fn set_chosen(path: Option<&Path>) {
 }
 
 /// The interpreter cells run with: the chosen one, else Reze's own when
-/// installed, else the first `python3` found on PATH or the Mac's usual
-/// folders (never Xcode's stub when it would only ask to install itself).
+/// installed, else the first `python3` found on PATH or the system's usual
+/// folders (never Xcode's stub when it would only ask to install itself,
+/// nor the Microsoft Store's).
 pub fn interpreter() -> Option<PathBuf> {
     if let Some(chosen) = chosen() {
         return Some(chosen);
@@ -625,11 +755,9 @@ pub fn interpreter() -> Option<PathBuf> {
     if own_installed() {
         return Some(own_env_python());
     }
-    let path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default();
-    path.into_iter()
-        .chain(mac_dirs())
+    search_dirs()
+        .into_iter()
         .filter(|dir| dir != Path::new("/usr/bin") || system_stub_ready())
-        .filter(|dir| dir.is_absolute())
         .flat_map(|dir| {
             let names: &[&str] = if cfg!(windows) { &["python.exe", "python3.exe"] } else { &["python3"] };
             names.iter().map(move |name| dir.join(name))
@@ -782,10 +910,18 @@ pub enum Progress {
     Line(String),
 }
 
+/// The SHA-256 of everything `reader` yields, in lowercase hex.
+fn sha256_hex(mut reader: impl Read) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut reader, &mut hasher)?;
+    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// The download's checksum, computed here (as GTK and the Windows app)
+/// rather than by a system tool that may not be there.
 fn sha256_file(path: &Path) -> Result<String, String> {
-    let output = Command::new("/usr/bin/shasum").args(["-a", "256"]).arg(path).output().map_err(|error| error.to_string())?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    text.split_whitespace().next().map(str::to_owned).filter(|digest| digest.len() == 64).ok_or_else(|| "could not check the download.".to_owned())
+    std::fs::File::open(path).and_then(|file| sha256_hex(file)).map_err(|_| "could not check the download.".to_owned())
 }
 
 /// Install Reze's own Python and an environment for it; returns its python.
@@ -796,8 +932,8 @@ pub fn install_python(cancel: &AtomicBool, report: &dyn Fn(Progress)) -> Result<
     let root = own_root();
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     let archive = root.join("python.tar.gz");
-    let url = format!("{RELEASE}{target}-install_only_stripped.tar.gz");
-    let mut child = command(Path::new("/usr/bin/curl"))
+    let url = build_url(target);
+    let mut child = command(&tool("curl"))
         .args(["--location", "--fail", "--silent", "--show-error", "--proto", "=https", "--max-time", "1800", "--output"])
         .arg(&archive)
         .arg(&url)
@@ -840,9 +976,9 @@ pub fn install_python(cancel: &AtomicBool, report: &dyn Fn(Progress)) -> Result<
         return Err("the download was damaged or changed; nothing was installed.".to_owned());
     }
     let _ = std::fs::remove_dir_all(root.join("python"));
-    let status = run_status(command(Path::new("/usr/bin/tar")).arg("-xzf").arg(&archive).arg("-C").arg(&root), Some(cancel))?;
+    let status = run_status(command(&tool("tar")).arg("-xzf").arg(&archive).arg("-C").arg(&root), Some(cancel))?;
     let _ = std::fs::remove_file(&archive);
-    let base = root.join("python/bin/python3");
+    let base = prefix_python(&root.join("python"));
     if !status.success() || !base.is_file() {
         return Err("could not unpack Python.".to_owned());
     }
@@ -878,16 +1014,23 @@ pub fn private_env(base: &Path) -> Result<PathBuf, String> {
     base.hash(&mut hasher);
     let dir = data_dir().join("envs").join(format!("{:016x}", hasher.finish()));
     let status = run_status(command(base).args(["-m", "venv"]).arg(&dir), None)?;
-    let python = dir.join("bin/python3");
+    let python = env_python(&dir);
     if !status.success() || !python.is_file() {
-        return Err("Could not create the environment.".to_owned());
+        // Debian and Ubuntu ship venv separately (GTK's copy).
+        return Err(if cfg!(target_os = "linux") {
+            "Could not create the environment. On Debian and Ubuntu, install python3-venv."
+        } else {
+            "Could not create the environment."
+        }
+        .to_owned());
     }
     Ok(python)
 }
 
+/// `name` (`uv`, `python3`) in `search_dirs`; `.exe` is added on Windows.
 fn which(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default();
-    path.into_iter().chain(mac_dirs()).map(|dir| dir.join(name)).find(|path| path.is_file())
+    let file = if cfg!(windows) && Path::new(name).extension().is_none() { format!("{name}.exe") } else { name.to_owned() };
+    search_dirs().into_iter().map(|dir| dir.join(&file)).find(|path| path.is_file())
 }
 
 pub fn has_uv() -> bool {
@@ -1203,12 +1346,74 @@ mod tests {
     }
 
     #[test]
-    fn every_mac_has_a_pinned_build() {
+    fn every_system_has_its_pinned_build() {
         for (target, sha, size) in BUILDS {
-            assert!(target.ends_with("-apple-darwin"));
             assert_eq!(sha.len(), 64);
+            assert!(sha.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
             assert!(size > 10_000_000);
+            assert!(!target.contains('/'));
         }
+        assert_eq!(build_for("macos", "aarch64").unwrap().0, "aarch64-apple-darwin");
+        assert_eq!(build_for("macos", "x86_64").unwrap().0, "x86_64-apple-darwin");
+        // GTK's pins, byte for byte.
+        let linux = build_for("linux", "x86_64").unwrap();
+        assert_eq!(linux, ("x86_64-unknown-linux-gnu", "7bbc44ee15a9fc40f164506682064d1014695a9cbec99e3c1cba7ae7e37a2f4b", 31_121_343));
+        assert_eq!(build_for("linux", "aarch64").unwrap().1, "a430cb35e503b93af0722a968e98e04eeb708b088de08b5c9961efe345cd7083");
+        // The Windows app's pin.
+        assert_eq!(build_for("windows", "x86_64").unwrap().1, "6d098792842b513c60c6e96f087257553cc705b9e06e8d7a200e10021eaf1c05");
+        // Nothing pinned: no install offered, never another system's build.
+        assert!(build_for("windows", "aarch64").is_none());
+        assert!(build_for("linux", "x86").is_none());
+        assert!(build_for("freebsd", "x86_64").is_none());
+        assert!(build_for("linux", "x86_64-unknown").is_none());
+        // This computer's, if any, is its own system's.
+        if let Some((target, _, _)) = build() {
+            assert!(target.starts_with(std::env::consts::ARCH));
+        }
+    }
+
+    #[test]
+    fn downloads_come_from_the_pinned_release() {
+        assert_eq!(
+            build_url("x86_64-unknown-linux-gnu"),
+            "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18%2B20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+        );
+        assert_eq!(
+            build_url("x86_64-pc-windows-msvc"),
+            "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18%2B20261208-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+        );
+        assert!(build_url("aarch64-apple-darwin").starts_with("https://"));
+    }
+
+    #[test]
+    fn checksums_are_computed_in_process() {
+        assert_eq!(sha256_hex(&b""[..]).unwrap(), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(sha256_hex(&b"abc"[..]).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), b"abc").unwrap();
+        assert_eq!(sha256_file(file.path()).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert!(sha256_file(Path::new("/no/such/reze/archive")).is_err());
+    }
+
+    #[test]
+    fn layouts_and_tools_follow_the_system() {
+        let env = Path::new("envs").join("x");
+        if cfg!(windows) {
+            assert_eq!(env_python(&env), env.join("Scripts").join("python.exe"));
+            assert_eq!(prefix_python(&env), env.join("python.exe"));
+            assert!(tool("curl").ends_with("System32/curl.exe") || tool("curl").ends_with(r"System32\curl.exe"));
+        } else {
+            assert_eq!(env_python(&env), env.join("bin").join("python3"));
+            assert_eq!(prefix_python(&env), env.join("bin").join("python3"));
+        }
+        if cfg!(target_os = "macos") {
+            assert_eq!(tool("tar"), Path::new("/usr/bin/tar"));
+        } else if cfg!(target_os = "linux") {
+            // PATH's, as GTK.
+            assert_eq!(tool("tar"), Path::new("tar"));
+        }
+        assert!(own_env_python().starts_with(own_root()));
+        assert!(search_dirs().iter().all(|dir| dir.is_absolute()));
     }
 
     /// The runner, in a note folder that ships modules named like the
