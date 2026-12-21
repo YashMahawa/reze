@@ -24,6 +24,7 @@ use crate::note_view::{Mode, NoteEvent, NoteView};
 use crate::palette::Palette;
 use crate::text_field::{FieldEvent, TextField};
 
+mod outline;
 mod popup;
 mod recent_panel;
 mod resize;
@@ -54,6 +55,7 @@ pub struct Workspace {
     /// The open context menu or name prompt.
     popup: Option<popup::Popup>,
     recent: recent_panel::RecentList,
+    outline: outline::OutlineState,
     folder: Option<PathBuf>,
     tree: Option<crate::workspace_tree::Entry>,
     expanded: HashSet<PathBuf>,
@@ -140,6 +142,8 @@ pub struct Workspace {
     /// shown on it, and its subscription. Made when the page first opens.
     pub setting_sliders: Vec<(&'static str, Entity<gpui_material_components::SliderState>, f64, Subscription)>,
     _subscriptions: Vec<Subscription>,
+    /// Each tab's events, dropped when it closes or leaves the window.
+    tab_subscriptions: std::collections::HashMap<gpui::EntityId, [Subscription; 2]>,
     /// This window's tabs in `session.json`, beside every other window's.
     session_slot: crate::session_store::Slot,
     /// Tabs shown since they opened, their reading place put back
@@ -192,6 +196,7 @@ impl Workspace {
             resizing: false,
             popup: None,
             recent: Default::default(),
+            outline: Default::default(),
             folder: None,
             tree: None,
             expanded: HashSet::new(),
@@ -248,6 +253,7 @@ impl Workspace {
             zoom_field_shown: 1.0,
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
+            tab_subscriptions: Default::default(),
             session_slot: crate::session_store::Slot::new(),
             placed: HashSet::new(),
             place_timer: None,
@@ -332,9 +338,13 @@ impl Workspace {
             }
             NoteEvent::Present(source, deck, step) => this.present(view.downgrade(), source, *deck, *step, window, cx),
         });
-        self._subscriptions.push(subscription);
-        let watch = cx.observe(&view, |this, view, cx| this.track_place(&view, cx));
-        self._subscriptions.push(watch);
+        // Scrolling and caret moves mark the Contents section in view, and
+        // the reading place is saved once it settles.
+        let watch = cx.observe(&view, |this, view, cx| {
+            this.follow_section(&view, cx);
+            this.track_place(&view, cx);
+        });
+        self.tab_subscriptions.insert(view.entity_id(), [subscription, watch]);
         self.record_place(cx);
         // The startup Untitled gives way to the first opened note, as GTK.
         if self.tabs.len() == 1 && self.tabs[0].read(cx).path.is_none() && !self.tabs[0].read(cx).dirty() && self.tabs[0].read(cx).text.is_empty() {
@@ -465,6 +475,7 @@ impl Workspace {
         let view = self.tabs[index].clone();
         self.record_view_place(&view, cx);
         self.placed.remove(&view.entity_id());
+        self.tab_subscriptions.remove(&view.entity_id());
         if let Some(path) = view.read(cx).path.clone() {
             crate::closed_tabs::closed(path);
         }
@@ -1557,7 +1568,7 @@ impl Workspace {
         from + (destination - from) * motion::emphasized(progress)
     }
 
-    fn sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let tab = self.sidebar_tab;
         let chip = |id: &'static str, label: &'static str, on: bool| {
@@ -1589,7 +1600,7 @@ impl Workspace {
             })));
         let body = match tab {
             SidebarTab::Folder => self.folder_list(cx),
-            SidebarTab::Contents => self.contents_list(cx),
+            SidebarTab::Contents => self.contents_list(window, cx),
         };
         let recent = self.recent_panel(cx);
         div()
@@ -1730,32 +1741,6 @@ impl Workspace {
             )
             .child(div().id("tree").named(gpui::Role::Tree, crate::i18n::tr("Your files")).flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows))
             .into_any_element()
-    }
-
-    fn contents_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette.clone();
-        let Some(view) = self.current().cloned() else { return div().into_any_element() };
-        let headings = crate::read::outline(&view.read(cx).text);
-        let rows = headings.into_iter().enumerate().map(|(index, (level, title, offset))| {
-            let view = view.clone();
-            div()
-                .id(("heading", index))
-                .named(gpui::Role::TreeItem, title.clone())
-                .aria_level(usize::from(level))
-                .h(px(40.0))
-                .ui_padding(px(10.0 + 16.0 * f32::from(level.saturating_sub(1))), px(10.0))
-                .ui_row()
-                .items_center()
-                .rounded_full()
-                .cursor_pointer()
-                .text_color(if level == 1 { p.heading } else { p.text })
-                .when(level <= 2, |d| d.font_weight(FontWeight(650.0)))
-                .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
-                .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(title))
-                .key_focus_keeping(p.primary)
-                .on_click(move |_, _, cx| view.update(cx, |view, cx| view.reveal_source_offset(offset, cx)))
-        });
-        div().id("contents").named(gpui::Role::Tree, crate::i18n::tr("Contents")).size_full().overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows).into_any_element()
     }
 
     fn find_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -2015,7 +2000,7 @@ impl Render for Workspace {
             div().id("sidebar-drawer").occlude().absolute().top_0().bottom_0()
                 .when(crate::i18n::rtl(), |d| d.right(offset))
                 .when(!crate::i18n::rtl(), |d| d.left(offset))
-                .w(self.pane_width()).child(self.sidebar(cx))
+                .w(self.pane_width()).child(self.sidebar(window, cx))
         });
         let note = self.current().cloned();
         // Strong focus rings: the note, when the keyboard is in use (GTK's

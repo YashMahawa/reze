@@ -1594,18 +1594,6 @@ fn cell_markdown(runs: &[smd_document::Run], header: bool) -> String {
     out
 }
 
-/// The headings of a page, for the outline: (level, title, offset).
-pub fn outline(markdown: &str) -> Vec<(u8, String, usize)> {
-    smd_document::rich_presentation_html(markdown)
-        .iter()
-        .filter(|block| block.kind == BlockKind::Heading)
-        .map(|block| {
-            let title: String = block.runs.iter().map(|run| run.text.as_str()).collect();
-            (block.level, title, block.source_start.unwrap_or(0))
-        })
-        .collect()
-}
-
 /// The folder a note's relative pictures live in.
 pub fn folder_of(path: Option<&Path>) -> Option<PathBuf> {
     path.and_then(Path::parent).map(Path::to_path_buf)

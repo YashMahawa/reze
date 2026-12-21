@@ -3610,9 +3610,18 @@ impl NoteView {
             cx.emit(NoteEvent::Notify(crate::i18n::tr(message).to_owned(), None));
             return;
         };
-        // A target inside a closed `<details>` or a folded callout opens
-        // that section first (GTK's `reveal_sections`); Read is built again
-        // before it scrolls.
+        self.jump_to_offset(offset, cx);
+    }
+
+    /// Scroll to the block at `offset` of the Markdown (a heading from a
+    /// link or the Contents outline). A target inside a closed `<details>`
+    /// or a folded callout opens that section first (GTK's
+    /// `reveal_sections`); Read is built again before it scrolls.
+    pub fn jump_to_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let offset = offset.min(self.text.len());
+        if !self.text.is_char_boundary(offset) {
+            return;
+        }
         let blocks = self.reader.parsed.blocks(self.revision, &self.text);
         let opened = read::block_at(blocks, offset).is_some_and(|target| read::reveal_sections(blocks, target, &mut self.toggled));
         if opened {
@@ -3634,6 +3643,22 @@ impl NoteView {
             return None;
         }
         Some(if pane.scroll <= 24.0 { 0 } else { self.visible_source().start })
+    }
+
+    /// The offset just under the top of the shown pane, for the Contents
+    /// outline's section mark (GTK's `follow`, 32 px down).
+    pub fn section_top(&self) -> usize {
+        let reading = self.visible_mode() == Mode::Read;
+        let pane = if reading { &self.reader } else { &self.editor };
+        if pane.layout.items.is_empty() {
+            return 0;
+        }
+        let y = pane.scroll + 32.0;
+        if reading {
+            pane.layout.items.iter().zip(&pane.page.items).filter(|(placed, _)| placed.y <= y).filter_map(|(_, item)| item.anchor).max().unwrap_or(0)
+        } else {
+            pane.layout.offset_at(&pane.page, gpui::point(0.0, y)).min(self.text.len())
+        }
     }
 
     /// Put a reading place at the top of the shown page when it is next
