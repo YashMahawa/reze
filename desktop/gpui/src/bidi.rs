@@ -67,7 +67,10 @@ mod tests {
 
     #[test]
     fn numbers_read_forwards_inside_right_to_left_text() {
-        assert_eq!(levels("a 1", true), [2, 1, 2]);
+        // A Hebrew letter (two bytes), a space, then a number one level up.
+        assert_eq!(levels("\u{5D0} 1", true), [1, 1, 1, 2]);
+        // After a Latin letter the number joins that run (rule W7).
+        assert_eq!(levels("a 1", true), [2, 2, 2]);
         assert_eq!(visual_order(&[0, 1, 2, 1, 0]), [0, 3, 2, 1, 4]);
     }
 
