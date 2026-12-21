@@ -3248,11 +3248,15 @@ impl NoteView {
         if self.wide_key(crate::page::Pan::Start, cx) || self.step_key(None, true, cx) {
             return;
         }
+        self.move_to(self.home_target(), cx);
+    }
+
+    /// Where Home goes from the caret: the line's text first (after its
+    /// list marker), then its start, as GTK.
+    fn home_target(&self) -> usize {
         let caret = self.caret();
         let start = self.line_start(caret);
-        // Home stops at the line's text first (after its list marker), as GTK.
-        let prefix = start + crate::hang::prefix(&self.text[start..self.line_end(caret)]);
-        self.move_to(if caret != prefix && prefix > start { prefix } else { start }, cx);
+        home_stop(caret, start, start + crate::hang::prefix(&self.text[start..self.line_end(caret)]))
     }
 
     fn end(&mut self, _: &End, _: &mut Window, cx: &mut Context<Self>) {
@@ -3263,7 +3267,7 @@ impl NoteView {
     }
 
     fn select_home(&mut self, _: &SelectHome, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.line_start(self.caret()), cx);
+        self.select_to(self.home_target(), cx);
     }
 
     fn select_end(&mut self, _: &SelectEnd, _: &mut Window, cx: &mut Context<Self>) {
@@ -3276,6 +3280,14 @@ impl NoteView {
 
     fn doc_end(&mut self, _: &DocEnd, _: &mut Window, cx: &mut Context<Self>) {
         self.move_to(self.text.len(), cx);
+    }
+
+    fn select_doc_start(&mut self, _: &SelectDocStart, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(0, cx);
+    }
+
+    fn select_doc_end(&mut self, _: &SelectDocEnd, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.text.len(), cx);
     }
 
     fn page_up(&mut self, _: &PageUp, _: &mut Window, cx: &mut Context<Self>) {
@@ -4148,6 +4160,8 @@ impl Render for NoteView {
             .on_action(cx.listener(Self::select_end))
             .on_action(cx.listener(Self::doc_start))
             .on_action(cx.listener(Self::doc_end))
+            .on_action(cx.listener(Self::select_doc_start))
+            .on_action(cx.listener(Self::select_doc_end))
             .on_action(cx.listener(Self::page_up))
             .on_action(cx.listener(Self::page_down))
             .on_action(cx.listener(Self::select_all))
@@ -4767,6 +4781,17 @@ fn pan_after_zoom(width: f32, column: f32, limit: f32, old: f32, new: f32, pan_x
     } else {
         pan_x * new / old
     }
+}
+
+fn home_stop(caret: usize, start: usize, prefix: usize) -> usize {
+    if caret != prefix && prefix > start { prefix } else { start }
+}
+
+#[test]
+fn home_stops_after_a_list_marker_first() {
+    assert_eq!(home_stop(9, 4, 6), 6);
+    assert_eq!(home_stop(6, 4, 6), 4);
+    assert_eq!(home_stop(9, 4, 4), 4);
 }
 
 /// The pan that shows a page wider than the pane from its line starts,

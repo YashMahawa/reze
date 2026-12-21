@@ -12,7 +12,7 @@ actions!(
         SelectWordRight, Home, End, SelectHome, SelectEnd, DocStart, DocEnd, PageUp, PageDown, SelectAll, Backspace,
         Delete, DeleteWordLeft, DeleteWordRight, Enter, Tab, Untab, Copy, Cut, Paste, Undo, Redo, Bold, Italic,
         InlineCode, Strikethrough, InsertLink, Heading1, Heading2, Heading3, Paragraph, ToggleTask, ZoomIn, ZoomOut,
-        ZoomReset, Escape, InlineMath, PastePlain, OpenContextMenu
+        ZoomReset, Escape, InlineMath, PastePlain, OpenContextMenu, SelectDocStart, SelectDocEnd
     ]
 );
 
@@ -193,6 +193,8 @@ pub fn bind(cx: &mut App) {
             key(cx, "cmd-shift-right", SelectEnd, editor),
             key(cx, "cmd-up", DocStart, editor),
             key(cx, "cmd-down", DocEnd, editor),
+            key(cx, "cmd-shift-up", SelectDocStart, editor),
+            key(cx, "cmd-shift-down", SelectDocEnd, editor),
             key(cx, "alt-backspace", DeleteWordLeft, editor),
             key(cx, "alt-delete", DeleteWordRight, editor),
             key(cx, "cmd-q", Quit, None),
@@ -206,6 +208,8 @@ pub fn bind(cx: &mut App) {
             key(cx, "ctrl-shift-right", SelectWordRight, editor),
             key(cx, "ctrl-home", DocStart, editor),
             key(cx, "ctrl-end", DocEnd, editor),
+            key(cx, "ctrl-shift-home", SelectDocStart, editor),
+            key(cx, "ctrl-shift-end", SelectDocEnd, editor),
             key(cx, "ctrl-backspace", DeleteWordLeft, editor),
             key(cx, "ctrl-delete", DeleteWordRight, editor),
             key(cx, "ctrl-q", Quit, None),
