@@ -161,6 +161,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
     cx.spawn(async move |_| {
         if let Err(error) = opening.await {
             log::error!("could not open a window: {error:#}");
+            crate::memory::window_failed();
         }
     })
     .detach();
@@ -190,6 +191,9 @@ fn main() {
         if let Err(error) = mcp::run() { eprintln!("Reze MCP: {error}"); std::process::exit(1); }
         return;
     }
+    // Still before any thread starts: it may set the Vulkan loader's
+    // environment (GTK's skip_software_vulkan). Only the windowed app.
+    memory::skip_software_vulkan();
     env_logger::Builder::from_env(env_logger::Env::default().filter_or("REZE_LOG", "warn")).init();
     let (notes, folder) = arguments();
     i18n::init();
