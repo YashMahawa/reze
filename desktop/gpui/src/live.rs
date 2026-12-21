@@ -235,7 +235,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         // A widget that starts here and is not being edited replaces its lines.
         if let Some(element) = elements.iter().find(|e| e.element.display() && !touches(&e.range)) {
             if line.start == element.range.start || line_text[..element.range.start - line.start].trim().is_empty() {
-                if let Some(mut item) = widget_item(&element.element, element.range.clone(), cx) {
+                if let Some(mut item) = widget_item(&element.element, element.range.clone(), text, cx) {
                     // Keep blank source lines clickable without adding them
                     // on top of the figure's margins.
                     let blank = 0.55 * em * cx.leading;
@@ -744,7 +744,7 @@ fn inline_piece(element: &LiveElement, range: Range<usize>, base: &Look, cx: &mu
 }
 
 /// A block widget (display formula, table, picture, diagram) as an item.
-fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> Option<Item> {
+fn widget_item(element: &LiveElement, range: Range<usize>, text: &str, cx: &mut Context) -> Option<Item> {
     let em = cx.size;
     let mut item = match element {
         LiveElement::Formula(formula) => {
@@ -761,9 +761,16 @@ fn widget_item(element: &LiveElement, range: Range<usize>, cx: &mut Context) -> 
             item
         }
         LiveElement::Image { target, title, .. } => {
-            let (content, natural) = cx.picture_titled(target, title)?;
+            let (content, mut natural) = cx.picture_titled(target, title)?;
             let view = cx.viewable.take();
-            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: crate::read::framed(cx.palette, natural) }, range.clone())
+            // A raw `<img width height>` keeps its size here too (GTK's
+            // `html_picture_sizes`).
+            let asked = text.get(range.clone()).and_then(smd_document::html::HtmlTag::parse)
+                .filter(|_| matches!(content, BoxContent::Image(Some(_))))
+                .and_then(|tag| crate::read::html_size((tag.pixels("width"), tag.pixels("height")), natural, em));
+            natural = asked.unwrap_or(natural);
+            let frame = if crate::read::sized_bare(asked) { None } else { crate::read::framed(cx.palette, natural) };
+            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, range.clone())
         }
         LiveElement::Diagram { source, mermaid } => {
             // The document parser has already stripped fences and converted

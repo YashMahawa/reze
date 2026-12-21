@@ -907,6 +907,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     let mut segments: Vec<Segment> = Vec::new();
     let mut text_start = start;
     let mut done = false;
+    let mut pictures_seen = 0;
     for run in runs {
         match run.kind {
             RunKind::DisplayMath => {
@@ -923,7 +924,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     let text_end = source.start;
                     segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
                     let number = run.tag.as_ref().map(|tag| EquationTag { text: tag.clone().into(), color: ink, size: em });
-                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em), true, number));
+                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em), true, number, false));
                     text_start = source.end;
                 }
             }
@@ -932,11 +933,22 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 let picture = builder.cx.picture_titled(&target, &run.text);
                 let label = if run.text.is_empty() { "[Image]".to_owned() } else { format!("[{}]", run.text) };
                 let source = builder.push_text(&format!("{label}\n"));
+                // `<img width height>`, found by the picture's place among
+                // the block's pictures (a folded title re-splits the runs).
+                let asked = block.runs.iter().enumerate()
+                    .filter(|(_, run)| run.kind == RunKind::Image)
+                    .nth(pictures_seen)
+                    .and_then(|(at, _)| block.image_size(at));
+                pictures_seen += 1;
                 match picture {
-                    Some((content, natural)) => {
+                    Some((content, mut natural)) => {
+                        // Not while it loads: the placeholder's shape is not the picture's.
+                        let drawn = matches!(content, BoxContent::Image(Some(_)));
+                        let sized = asked.filter(|_| drawn).and_then(|size| html_size((size.width, size.height), natural, builder.cx.size));
+                        natural = sized.unwrap_or(natural);
                         let text_end = source.start;
                         segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
-                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em, false, None));
+                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em, false, None, sized_bare(sized)));
                         text_start = source.end;
                     }
                     None => {
@@ -1070,11 +1082,11 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     item.underline = Some(palette.outline);
                 }
             }
-            Segment::Figure(content, natural, link, source, view, gap, scrolls, number) => {
+            Segment::Figure(content, natural, link, source, view, gap, scrolls, number, bare) => {
                 first_segment = false;
                 // Only pictures are framed: GTK draws display maths bare,
                 // however wide (`scrolls` marks display maths here).
-                let frame = if scrolls { None } else { framed(builder.cx.palette, natural) };
+                let frame = if scrolls || bare { None } else { framed(builder.cx.palette, natural) };
                 builder.item(ItemKind::Figure { content, natural, caption: number, link, view, frame }, source, gap, gap, left).scrolls = scrolls;
             }
         }
@@ -1087,7 +1099,7 @@ enum Segment {
     Text(Vec<Paragraph>, std::ops::Range<usize>),
     /// The last field: whether it keeps its size and scrolls when wide
     /// (a display formula) rather than fitting the column (a picture).
-    Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32, bool, Option<EquationTag>),
+    Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32, bool, Option<EquationTag>, bool),
 }
 
 fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: &Look, palette: &Palette) -> Vec<Piece> {
@@ -1590,10 +1602,44 @@ pub fn folder_of(path: Option<&Path>) -> Option<PathBuf> {
 #[allow(dead_code)]
 fn keep(_: Arc<()>) {}
 
-/// GTK frames a picture or diagram unless it is small (a sized logo or
-/// badge under 200 px): the outline colour, or no frame.
+/// GTK frames a picture or diagram (the outline colour) unless it is 24 px
+/// or less across, or was sized small by its `<img>` (`sized_bare`).
 pub fn framed(palette: &Palette, natural: (f32, f32)) -> Option<Hsla> {
-    (natural.0 >= 200.0 && natural.1 > 24.0).then_some(palette.outline)
+    (natural.0 > 24.0 && natural.1 > 24.0).then_some(palette.outline)
+}
+
+/// A small sized picture (a logo, a badge) is drawn as it is, without the
+/// photo frame (GTK: under 200 px wide).
+pub fn sized_bare(sized: Option<(f32, f32)>) -> bool {
+    sized.is_some_and(|(width, _)| width < 200.0)
+}
+
+/// The size an `<img width height>` asks for, keeping the picture's aspect
+/// (GTK's `html_width`): CSS pixels at the default 18 px reading size, so
+/// it grows with the reading text `text`. `None`: the picture's own size.
+pub fn html_size(size: (Option<u32>, Option<u32>), natural: (f32, f32), text: f32) -> Option<(f32, f32)> {
+    let aspect = natural.0 / natural.1;
+    if !(aspect.is_finite() && aspect > 0.0) {
+        return None;
+    }
+    let wanted = match size {
+        (Some(width), _) => width as f32,
+        (None, Some(height)) => height as f32 * aspect,
+        _ => return None,
+    };
+    let width = (wanted * text / 18.0).max(8.0);
+    Some((width, width / aspect))
+}
+
+#[test]
+fn an_html_picture_takes_its_asked_size_and_small_ones_go_bare() {
+    assert_eq!(html_size((Some(80), None), (400.0, 200.0), 18.0), Some((80.0, 40.0)));
+    assert_eq!(html_size((None, Some(20)), (400.0, 200.0), 36.0), Some((80.0, 40.0)));
+    assert_eq!(html_size((Some(600), Some(9)), (400.0, 200.0), 18.0), Some((600.0, 300.0)));
+    assert_eq!(html_size((None, None), (400.0, 200.0), 18.0), None);
+    assert!(sized_bare(Some((80.0, 40.0))));
+    assert!(!sized_bare(Some((600.0, 300.0))));
+    assert!(!sized_bare(None));
 }
 
 /// GTK's "Break long equations onto lines" (Settings › Reading; off: a wide
