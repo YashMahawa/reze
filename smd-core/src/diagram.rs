@@ -343,6 +343,28 @@ fn xml_escape(input: &str) -> String {
     out
 }
 
+/// How far from a node's centre an edge in unit direction (`ux`, `uy`)
+/// starts: on its outline. A line ending inside a box would show across the
+/// border of a faded (muted) node.
+fn edge_trim(shape: &str, ux: f64, uy: f64) -> f64 {
+    if shape == "box" {
+        // The 76 by 56 box; a zero component divides to infinity.
+        (38.0 / ux.abs()).min(28.0 / uy.abs())
+    } else {
+        29.0
+    }
+}
+
+#[test]
+fn edges_stop_on_a_box_outline() {
+    assert_eq!(edge_trim("box", 1.0, 0.0), 38.0);
+    assert_eq!(edge_trim("box", 0.0, -1.0), 28.0);
+    let (ux, uy) = (0.6, 0.8);
+    let t = edge_trim("box", ux, uy);
+    assert_eq!((t * ux <= 38.0, t * uy), (true, 28.0));
+    assert_eq!(edge_trim("circle", ux, uy), 29.0);
+}
+
 /// Render DiagramSpec to self-contained print SVG matching src/stepPdf.tsx.
 pub fn diagram_svg(diagram: &DiagramSpec) -> String {
     let label = xml_escape(diagram.title.as_deref().unwrap_or("Diagram"));
@@ -359,8 +381,8 @@ pub fn diagram_svg(diagram: &DiagramSpec) -> String {
             let h = dx.hypot(dy);
             if h == 0.0 { 1.0 } else { h }
         };
-        let ra = if a.shape == "box" { 35.0 } else { 29.0 };
-        let rb = if b.shape == "box" { 35.0 } else { 29.0 };
+        let ra = edge_trim(&a.shape, dx / dist, dy / dist);
+        let rb = edge_trim(&b.shape, dx / dist, dy / dist);
         let x1 = a.x + dx * ra / dist;
         let y1 = a.y + dy * ra / dist;
         let x2 = b.x - dx * rb / dist;
