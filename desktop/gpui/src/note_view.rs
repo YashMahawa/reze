@@ -845,18 +845,18 @@ impl NoteView {
 
     // ---- Link previews -------------------------------------------------------
 
-    /// The pointer moved with no button down: track the link under it, and
-    /// show its preview once it rests there (GTK's link tooltips).
     fn copy_picture(view: &crate::page::Viewable, image: Option<&std::sync::Arc<gpui::RenderImage>>, cx: &mut Context<Self>) {
         match crate::viewer::picture_png(view, image, (0.0, 0.0)) {
-                    Some(bytes) => {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
-                        cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the picture.").into(), None));
-                    }
-                    None => cx.emit(NoteEvent::Notify(crate::i18n::tr("Could not copy the picture.").into(), None)),
-                }
+            Some(bytes) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
+                cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the picture.").into(), None));
+            }
+            None => cx.emit(NoteEvent::Notify(crate::i18n::tr("Could not copy the picture.").into(), None)),
+        }
     }
 
+    /// The pointer moved with no button down: track the link under it, and
+    /// show its preview once it rests there (GTK's link tooltips).
     fn hover(&mut self, kind: PaneKind, position: Point<Pixels>, cx: &mut Context<Self>) {
         // Read shows links; the editor's are links too in Live and Source.
         let at = self.page_point(kind, position);
@@ -1579,12 +1579,12 @@ impl NoteView {
             self.saved_text.clear();
             return Ok(key);
         }
-        let folder = self
-            .path
-            .as_deref()
-            .and_then(Path::parent)
-            .ok_or_else(|| anyhow::anyhow!("Save the note first, so its pictures have a folder."))?
-            .join("assets");
+        let Some(parent) = self.path.as_deref().and_then(Path::parent) else {
+            // A recoverable draft has no stable base directory yet. Keep
+            // validated bytes with the draft through undo, restart and Save As.
+            return draft_picture(extension, &bytes);
+        };
+        let folder = parent.join("assets");
         let name = unique(&|name: &str| folder.join(name).exists());
         std::fs::create_dir_all(&folder)?;
         std::fs::write(folder.join(&name), bytes)?;
@@ -4350,4 +4350,17 @@ fn a_release_frees_the_panes_nobody_sees() {
     assert_eq!(panes_to_release(false, Mode::Live), (false, true));
     assert_eq!(panes_to_release(false, Mode::Source), (false, true));
     assert_eq!(panes_to_release(false, Mode::Split), (false, false), "Split shows both");
+}
+
+fn draft_picture(extension: &str, bytes: &[u8]) -> anyhow::Result<String> {
+    smd_portable::asset_data(&format!("assets/draft.{extension}"), bytes)
+}
+
+#[test]
+fn untitled_picture_survives_markdown_without_a_base_folder() {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="16"/>"#;
+    let uri = draft_picture("svg", svg).unwrap();
+    assert!(uri.starts_with("data:image/svg+xml;base64,"));
+    assert!(smd_portable::image_bytes(&uri).is_ok());
+    assert!(draft_picture("png", b"bad").is_err());
 }
