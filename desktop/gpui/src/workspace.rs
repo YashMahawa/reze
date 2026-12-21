@@ -198,6 +198,8 @@ impl Workspace {
             // GTK commits a typed zoom on Enter and when focus leaves.
             cx.on_blur(&zoom_focus, window, |this: &mut Self, window, cx| this.commit_zoom_field(window, cx)),
             cx.observe_window_appearance(window, |this: &mut Self, window, cx| this.refresh_palette(window, cx)),
+            // The desktop changed which caption buttons it wants.
+            window.observe_button_layout_changed(|window, _| window.refresh()),
             cx.subscribe_in(&filter, window, Self::filter_event),
             cx.subscribe_in(&find, window, Self::find_event),
             cx.subscribe_in(&replace, window, Self::replace_event),
@@ -1345,8 +1347,20 @@ impl Workspace {
                 cx.notify();
             }))))
             .when(!mac, |d| {
-                d.child(crate::chrome::icon_button("minimize", "Minimize", crate::i18n::tr("Minimize"), &p, |window: &mut Window, _: &mut App| window.minimize_window()))
-                    .child(crate::chrome::icon_button("maximize", "Maximize", crate::i18n::tr("Maximize"), &p, |window: &mut Window, _: &mut App| window.zoom_window()))
+                let listed = cx.button_layout().map(|layout| {
+                    let has = |wanted: gpui::WindowButton| layout.left.iter().chain(layout.right.iter()).flatten().any(|button| *button == wanted);
+                    (has(gpui::WindowButton::Minimize), has(gpui::WindowButton::Maximize))
+                });
+                let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+                let (minimize, maximize) = crate::chrome::caption_buttons(listed, &desktop);
+                let supported = window.window_controls();
+                let (icon, label) = if window.is_maximized() {
+                    ("Restore", crate::i18n::tr("Restore window"))
+                } else {
+                    ("Maximize", crate::i18n::tr("Maximize"))
+                };
+                d.when(minimize && supported.minimize, |d| d.child(crate::chrome::icon_button("minimize", "Minimize", crate::i18n::tr("Minimize"), &p, |window: &mut Window, _: &mut App| window.minimize_window())))
+                    .when(maximize && supported.maximize, |d| d.child(crate::chrome::icon_button("maximize", icon, label, &p, |window: &mut Window, _: &mut App| window.zoom_window())))
                     .child(crate::chrome::icon_button("close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, window, cx| this.close_window(window, cx))))
             });
         // Only empty space between button groups moves or zooms the window.

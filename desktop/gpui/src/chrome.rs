@@ -31,6 +31,26 @@ fn icon(name: &str, size: f32) -> gpui::Svg {
     }
 }
 
+/// GTK's `caption_buttons`: whether to show Minimize and Maximize. As the
+/// desktop's decoration layout lists them (`listed`; both when it says
+/// nothing), never on a tiling desktop where they do nothing.
+pub fn caption_buttons(listed: Option<(bool, bool)>, desktop: &str) -> (bool, bool) {
+    const TILING: [&str; 6] = ["sway", "hyprland", "i3", "river", "niri", "dwl"];
+    let desktop = desktop.to_ascii_lowercase();
+    if desktop.split(':').any(|name| TILING.contains(&name)) {
+        return (false, false);
+    }
+    listed.unwrap_or((true, true))
+}
+
+#[test]
+fn caption_buttons_follow_the_desktop() {
+    assert_eq!(caption_buttons(None, "KDE"), (true, true));
+    assert_eq!(caption_buttons(Some((false, false)), "GNOME"), (false, false));
+    assert_eq!(caption_buttons(Some((true, true)), "sway"), (false, false));
+    assert_eq!(caption_buttons(None, "ubuntu:Hyprland"), (false, false));
+}
+
 /// A transparent round icon button, as in the GTK header bar.
 pub fn icon_button(
     id: &'static str,
