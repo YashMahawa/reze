@@ -44,6 +44,7 @@ pub const KEYS: &[(&str, &str, &str, Kind)] = &[
     ("sourceWrap", "Source", "Wrap", Kind::Bool),
     ("gpuiMode", "Session", "Mode", Kind::Text),
     ("startup", "Session", "Startup", Kind::Text),
+    ("restore_position", "Session", "RestorePosition", Kind::Bool),
     ("newNoteLocation", "Session", "NewNoteLocation", Kind::Text),
     ("language", "Interface", "Language", Kind::Text),
 ];

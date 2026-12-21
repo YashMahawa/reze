@@ -710,6 +710,14 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             cx,
         ))
         .child(tile(
+            "writing-restore-position",
+            crate::positions::KEY,
+            crate::i18n::tr("Continue from the last reading position"),
+            "Each note with a file opens where you last read it.",
+            crate::positions::restores(),
+            cx,
+        ))
+        .child(tile(
             "writing-typewriter",
             "typewriter",
             crate::i18n::tr("Typewriter scrolling"),
@@ -738,6 +746,14 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             crate::i18n::tr("Line numbers in Source"),
             "Number every line in Source and Split.",
             crate::settings::line_numbers(),
+            cx,
+        ))
+        .child(tile(
+            "writing-youtube-cards",
+            "youtubeCards",
+            crate::i18n::tr("YouTube links as cards"),
+            crate::i18n::tr("A pasted YouTube link becomes a thumbnail card that opens the video. Thumbnails are fetched from YouTube when shown and cached on this computer."),
+            crate::settings::youtube_cards(),
             cx,
         ))
         .child(tile(
@@ -796,12 +812,35 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Writing")))
         .child(list)
         .child(startup)
+        .child(div().px(px(4.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
+            "Unsaved drafts are recovered in either mode. Welcome is shown only on first use.",
+        )))
+        .child(new_note_location(p, cx))
+        .child(div().px(px(4.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
+            "New notes stay recoverable until you choose a file. Empty untitled notes are discarded.",
+        )))
         .child(div().pt(px(18.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Writing assistance")))
         .child(assistance)
         .child(div().pt(px(6.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(
             "Review LaTeX repairs (the wrench button in the toolbar) lists every suggested fix in the open note before anything changes.",
         ))
         .into_any_element()
+}
+
+/// GTK's "New note location" row: a tonal button naming the folder new
+/// notes are first offered to be saved in ("Downloads" until one is
+/// chosen), which opens a folder picker.
+fn new_note_location(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    use gpui_material_components::{button_composition::ButtonPart, ButtonColors, ButtonVariant};
+    let label: SharedString = crate::settings::new_note_location()
+        .map_or_else(|| crate::i18n::tr("Downloads").into(), |path| path.to_string_lossy().into_owned().into());
+    let button = ButtonPart::intrinsic("writing-new-note-location", label)
+        .height(px(44.0))
+        .variant(ButtonVariant::FilledTonal)
+        .colors(ButtonColors { container: Some(p.secondary_container), content: Some(p.on_secondary_container), ..Default::default() })
+        .leading_icon(svg().path("icons/FolderOpen.svg").size(px(20.0)).text_color(p.on_secondary_container))
+        .on_activate(crate::chrome::act(cx, |this, window, cx| this.choose_new_note_location(window, cx)));
+    card(p, crate::i18n::tr("New note location"), button)
 }
 
 fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {

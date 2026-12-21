@@ -38,6 +38,7 @@ mod paste;
 mod palette;
 mod python_page;
 mod pictures;
+mod positions;
 mod read;
 mod read_find;
 mod slash_menu;

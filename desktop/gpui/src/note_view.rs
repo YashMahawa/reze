@@ -3228,6 +3228,25 @@ impl NoteView {
         self.reveal_offset_when_laid_out(offset, 0, cx);
     }
 
+    /// Where the reader is: the Markdown offset at the top of the shown
+    /// pane, `0` at the very top, `None` before it is laid out (for GTK's
+    /// "Continue from the last reading position", `crate::positions`).
+    pub fn reading_offset(&self) -> Option<usize> {
+        let pane = if self.visible_mode() == Mode::Read { &self.reader } else { &self.editor };
+        if pane.layout.items.is_empty() {
+            return None;
+        }
+        Some(if pane.scroll <= 24.0 { 0 } else { self.visible_source().start })
+    }
+
+    /// Scroll back to a remembered reading place once the page is laid out.
+    pub fn reveal_place(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let offset = offset.min(self.text.len());
+        if self.text.is_char_boundary(offset) {
+            self.reveal_offset_when_laid_out(offset, 0, cx);
+        }
+    }
+
     fn reveal_offset_when_laid_out(&mut self, offset: usize, tries: u32, cx: &mut Context<Self>) {
         let pane = if self.visible_mode() == Mode::Read { &self.reader } else { &self.editor };
         // Wait for a first layout, or for a page being built again.

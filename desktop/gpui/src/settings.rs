@@ -129,3 +129,67 @@ mod tests {
 pub fn startup() -> &'static str {
     if crate::theme::load()["startup"] == "new" { "new" } else { "restore" }
 }
+
+/// Settings › Writing › New note location (GTK's `[Session]
+/// NewNoteLocation`): the folder chosen, when it still exists.
+pub fn new_note_location() -> Option<std::path::PathBuf> {
+    crate::theme::load()["newNoteLocation"]
+        .as_str()
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// Where an Untitled note is first offered to be saved when no workspace
+/// folder is open (GTK's `new_note_folder`): the chosen folder, else
+/// Downloads, else home.
+pub fn new_note_folder() -> Option<std::path::PathBuf> {
+    new_note_location()
+        .filter(|path| path.is_dir())
+        .or_else(|| downloads_dir().filter(|path| path.is_dir()))
+        .or_else(home_dir)
+}
+
+fn home_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|home| !home.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// The Downloads folder: on Linux the XDG user dir (`user-dirs.dirs`, as
+/// GLib's `user_special_dir` reads it), elsewhere `~/Downloads`.
+pub fn downloads_dir() -> Option<std::path::PathBuf> {
+    let home = home_dir()?;
+    if cfg!(all(unix, not(target_os = "macos"))) {
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|dir| !dir.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"));
+        if let Some(found) = std::fs::read_to_string(config.join("user-dirs.dirs")).ok().and_then(|text| xdg_download(&text, &home)) {
+            return Some(found);
+        }
+    }
+    Some(home.join("Downloads"))
+}
+
+/// `XDG_DOWNLOAD_DIR="$HOME/…"` from a `user-dirs.dirs` file.
+fn xdg_download(text: &str, home: &std::path::Path) -> Option<std::path::PathBuf> {
+    let value = text.lines().find_map(|line| line.trim().strip_prefix("XDG_DOWNLOAD_DIR="))?;
+    let value = value.trim().trim_matches('"');
+    let path = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => std::path::PathBuf::from(value),
+    };
+    // A value equal to home means "no Downloads folder" (xdg-user-dirs).
+    (path.is_absolute() && path != home).then_some(path)
+}
+
+#[cfg(unix)]
+#[test]
+fn downloads_follow_user_dirs() {
+    let home = std::path::Path::new("/home/a");
+    let text = "# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n";
+    assert_eq!(xdg_download(text, home), Some(home.join("Téléchargements")));
+    assert_eq!(xdg_download("XDG_DOWNLOAD_DIR=\"/data/dl\"\n", home), Some("/data/dl".into()));
+    assert_eq!(xdg_download("XDG_DOWNLOAD_DIR=\"$HOME/\"\n", home), None);
+    assert_eq!(xdg_download("", home), None);
+}

@@ -128,6 +128,10 @@ pub struct Workspace {
     _subscriptions: Vec<Subscription>,
     /// This window's tabs in `session.json`, beside every other window's.
     session_slot: crate::session_store::Slot,
+    /// Tabs shown since they opened, their reading place put back
+    /// (`crate::positions`): only these record where they are read, so a
+    /// tab never shown cannot forget its place.
+    placed: HashSet<gpui::EntityId>,
 }
 
 impl Workspace {
@@ -222,6 +226,7 @@ impl Workspace {
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
             session_slot: crate::session_store::Slot::new(),
+            placed: HashSet::new(),
         };
         this.restore(restore, window, cx);
         for path in paths {
@@ -290,6 +295,7 @@ impl Workspace {
             NoteEvent::Present(source, step) => this.present(source, *step, window, cx),
         });
         self._subscriptions.push(subscription);
+        self.record_place(cx);
         // The startup Untitled gives way to the first opened note, as GTK.
         if self.tabs.len() == 1 && self.tabs[0].read(cx).path.is_none() && !self.tabs[0].read(cx).dirty() && self.tabs[0].read(cx).text.is_empty() {
             self.tabs.clear();
@@ -412,7 +418,9 @@ impl Workspace {
     }
 
     fn remove_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let view = &self.tabs[index];
+        let view = self.tabs[index].clone();
+        self.record_view_place(&view, cx);
+        self.placed.remove(&view.entity_id());
         if let Some(path) = view.read(cx).path.clone() {
             crate::closed_tabs::closed(path);
         }
@@ -488,6 +496,7 @@ impl Workspace {
             return false;
         }
         self.closing = None;
+        self.record_place(cx);
         self.persist(cx);
         true
     }
@@ -558,6 +567,7 @@ impl Workspace {
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index < self.tabs.len() {
             if index != self.active {
+                self.record_place(cx);
                 self.release_inactive(cx);
                 self.active = index;
                 self.persist(cx);
@@ -616,6 +626,38 @@ impl Workspace {
                 .detach();
             }
             None => self.notify_text(crate::i18n::tr("This link format is unsupported."), window, cx),
+        }
+    }
+
+    /// GTK's `record_position`: remember where the shown tab is read.
+    fn record_place(&self, cx: &App) {
+        if let Some(view) = self.current() {
+            self.record_view_place(view, cx);
+        }
+    }
+
+    fn record_view_place(&self, view: &Entity<NoteView>, cx: &App) {
+        if !self.placed.contains(&view.entity_id()) {
+            return;
+        }
+        let note = view.read(cx);
+        let (Some(path), Some(top)) = (note.path.as_deref(), note.reading_offset()) else { return };
+        crate::positions::record(path, &note.text, top);
+    }
+
+    /// GTK's `restore_position`: the first time a tab with a file shows,
+    /// scroll it back to where it was last read.
+    fn restore_place(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.current().cloned() else { return };
+        if !self.placed.insert(view.entity_id()) {
+            return;
+        }
+        let place = {
+            let note = view.read(cx);
+            note.path.as_deref().and_then(|path| crate::positions::find(path, &note.text))
+        };
+        if let Some(offset) = place {
+            view.update(cx, |view, cx| view.reveal_place(offset, cx));
         }
     }
 
@@ -810,7 +852,8 @@ impl Workspace {
 
     fn choose_save_path(&mut self, close_after_save: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.current().cloned() else { return };
-        let directory = view.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.folder.clone()).or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
+        // GTK's `draft_folder`, else Settings › Writing › New note location.
+        let directory = view.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.folder.clone().filter(|folder| folder.is_dir())).or_else(crate::settings::new_note_folder).unwrap_or_else(|| PathBuf::from("."));
         let name = view.read(cx).path.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled.md".into());
         let chosen = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn_in(window, async move |this, cx| {
@@ -1776,6 +1819,7 @@ impl Render for Workspace {
         }
         self.follow_study(window, cx);
         self.follow_modal(window, cx);
+        self.restore_place(cx);
         let modal = self.modal_open();
         let p = self.palette.clone();
         if let Some(view) = self.current() {
@@ -2796,6 +2840,27 @@ impl Workspace {
         });
         self.seed_picker = Some((picker.clone(), events));
         picker
+    }
+
+    /// Settings › Writing › New note location: pick the folder Untitled
+    /// notes are first offered to be saved in (GTK's `[Session]
+    /// NewNoteLocation`, shared with the GTK app).
+    pub fn choose_new_note_location(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(crate::i18n::tr("New note location").into()) });
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut paths))) = paths.await else { return };
+            let Some(folder) = paths.pop() else { return };
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    match crate::theme::save("newNoteLocation", serde_json::Value::String(folder.to_string_lossy().into_owned())) {
+                        Ok(_) => this.settings_changed(window, cx),
+                        Err(error) => this.notify_text(format!("Could not save the setting. {error}"), window, cx),
+                    }
+                });
+            });
+        })
+        .detach();
     }
 
     /// Import theme…: a theme file checked by the shared validator.
