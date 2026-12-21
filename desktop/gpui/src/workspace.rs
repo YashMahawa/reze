@@ -1460,7 +1460,7 @@ impl Workspace {
         let stacked = width < 600.0 * scale;
         let allow_split = Mode::split_fits(width, scale);
         let shown_mode = mode.visible(allow_split);
-        let mut modes = div().id("mode-strip").role(gpui::Role::RadioGroup).min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(6.0));
+        let mut modes = div().id("mode-strip").role(gpui::Role::RadioGroup).min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(4.0)).pl(px(4.0));
         if let Some(active) = Mode::ALL.into_iter().position(|each| each == shown_mode) {
             modes = modes.child(mode_pill::pill(&self.mode_pill, active, p.primary));
         }
@@ -1470,12 +1470,12 @@ impl Workspace {
                 .id(("mode", index)).flex_none().whitespace_nowrap()
                 .named(gpui::Role::RadioButton, crate::i18n::tr(each.label()))
                 .aria_toggled(gpui::Toggled::from(active))
-                .h(px(40.0))
-                .px(px(if compact { 10.0 } else { 20.0 }))
+                .h(px(36.0))
+                .px(px(if compact { 10.0 } else { 16.0 }))
                 .ui_row()
                 .items_center()
                 .rounded_full()
-                .text_size(crate::theme::ui(16.0))
+                .text_size(crate::theme::ui(15.0))
                 .cursor_pointer()
                 // The fill is the sliding pill underneath.
                 .relative()
@@ -1491,17 +1491,18 @@ impl Workspace {
         let zoom_bar = div().flex_none()
             .ui_row()
             .items_center()
-            .gap(px(10.0))
-            .child(crate::chrome::icon_button("zoom-out", "Minus", crate::i18n::tr("Zoom out"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(-1, window, cx))))
-            .when(!compact, |d| d.child(div().w(px(if width < 1060.0 * scale { 128.0 } else { 170.0 })).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider))))
-            .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(1, window, cx))))
+            .gap(px(5.0))
+            // GTK: the slider only from 1000 px wide, and no step buttons.
+            .when(width >= 1000.0 * scale, |d| d.child(div().w(px(140.0)).mr(px(4.0)).child(
+                gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider).show_stop_indicators(false),
+            )))
             .child(
                 // GTK's editable percentage: type 40–300 and press Enter
                 // (or leave the field); a double-click resets to 100 %.
                 div()
                     .id("zoom-percent")
                     .named(gpui::Role::Group, crate::i18n::tr("Zoom percentage"))
-                    .h(px(40.0))
+                    .h(px(38.0))
                     // Keep the slider stationary when the percentage changes digits.
                     .w(crate::theme::ui(92.0))
                     .px(px(8.0))
@@ -1521,22 +1522,22 @@ impl Workspace {
                     .child(self.zoom_field.clone())
                     .child(crate::focus_ring::field(&self.zoom_field, 12.0, cx)),
             )
-            .when(width >= 900.0 * scale, |d| d.child(crate::chrome::icon_button(
+            .child(filled_circle(&p, true, crate::chrome::icon_button("fullscreen", "Fullscreen", crate::i18n::tr("Study fullscreen (F11)"), &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen())))
+            .when(width >= 900.0 * scale, |d| d.child(filled_circle(&p, locked, crate::chrome::icon_button(
                 "center-lock", if locked { "Lock" } else { "LockOpen" },
                 crate::i18n::tr(if locked { "Centre locked · click to allow horizontal movement" } else { "Lock document to centre" }),
                 &p, crate::chrome::act(cx, move |this, window, cx| {
                     let _ = crate::theme::save("centerLock", serde_json::json!(!locked));
                     this.settings_changed(window, cx);
                 }),
-            )))
-            .child(crate::chrome::icon_button("fullscreen", "Fullscreen", crate::i18n::tr("Study fullscreen (F11)"), &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()));
+            ))));
         div()
             .ui_row()
             .items_center()
             .justify_between()
-            .h(px(if stacked { 100.0 } else { 52.0 })).flex_none()
+            .h(px(if stacked { 100.0 } else { 68.0 })).flex_none()
             .when(stacked, |d| d.flex_col().py(px(6.0)))
-            .px(px(18.0))
+            .px(px(12.0))
             .bg(Palette::alpha(p.surface_low, 1.0))
             .border_b_1()
             .border_color(Palette::alpha(p.outline, 0.5))
@@ -1831,6 +1832,19 @@ impl Workspace {
         // GTK shows the card at once: no entrance.
         bar.into_any_element()
     }
+}
+
+/// GTK's tonal `icon-button` in the mode bar: a filled, outlined circle
+/// behind the button while `filled`.
+fn filled_circle(p: &Palette, filled: bool, button: impl IntoElement) -> gpui::Div {
+    div()
+        .flex_none()
+        .size(px(44.0))
+        .relative()
+        .rounded_full()
+        .when(filled, |d| d.bg(p.surface_high))
+        .child(button)
+        .when(filled, |d| d.child(div().absolute().inset_0().rounded_full().border_1().border_color(p.outline)))
 }
 
 fn dirs_home() -> Option<PathBuf> {
