@@ -24,6 +24,14 @@ static FILES: LazyLock<Files> = LazyLock::new(|| {
             discover(&home.join(sub), &mut files);
         }
     }
+    #[cfg(windows)]
+    for dir in windows_dirs(
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        std::env::var_os("APPDATA").map(PathBuf::from),
+        std::env::var_os("ProgramFiles").map(PathBuf::from),
+    ) {
+        discover(&dir, &mut files);
+    }
     #[cfg(unix)]
     for dir in [
         "/usr/share/hunspell",
@@ -35,6 +43,35 @@ static FILES: LazyLock<Files> = LazyLock::new(|| {
     }
     files
 });
+
+/// Where Hunspell files live on Windows, the user's own first: a `hunspell`
+/// folder in either AppData, then LibreOffice's dictionary extensions.
+#[cfg(any(test, windows))]
+fn windows_dirs(local: Option<PathBuf>, roaming: Option<PathBuf>, programs: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = [local, roaming].into_iter().flatten().map(|data| data.join("hunspell")).collect();
+    if let Some(extensions) = programs.map(|programs| programs.join("LibreOffice/share/extensions")) {
+        let mut found: Vec<PathBuf> = fs::read_dir(extensions)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("dict-")))
+            .collect();
+        found.sort();
+        dirs.extend(found);
+    }
+    dirs
+}
+
+#[test]
+fn windows_looks_in_appdata_then_libreoffice() {
+    let dir = tempfile::tempdir().unwrap();
+    let dictionaries = dir.path().join("LibreOffice/share/extensions/dict-en");
+    fs::create_dir_all(&dictionaries).unwrap();
+    fs::create_dir_all(dir.path().join("LibreOffice/share/extensions/other")).unwrap();
+    let found = windows_dirs(Some("local".into()), None, Some(dir.path().to_owned()));
+    assert_eq!(found, [PathBuf::from("local").join("hunspell"), dictionaries]);
+}
 
 fn discover(dir: &Path, files: &mut Files) {
     let Ok(entries) = fs::read_dir(dir) else {
