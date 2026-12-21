@@ -1,5 +1,7 @@
 //! The note panes' own scrolling behaviour, kept out of `note_view.rs`:
-//! the kinetic glide after a touchpad lift-off (`momentum`).
+//! the kinetic glide after a touchpad lift-off (`momentum`) and the
+//! draggable, self-hiding page scrollbar with its section pill
+//! (`scrollbar`).
 //!
 //! The glide moves `Pane::scroll` by relative steps, one per frame, so the
 //! scroll anchoring (`crate::scroll_anchor`) that corrects `scroll` while
@@ -7,12 +9,17 @@
 //! glide carries on from the corrected place. A jump in flight
 //! (`scroll_target`: Find, outline, link) takes over from a glide.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use gpui::{Context, ScrollDelta, ScrollEvent, Task, TouchPhase, Window};
+use gpui::{
+    point, px, size, App, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollDelta,
+    ScrollEvent, SharedString, Task, TouchPhase, WeakEntity, Window,
+};
 
+use super::scrollbar::{self, Thumb, LANE};
 use super::momentum;
 use super::{Mode, NoteView, Pane, PaneKind, TOP_PAD};
+use crate::palette::Palette;
 
 /// One pane's scrolling state.
 #[derive(Default)]
@@ -23,12 +30,74 @@ pub(super) struct PaneScroll {
     glide: Option<momentum::Glide>,
     /// Waits out `momentum::LIFT_GAP` after the latest touchpad delta.
     lift: Option<Task<()>>,
+    /// The scroll the bar last saw: a change wakes it.
+    bar_seen: f32,
+    /// When the bar last woke (a scroll, the pointer near it).
+    bar_wake: Option<Instant>,
+    /// Hides the bar once `scrollbar::HIDE_AFTER` has passed.
+    bar_hide: Option<Task<()>>,
+    /// The pointer is over the bar's lane.
+    bar_hover: bool,
+    /// The thumb is held.
+    bar_drag: Option<BarDrag>,
+}
+
+/// A held thumb: where it was grabbed (from its top), and the note's
+/// headings then, (source start, title), for the pill.
+struct BarDrag {
+    grab: f32,
+    sections: Vec<(usize, String)>,
+}
+
+impl PaneScroll {
+    /// Whether the pane needs the pointer while it is outside the pane:
+    /// a drag that left it, or hover state to clear.
+    fn watches_pointer(&self) -> bool {
+        self.bar_drag.is_some() || self.bar_hover
+    }
+
+    /// Whether the pointer is on the bar (an arrow, not an I-beam).
+    pub(super) fn over_bar(&self) -> bool {
+        self.bar_hover || self.bar_drag.is_some()
+    }
 }
 
 impl Pane {
     /// The furthest the pane scrolls.
     pub(super) fn max_scroll(&self) -> f32 {
         (self.layout.height + 2.0 * TOP_PAD - f32::from(self.viewport.size.height)).max(0.0)
+    }
+
+    /// The page's whole height, its padding included.
+    fn content_height(&self) -> f32 {
+        self.layout.height + 2.0 * TOP_PAD
+    }
+
+    /// The scrollbar's thumb, while the page is taller than the pane.
+    fn thumb(&self) -> Option<Thumb> {
+        scrollbar::thumb(f32::from(self.viewport.size.height), self.content_height(), self.scroll)
+    }
+
+    /// Whether window point `at` is in the bar's grab lane.
+    fn in_bar_lane(&self, at: Point<Pixels>) -> bool {
+        self.viewport.contains(&at) && at.x >= self.viewport.right() - px(LANE)
+    }
+
+    /// The source offset at the top of the view (the line just under it,
+    /// as GTK's `update_pill` looks 4 px down).
+    fn top_source_offset(&self, kind: PaneKind) -> usize {
+        if self.page.items.is_empty() {
+            return 0;
+        }
+        let y = (self.scroll - TOP_PAD + 4.0).max(0.0);
+        match kind {
+            PaneKind::Editor => self.layout.offset_at(&self.page, point(0.0, y)),
+            PaneKind::Reader => {
+                let Some(index) = self.layout.item_at(y) else { return 0 };
+                let index = index.min(self.page.items.len() - 1);
+                self.page.items[..=index].iter().rev().find_map(|item| item.anchor).unwrap_or(0)
+            }
+        }
     }
 }
 
@@ -109,5 +178,261 @@ impl NoteView {
                 self.sync_split(kind);
             }
         }
+    }
+}
+
+// ---- Scrollbar --------------------------------------------------------------
+
+impl NoteView {
+    /// A press in a pane: any glide stops; a press in the scrollbar's lane
+    /// takes the thumb (warping it under the pointer when pressed in the
+    /// trough) and is the bar's alone. Whether the bar took it.
+    pub(super) fn scroll_press(&mut self, kind: PaneKind, event: &MouseDownEvent, cx: &mut Context<Self>) -> bool {
+        self.stop_glides();
+        let pane = self.pane(kind);
+        if !pane.in_bar_lane(event.position) {
+            return false;
+        }
+        let Some(thumb) = pane.thumb() else { return false };
+        let grab = scrollbar::grab(thumb, f32::from(event.position.y - pane.viewport.origin.y));
+        let sections = crate::read::outline(&self.text).into_iter().map(|(_, title, start)| (start, title)).collect();
+        let pane = self.pane_mut(kind);
+        pane.scroll_target = None;
+        pane.scroll_frame = None;
+        pane.scrolling.bar_drag = Some(BarDrag { grab, sections });
+        self.bar_drag_to(kind, event.position.y, cx);
+        self.bar_wake(kind, cx);
+        cx.notify();
+        true
+    }
+
+    /// The held thumb follows the pointer at window height `y`.
+    fn bar_drag_to(&mut self, kind: PaneKind, y: Pixels, cx: &mut Context<Self>) {
+        let pane = self.pane_mut(kind);
+        let Some(grab) = pane.scrolling.bar_drag.as_ref().map(|drag| drag.grab) else { return };
+        let view = f32::from(pane.viewport.size.height);
+        let top = f32::from(y - pane.viewport.origin.y) - grab;
+        let next = scrollbar::scroll_for(view, pane.content_height(), top).clamp(0.0, pane.max_scroll());
+        if (next - pane.scroll).abs() > 0.01 {
+            pane.scroll = next;
+            if self.visible_mode() == Mode::Split && crate::settings::split_scroll_sync() {
+                self.sync_split(kind);
+            }
+            cx.notify();
+        }
+    }
+
+    /// Show the bar now; it hides `scrollbar::HIDE_AFTER` later unless
+    /// woken again or hovered (GTK's `autohide` wake).
+    fn bar_wake(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
+        let hide = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(scrollbar::HIDE_AFTER + Duration::from_millis(16)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        });
+        let bar = &mut self.pane_mut(kind).scrolling;
+        bar.bar_wake = Some(Instant::now());
+        bar.bar_hide = Some(hide);
+    }
+
+    /// After layout (prepaint): any change of the scroll, whatever moved
+    /// it, wakes the bar (GTK wakes it on the adjustment's value-changed).
+    pub(super) fn bar_follow(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
+        let pane = self.pane_mut(kind);
+        if (pane.scroll - pane.scrolling.bar_seen).abs() > 0.5 {
+            pane.scrolling.bar_seen = pane.scroll;
+            if pane.thumb().is_some() {
+                self.bar_wake(kind, cx);
+            }
+        }
+    }
+
+    /// The pointer moved with no button held, inside the pane: the bar
+    /// wakes as it nears the edge, and widens over the lane.
+    fn bar_pointer(&mut self, kind: PaneKind, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let pane = self.pane(kind);
+        let over = pane.in_bar_lane(at) && pane.thumb().is_some();
+        let near = at.x >= pane.viewport.right() - px(scrollbar::WAKE_ZONE) && pane.thumb().is_some();
+        if over != pane.scrolling.bar_hover {
+            // Entering and leaving both wake it, as GTK's motion controller.
+            self.pane_mut(kind).scrolling.bar_hover = over;
+            self.bar_wake(kind, cx);
+            cx.notify();
+        } else if near {
+            let woken = pane.scrolling.bar_wake.is_some_and(|at| at.elapsed() < scrollbar::HIDE_AFTER);
+            self.bar_wake(kind, cx);
+            if !woken {
+                cx.notify();
+            }
+        }
+    }
+
+    /// The pointer moved over the pane (its own mouse-move listener).
+    /// Whether the scrollbar took the move (a thumb drag).
+    pub(super) fn scroll_pointer(&mut self, kind: PaneKind, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        if self.pane(kind).scrolling.bar_drag.is_some() {
+            if event.pressed_button == Some(MouseButton::Left) {
+                self.bar_drag_to(kind, event.position.y, cx);
+                return true;
+            }
+            // The button came up where no listener saw it.
+            self.pane_mut(kind).scrolling.bar_drag = None;
+            self.bar_wake(kind, cx);
+            cx.notify();
+        }
+        if event.pressed_button.is_none() {
+            self.bar_pointer(kind, event.position, cx);
+        }
+        false
+    }
+
+    /// The pointer moved anywhere in the window (a capture listener the
+    /// pane registers only while it needs it): a thumb drag goes on
+    /// outside the pane, and leaving the pane ends its hover.
+    fn pointer_anywhere(&mut self, kind: PaneKind, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self.pane(kind).viewport.contains(&event.position) {
+            return;
+        }
+        if self.pane(kind).scrolling.bar_drag.is_some() {
+            self.scroll_pointer(kind, event, cx);
+            return;
+        }
+        if self.pane(kind).scrolling.bar_hover {
+            self.pane_mut(kind).scrolling.bar_hover = false;
+            self.bar_wake(kind, cx);
+            cx.notify();
+        }
+    }
+
+    /// A button came up: a held thumb lets go, and the bar hides a
+    /// moment later.
+    pub(super) fn scroll_release(&mut self, cx: &mut Context<Self>) {
+        for kind in [PaneKind::Editor, PaneKind::Reader] {
+            if self.pane_mut(kind).scrolling.bar_drag.take().is_some() {
+                self.bar_wake(kind, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    /// While painting: listen to the pointer outside the pane too, while
+    /// the pane needs it (see `pointer_anywhere`).
+    pub(super) fn watch_pointer(&self, kind: PaneKind, view: WeakEntity<NoteView>, window: &mut Window) {
+        if !self.pane(kind).scrolling.watches_pointer() {
+            return;
+        }
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+            if phase == gpui::DispatchPhase::Capture {
+                let _ = view.update(cx, |view, cx| view.pointer_anywhere(kind, event, cx));
+            }
+        });
+    }
+
+    /// Paint the pane's scrollbar (and its pill while dragged) over the
+    /// page in `bounds`.
+    pub(super) fn paint_scrollbar(&self, kind: PaneKind, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let pane = self.pane(kind);
+        let view_h = f32::from(bounds.size.height);
+        let content = pane.content_height();
+        let Some(thumb) = scrollbar::thumb(view_h, content, pane.scroll) else { return };
+        let bar = &pane.scrolling;
+        let dragging = bar.bar_drag.is_some();
+        let held = dragging || bar.bar_hover;
+        let shown = scrollbar::opacity(held, bar.bar_wake.map(|at| at.elapsed()), crate::theme::expressive());
+        if shown > 0.0 && shown < 1.0 {
+            window.request_animation_frame();
+        }
+        if shown <= 0.0 {
+            return;
+        }
+        let palette = &self.palette;
+        let lane = bounds.right() - px(LANE);
+        // A faint track while in use.
+        if held {
+            let track = Bounds::new(point(lane, bounds.top() + px(2.0)), size(px(LANE), bounds.size.height - px(4.0)));
+            window.paint_quad(gpui::fill(track, Palette::alpha(palette.text, 0.07 * shown)).corner_radii(px(LANE / 2.0)));
+        }
+        let width = if held { scrollbar::WIDE_WIDTH } else { scrollbar::REST_WIDTH };
+        let inset = (LANE - width) / 2.0;
+        let color = if dragging {
+            palette.primary
+        } else if bar.bar_hover {
+            Palette::alpha(palette.primary, 0.85)
+        } else {
+            Palette::alpha(palette.text, 0.34)
+        };
+        let length = (thumb.length - 2.0 * inset).max(width);
+        let rect = Bounds::new(point(lane + px(inset), bounds.top() + px(thumb.top + inset)), size(px(width), px(length)));
+        window.paint_quad(gpui::fill(rect, color.opacity(shown)).corner_radii(px(width / 2.0)));
+        if let Some(drag) = &bar.bar_drag {
+            let section = scrollbar::section_at(&drag.sections, pane.top_source_offset(kind));
+            let fraction = scrollbar::fraction(view_h, content, pane.scroll);
+            self.paint_pill(section, fraction, thumb, bounds, window, cx);
+        }
+    }
+
+    /// GTK's `.scroll-pill`: the section title and the percentage in a
+    /// raised pill left of the thumb, centred on it.
+    fn paint_pill(&self, section: Option<&str>, fraction: f32, thumb: Thumb, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let palette = &self.palette;
+        let font_size = f32::from(crate::theme::ui(15.0));
+        let line = (font_size * 1.3).ceil();
+        let font = gpui::Font {
+            family: crate::fonts::READING.into(),
+            features: Default::default(),
+            fallbacks: None,
+            weight: gpui::FontWeight(650.0),
+            style: gpui::FontStyle::Normal,
+        };
+        let shape = |text: String, color: gpui::Hsla, window: &mut Window| {
+            let text = SharedString::from(text);
+            let run = gpui::TextRun { len: text.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
+            window.text_system().shape_line(text, px(font_size), &[run], None)
+        };
+        let (pad_x, pad_y, gap) = (14.0, 7.0, 10.0);
+        let view_w = f32::from(bounds.size.width);
+        let view_h = f32::from(bounds.size.height);
+        let widest = (view_w - LANE - 24.0).max(80.0);
+        let percent = shape(scrollbar::percent(fraction), palette.tertiary, window);
+        let percent_w = f32::from(percent.width);
+        // The title, cut further while the pill would not fit.
+        let mut title = None;
+        if let Some(section) = section.filter(|section| !section.trim().is_empty()) {
+            let mut chars = scrollbar::TITLE_CHARS;
+            loop {
+                let shaped = shape(scrollbar::ellipsize(section, chars), palette.text, window);
+                let room = widest - 2.0 * pad_x - gap - percent_w - 2.0;
+                if f32::from(shaped.width) <= room || chars <= 4 {
+                    title = (room > 0.0).then_some(shaped);
+                    break;
+                }
+                chars = (chars * 3 / 4).max(4);
+            }
+        }
+        let title_w = title.as_ref().map_or(0.0, |title| f32::from(title.width) + gap);
+        let pill_w = (2.0 * pad_x + title_w + percent_w + 2.0).min(widest.max(percent_w + 2.0 * pad_x));
+        let pill_h = line + 2.0 * pad_y + 2.0;
+        let x = (view_w - LANE - pill_w - 10.0).max(8.0);
+        let y = scrollbar::pill_top(thumb.centre(), pill_h, view_h);
+        let rect = Bounds::new(point(bounds.left() + px(x), bounds.top() + px(y)), size(px(pill_w), px(pill_h)));
+        let radius = px(pill_h / 2.0);
+        window.paint_drop_shadows(
+            rect,
+            gpui::Corners::all(radius),
+            &[gpui::BoxShadow {
+                color: gpui::black().opacity(0.34),
+                offset: point(px(0.0), px(6.0)),
+                blur_radius: px(22.0),
+                spread_radius: px(0.0),
+                inset: false,
+            }],
+        );
+        window.paint_quad(gpui::fill(rect, palette.surface_high).corner_radii(radius).border_widths(px(1.0)).border_color(palette.outline));
+        let text_y = rect.top() + px(1.0 + pad_y + (line - font_size * 1.2) / 2.0);
+        let mut text_x = rect.left() + px(1.0 + pad_x);
+        if let Some(title) = &title {
+            let _ = title.paint(point(text_x, text_y), px(font_size * 1.2), gpui::TextAlign::Left, None, window, cx);
+            text_x = text_x + title.width + px(gap);
+        }
+        let _ = percent.paint(point(text_x, text_y), px(font_size * 1.2), gpui::TextAlign::Left, None, window, cx);
     }
 }

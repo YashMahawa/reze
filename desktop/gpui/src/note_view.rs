@@ -27,6 +27,7 @@ use crate::palette::Palette;
 use crate::read::{self, Context as BuildContext};
 
 mod momentum;
+mod scrollbar;
 mod scrolling;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2169,7 +2170,10 @@ impl NoteView {
     // ---- Mouse ------------------------------------------------------------
 
     fn mouse_down(&mut self, kind: PaneKind, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.stop_glides();
+        // The scrollbar's lane is the bar's (and any press stops a glide).
+        if self.scroll_press(kind, event, cx) {
+            return;
+        }
         self.hover_link = None;
         window.focus(&self.focus, cx);
         let at = self.page_point(kind, event.position);
@@ -2303,6 +2307,9 @@ impl NoteView {
     }
 
     fn mouse_move(&mut self, kind: PaneKind, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.scroll_pointer(kind, event, cx) {
+            return;
+        }
         if event.pressed_button.is_none() {
             self.hover(kind, event.position, cx);
             self.wide_hover(kind, event.position, cx);
@@ -2331,6 +2338,7 @@ impl NoteView {
     }
 
     fn mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_release(cx);
         let selected = self.selecting.take();
         for kind in [PaneKind::Editor, PaneKind::Reader] {
             if let Some((index, ..)) = self.pane_mut(kind).wide_drag.take() {
@@ -3469,12 +3477,14 @@ impl Render for NoteView {
         let palette = self.palette.clone();
         let entity = cx.entity();
         let over_link = self.hover_link.is_some();
+        let over_bar = (self.editor.scrolling.over_bar(), self.reader.scrolling.over_bar());
         let pane = |kind: PaneKind, cx: &mut Context<Self>| {
+            let on_bar = if kind == PaneKind::Editor { over_bar.0 } else { over_bar.1 };
             gpui::div()
                 .flex_1()
                 .h_full()
                 .min_w(px(0.0))
-                .cursor(if over_link && kind == PaneKind::Reader { CursorStyle::PointingHand } else { CursorStyle::IBeam })
+                .cursor(if on_bar { CursorStyle::Arrow } else if over_link && kind == PaneKind::Reader { CursorStyle::PointingHand } else { CursorStyle::IBeam })
                 .on_mouse_down(MouseButton::Left, cx.listener(move |view, event, window, cx| view.mouse_down(kind, event, window, cx)))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, _, cx| view.right_click(kind, event, cx)))
                 .when(cfg!(any(target_os = "linux", target_os = "freebsd")), |this| {
@@ -3707,6 +3717,7 @@ impl Element for PageElement {
             if preview.is_none() {
                 pane.update_details(kind, scale, _cx);
             }
+            view.bar_follow(kind, _cx);
         });
     }
 
@@ -3732,6 +3743,7 @@ impl Element for PageElement {
             let focus = self.view.read(cx).focus.clone();
             window.handle_input(&focus, ElementInputHandler::new(bounds, self.view.clone()), cx);
         }
+        let weak = self.view.downgrade();
         self.view.update(cx, |view, cx| {
         let pane = view.pane(kind);
         let palette = &view.palette;
@@ -3838,16 +3850,10 @@ impl Element for PageElement {
                 let caret = Bounds::new(point(origin.x + px(x - 1.0), origin.y + px(y + h * 0.12)), size(px(2.0), px(h * 0.76)));
                 window.paint_quad(gpui::fill(caret, palette.primary).corner_radii(px(1.0)));
             }
-            // Scrollbar: a thin pill on the right while there is more to see.
-            let view_h = f32::from(bounds.size.height);
-            let content_h = pane.layout.height + 2.0 * TOP_PAD;
-            if content_h > view_h + 1.0 {
-                let track = view_h - 16.0;
-                let thumb = (track * view_h / content_h).max(36.0);
-                let top = 8.0 + (track - thumb) * pane.scroll / (content_h - view_h);
-                let bar = Bounds::new(point(bounds.right() - px(9.0), bounds.top() + px(top)), size(px(5.0), px(thumb)));
-                window.paint_quad(gpui::fill(bar, Palette::alpha(palette.muted, 0.35)).corner_radii(px(2.5)));
-            }
+            // GTK's page scrollbar: draggable, self-hiding, with the
+            // section pill while dragged (`scrolling`).
+            view.paint_scrollbar(kind, bounds, window, cx);
+            view.watch_pointer(kind, weak.clone(), window);
             // GTK's horizontal scrollbar while the page is wider than the pane.
             if let Some((x, thumb, _)) = hbar_geometry(f32::from(bounds.size.width), pane.pan_limit, pane.pan_x) {
                 let held = pane.pan_drag.is_some_and(|drag| drag.bar);
