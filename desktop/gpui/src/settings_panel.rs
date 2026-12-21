@@ -664,6 +664,20 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
 /// GTK's Writing page: the switches this app acts on, as Material switch
 /// tiles, kept in the same settings as the GTK app.
 fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    use gpui_material_components::{ChoiceOption, ChoiceTile};
+    let weak = cx.entity().downgrade();
+    let startup = ChoiceTile::new(
+        "writing-startup",
+        crate::i18n::tr("On startup"),
+        vec![
+            ChoiceOption::new("restore", crate::i18n::tr("Restore previous tabs")),
+            ChoiceOption::new("new", crate::i18n::tr("Open a new blank note")),
+        ],
+        crate::settings::startup(),
+    ).on_select(move |choice, window, cx| {
+        let _ = crate::theme::save("startup", json!(choice.as_ref()));
+        let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
+    });
     use gpui_material_components::SwitchTile;
     let tile = |id: &'static str, key: &'static str, title: &'static str, about: &'static str, on: bool, cx: &mut Context<Workspace>| {
         let weak = cx.entity().downgrade();
@@ -776,6 +790,7 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .gap(px(10.0))
         .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Writing")))
         .child(list)
+        .child(startup)
         .child(div().pt(px(18.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Writing assistance")))
         .child(assistance)
         .child(div().pt(px(6.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(

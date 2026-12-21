@@ -133,7 +133,7 @@ fn arguments() -> (Vec<PathBuf>, Option<PathBuf>) {
     (notes, folder)
 }
 
-pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<crate::session::Tab>, cx: &mut App) {
+pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate::session::Window, cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -213,14 +213,15 @@ fn main() {
         // dispatched to, and gpui can't update a window mid-dispatch, so
         // asking it then failed and quit without the prompt.
         cx.on_action(|_: &actions::Quit, cx| cx.defer(workspace::quit));
-        cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Vec::new(), cx));
-        // Bring back the last session's windows and notes, with their
-        // unsaved words, when none were named (GTK's session::restore).
-        let mut restore = (if notes.is_empty() && folder.is_none() { crate::session::read() } else { Vec::new() }).into_iter();
-        open_window(notes, folder, restore.next().map(|window| window.tabs).unwrap_or_default(), cx);
-        for window in restore {
-            open_window(Vec::new(), None, window.tabs, cx);
+        cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Default::default(), cx));
+        // GTK restores the session even when launched with files. Open
+        // those last, so the requested note takes focus over the saved tab.
+        let mut windows = if settings::startup() == "new" { Vec::new() } else { session::read() };
+        let last = windows.pop().unwrap_or_default();
+        for window in windows {
+            open_window(Vec::new(), None, window, cx);
         }
+        open_window(notes, folder, last, cx);
         cx.activate(true);
     });
 }

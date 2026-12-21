@@ -42,6 +42,7 @@ pub const KEYS: &[(&str, &str, &str, Kind)] = &[
     ("lineNumbers", "Source", "LineNumbers", Kind::Bool),
     ("sourceWrap", "Source", "Wrap", Kind::Bool),
     ("gpuiMode", "Session", "Mode", Kind::Text),
+    ("startup", "Session", "Startup", Kind::Text),
     ("newNoteLocation", "Session", "NewNoteLocation", Kind::Text),
     ("language", "Interface", "Language", Kind::Text),
 ];

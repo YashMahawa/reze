@@ -344,3 +344,22 @@ mod tests {
         assert!(!path.exists());
     }
 }
+
+/// Keep the draft paired with its own successful open. A missing or
+/// unreadable file with text becomes an independent Untitled recovery.
+pub fn recover<T>(tab: crate::session::Tab, open: impl FnOnce(&Path) -> Option<T>) -> Option<(Option<T>, Option<String>)> {
+    let view = tab.path.as_deref().and_then(open);
+    if view.is_none() && tab.draft.as_deref().is_none_or(str::is_empty) {
+        return None;
+    }
+    Some((view, tab.draft))
+}
+
+#[test]
+fn a_failed_open_recovers_the_draft_without_a_file_to_autosave_over() {
+    use crate::session::Tab;
+    let broken = Tab { path: Some("broken.reze".into()), draft: Some("unsaved".into()) };
+    assert_eq!(recover(broken.clone(), |_| None::<usize>), Some((None, Some("unsaved".into()))));
+    assert_eq!(recover(broken.clone(), |_| Some(2)), Some((Some(2), Some("unsaved".into()))));
+    assert_eq!(recover(Tab { draft: None, ..broken }, |_| None::<usize>), None);
+}

@@ -125,3 +125,7 @@ mod tests {
         assert_eq!(super::pick_mode(true, Some("read"), Some("live")), Mode::Read);
     }
 }
+
+pub fn startup() -> &'static str {
+    if crate::theme::load()["startup"] == "new" { "new" } else { "restore" }
+}

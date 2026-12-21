@@ -114,7 +114,7 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn new(paths: Vec<PathBuf>, folder: Option<PathBuf>, restore: Vec<crate::session::Tab>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(paths: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate::session::Window, window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::agents::register(cx.entity().downgrade(), window.window_handle());
         // The compositor's or system's close (title bar, Alt+F4, the dock)
         // asks first, as GTK's close-request: unsaved words are never lost.
@@ -189,10 +189,10 @@ impl Workspace {
             _subscriptions: subscriptions,
             session_slot: crate::session_store::Slot::new(),
         };
+        this.restore(restore, window, cx);
         for path in paths {
             this.open_path(&path, window, cx);
         }
-        this.restore(restore, window, cx);
         if this.tabs.is_empty() {
             this.new_note(window, cx);
         }
@@ -289,42 +289,45 @@ impl Workspace {
 
     /// The last session's tabs: notes reopened with any unsaved words over
     /// the file's, and Untitled notes that had words, as GTK does.
-    fn restore(&mut self, tabs: Vec<crate::session::Tab>, window: &mut Window, cx: &mut Context<Self>) {
-        let mut restored = 0;
-        for tab in tabs {
-            match (tab.path, tab.draft) {
-                (Some(path), draft) if path.is_file() => {
-                    self.open_path(&path, window, cx);
-                    if let (Some(draft), Some(view)) = (draft, self.current().cloned()) {
-                        view.update(cx, |view, cx| view.apply_draft(draft, cx));
-                    }
-                    restored += 1;
+    fn restore(&mut self, saved: crate::session::Window, window: &mut Window, cx: &mut Context<Self>) {
+        let mut selected = 0;
+        for (index, tab) in saved.tabs.into_iter().enumerate() {
+            // Never use current() after a failed open. It may still be the
+            // previous file, and applying another draft would autosave over it.
+            let Some((opened, draft)) = crate::session_store::recover(tab, |path| {
+                if !path.is_file() {
+                    return None;
                 }
-                (None, Some(draft)) if !draft.is_empty() => {
-                    self.new_note(window, cx);
-                    if let Some(view) = self.current().cloned() {
-                        view.update(cx, |view, cx| view.apply_draft(draft, cx));
-                    }
-                    restored += 1;
-                }
-                _ => {}
+                let view = NoteView::open_entity(path, self.palette.clone(), cx).ok()?;
+                crate::recent::add(path);
+                Some(view)
+            }) else { continue };
+            let view = opened.unwrap_or_else(|| self.untitled_view(cx));
+            if let Some(draft) = draft {
+                view.update(cx, |view, cx| view.apply_draft(draft, cx));
             }
+            selected += usize::from(index < saved.active);
+            self.add_tab(view, window, cx);
         }
-        if restored > 0 {
-            self.persist(cx);
+        if !self.tabs.is_empty() {
+            self.activate(selected.min(self.tabs.len() - 1), window, cx);
         }
     }
 
     fn new_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.untitled_view(cx);
+        self.add_tab(view, window, cx);
+    }
+
+    fn untitled_view(&mut self, cx: &mut Context<Self>) -> Entity<NoteView> {
         self.untitled += 1;
         let number = self.untitled;
         let palette = self.palette.clone();
-        let view = cx.new(|cx| {
+        cx.new(|cx| {
             let mut view = NoteView::new(None, String::new(), None, crate::settings::mode_for(""), palette, cx);
             view.untitled_number = number;
             view
-        });
-        self.add_tab(view, window, cx);
+        })
     }
 
     fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -484,7 +487,7 @@ impl Workspace {
         self.focus_note(window, cx);
         self.persist(cx);
         cx.notify();
-        crate::open_window(Vec::new(), folder, vec![tab], cx);
+        crate::open_window(Vec::new(), folder, crate::session::Window { tabs: vec![tab], active: 0 }, cx);
     }
 
     /// The open notes, in tab order (for agents).
@@ -509,8 +512,11 @@ impl Workspace {
 
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index < self.tabs.len() {
-            if index != self.active { self.release_inactive(cx); }
-            self.active = index;
+            if index != self.active {
+                self.release_inactive(cx);
+                self.active = index;
+                self.persist(cx);
+            }
             self.focus_note(window, cx);
             cx.notify();
         }
