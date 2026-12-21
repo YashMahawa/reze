@@ -2938,6 +2938,8 @@ impl NoteView {
 
     fn indent(&mut self, out: bool, cx: &mut Context<Self>) {
         if !self.editable() {
+            // Read: Tab and Shift+Tab move focus on, as GTK's reader.
+            cx.propagate();
             return;
         }
         let start = self.line_start(self.selection.start);

@@ -15,6 +15,7 @@ use gpui::{
 use gpui_material_components::{Checkbox, CheckboxState};
 use smd_document::repair::Repair;
 
+use crate::focus_ring::KeyFocus;
 use crate::motion;
 use crate::palette::Palette;
 
@@ -74,6 +75,7 @@ impl RepairPanel {
             .cursor_pointer()
             .hover(|s| s.opacity(0.9))
             .child(label)
+            .key_focus(p.primary)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.chosen.iter_mut().for_each(|value| *value = on);
                 cx.notify();
@@ -134,6 +136,7 @@ impl Render for RepairPanel {
                         .font_weight(FontWeight(650.0))
                         .cursor_pointer()
                         .child(if open { crate::i18n::tr("Hide original") } else { crate::i18n::tr("Original source") })
+                        .key_focus(p.primary)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             if !this.originals.remove(&index) {
                                 this.originals.insert(index);
@@ -191,6 +194,7 @@ impl Render for RepairPanel {
                             .text_color(p.primary)
                             .cursor_pointer()
                             .child(crate::i18n::tr("Cancel"))
+                            .key_focus(p.primary)
                             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RepairEvent::Dismissed))),
                     )
                     .child(
@@ -205,7 +209,7 @@ impl Render for RepairPanel {
                             .text_color(if selected > 0 { p.on_primary } else { Palette::alpha(p.text, 0.38) })
                             .font_weight(FontWeight(650.0))
                             .when(selected > 0, |d| {
-                                d.cursor_pointer().hover(|s| s.opacity(0.92)).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RepairEvent::Apply)))
+                                d.cursor_pointer().hover(|s| s.opacity(0.92)).key_focus(p.primary).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RepairEvent::Apply)))
                             })
                             .child(apply_label),
                     ),

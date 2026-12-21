@@ -27,6 +27,10 @@ actions!(
     ]
 );
 
+// Tab and Shift+Tab walk the window's focus stops, as GTK's focus chain;
+// the editor keeps Tab for indenting (its binding is deeper).
+actions!(focus, [FocusNext, FocusPrevious]);
+
 pub fn app_action(id: &str) -> Option<Box<dyn gpui::Action>> {
     Some(match id {
         "new_window" => Box::new(NewWindow),
@@ -166,6 +170,8 @@ pub fn bind(cx: &mut App) {
         key(cx, "secondary-shift-0", Paragraph, editor),
         key(cx, "secondary-enter", ToggleTask, editor),
         key(cx, "escape", Escape, None),
+        key(cx, "tab", FocusNext, Some("Workspace")),
+        key(cx, "shift-tab", FocusPrevious, Some("Workspace")),
     ];
     cx.bind_keys(bindings);
     // Word and document movement differ by platform, as each desktop has it.

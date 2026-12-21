@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{AnimationExt, div, prelude::*, px, ClickEvent, Context, Entity, FontWeight, IntoElement, SharedString, Window};
 
+use crate::focus_ring::KeyFocus;
 use crate::palette::Palette;
 use crate::python::{self, Interpreter};
 use crate::text_field::{FieldEvent, TextField};
@@ -248,6 +249,7 @@ impl Render for PythonPage {
                                     .child(div().font_weight(FontWeight(600.0)).truncate().child(title))
                                     .child(div().text_size(crate::theme::ui(13.0)).text_color(if on { Palette::alpha(p.text, 0.78) } else { p.muted }).truncate().child(detail)),
                             )
+                            .key_focus(p.primary)
                             .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.choose(Some(path.clone()), cx))),
                     );
                 }
@@ -285,6 +287,7 @@ impl Render for PythonPage {
                         .cursor_pointer()
                         .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
                         .child(format!("+ {name}"))
+                        .key_focus(p.primary)
                         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.pip("install", name.to_owned(), cx))),
                 );
             }
@@ -336,6 +339,7 @@ impl Render for PythonPage {
                                         .text_color(p.primary)
                                         .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
                                         .child(crate::i18n::tr("Remove"))
+                                        .key_focus(p.primary)
                                         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.pip("uninstall", spec.clone(), cx))),
                                 ),
                         );

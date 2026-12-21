@@ -14,6 +14,7 @@ use reze_services::cloud_mcp::{self, Mode, Status};
 
 use crate::agent_clients::{Client, CLIENTS};
 use crate::i18n::{tr, trf};
+use crate::focus_ring::KeyFocus;
 use crate::palette::Palette;
 use crate::text_field::{FieldEvent, TextField};
 
@@ -202,7 +203,7 @@ impl AgentsPage {
             .text_size(crate::theme::ui(14.0))
             .font_weight(FontWeight(600.0))
             .when(!enabled, |d| d.opacity(0.45))
-            .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)).on_click(cx.listener(move |page, _: &ClickEvent, window, cx| on(page, window, cx))))
+            .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)).key_focus(p.primary).on_click(cx.listener(move |page, _: &ClickEvent, window, cx| on(page, window, cx))))
             .child(label.into())
     }
 
@@ -227,6 +228,7 @@ impl AgentsPage {
             .when(on, |d| d.bg(p.primary).justify_end())
             .when(!on, |d| d.bg(Palette::alpha(p.text, 0.18)).justify_start())
             .child(div().size(px(24.0)).rounded_full().bg(if on { p.on_primary } else { p.muted }))
+            .key_focus(p.primary)
             .on_click(cx.listener(move |page, _: &ClickEvent, window, cx| act(page, window, cx)))
     }
 
@@ -470,6 +472,7 @@ impl AgentsPage {
                     .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
                     .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)))
                     .child(label)
+                    .key_focus(p.primary)
                     .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| {
                         if cloud_mcp::mode() != choice {
                             cloud_mcp::set_mode(choice);
@@ -552,6 +555,7 @@ impl Render for AgentsPage {
                     .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
                     .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                     .child(label)
+                    .key_focus(p.primary)
                     .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| {
                         page.tab = kind;
                         page.guide = None;

@@ -15,6 +15,7 @@ use gpui_material_components::{ChoiceOption, ChoiceTile, SliderEvent, SliderStat
 use serde_json::{json, Value};
 
 use crate::export::{Format, PAPER};
+use crate::focus_ring::KeyFocus;
 use crate::motion;
 use crate::palette::Palette;
 
@@ -127,6 +128,7 @@ impl ExportDialog {
             .hover(|s| s.opacity(0.92))
             .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(18.0)).text_color(if on { p.on_primary } else { p.on_secondary_container }))
             .child(label)
+            .key_focus(p.primary)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.format = format;
                 cx.notify();
@@ -252,6 +254,7 @@ impl Render for ExportDialog {
                             .text_color(p.primary)
                             .cursor_pointer()
                             .child(crate::i18n::tr("Cancel"))
+                            .key_focus(p.primary)
                             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExportEvent::Dismissed))),
                     )
                     .child(
@@ -268,6 +271,7 @@ impl Render for ExportDialog {
                             .cursor_pointer()
                             .hover(|s| s.opacity(0.92))
                             .child(action)
+                            .key_focus(p.primary)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 let options = this.options(cx);
                                 cx.emit(ExportEvent::Export { format: this.format, options, sharing: this.sharing });

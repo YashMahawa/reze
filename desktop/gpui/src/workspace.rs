@@ -16,6 +16,7 @@ use gpui::{
 };
 
 use crate::actions::*;
+use crate::focus_ring::KeyFocus;
 use crate::motion;
 use reze_services::unsaved;
 use crate::note_view::{Mode, NoteEvent, NoteView};
@@ -56,6 +57,14 @@ pub struct Workspace {
     settings_open: bool,
     /// Whether a modal layer was up at the last render (`follow_modal`).
     modal_shown: bool,
+    /// The modal layers' container: the keyboard rests there while one is
+    /// up, and `Tab` stays inside it.
+    modal_focus: FocusHandle,
+    /// What held focus at the last render with no modal layer, and so when
+    /// one opened; it gets focus back when the layer closes (GTK's dialog
+    /// `prior_focus`).
+    last_focus: Option<FocusHandle>,
+    prior_focus: Option<FocusHandle>,
     settings_page: usize,
     untitled: usize,
     switcher: Option<(Entity<crate::switcher::QuickSwitcher>, Subscription)>,
@@ -172,6 +181,9 @@ impl Workspace {
             focus: cx.focus_handle(),
             settings_open: false,
             modal_shown: false,
+            modal_focus: cx.focus_handle(),
+            last_focus: None,
+            prior_focus: None,
             settings_page: 0,
             untitled: 0,
             switcher: None,
@@ -953,6 +965,7 @@ impl Workspace {
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.92))
                 .child(labels[index])
+                .key_focus(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| answer(this, kind, window, cx)))
         };
         div()
@@ -1167,6 +1180,7 @@ impl Workspace {
                     .when(active, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
                     .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                     .cursor_pointer()
+                    .key_focus_keeping(p.primary)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.activate(index, window, cx)))
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx)))
                     .child(div().min_w(px(0.0)).truncate().text_size(crate::theme::ui(16.0)).child(title))
@@ -1216,6 +1230,7 @@ impl Workspace {
                 .when(active, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
                 .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                 .child(crate::i18n::tr(each.label()))
+                .key_focus_keeping(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_mode(each, window, cx)));
             let pill = if active && crate::theme::expressive() {
                 pill.with_animation(("mode-in", index + 10 * (shown_mode as usize)), Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized), |el, delta| el.opacity(0.4 + 0.6 * delta)).into_any_element()
@@ -1388,6 +1403,7 @@ impl Workspace {
                 .cursor_pointer()
                 .when(on, |d| d.bg(p.primary).text_color(p.on_primary))
                 .when(!on, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
+                .key_focus_keeping(p.primary)
                 .child(label)
         };
         let chips = div()
@@ -1436,6 +1452,7 @@ impl Workspace {
                     .cursor_pointer()
                     .hover(|s| s.opacity(0.9))
                     .child(crate::i18n::tr("New window"))
+                    .key_focus(p.primary)
                     .on_click(|_, _, cx| cx.dispatch_action(&NewWindow)),
             )
             .into_any_element()
@@ -1474,6 +1491,7 @@ impl Workspace {
                     .when(!is_dir, |d| d.child(div().w(px(14.0))))
                     .child(svg().path(if is_dir { "icons/FolderOpen.svg" } else { "icons/File.svg" }).size(px(18.0)).text_color(if is_dir { p.tertiary } else { p.muted }))
                     .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(name))
+                    .key_focus_keeping(p.primary)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         if is_dir {
                             if !this.expanded.remove(&path) {
@@ -1527,6 +1545,7 @@ impl Workspace {
                     .cursor_pointer()
                     .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.on_secondary_container))
                     .child(crate::i18n::tr("Search across notes"))
+                    .key_focus(p.primary)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_search(window, cx))),
             )
             .child(div().id("tree").flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows))
@@ -1551,6 +1570,7 @@ impl Workspace {
                 .when(level <= 2, |d| d.font_weight(FontWeight(650.0)))
                 .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
                 .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(title))
+                .key_focus_keeping(p.primary)
                 .on_click(move |_, _, cx| view.update(cx, |view, cx| view.reveal_source_offset(offset, cx)))
         });
         div().id("contents").size_full().overflow_y_scroll().flex().flex_col().gap(px(2.0)).children(rows).into_any_element()
@@ -1984,6 +2004,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ZoomOut, window, cx| this.zoom(-1, window, cx)))
             .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.zoom_reset(window, cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| this.move_focus(true, window, cx)))
+            .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| this.move_focus(false, window, cx)))
             .children(header)
             .children(tabs)
             .children(modes)
@@ -2019,15 +2041,26 @@ impl Render for Workspace {
                     .children(sidebar),
             )
             .children(study_bar)
-            .children(settings)
-            .children(switcher)
-            .children(folder_search)
-            .children(repair)
-            .children(export)
+            // The presenter under the modal layers: Settings or the viewer
+            // opened while presenting show over the deck.
             .children(presenter)
-            .children(viewer)
-            .children(pdf_review)
-            .children(close_prompt)
+            .children(modal.then(|| {
+                div()
+                    .track_focus(&self.modal_focus)
+                    // A click on a layer's bare surface leaves focus where it
+                    // is (the switcher's field keeps typing), as in GTK.
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .absolute()
+                    .inset_0()
+                    .children(settings)
+                    .children(switcher)
+                    .children(folder_search)
+                    .children(repair)
+                    .children(export)
+                    .children(viewer)
+                    .children(pdf_review)
+                    .children(close_prompt)
+            }))
             .child(self.snackbars.clone())
     }
 }
@@ -2058,15 +2091,19 @@ impl Workspace {
 
     /// GTK's `chrome::dialog` makes the page behind a modal layer
     /// insensitive, so typing and the note's keys can't reach it: while a
-    /// layer is up the keyboard leaves the page for the window root, and
-    /// when the last layer closes with the keyboard nowhere in particular
-    /// it goes back to the note. Deferred: focus moves outside rendering.
+    /// layer is up the keyboard leaves the page for the layer, and when the
+    /// last layer closes, what held focus before it opened gets it back
+    /// (GTK's `prior_focus`), unless closing already put focus somewhere
+    /// (a note the switcher opened). Deferred: focus moves outside render.
     fn follow_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.modal_open();
+        if !open {
+            self.last_focus = window.focused(cx);
+        }
         if open && self.page_focused(window, cx) {
             cx.defer_in(window, |this, window, cx| {
                 if this.modal_open() {
-                    window.focus(&this.focus, cx);
+                    window.focus(&this.modal_focus, cx);
                 }
             });
         }
@@ -2074,13 +2111,56 @@ impl Workspace {
             return;
         }
         self.modal_shown = open;
-        if !open {
-            cx.defer_in(window, |this, window, cx| {
-                if !this.modal_open() && (window.focused(cx).is_none() || this.focus.is_focused(window)) {
-                    this.focus_note(window, cx);
-                }
-            });
+        if open {
+            self.prior_focus = self.last_focus.take();
+            return;
         }
+        let prior = self.prior_focus.take();
+        cx.defer_in(window, move |this, window, cx| {
+            if this.modal_open() || this.page_focused(window, cx) {
+                return;
+            }
+            match prior {
+                Some(prior) if this.restorable(&prior, cx) => window.focus(&prior, cx),
+                _ => this.focus_note(window, cx),
+            }
+        });
+    }
+
+    /// Whether `handle` is on screen to take focus back: the current note,
+    /// or the Find, Replace or filter field while shown.
+    fn restorable(&self, handle: &FocusHandle, cx: &App) -> bool {
+        let shown = [
+            (self.current().map(|view| view.read(cx).focus_handle(cx)), true),
+            (Some(self.find.read(cx).focus_handle(cx)), self.find_open),
+            (Some(self.replace.read(cx).focus_handle(cx)), self.find_open && self.replace_open),
+            (Some(self.filter.read(cx).focus_handle(cx)), self.sidebar && self.sidebar_tab == SidebarTab::Folder),
+        ];
+        shown.into_iter().any(|(each, visible)| visible && each.as_ref() == Some(handle))
+    }
+
+    /// Tab and Shift+Tab: the next focus stop in layout order; while a modal
+    /// layer is up, only stops inside it (GTK's insensitive page).
+    fn move_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut first: Option<FocusHandle> = None;
+        for _ in 0..512 {
+            if forward {
+                window.focus_next(cx);
+            } else {
+                window.focus_prev(cx);
+            }
+            if !self.modal_open() || self.modal_focus.contains_focused(window, cx) {
+                return;
+            }
+            let now = window.focused(cx);
+            if now.is_none() || now == first {
+                break;
+            }
+            if first.is_none() {
+                first = now;
+            }
+        }
+        window.focus(&self.modal_focus, cx);
     }
 
     /// Study full screen follows the window, however it went full screen

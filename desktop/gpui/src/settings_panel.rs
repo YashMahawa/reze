@@ -4,6 +4,7 @@
 //! Choices are written to the shared settings file, so the GTK and AppKit
 //! apps see them too.
 
+use crate::focus_ring::KeyFocus;
 use crate::i18n::UiLayout;
 use std::time::Duration;
 
@@ -58,6 +59,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                 .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                 .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(20.0)).text_color(if on { p.on_primary_container } else { p.text }))
                 .when(!compact, |d| d.child(title))
+                .key_focus(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings_page(index, cx))),
         );
     }
@@ -195,6 +197,7 @@ fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static s
                 .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
                 .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)).hover(|s| s.bg(Palette::alpha(p.text, 0.1))))
                 .child(crate::i18n::tr(label))
+                .key_focus(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     save(key, json!(value), cx, true);
                     this.settings_changed(window, cx);
@@ -221,6 +224,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         swatches = swatches.child(
             crate::theme_controls::swatch(id, on, p.dark, p)
                 .id(("accent", index))
+                .key_focus(p.primary)
                 .when(!themed, |d| d.cursor_pointer())
                 .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr(label).into())).into())
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -613,6 +617,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
                 .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)).hover(|s| s.bg(Palette::alpha(p.text, 0.1))))
                 .child(crate::i18n::tr(label))
+                .key_focus(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     let _ = crate::theme::set_interface_scale(scale);
                     this.settings_changed(window, cx);
@@ -935,6 +940,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
                     .child(div().child(crate::i18n::tr(shortcut.label)))
                     .child(keys))
                 .when_some(message, |d, text| d.child(div().pt(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(p.primary).child(text)))
+                .key_focus(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.record_shortcut(id, cx))),
         );
         if index + 1 < total {
