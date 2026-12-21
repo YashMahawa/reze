@@ -15,7 +15,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::actions::key;
 
-actions!(text_field, [FieldBackspace, FieldDelete, FieldLeft, FieldRight, FieldSelectLeft, FieldSelectRight, FieldSelectAll, FieldHome, FieldEnd, FieldPaste, FieldCopy, FieldCut, FieldSubmit, FieldSubmitBack, FieldEscape, FieldUp, FieldDown]);
+actions!(text_field, [FieldBackspace, FieldDelete, FieldLeft, FieldRight, FieldSelectLeft, FieldSelectRight, FieldSelectAll, FieldHome, FieldEnd, FieldPaste, FieldCopy, FieldCut, FieldSubmit, FieldSubmitBack, FieldEscape, FieldUp, FieldDown, FieldWordLeft, FieldWordRight, FieldSelectWordLeft, FieldSelectWordRight, FieldSelectHome, FieldSelectEnd, FieldDeleteWordLeft, FieldDeleteWordRight, FieldUndo, FieldRedo]);
 
 pub fn bind(cx: &mut App) {
     let context = Some("TextField");
@@ -37,7 +37,35 @@ pub fn bind(cx: &mut App) {
         key(cx, "escape", FieldEscape, context),
         key(cx, "up", FieldUp, context),
         key(cx, "down", FieldDown, context),
+        key(cx, "shift-home", FieldSelectHome, context),
+        key(cx, "shift-end", FieldSelectEnd, context),
+        key(cx, "secondary-z", FieldUndo, context),
+        key(cx, "secondary-shift-z", FieldRedo, context),
     ]);
+    // Word and line movement as GtkEntry has it, and as each desktop does.
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([
+            key(cx, "alt-left", FieldWordLeft, context),
+            key(cx, "alt-right", FieldWordRight, context),
+            key(cx, "alt-shift-left", FieldSelectWordLeft, context),
+            key(cx, "alt-shift-right", FieldSelectWordRight, context),
+            key(cx, "alt-backspace", FieldDeleteWordLeft, context),
+            key(cx, "alt-delete", FieldDeleteWordRight, context),
+            key(cx, "cmd-left", FieldHome, context),
+            key(cx, "cmd-right", FieldEnd, context),
+            key(cx, "cmd-shift-left", FieldSelectHome, context),
+            key(cx, "cmd-shift-right", FieldSelectEnd, context),
+        ]);
+    } else {
+        cx.bind_keys([
+            key(cx, "ctrl-left", FieldWordLeft, context),
+            key(cx, "ctrl-right", FieldWordRight, context),
+            key(cx, "ctrl-shift-left", FieldSelectWordLeft, context),
+            key(cx, "ctrl-shift-right", FieldSelectWordRight, context),
+            key(cx, "ctrl-backspace", FieldDeleteWordLeft, context),
+            key(cx, "ctrl-delete", FieldDeleteWordRight, context),
+        ]);
+    }
 }
 
 pub enum FieldEvent {
@@ -67,6 +95,7 @@ pub struct TextField {
     /// Text centred in the field (the zoom percentage, as GTK's
     /// `xalign(0.5)`), not from its left edge.
     pub centered: bool,
+    history: History,
 }
 
 impl TextField {
@@ -86,17 +115,21 @@ impl TextField {
             accent: gpui::blue(),
             size: 15.0,
             centered: false,
+            history: History::default(),
         }
     }
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.text = text.to_owned();
         self.selection = 0..self.text.len();
+        // Set by the app, not typed: not undoable, as GtkEntry's set_text.
+        self.history = History::default();
         cx.notify();
     }
 
     /// Replace the text with the caret at its end (a value shown, not typed).
     pub fn show_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.history = History::default();
         self.text = text.to_owned();
         self.selection = self.text.len()..self.text.len();
         self.reversed = false;
@@ -116,10 +149,12 @@ impl TextField {
     fn move_to(&mut self, at: usize, cx: &mut Context<Self>) {
         self.selection = at..at;
         self.reversed = false;
+        self.history.break_run();
         cx.notify();
     }
 
     fn select_to(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.history.break_run();
         if self.reversed { self.selection.start = at } else { self.selection.end = at }
         if self.selection.end < self.selection.start {
             self.reversed = !self.reversed;
@@ -141,7 +176,37 @@ impl TextField {
         cx.notify();
     }
 
-    fn replace(&mut self, range: Range<usize>, new: &str, cx: &mut Context<Self>) {
+    fn snapshot(&self) -> Snapshot {
+        Snapshot { text: self.text.clone(), selection: self.selection.clone() }
+    }
+
+    /// Put back an undone or redone state.
+    fn restore(&mut self, state: Snapshot, cx: &mut Context<Self>) {
+        self.text = state.text;
+        self.selection = state.selection;
+        self.reversed = false;
+        self.marked = None;
+        self.changed(cx);
+    }
+
+    /// Delete the selection, or from the caret to `to` when nothing is
+    /// selected (a character or word deletion: `run` groups repeats).
+    fn delete_toward(&mut self, to: usize, run: Run, cx: &mut Context<Self>) {
+        if self.selection.is_empty() {
+            let at = self.caret();
+            self.replace(at.min(to)..at.max(to), "", run, cx);
+        } else {
+            let range = self.selection.clone();
+            self.replace(range, "", Run::Alone, cx);
+        }
+    }
+
+    fn replace(&mut self, range: Range<usize>, new: &str, run: Run, cx: &mut Context<Self>) {
+        if range.is_empty() && new.is_empty() {
+            return;
+        }
+        let before = self.snapshot();
+        self.history.record(before, run);
         let new = new.replace(['\n', '\r'], " ");
         self.text.replace_range(range.clone(), &new);
         let at = range.start + new.len();
@@ -190,10 +255,16 @@ impl EntityInputHandler for TextField {
     }
     fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
         let range = range.map(|r| self.from16(r.start)..self.from16(r.end)).or(self.marked.clone()).unwrap_or(self.selection.clone());
-        self.replace(range, text, cx);
+        // Typed characters run together into one undo step, as GtkEntry's.
+        let composing = self.marked.is_some();
+        let run = if (range.is_empty() || composing) && !text.is_empty() { Run::Insert } else { Run::Alone };
+        self.replace(range, text, run, cx);
     }
     fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, selected: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
         let range = range.map(|r| self.from16(r.start)..self.from16(r.end)).or(self.marked.clone()).unwrap_or(self.selection.clone());
+        // A composition is one typing step with the words around it.
+        let before = self.snapshot();
+        self.history.record(before, Run::Insert);
         self.text.replace_range(range.clone(), text);
         self.marked = (!text.is_empty()).then(|| range.start..range.start + text.len());
         let start16 = self.to16(range.start);
@@ -226,23 +297,52 @@ impl Render for TextField {
             .flex_1()
             .h(px(self.size * 1.6))
             .on_action(cx.listener(|this, _: &FieldBackspace, _, cx| {
-                if this.selection.is_empty() {
-                    let at = this.caret();
-                    let previous = this.previous(at);
-                    this.replace(previous..at, "", cx);
-                } else {
-                    let range = this.selection.clone();
-                    this.replace(range, "", cx);
-                }
+                let to = this.previous(this.caret());
+                this.delete_toward(to, Run::Delete, cx)
             }))
             .on_action(cx.listener(|this, _: &FieldDelete, _, cx| {
-                if this.selection.is_empty() {
-                    let at = this.caret();
-                    let next = this.next(at);
-                    this.replace(at..next, "", cx);
-                } else {
-                    let range = this.selection.clone();
-                    this.replace(range, "", cx);
+                let to = this.next(this.caret());
+                this.delete_toward(to, Run::Delete, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FieldDeleteWordLeft, _, cx| {
+                let to = word_left(&this.text, this.caret());
+                this.delete_toward(to, Run::Alone, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FieldDeleteWordRight, _, cx| {
+                let to = word_right(&this.text, this.caret());
+                this.delete_toward(to, Run::Alone, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FieldWordLeft, _, cx| {
+                let at = word_left(&this.text, this.caret());
+                this.move_to(at, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FieldWordRight, _, cx| {
+                let at = word_right(&this.text, this.caret());
+                this.move_to(at, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FieldSelectWordLeft, _, cx| {
+                let at = word_left(&this.text, this.caret());
+                this.select_to(at, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FieldSelectWordRight, _, cx| {
+                let at = word_right(&this.text, this.caret());
+                this.select_to(at, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FieldSelectHome, _, cx| this.select_to(0, cx)))
+            .on_action(cx.listener(|this, _: &FieldSelectEnd, _, cx| {
+                let end = this.text.len();
+                this.select_to(end, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FieldUndo, _, cx| {
+                let current = this.snapshot();
+                if let Some(state) = this.history.undo(current) {
+                    this.restore(state, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FieldRedo, _, cx| {
+                let current = this.snapshot();
+                if let Some(state) = this.history.redo(current) {
+                    this.restore(state, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &FieldLeft, _, cx| {
@@ -273,7 +373,7 @@ impl Render for TextField {
             .on_action(cx.listener(|this, _: &FieldPaste, _, cx| {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
                     let range = this.selection.clone();
-                    this.replace(range, &text, cx);
+                    this.replace(range, &text, Run::Alone, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &FieldCopy, _, cx| {
@@ -285,7 +385,7 @@ impl Render for TextField {
                 if !this.selection.is_empty() {
                     cx.write_to_clipboard(ClipboardItem::new_string(this.text[this.selection.clone()].to_owned()));
                     let range = this.selection.clone();
-                    this.replace(range, "", cx);
+                    this.replace(range, "", Run::Alone, cx);
                 }
             }))
             .on_action(cx.listener(|_, _: &FieldSubmit, _, cx| cx.emit(FieldEvent::Submit { back: false })))
@@ -295,9 +395,26 @@ impl Render for TextField {
             .on_action(cx.listener(|_, _: &FieldDown, _, cx| cx.emit(FieldEvent::Down)))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
                 window.focus(&this.focus, cx);
-                this.selecting = true;
                 let at = this.index_at(event.position);
-                if event.modifiers.shift { this.select_to(at, cx) } else { this.move_to(at, cx) }
+                // GtkEntry: a double click selects the word, a triple click
+                // the whole line.
+                this.selecting = event.click_count < 2;
+                match event.click_count {
+                    2 => {
+                        this.history.break_run();
+                        this.selection = word_at(&this.text, at);
+                        this.reversed = false;
+                        cx.notify();
+                    }
+                    count if count >= 3 => {
+                        this.history.break_run();
+                        this.selection = 0..this.text.len();
+                        this.reversed = false;
+                        cx.notify();
+                    }
+                    _ if event.modifiers.shift => this.select_to(at, cx),
+                    _ => this.move_to(at, cx),
+                }
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.selecting = false))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
@@ -381,5 +498,167 @@ impl Element for FieldElement {
             // input method's caret box.
             field.bounds = Some(Bounds::new(point(left, bounds.top()), bounds.size));
         });
+    }
+}
+
+/// Whether a word-bound segment is a word (not spaces or punctuation).
+fn is_word(segment: &str) -> bool {
+    segment.chars().any(char::is_alphanumeric)
+}
+
+/// Ctrl+Left (Option+Left): the start of the word before `at`.
+fn word_left(text: &str, at: usize) -> usize {
+    text[..at].split_word_bound_indices().rev().find(|(_, segment)| is_word(segment)).map_or(0, |(start, _)| start)
+}
+
+/// Ctrl+Right (Option+Right): the end of the word after `at`.
+fn word_right(text: &str, at: usize) -> usize {
+    text[at..].split_word_bound_indices().find(|(_, segment)| is_word(segment)).map_or(text.len(), |(start, segment)| at + start + segment.len())
+}
+
+/// A double click: the word (or the run of spaces or punctuation) at `at`.
+fn word_at(text: &str, at: usize) -> Range<usize> {
+    let mut last = at..at;
+    for (start, segment) in text.split_word_bound_indices() {
+        let range = start..start + segment.len();
+        if at < range.end {
+            return range;
+        }
+        last = range;
+    }
+    last
+}
+
+/// The text and selection before a change, for undo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Snapshot {
+    text: String,
+    selection: Range<usize>,
+}
+
+/// What kind of change: repeats of typing or of character deletion run
+/// together into one undo step; anything else stands alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Run {
+    Insert,
+    Delete,
+    Alone,
+}
+
+/// The field's undo and redo, as GtkEntry's: a run of typed characters (or
+/// of Backspace) undoes at once; moving the caret ends a run.
+#[derive(Default)]
+struct History {
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
+    run: Option<Run>,
+}
+
+impl History {
+    const LIMIT: usize = 200;
+
+    /// Note the state `before` a change of kind `run`.
+    fn record(&mut self, before: Snapshot, run: Run) {
+        let continues = run != Run::Alone && self.run == Some(run);
+        if !continues {
+            self.undo.push(before);
+            if self.undo.len() > Self::LIMIT {
+                self.undo.remove(0);
+            }
+        }
+        self.run = Some(run);
+        self.redo.clear();
+    }
+
+    fn break_run(&mut self) {
+        self.run = None;
+    }
+
+    fn undo(&mut self, current: Snapshot) -> Option<Snapshot> {
+        let state = self.undo.pop()?;
+        self.redo.push(current);
+        self.run = None;
+        Some(state)
+    }
+
+    fn redo(&mut self, current: Snapshot) -> Option<Snapshot> {
+        let state = self.redo.pop()?;
+        self.undo.push(current);
+        self.run = None;
+        Some(state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn word_movement_skips_spaces_and_punctuation() {
+        let text = "foo-bar  baz";
+        assert_eq!(word_right(text, 0), 3);
+        assert_eq!(word_right(text, 3), 7);
+        assert_eq!(word_right(text, 7), 12);
+        assert_eq!(word_right(text, 12), 12);
+        assert_eq!(word_left(text, 12), 9);
+        assert_eq!(word_left(text, 9), 4);
+        assert_eq!(word_left(text, 4), 0);
+        assert_eq!(word_left(text, 0), 0);
+        // From inside a word: to its own start or end.
+        assert_eq!(word_left(text, 10), 9);
+        assert_eq!(word_right(text, 1), 3);
+    }
+
+    #[test]
+    fn word_movement_keeps_to_character_boundaries() {
+        let text = "héllo wörld";
+        let world = text.find('w').unwrap();
+        assert_eq!(word_right(text, 0), world - 1);
+        assert_eq!(word_right(text, world - 1), text.len());
+        assert_eq!(word_left(text, text.len()), world);
+        assert_eq!(word_left(text, world), 0);
+    }
+
+    #[test]
+    fn double_click_selects_the_word_or_the_gap() {
+        let text = "alpha beta";
+        assert_eq!(word_at(text, 2), 0..5);
+        assert_eq!(word_at(text, 5), 5..6);
+        assert_eq!(word_at(text, 7), 6..10);
+        assert_eq!(word_at(text, text.len()), 6..10);
+        assert_eq!(word_at("", 0), 0..0);
+    }
+
+    fn state(text: &str, at: usize) -> Snapshot {
+        Snapshot { text: text.to_owned(), selection: at..at }
+    }
+
+    #[test]
+    fn typing_undoes_as_one_step_and_redoes() {
+        let mut history = History::default();
+        history.record(state("", 0), Run::Insert);
+        history.record(state("a", 1), Run::Insert);
+        history.record(state("ab", 2), Run::Insert);
+        assert_eq!(history.undo(state("abc", 3)), Some(state("", 0)));
+        assert_eq!(history.undo(state("", 0)), None);
+        assert_eq!(history.redo(state("", 0)), Some(state("abc", 3)));
+        assert_eq!(history.redo(state("abc", 3)), None);
+    }
+
+    #[test]
+    fn moving_the_caret_or_a_new_kind_of_change_starts_a_step() {
+        let mut history = History::default();
+        history.record(state("", 0), Run::Insert);
+        history.record(state("a", 1), Run::Insert);
+        history.break_run();
+        history.record(state("ab", 0), Run::Insert);
+        history.record(state("xab", 1), Run::Delete);
+        history.record(state("ab", 0), Run::Alone);
+        history.record(state("", 0), Run::Alone);
+        assert_eq!(history.undo.len(), 5);
+        assert_eq!(history.undo(state("pasted", 6)), Some(state("", 0)));
+        // A new change after an undo drops the redo.
+        history.record(state("", 0), Run::Insert);
+        assert_eq!(history.redo(state("x", 1)), None);
     }
 }
