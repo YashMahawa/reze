@@ -277,7 +277,7 @@ pub enum NoteEvent {
     View(std::sync::Arc<crate::page::Viewable>, Option<std::sync::Arc<gpui::RenderImage>>, bool),
     /// A step deck's Present button: show the deck (as Markdown) full
     /// screen from this step, as GTK's presenter.
-    Present(SharedString, usize),
+    Present(SharedString, usize, usize),
 }
 
 impl EventEmitter<NoteEvent> for NoteView {}
@@ -351,6 +351,7 @@ pub struct NoteView {
     hover_copy: Option<(PaneKind, usize)>,
     /// The step deck last clicked in Read, which the arrow keys, Home and
     /// End step through (GTK: a focused deck).
+    pub presenting: bool,
     pub active_deck: Option<usize>,
     /// A two-finger swipe across a step deck: the deck, the sideways
     /// distance so far, and whether it already turned a step.
@@ -479,6 +480,7 @@ impl NoteView {
             caret_menus: Default::default(),
             link_hover: Default::default(),
             hover_copy: None,
+            presenting: false,
             active_deck: None,
             deck_swipe: None,
             workspace_root: None,
@@ -2173,7 +2175,7 @@ impl NoteView {
                 });
                 if let Some(source) = source {
                     let step = self.steps.get(&deck).copied().unwrap_or(0);
-                    cx.emit(NoteEvent::Present(source, step));
+                    cx.emit(NoteEvent::Present(source, deck, step));
                     return;
                 }
             }
@@ -2675,6 +2677,36 @@ impl NoteView {
             cx.notify();
         }
         true
+    }
+
+    pub fn shown_step(&self, deck: usize) -> usize {
+        self.steps.get(&deck).copied().unwrap_or(0)
+    }
+
+    fn presentation_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
+        self.stop_glides();
+        let stroke = &event.keystroke;
+        if stroke.modifiers != Default::default() || event.is_held && stroke.key == "f5" {
+            return;
+        }
+        if self.presenting && matches!(stroke.key.as_str(), "space" | "pageup" | "pagedown") {
+            let forward = stroke.key != "pageup";
+            let delta = if forward != crate::i18n::rtl() { 1 } else { -1 };
+            self.step_key(Some(delta), false, cx);
+            cx.stop_propagation();
+        } else if !self.presenting && stroke.key == "f5" {
+            let live = self.visible_mode() == Mode::Live;
+            let pane = if live { &self.editor } else { &self.reader };
+            if !live && !self.reader_takes_keys() { return; }
+            let deck = if live { self.active_deck } else { self.key_deck(true) };
+            if let Some(head) = pane.page.items.iter().find_map(|item| match &item.kind {
+                crate::page::ItemKind::StepHead(head) if deck.is_none_or(|d| d == head.deck) => Some(head),
+                _ => None,
+            }) {
+                cx.emit(NoteEvent::Present(head.source.clone(), head.deck, self.shown_step(head.deck)));
+                cx.stop_propagation();
+            }
+        }
     }
 
     /// Show `step` of `deck` (the presenter opens on the reader's step).
@@ -3503,7 +3535,7 @@ impl Render for NoteView {
             .key_context("Editor")
             .track_focus(&self.focus)
             // Any key ends a touchpad glide, as in GTK.
-            .capture_key_down(cx.listener(|view, _: &gpui::KeyDownEvent, _, _| view.stop_glides()))
+            .capture_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| view.presentation_key(event, cx)))
             // Files dropped on the note go in as GTK's drop does.
             .on_drop(cx.listener(|view, paths: &gpui::ExternalPaths, window, cx| view.drop_files(paths.paths().to_vec(), window, cx)))
             .size_full()

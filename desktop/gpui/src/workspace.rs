@@ -76,7 +76,7 @@ pub struct Workspace {
     viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
     /// A step deck presented full screen (GTK's presenter), and whether
     /// presenting made the window full screen (Esc puts it back).
-    presenter: Option<(Entity<NoteView>, bool)>,
+    presenter: Option<(Entity<NoteView>, bool, gpui::WeakEntity<NoteView>, usize)>,
     export: Option<(Entity<crate::export_dialog::ExportDialog>, Subscription)>,
     pdf_review: Option<(usize, serde_json::Value)>,
     close_prompt: Option<Entity<NoteView>>,
@@ -292,7 +292,7 @@ impl Workspace {
                 let note = editable.then(|| view.downgrade());
                 this.open_viewer(viewable.clone(), image.clone(), note, window, cx)
             }
-            NoteEvent::Present(source, step) => this.present(source, *step, window, cx),
+            NoteEvent::Present(source, deck, step) => this.present(view.downgrade(), source, *deck, *step, window, cx),
         });
         self._subscriptions.push(subscription);
         self.record_place(cx);
@@ -1891,7 +1891,7 @@ impl Render for Workspace {
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());
         let viewer = self.viewer.as_ref().map(|(view, _)| view.clone());
-        let presenter = self.presenter.as_ref().map(|(view, _)| {
+        let presenter = self.presenter.as_ref().map(|(view, ..)| {
             div()
                 .absolute()
                 .inset_0()
@@ -2132,7 +2132,7 @@ impl Workspace {
     /// Whether the keyboard is on the page under the modal layers: a note,
     /// the Find bar or the sidebar filter.
     fn page_focused(&self, window: &Window, cx: &App) -> bool {
-        let notes = self.tabs.iter().chain(self.presenter.as_ref().map(|(view, _)| view));
+        let notes = self.tabs.iter().chain(self.presenter.as_ref().map(|(view, ..)| view));
         let mut handles: Vec<FocusHandle> = notes.map(|view| view.read(cx).focus_handle(cx)).collect();
         handles.extend([&self.find, &self.replace, &self.filter].into_iter().map(|field| field.read(cx).focus_handle(cx)));
         handles.iter().any(|handle| handle.contains_focused(window, cx))
@@ -2546,7 +2546,7 @@ impl Workspace {
 
     /// GTK's presenter: the deck alone, full screen, at 1.45x, on the
     /// reader's step; arrows, Home and End step, Esc returns.
-    fn present(&mut self, source: &SharedString, step: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn present(&mut self, owner: gpui::WeakEntity<NoteView>, source: &SharedString, deck: usize, step: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.presenter.is_some() {
             return;
         }
@@ -2555,6 +2555,7 @@ impl Workspace {
         let palette = self.palette.clone();
         let view = cx.new(|cx| {
             let mut view = NoteView::new(None, text, None, Mode::Read, palette, cx);
+            view.presenting = true;
             view.show_step(0, step, cx);
             view.slider_zoom(1.45, true, cx);
             view
@@ -2576,12 +2577,16 @@ impl Workspace {
         }
         let focus = view.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
-        self.presenter = Some((view, fullscreen));
+        self.presenter = Some((view, fullscreen, owner, deck));
         cx.notify();
     }
 
     fn close_presenter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((_, fullscreen)) = self.presenter.take() else { return false };
+        let Some((slide, fullscreen, owner, deck)) = self.presenter.take() else { return false };
+        let step = slide.read(cx).shown_step(0);
+        if let Some(note) = owner.upgrade() {
+            note.update(cx, |note, cx| note.show_step(deck, step, cx));
+        }
         if fullscreen && window.is_fullscreen() {
             window.toggle_fullscreen();
         }
