@@ -73,10 +73,20 @@ pub struct Disk {
 }
 
 impl Disk {
+    /// The file as it is now. Its size and time are taken before and after
+    /// the read: when another program wrote in between, the time is left
+    /// unknown, so the next `changed` reads the file again instead of
+    /// trusting a size and time that may not belong to the bytes hashed.
     pub fn read(path: &Path) -> Option<Self> {
+        let before = std::fs::metadata(path).ok()?;
         let bytes = std::fs::read(path).ok()?;
-        let meta = std::fs::metadata(path).ok()?;
-        Some(Self { len: meta.len(), modified: meta.modified().ok(), hash: hash(&bytes) })
+        let after = std::fs::metadata(path).ok()?;
+        Some(Self::settle((before.len(), before.modified().ok()), (after.len(), after.modified().ok()), hash(&bytes)))
+    }
+
+    fn settle(before: (u64, Option<std::time::SystemTime>), after: (u64, Option<std::time::SystemTime>), hash: u64) -> Self {
+        let modified = if before == after { after.1 } else { None };
+        Self { len: after.0, modified, hash }
     }
 
     /// The file's new state when its content differs from what Reze knows
@@ -296,6 +306,25 @@ mod disk_tests {
         std::fs::write(&note, "two!").unwrap();
         let now = known.changed(&note).expect("new bytes");
         assert_eq!(now.changed(&note), None);
+    }
+
+    #[test]
+    fn a_write_during_the_read_is_checked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("a.md");
+        std::fs::write(&note, "theirs").unwrap();
+        let meta = std::fs::metadata(&note).unwrap();
+        let now = (meta.len(), meta.modified().ok());
+        let steady = Disk::settle(now, now, super::hash(b"theirs"));
+        assert_eq!(steady.modified, now.1);
+        assert_eq!(steady.changed(&note), None);
+        // Size and time moved while reading: the bytes hashed ("mine")
+        // may predate them, so the next check must read and compare.
+        let raced = Disk::settle((2, None), now, super::hash(b"mine"));
+        assert_eq!(raced.modified, None);
+        assert!(raced.changed(&note).is_some(), "the other program's bytes are noticed");
+        let same = Disk::settle((2, None), now, super::hash(b"theirs"));
+        assert_eq!(same.changed(&note), None, "same bytes after all: no change");
     }
 }
 

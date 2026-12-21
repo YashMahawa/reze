@@ -495,6 +495,10 @@ impl NoteView {
     /// GTK's check_disk, once a second: a note another program changed
     /// reloads when it has no unsaved edits; with edits, the conflict banner
     /// offers "Reload from disk" or "Keep mine" and stays until one is chosen.
+    /// Each tick costs one `stat`: the file is read and hashed only when its
+    /// size or time moved (`note::Disk::changed`). GTK is told by a
+    /// `GFileMonitor` instead; no file-watcher crate is in Cargo.lock, so
+    /// this stays a poll until one is added.
     fn watch_disk(&mut self, cx: &mut Context<Self>) {
         self._disk_watch = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(1000)).await;
@@ -1699,8 +1703,10 @@ impl NoteView {
         if self.disk.is_some() {
             check_note_file(&path)?;
         }
-        if let (Some(known), Some(now)) = (&self.disk, crate::note::Disk::read(&path)) {
-            if &now != known && self.saved_text != std::fs::read_to_string(&path).unwrap_or_default() {
+        // Size and time first: the file is read (and hashed) only when
+        // they moved, not on every autosave.
+        if let Some(known) = self.disk {
+            if known.changed(&path).is_some() && self.saved_text != std::fs::read_to_string(&path).unwrap_or_default() {
                 anyhow::bail!("{} changed on disk", path.display());
             }
         }
