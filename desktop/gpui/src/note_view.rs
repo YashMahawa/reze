@@ -27,6 +27,7 @@ use crate::palette::Palette;
 use crate::read::{self, Context as BuildContext};
 
 mod autoscroll;
+mod decks;
 mod momentum;
 mod scrollbar;
 mod scrolling;
@@ -82,6 +83,7 @@ pub enum PaneKind {
 pub struct Pane {
     page: Page,
     layout: PageLayout,
+    tracks: decks::Tracks,
     /// What the page was built from, so it is built again only on change.
     built: Option<BuildKey>,
     parsed: read::ParsedNote,
@@ -354,6 +356,7 @@ pub struct NoteView {
     /// End step through (GTK: a focused deck).
     scrub: Option<(PaneKind, usize, f32, f32, usize)>,
     pub presenting: bool,
+    fit_presenter: bool,
     pub active_deck: Option<usize>,
     /// A two-finger swipe across a step deck: the deck, the sideways
     /// distance so far, and whether it already turned a step.
@@ -484,6 +487,7 @@ impl NoteView {
             hover_copy: None,
             scrub: None,
             presenting: false,
+            fit_presenter: true,
             active_deck: None,
             deck_swipe: None,
             workspace_root: None,
@@ -1875,6 +1879,7 @@ impl NoteView {
     }
 
     pub fn slider_zoom(&mut self, zoom: f32, commit: bool, cx: &mut Context<Self>) {
+        if self.presenting { self.fit_presenter = false; }
         self.wheel_settle = None;
         self.pinch_start = None;
         if commit {
@@ -2034,6 +2039,17 @@ impl NoteView {
                 }
                 None => pane.page.layout_with_room(width, room, window, &[], Vec::new()),
             };
+            if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
+                let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(self.path.as_deref()));
+                sizing.zoom = self.zoom;
+                sizing.column = key.breaks as f32;
+                if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = &self.container {
+                    sizing.assets = Some(&document.assets);
+                }
+                pane.tracks.reserve(&pane.page, &mut layout, &mut sizing, window);
+            } else {
+                pane.tracks = Default::default();
+            }
             if debug_edit() {
                 eprintln!("reze: layout {:?} ({} items)", started.elapsed(), layout.items.len());
             }
@@ -3712,6 +3728,14 @@ impl Element for PageElement {
             let current = view.pane(kind).built.as_ref();
             if preview.is_none() || current.is_none_or(|key| key.revision != view.revision) {
                 if let Some(seen) = view.prepare(kind, column, window) { view.watch_pictures(seen, _cx); }
+            }
+            if view.presenting && view.fit_presenter && preview.is_none() {
+                let room = f32::from(bounds.size.height) - 2.0 * TOP_PAD;
+                let fitted = decks::fit(view.zoom, view.reader.layout.height, room);
+                if fitted < view.zoom {
+                    view.zoom = fitted;
+                    window.request_animation_frame();
+                }
             }
             // Read's page changed under an open search: find again in it,
             // and draw once more so the bar's count follows.

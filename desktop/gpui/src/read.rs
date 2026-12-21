@@ -104,6 +104,7 @@ pub struct Context<'a> {
     pub jobs: Vec<Job>,
     preloads: Vec<Job>,
     preloading: bool,
+    measuring: bool,
     /// `<details>` sections and foldable callouts toggled against how they
     /// start (GTK's numbering: callouts from `CALLOUT_FOLDS`).
     pub toggled: std::collections::HashSet<usize>,
@@ -236,6 +237,7 @@ impl<'a> Context<'a> {
             jobs: Vec::new(),
             preloads: Vec::new(),
             preloading: false,
+            measuring: false,
             toggled: Default::default(),
             cells: Default::default(),
             code: Vec::new(),
@@ -251,6 +253,17 @@ impl<'a> Context<'a> {
     pub fn take_jobs(&mut self) -> Vec<Job> {
         self.jobs.append(&mut self.preloads);
         std::mem::take(&mut self.jobs)
+    }
+
+    pub fn measure_step(&mut self, deck: &smd_document::StepDeck, step: usize) -> Page {
+        self.preloading = true;
+        self.measuring = true;
+        self.steps.insert(0, step);
+        let page = live_deck(self, deck, 0);
+        self.jobs.clear();
+        self.code.clear();
+        self.image_uses.clear();
+        page
     }
 
     pub fn body(&self) -> Look {
@@ -330,6 +343,8 @@ impl<'a> Context<'a> {
     }
 
     fn picture_titled_inner(&mut self, target: &str, title: &str) -> Option<(BoxContent, (f32, f32))> {
+        // Measuring off-screen steps must never initiate a network request.
+        if self.measuring && smd_portable::web_image_url(target).is_some() { return None; }
         if let Some((png, natural)) = crate::youtube::card(target, title) {
             return Some((BoxContent::Image(crate::pictures::png(&png)), natural));
         }
