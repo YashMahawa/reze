@@ -39,6 +39,15 @@ pub struct AgentsPage {
     advanced: bool,
     host: gpui::Entity<TextField>,
     _host_events: gpui::Subscription,
+    tunnel_token: gpui::Entity<TextField>,
+    tunnel_token_shown: bool,
+    _token_events: gpui::Subscription,
+    /// Set on the first draw, which has the window a blur needs.
+    token_blur: Option<gpui::Subscription>,
+}
+
+fn token_placeholder() -> &'static str {
+    tr(if cloud_mcp::has_tunnel_token() { "Tunnel token saved; paste to replace" } else { "Tunnel token from the Cloudflare dashboard" })
 }
 
 fn short(path: &str) -> String {
@@ -62,6 +71,16 @@ impl AgentsPage {
                 cloud_mcp::set_hostname(&value);
                 page.message = (!value.is_empty() && !cloud_mcp::valid_hostname(&value)).then(|| tr("Use a hostname like notes.example.com.").into());
                 cx.notify();
+            }
+        });
+        let tunnel_token = cx.new(|cx| TextField::new(token_placeholder(), cx));
+        tunnel_token.update(cx, |field, cx| {
+            field.set_colors(palette.text, palette.muted, palette.primary);
+            field.set_masked(true, cx);
+        });
+        let token_events = cx.subscribe(&tunnel_token, |page: &mut Self, _, event: &FieldEvent, cx| {
+            if let FieldEvent::Submit { .. } = event {
+                page.save_tunnel_token(cx);
             }
         });
         // Follow the tunnel's progress while the page lives.
@@ -91,6 +110,10 @@ impl AgentsPage {
             advanced: cloud_mcp::mode() == Mode::Named,
             host,
             _host_events: events,
+            tunnel_token,
+            tunnel_token_shown: false,
+            _token_events: token_events,
+            token_blur: None,
         };
         page.probe(cx);
         page
@@ -170,16 +193,20 @@ impl AgentsPage {
         cx.notify();
     }
 
-    fn paste_tunnel_token(&mut self, cx: &mut Context<Self>) {
-        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
-            self.message = Some(tr("Copy the tunnel token from the Cloudflare dashboard first.").into());
-            return cx.notify();
-        };
+    /// Enter or leaving the field saves what was typed, as GTK's.
+    fn save_tunnel_token(&mut self, cx: &mut Context<Self>) {
+        let text = self.tunnel_token.read(cx).text.clone();
         if text.trim().is_empty() {
             return;
         }
         self.message = Some(match cloud_mcp::set_tunnel_token(&text) {
-            Ok(()) => tr("Saved the tunnel token.").into(),
+            Ok(()) => {
+                self.tunnel_token.update(cx, |field, cx| {
+                    field.show_text("", cx);
+                    field.set_placeholder(token_placeholder(), cx);
+                });
+                tr("Saved the tunnel token.").into()
+            }
             Err(error) => trf("Could not save the tunnel token: {error}", &[("error", &error.to_string())]).into(),
         });
         cx.notify();
@@ -497,13 +524,18 @@ impl AgentsPage {
         };
         let mut tunnel = self.card().child(div().child(tr("Tunnel"))).child(modes).child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(describe));
         if mode == Mode::Named {
-            let saved = cloud_mcp::has_tunnel_token();
+            let peek = self.pill("tunnel-token-peek", tr(if self.tunnel_token_shown { "Hide" } else { "Show" }), true, false, |page, _, cx| {
+                page.tunnel_token_shown = !page.tunnel_token_shown;
+                let masked = !page.tunnel_token_shown;
+                page.tunnel_token.update(cx, |field, cx| field.set_masked(masked, cx));
+                cx.notify();
+            }, cx);
             tunnel = tunnel
                 .child(div().h(px(42.0)).px(px(14.0)).ui_row().items_center().rounded(px(12.0)).border_1().border_color(p.outline).relative().child(self.host.clone()).child(crate::focus_ring::field(&self.host, 12.0, cx)))
                 .child(
                     self.row()
-                        .child(self.text_block(tr("Tunnel token"), tr(if saved { "Tunnel token saved; paste to replace" } else { "Tunnel token from the Cloudflare dashboard" })))
-                        .child(self.pill("paste-tunnel-token", tr("Paste"), true, false, |page, _, cx| page.paste_tunnel_token(cx), cx)),
+                        .child(div().flex_1().min_w(px(0.0)).h(px(42.0)).px(px(14.0)).ui_row().items_center().rounded(px(12.0)).border_1().border_color(p.outline).relative().child(self.tunnel_token.clone()).child(crate::focus_ring::field(&self.tunnel_token, 12.0, cx)))
+                        .child(peek),
                 );
         }
         let tool = cloud_mcp::cloudflared().map_or_else(
@@ -545,7 +577,11 @@ impl AgentsPage {
 }
 
 impl Render for AgentsPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.token_blur.is_none() {
+            let focus = gpui::Focusable::focus_handle(self.tunnel_token.read(cx), cx);
+            self.token_blur = Some(cx.on_blur(&focus, window, |page, _, cx| page.save_tunnel_token(cx)));
+        }
         let p = self.palette.clone();
         let mut tabs = div().ui_row().gap(px(4.0)).p(px(4.0)).rounded_full().bg(p.surface_low);
         for (kind, label) in [(TabKind::Local, tr("Local MCP")), (TabKind::Cloud, tr("Cloud MCP"))] {

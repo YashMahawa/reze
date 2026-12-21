@@ -100,6 +100,8 @@ pub struct TextField {
     /// Text centred in the field (the zoom percentage, as GTK's
     /// `xalign(0.5)`), not from its left edge.
     pub centered: bool,
+    /// A secret, drawn as dots and never copied out (GTK's PasswordEntry).
+    masked: bool,
     history: History,
 }
 
@@ -120,6 +122,7 @@ impl TextField {
             accent: gpui::blue(),
             size: 15.0,
             centered: false,
+            masked: false,
             history: History::default(),
         }
     }
@@ -148,6 +151,22 @@ impl TextField {
         self.selection = self.text.len()..self.text.len();
         self.reversed = false;
         cx.notify();
+    }
+
+    /// Draw the text as dots (or show it again: the peek).
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+        self.masked = masked;
+        cx.notify();
+    }
+
+    pub fn set_placeholder(&mut self, placeholder: &str, cx: &mut Context<Self>) {
+        self.placeholder = SharedString::from(placeholder.to_owned());
+        cx.notify();
+    }
+
+    /// The offset in the drawn line of offset `at` in the text.
+    fn drawn(&self, at: usize) -> usize {
+        if self.masked { masked_offset(&self.text, at) } else { at }
     }
 
     pub fn set_colors(&mut self, ink: Hsla, muted: Hsla, accent: Hsla) {
@@ -231,7 +250,10 @@ impl TextField {
 
     fn index_at(&self, position: Point<Pixels>) -> usize {
         match (&self.bounds, &self.line) {
-            (Some(bounds), Some(line)) if !self.text.is_empty() => line.closest_index_for_x(position.x - bounds.left()).min(self.text.len()),
+            (Some(bounds), Some(line)) if !self.text.is_empty() => {
+                let at = line.closest_index_for_x(position.x - bounds.left());
+                if self.masked { unmasked_offset(&self.text, at) } else { at.min(self.text.len()) }
+            }
             _ => 0,
         }
     }
@@ -289,7 +311,7 @@ impl EntityInputHandler for TextField {
         let line = self.line.as_ref()?;
         let start = self.from16(range.start);
         let left = self.bounds.map_or(bounds.left(), |shown| shown.left());
-        Some(Bounds::new(point(left + line.x_for_index(start), bounds.top()), size(px(2.0), bounds.size.height)))
+        Some(Bounds::new(point(left + line.x_for_index(self.drawn(start)), bounds.top()), size(px(2.0), bounds.size.height)))
     }
     fn character_index_for_point(&mut self, at: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
         Some(self.to16(self.index_at(at)))
@@ -307,7 +329,7 @@ impl Render for TextField {
         div()
             .id("text-field")
             .named(gpui::Role::TextInput, self.placeholder.clone())
-            .aria_value(self.text.clone())
+            .aria_value(if self.masked { String::new() } else { self.text.clone() })
             .key_context("TextField")
             .track_focus(&self.focus)
             .cursor(CursorStyle::IBeam)
@@ -394,12 +416,12 @@ impl Render for TextField {
                 }
             }))
             .on_action(cx.listener(|this, _: &FieldCopy, _, cx| {
-                if !this.selection.is_empty() {
+                if !this.selection.is_empty() && !this.masked {
                     cx.write_to_clipboard(ClipboardItem::new_string(this.text[this.selection.clone()].to_owned()));
                 }
             }))
             .on_action(cx.listener(|this, _: &FieldCut, _, cx| {
-                if !this.selection.is_empty() {
+                if !this.selection.is_empty() && !this.masked {
                     cx.write_to_clipboard(ClipboardItem::new_string(this.text[this.selection.clone()].to_owned()));
                     let range = this.selection.clone();
                     this.replace(range, "", Run::Alone, cx);
@@ -421,7 +443,8 @@ impl Render for TextField {
                 match event.click_count {
                     2 => {
                         this.history.break_run();
-                        this.selection = word_at(&this.text, at);
+                        // A secret's words stay unmarked.
+                        this.selection = if this.masked { 0..this.text.len() } else { word_at(&this.text, at) };
                         this.reversed = false;
                         cx.notify();
                     }
@@ -469,7 +492,13 @@ impl Element for FieldElement {
     }
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Self::PrepaintState {
         let field = self.field.read(cx);
-        let (text, color) = if field.text.is_empty() { (field.placeholder.clone(), field.muted) } else { (SharedString::from(field.text.clone()), field.ink) };
+        let (text, color) = if field.text.is_empty() {
+            (field.placeholder.clone(), field.muted)
+        } else if field.masked {
+            (SharedString::from(MASK.to_string().repeat(field.text.chars().count())), field.ink)
+        } else {
+            (SharedString::from(field.text.clone()), field.ink)
+        };
         // As GtkEntry: by the text's direction, else the interface's.
         let rtl = crate::richtext::strong_direction(&text).unwrap_or_else(crate::i18n::rtl);
         let font = gpui::Font {
@@ -494,12 +523,12 @@ impl Element for FieldElement {
             let start = if rtl && !field.centered { left + line.width } else { left };
             (None, Some(fill(Bounds::new(point(start, top), size(px(2.0), height)), field.accent)))
         } else if field.selection.is_empty() {
-            let x = line.x_for_index(field.caret());
+            let x = line.x_for_index(field.drawn(field.caret()));
             (None, Some(fill(Bounds::new(point(left + x, top), size(px(2.0), height)), field.accent)))
         } else {
             let mut tint = field.accent;
             tint.a = 0.25;
-            let (a, b) = (line.x_for_index(field.selection.start), line.x_for_index(field.selection.end));
+            let (a, b) = (line.x_for_index(field.drawn(field.selection.start)), line.x_for_index(field.drawn(field.selection.end)));
             (Some(fill(Bounds::from_corners(point(left + a.min(b), top), point(left + a.max(b), top + height)), tint)), None)
         };
         (Some(line), selection, caret, left)
@@ -527,6 +556,19 @@ impl Element for FieldElement {
             field.bounds = Some(Bounds::new(point(left, bounds.top()), bounds.size));
         });
     }
+}
+
+/// The dot a masked field draws for each character.
+const MASK: char = '•';
+
+/// Where offset `at` of `text` falls in its row of dots.
+fn masked_offset(text: &str, at: usize) -> usize {
+    text[..at.min(text.len())].chars().count() * MASK.len_utf8()
+}
+
+/// The offset in `text` of offset `drawn` in its row of dots.
+fn unmasked_offset(text: &str, drawn: usize) -> usize {
+    text.char_indices().nth(drawn / MASK.len_utf8()).map_or(text.len(), |(at, _)| at)
 }
 
 /// Whether a word-bound segment is a word (not spaces or punctuation).
@@ -620,6 +662,15 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_masked_field_maps_dots_to_characters() {
+        let text = "aé1";
+        assert_eq!(masked_offset(text, 0), 0);
+        assert_eq!(masked_offset(text, 3), 6);
+        assert_eq!(unmasked_offset(text, 6), 3);
+        assert_eq!(unmasked_offset(text, 9), text.len());
+    }
 
     #[test]
     fn word_movement_skips_spaces_and_punctuation() {

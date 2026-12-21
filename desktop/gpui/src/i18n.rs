@@ -172,7 +172,6 @@ mod tests {
     const UNTRANSLATED: &[&str] = &[
         "The note changed; read it again and retry.",
         "Use a hostname like notes.example.com.",
-        "Copy the tunnel token from the Cloudflare dashboard first.",
         "Not found.",
         "Drafts and recovered copies",
         "Searches every note in the workspace folder and the open tabs.",
