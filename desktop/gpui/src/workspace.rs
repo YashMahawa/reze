@@ -824,6 +824,7 @@ impl Workspace {
             // print as raw TeX or fail the export.
             let count = smd_document::repair::suggest_repairs(&view.read(cx).text).len();
             if count > 0 {
+                window.focus(&self.focus, cx);
                 self.pdf_review = Some((count, options));
                 cx.notify();
                 return;
@@ -838,6 +839,7 @@ impl Workspace {
         let Some((_, options)) = self.pdf_review.take() else { return };
         cx.notify();
         if !matches!(choice, 1 | 2) {
+            self.focus_note(window, cx);
             return;
         }
         if choice == 2 {
@@ -851,6 +853,12 @@ impl Workspace {
             }
         }
         self.pick_and_export(crate::export::Format::Pdf, options, false, window, cx);
+    }
+
+    fn modal_open(&self) -> bool {
+        self.close_prompt.is_some() || self.pdf_review.is_some() || self.settings_open
+            || self.viewer.is_some() || self.presenter.is_some() || self.switcher.is_some()
+            || self.folder_search.is_some() || self.repair.is_some() || self.export.is_some()
     }
 
     fn close_prompt_modal(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1697,10 +1705,19 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.viewer.is_none() && this.close_presenter(window, cx) {
+                if this.close_prompt.is_some() {
+                    this.finish_close_prompt(unsaved::ESCAPE, window, cx);
+                } else if this.pdf_review.is_some() {
+                    this.finish_pdf_review(0, window, cx);
+                } else if this.viewer.take().is_some() {
+                    this.focus_note(window, cx);
+                    cx.notify();
+                } else if this.close_presenter(window, cx) {
                     return;
-                }
-                if this.repair.take().is_some() || this.export.take().is_some() {
+                } else if this.export.take().is_some() || this.repair.take().is_some()
+                    || this.switcher.take().is_some() || this.folder_search.take().is_some()
+                {
+                    this.focus_note(window, cx);
                     cx.notify();
                 } else if this.settings_open {
                     this.close_settings(cx);
@@ -1785,7 +1802,11 @@ impl Render for Workspace {
                 this.settings_open = true;
                 cx.notify();
             }))
-            .on_action(|_: &Fullscreen, window, _| window.toggle_fullscreen())
+            .on_action(cx.listener(|this, _: &Fullscreen, window, _| {
+                if !this.modal_open() {
+                    window.toggle_fullscreen();
+                }
+            }))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
             .children(header)
             .children(tabs)
@@ -1828,10 +1849,10 @@ impl Render for Workspace {
             .children(folder_search)
             .children(repair)
             .children(export)
-            .children(pdf_review)
-            .children(close_prompt)
             .children(presenter)
             .children(viewer)
+            .children(pdf_review)
+            .children(close_prompt)
             .child(self.snackbars.clone())
     }
 }
