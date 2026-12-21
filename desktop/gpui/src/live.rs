@@ -165,7 +165,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             }
         }
     }
-    let mut code_fence: Option<usize> = None;
+    let mut code_fence: Option<(u8, usize)> = None;
     let lines: Vec<Range<usize>> = {
         let mut out = Vec::new();
         for (found, _) in source.match_indices('\n') {
@@ -258,11 +258,8 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             }
         }
         let is_active = touches(&line);
-        let fence = line_text.trim_start().starts_with("```") || line_text.trim_start().starts_with("~~~");
+        let fence = step_fence(&mut code_fence, line_text);
         let in_code = code_fence.is_some() || fence;
-        if fence {
-            code_fence = if code_fence.is_some() { None } else { Some(line.start) };
-        }
         // A rule line shows as a rule away from the caret.
         if flavor == Flavor::Live && !is_active && rules.iter().any(|r| r.start == line.start) {
             let mut item = Item::new(ItemKind::Rule { color: palette.outline }, line.clone());
@@ -494,9 +491,56 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     page
 }
 
+/// A line's fence run: its character and length, when it starts (after at
+/// most three spaces) with three or more backticks or tildes.
+fn fence_run(line: &str) -> Option<(u8, usize, &str)> {
+    let body = line.trim_start_matches(' ');
+    if line.len() - body.len() > 3 {
+        return None;
+    }
+    let mark = *body.as_bytes().first()?;
+    if mark != b'`' && mark != b'~' {
+        return None;
+    }
+    let run = body.bytes().take_while(|byte| *byte == mark).count();
+    (run >= 3).then(|| (mark, run, &body[run..]))
+}
+
+/// CommonMark's fences, a line at a time: whether `line` opens or closes a
+/// fence given what is `open`. A fence closes only on the same character,
+/// at least as long, with nothing after it, so `~~~` inside a `~~~~` block
+/// is code, not a fence (GTK's parser agrees; a plain toggle did not).
+fn step_fence(open: &mut Option<(u8, usize)>, line: &str) -> bool {
+    let Some((mark, run, rest)) = fence_run(line.trim_end_matches(['\n', '\r'])) else { return false };
+    match *open {
+        None => {
+            // A backtick fence's info string may not hold a backtick.
+            if mark == b'`' && rest.contains('`') {
+                return false;
+            }
+            *open = Some((mark, run));
+            true
+        }
+        Some((open_mark, open_run)) if mark == open_mark && run >= open_run && rest.trim().is_empty() => {
+            *open = None;
+            true
+        }
+        Some(_) => false,
+    }
+}
+
+#[test]
+fn fences_close_only_on_their_own_kind_and_length() {
+    let mut open = None;
+    let lines = ["~~~~", "four tildes", "~~~", "```", "~~~~ x", "~~~~~", "Out of code.", "```rust", "    ```", "````"];
+    let got: Vec<(bool, bool)> = lines.iter().map(|line| (step_fence(&mut open, line), open.is_some())).collect();
+    assert_eq!(got, [(true, true), (false, true), (false, true), (false, true), (false, true), (true, false), (false, false), (true, true), (false, true), (true, false)]);
+}
+
 /// Put each fenced block's lines (fences included) on a code card.
 fn code_wells(page: &mut Page, text: &str, palette: &Palette) {
     let mut open: Option<usize> = None;
+    let mut state: Option<(u8, usize)> = None;
     let mut index = 0;
     while index < page.items.len() {
         if !matches!(page.items[index].kind, ItemKind::Text(_)) {
@@ -504,7 +548,7 @@ fn code_wells(page: &mut Page, text: &str, palette: &Palette) {
             continue;
         }
         let line = &text[page.items[index].source.clone()];
-        let fence = line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
+        let fence = step_fence(&mut state, line);
         if fence && open.is_none() {
             if page.items[index].card.is_none() {
                 page.cards.push(Card { kind: CardKind::Code { fill: palette.code_bg, border: palette.code_border }, fill: palette.code_bg, parent: None });
