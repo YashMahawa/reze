@@ -90,7 +90,7 @@ fn paragraph(svg: &mut String, layout: &Layout, paragraph: Option<&Paragraph>, x
                     let size = look.as_ref().map_or(16.0, |look| look.size);
                     let weight = look.as_ref().map_or(400.0, |look| look.weight.0);
                     let italic = if look.as_ref().is_some_and(|look| look.italic) { "italic" } else { "normal" };
-                    if let Some(background) = look.as_ref().and_then(|look| look.background) {
+                    if let Some(background) = look.as_ref().and_then(|look| look.background.or(look.pill.map(|(fill, _)| fill))) {
                         rect(svg, left, baseline - size, fragment.width, size * 1.3, background, 3.0);
                     }
                     let decoration = match &look {

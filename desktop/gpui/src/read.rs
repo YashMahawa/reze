@@ -904,7 +904,7 @@ fn run_look(cx: &Context, base: &Look, run: &Run) -> (Look, Option<SharedString>
     if run.kind == RunKind::Code || run.marks & KBD != 0 {
         look.family = crate::fonts::MONO.into();
         look.size *= 0.9;
-        look.background = Some(cx.palette.code_bg);
+        look.pill = Some((cx.palette.code_bg, Palette::alpha(cx.palette.outline, 0.6)));
         look.color = cx.palette.code_text;
     }
     let link = run.target.as_ref().filter(|_| run.kind != RunKind::Image).map(|t| SharedString::from(t.clone()));
@@ -1273,7 +1273,8 @@ fn code_block(builder: &mut Builder, block: &Block) {
         }
         builder.newline();
         let mut paragraph = para(pieces, 1.5, look.size);
-        paragraph.indent = 16.0;
+        // GTK's `CODE_HANG`: wrapped rows step in under their line.
+        paragraph.indent = 20.0;
         lines.push(paragraph);
         offset = line_end + 1;
     }

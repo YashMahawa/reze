@@ -32,6 +32,8 @@ pub struct Look {
     pub shift: f32,
     /// A rounded pill behind the run (a tag badge).
     pub chip: Option<Chip>,
+    /// Inline code's bordered pill: its fill and edge.
+    pub pill: Option<(Hsla, Hsla)>,
 }
 
 /// A pill behind a run: its fill, and the room left and right of the words.
@@ -73,6 +75,7 @@ impl Look {
             strike: false,
             shift: 0.0,
             chip: None,
+            pill: None,
         }
     }
 
@@ -179,7 +182,7 @@ pub enum FragmentKind {
     /// `rules` are an underline and strike line drawn by hand: a
     /// right-to-left word's glyphs are in visual order, where the shaper's
     /// own decoration lands in the wrong place.
-    Text { shaped: ShapedLine, ascent: f32, descent: f32, shift: f32, identity: bool, rules: Option<Rules>, chip: Option<Chip> },
+    Text { shaped: ShapedLine, ascent: f32, descent: f32, shift: f32, identity: bool, rules: Option<Rules>, chip: Option<Chip>, pill: Option<(Hsla, Hsla)> },
     Box { height: f32, descent: f32, content: BoxContent },
     Hidden,
 }
@@ -460,7 +463,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                     atoms.push(Atom {
                         width: f32::from(piece.width()) + 2.0 * chip_pad(&look.chip),
                         source: piece_source,
-                        kind: FragmentKind::Text { shaped: piece, ascent, descent, shift: look.shift, identity, rules, chip: look.chip },
+                        kind: FragmentKind::Text { shaped: piece, ascent, descent, shift: look.shift, identity, rules, chip: look.chip, pill: look.pill },
                         link: link.clone(),
                         breaks_after,
                         space,
@@ -646,7 +649,7 @@ fn kind_trailing_space(kind: &FragmentKind) -> f32 {
 /// A word longer than the line, cut where it overflows (first piece
 /// `first` wide, the rest `rest`).
 fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option<SharedString>, first: f32, rest: f32) -> Vec<Fragment> {
-    let FragmentKind::Text { shaped, ascent, descent, shift, identity, rules, chip } = kind else {
+    let FragmentKind::Text { shaped, ascent, descent, shift, identity, rules, chip, pill } = kind else {
         return vec![Fragment { x: 0.0, width, source, kind, link, ltr: false }];
     };
     let text = shaped.text.clone();
@@ -674,7 +677,7 @@ fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option
             x: 0.0,
             width: piece_width,
             source: piece_source,
-            kind: FragmentKind::Text { shaped: piece, ascent, descent, shift, identity, rules, chip },
+            kind: FragmentKind::Text { shaped: piece, ascent, descent, shift, identity, rules, chip, pill },
             link: link.clone(),
             ltr: false,
         });
@@ -808,6 +811,19 @@ pub fn paint(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, windo
             continue;
         }
         let baseline = top + px(line.baseline);
+        // Inline code's pills go behind the whole run (GTK's `draw_code_pills`).
+        let spans = line.fragments.iter().filter_map(|fragment| match &fragment.kind {
+            FragmentKind::Text { shaped, ascent, descent, shift, pill: Some(colors), .. } => {
+                let x = fragment.x + line.align_shift;
+                Some((x, x + fragment.width, (f32::from(shaped.font_size), (ascent + descent) / 2.0 - ascent - shift, *colors)))
+            }
+            _ => None,
+        });
+        for (from, to, (size_px, middle, (fill, edge))) in merge_spans(spans) {
+            let height = 1.6 * size_px;
+            let pill = Bounds::new(point(origin.x + px(from - 3.0), baseline + px(middle - height / 2.0)), size(px(to - from + 6.0), px(height)));
+            window.paint_quad(gpui::fill(pill, fill).corner_radii(px(5.0)).border_widths(px(1.0)).border_color(edge));
+        }
         for fragment in &line.fragments {
             let left = origin.x + px(fragment.x + line.align_shift);
             match &fragment.kind {
@@ -842,6 +858,28 @@ pub fn paint(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, windo
             }
         }
     }
+}
+
+/// Join touching spans that look alike (either way round, as mirrored
+/// right-to-left lines place them).
+fn merge_spans<T: PartialEq>(spans: impl Iterator<Item = (f32, f32, T)>) -> Vec<(f32, f32, T)> {
+    let mut out: Vec<(f32, f32, T)> = Vec::new();
+    for (from, to, look) in spans {
+        match out.last_mut() {
+            Some((start, end, last)) if *last == look && from <= *end + 0.5 && to >= *start - 0.5 => {
+                *start = start.min(from);
+                *end = end.max(to);
+            }
+            _ => out.push((from, to, look)),
+        }
+    }
+    out
+}
+
+#[test]
+fn touching_code_words_share_one_pill() {
+    let spans = [(0.0, 10.0, 1), (10.0, 20.0, 1), (30.0, 40.0, 1), (20.0, 30.0, 1), (40.0, 50.0, 2)];
+    assert_eq!(merge_spans(spans.into_iter()), [(0.0, 10.0 + 10.0, 1), (20.0, 40.0, 1), (40.0, 50.0, 2)]);
 }
 
 pub fn paint_box(content: &BoxContent, bounds: Bounds<Pixels>, window: &mut Window) {
