@@ -2036,13 +2036,6 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder_dialog(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| this.save(window, cx)))
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| this.save_as(window, cx)))
-            // Copy with the focus on a toolbar button still copies the note's
-            // selection (the editor and text fields take it first).
-            .on_action(cx.listener(|this, _: &Copy, window, cx| {
-                if let Some(view) = this.current().cloned() {
-                    view.update(cx, |view, cx| view.copy(&Copy, window, cx));
-                }
-            }))
             .on_action(cx.listener(|this, _: &Find, window, cx| this.open_find(false, window, cx)))
             .on_action(cx.listener(|this, _: &Replace, window, cx| this.open_find(true, window, cx)))
             .on_action(cx.listener(|this, _: &FindWord, _, cx| this.toggle_option(1, cx)))
