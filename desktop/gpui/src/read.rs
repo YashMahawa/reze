@@ -424,6 +424,32 @@ pub const LIST_STEP: f32 = crate::hang::LIST_STEP as f32;
 /// The box a bullet or task box hangs in, left of the item's text.
 pub const LIST_MARKER: f32 = 28.0;
 
+/// How much further a nested card's items keep from the right edge: enough
+/// that its card ends a card's padding inside its parent's.
+const NESTED_CARD_RIGHT: f32 = 8.0 + crate::page::CARD_PAD;
+
+/// How many cards `card` sits inside, up to the nearest step deck (which
+/// insets what it holds itself, in `step_deck`).
+fn card_nesting(cards: &[Card], card: usize) -> usize {
+    let mut nested = 0;
+    let mut cursor = cards.get(card).and_then(|card| card.parent);
+    while let Some(parent) = cursor {
+        let Some(found) = cards.get(parent) else { break };
+        if matches!(found.kind, CardKind::StepDeck { .. }) || nested >= cards.len() {
+            break;
+        }
+        nested += 1;
+        cursor = found.parent;
+    }
+    nested
+}
+
+/// GTK's nested quote step (`quote_nested`, 20 px), here per level past
+/// the first: a quote inside a quote or a callout.
+fn quote_inset(quote_depth: u8) -> f32 {
+    20.0 * f32::from(quote_depth.saturating_sub(1))
+}
+
 /// GTK's list margins (`reader_layout::apply`): an `li` has none, so items
 /// sit flush; a top-level list opens and closes with 1 em, and a nested
 /// list opens with none. (above, below) for an item `depth` deep (1 = top).
@@ -439,6 +465,8 @@ struct Builder<'c, 'p> {
     /// Whether the blocks before and after the one being built are list
     /// items (for `list_item_gaps`).
     list_neighbours: (bool, bool),
+    /// How far a nested quote steps in (GTK's `quote_nested`).
+    quote_inset: f32,
     /// The card open now (callout or quote), with its index.
     card: Option<usize>,
     callout_title: bool,
@@ -470,9 +498,12 @@ impl Builder<'_, '_> {
         item.left = left;
         item.card = self.card;
         item.anchor = self.anchor;
-        if self.card.is_some() {
-            item.left += 22.0;
-            item.right += 8.0;
+        if let Some(card) = self.card {
+            // A card inside another (a code well in a callout or a quote)
+            // steps in again, so it sits within its parent's padding.
+            let nested = card_nesting(&self.page.cards, card) as f32;
+            item.left += 22.0 * (1.0 + nested) + self.quote_inset;
+            item.right += 8.0 + NESTED_CARD_RIGHT * nested;
         }
         self.page.items.push(item);
         self.page.items.last_mut().unwrap()
@@ -512,7 +543,7 @@ fn read_reuses_blocks_only_for_the_current_revision() {
 }
 
 pub fn build_blocks(markdown: &str, blocks: &[Block], cx: &mut Context) -> Page {
-    let mut builder = Builder { cx, page: Page::default(), list_neighbours: (false, false), card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0 };
+    let mut builder = Builder { cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0 };
     if let Some(properties) = crate::properties::parse(markdown) {
         properties_card(&mut builder, &properties);
     }
@@ -524,6 +555,7 @@ pub fn build_blocks(markdown: &str, blocks: &[Block], cx: &mut Context) -> Page 
 /// a callout or quote inside them returns to when it ends.
 fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
     let em = builder.cx.size;
+    let quote_inset_was = builder.quote_inset;
     let mut index = 0;
     let (mut details_seen, mut callouts_seen, mut hidden_until) = (builder.details_seen, builder.callouts_seen, 0usize);
     while index < blocks.len() {
@@ -555,6 +587,7 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
             }
         }
         builder.anchor = block.source_start;
+        builder.quote_inset = quote_inset(block.quote_depth);
         builder.list_neighbours = (
             index.checked_sub(1).is_some_and(|before| blocks[before].list_depth > 0),
             blocks.get(index + 1).is_some_and(|after| after.list_depth > 0),
@@ -620,6 +653,7 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
     }
     builder.details_seen = details_seen;
     builder.callouts_seen = callouts_seen;
+    builder.quote_inset = quote_inset_was;
 }
 
 fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
@@ -1129,7 +1163,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
 /// Render a single inactive Live widget through the same builder as Read.
 pub fn live_deck(cx: &mut Context, deck: &smd_document::StepDeck, number: usize) -> Page {
     let mut builder = Builder {
-        cx, page: Page::default(), list_neighbours: (false, false), card: None, callout_title: false, anchor: None,
+        cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None,
         details_seen: 0, callouts_seen: 0, decks: number,
     };
     step_deck(&mut builder, deck);
@@ -1651,4 +1685,38 @@ fn jumping_into_a_folded_section_opens_only_its_own() {
     let before = toggled.clone();
     assert!(!reveal_sections(&blocks, target("## Out"), &mut toggled));
     assert_eq!(toggled, before);
+}
+
+#[test]
+fn nested_cards_and_quotes_step_in_within_their_parent() {
+    let ink: Hsla = gpui::black();
+    let card = |kind: CardKind, parent: Option<usize>| Card { kind, fill: ink, parent };
+    let cards = vec![
+        card(CardKind::Callout { accent: ink, icon: None, icon_size: 0.0 }, None),
+        card(CardKind::Code { fill: ink, border: ink }, Some(0)),
+        card(CardKind::StepDeck { fill: ink, border: ink, accent: ink, progress: 0.0 }, None),
+        card(CardKind::Quote { accent: ink }, Some(2)),
+        card(CardKind::Code { fill: ink, border: ink }, Some(3)),
+    ];
+    assert_eq!(card_nesting(&cards, 0), 0);
+    assert_eq!(card_nesting(&cards, 1), 1, "a code well in a callout");
+    assert_eq!(card_nesting(&cards, 3), 0, "a step deck insets its own");
+    assert_eq!(card_nesting(&cards, 4), 1);
+    assert_eq!(quote_inset(1), 0.0);
+    assert_eq!(quote_inset(2), 20.0);
+    assert_eq!(quote_inset(3), 40.0);
+
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("> [!note] Title\n> Body text\n>\n> ```\n> code\n> ```\n\n> Outer quote\n>\n> > Inner quote\n", &mut cx);
+    let text_of = |item: &Item| match &item.kind {
+        ItemKind::Text(lines) => lines.iter().flat_map(|line| &line.pieces).filter_map(|piece| match piece { Piece::Text { text, .. } => Some(text.to_string()), _ => None }).collect::<String>(),
+        _ => String::new(),
+    };
+    let find = |needle: &str| page.items.iter().find(|item| text_of(item).contains(needle)).unwrap_or_else(|| panic!("no {needle}"));
+    let (body, code) = (find("Body text"), find("code"));
+    let code_card = code.card.expect("code has its well");
+    assert_eq!(page.cards[code_card].parent, body.card, "the well sits in the callout");
+    assert!(code.left > body.left + 22.0 && code.right >= body.right + crate::page::CARD_PAD, "{} {} {} {}", code.left, body.left, code.right, body.right);
+    assert_eq!(find("Inner quote").left, find("Outer quote").left + 20.0);
 }
