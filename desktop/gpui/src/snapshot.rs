@@ -65,8 +65,9 @@ fn paragraph(svg: &mut String, layout: &Layout, paragraph: Option<&Paragraph>, x
                     if let Some(chip) = chip {
                         let top = baseline - shift - ascent - 2.0;
                         let height = ascent + descent + 4.0;
-                        rect(svg, left, top, fragment.width, height, *chip, height / 2.0);
+                        rect(svg, left, top, fragment.width, height, chip.fill, height / 2.0);
                     }
+                    let left = left + chip.map_or(0.0, |chip| chip.pad);
                     if text.trim().is_empty() {
                         continue;
                     }

@@ -16,7 +16,7 @@ use smd_document::{Block, BlockKind, Run, RunKind, BOLD, ITALIC, KBD, STRIKE, SU
 use crate::page::{Card, CardKind, Cell, EquationTag, Item, ItemKind, Page, Table};
 use crate::palette::Palette;
 use crate::render_cache::{self, FormulaKey, Got, Job};
-use crate::richtext::{BoxContent, Look, Paragraph, Piece};
+use crate::richtext::{BoxContent, Chip, Look, Paragraph, Piece};
 
 /// GTK's heading styles: (scale, weight, leading, space above, below) in ems.
 pub const HEADINGS: [(f32, u16, f32, f32, f32); 6] = [
@@ -816,14 +816,15 @@ fn properties_card(builder: &mut Builder, properties: &crate::properties::Proper
                     let mut look = builder.cx.body();
                     look.size = base * 0.9;
                     look.weight = FontWeight(if subtle { 500.0 } else { 600.0 });
-                    look.color = if subtle { palette.muted } else { palette.on_primary_container };
-                    look.chip = Some(if subtle { palette.surface_high } else { palette.primary_container });
-                    // No-break spaces pad the pill and keep it in one piece.
-                    pieces.push(builder.text_piece(&format!("\u{a0}\u{a0}{}\u{a0}\u{a0}", item.replace(' ', "\u{a0}")), look, None));
+                    // GTK's later `.document-property-badge` rule gives
+                    // aliases the tertiary pill too; only their weight differs.
+                    look.color = palette.on_tertiary_container;
+                    look.chip = Some(Chip { fill: palette.tertiary_container, pad: 10.0 * base / 15.5 });
+                    pieces.push(builder.text_piece(item, look, None));
                     if at + 1 < items.len() {
-                        let mut gap = builder.cx.body();
-                        gap.size = base * 0.6;
-                        pieces.push(builder.text_piece(" ", gap, None));
+                        // GTK's 6 px between pills; a space when copied.
+                        let source = builder.push_text(" ");
+                        pieces.push(Piece::Box { width: 6.0, height: 0.0, descent: 0.0, source, content: BoxContent::Empty, link: None });
                     }
                 }
             }
@@ -1806,6 +1807,7 @@ fn properties_card_rows_share_a_label_column_and_tags_are_pills() {
     assert!(rows.iter().all(|row| row.label > 0.0 && row.indent == row.label));
     let pills = rows[2].pieces.iter().filter(|piece| matches!(piece, Piece::Text { look, .. } if look.chip.is_some())).count();
     assert_eq!(pills, 2);
+    assert!(page.text.contains("x y") && !page.text.contains('\u{a0}'), "copied tags are their words alone");
     assert!(page.items.iter().any(|item| matches!(item.kind, ItemKind::Rule { .. }) && item.card.is_some()));
 }
 

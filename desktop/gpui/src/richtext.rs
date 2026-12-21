@@ -31,7 +31,33 @@ pub struct Look {
     /// Raise (positive) or lower the run, in pixels (`<sup>`, `<sub>`).
     pub shift: f32,
     /// A rounded pill behind the run (a tag badge).
-    pub chip: Option<Hsla>,
+    pub chip: Option<Chip>,
+}
+
+/// A pill behind a run: its fill, and the room left and right of the words.
+/// The room is drawn, not typed, so copying a tag gives the tag alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chip {
+    pub fill: Hsla,
+    pub pad: f32,
+}
+
+/// How far a pill reaches above and below its text, together (GTK's 2 px).
+const CHIP_REACH: f32 = 4.0;
+/// The room kept between wrapped rows of pills (GTK's `row_spacing`).
+const CHIP_ROW_GAP: f32 = 6.0;
+
+fn chip_pad(chip: &Option<Chip>) -> f32 {
+    chip.map_or(0.0, |chip| chip.pad)
+}
+
+/// A line's height and baseline with room for its tallest pill.
+fn clear_pills(height: f32, baseline: f32, pill: f32) -> (f32, f32) {
+    if pill <= 0.0 {
+        return (height, baseline);
+    }
+    let extra = (pill + CHIP_ROW_GAP - height).max(0.0);
+    (height + extra, baseline + extra / 2.0)
 }
 
 impl Look {
@@ -153,7 +179,7 @@ pub enum FragmentKind {
     /// `rules` are an underline and strike line drawn by hand: a
     /// right-to-left word's glyphs are in visual order, where the shaper's
     /// own decoration lands in the wrong place.
-    Text { shaped: ShapedLine, ascent: f32, descent: f32, shift: f32, identity: bool, rules: Option<Rules>, chip: Option<Hsla> },
+    Text { shaped: ShapedLine, ascent: f32, descent: f32, shift: f32, identity: bool, rules: Option<Rules>, chip: Option<Chip> },
     Box { height: f32, descent: f32, content: BoxContent },
     Hidden,
 }
@@ -374,7 +400,12 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 }
                 let identity = !replaced && text.len() == source.len();
                 let alone = rtl || (mixed && has_right_to_left(text));
-                let cuts = shaping_cuts(text, alone);
+                // A pill is one word: it never breaks inside.
+                let cuts: Vec<(usize, bool)> = if look.chip.is_some() {
+                    vec![(text.len(), true)]
+                } else {
+                    shaping_cuts(text, alone).collect()
+                };
                 // A right-to-left word's glyphs come out in visual order, which
                 // can't be cut by byte, so there each word is shaped alone.
                 let shaped = (!alone).then(|| {
@@ -427,7 +458,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                     let piece_source = if identity { source.start + from..source.start + cut } else if from == 0 { source.clone() } else { source.end..source.end };
                     let space = segment.ends_with(char::is_whitespace);
                     atoms.push(Atom {
-                        width: f32::from(piece.width()),
+                        width: f32::from(piece.width()) + 2.0 * chip_pad(&look.chip),
                         source: piece_source,
                         kind: FragmentKind::Text { shaped: piece, ascent, descent, shift: look.shift, identity, rules, chip: look.chip },
                         link: link.clone(),
@@ -439,7 +470,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 }
                 if let Some(last) = atoms.last_mut() {
                     // The piece's end is a break only if its text allows one.
-                    let ends = text.ends_with(char::is_whitespace) || matches!(last.kind, FragmentKind::Text { .. }) && text.ends_with(['-', '/']);
+                    let ends = look.chip.is_some() || text.ends_with(char::is_whitespace) || matches!(last.kind, FragmentKind::Text { .. }) && text.ends_with(['-', '/']);
                     last.breaks_after = ends;
                 }
             }
@@ -553,14 +584,21 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     let empty = paragraph.empty_size.max(1.0);
     for line in &mut lines {
         let mut ink = LineInk::default();
+        let mut pill = 0.0f32;
         for fragment in &line.fragments {
             match &fragment.kind {
-                FragmentKind::Text { shaped, ascent, descent, shift, .. } => ink.text(*ascent, *descent, *shift, f32::from(shaped.font_size)),
+                FragmentKind::Text { shaped, ascent, descent, shift, chip, .. } => {
+                    ink.text(*ascent, *descent, *shift, f32::from(shaped.font_size));
+                    if chip.is_some() {
+                        pill = pill.max(ascent + descent + CHIP_REACH);
+                    }
+                }
                 FragmentKind::Box { height, descent, .. } => ink.inline(*height, *descent),
                 FragmentKind::Hidden => {}
             }
         }
         let (height, baseline) = ink.metrics(empty, paragraph.leading);
+        let (height, baseline) = clear_pills(height, baseline, pill);
         line.y = y;
         line.height = height;
         line.baseline = baseline;
@@ -629,6 +667,8 @@ fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option
         }
         let piece = cursor.take_until(cut);
         let piece_width = f32::from(piece.width());
+        // A pill too long for the line gives up its padding.
+        let chip = chip.map(|chip| Chip { pad: 0.0, ..chip });
         let piece_source = if identity { source.start + from..source.start + cut } else if from == 0 { source.clone() } else { source.end..source.end };
         out.push(Fragment {
             x: 0.0,
@@ -702,7 +742,7 @@ fn line_offset_at(line: &Line, x: f32) -> usize {
         match &fragment.kind {
             FragmentKind::Text { shaped, identity: true, .. } => {
                 if x >= fragment.x && x <= fragment.x + fragment.width {
-                    let index = shaped.closest_index_for_x(px(x - fragment.x));
+                    let index = shaped.closest_index_for_x(px(x - fragment.x - text_inset(&fragment.kind)));
                     return fragment.source.start + index;
                 }
                 for (edge, offset) in [(fragment.x, fragment.source.start), (fragment.x + fragment.width, fragment.source.end)] {
@@ -732,6 +772,14 @@ fn line_offset_at(line: &Line, x: f32) -> usize {
     best
 }
 
+/// How far a fragment's words start inside it (a pill's padding).
+pub(crate) fn text_inset(kind: &FragmentKind) -> f32 {
+    match kind {
+        FragmentKind::Text { chip, .. } => chip_pad(chip),
+        _ => 0.0,
+    }
+}
+
 fn line_x_for(line: &Line, offset: usize) -> f32 {
     let mut x = line.fragments.first().map_or(0.0, |f| f.x);
     for fragment in &line.fragments {
@@ -742,7 +790,7 @@ fn line_x_for(line: &Line, offset: usize) -> f32 {
             FragmentKind::Text { shaped, identity: true, .. } if offset <= fragment.source.end => {
                 let index = (offset - fragment.source.start).min(shaped.text.len());
                 // Prefer the end of a visible fragment over a hidden one after it.
-                return fragment.x + f32::from(shaped.x_for_index(index));
+                return fragment.x + text_inset(&fragment.kind) + f32::from(shaped.x_for_index(index));
             }
             _ if offset >= fragment.source.end => x = fragment.x + fragment.width,
             _ => return fragment.x,
@@ -765,11 +813,12 @@ pub fn paint(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, windo
             match &fragment.kind {
                 FragmentKind::Text { shaped, ascent, descent, shift, rules, chip, .. } => {
                     let y = baseline - px(*ascent) - px(*shift);
-                    if let Some(fill) = chip {
-                        // A pill behind the word (its padding is in the text).
-                        let pill = Bounds::new(point(left, y - px(2.0)), size(px(fragment.width), px(ascent + descent + 4.0)));
-                        window.paint_quad(gpui::fill(pill, *fill).corner_radii(px((ascent + descent + 4.0) / 2.0)));
+                    if let Some(chip) = chip {
+                        let height = ascent + descent + CHIP_REACH;
+                        let pill = Bounds::new(point(left, y - px(CHIP_REACH / 2.0)), size(px(fragment.width), px(height)));
+                        window.paint_quad(gpui::fill(pill, chip.fill).corner_radii(px(height / 2.0)));
                     }
+                    let left = left + px(chip_pad(chip));
                     let _ = shaped.paint_background(point(left, y), px(ascent + descent), TextAlign::Left, None, window, cx);
                     let _ = shaped.paint(point(left, y), px(ascent + descent), TextAlign::Left, None, window, cx);
                     if let Some(rules) = rules.filter(|_| !shaped.text.trim().is_empty()) {
@@ -989,6 +1038,13 @@ impl LineInk {
         let extra = (self.text_size * leading - natural).max(minimum);
         (natural + extra, self.ascent + extra * 0.5)
     }
+}
+
+#[test]
+fn rows_of_pills_keep_their_gap() {
+    assert_eq!(clear_pills(20.0, 15.0, 0.0), (20.0, 15.0), "no pill, no change");
+    assert_eq!(clear_pills(20.0, 15.0, 22.0), (28.0, 19.0));
+    assert_eq!(clear_pills(40.0, 30.0, 22.0), (40.0, 30.0), "already roomy");
 }
 
 #[test]
