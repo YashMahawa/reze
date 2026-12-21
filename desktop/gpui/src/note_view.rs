@@ -20,7 +20,7 @@ use gpui::AnimationExt;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::actions::*;
-use crate::live::{self, Flavor};
+use crate::live::Flavor;
 use crate::note::Container;
 use crate::page::{Page, PageLayout};
 use crate::palette::Palette;
@@ -79,6 +79,14 @@ pub struct Pane {
     /// What the page was built from, so it is built again only on change.
     built: Option<BuildKey>,
     parsed: read::ParsedNote,
+    /// The editor page's parts, so an edit or caret move builds only
+    /// what changed (`crate::incremental`).
+    live_cache: crate::incremental::LiveCache,
+    /// Per item of a page just built, the last layout's item whose shaped
+    /// lines it can keep (`Page::layout_reusing`).
+    reuse: Option<Vec<crate::incremental::Reuse>>,
+    /// What Read's page was built with (as `live_cache` keeps for Live).
+    read_settings: Option<u64>,
     laid_out: Option<(u64, u32)>,
     pub scroll: f32,
     /// Where the column sat on screen when last painted.
@@ -1796,10 +1804,43 @@ impl NoteView {
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
-            pane.page = match flavor {
-                Some(flavor) => live::build(&self.text, flavor, key.active.clone().unwrap_or(0..0), &mut cx),
-                None => read::build_blocks(&self.text, pane.parsed.blocks(self.revision, &self.text), &mut cx),
+            let started = Instant::now();
+            // Everything the build reads besides the text and the caret: a
+            // change keeps nothing. A cleared key (`invalidate_reading`)
+            // means something else changed: start afresh too.
+            let settings = {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (key.toggles, key.palette, key.size, key.scale, key.pictures, key.web, key.media, key.cells, key.breaks).hash(&mut hasher);
+                (cx.leading.to_bits(), cx.zoom.to_bits(), &cx.family, &cx.folder, cx.assets.map(|assets| assets as *const _ as usize)).hash(&mut hasher);
+                hasher.finish()
             };
+            let fresh = pane.built.is_none();
+            let old = std::mem::take(&mut pane.page);
+            let (page, reuse) = match flavor {
+                Some(flavor) => {
+                    if fresh {
+                        pane.live_cache.clear();
+                    }
+                    let (page, reuse, stats) = pane.live_cache.build(&self.text, flavor, key.active.clone().unwrap_or(0..0), settings, old, &mut cx);
+                    if debug_edit() {
+                        eprintln!("reze: {flavor:?} build {:?}: {} of {} parts built, {} of {} items keep their layout", started.elapsed(), stats.built, stats.parts, stats.kept, stats.items);
+                    }
+                    (page, reuse)
+                }
+                None => {
+                    let page = read::build_blocks(&self.text, pane.parsed.blocks(self.revision, &self.text), &mut cx);
+                    let same = !fresh && pane.read_settings == Some(settings);
+                    let reuse = if same { crate::incremental::match_items(&old, &page) } else { Vec::new() };
+                    if debug_edit() {
+                        eprintln!("reze: Read build {:?}: {} of {} items keep their layout", started.elapsed(), reuse.iter().filter(|hint| hint.is_some()).count(), page.items.len());
+                    }
+                    pane.read_settings = Some(settings);
+                    (page, reuse)
+                }
+            };
+            pane.page = page;
+            pane.reuse = Some(reuse);
             if flavor == Some(Flavor::Source) && pane.built.as_ref().is_none_or(|previous| previous.revision != key.revision || previous.flavor != flavor) {
                 pane.source_lines.clear();
                 pane.source_lines.push(0);
@@ -1823,7 +1864,20 @@ impl NoteView {
         let width_key = (width * 4.0) as u32;
         if rebuilt || pane.laid_out != Some((key.revision, width_key)) {
             pane.preview = None;
-            let mut layout = pane.page.layout(width, window);
+            let started = Instant::now();
+            // A page just built keeps the shaped lines of its unchanged items
+            // from the last layout, when that was at this very width.
+            let reuse = pane.reuse.take().filter(|_| rebuilt && !reflow && pane.layout.width.to_bits() == width.to_bits());
+            let mut layout = match reuse {
+                Some(reuse) => {
+                    let old = std::mem::take(&mut pane.layout.items);
+                    pane.page.layout_reusing(width, window, &reuse, old)
+                }
+                None => pane.page.layout(width, window),
+            };
+            if debug_edit() {
+                eprintln!("reze: layout {:?} ({} items)", started.elapsed(), layout.items.len());
+            }
             layout.shift = std::mem::take(&mut pane.layout.shift).into_iter().map(|(index, shift)| (index, shift * shift_ratio)).collect();
             if reflow && pane.scroll_target.is_none() {
                 let centre = pane.zoom_focus.take().unwrap_or(f32::from(pane.viewport.size.height) * 0.5 - TOP_PAD);
@@ -2936,6 +2990,12 @@ impl NoteView {
 
 fn ordered(range: Range<usize>) -> Range<usize> {
     range.start.min(range.end)..range.start.max(range.end)
+}
+
+/// `REZE_DEBUG_EDIT`: print how long each build and layout took.
+fn debug_edit() -> bool {
+    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("REZE_DEBUG_EDIT").is_some());
+    *ON
 }
 
 fn palette_key(palette: &Palette) -> u64 {
