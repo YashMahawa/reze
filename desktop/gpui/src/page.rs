@@ -150,12 +150,39 @@ pub enum ItemKind {
     /// `frame`: GTK's photo frame for a picture or diagram, a 12 px rounded
     /// clip with a 1 px outline in this colour (not for formulas or small
     /// sized pictures such as badges).
-    Figure { content: BoxContent, natural: (f32, f32), caption: Option<SharedString>, link: Option<SharedString>, view: Option<std::sync::Arc<Viewable>>, frame: Option<Hsla> },
+    Figure { content: BoxContent, natural: (f32, f32), caption: Option<EquationTag>, link: Option<SharedString>, view: Option<std::sync::Arc<Viewable>>, frame: Option<Hsla> },
     Table(Table),
     Rule { color: Hsla },
     StepNav(StepNav),
     StepHead(StepHead),
     CodeHead(CodeHead),
+}
+
+/// A display equation's `\tag{…}` number, drawn at the column's right
+/// edge (MathJax's place; GTK sets it just after the formula).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EquationTag {
+    pub text: SharedString,
+    pub color: Hsla,
+    pub size: f32,
+}
+
+impl EquationTag {
+    /// Extra height for the number under a centred formula `formula` wide
+    /// in a box `column` wide, when the room beside it is too narrow.
+    pub fn below(&self, column: f32, formula: f32) -> f32 {
+        // A generous estimate, so layout and paint agree without shaping.
+        let width = self.text.chars().count() as f32 * self.size * 0.62 + 8.0;
+        if (column - formula) / 2.0 >= width { 0.0 } else { self.size * 1.5 }
+    }
+}
+
+#[test]
+fn an_equation_number_goes_under_a_formula_that_leaves_it_no_room() {
+    let tag = EquationTag { text: "(12)".into(), color: gpui::black(), size: 16.0 };
+    assert_eq!(tag.below(600.0, 200.0), 0.0);
+    assert_eq!(tag.below(600.0, 590.0), 24.0);
+    assert_eq!(tag.below(600.0, 900.0), 24.0);
 }
 
 /// What a picture or diagram opens in the viewer as: its title, the SVG it
@@ -657,7 +684,14 @@ impl Page {
             };
             let (x, shown, height) = match &placed {
                 Placed::Figure { width: natural, height: drawn } if item.scrolls => match spread_wide(*natural, inner, room) {
-                    Some(shown) => (x - (shown - inner) / 2.0, shown, drawn + if natural - shown > WIDE_MIN { WIDE_ROOM } else { 0.0 }),
+                    Some(shown) => {
+                        let room = if natural - shown > WIDE_MIN { WIDE_ROOM } else { 0.0 };
+                        let number = match &item.kind {
+                            ItemKind::Figure { caption: Some(tag), .. } => tag.below(shown, *natural),
+                            _ => 0.0,
+                        };
+                        (x - (shown - inner) / 2.0, shown, drawn + room + number)
+                    }
                     None => (x, inner, height),
                 },
                 _ => (x, inner, height),
@@ -768,12 +802,13 @@ fn place(item: &Item, inner: f32, window: &mut Window) -> (Placed, f32) {
             }
             (Placed::Text(lines), h)
         }
-        ItemKind::Figure { natural, .. } => {
+        ItemKind::Figure { natural, caption, .. } => {
             // A display formula keeps its size and scrolls (never
             // shrunk); a picture fits the column.
             let (w, h) = if item.scrolls && natural.0 > 0.0 && natural.1 > 0.0 { *natural } else { fit(*natural, inner) };
             let room = if w - inner > WIDE_MIN { WIDE_ROOM } else { 0.0 };
-            (Placed::Figure { width: w, height: h }, h + room)
+            let number = caption.as_ref().map_or(0.0, |tag| tag.below(inner, w));
+            (Placed::Figure { width: w, height: h }, h + room + number)
         }
         ItemKind::Rule { .. } => (Placed::Rule, 1.0),
         ItemKind::Table(table) => {
@@ -1441,7 +1476,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     richtext::paint(text, at(placed.x, placed.y + top), clip, window, cx);
                 }
             }
-            (Placed::Figure { width, height }, ItemKind::Figure { content, frame, .. }) => {
+            (Placed::Figure { width, height }, ItemKind::Figure { content, frame, caption, .. }) => {
                 let bounds = Bounds::new(at(layout.figure_x(index, *width), placed.y), size(px(*width), px(*height)));
                 let radius = px(if frame.is_some() { FRAME_RADIUS } else { 8.0 });
                 let overflow = placed.overflow();
@@ -1466,6 +1501,18 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                         paint_wide_edges(window_of(placed), *height, layout.shift_at(index), overflow, backdrop(page, item, wide.paper), wide.accent, shown, window);
                     }
                 });
+                if let Some(tag) = caption {
+                    let line = step_head_label(tag.text.clone(), tag.size, tag.color, window);
+                    let line_height = tag.size * 1.25;
+                    // Beside the formula's middle, else under it.
+                    let top = if tag.below(placed.width, *width) > 0.0 {
+                        placed.y + placed.height - line_height
+                    } else {
+                        placed.y + (*height - line_height) / 2.0
+                    };
+                    let left = placed.x + placed.width - f32::from(line.width);
+                    let _ = line.paint(at(left, top), px(line_height), gpui::TextAlign::Left, None, window, cx);
+                }
             }
             (Placed::StepHead(placed_head), ItemKind::StepHead(head)) => {
                 let rect = |r: (f32, f32, f32, f32)| Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));

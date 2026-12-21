@@ -13,7 +13,7 @@ use std::sync::Arc;
 use gpui::{FontWeight, Hsla, SharedString, TextAlign};
 use smd_document::{Block, BlockKind, Run, RunKind, BOLD, ITALIC, KBD, STRIKE, SUB, SUP};
 
-use crate::page::{Card, CardKind, Cell, Item, ItemKind, Page, Table};
+use crate::page::{Card, CardKind, Cell, EquationTag, Item, ItemKind, Page, Table};
 use crate::palette::Palette;
 use crate::render_cache::{self, FormulaKey, Got, Job};
 use crate::richtext::{BoxContent, Look, Paragraph, Piece};
@@ -922,7 +922,8 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 } else {
                     let text_end = source.start;
                     segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
-                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em), true));
+                    let number = run.tag.as_ref().map(|tag| EquationTag { text: tag.clone().into(), color: ink, size: em });
+                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em), true, number));
                     text_start = source.end;
                 }
             }
@@ -935,7 +936,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     Some((content, natural)) => {
                         let text_end = source.start;
                         segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
-                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em, false));
+                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em, false, None));
                         text_start = source.end;
                     }
                     None => {
@@ -1069,12 +1070,12 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     item.underline = Some(palette.outline);
                 }
             }
-            Segment::Figure(content, natural, link, source, view, gap, scrolls) => {
+            Segment::Figure(content, natural, link, source, view, gap, scrolls, number) => {
                 first_segment = false;
                 // Only pictures are framed: GTK draws display maths bare,
                 // however wide (`scrolls` marks display maths here).
                 let frame = if scrolls { None } else { framed(builder.cx.palette, natural) };
-                builder.item(ItemKind::Figure { content, natural, caption: None, link, view, frame }, source, gap, gap, left).scrolls = scrolls;
+                builder.item(ItemKind::Figure { content, natural, caption: number, link, view, frame }, source, gap, gap, left).scrolls = scrolls;
             }
         }
     }
@@ -1086,7 +1087,7 @@ enum Segment {
     Text(Vec<Paragraph>, std::ops::Range<usize>),
     /// The last field: whether it keeps its size and scrolls when wide
     /// (a display formula) rather than fitting the column (a picture).
-    Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32, bool),
+    Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32, bool, Option<EquationTag>),
 }
 
 fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: &Look, palette: &Palette) -> Vec<Piece> {
@@ -1675,6 +1676,18 @@ fn step_decks_queue_their_neighbours_pictures_without_showing_them() {
     // its number.
     assert!(!page.text.contains("Two"));
     assert_eq!(cx.code, ["print(9)\n"]);
+}
+
+#[test]
+fn read_keeps_a_display_equations_number() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("$$\nx = 1 \\tag{7}\n$$\n", &mut cx);
+    let numbers: Vec<&str> = page.items.iter().filter_map(|item| match &item.kind {
+        ItemKind::Figure { caption: Some(tag), .. } => Some(&*tag.text),
+        _ => None,
+    }).collect();
+    assert_eq!(numbers, ["(7)"]);
 }
 
 #[test]
