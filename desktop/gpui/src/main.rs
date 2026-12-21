@@ -128,12 +128,15 @@ use std::path::PathBuf;
 
 use gpui::{px, size, App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
 
-/// The notes and folder named on the command line.
-fn arguments() -> (Vec<PathBuf>, Option<PathBuf>) {
+/// The notes and folder named on the command line, as absolute paths
+/// (GTK's `gio::File`): the session, recent notes and reading places are
+/// kept by path and read again from another working folder.
+fn arguments(given: impl Iterator<Item = std::ffi::OsString>) -> (Vec<PathBuf>, Option<PathBuf>) {
     let mut notes = Vec::new();
     let mut folder = None;
-    for argument in std::env::args_os().skip(1) {
+    for argument in given {
         let path = PathBuf::from(argument);
+        let path = std::path::absolute(&path).unwrap_or(path);
         if path.is_dir() {
             folder = Some(path);
         } else if path.exists() {
@@ -141,6 +144,14 @@ fn arguments() -> (Vec<PathBuf>, Option<PathBuf>) {
         }
     }
     (notes, folder)
+}
+
+#[test]
+fn command_line_paths_are_kept_absolute() {
+    let (notes, folder) = arguments(["Cargo.toml", "src", "no-such-note.md"].into_iter().map(Into::into));
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].is_absolute() && notes[0].ends_with("Cargo.toml"));
+    assert!(folder.is_some_and(|folder| folder.is_absolute() && folder.ends_with("src")));
 }
 
 pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate::session::Window, cx: &mut App) {
@@ -200,7 +211,7 @@ fn main() {
     // environment (GTK's skip_software_vulkan). Only the windowed app.
     memory::skip_software_vulkan();
     env_logger::Builder::from_env(env_logger::Env::default().filter_or("REZE_LOG", "warn")).init();
-    let (notes, folder) = arguments();
+    let (notes, folder) = arguments(std::env::args_os().skip(1));
     i18n::init();
     crate::reading::apply(&crate::theme::load());
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
