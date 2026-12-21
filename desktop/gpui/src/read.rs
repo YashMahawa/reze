@@ -574,6 +574,12 @@ pub const LIST_STEP: f32 = crate::hang::LIST_STEP as f32;
 /// The box a bullet or task box hangs in, left of the item's text.
 pub const LIST_MARKER: f32 = 28.0;
 
+/// A bullet's column for text of `size`: GTK's `•` at 1.4× and an en space
+/// (1.44 em). Text starts at the list level, or past this when it is wider.
+pub fn bullet_marker_width(size: f32) -> f32 {
+    size * 1.44
+}
+
 /// The column a task box hangs in for text of `size`: `paint_box` centres a
 /// square .78 em across in it, so this leaves GTK's half-em gap
 /// (`task_box::GAP`) before the words.
@@ -1151,10 +1157,10 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
     // Hanging indents for list items.
     // The text starts 40 px a level in (GTK's `hang::hanging`); the marker
     // hangs in the box left of it.
-    // A task's box takes a wider column than a bullet.
+    // Bullets and task boxes each have their own column.
     let task_width = segments.iter().find_map(|segment| match segment {
         Segment::Text(lines, _) => lines.iter().flat_map(|line| &line.pieces).find_map(|piece| match piece {
-            Piece::Box { width, content: BoxContent::Task { .. }, .. } => Some(*width),
+            Piece::Box { width, content: BoxContent::Task { .. } | BoxContent::Bullet(..), .. } => Some(*width),
             _ => None,
         }),
         Segment::Figure(..) => None,
@@ -1244,7 +1250,7 @@ fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: 
     let mut pieces = Vec::new();
     let trimmed = marker.trim_end();
     if trimmed == "•" {
-        pieces.push(Piece::Box { width: LIST_MARKER, height: size, descent: size * 0.25, source, content: BoxContent::Bullet(palette.primary, depth), link: None });
+        pieces.push(Piece::Box { width: bullet_marker_width(size), height: size, descent: size * 0.25, source, content: BoxContent::Bullet(base.color, depth), link: None });
     } else if trimmed.ends_with('☐') || trimmed.ends_with('☑') {
         let done = trimmed.ends_with('☑');
         let number = trimmed.trim_end_matches(['☐', '☑']).trim_end();

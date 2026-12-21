@@ -355,7 +355,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     // The bullet hangs left of the text, which starts at
                     // 40 px a level as in GTK; items keep no gap between them.
                     if !is_active && !bullets_here.is_empty() {
-                        left += NEST - read::LIST_MARKER;
+                        left = (left + NEST - read::bullet_marker_width(em)).max(0.0);
                     }
                 }
                 _ => {}
@@ -439,7 +439,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 let task_follows = task.as_ref().is_some_and(|(range, _)| range.start >= to && text[to..range.start].trim().is_empty());
                 let bullet = bullets_here.binary_search_by_key(&to, |&(at, _)| at).ok().map(|found| bullets_here[found].1);
                 if let Some(depth) = bullet.filter(|_| matches!(segment.trim(), "-" | "*" | "+") && !task_follows) {
-                    paragraph.pieces.push(Piece::Box { width: read::LIST_MARKER, height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.primary, depth), link: None });
+                    paragraph.pieces.push(Piece::Box { width: read::bullet_marker_width(em), height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.text, depth), link: None });
                     if bullets_here.last().map(|&(at, _)| at) != Some(to) {
                         let next = Paragraph {
                             first_indent: paragraph.first_indent + NEST,
@@ -489,7 +489,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             let unquoted = line_text.trim_start_matches(|c: char| c == '>' || c == ' ' || c == '\t');
             if crate::hang::prefix(unquoted) > 0 && (is_active || !unquoted.starts_with('#')) {
                 paragraph.indent = if !is_active && !bullets_here.is_empty() {
-                    paragraph.first_indent + read::LIST_MARKER
+                    paragraph.first_indent + read::bullet_marker_width(em)
                 } else { em * 1.2 };
             }
         } else if prefix > 0 {

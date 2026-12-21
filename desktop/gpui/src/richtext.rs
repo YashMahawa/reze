@@ -913,7 +913,8 @@ pub fn paint_box(content: &BoxContent, bounds: Bounds<Pixels>, window: &mut Wind
         }
         BoxContent::Bullet(color, depth) => {
             let side = bounds.size.width.min(bounds.size.height);
-            let center = bounds.center();
+            // GTK's glyph sits .47 em into its column, the gap after it.
+            let center = point(bounds.origin.x + side * 0.47, bounds.center().y);
             let (d, ring) = bullet_metrics(f32::from(side), *depth);
             let d = px(d);
             let mark = Bounds::new(point(center.x - d / 2.0, center.y - d / 2.0), size(d, d));
@@ -960,14 +961,14 @@ pub fn bullet_shape(depth: u8) -> BulletShape {
 }
 
 /// A bullet's (diameter or side, ring stroke) in a marker box
-/// `side` across: the disc about .36 em as GTK's scaled glyph, the ring as
+/// `side` across: the disc about .37 em as GTK's scaled glyph, the ring as
 /// wide with a thin stroke, the square a little smaller, as `▪` is.
 pub fn bullet_metrics(side: f32, depth: u8) -> (f32, f32) {
-    let disc = (side * 0.32).max(4.0);
+    let disc = (side * 0.37).max(4.0);
     match bullet_shape(depth) {
         BulletShape::Disc => (disc, 0.0),
         BulletShape::Ring => (disc, (disc * 0.16).max(1.0)),
-        BulletShape::Square => ((side * 0.26).max(3.5), 0.0),
+        BulletShape::Square => ((side * 0.3).max(3.5), 0.0),
     }
 }
 

@@ -1,7 +1,7 @@
 //! While the slider is held, rewrap a window of existing blocks. On
 //! release the normal builder refreshes all geometry and raster detail.
 use crate::page::{ItemKind, Page, PageLayout};
-use crate::read::{LIST_MARKER, LIST_STEP};
+use crate::read::{bullet_marker_width, LIST_MARKER, LIST_STEP};
 use crate::richtext::{BoxContent, Paragraph, Piece};
 use gpui::Window;
 
@@ -18,13 +18,16 @@ fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.001
 }
 
-/// A Read task box's column, before and after: as wide as `read.rs` builds
-/// it for the box's text size, never under a bullet's.
+/// A bullet's or task box's column, before and after: as wide as `read.rs`
+/// builds it for the marker's text size.
 fn task_column(paragraph: &Paragraph, ratio: f32) -> Option<(f32, f32)> {
     let column = |size: f32| (size * 1.78).max(LIST_MARKER);
     paragraph.pieces.iter().find_map(|piece| match piece {
         Piece::Box { width, height, content: BoxContent::Task { .. }, .. } if near(*width, column(*height)) => {
             Some((*width, column(*height * ratio)))
+        }
+        Piece::Box { width, height, content: BoxContent::Bullet(..), .. } if near(*width, bullet_marker_width(*height)) => {
+            Some((*width, bullet_marker_width(*height * ratio)))
         }
         _ => None,
     })
@@ -36,7 +39,7 @@ fn resize(paragraph: &mut Paragraph, ratio: f32, task: Option<(f32, f32)>) {
     paragraph.empty_size *= ratio;
     paragraph.indent = match task {
         Some((old, new)) if near(paragraph.indent, old) => new,
-        _ if near(paragraph.indent, LIST_MARKER) || near(paragraph.indent, paragraph.first_indent + LIST_MARKER) => paragraph.indent,
+        Some((old, new)) if near(paragraph.indent, paragraph.first_indent + old) => paragraph.first_indent + new,
         _ => paragraph.indent * ratio,
     };
     // Live's nesting steps in whole list levels; a callout title's room for
@@ -62,7 +65,6 @@ fn resize(paragraph: &mut Paragraph, ratio: f32, task: Option<(f32, f32)>) {
                 ..
             } => {
                 *width = match content {
-                    BoxContent::Bullet(..) if near(*width, LIST_MARKER) => *width,
                     BoxContent::Empty if *height == 0.0 => *width,
                     BoxContent::Task { .. } => match task {
                         Some((old, new)) if near(*width, old) => new,
