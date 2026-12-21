@@ -1191,6 +1191,7 @@ impl NoteView {
         for (index, rows) in sections.into_iter().enumerate() {
             for (id, label, strong, run) in rows {
                 let enabled = run.is_some();
+                let id_name = id.clone();
                 let mut row = gpui::div()
                     .id(id)
                     .named(gpui::Role::MenuItem, label.clone())
@@ -1205,7 +1206,14 @@ impl NoteView {
                         let hover = p.surface_high;
                         move |s| s.bg(hover)
                     }))
+                    .gap(px(24.0))
+                    .justify_between()
                     .child(label);
+                // The keys GTK's popover shows beside its window actions.
+                let keys = menu_shortcut(&id_name).map(crate::actions::keys).unwrap_or_default();
+                if !keys.is_empty() {
+                    row = row.child(gpui::div().flex_none().text_color(p.muted).child(keys));
+                }
                 if let Some(run) = run {
                     row = row.on_click(cx.listener(move |view, _: &gpui::ClickEvent, window, cx| {
                         view.ctx_menu = None;
@@ -4917,6 +4925,29 @@ fn link_target(path: &str) -> String {
 /// as a PDF (GTK's zoom surface): wrapping, maths and tables keep their
 /// places at every zoom. Past the pane it pans, with enough travel to show
 /// the gutter on either side; below 100% it sits smaller in the middle.
+/// The shared-table command behind a right-click row that GTK binds as a
+/// window action, and so shows keys for; its text view's own actions
+/// (Undo, Cut, Copy, Paste, Select all) show none.
+fn menu_shortcut(row: &str) -> Option<&'static str> {
+    match row {
+        "ctx-redo" => Some("redo"),
+        "ctx-find" => Some("find"),
+        "ctx-live" => Some("mode_live"),
+        _ => None,
+    }
+}
+
+#[test]
+fn menu_rows_name_real_shortcuts_as_gtk_hints_them() {
+    let known = |id: &str| reze_services::shortcuts::SHORTCUTS.iter().any(|shortcut| shortcut.id == id);
+    for row in ["ctx-redo", "ctx-find", "ctx-live"] {
+        assert!(menu_shortcut(row).is_some_and(known), "{row}");
+    }
+    for row in ["ctx-undo", "ctx-cut", "ctx-copy", "ctx-paste", "ctx-select-all"] {
+        assert_eq!(menu_shortcut(row), None);
+    }
+}
+
 fn column_geometry(width: f32, share: f32, zoom: f32) -> (f32, f32) {
     let available = (width - 2.0 * SIDE_PAD).max(120.0);
     let base = (width * share - 2.0 * SIDE_PAD).max(200.0).min(available).max(120.0);
