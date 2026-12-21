@@ -248,6 +248,42 @@ fn link_title(builder: &mut Builder, from: usize, link: &str) {
     }
 }
 
+/// GTK's `summary_tag` and `chevron_tag`: a `<details>` summary at weight
+/// 650, its triangle in the primary colour at .9.
+fn style_summary(items: &mut [Item], primary: Hsla) {
+    let Some(paragraph) = items.iter_mut().find_map(|item| match &mut item.kind {
+        ItemKind::Text(paragraphs) => paragraphs.first_mut(),
+        _ => None,
+    }) else { return };
+    for piece in &mut paragraph.pieces {
+        if let Piece::Text { look, .. } = piece {
+            look.weight = FontWeight(650.0);
+        }
+    }
+    let Some(Piece::Text { text, source, look, replaced: false, link }) = paragraph.pieces.first().cloned() else { return };
+    let Some(mark) = text.chars().next().filter(|mark| matches!(mark, '▾' | '▸')) else { return };
+    let cut = mark.len_utf8();
+    let mut small = look.clone();
+    small.color = primary;
+    small.size *= 0.9;
+    let triangle = Piece::Text { text: text[..cut].to_owned().into(), source: source.start..source.start + cut, look: small, replaced: false, link: link.clone() };
+    let rest = Piece::Text { text: text[cut..].to_owned().into(), source: source.start + cut..source.end, look, replaced: false, link };
+    paragraph.pieces.splice(0..1, [triangle, rest]);
+}
+
+#[test]
+fn a_details_summary_is_semibold_with_a_primary_triangle() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("<details>\n<summary>More</summary>\n\nBody\n\n</details>\n", &mut cx);
+    let pieces = page.items.iter().find_map(|item| match &item.kind {
+        ItemKind::Text(lines) => Some(lines[0].pieces.clone()),
+        _ => None,
+    }).unwrap();
+    let Piece::Text { text, look, .. } = &pieces[0] else { panic!() };
+    assert_eq!((&**text, look.color, look.weight), ("▸", palette.primary, FontWeight(650.0)));
+}
+
 impl<'a> Context<'a> {
     pub fn new(palette: &'a Palette, size: f32, scale: f32, folder: Option<PathBuf>) -> Self {
         Self {
@@ -771,6 +807,10 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
                 };
                 paragraph_runs(builder, block, &runs);
                 link_title(builder, from, &format!("{DETAILS_LINK}{number}"));
+                if details.is_some() {
+                    let primary = builder.cx.palette.primary;
+                    style_summary(&mut builder.page.items[from..], primary);
+                }
             }
             _ => paragraph(builder, block),
         }

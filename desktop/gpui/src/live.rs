@@ -361,6 +361,10 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 _ => {}
             }
         }
+        // GTK's Source: CodeMirror's fixed 1.7 leading.
+        if flavor == Flavor::Source {
+            paragraph.leading = 1.7;
+        }
         // Inline widgets on this line (formulas, pictures) away from the caret.
         let inline: Vec<&Element> = elements
             .iter()
@@ -790,11 +794,26 @@ fn inline_piece(element: &LiveElement, range: Range<usize>, base: &Look, cx: &mu
         }
         LiveElement::Image { target, title, .. } => {
             let (content, natural) = cx.picture_titled(target, title)?;
-            let (w, h) = crate::page::fit(natural, 480.0);
+            // GTK's inline cap, 260 by 150.
+            let (w, h) = inline_picture_size(natural, cx.zoom);
             Some(Piece::Box { width: w, height: h, descent: 0.0, source: range, content, link: None })
         }
         _ => None,
     }
+}
+
+/// An inline picture's size: its own, shrunk into 260 by 150 (at 100%).
+fn inline_picture_size(natural: (f32, f32), zoom: f32) -> (f32, f32) {
+    let (w, h) = crate::page::fit(natural, 260.0 * zoom);
+    let tallest = 150.0 * zoom;
+    if h > tallest { (w * tallest / h, tallest) } else { (w, h) }
+}
+
+#[test]
+fn inline_pictures_fit_gtks_box() {
+    assert_eq!(inline_picture_size((100.0, 50.0), 1.0), (100.0, 50.0));
+    assert_eq!(inline_picture_size((520.0, 100.0), 1.0), (260.0, 50.0));
+    assert_eq!(inline_picture_size((200.0, 300.0), 1.0), (100.0, 150.0));
 }
 
 /// A block widget (display formula, table, picture, diagram) as an item.
