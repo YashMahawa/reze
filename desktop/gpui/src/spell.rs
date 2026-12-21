@@ -58,6 +58,24 @@ pub fn needs_check(checked: &Range<usize>, shown: &Range<usize>) -> bool {
     !(checked.start <= shown.start && shown.end <= checked.end)
 }
 
+/// What the latest check was asked for: the note's revision, the settings,
+/// the dictionary choice (`dictionaries_generation`) and the bytes covered.
+pub type Asked = (u64, (bool, bool), u64, Range<usize>);
+
+/// Whether that check still stands for what is on screen.
+pub fn up_to_date(asked: &Asked, revision: u64, settings: (bool, bool), dictionaries: u64, shown: Option<&Range<usize>>) -> bool {
+    let (was_revision, was_settings, was_dictionaries, checked) = asked;
+    *was_revision == revision && *was_settings == settings && *was_dictionaries == dictionaries && shown.is_none_or(|shown| !needs_check(checked, shown))
+}
+
+/// Bumped when Settings › Language changes the dictionaries, so open notes
+/// are checked again (GTK's `settings_changed`).
+static DICTIONARIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn dictionaries_generation() -> u64 {
+    DICTIONARIES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// One finished check: the marks found in the note as it was at `revision`.
 #[derive(Debug)]
 pub struct Checked {
@@ -154,7 +172,7 @@ pub fn proofread_in(text: &str, window: Range<usize>, settings: (bool, bool)) ->
     if window.start >= window.end {
         return (Vec::new(), Vec::new());
     }
-    let languages = languages_or_default(crate::proofread::note_languages(text));
+    let languages = languages_or_default(smd_document::note_language::declared(text));
     let english = crate::proofread::is_english(&languages);
     let skip = crate::proofread::protected(text);
     let grammar = if grammar && english { grammar_in(text, &skip, window.clone()) } else { Vec::new() };
@@ -250,7 +268,7 @@ fn grammar_in(text: &str, skip: &[Range<usize>], window: Range<usize>) -> Vec<Ra
 /// for a check in progress, at most half a second).
 pub fn suggestions(word: &str, text: &str) -> Vec<String> {
     let (reply, answer) = std::sync::mpsc::channel();
-    send(Request::Suggest { word: word.to_owned(), declared: crate::proofread::note_languages(text), reply });
+    send(Request::Suggest { word: word.to_owned(), declared: smd_document::note_language::declared(text), reply });
     answer.recv_timeout(std::time::Duration::from_millis(500)).unwrap_or_default()
 }
 
@@ -271,7 +289,7 @@ fn suggest_with(word: &str, declared: Vec<String>) -> Vec<String> {
 /// Add `word` to the personal dictionary, on the spell thread, ahead of
 /// any check asked for after it.
 pub fn learn(word: &str, text: &str) {
-    send(Request::Learn { word: word.to_owned(), declared: crate::proofread::note_languages(text) });
+    send(Request::Learn { word: word.to_owned(), declared: smd_document::note_language::declared(text) });
 }
 
 fn learn_with(word: &str, declared: Vec<String>) {
@@ -301,6 +319,7 @@ pub fn effective() -> Vec<String> {
 pub fn set_chosen(tags: &[String]) {
     let value = if cfg!(target_os = "macos") { tags.first().cloned().unwrap_or_default() } else { tags.join(";") };
     let _ = crate::theme::save(backend::CHOSEN_KEY, serde_json::Value::String(value));
+    DICTIONARIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// GTK's name for a dictionary: "English (US)" for `en_US`.
@@ -679,6 +698,15 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_dictionary_choice_checks_again() {
+        let asked: Asked = (3, (true, false), 1, 0..100);
+        assert!(up_to_date(&asked, 3, (true, false), 1, Some(&(10..20))));
+        assert!(!up_to_date(&asked, 3, (true, false), 2, Some(&(10..20))));
+        assert!(!up_to_date(&asked, 4, (true, false), 1, None));
+        assert!(!up_to_date(&asked, 3, (true, false), 1, Some(&(90..120))));
+    }
 
     #[test]
     fn words_are_judged_by_script() {

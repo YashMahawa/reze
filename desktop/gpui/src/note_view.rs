@@ -379,8 +379,8 @@ pub struct NoteView {
     /// they were found in, and the pending check.
     spelling: Vec<Range<usize>>,
     grammar: Vec<Range<usize>>,
-    /// The revision, settings and byte range the latest check was asked for.
-    proofread_for: Option<(u64, (bool, bool), Range<usize>)>,
+    /// What the latest check was asked for.
+    proofread_for: Option<crate::spell::Asked>,
     _proofread: Option<Task<()>>,
     /// The right-click menu, while open (GTK's context_menu).
     pub ctx_menu: Option<ContextMenu>,
@@ -811,9 +811,9 @@ impl NoteView {
     fn schedule_proofread(&mut self, cx: &mut Context<Self>) {
         let settings = crate::spell::settings();
         let shown = self.proofread_view();
-        if let Some((revision, was, checked)) = &self.proofread_for {
-            let covered = shown.as_ref().is_none_or(|(shown, _)| !crate::spell::needs_check(checked, shown));
-            if *revision == self.revision && *was == settings && covered {
+        let dictionaries = crate::spell::dictionaries_generation();
+        if let Some(asked) = &self.proofread_for {
+            if crate::spell::up_to_date(asked, self.revision, settings, dictionaries, shown.as_ref().map(|(shown, _)| shown)) {
                 return;
             }
         }
@@ -822,7 +822,7 @@ impl NoteView {
         }
         let window = crate::spell::check_window(&self.text, shown.map(|(_, around)| around));
         let revision = self.revision;
-        self.proofread_for = Some((revision, settings, window.clone()));
+        self.proofread_for = Some((revision, settings, dictionaries, window.clone()));
         if settings == (false, false) {
             self.spelling.clear();
             self.grammar.clear();
