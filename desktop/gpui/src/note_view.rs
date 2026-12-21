@@ -375,6 +375,8 @@ pub struct NoteView {
     cells_generation: u64,
     /// Read's code blocks, by number, from the last build.
     code: Vec<String>,
+    /// Read's formulas in its shown text, from the last build.
+    read_math: Vec<(Range<usize>, String)>,
     /// The step each deck in Read shows.
     steps: std::rc::Rc<std::collections::HashMap<usize, usize>>,
     /// Misspellings and grammar slips (byte ranges) for the revision
@@ -546,6 +548,7 @@ impl NoteView {
             stops: Default::default(),
             cells_generation: 0,
             code: Vec::new(),
+            read_math: Vec::new(),
             steps: Default::default(),
             spelling: Vec::new(),
             grammar: Vec::new(),
@@ -884,7 +887,7 @@ impl NoteView {
         let selection = if editor {
             self.text.get(self.selection.clone()).unwrap_or_default().to_owned()
         } else {
-            self.reader.page.text.get(ordered(self.read_selection.clone())).unwrap_or_default().to_owned()
+            read::copied_text(&self.reader.page.text, ordered(self.read_selection.clone()), &self.read_math)
         };
         let spelling = editor.then(|| self.spelling.iter().find(|range| range.start <= offset && offset <= range.end).cloned()).flatten().map(|range| {
             let word = self.text.get(range.clone()).unwrap_or_default().to_owned();
@@ -1455,11 +1458,11 @@ impl NoteView {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             let selected = match kind {
-                PaneKind::Reader => self.reader.page.text.get(ordered(self.read_selection.clone())),
-                PaneKind::Editor => self.text.get(self.selection.clone()),
+                PaneKind::Reader => Some(read::copied_text(&self.reader.page.text, ordered(self.read_selection.clone()), &self.read_math)),
+                PaneKind::Editor => self.text.get(self.selection.clone()).map(str::to_owned),
             };
             if let Some(text) = selected.filter(|text| !text.is_empty()) {
-                cx.write_to_primary(ClipboardItem::new_string(text.to_owned()));
+                cx.write_to_primary(ClipboardItem::new_string(text));
             }
         }
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
@@ -2344,6 +2347,7 @@ impl NoteView {
             }
             if flavor.is_none() {
                 self.code = std::mem::take(&mut cx.code);
+                self.read_math = std::mem::take(&mut cx.math);
             }
             key.pictures = cx.waiting.then_some(pictures);
             if cx.waiting || crate::youtube::pending() || crate::web_images::pending()
@@ -3525,10 +3529,10 @@ impl NoteView {
         true
     }
 
-    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         let text = if self.visible_mode() == Mode::Read {
             let range = ordered(self.read_selection.clone());
-            self.reader.page.text.get(range).map(str::to_owned)
+            Some(read::copied_text(&self.reader.page.text, range, &self.read_math))
         } else {
             self.text.get(self.selection.clone()).map(str::to_owned)
         };

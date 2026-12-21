@@ -112,6 +112,9 @@ pub struct Context<'a> {
     pub cells: std::rc::Rc<std::collections::HashMap<usize, (String, PyCell)>>,
     /// Every code block's text, by number, for Run and Copy.
     pub code: Vec<String>,
+    /// Read's formulas: where each sits in the page's text and as written
+    /// (`$…$`), so a copy keeps the delimiters.
+    pub math: Vec<(std::ops::Range<usize>, String)>,
     /// The step each deck shows, by deck number (first step otherwise).
     pub steps: std::rc::Rc<std::collections::HashMap<usize, usize>>,
     /// What the last picture or diagram made opens in the viewer as; taken
@@ -264,6 +267,7 @@ impl<'a> Context<'a> {
             toggled: Default::default(),
             cells: Default::default(),
             code: Vec::new(),
+            math: Vec::new(),
             steps: Default::default(),
             viewable: None,
             image_uses: Default::default(),
@@ -287,6 +291,7 @@ impl<'a> Context<'a> {
         let page = live_deck(self, deck, 0);
         self.jobs.clear();
         self.code.clear();
+        self.math.clear();
         self.image_uses.clear();
         page
     }
@@ -979,6 +984,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 let room = builder.cx.column - list_indent - if builder.card.is_some() { 30.0 } else { 0.0 };
                 let (content, w, h, _) = builder.cx.display_formula(&tex, ink, em, room);
                 let source = builder.push_text(&format!("{tex}\n"));
+                builder.cx.math.push((source.start..source.end - 1, written_math(run)));
                 if builder.cx.formula_failed(&tex, true) {
                     let look = builder.cx.mono(0.9);
                     lines.push(para(vec![Piece::Text { text: tex.clone().into(), source: source.start..source.end - 1, look, replaced: false, link: None }], 1.4, em));
@@ -1024,6 +1030,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 let (look, link) = run_look(builder.cx, &base, run);
                 let (content, w, h, d) = builder.cx.formula(&run.text, false, look.color, base.size);
                 let source = builder.push_text(&run.text);
+                builder.cx.math.push((source.clone(), written_math(run)));
                 if builder.cx.formula_failed(&run.text, false) {
                     let mut code = builder.cx.mono(0.9);
                     code.size = base.size * 0.9;
@@ -1613,6 +1620,7 @@ fn table(builder: &mut Builder, rows: &[Block]) {
                             parts = vec![run.text.clone()];
                         }
                         let source = builder.push_text(&run.text);
+                        builder.cx.math.push((source.clone(), written_math(run)));
                         for (tex, range) in parts.iter().zip(piece_ranges(&run.text, &parts)) {
                             let (content, w, h, d) = builder.cx.formula(tex, false, look.color, base.size);
                             let source = source.start + range.start..source.start + range.end;
@@ -1632,6 +1640,44 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     }
     let end = builder.page.text.len();
     builder.item(ItemKind::Table(table), start..end, 1.2 * em, 1.2 * em, 0.0);
+}
+
+/// A formula as the note writes it.
+fn written_math(run: &smd_document::Run) -> String {
+    run.source_syntax.clone().unwrap_or_else(|| {
+        let mark = if run.kind == RunKind::DisplayMath { "$$" } else { "$" };
+        format!("{mark}{}{mark}", run.text)
+    })
+}
+
+/// GTK's copy from Read (`plain`): `range` of the shown `text` with every
+/// formula it reaches written back whole. `math` is in text order.
+pub fn copied_text(text: &str, range: std::ops::Range<usize>, math: &[(std::ops::Range<usize>, String)]) -> String {
+    let mut out = String::new();
+    let mut at = range.start;
+    for (formula, written) in math {
+        if formula.end <= range.start || formula.start >= range.end {
+            continue;
+        }
+        out.push_str(text.get(at..formula.start.max(at)).unwrap_or_default());
+        out.push_str(written);
+        at = formula.end;
+    }
+    out.push_str(text.get(at..range.end.max(at)).unwrap_or_default());
+    out
+}
+
+#[test]
+fn copying_from_read_keeps_formula_delimiters() {
+    let math = [(2..3, "$x$".to_owned()), (6..9, "$$a+b$$".to_owned())];
+    assert_eq!(copied_text("A x = a+b.", 0..10, &math), "A $x$ = $$a+b$$.");
+    // Part of a formula takes all of it; none of it, none.
+    assert_eq!(copied_text("A x = a+b.", 7..10, &math), "$$a+b$$.");
+    assert_eq!(copied_text("A x = a+b.", 3..5, &math), " =");
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("Let $y^2$ be.\n", &mut cx);
+    assert_eq!(copied_text(&page.text, 0..page.text.len(), &cx.math).trim_end(), "Let $y^2$ be.");
 }
 
 /// The bytes of `tex` each of its `math_break` parts stands for, together

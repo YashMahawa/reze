@@ -185,6 +185,7 @@ pub fn bind(cx: &mut App) {
         key(cx, "menu", OpenContextMenu, editor),
         key(cx, "shift-f10", OpenContextMenu, editor),
         key(cx, "escape", Escape, None),
+        key(cx, "secondary-c", Copy, Some("Workspace")),
         key(cx, "tab", FocusNext, Some("Workspace")),
         key(cx, "shift-tab", FocusPrevious, Some("Workspace")),
     ];
