@@ -446,7 +446,7 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
         crate::chrome::act(cx, |this, _, cx| this.check_updates(cx)),
     );
     let open = crate::chrome::labeled_button("updates-open", "Export", crate::i18n::tr("Open latest release on GitHub"), p, |_, cx| {
-        cx.open_url(crate::app_pages::RELEASES);
+        crate::links::open_url(crate::app_pages::RELEASES, cx);
     });
     let mut body = div()
         .flex()
@@ -1037,7 +1037,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
 
 fn about(p: &Palette) -> AnyElement {
     let report = crate::chrome::labeled_button("about-report", "Info", crate::i18n::tr("Report a bug"), p, |_, cx| {
-        cx.open_url(reze_services::REPORT_BUG_URL);
+        crate::links::open_url(reze_services::REPORT_BUG_URL, cx);
     });
     let body = div()
         .flex()

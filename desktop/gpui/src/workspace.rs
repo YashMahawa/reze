@@ -646,7 +646,7 @@ impl Workspace {
         self.link_request = self.link_request.wrapping_add(1);
         let request = self.link_request;
         match Destination::parse(target.trim()) {
-            Some(Destination::External(uri)) => cx.open_url(&uri),
+            Some(Destination::External(uri)) => crate::links::open_url(&uri, cx),
             Some(Destination::Heading(heading)) => view.update(cx, |view, cx| view.open_heading(&heading, cx)),
             Some(Destination::Note { relative, heading }) => {
                 let Some(source) = view.read(cx).path.clone() else { return };

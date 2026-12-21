@@ -1076,13 +1076,13 @@ impl NoteView {
                     if url.len() > 8000 {
                         cx.emit(NoteEvent::Notify(crate::i18n::tr("This selection is too long for a search. Select a smaller excerpt.").into(), None));
                     } else {
-                        cx.open_url(&url);
+                        crate::links::open_url(&url, cx);
                     }
                 }))),
                 ("ctx-chatgpt".into(), tr("Ask ChatGPT…").into(), false, Some(Box::new(move |_, _, cx| {
                     // As GTK: the excerpt goes to the clipboard, to review before sending.
                     cx.write_to_clipboard(ClipboardItem::new_string(chat.clone()));
-                    cx.open_url("https://chatgpt.com/");
+                    crate::links::open_url("https://chatgpt.com/", cx);
                     cx.emit(NoteEvent::Notify(crate::i18n::tr("Selected text copied. Paste it into ChatGPT, review it, then send.").into(), None));
                 }))),
             ]);
