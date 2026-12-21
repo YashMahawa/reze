@@ -192,6 +192,22 @@ impl agent_bridge::Tab for Tab {
         .unwrap_or_else(|| Err(OFF_SCREEN.to_owned()))
     }
 
+    /// `latex_apply`: the repairs go in as the Fix LaTeX panel applies them
+    /// (`NoteView::apply_repairs`, GTK's `repair_panel::apply`), as one
+    /// "repair" undo step that keeps the caret, skipping any repair whose
+    /// text no longer matches or that overlaps one already applied.
+    fn apply(&self, source: &str, repairs: &[&smd_document::repair::Repair]) -> Result<(String, usize), String> {
+        with_app(|cx| {
+            self.view.update(cx, |view, cx| -> Result<(String, usize), String> {
+                let applied = view
+                    .apply_repairs(source, repairs, cx)
+                    .ok_or_else(|| crate::i18n::tr("The note changed; read it again and retry.").to_owned())?;
+                Ok((view.text.clone(), applied))
+            })
+        })
+        .unwrap_or_else(|| Err(OFF_SCREEN.to_owned()))
+    }
+
     fn context(&self, note: &Note, limit: usize) -> Value {
         let (visible, selection) = with_app(|cx| {
             let view = self.view.read(cx);
