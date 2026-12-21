@@ -215,10 +215,20 @@ fn remember(list: &mut Vec<String>, key: String, open: bool) -> bool {
     }
 }
 
+/// Forget `root` and every folder under it; true when the list changed.
+fn forget_under(list: &mut Vec<String>, root: &Path) -> bool {
+    let before = list.len();
+    list.retain(|known| !Path::new(known).starts_with(root));
+    list.len() != before
+}
+
 pub(super) fn set_expanded(folder: &Path, open: bool, cx: &gpui::App) {
-    if !remember(&mut expanded(), folder.to_string_lossy().into_owned(), open) {
-        return;
+    if remember(&mut expanded(), folder.to_string_lossy().into_owned(), open) {
+        save_expanded(cx);
     }
+}
+
+fn save_expanded(cx: &gpui::App) {
     cx.background_executor()
         .spawn(async {
             // One writer at a time, each writing the list as it is then.
@@ -280,6 +290,15 @@ impl Workspace {
                 break;
             }
         }));
+    }
+
+    /// GTK's "Collapse all folders": close everything under the shown one.
+    fn collapse_folders(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder.clone() else { return };
+        if forget_under(&mut expanded(), &folder) {
+            save_expanded(cx);
+            cx.notify();
+        }
     }
 
     /// Typing in the filter; Esc empties it first (GTK).
@@ -399,7 +418,8 @@ impl Workspace {
                     .when_some(parent, |d, parent| {
                         d.child(crate::chrome::icon_button("parent-folder", "CaretLeft", crate::i18n::tr("Parent folder"), &p, crate::chrome::act(cx, move |this, _, cx| this.browse_folder(parent.clone(), cx))))
                     })
-                    .child(div().px(px(6.0)).min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name)),
+                    .child(div().flex_1().px(px(6.0)).min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
+                    .child(crate::chrome::icon_button("collapse-folders", "Contents", crate::i18n::tr("Collapse all folders"), &p, crate::chrome::act(cx, |this, _, cx| this.collapse_folders(cx)))),
             )
             .child(
                 div()
@@ -499,6 +519,14 @@ mod tests {
     #[test]
     fn matched_letters_become_joined_byte_ranges() {
         assert_eq!(marked("é-ab", &[0, 2, 3]), [0..2, 3..5]);
+    }
+
+    #[test]
+    fn collapsing_forgets_only_what_is_under_the_folder() {
+        let mut list = vec!["/a".to_owned(), "/a/b".to_owned(), "/ab".to_owned()];
+        assert!(forget_under(&mut list, Path::new("/a")));
+        assert_eq!(list, ["/ab"]);
+        assert!(!forget_under(&mut list, Path::new("/a")));
     }
 
     #[test]
