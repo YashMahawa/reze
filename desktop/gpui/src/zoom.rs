@@ -27,6 +27,24 @@ pub fn step(current: f32, direction: i32) -> f32 {
     clamp(next.unwrap_or(current))
 }
 
+/// Whether a discrete change (a key, button or wheel notch) is big enough
+/// to glide: more than 3 % (GTK's `zoom_to`).
+pub fn glides(from: f32, to: f32) -> bool {
+    (to / from).ln().abs() > 0.03
+}
+
+/// One frame of the glide from `current` towards `goal`, `ms` after the
+/// last: the gap shrinks to 0.68 of itself every 60 Hz frame, and lands on
+/// `goal` within 0.08 of a percent (GTK's tick in `zoom_to`).
+pub fn glide(current: f32, goal: f32, ms: f32) -> f32 {
+    let next = current + (goal - current) * (1.0 - 0.68_f32.powf(ms.clamp(0.0, 100.0) / (1000.0 / 60.0)));
+    if (goal - next).abs() * 100.0 < 0.08 {
+        goal
+    } else {
+        next
+    }
+}
+
 /// Settings › Reading › "Re-fit the page when zoomed out" (GTK's
 /// `[Reading] ZoomOutReflow`), off by default: zoom magnifies the page
 /// like a PDF. The key it is saved under.
@@ -160,6 +178,20 @@ mod tests {
         // Within half a percent of a step counts as on it.
         near(step(1.004, 1), 1.1);
         near(step(0.996, -1), 0.9);
+    }
+
+    #[test]
+    fn discrete_steps_glide_and_land_on_the_step() {
+        assert!(glides(1.0, 1.1));
+        assert!(!glides(1.0, 1.02));
+        near(glide(1.0, 2.0, 1000.0 / 60.0), 1.32);
+        // Two half frames travel as far as one.
+        near(glide(glide(1.0, 2.0, 1000.0 / 120.0), 2.0, 1000.0 / 120.0), 1.32);
+        let mut zoom = 1.0;
+        for _ in 0..40 {
+            zoom = glide(zoom, 0.67, 1000.0 / 60.0);
+        }
+        assert_eq!(zoom, 0.67);
     }
 
     #[test]

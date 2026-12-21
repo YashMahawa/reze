@@ -411,6 +411,9 @@ pub struct NoteView {
     /// The shared zoom's change count this note has taken.
     zoom_generation: u64,
     wheel_settle: Option<Task<()>>,
+    /// A discrete zoom step in flight: where it is going and when it last
+    /// moved.
+    zoom_glide: Option<(f32, std::time::Instant)>,
     pinch_start: Option<f32>,
     display: Option<(Bounds<Pixels>, f32, f32)>,
 }
@@ -555,6 +558,7 @@ impl NoteView {
             zoom_generation: crate::zoom::shared().1,
             preview_zoom: None,
             wheel_settle: None,
+            zoom_glide: None,
             pinch_start: None,
             display: None,
         };
@@ -2054,6 +2058,7 @@ impl NoteView {
 
     pub fn slider_zoom(&mut self, zoom: f32, commit: bool, cx: &mut Context<Self>) {
         if self.presenter_owner.is_some() { self.fit_presenter = false; }
+        self.zoom_glide = None;
         self.wheel_settle = None;
         self.pinch_start = None;
         if commit {
@@ -2063,6 +2068,42 @@ impl NoteView {
             self.preview_zoom = (zoom != self.zoom).then_some(zoom);
         }
         cx.notify();
+    }
+
+    /// The zoom a step goes on from: where a glide is heading.
+    pub fn zoom_target(&self) -> f32 {
+        self.zoom_glide.map_or_else(|| self.shown_zoom(), |(goal, _)| goal)
+    }
+
+    /// A key, button or wheel-notch zoom: glide there around the focal
+    /// point (GTK's `zoom_to`), or go at once with motion off.
+    pub fn glide_zoom(&mut self, goal: f32, cx: &mut Context<Self>) {
+        if !crate::theme::expressive() || self.presenter_owner.is_some() || !crate::zoom::glides(self.shown_zoom(), goal) {
+            self.slider_zoom(goal, true, cx);
+            return;
+        }
+        self.wheel_settle = None;
+        self.pinch_start = None;
+        let now = std::time::Instant::now();
+        let last = self.zoom_glide.map_or_else(|| now - Duration::from_millis(16), |(_, last)| last);
+        self.zoom_glide = Some((goal, last));
+        cx.notify();
+    }
+
+    /// The frame's share of a zoom glide; the last frame settles on the goal.
+    fn advance_zoom_glide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((goal, last)) = self.zoom_glide else { return };
+        let now = std::time::Instant::now();
+        let next = crate::zoom::glide(self.shown_zoom(), goal, now.saturating_duration_since(last).as_secs_f32() * 1000.0);
+        if next == goal {
+            self.zoom_glide = None;
+            self.preview_zoom = None;
+            self.commit_zoom(goal, cx);
+        } else {
+            self.zoom_glide = Some((goal, now));
+            self.preview_zoom = Some(next);
+        }
+        window.request_animation_frame();
     }
 
     /// Settle on `zoom` and share it: every tab and window shows it, and it
@@ -2751,6 +2792,7 @@ impl NoteView {
         use TouchPhase::*;
         match event.phase {
             Started => {
+                self.zoom_glide = None;
                 self.wheel_settle = None;
                 self.pinch_start = Some(self.shown_zoom());
                 self.zoom_focus(kind, event.position);
@@ -2779,7 +2821,15 @@ impl NoteView {
                 ScrollDelta::Lines(lines) => lines.y,
             };
             if lines.is_finite() && lines != 0.0 {
-                let next = crate::zoom::clamp(self.shown_zoom() * (lines.clamp(-9.0, 9.0) * 0.06).exp());
+                let factor = (lines.clamp(-9.0, 9.0) * 0.06).exp();
+                // A mouse notch glides; a touchpad follows the fingers.
+                if matches!(event.delta, ScrollDelta::Lines(_)) {
+                    let goal = snap_zoom(self.zoom, crate::zoom::clamp(self.zoom_target() * factor));
+                    self.zoom_focus(kind, event.position);
+                    self.glide_zoom(goal, cx);
+                    return;
+                }
+                let next = crate::zoom::clamp(self.shown_zoom() * factor);
                 self.zoom_focus(kind, event.position);
                 self.slider_zoom(next, false, cx);
                 // Accumulate sub-percent touchpad deltas before snapping. Only
@@ -3612,15 +3662,15 @@ impl NoteView {
 
     fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
         // GTK's round steps (110, 125, 150 %…), not ±10 %.
-        self.slider_zoom(crate::zoom::step(self.shown_zoom(), 1), true, cx);
+        self.glide_zoom(crate::zoom::step(self.zoom_target(), 1), cx);
     }
 
     fn zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
-        self.slider_zoom(crate::zoom::step(self.shown_zoom(), -1), true, cx);
+        self.glide_zoom(crate::zoom::step(self.zoom_target(), -1), cx);
     }
 
     fn zoom_reset(&mut self, _: &ZoomReset, _: &mut Window, cx: &mut Context<Self>) {
-        self.slider_zoom(1.0, true, cx);
+        self.glide_zoom(1.0, cx);
     }
 
     fn visible_mode(&self) -> Mode {
@@ -4185,6 +4235,7 @@ impl Element for PageElement {
                 view.display = Some((frame, scale, height));
             }
             view.settle_slide(kind, window, _cx);
+            view.advance_zoom_glide(window, _cx);
             view.follow_zoom();
             let pane_width = f32::from(bounds.size.width);
             let auto_fit = view.presenter_owner.is_some() && view.fit_presenter;

@@ -1547,25 +1547,19 @@ impl Workspace {
         cx.notify();
     }
 
-    fn zoom_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn zoom_reset(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.current().cloned() {
-            view.update(cx, |view, cx| {
-                view.slider_zoom(1.0, true, cx);
-            });
-            self.zoom_slider.update(cx, |slider, cx| slider.set_value(1.0, window, cx));
+            view.update(cx, |view, cx| view.glide_zoom(1.0, cx));
         }
         self.zoom_field_shown = -1.0;
         cx.notify();
     }
 
     /// One of GTK's round zoom steps up (`direction` > 0) or down.
-    fn zoom(&mut self, direction: i32, window: &mut Window, cx: &mut Context<Self>) {
+    fn zoom(&mut self, direction: i32, _: &mut Window, cx: &mut Context<Self>) {
+        // The slider and field follow the zoom on each frame.
         if let Some(view) = self.current().cloned() {
-            let zoom = view.update(cx, |view, cx| {
-                view.slider_zoom(crate::zoom::step(view.shown_zoom(), direction), true, cx);
-                view.zoom
-            });
-            self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));
+            view.update(cx, |view, cx| view.glide_zoom(crate::zoom::step(view.zoom_target(), direction), cx));
         }
         cx.notify();
     }
