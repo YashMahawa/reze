@@ -27,9 +27,41 @@ pub fn step(current: f32, direction: i32) -> f32 {
     clamp(next.unwrap_or(current))
 }
 
+/// The percentage the zoom field shows (GTK's `percentage`).
+pub fn label(zoom: f32) -> String {
+    format!("{:.0}%", zoom * 100.0)
+}
+
+/// A typed percentage ("125", "125%", " 80 % ") as a zoom factor, or
+/// `None` outside 40–300 or when it is not a whole number (GTK's
+/// `update`, which also trims a trailing `%`; spaces are forgiven here).
+pub fn parse_percent(text: &str) -> Option<f32> {
+    let value: u16 = text.trim().trim_end_matches('%').trim_end().parse().ok()?;
+    (40..=300).contains(&value).then(|| f32::from(value) / 100.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_percentages_commit_only_inside_the_range() {
+        assert_eq!(parse_percent("125"), Some(1.25));
+        assert_eq!(parse_percent("125%"), Some(1.25));
+        assert_eq!(parse_percent(" 80 % "), Some(0.8));
+        assert_eq!(parse_percent("40"), Some(0.4));
+        assert_eq!(parse_percent("300%"), Some(3.0));
+        for refused in ["39", "301", "", "%", "abc", "1.5", "-50", "1e2"] {
+            assert_eq!(parse_percent(refused), None, "{refused:?}");
+        }
+        assert_eq!(label(1.0), "100%");
+        assert_eq!(label(0.67), "67%");
+        assert_eq!(label(1.254), "125%");
+        // What the field shows reads back as the same zoom.
+        for step in STEPS {
+            assert_eq!(parse_percent(&label(step)), Some(step));
+        }
+    }
 
     fn near(actual: f32, expected: f32) {
         assert!((actual - expected).abs() < 1e-4, "{actual} != {expected}");

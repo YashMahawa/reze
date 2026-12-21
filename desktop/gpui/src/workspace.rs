@@ -74,6 +74,11 @@ pub struct Workspace {
     closing: Option<Closing>,
     window_title: String,
     zoom_slider: Entity<gpui_material_components::SliderState>,
+    /// The editable zoom percentage (GTK's `content-zoom-percent` entry),
+    /// and the zoom it last showed: it follows the zoom only when the zoom
+    /// changes, so typing is never overwritten.
+    zoom_field: Entity<TextField>,
+    zoom_field_shown: f32,
     snackbars: Entity<gpui_material_components::SnackbarHost>,
     /// Settings › Keyboard shortcuts: the row waiting for keys, and the
     /// interceptor that takes them before any action does.
@@ -128,8 +133,18 @@ impl Workspace {
         let find = cx.new(|cx| TextField::new(crate::i18n::tr("Find in note"), cx));
         let replace = cx.new(|cx| TextField::new(crate::i18n::tr("Replace with"), cx));
         let zoom_slider = cx.new(|_| gpui_material_components::SliderState::new().min(crate::zoom::MIN).max(crate::zoom::MAX).step(0.05).default_value(1.0f32));
+        let zoom_field = cx.new(|cx| {
+            let mut field = TextField::new("100%", cx);
+            field.centered = true;
+            field.show_text("100%", cx);
+            field
+        });
+        let zoom_focus = zoom_field.read(cx).focus_handle(cx);
         let mut subscriptions = vec![
             cx.subscribe_in(&zoom_slider, window, Self::zoom_dragged),
+            cx.subscribe_in(&zoom_field, window, Self::zoom_field_event),
+            // GTK commits a typed zoom on Enter and when focus leaves.
+            cx.on_blur(&zoom_focus, window, |this: &mut Self, window, cx| this.commit_zoom_field(window, cx)),
             cx.observe_window_appearance(window, |this: &mut Self, window, cx| this.refresh_palette(window, cx)),
             cx.subscribe(&filter, |_, _, _: &FieldEvent, cx| cx.notify()),
             cx.subscribe_in(&find, window, Self::find_event),
@@ -187,6 +202,8 @@ impl Workspace {
             closing: None,
             window_title: String::new(),
             zoom_slider,
+            zoom_field,
+            zoom_field_shown: 1.0,
             snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
             _subscriptions: subscriptions,
             session_slot: crate::session_store::Slot::new(),
@@ -229,6 +246,10 @@ impl Workspace {
                 cx.notify();
             });
         }
+        self.zoom_field.update(cx, |field, cx| {
+            field.set_colors(p.on_secondary_container, Palette::alpha(p.on_secondary_container, 0.6), p.primary);
+            cx.notify();
+        });
     }
 
     // ---- Tabs ---------------------------------------------------------------
@@ -1175,7 +1196,6 @@ impl Workspace {
     fn mode_bar(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
-        let zoom = self.current().map(|view| view.read(cx).shown_zoom()).unwrap_or(1.0);
         let scale = crate::theme::interface_scale() as f32;
         let compact = width < 930.0 * scale;
         let stacked = width < 600.0 * scale;
@@ -1204,7 +1224,6 @@ impl Workspace {
             };
             modes = modes.child(pill);
         }
-        let percent = format!("{}%", (zoom * 100.0).round());
         let locked = crate::reading::centered();
         let zoom_bar = div().flex_none()
             .ui_row()
@@ -1214,21 +1233,29 @@ impl Workspace {
             .when(!compact, |d| d.child(div().w(px(if width < 1060.0 * scale { 128.0 } else { 170.0 })).child(gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider))))
             .child(crate::chrome::icon_button("zoom-in", "Plus", crate::i18n::tr("Zoom in"), &p, crate::chrome::act(cx, |this, window, cx| this.zoom(1, window, cx))))
             .child(
+                // GTK's editable percentage: type 40–300 and press Enter
+                // (or leave the field); a double-click resets to 100 %.
                 div()
-                    .id("zoom-reset")
+                    .id("zoom-percent")
                     .h(px(40.0))
                     // Keep the slider stationary when the percentage changes digits.
                     .w(crate::theme::ui(92.0))
+                    .px(px(8.0))
                     .ui_row()
                     .items_center()
-                    .justify_center()
+                    .relative()
                     .rounded(px(12.0))
                     .bg(p.secondary_container)
                     .text_color(p.on_secondary_container)
-                    .cursor_pointer()
                     .hover(|s| s.opacity(0.9))
-                    .child(percent)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.zoom_reset(window, cx))),
+                    .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr("Zoom percentage").into())).into())
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                        if event.click_count >= 2 {
+                            this.zoom_reset(window, cx);
+                        }
+                    }))
+                    .child(self.zoom_field.clone())
+                    .child(crate::focus_ring::field(&self.zoom_field, 12.0, cx)),
             )
             .when(width >= 900.0 * scale, |d| d.child(crate::chrome::icon_button(
                 "center-lock", if locked { "Lock" } else { "LockOpen" },
@@ -1254,6 +1281,41 @@ impl Workspace {
             .into_any_element()
     }
 
+    fn zoom_field_event(&mut self, _: &Entity<TextField>, event: &FieldEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            FieldEvent::Submit { .. } => self.commit_zoom_field(window, cx),
+            FieldEvent::Escape => {
+                // Drop what was typed and give the keys back to the note
+                // (the blur then commits the unchanged value: a no-op).
+                let zoom = self.current().map(|view| view.read(cx).shown_zoom()).unwrap_or(1.0);
+                let label = crate::zoom::label(zoom);
+                self.zoom_field.update(cx, |field, cx| field.show_text(&label, cx));
+                self.focus_note(window, cx);
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// Apply a typed 40–300 % (GTK's `update`); anything else, or a value
+    /// the zoom already shows, leaves the zoom alone. The field then shows
+    /// the zoom as it is.
+    fn commit_zoom_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.zoom_field.read(cx).text.clone();
+        if let (Some(zoom), Some(view)) = (crate::zoom::parse_percent(&typed), self.current().cloned()) {
+            // Leaving the field without typing must not round a pinched
+            // 123.4 % to 123 %.
+            let current = view.read(cx).shown_zoom();
+            if crate::zoom::parse_percent(&crate::zoom::label(current)) != Some(zoom) {
+                view.update(cx, |view, cx| view.slider_zoom(zoom, true, cx));
+                self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));
+            }
+        }
+        // Rewritten on the next frame from the zoom itself.
+        self.zoom_field_shown = -1.0;
+        cx.notify();
+    }
+
     fn zoom_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.current().cloned() {
             view.update(cx, |view, cx| {
@@ -1261,6 +1323,7 @@ impl Workspace {
             });
             self.zoom_slider.update(cx, |slider, cx| slider.set_value(1.0, window, cx));
         }
+        self.zoom_field_shown = -1.0;
         cx.notify();
     }
 
@@ -1649,6 +1712,13 @@ impl Render for Workspace {
             };
             if (shown - zoom).abs() > 0.001 {
                 self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));
+            }
+            // And the percentage field, whenever the zoom changed (GTK's
+            // value-changed handler sets the entry's text).
+            if (self.zoom_field_shown - zoom).abs() > 0.0005 {
+                self.zoom_field_shown = zoom;
+                let label = crate::zoom::label(zoom);
+                self.zoom_field.update(cx, |field, cx| field.show_text(&label, cx));
             }
         }
         // Move an overlay, never reflow a long document on every animation frame.

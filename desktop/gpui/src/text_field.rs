@@ -64,6 +64,9 @@ pub struct TextField {
     pub muted: Hsla,
     pub accent: Hsla,
     pub size: f32,
+    /// Text centred in the field (the zoom percentage, as GTK's
+    /// `xalign(0.5)`), not from its left edge.
+    pub centered: bool,
 }
 
 impl TextField {
@@ -82,6 +85,7 @@ impl TextField {
             muted: gpui::hsla(0., 0., 0.4, 1.),
             accent: gpui::blue(),
             size: 15.0,
+            centered: false,
         }
     }
 
@@ -199,7 +203,8 @@ impl EntityInputHandler for TextField {
     fn bounds_for_range(&mut self, range: Range<usize>, bounds: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
         let line = self.line.as_ref()?;
         let start = self.from16(range.start);
-        Some(Bounds::new(point(bounds.left() + line.x_for_index(start), bounds.top()), size(px(2.0), bounds.size.height)))
+        let left = self.bounds.map_or(bounds.left(), |shown| shown.left());
+        Some(Bounds::new(point(left + line.x_for_index(start), bounds.top()), size(px(2.0), bounds.size.height)))
     }
     fn character_index_for_point(&mut self, at: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
         Some(self.to16(self.index_at(at)))
@@ -311,7 +316,8 @@ struct FieldElement {
 
 impl Element for FieldElement {
     type RequestLayoutState = ();
-    type PrepaintState = (Option<ShapedLine>, Option<gpui::PaintQuad>, Option<gpui::PaintQuad>);
+    /// The shaped line, selection, caret and where the text starts.
+    type PrepaintState = (Option<ShapedLine>, Option<gpui::PaintQuad>, Option<gpui::PaintQuad>, Pixels);
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -337,20 +343,21 @@ impl Element for FieldElement {
         };
         let run = TextRun { len: text.len(), font, color, background_color: None, underline: None, strikethrough: None };
         let line = window.text_system().shape_line(text, px(field.size), &[run], None);
+        let left = if field.centered { bounds.left() + ((bounds.size.width - line.width) / 2.0).max(px(0.0)) } else { bounds.left() };
         let top = bounds.top() + (bounds.size.height - px(field.size * 1.3)) / 2.0;
         let height = px(field.size * 1.3);
         let (selection, caret) = if field.text.is_empty() {
-            (None, Some(fill(Bounds::new(point(bounds.left(), top), size(px(2.0), height)), field.accent)))
+            (None, Some(fill(Bounds::new(point(left, top), size(px(2.0), height)), field.accent)))
         } else if field.selection.is_empty() {
             let x = line.x_for_index(field.caret());
-            (None, Some(fill(Bounds::new(point(bounds.left() + x, top), size(px(2.0), height)), field.accent)))
+            (None, Some(fill(Bounds::new(point(left + x, top), size(px(2.0), height)), field.accent)))
         } else {
             let mut tint = field.accent;
             tint.a = 0.25;
             let (a, b) = (line.x_for_index(field.selection.start), line.x_for_index(field.selection.end));
-            (Some(fill(Bounds::from_corners(point(bounds.left() + a, top), point(bounds.left() + b, top + height)), tint)), None)
+            (Some(fill(Bounds::from_corners(point(left + a, top), point(left + b, top + height)), tint)), None)
         };
-        (Some(line), selection, caret)
+        (Some(line), selection, caret, left)
     }
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), prepaint: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
         let focus = self.field.read(cx).focus.clone();
@@ -361,7 +368,8 @@ impl Element for FieldElement {
         let size_px = self.field.read(cx).size;
         let line = prepaint.0.take().unwrap();
         let top = bounds.top() + (bounds.size.height - px(size_px * 1.3)) / 2.0;
-        let _ = line.paint(point(bounds.left(), top), px(size_px * 1.3), gpui::TextAlign::Left, None, window, cx);
+        let left = prepaint.3;
+        let _ = line.paint(point(left, top), px(size_px * 1.3), gpui::TextAlign::Left, None, window, cx);
         if focus.is_focused(window) {
             if let Some(caret) = prepaint.2.take() {
                 window.paint_quad(caret);
@@ -369,7 +377,9 @@ impl Element for FieldElement {
         }
         self.field.update(cx, |field, _| {
             field.line = Some(line);
-            field.bounds = Some(bounds);
+            // Where the text starts, for clicks (`index_at`) and the
+            // input method's caret box.
+            field.bounds = Some(Bounds::new(point(left, bounds.top()), bounds.size));
         });
     }
 }
