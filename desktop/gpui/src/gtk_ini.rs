@@ -31,6 +31,7 @@ pub const KEYS: &[(&str, &str, &str, Kind)] = &[
     ("latexAutofix", "Reading", "LatexAutofix", Kind::Bool),
     ("break_equations", "Reading", "BreakEquations", Kind::Bool),
     ("zoomOutReflow", "Reading", "ZoomOutReflow", Kind::Bool),
+    ("zoom", "Reading", "Zoom", Kind::Number),
     ("autosave", "Writing", "Autosave", Kind::Bool),
     ("spellCheck", "Writing", "SpellCheck", Kind::Bool),
     ("grammarCheck", "Writing", "GrammarCheck", Kind::Bool),

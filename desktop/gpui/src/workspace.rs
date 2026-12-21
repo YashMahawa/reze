@@ -1934,7 +1934,10 @@ impl Render for Workspace {
                 self.window_title = title.into_owned();
             }
         }
-        // The zoom slider shows this tab's zoom.
+        // The zoom slider shows this tab's zoom, the one all tabs share.
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, _| view.follow_zoom());
+        }
         if let Some(zoom) = self.current().map(|view| view.read(cx).shown_zoom()) {
             let shown = match self.zoom_slider.read(cx).value() {
                 gpui_material_components::SliderValue::Single(value) => value,
@@ -2670,7 +2673,8 @@ impl Workspace {
         let view = cx.new(|cx| {
             let mut view = NoteView::new(None, text, None, Mode::Read, palette, cx);
             view.show_step(0, step, cx);
-            view.slider_zoom(1.45, true, cx);
+            // Set directly: a slide's zoom is its own, never the shared one.
+            view.zoom = 1.45;
             view.presenter_owner = Some(owner.clone());
             view
         });

@@ -49,9 +49,70 @@ pub fn parse_percent(text: &str) -> Option<f32> {
     (40..=300).contains(&value).then(|| f32::from(value) / 100.0)
 }
 
+/// The saved key, GTK's `[Reading] Zoom` (a percentage).
+pub const KEY: &str = "zoom";
+
+/// A saved percentage as a zoom factor; 100 % when unset or out of range.
+fn from_saved(value: Option<f64>) -> f32 {
+    value.filter(|percent| (40.0..=300.0).contains(percent)).map_or(1.0, |percent| (percent / 100.0) as f32)
+}
+
+thread_local! {
+    /// The one reading zoom and how often it has changed (GTK's `shared`
+    /// adjustment).
+    static SHARED: std::cell::Cell<Option<(f32, u64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The zoom every note shows, and its change count: a note takes the zoom
+/// again only when the count moved.
+pub fn shared() -> (f32, u64) {
+    SHARED.with(|slot| {
+        slot.get().unwrap_or_else(|| {
+            // Tests never read the writer's own settings.
+            let saved = if cfg!(test) { None } else { crate::theme::load()[KEY].as_f64() };
+            let first = (from_saved(saved), 0);
+            slot.set(Some(first));
+            first
+        })
+    })
+}
+
+/// A note settled on `zoom`: the others follow. The new change count, or
+/// `None` when it was the zoom already.
+pub fn share(zoom: f32) -> Option<u64> {
+    let (current, count) = shared();
+    if (current - zoom).abs() < 0.0005 {
+        return None;
+    }
+    SHARED.with(|slot| slot.set(Some((zoom, count + 1))));
+    Some(count + 1)
+}
+
+/// Write the zoom out, unless it has changed again since change `count`.
+pub fn save_if_still(count: u64) {
+    let (zoom, now) = shared();
+    if now == count && !cfg!(test) {
+        let percent = (f64::from(zoom) * 1000.0).round() / 10.0;
+        if let Err(error) = crate::theme::save(KEY, serde_json::json!(percent)) {
+            log::warn!("could not keep the zoom: {error}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_zoom_is_shared_and_read_as_gtk_saves_it() {
+        assert_eq!(from_saved(Some(125.0)), 1.25);
+        assert_eq!(from_saved(Some(20.0)), 1.0);
+        assert_eq!(from_saved(None), 1.0);
+        let (_, before) = shared();
+        assert_eq!(share(1.5), Some(before + 1));
+        assert_eq!(share(1.5), None);
+        assert_eq!(shared(), (1.5, before + 1));
+    }
 
     #[test]
     fn typed_percentages_commit_only_inside_the_range() {

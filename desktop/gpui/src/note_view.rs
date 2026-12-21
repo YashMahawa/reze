@@ -386,6 +386,8 @@ pub struct NoteView {
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
     preview_zoom: Option<f32>,
+    /// The shared zoom's change count this note has taken.
+    zoom_generation: u64,
     wheel_settle: Option<Task<()>>,
     pinch_start: Option<f32>,
     display: Option<(Bounds<Pixels>, f32, f32)>,
@@ -513,7 +515,8 @@ impl NoteView {
             workspace_root: None,
             autosave: None,
             disk: None,
-            zoom: 1.0,
+            zoom: crate::zoom::shared().0,
+            zoom_generation: crate::zoom::shared().1,
             preview_zoom: None,
             wheel_settle: None,
             pinch_start: None,
@@ -1923,11 +1926,38 @@ impl NoteView {
         self.pinch_start = None;
         if commit {
             self.preview_zoom = None;
-            self.zoom = zoom;
+            self.commit_zoom(zoom, cx);
         } else {
             self.preview_zoom = (zoom != self.zoom).then_some(zoom);
         }
         cx.notify();
+    }
+
+    /// Settle on `zoom` and share it: every tab and window shows it, and it
+    /// is saved 700 ms after the last change (GTK's `zoom::shared`). A
+    /// presented slide keeps its own.
+    fn commit_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        self.zoom = zoom;
+        if self.presenter_owner.is_some() {
+            return;
+        }
+        let Some(count) = crate::zoom::share(zoom) else { return };
+        self.zoom_generation = count;
+        cx.refresh_windows();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(Duration::from_millis(700)).await;
+            cx.update(|_| crate::zoom::save_if_still(count));
+        })
+        .detach();
+    }
+
+    /// Take the zoom another tab or window settled on since this one looked.
+    pub fn follow_zoom(&mut self) {
+        let (zoom, count) = crate::zoom::shared();
+        if count != self.zoom_generation && self.presenter_owner.is_none() && self.preview_zoom.is_none() {
+            self.zoom_generation = count;
+            self.zoom = zoom;
+        }
     }
 
     fn text_size(&self) -> f32 {
@@ -2512,7 +2542,7 @@ impl NoteView {
             }
             Ended | Cancelled => {
                 let Some(start) = self.pinch_start.take() else { return };
-                let zoom = if matches!(event.phase, Cancelled) { start } else { snap_zoom(self.shown_zoom()) };
+                let zoom = if matches!(event.phase, Cancelled) { start } else { snap_zoom(start, self.shown_zoom()) };
                 self.slider_zoom(zoom, true, cx);
             }
             _ => {}
@@ -2536,8 +2566,9 @@ impl NoteView {
                 self.wheel_settle = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(Duration::from_millis(130)).await;
                     let _ = this.update(cx, |view, cx| {
-                        view.zoom = snap_zoom(view.shown_zoom());
+                        let zoom = snap_zoom(view.zoom, view.shown_zoom());
                         view.preview_zoom = None;
+                        view.commit_zoom(zoom, cx);
                         cx.notify();
                     });
                 }));
@@ -3758,6 +3789,7 @@ impl Element for PageElement {
                 view.display = Some((frame, scale, height));
             }
             view.settle_slide(kind, window, _cx);
+            view.follow_zoom();
             let pane_width = f32::from(bounds.size.width);
             let auto_fit = view.presenter_owner.is_some() && view.fit_presenter;
             if auto_fit {
@@ -4226,8 +4258,10 @@ pub(crate) fn pinch_delta(start: f32, current: f32, delta: f32) -> f32 {
     current + start * delta
 }
 
-fn snap_zoom(zoom: f32) -> f32 {
-    if (0.97..=1.03).contains(&zoom) { 1.0 } else { zoom }
+/// GTK's `snap`: a wheel or pinch that started elsewhere settles on 100 %
+/// when it ends close to it; small steps away from 100 % are never held.
+fn snap_zoom(from: f32, zoom: f32) -> f32 {
+    if (from - 1.0).abs() > 0.005 && (zoom - 1.0).abs() < 0.03 { 1.0 } else { zoom }
 }
 
 /// `line` with its task box ticked or unticked, or `None` when it is not
@@ -4283,9 +4317,10 @@ fn pinch_zoom_is_rate_independent_and_snaps_near_default() {
     }
     assert!((zoom - pinch_delta(1.5, 1.5, 0.2)).abs() < 0.0001);
     assert!((pinch_delta(1.5, zoom, -0.2) - 1.5).abs() < 0.0001);
-    assert_eq!(snap_zoom(1.02), 1.0);
-    assert_eq!(snap_zoom(0.98), 1.0);
-    assert_eq!(snap_zoom(1.15), 1.15);
+    assert_eq!(snap_zoom(1.5, 1.02), 1.0);
+    assert_eq!(snap_zoom(0.5, 0.98), 1.0);
+    assert_eq!(snap_zoom(1.0, 1.02), 1.02);
+    assert_eq!(snap_zoom(1.5, 1.15), 1.15);
 }
 
 #[test]
