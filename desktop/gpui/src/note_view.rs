@@ -1485,13 +1485,14 @@ impl NoteView {
 
     /// GTK's autosave: a note with a file is written 900 ms after its last edit.
     fn schedule_autosave(&mut self, cx: &mut Context<Self>) {
+        self.autosave = None;
         if self.path.is_none() || self.conflict.is_some() || !crate::settings::autosave() {
             return;
         }
         self.autosave = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(900)).await;
             let _ = this.update(cx, |view, cx| {
-                if view.dirty() {
+                if view.dirty() && crate::settings::autosave() {
                     if let Err(error) = view.save(cx) {
                         eprintln!("reze: autosave failed: {error:#}");
                     }

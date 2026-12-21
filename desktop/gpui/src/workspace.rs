@@ -17,6 +17,7 @@ use gpui::{
 
 use crate::actions::*;
 use crate::motion;
+use reze_services::unsaved;
 use crate::note_view::{Mode, NoteEvent, NoteView};
 use crate::palette::Palette;
 use crate::text_field::{FieldEvent, TextField};
@@ -331,21 +332,42 @@ impl Workspace {
             return;
         }
         let view = self.tabs[index].clone();
-        let (dirty, has_path) = {
-            let view = view.read(cx);
-            (view.dirty(), view.path.is_some())
-        };
-        if dirty && !has_path && !view.read(cx).text.trim().is_empty() {
-            // An Untitled note with words: GTK asks before they're lost.
+        if self.close_prompt.is_some() {
+            return;
+        }
+        if !self.flush_for_close(&view, window, cx) {
             self.active = index;
+            window.focus(&self.focus, cx);
             self.close_prompt = Some(view);
             cx.notify();
             return;
         }
-        if dirty && has_path {
-            // Unsaved edits of a note with a file are saved on close, as autosave would.
-            let _ = view.update(cx, |view, cx| view.save(cx));
+        self.remove_tab(index, window, cx);
+    }
+
+    fn flush_for_close(&mut self, view: &Entity<NoteView>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let note = view.read(cx);
+        if !needs_close_prompt(note.dirty(), note.path.is_some(), note.text.trim().is_empty()) {
+            return true;
         }
+        if !may_autosave_on_close(note.path.is_some(), crate::settings::autosave()) {
+            return false;
+        }
+        self.save_existing(view, window, cx)
+    }
+
+    fn save_existing(&mut self, view: &Entity<NoteView>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match view.update(cx, |view, cx| view.save(cx)) {
+            Ok(()) => true,
+            Err(error) => {
+                self.notify_text(crate::i18n::trf("Could not save note. {error}", &[("error", &error.to_string())]), window, cx);
+                false
+            }
+        }
+    }
+
+    fn remove_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let view = &self.tabs[index];
         if let Some(path) = view.read(cx).path.clone() {
             crate::closed_tabs::closed(path);
         }
@@ -359,24 +381,36 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The answer to "Save changes to Untitled?": 0 cancel, 1 don't save, 2 save.
-    fn finish_close_prompt(&mut self, choice: u8, window: &mut Window, cx: &mut Context<Self>) {
+    fn finish_close_prompt(&mut self, choice: unsaved::Choice, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.close_prompt.take() else { return };
         cx.notify();
-        let Some(index) = self.tabs.iter().position(|tab| *tab == view) else { return };
-        match choice {
-            2 => {
-                // A close in progress goes on once the Save dialog saves.
-                self.active = index;
-                self.save_as(window, cx);
+        let Some(index) = self.tabs.iter().position(|tab| *tab == view) else {
+            self.closing = None;
+            return;
+        };
+        self.activate(index, window, cx);
+        match unsaved::step(choice, view.read(cx).path.is_none()) {
+            unsaved::Step::SaveAs => self.choose_save_path(true, window, cx),
+            unsaved::Step::Save => {
+                if self.save_existing(&view, window, cx) {
+                    self.saved_for_close(&view, window, cx);
+                } else {
+                    self.closing = None;
+                }
             }
-            1 => {
-                // Clean now, so closing doesn't ask again.
-                view.update(cx, |view, _| view.saved_text = view.text.clone());
-                self.close_tab(index, window, cx);
+            unsaved::Step::Close => {
+                self.remove_tab(index, window, cx);
                 self.continue_close(window, cx);
             }
-            _ => self.closing = None,
+            unsaved::Step::Stay => self.closing = None,
+        }
+    }
+
+    fn saved_for_close(&mut self, view: &Entity<NoteView>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.closing.is_some() {
+            self.continue_close(window, cx);
+        } else if let Some(index) = self.tabs.iter().position(|tab| tab == view) {
+            self.remove_tab(index, window, cx);
         }
     }
 
@@ -391,27 +425,17 @@ impl Workspace {
             self.closing = Some(closing);
             return false;
         }
-        // Drain the pending 900 ms autosaves: a note with a file is written
-        // now, as autosave (and closing its tab) would.
-        for tab in &self.tabs {
-            let pending = {
-                let view = tab.read(cx);
-                view.dirty() && view.path.is_some()
-            };
-            if pending {
-                if let Err(error) = tab.update(cx, |view, cx| view.save(cx)) {
-                    eprintln!("reze: could not save before closing: {error:#}");
-                }
+        // Stop at the first unsaved tab. Cancelling must leave later
+        // notes alone, especially when the writer disabled autosave.
+        for index in 0..self.tabs.len() {
+            let tab = self.tabs[index].clone();
+            if self.flush_for_close(&tab, window, cx) {
+                continue;
             }
-        }
-        let unsaved = self.tabs.iter().position(|tab| {
-            let view = tab.read(cx);
-            needs_close_prompt(view.dirty(), view.path.is_some(), view.text.trim().is_empty())
-        });
-        if let Some(index) = unsaved {
             self.closing = Some(closing);
             self.activate(index, window, cx);
-            self.close_prompt = Some(self.tabs[index].clone());
+            window.focus(&self.focus, cx);
+            self.close_prompt = Some(tab);
             cx.notify();
             return false;
         }
@@ -727,12 +751,14 @@ impl Workspace {
             self.save_as(window, cx);
             return;
         }
-        if let Err(error) = view.update(cx, |view, cx| view.save(cx)) {
-            eprintln!("reze: could not save: {error:#}");
-        }
+        self.save_existing(&view, window, cx);
     }
 
     fn save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose_save_path(false, window, cx);
+    }
+
+    fn choose_save_path(&mut self, close_after_save: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.current().cloned() else { return };
         let directory = view.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.folder.clone()).or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
         let name = view.read(cx).path.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled.md".into());
@@ -744,20 +770,20 @@ impl Workspace {
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 let saved = path.is_some_and(|path| {
-                    view.update(cx, |view, cx| match view.save_as(path, cx) {
+                    match view.update(cx, |view, cx| view.save_as(path, cx)) {
                         Ok(()) => true,
                         Err(error) => {
-                            eprintln!("reze: could not save: {error:#}");
+                            this.notify_text(crate::i18n::trf("Could not save note. {error}", &[("error", &error.to_string())]), window, cx);
                             false
                         }
-                    })
+                    }
                 });
-                // GTK closes only on a successful save; a cancelled or
-                // failed one ends the close in progress.
-                if saved {
-                    this.continue_close(window, cx);
-                } else {
-                    this.closing = None;
+                if close_after_save {
+                    if unsaved::closes_after_save(saved) {
+                        this.saved_for_close(&view, window, cx);
+                    } else {
+                        this.closing = None;
+                    }
                 }
                 cx.notify();
             });
@@ -811,7 +837,7 @@ impl Workspace {
     fn finish_pdf_review(&mut self, choice: u8, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, options)) = self.pdf_review.take() else { return };
         cx.notify();
-        if choice == 0 {
+        if !matches!(choice, 1 | 2) {
             return;
         }
         if choice == 2 {
@@ -829,14 +855,14 @@ impl Workspace {
 
     fn close_prompt_modal(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let view = self.close_prompt.as_ref()?;
-        let title = format!("Save changes to {}?", view.read(cx).title());
+        let title = unsaved::title(crate::i18n::tr(unsaved::TITLE), &view.read(cx).title());
         Some(self.choice_modal(
             "close-prompt",
             title,
-            "Your words will be lost if you don't save them.",
-            [crate::i18n::tr("Cancel"), "Don't Save", "Save…"],
+            crate::i18n::tr(unsaved::BODY),
+            unsaved::BUTTONS.map(|button| crate::i18n::tr(button.label())),
             cx,
-            |this, choice, window, cx| this.finish_close_prompt(choice, window, cx),
+            |this, choice, window, cx| this.finish_close_prompt(unsaved::Choice::at(Some(choice.into())), window, cx),
         ))
     }
 
@@ -895,7 +921,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .bg(Palette::alpha(gpui::black(), 0.32))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| answer(this, 0, window, cx)))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| answer(this, u8::MAX, window, cx)))
             .child(
                 div()
                     .w(px(490.0))
@@ -2518,6 +2544,19 @@ impl Workspace {
 
 #[allow(dead_code)]
 fn unused(_: Hsla) {}
+
+fn may_autosave_on_close(has_path: bool, autosave: bool) -> bool {
+    has_path && autosave
+}
+
+#[test]
+fn close_respects_disabled_autosave_and_never_discards_a_failed_write() {
+    assert!(!may_autosave_on_close(true, false));
+    assert!(!may_autosave_on_close(false, true));
+    assert!(may_autosave_on_close(true, true));
+    assert!(!unsaved::closes_after_save(false));
+    assert_eq!(unsaved::Choice::at(Some(u8::MAX.into())), unsaved::Choice::Cancel);
+}
 
 /// Whether closing must ask about a tab, after the autosaves were drained:
 /// an Untitled note with words, or a note with a file that still couldn't
