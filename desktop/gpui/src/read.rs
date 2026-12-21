@@ -1439,7 +1439,18 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         on_primary: palette.on_primary,
         border: Palette::alpha(palette.outline, 0.75),
         muted: palette.muted,
+        em,
     };
+    // Pictures stop at GTK's card height, so a step reads as a slide.
+    let cap = crate::page::step_picture_height(em);
+    for item in &mut builder.page.items[first_item..] {
+        let scrolls = item.scrolls;
+        if let ItemKind::Figure { natural, view: Some(_), .. } = &mut item.kind {
+            if !scrolls && natural.1 > cap {
+                *natural = (natural.0 * cap / natural.1, cap);
+            }
+        }
+    }
     builder.item(ItemKind::StepNav(nav), builder.page.text.len()..builder.page.text.len(), 0.15 * em, 0.2 * em, 0.0);
     for item in &mut builder.page.items[first_item..] {
         if item.card != card {

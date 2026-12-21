@@ -70,7 +70,17 @@ pub struct StepNav {
     pub on_primary: Hsla,
     pub border: Hsla,
     pub muted: Hsla,
+    /// The reading size, for the inline picture height.
+    pub em: f32,
 }
+
+/// GTK's `PICTURE_HEIGHT`: a card's pictures stop at 360px at 18px text.
+pub fn step_picture_height(em: f32) -> f32 {
+    360.0 * em / 18.0
+}
+
+/// GTK's `INLINE_BESIDE`: a card puts a picture beside its text from here.
+const INLINE_BESIDE: f32 = 860.0;
 
 /// A step deck's heading tools (GTK's heading row): the "2 / 5" pill and
 /// the Present button at the card's top right. Over the deck's title row
@@ -764,6 +774,11 @@ impl Page {
             }
         }
         out.height = y + previous_below.min(24.0);
+        for (index, item) in self.items.iter().enumerate() {
+            if let ItemKind::StepNav(nav) = &item.kind {
+                out.arrange_step(self, index, nav, false, window);
+            }
+        }
         let bounds = self.card_spans();
         for (card, span) in bounds.into_iter().enumerate() {
             let Some((first, last, min_left, min_right)) = span else { continue };
@@ -967,8 +982,10 @@ fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPla
     let prev_color = if nav.current > 0 { nav.primary } else { Hsla { a: 0.45, ..nav.muted } };
     let next_color = if nav.current + 1 < nav.count { nav.on_primary } else { Hsla { a: 0.45, ..nav.muted } };
     let rtl = crate::i18n::rtl();
-    let mut prev = shape(nav.prev.clone(), prev_color);
-    let mut next = shape(nav.next.clone(), next_color);
+    // With GTK's chevrons, pointing the way each goes.
+    let (back, on) = if rtl { ("›", "‹") } else { ("‹", "›") };
+    let mut prev = shape(format!("{back}  {}", nav.prev).into(), prev_color);
+    let mut next = shape(format!("{}  {on}", nav.next).into(), next_color);
     let (button, compact, room) = step_space(width, f32::from(prev.width.max(next.width)));
     if compact {
         prev = shape(if rtl { "›" } else { "‹" }.into(), prev_color);
@@ -1684,7 +1701,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     let _ = counter.paint(at(cx_text, cy), px(f32::from(counter.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
                 } else {
                     for (dx, dy, dw, dh, target) in &placed_nav.dots {
-                        let color = if *target == nav.current { nav.primary } else { Hsla { a: 0.42, ..nav.muted } };
+                        let color = dot_color(*target, nav);
                         window.paint_quad(gpui::fill(Bounds::new(at(placed.x + dx, placed.y + dy), size(px(*dw), px(*dh))), color).corner_radii(px(*dh / 2.0)));
                     }
                 }
@@ -1967,6 +1984,15 @@ fn paint_callout_bar(bounds: Bounds<Pixels>, accent: Hsla, window: &mut Window) 
         gpui::Corners { top_right: round, bottom_right: round, ..Default::default() }
     };
     window.paint_quad(gpui::fill(bar, accent).corner_radii(corners));
+}
+
+/// A step dot: the current one, the ones gone by (GTK's `.done`), the rest.
+pub(crate) fn dot_color(target: usize, nav: &StepNav) -> Hsla {
+    match target.cmp(&nav.current) {
+        std::cmp::Ordering::Equal => nav.primary,
+        std::cmp::Ordering::Less => Hsla { a: 0.45, ..nav.primary },
+        std::cmp::Ordering::Greater => Hsla { a: 0.32, ..nav.muted },
+    }
 }
 
 pub fn scrub_step(fraction: f32, count: usize, rtl: bool) -> usize {

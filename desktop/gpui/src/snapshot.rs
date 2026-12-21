@@ -307,7 +307,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                     label(&mut svg, counter, x + placed.width / 2.0, nav.muted);
                 }
                 for &(dx, dy, dw, dh, index) in &layout.dots {
-                    rect(&mut svg, x + dx, placed.y + dy, dw, dh, if index == nav.current { nav.primary } else { Hsla { a: 0.42, ..nav.muted } }, dh / 2.0);
+                    rect(&mut svg, x + dx, placed.y + dy, dw, dh, crate::page::dot_color(index, nav), dh / 2.0);
                 }
             }
             (Placed::Table { columns, rows }, ItemKind::Table(table)) => table_shape(&mut svg, table, columns, rows, x, placed.y, ink),

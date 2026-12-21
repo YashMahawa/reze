@@ -6,12 +6,31 @@ fn beside(width: f32, aspect: f32, chars: usize) -> bool {
     width >= 600.0 && chars > 0 && aspect < 2.0 && (aspect < 1.45 || chars >= 220)
 }
 
+fn beside_inline(width: f32, aspect: f32, chars: usize) -> bool {
+    width >= INLINE_BESIDE && aspect < 1.45 && chars >= 40
+}
+
+#[test]
+fn inline_cards_take_tall_pictures_beside_their_text_when_wide() {
+    assert!(beside_inline(900.0, 1.0, 40));
+    assert!(!beside_inline(800.0, 1.0, 40));
+    assert!(!beside_inline(900.0, 1.5, 40));
+    assert!(!beside_inline(900.0, 1.0, 39));
+}
+
 impl PageLayout {
     pub fn present(&mut self, page: &Page, window: &mut Window) {
         let Some((nav, spec)) = page.items.iter().enumerate().find_map(|(i, item)| match &item.kind {
             ItemKind::StepNav(spec) => Some((i, spec)),
             _ => None,
         }) else { return };
+        self.arrange_step(page, nav, spec, true, window);
+    }
+
+    /// Put a step's picture beside its text: the presenter's rule when
+    /// `presenting`, else GTK's inline card (a wide card, a tall or square
+    /// picture and something to say).
+    pub(super) fn arrange_step(&mut self, page: &Page, nav: usize, spec: &StepNav, presenting: bool, window: &mut Window) {
         let end = nav - 1; // separator before the navigation row
         let start = end - spec.body_items;
         let body = &page.items[start..end];
@@ -39,12 +58,20 @@ impl PageLayout {
         if media.is_empty() || prose.is_empty() { return; }
         let left = body[0].left;
         let room = self.width - left - body[0].right;
-        let columns = beside(room, aspect, chars);
-        if !columns && media.iter().copied().eq(start..start + media.len()) { return; }
-        let top = self.items[start].y;
-        let previous_bottom = self.items[end - 1].y + self.items[end - 1].height;
-        let gap = 24.0;
-        let media_width = if columns { (room - gap) * 0.58 } else { room };
+        let columns = if presenting { beside(room, aspect, chars) } else { beside_inline(room, aspect, chars) };
+        if !columns && (!presenting || media.iter().copied().eq(start..start + media.len())) { return; }
+        // Whatever the items' places now (an inline card may already be
+        // side by side).
+        let top = self.items[start..end].iter().map(|item| item.y).fold(f32::MAX, f32::min);
+        let previous_bottom = self.items[start..end].iter().map(|item| item.y + item.height).fold(0.0, f32::max);
+        let gap = if presenting { 24.0 } else { 28.0 };
+        let beside_width = if presenting {
+            (room - gap) * 0.58
+        } else {
+            // As wide as the picture shows at the card's picture height.
+            (step_picture_height(spec.em) * aspect + 24.0).clamp(room * 0.22, room * 0.5)
+        };
+        let media_width = if columns { beside_width } else { room };
         let text_width = if columns { room - gap - media_width } else { room };
         let text_x = if columns { left + media_width + gap } else { left };
         let mut stack = |indices: &[usize], x: f32, width: f32, mut y: f32| {
