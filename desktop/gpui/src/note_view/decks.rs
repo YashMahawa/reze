@@ -157,6 +157,7 @@ impl NoteView {
             }
             let page = scratch.measure_step(&deck, neighbor);
             let mut layout = page.layout(width, window);
+            if owner.is_some() { layout.present(&page, window); }
             // Keep the shorter neighbour's navigation below the clip.
             if let Some(track) = pane.tracks.0.get(&swipe.deck) {
                 if let Some(rule) = layout.items.len().checked_sub(2) {

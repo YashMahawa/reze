@@ -2049,7 +2049,9 @@ impl NoteView {
                 }
                 None => pane.page.layout_with_room(width, room, window, &[], Vec::new()),
             };
-            if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
+            if self.presenter_owner.is_some() {
+                layout.present(&pane.page, window);
+            } else if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
                 let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
                 sizing.zoom = self.zoom;
                 sizing.column = key.breaks as f32;

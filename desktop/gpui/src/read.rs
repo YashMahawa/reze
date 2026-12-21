@@ -1323,8 +1323,10 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         look.color = palette.heading;
         text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.55 * em);
     }
+    let start = builder.page.items.len();
     let blocks = smd_document::rich_presentation_html(&step.body);
     render_blocks(builder, &blocks, card);
+    let body_items = builder.page.items.len() - start;
     // The steps either side: their formulas, diagrams and pictures queue
     // behind this one's, so Next and Previous show them drawn (as GTK
     // preloads its neighbouring slides).
@@ -1336,6 +1338,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     builder.card = card;
     builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.5) }, builder.page.text.len()..builder.page.text.len(), 0.85 * em, 0.65 * em, 0.0);
     let nav = crate::page::StepNav {
+        body_items,
         deck: number,
         current,
         count,

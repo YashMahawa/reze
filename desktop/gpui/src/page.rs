@@ -56,6 +56,7 @@ const FIGURE_COPY_INSET: f32 = 10.0;
 
 #[derive(Clone)]
 pub struct StepNav {
+    pub body_items: usize,
     pub deck: usize,
     pub current: usize,
     pub count: usize,
@@ -550,9 +551,12 @@ fn clip_across(rect: (f32, f32, f32, f32), left: f32, right: f32) -> Option<(f32
     (end > start).then_some((start, y, end - start, h))
 }
 
+mod presenter;
+
 /// A page laid out at a width.
 #[derive(Default)]
 pub struct PageLayout {
+    pub(crate) slide: bool,
     pub width: f32,
     pub height: f32,
     pub items: Vec<PlacedItem>,
@@ -987,7 +991,7 @@ impl PageLayout {
     /// The wide block (one wider than the column) under page point `at`,
     /// its indicator's room included.
     pub fn wide_at(&self, at: Point<f32>) -> Option<usize> {
-        let index = self.item_at(at.y)?;
+        let index = self.item_at_point(at)?;
         let placed = &self.items[index];
         let inside = at.y >= placed.y && at.y <= placed.y + placed.height && at.x >= placed.x && at.x <= placed.x + placed.width;
         (inside && placed.overflow() > 0.0).then_some(index)
@@ -1008,6 +1012,7 @@ impl PageLayout {
 
     /// The item under page point `at` (or the nearest one above it).
     pub fn item_at(&self, y: f32) -> Option<usize> {
+        if self.slide { return self.nearest_slide_item(point(self.width / 2.0, y)); }
         if self.items.is_empty() {
             return None;
         }
@@ -1035,6 +1040,11 @@ impl PageLayout {
     /// Page items are ordered by vertical position, even when Markdown
     /// source ranges are out of order (figures and tables).
     pub fn visible_items(&self, top: f32, bottom: f32) -> Range<usize> {
+        if self.slide {
+            let visible = |item: &PlacedItem| item.y + item.height >= top && item.y <= bottom;
+            let Some(first) = self.items.iter().position(visible) else { return 0..0 };
+            return first..self.items.iter().rposition(visible).unwrap() + 1;
+        }
         let first = self.items.partition_point(|item| item.y + item.height < top);
         let after = self.items.partition_point(|item| item.y <= bottom);
         first..after.max(first)
@@ -1042,7 +1052,7 @@ impl PageLayout {
 
     /// The text offset at page point `at`.
     pub fn offset_at(&self, page: &Page, at: Point<f32>) -> usize {
-        let Some(index) = self.item_at(at.y) else { return 0 };
+        let Some(index) = self.item_at_point(at) else { return 0 };
         let placed = &self.items[index];
         let item = &page.items[index];
         // In the block's own coordinates: a wide block's scroll undone.
@@ -1076,7 +1086,7 @@ impl PageLayout {
 
     /// The link at page point `at`.
     pub fn link_at(&self, page: &Page, at: Point<f32>) -> Option<SharedString> {
-        let index = self.item_at(at.y)?;
+        let index = self.item_at_point(at)?;
         let placed = &self.items[index];
         if at.y < placed.y || at.y > placed.y + placed.height {
             return None;
@@ -1127,7 +1137,7 @@ impl PageLayout {
     /// its line reaches it (GTK: Read's box glyph and its gap; Live's box
     /// with 30 % slack, which the 1.3em column covers across).
     pub fn task_at(&self, page: &Page, at: Point<f32>, read: bool) -> Option<(usize, bool)> {
-        let index = self.item_at(at.y)?;
+        let index = self.item_at_point(at)?;
         let placed = &self.items[index];
         if at.y < placed.y || at.y > placed.y + placed.height {
             return None;
@@ -1166,7 +1176,7 @@ impl PageLayout {
 
     /// The code header control under `at`: Copy, Run, or the fold row.
     pub fn code_head_at(&self, page: &Page, at: Point<f32>) -> Option<CodeHit> {
-        let index = self.item_at(at.y)?;
+        let index = self.item_at_point(at)?;
         let (placed, item) = (&self.items[index], &page.items[index]);
         let (Placed::CodeHead(head), ItemKind::CodeHead(spec)) = (&placed.placed, &item.kind) else { return None };
         if at.y < placed.y || at.y > placed.y + placed.height {
@@ -1186,7 +1196,7 @@ impl PageLayout {
 
     /// The table under `at`, by item index.
     pub fn table_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
-        let index = self.item_at(at.y)?;
+        let index = self.item_at_point(at)?;
         let placed = &self.items[index];
         let Placed::Table { columns, rows } = &placed.placed else { return None };
         let width = columns.last().map_or(0.0, |(x, w)| x + w);
@@ -1212,7 +1222,7 @@ impl PageLayout {
     }
 
     pub fn scrub_at(&self, page: &Page, at: Point<f32>) -> Option<(usize, f32, f32, usize)> {
-        let index = self.item_at(at.y)?;
+        let index = self.item_at_point(at)?;
         let item = self.items.get(index)?;
         let (Placed::StepNav(layout), ItemKind::StepNav(nav)) = (&item.placed, &page.items.get(index)?.kind) else { return None };
         let (left, width) = layout.track?;
@@ -1233,7 +1243,7 @@ impl PageLayout {
 
     /// The picture or diagram (one the viewer opens) under `at`, by index.
     pub fn figure_index_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
-        let index = self.item_at(at.y)?;
+        let index = self.item_at_point(at)?;
         let placed = &self.items[index];
         if at.y < placed.y || at.y > placed.y + placed.height {
             return None;
@@ -1646,6 +1656,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         height: 100.0,
         items: vec![PlacedItem { x: 10.0, y: 50.0, width: 200.0, height: 48.0, placed: Placed::Text(vec![(0.0, text)]) }],
         cards: Vec::new(),
+        slide: false,
         shift: Default::default(),
     };
     let mut page = Page::default();
