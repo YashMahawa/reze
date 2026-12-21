@@ -77,8 +77,7 @@ impl Palette {
             .or_else(|| theme::code_background(&fallback, scheme))
             .map(color)
             .unwrap_or(surface_high);
-        let mut selection = primary;
-        selection.a = if dark { 0.38 } else { 0.24 };
+        let selection = Self::alpha(primary, selection_alpha(surface, primary, text));
         let mut find = pick("tertiary", 0x775a0b);
         find.a = 0.32;
         let pattern = theme_pattern(value, scheme);
@@ -122,6 +121,31 @@ impl Palette {
         let rgba = color.to_rgb();
         [(rgba.r * 255.0).round() as u8, (rgba.g * 255.0).round() as u8, (rgba.b * 255.0).round() as u8]
     }
+}
+
+/// GTK's `appearance::selection`: the strongest accent tint, up to 40%,
+/// that keeps body text at 4.5:1. GPUI paints the selection over the text,
+/// so it stays translucent and both text and paper are judged tinted.
+/// Never below 12%, so a selection always shows.
+fn selection_alpha(paper: Hsla, accent: Hsla, text: Hsla) -> f32 {
+    let channels = |color: Hsla| Palette::bytes(color).map(f64::from);
+    let (paper, accent, text) = (channels(paper), channels(accent), channels(text));
+    (3..=10)
+        .rev()
+        .map(|step| 0.04 * f64::from(step))
+        .find(|&alpha| {
+            let tint = |under: [f64; 3]| [0, 1, 2].map(|i| under[i] + (accent[i] - under[i]) * alpha);
+            crate::svg_theme::contrast(tint(text), tint(paper)) >= 4.5
+        })
+        .unwrap_or(0.12) as f32
+}
+
+#[test]
+fn selections_keep_text_readable() {
+    // Black on white takes a strong tint; a weak pairing keeps the floor.
+    let strong = selection_alpha(gpui::white(), color(0xc42424), gpui::black());
+    assert!(strong > 0.2 && strong <= 0.4 + 1e-6, "{strong}");
+    assert!((selection_alpha(gpui::white(), color(0xc42424), color(0x999999)) - 0.12).abs() < 1e-6);
 }
 
 fn theme_pattern(value: &Value, scheme: &str) -> Option<Pattern> {
