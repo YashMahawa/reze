@@ -165,7 +165,6 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             }
         }
     }
-    let mut code_fence: Option<(u8, usize)> = None;
     let lines: Vec<Range<usize>> = {
         let mut out = Vec::new();
         for (found, _) in source.match_indices('\n') {
@@ -184,11 +183,10 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     // (GTK's `Prepared::new`), not per line or per paint.
     let blocks = fenced_blocks(text, &spans);
     let syntax = syntax_ranges(text, &blocks);
-    let fences: Vec<Range<usize>> = if flavor == Flavor::Live {
-        blocks.iter().flat_map(|(_, fences)| fences.iter().cloned()).collect()
-    } else {
-        Vec::new()
-    };
+    let fences: Vec<Range<usize>> = blocks.iter().flat_map(|(_, fences)| fences.iter().cloned()).collect();
+    // Which lines are fenced code, as the parser sees it: quoted fences,
+    // fences in lists and longer ones too.
+    let code = code_ranges(text, &spans);
     let links = link_targets(text, &spans);
     for (line, line_spans) in lines.into_iter().zip(indexed) {
         if line.start < skip_until {
@@ -234,7 +232,9 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         }
         // A widget that starts here and is not being edited replaces its lines.
         if let Some(element) = elements.iter().find(|e| e.element.display() && !touches(&e.range)) {
-            if line.start == element.range.start || line_text[..element.range.start - line.start].trim().is_empty() {
+            // Only quote markers may come before it: a quoted table or
+            // formula is drawn too.
+            if line.start == element.range.start || line_text[..element.range.start - line.start].trim_start_matches([' ', '\t', '>']).is_empty() {
                 if let Some(mut item) = widget_item(&element.element, element.range.clone(), text, cx) {
                     // Keep blank source lines clickable without adding them
                     // on top of the figure's margins.
@@ -258,8 +258,8 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             }
         }
         let is_active = touches(&line);
-        let fence = step_fence(&mut code_fence, line_text);
-        let in_code = code_fence.is_some() || fence;
+        let in_code = overlaps_line(&code, &line);
+        let fence = overlaps_line(&fences, &line);
         // A rule line shows as a rule away from the caret.
         if flavor == Flavor::Live && !is_active && rules.iter().any(|r| r.start == line.start) {
             let mut item = Item::new(ItemKind::Rule { color: palette.outline }, line.clone());
@@ -339,10 +339,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             cuts.push(range.end.clamp(line.start, line.end));
         }
         // GTK's `code_fence`: Live keeps a fence line quiet, caret or not.
-        let quiet_fence = {
-            let at = fences.partition_point(|fence| fence.end < line.start);
-            fences.get(at).is_some_and(|fence| fence.start <= line.end)
-        };
+        let quiet_fence = fence && flavor == Flavor::Live;
         let task = smd_document::task_box(line_text).map(|(range, done)| (line.start + range.start..line.start + range.end, done));
         if let Some((range, _)) = &task {
             cuts.push(range.start);
@@ -488,83 +485,74 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     }
     // Code blocks get a well in Live.
     if flavor == Flavor::Live {
-        code_wells(&mut page, text, palette);
+        code_wells(&mut page, &code, palette);
     }
     page
 }
 
-/// A line's fence run: its character and length, when it starts (after at
-/// most three spaces) with three or more backticks or tildes.
-fn fence_run(line: &str) -> Option<(u8, usize, &str)> {
-    let body = line.trim_start_matches(' ');
-    if line.len() - body.len() > 3 {
-        return None;
-    }
-    let mark = *body.as_bytes().first()?;
-    if mark != b'`' && mark != b'~' {
-        return None;
-    }
-    let run = body.bytes().take_while(|byte| *byte == mark).count();
-    (run >= 3).then(|| (mark, run, &body[run..]))
+/// Fenced code blocks (sorted, disjoint byte ranges without their trailing
+/// newline), from the parser's code spans. Indented code is not one.
+fn code_ranges(text: &str, spans: &[smd_document::LiveSpan]) -> Vec<Range<usize>> {
+    spans
+        .iter()
+        .filter(|span| span.style == LiveStyle::Code)
+        .filter_map(|span| {
+            let block = text.get(span.bytes.clone())?;
+            let fence = block.trim_start_matches(' ');
+            (fence.starts_with("```") || fence.starts_with("~~~")).then(|| span.bytes.start..span.bytes.start + block.trim_end_matches(['\r', '\n']).len())
+        })
+        .collect()
 }
 
-/// CommonMark's fences, a line at a time: whether `line` opens or closes a
-/// fence given what is `open`. A fence closes only on the same character,
-/// at least as long, with nothing after it, so `~~~` inside a `~~~~` block
-/// is code, not a fence (GTK's parser agrees; a plain toggle did not).
-fn step_fence(open: &mut Option<(u8, usize)>, line: &str) -> bool {
-    let Some((mark, run, rest)) = fence_run(line.trim_end_matches(['\n', '\r'])) else { return false };
-    match *open {
-        None => {
-            // A backtick fence's info string may not hold a backtick.
-            if mark == b'`' && rest.contains('`') {
-                return false;
-            }
-            *open = Some((mark, run));
-            true
-        }
-        Some((open_mark, open_run)) if mark == open_mark && run >= open_run && rest.trim().is_empty() => {
-            *open = None;
-            true
-        }
-        Some(_) => false,
-    }
+/// Whether one of `ranges` (sorted, disjoint) reaches into `line`.
+fn overlaps_line(ranges: &[Range<usize>], line: &Range<usize>) -> bool {
+    let at = ranges.partition_point(|range| range.end <= line.start);
+    ranges.get(at).is_some_and(|range| range.start <= line.end)
 }
 
-#[test]
-fn fences_close_only_on_their_own_kind_and_length() {
-    let mut open = None;
-    let lines = ["~~~~", "four tildes", "~~~", "```", "~~~~ x", "~~~~~", "Out of code.", "```rust", "    ```", "````"];
-    let got: Vec<(bool, bool)> = lines.iter().map(|line| (step_fence(&mut open, line), open.is_some())).collect();
-    assert_eq!(got, [(true, true), (false, true), (false, true), (false, true), (false, true), (true, false), (false, false), (true, true), (false, true), (true, false)]);
-}
-
-/// Put each fenced block's lines (fences included) on a code card.
-fn code_wells(page: &mut Page, text: &str, palette: &Palette) {
-    let mut open: Option<usize> = None;
-    let mut state: Option<(u8, usize)> = None;
-    let mut index = 0;
-    while index < page.items.len() {
-        if !matches!(page.items[index].kind, ItemKind::Text(_)) {
-            index += 1;
+/// Put each fenced block's lines (fences included) on a code card, inside
+/// the quote or callout card it sits in (GTK's wells).
+fn code_wells(page: &mut Page, code: &[Range<usize>], palette: &Palette) {
+    // The open block's number in `code`, its card, and whether it is nested.
+    let mut open: Option<(usize, usize, bool)> = None;
+    for index in 0..page.items.len() {
+        let item = &page.items[index];
+        if !matches!(item.kind, ItemKind::Text(_)) {
             continue;
         }
-        let line = &text[page.items[index].source.clone()];
-        let fence = step_fence(&mut state, line);
-        if fence && open.is_none() {
-            if page.items[index].card.is_none() {
-                page.cards.push(Card { kind: CardKind::Code { fill: palette.code_bg, border: palette.code_border }, fill: palette.code_bg, parent: None });
-                open = Some(page.cards.len() - 1);
+        let at = code.partition_point(|block| block.end <= item.source.start);
+        if code.get(at).is_none_or(|block| block.start > item.source.end) {
+            continue;
+        }
+        // A step deck's rows stand for its whole fence: not a code well.
+        let mut cursor = item.card;
+        let mut deck = false;
+        while let Some(card) = cursor {
+            deck |= matches!(page.cards[card].kind, CardKind::StepDeck { .. });
+            cursor = page.cards[card].parent;
+        }
+        if deck {
+            continue;
+        }
+        let (card, nested) = match open {
+            Some((block, card, nested)) if block == at => (card, nested),
+            _ => {
+                let parent = item.card;
+                page.cards.push(Card { kind: CardKind::Code { fill: palette.code_bg, border: palette.code_border }, fill: palette.code_bg, parent });
+                let card = page.cards.len() - 1;
+                open = Some((at, card, parent.is_some()));
+                (card, parent.is_some())
             }
+        };
+        let item = &mut page.items[index];
+        item.card = Some(card);
+        if nested {
+            // Inset from the card around it.
+            item.left += crate::page::CARD_PAD;
+            item.right += crate::page::CARD_PAD;
+        } else {
+            item.left = 4.0;
         }
-        if let Some(card) = open {
-            page.items[index].card = Some(card);
-            page.items[index].left = 4.0;
-        }
-        if fence && open.is_some() && index > 0 && page.items[index - 1].card == open {
-            open = None;
-        }
-        index += 1;
     }
 }
 
@@ -610,7 +598,7 @@ fn fenced_blocks(text: &str, spans: &[smd_document::LiveSpan]) -> Vec<(Range<usi
             let first = body.find('\n').map_or(end, |at| span.bytes.start + at);
             let mut fences = vec![span.bytes.start..first];
             if let Some(at) = body.rfind('\n') {
-                let last = body[at + 1..].trim_start_matches(' ');
+                let last = body[at + 1..].trim_start_matches([' ', '\t', '>']);
                 if last.starts_with("```") || last.starts_with("~~~") {
                     fences.push(span.bytes.start + at + 1..end);
                 }
@@ -780,10 +768,10 @@ fn widget_item(element: &LiveElement, range: Range<usize>, text: &str, cx: &mut 
             let view = cx.viewable.take();
             Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: crate::read::framed(cx.palette, natural) }, range.clone())
         }
-        LiveElement::Table(blocks) => {
-            // The table as Read draws it; any click goes back to its Markdown.
-            let markdown = blocks_markdown(blocks);
-            let mut page = read::build(&markdown, cx);
+        LiveElement::Table(_) => {
+            // The table as Read draws it, from the note's own words, so
+            // every mark and link stays; any click goes back to its Markdown.
+            let mut page = read::build(&table_slice(text, range.clone()), cx);
             let mut table = page.items.drain(..).find(|item| matches!(item.kind, ItemKind::Table(_)))?;
             rebase(&mut table, range.start);
             table.source = range.clone();
@@ -802,42 +790,19 @@ fn widget_item(element: &LiveElement, range: Range<usize>, text: &str, cx: &mut 
     Some(item)
 }
 
-/// A table's blocks back as Markdown, for Read's builder.
-fn blocks_markdown(blocks: &[smd_document::Block]) -> String {
+/// A table's own Markdown, without the quote markers and indent that the
+/// lines of a nested one carry, and with the note's link and footnote
+/// definitions so its references still resolve.
+fn table_slice(text: &str, range: Range<usize>) -> String {
     let mut out = String::new();
-    for (index, block) in blocks.iter().enumerate() {
-        let cells = crate::layout::cells(&block.runs);
-        out.push('|');
-        for cell in &cells {
-            out.push(' ');
-            for run in cell {
-                match run.kind {
-                    smd_document::RunKind::Math => {
-                        out.push('$');
-                        out.push_str(&run.text);
-                        out.push('$');
-                    }
-                    smd_document::RunKind::Code => {
-                        out.push('`');
-                        out.push_str(&run.text);
-                        out.push('`');
-                    }
-                    _ if run.marks & smd_document::BOLD != 0 => {
-                        out.push_str("**");
-                        out.push_str(&run.text.replace('|', "\\|"));
-                        out.push_str("**");
-                    }
-                    _ => out.push_str(&run.text.replace('|', "\\|")),
-                }
-            }
-            out.push_str(" |");
-        }
+    for line in text.get(range).unwrap_or_default().lines() {
+        out.push_str(line.trim_start_matches([' ', '\t', '>']));
         out.push('\n');
-        if index == 0 {
-            out.push('|');
-            for _ in &cells {
-                out.push_str("---|");
-            }
+    }
+    if text.contains("]:") {
+        out.push('\n');
+        for line in text.lines().filter(|line| line.starts_with('[') && line.contains("]:")) {
+            out.push_str(line);
             out.push('\n');
         }
     }
@@ -1131,4 +1096,44 @@ fn task_items_show_their_box_without_a_bullet() {
         }
         assert_eq!((boxes, bullets), (1, 0), "{text}");
     }
+}
+
+#[test]
+fn code_wells_follow_the_parser_through_quotes_lists_and_long_fences() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let text = "> ```python\n> x = 1\n> ```\n\n- item\n\n      ```\n\n````md\n```\ninner\n```\n````\n\nAfter";
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build(text, Flavor::Live, text.len()..text.len(), &mut cx);
+    let in_well = |needle: &str| {
+        let at = text.find(needle).unwrap();
+        let item = page.items.iter().find(|item| item.source.start <= at && at <= item.source.end).unwrap();
+        item.card.is_some_and(|card| matches!(page.cards[card].kind, CardKind::Code { .. }))
+    };
+    assert!(in_well("x = 1"));
+    assert!(in_well("inner"));
+    assert!(!in_well("After"));
+    assert!(!in_well("item"));
+    // The quoted block's well sits inside the quote's card.
+    let quoted = page.cards.iter().find(|card| matches!(card.kind, CardKind::Code { .. })).unwrap();
+    assert!(quoted.parent.is_some_and(|card| matches!(page.cards[card].kind, CardKind::Quote { .. })));
+}
+
+#[test]
+fn live_tables_keep_their_formatting() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let text = "> | A | B |\n> |---|---|\n> | *it* ~~no~~ | [go](x.md) |\n\nEnd";
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build(text, Flavor::Live, text.len()..text.len(), &mut cx);
+    let table = page.items.iter().find_map(|item| match &item.kind {
+        ItemKind::Table(table) => Some(table),
+        _ => None,
+    }).expect("a table");
+    let pieces: Vec<&Piece> = table.rows[1].iter().flat_map(|cell| &cell.paragraph.pieces).collect();
+    let look = |needle: &str| pieces.iter().find_map(|piece| match piece {
+        Piece::Text { text, look, link, .. } if text.contains(needle) => Some((look.italic, look.strike, link.clone())),
+        _ => None,
+    }).expect("cell text");
+    assert!(look("it").0);
+    assert!(look("no").1);
+    assert_eq!(look("go").2.as_deref(), Some("x.md"));
 }
