@@ -217,6 +217,8 @@ struct Store {
     /// Waiting, most wanted first, and the same jobs as a set.
     queue: VecDeque<Job>,
     queued: HashSet<Job>,
+    /// When a page last asked for a picture or one landed (`idle_for`).
+    last_activity: Option<std::time::Instant>,
 }
 
 fn insert_ordered<K: Eq + Hash + Clone, V>(map: &mut HashMap<K, V>, order: &mut VecDeque<K>, key: K, value: V) {
@@ -279,6 +281,34 @@ fn insert_picture<K: Eq + Hash + Clone, V>(
     *bytes += incoming;
     order.push_back(key.clone());
     map.insert(key, value);
+}
+
+/// Drop unused entries, oldest first, until the kept bytes fit `budget`.
+/// In use, and kept whatever the budget: an entry `in_use` names (by its
+/// `Arc`'s address: a page still shows a picture decoded from it), or one
+/// someone else holds a reference to. Returns the bytes freed.
+fn trim_unused<K: Eq + Hash + Clone, V>(
+    map: &mut HashMap<K, Option<Arc<V>>>, order: &mut VecDeque<K>, used: &mut HashSet<u64>,
+    bytes: &mut usize, budget: usize, size: impl Fn(&V) -> usize, in_use: &dyn Fn(usize) -> bool,
+) -> usize {
+    let mut freed = 0;
+    let mut kept = VecDeque::with_capacity(order.len());
+    while let Some(key) = order.pop_front() {
+        let unused = *bytes > budget
+            && matches!(map.get(&key), Some(Some(value)) if Arc::strong_count(value) == 1 && !in_use(Arc::as_ptr(value) as usize));
+        if !unused {
+            kept.push_back(key);
+            continue;
+        }
+        if let Some(Some(old)) = map.remove(&key) {
+            let gone = size(&old);
+            *bytes -= gone;
+            freed += gone;
+        }
+        used.remove(&key_hash(&key));
+    }
+    *order = kept;
+    freed
 }
 
 /// Byte budgets for the kept pictures (encoded PNGs and file bytes).
@@ -348,13 +378,15 @@ struct Shared {
     wake: Condvar,
     /// Bumped whenever something lands, so the main thread knows to look.
     landed: AtomicU64,
+    /// Tasks waiting for the next landing (`landed_since`).
+    waiters: Mutex<Vec<std::task::Waker>>,
 }
 
 fn shared() -> &'static Shared {
     static SHARED: OnceLock<Shared> = OnceLock::new();
     SHARED.get_or_init(|| {
         let _ = std::thread::Builder::new().name("reze-pictures".into()).spawn(work);
-        Shared { store: Mutex::new(Store::default()), wake: Condvar::new(), landed: AtomicU64::new(0) }
+        Shared { store: Mutex::new(Store::default()), wake: Condvar::new(), landed: AtomicU64::new(0), waiters: Mutex::new(Vec::new()) }
     })
 }
 
@@ -368,6 +400,7 @@ pub fn lookup_engine(tex: &str, display: bool) -> Got<Arc<FormulaImage>> {
 
 pub fn lookup_formula(key: &FormulaKey) -> Got<Arc<Png>> {
     let mut store = store();
+    store.last_activity = Some(std::time::Instant::now());
     let found = Got::from(store.formulas.get(key));
     if matches!(found, Got::Ready(_)) {
         store.used.insert(key_hash(key));
@@ -381,6 +414,7 @@ pub fn lookup_svg(key: &SvgKey) -> Got<Arc<Svg>> {
 
 pub fn lookup_raster(key: &RasterKey) -> Got<Arc<Png>> {
     let mut store = store();
+    store.last_activity = Some(std::time::Instant::now());
     let found = Got::from(store.rasters.get(key));
     if matches!(found, Got::Ready(_)) {
         store.used.insert(key_hash(key));
@@ -390,6 +424,7 @@ pub fn lookup_raster(key: &RasterKey) -> Got<Arc<Png>> {
 
 pub fn lookup_file(key: &FileKey) -> Got<Arc<Vec<u8>>> {
     let mut store = store();
+    store.last_activity = Some(std::time::Instant::now());
     let found = Got::from(store.files.get(key));
     if matches!(found, Got::Ready(_)) {
         store.used.insert(key_hash(key));
@@ -429,6 +464,66 @@ pub fn landed() -> u64 {
 /// Jobs still waiting or being drawn.
 pub fn waiting() -> usize {
     store().queued.len()
+}
+
+/// A future that resolves (to the new `landed` count) once something lands
+/// after `seen`, so a page waiting for pictures is woken by the drawing
+/// thread instead of polling (GTK's async callbacks).
+#[allow(dead_code)] // GPUI's; AppKit checks `landed` on its own timer.
+pub fn landed_since(seen: u64) -> LandedSince {
+    LandedSince { seen }
+}
+
+#[allow(dead_code)]
+pub struct LandedSince {
+    seen: u64,
+}
+
+impl std::future::Future for LandedSince {
+    type Output = u64;
+
+    fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<u64> {
+        let shared = shared();
+        // Checked under the waiter lock: `work` bumps the count before it
+        // takes this lock, so a landing is either seen here or wakes us.
+        let mut waiters = shared.waiters.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = shared.landed.load(Ordering::Acquire);
+        if now != self.seen {
+            return std::task::Poll::Ready(now);
+        }
+        if !waiters.iter().any(|waiter| waiter.will_wake(cx.waker())) {
+            waiters.push(cx.waker().clone());
+        }
+        std::task::Poll::Pending
+    }
+}
+
+/// How long since a page last asked for a picture or one landed.
+#[allow(dead_code)] // GPUI's idle sweep.
+pub fn idle_for() -> std::time::Duration {
+    store().last_activity.map_or(std::time::Duration::MAX, |at| at.elapsed())
+}
+
+/// Once Read has been idle: drop the formula rasters, figure rasters and
+/// picture files no page uses, oldest first, until each store keeps at
+/// most `budget` bytes (GTK's idle trim of off-screen rasters to 12 MB).
+/// `in_use` names, by `Arc` address, the entries a page still shows; they
+/// stay whatever their size. Returns the bytes freed.
+#[allow(dead_code)] // GPUI's idle sweep.
+pub fn trim_unused_to(budget: usize, in_use: &dyn Fn(usize) -> bool) -> usize {
+    let mut store = store();
+    let store = &mut *store;
+    let mut freed = trim_unused(&mut store.formulas, &mut store.formula_order, &mut store.used, &mut store.formula_bytes, budget, |png: &Png| png.png.len(), in_use);
+    freed += trim_unused(&mut store.rasters, &mut store.raster_order, &mut store.used, &mut store.raster_bytes, budget, |png: &Png| png.png.len(), in_use);
+    freed += trim_unused(&mut store.files, &mut store.file_order, &mut store.used, &mut store.file_bytes, budget, |bytes: &Vec<u8>| bytes.len(), in_use);
+    freed
+}
+
+/// Bytes the stores keep: formula rasters, figure rasters, picture files.
+#[allow(dead_code)]
+pub fn kept_bytes() -> usize {
+    let store = store();
+    store.formula_bytes + store.raster_bytes + store.file_bytes
 }
 
 /// Do `jobs` now, on this thread (a nested reader, the presenter, export).
@@ -472,8 +567,13 @@ fn work() {
             for job in &batch {
                 store.queued.remove(job);
             }
+            store.last_activity = Some(std::time::Instant::now());
         }
         shared.landed.fetch_add(1, Ordering::AcqRel);
+        let waiters = std::mem::take(&mut *shared.waiters.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        for waiter in waiters {
+            waiter.wake();
+        }
     }
 }
 
@@ -1000,5 +1100,77 @@ mod tests {
         insert_picture(&mut map, &mut order, &mut used, &mut bytes, 100, 400, Vec::len, 6, None);
         assert_eq!(bytes, 0);
         assert!(!map.contains_key(&5));
+    }
+
+    #[test]
+    fn an_idle_trim_drops_only_unused_pictures_oldest_first() {
+        let mut map: HashMap<u32, Option<Arc<Vec<u8>>>> = HashMap::new();
+        let mut order = VecDeque::new();
+        let mut used = HashSet::new();
+        let mut bytes = 0;
+        let held = Arc::new(vec![0u8; 400]);
+        let shown = Arc::new(vec![0u8; 20]);
+        let shown_at = Arc::as_ptr(&shown) as usize;
+        let entries = [
+            (1, Some(Arc::new(vec![0u8; 100]))),
+            (2, Some(held.clone())),
+            (3, None),
+            (6, Some(shown)),
+            (4, Some(Arc::new(vec![0u8; 300]))),
+            (5, Some(Arc::new(vec![0u8; 50]))),
+        ];
+        for (key, value) in entries {
+            bytes += value.as_ref().map_or(0, |value| value.len());
+            order.push_back(key);
+            map.insert(key, value);
+        }
+        used.insert(key_hash(&1u32));
+        let size = |value: &Vec<u8>| value.len();
+        let on_page = |address: usize| address == shown_at;
+        // 870 kept, 500 allowed: the oldest unused (1, 4) go; 2 is held,
+        // 6 is on a page, 3 failed (no bytes), and 5 fits once the budget is met.
+        assert_eq!(trim_unused(&mut map, &mut order, &mut used, &mut bytes, 500, size, &on_page), 400);
+        assert_eq!(bytes, 470);
+        assert_eq!(order, VecDeque::from([2, 3, 6, 5]));
+        assert!(used.is_empty(), "a dropped key leaves no second-chance mark");
+        assert_eq!(trim_unused(&mut map, &mut order, &mut used, &mut bytes, 500, size, &on_page), 0, "within budget");
+        // Once nothing holds or shows them, they can go too.
+        drop(held);
+        assert_eq!(trim_unused(&mut map, &mut order, &mut used, &mut bytes, 0, size, &on_page), 450);
+        assert_eq!(bytes, 20);
+        assert_eq!(order, VecDeque::from([3, 6]));
+        assert_eq!(trim_unused(&mut map, &mut order, &mut used, &mut bytes, 0, size, &|_| false), 20);
+        assert_eq!(bytes, 0);
+        assert_eq!(map.len(), 1);
+    }
+
+    #[test]
+    fn a_landing_wakes_its_waiter() {
+        use std::future::Future;
+        use std::task::{Context, Poll, Wake, Waker};
+        struct Flag(std::sync::atomic::AtomicBool);
+        impl Wake for Flag {
+            fn wake(self: Arc<Self>) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let flag = Arc::new(Flag(std::sync::atomic::AtomicBool::new(false)));
+        let waker = Waker::from(flag.clone());
+        let mut cx = Context::from_waker(&waker);
+        let seen = landed();
+        let mut waiting = landed_since(seen.wrapping_sub(1));
+        assert!(matches!(std::pin::Pin::new(&mut waiting).poll(&mut cx), Poll::Ready(_)), "already landed");
+        // A real landing: a job the drawing thread finishes.
+        let mut waiting = landed_since(landed());
+        let first = std::pin::Pin::new(&mut waiting).poll(&mut cx);
+        if first.is_pending() {
+            submit(vec![Job::File(FileKey { path: PathBuf::from("/nonexistent/reze-test.png"), stamp: Stamp::embedded(7, 0) })]);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !flag.0.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(flag.0.load(Ordering::SeqCst), "the drawing thread woke the waiter");
+        }
+        assert!(matches!(std::pin::Pin::new(&mut waiting).poll(&mut cx), Poll::Ready(_)));
     }
 }

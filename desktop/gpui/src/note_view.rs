@@ -1060,19 +1060,37 @@ impl NoteView {
     // ---- Pictures landing from the drawing thread ---------------------------
 
     /// Arm only when a page requests an outstanding picture. Rebuilding a
-    /// settled tab must not require a permanent 60ms polling task.
+    /// settled tab must not require a permanent polling task. The drawing
+    /// thread wakes this when a picture lands (GTK's async callbacks:
+    /// `render_cache::landed_since`); only web pictures and YouTube cards,
+    /// which have no waker, are still checked every 60ms while they load.
     fn watch_pictures(&mut self, mut seen: u64, cx: &mut Context<Self>) {
         if self._pictures.is_some() { return; }
         self._pictures = Some(cx.spawn(async move |this, cx| {
+            // What the drawing thread had landed when `seen` was last
+            // brought up to date; anything after it wakes the wait.
+            let mut drawn = crate::render_cache::landed();
             loop {
-                cx.background_executor().timer(Duration::from_millis(60)).await;
+                if drawn + crate::youtube::landed() == seen {
+                    let web = crate::web_images::pending() || crate::youtube::pending();
+                    // The bound only covers a check missed between landings.
+                    let bound = Duration::from_millis(if web { 60 } else { 2000 });
+                    let landed = crate::render_cache::landed_since(drawn);
+                    let timer = cx.background_executor().timer(bound);
+                    futures::future::select(std::pin::pin!(landed), std::pin::pin!(timer)).await;
+                }
                 let pending = crate::render_cache::waiting() != 0 || crate::web_images::pending() || crate::youtube::pending();
-                let now = crate::render_cache::landed() + crate::youtube::landed();
+                drawn = crate::render_cache::landed();
+                let now = drawn + crate::youtube::landed();
                 if now != seen || !pending {
                     let changed = now != seen;
                     if this.update(cx, |view, cx| {
                         if !pending { view._pictures = None; }
-                        if changed { cx.notify(); }
+                        if changed {
+                            cx.notify();
+                            // Pictures replaced others: trim once Read is idle.
+                            crate::pictures::schedule_sweep(cx);
+                        }
                     }).is_err() || !pending { break; }
                     seen = now;
                 }

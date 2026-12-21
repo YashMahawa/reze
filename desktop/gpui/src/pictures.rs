@@ -69,6 +69,15 @@ impl FormulaPreview {
     fn get(&self, key: &FormulaKey) -> Option<Arc<RenderImage>> {
         self.images.get(&(key.display, key.ink, key.base))?.get(&key.tex)?.upgrade()
     }
+
+    /// Drop the entries whose images are gone.
+    fn prune(&mut self) {
+        for entries in self.images.values_mut() {
+            entries.retain(|_, image| image.strong_count() > 0);
+        }
+        self.images.retain(|_, entries| !entries.is_empty());
+        self.count = self.images.values().map(HashMap::len).sum();
+    }
 }
 
 thread_local! {
@@ -102,6 +111,27 @@ fn formula_preview_tracks_ink_and_style_without_retaining_pixels() {
     assert!(cache.get(&themed(20)).is_none(), "a new page text colour waits for its own raster");
     drop(image);
     assert!(cache.get(&zoomed).is_none());
+    cache.prune();
+    assert_eq!(cache.count, 0);
+    assert!(cache.images.is_empty(), "pruning forgets dead previews");
+}
+
+#[test]
+fn a_picture_counts_as_shown_only_while_its_image_lives() {
+    let mut rgba = image::RgbaImage::new(2, 2);
+    rgba.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    rgba.write_to(&mut encoded, image::ImageFormat::Png).unwrap();
+    let source = Arc::new(Png { png: encoded.into_inner(), width: 2.0, height: 2.0 });
+    let address = Arc::as_ptr(&source) as usize;
+    let image = png(&source).expect("decodes");
+    assert!(Arc::ptr_eq(&png(&source).unwrap(), &image), "decoded once while it lives");
+    assert!(shown_sources().contains(&address), "in use: the idle trim keeps it");
+    assert_eq!(Arc::strong_count(&source), 1, "the cache never holds the source itself");
+    drop(image);
+    assert!(!shown_sources().contains(&address), "no page shows it: free to trim");
+    prune();
+    assert!(DECODED.with(|cache| cache.borrow().is_empty()));
 }
 
 /// A figure's PNG through the Invert or Contrast pass its look asks for.
@@ -158,6 +188,81 @@ pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look) -> Option<Arc<Ren
         cache.insert(key, (Arc::downgrade(bytes), image.as_ref().map(Arc::downgrade)));
         image
     })
+}
+
+/// Forget decoded pictures no page shows any more (their entries only:
+/// the caches hold sources and images weakly).
+pub fn prune() {
+    DECODED.with(|cache| cache.borrow_mut().retain(|_, (source, pixels)| source.strong_count() > 0 && pixels.strong_count() > 0));
+    FILES.with(|cache| {
+        cache.borrow_mut().retain(|_, (source, pixels)| source.strong_count() > 0 && pixels.as_ref().is_some_and(|p| p.strong_count() > 0))
+    });
+    FORMULAS.with(|cache| cache.borrow_mut().prune());
+}
+
+/// The render-cache sources (by `Arc` address) whose decoded image a page
+/// still holds: the idle trim keeps those, as GTK keeps on-screen rasters.
+/// A live `Weak` keeps its allocation, so an address here can't belong to
+/// another, newer source.
+pub fn shown_sources() -> std::collections::HashSet<usize> {
+    let mut shown = std::collections::HashSet::new();
+    DECODED.with(|cache| {
+        shown.extend(
+            cache.borrow().iter()
+                .filter(|(_, (source, pixels))| source.strong_count() > 0 && pixels.strong_count() > 0)
+                .map(|((address, _), _)| *address),
+        )
+    });
+    FILES.with(|cache| {
+        shown.extend(
+            cache.borrow().iter()
+                .filter(|(_, (source, pixels))| source.strong_count() > 0 && pixels.as_ref().is_some_and(|p| p.strong_count() > 0))
+                .map(|((address, _), _)| *address),
+        )
+    });
+    shown
+}
+
+/// Read must have drawn nothing new for this long before the sweep trims.
+const IDLE: std::time::Duration = std::time::Duration::from_secs(6);
+/// What each picture store (formula rasters, figure rasters, picture
+/// files: encoded bytes) keeps of what no page shows, once idle; enough to
+/// scroll back or reopen a note without drawing again. GTK trims its
+/// off-screen rasters to 12 MB in all.
+const IDLE_BYTES: usize = 4 << 20;
+
+thread_local! {
+    static SWEEPING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// After pictures land or a view lets go of its pages: once Read has been
+/// idle for `IDLE`, forget decoded pictures nobody shows, trim the render
+/// cache to `IDLE_BYTES` a store, and hand the freed heap back (GTK's
+/// `formula_texture::schedule_sweep`). One sweep at a time; it ends after
+/// trimming, and the next landing or release arms it again, so an idle
+/// app has no timer running.
+pub fn schedule_sweep(cx: &gpui::App) {
+    if SWEEPING.with(|sweeping| sweeping.replace(true)) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(IDLE / 2).await;
+            if crate::render_cache::idle_for() >= IDLE {
+                break;
+            }
+        }
+        prune();
+        let shown = shown_sources();
+        let before = crate::render_cache::kept_bytes();
+        let freed = crate::render_cache::trim_unused_to(IDLE_BYTES, &|address| shown.contains(&address));
+        if crate::memory::debugging() {
+            eprintln!("memory: idle sweep dropped {} of {} KB of unused pictures", freed / 1024, before / 1024);
+        }
+        crate::memory::trim_soon();
+        SWEEPING.with(|sweeping| sweeping.set(false));
+    })
+    .detach();
 }
 
 /// The pixel size of a decoded image.
