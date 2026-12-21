@@ -1407,7 +1407,8 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     }
                     match (frame, picture) {
                         (Some(_), BoxContent::Image(Some(image))) => {
-                            let _ = window.paint_image(bounds, bounds, gpui::Corners::all(radius), image.clone(), 0, false);
+                            let (image, frame) = crate::gif::shown(image);
+                            let _ = window.paint_image(bounds, bounds, gpui::Corners::all(radius), image, frame, false);
                         }
                         (_, content) => richtext::paint_box(content, bounds, window),
                     }

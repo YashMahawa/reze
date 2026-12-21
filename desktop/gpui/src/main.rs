@@ -19,6 +19,7 @@ mod edit_keys;
 mod export_dialog;
 mod folder_search;
 mod fonts;
+mod gif;
 mod gtk_ini;
 mod i18n;
 mod keymap;

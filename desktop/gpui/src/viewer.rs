@@ -90,6 +90,11 @@ impl Viewer {
             (None, Some(image)) => crate::pictures::pixel_size(image),
             _ => (400.0, 300.0),
         };
+        // A GIF file opened on its own plays too (one shown from a page
+        // already knows its frames' source).
+        if let (Some(path), Some(image)) = (&view.path, &image) {
+            crate::gif::register_file(image, path.clone());
+        }
         Self {
             palette,
             view,
@@ -423,14 +428,17 @@ impl Render for Viewer {
                 }
                 fit_size((area.size.width.into(), area.size.height.into()), natural, vector, scale)
             },
-            move |area, fitted, window, _| {
+            move |area, fitted, window, cx| {
                 let Some(image) = image else { return };
+                // A GIF plays while the viewer shows it (`gif`).
+                let (image, frame) = crate::gif::shown(&image);
                 let (w, h) = (fitted.0 * zoom, fitted.1 * zoom);
                 let origin = point(area.center().x - px(w / 2.0) + px(pan.x), area.center().y - px(h / 2.0) + px(pan.y));
                 let placed = Bounds::new(origin, size(px(w), px(h)));
                 window.with_content_mask(Some(ContentMask { bounds: area }), |window| {
-                    let _ = window.paint_image(placed, placed, Default::default(), image, 0, false);
+                    let _ = window.paint_image(placed, placed, Default::default(), image, frame, false);
                 });
+                crate::gif::pump(window, cx);
             },
         )
         .size_full();

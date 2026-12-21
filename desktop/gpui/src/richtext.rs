@@ -731,7 +731,9 @@ pub fn paint(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, windo
 pub fn paint_box(content: &BoxContent, bounds: Bounds<Pixels>, window: &mut Window) {
     match content {
         BoxContent::Image(Some(image)) => {
-            let _ = window.paint_image(bounds, bounds, Default::default(), image.clone(), 0, false);
+            // A GIF paints its current frame (and keeps animating).
+            let (image, frame) = crate::gif::shown(image);
+            let _ = window.paint_image(bounds, bounds, Default::default(), image, frame, false);
         }
         BoxContent::Bullet(color, depth) => {
             let side = bounds.size.width.min(bounds.size.height);

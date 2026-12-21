@@ -3820,6 +3820,8 @@ impl Element for PageElement {
                 if figure.svg.as_ref()?.id != detail.key.0 || figure.pass != detail.key.3 { return None; }
                 detail.image.as_ref()
             });
+            // GIFs painted above advance on one timer while they show.
+            crate::gif::pump(window, cx);
             // Read's shown match: its table cell (and picture) marked.
             if kind == PaneKind::Reader && view.visible_mode() == Mode::Read && pane.preview.is_none() {
                 if let Some(find) = &view.find {

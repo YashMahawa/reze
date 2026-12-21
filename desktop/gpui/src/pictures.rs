@@ -159,7 +159,10 @@ pub fn png_with(png: &Arc<Png>, look: Option<crate::media::Look>) -> Option<Arc<
 /// own size, recoloured first in Auto and Monochrome.
 pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look) -> Option<Arc<RenderImage>> {
     let vector = image::guess_format(bytes).is_err() && std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg"));
-    let mode = crate::media::mode(vector);
+    // GTK leaves GIFs out of the appearance pass (`Image::texture`): their
+    // frames animate as drawn, and the still must match them.
+    let gif = !vector && bytes.starts_with(b"GIF8");
+    let mode = if gif { crate::media::Mode::Original } else { crate::media::mode(vector) };
     let look = crate::media::Look::new(figure.with_mode(mode), vector);
     let key = (Arc::as_ptr(bytes) as usize, look);
     FILES.with(|cache| {
@@ -182,6 +185,11 @@ pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look) -> Option<Arc<Ren
         } else {
             decode_with(bytes, Some(&look))
         };
+        if gif {
+            if let Some(image) = &image {
+                crate::gif::register(image, bytes.clone());
+            }
+        }
         if cache.len() > 512 {
             cache.retain(|_, (source, pixels)| source.strong_count() > 0 && pixels.as_ref().is_some_and(|p| p.strong_count() > 0));
         }
@@ -198,6 +206,7 @@ pub fn prune() {
         cache.borrow_mut().retain(|_, (source, pixels)| source.strong_count() > 0 && pixels.as_ref().is_some_and(|p| p.strong_count() > 0))
     });
     FORMULAS.with(|cache| cache.borrow_mut().prune());
+    crate::gif::prune();
 }
 
 /// The render-cache sources (by `Arc` address) whose decoded image a page
