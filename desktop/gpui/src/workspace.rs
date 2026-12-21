@@ -134,6 +134,7 @@ pub struct Workspace {
     /// Settings › Storage: the caches' size, the breakdown when shown,
     /// and the last message.
     pub storage_bytes: Option<u64>,
+    pub storage_measuring: bool,
     pub storage_rows: Option<(Vec<(&'static str, crate::app_pages::Class, u64, u64)>, bool)>,
     pub storage_message: Option<SharedString>,
     /// Settings › AI agents, made when the page first opens.
@@ -262,6 +263,7 @@ impl Workspace {
             installation: Default::default(),
             update_checking: false,
             storage_bytes: None,
+            storage_measuring: false,
             storage_rows: None,
             storage_message: None,
             python_page: None,
@@ -2897,6 +2899,7 @@ impl Workspace {
 
     /// Settings › Storage: measure the caches (and the breakdown when it shows).
     pub fn measure_storage(&mut self, details: bool, cx: &mut Context<Self>) {
+        self.storage_measuring = true;
         cx.spawn(async move |this, cx| {
             let (bytes, rows) = cx
                 .background_executor()
@@ -2904,6 +2907,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.storage_bytes = Some(bytes);
+                this.storage_measuring = false;
                 if rows.is_some() {
                     this.storage_rows = rows;
                 }

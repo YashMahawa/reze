@@ -24,14 +24,20 @@ pub struct Category {
     paths: Vec<PathBuf>,
 }
 
-/// The regenerable caches: YouTube thumbnails.
+/// The picture caches, as GTK's `preview_caches`: web pictures and
+/// YouTube thumbnails.
 fn caches() -> Vec<PathBuf> {
-    crate::youtube::cache_folder().into_iter().collect()
+    smd_portable::web_image_dir().into_iter().chain(crate::youtube::cache_folder()).collect()
+}
+
+/// GTK's background artwork cache, in the cache folder Reze shares with it.
+fn artwork_cache() -> Vec<PathBuf> {
+    crate::youtube::cache_root().map(|root| root.join("reze/native-gtk-artwork")).into_iter().collect()
 }
 
 fn categories() -> Vec<Category> {
     let config = crate::theme::config_dir().unwrap_or_default();
-    let settings = ["native-gtk.ini", "native-gtk-theme.json", "native-gtk-pdf.json", "native-gtk-recent.json", "session.json"];
+    let settings = ["native-gtk.ini", "native-gtk-theme.json", "native-gtk-pdf.json", "native-gtk-recent.json", "native-gtk-positions.json", "session.json"];
     let mut kept = vec![Category {
         label: crate::i18n::tr("Settings and session"),
         class: Class::Protected,
@@ -42,7 +48,11 @@ fn categories() -> Vec<Category> {
         drafts.push(data.join("recovered"));
     }
     kept.push(Category { label: crate::i18n::tr("Drafts and recovered copies"), class: Class::Protected, paths: drafts });
+    let fonts = crate::theme::data_dir().map(|data| data.join("fonts")).into_iter().collect();
+    kept.push(Category { label: crate::i18n::tr("Fonts"), class: Class::Protected, paths: fonts });
+    kept.push(Category { label: crate::i18n::tr("AI agent sessions"), class: Class::Protected, paths: vec![crate::agent_clients::sessions_dir()] });
     kept.push(Category { label: crate::i18n::tr("Cached previews and thumbnails"), class: Class::Clearable, paths: caches() });
+    kept.push(Category { label: crate::i18n::tr("Background artwork cache"), class: Class::Clearable, paths: artwork_cache() });
     kept
 }
 
@@ -91,6 +101,11 @@ pub fn cache_bytes() -> u64 {
     measure(&caches(), &mut budget).0
 }
 
+/// Clear cache is offered only for a measured, non-empty cache.
+pub fn can_clear(bytes: Option<u64>) -> bool {
+    bytes.is_some_and(|bytes| bytes > 0)
+}
+
 /// Every folder Reze keeps: label, class, bytes and files; and whether
 /// the whole scan finished.
 pub fn breakdown() -> (Vec<(&'static str, Class, u64, u64)>, bool) {
@@ -111,7 +126,7 @@ pub fn breakdown() -> (Vec<(&'static str, Class, u64, u64)>, bool) {
 /// inside the user's cache folder.
 pub fn clear_caches() -> std::io::Result<()> {
     let Some(root) = crate::youtube::cache_root() else { return Ok(()) };
-    for path in caches() {
+    for path in caches().into_iter().chain(artwork_cache()) {
         let Ok(info) = std::fs::symlink_metadata(&path) else { continue };
         if !info.is_dir() || !path.starts_with(&root) {
             continue;
@@ -199,6 +214,13 @@ pub fn check() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clearing_waits_for_something_to_clear() {
+        assert!(!super::can_clear(None));
+        assert!(!super::can_clear(Some(0)));
+        assert!(super::can_clear(Some(1)));
+    }
+
     use super::*;
 
     #[test]

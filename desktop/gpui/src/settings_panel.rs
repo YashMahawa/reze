@@ -481,13 +481,27 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
 /// GTK's Storage page: what the picture caches take, Clear cache, and a
 /// breakdown of everything Reze keeps on request.
 fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
-    if workspace.storage_bytes.is_none() {
-        workspace.storage_bytes = Some(0);
+    if workspace.storage_bytes.is_none() && !workspace.storage_measuring {
         workspace.measure_storage(false, cx);
     }
-    let bytes = workspace.storage_bytes.unwrap_or(0);
+    let bytes = workspace.storage_bytes;
     let shown = workspace.storage_rows.is_some();
-    let clear = crate::chrome::filled_button("storage-clear", "X", crate::i18n::tr("Clear cache"), p, crate::chrome::act(cx, |this, _, cx| this.clear_storage(cx)));
+    let clear = if crate::app_pages::can_clear(bytes) {
+        crate::chrome::filled_button("storage-clear", "X", crate::i18n::tr("Clear cache"), p, crate::chrome::act(cx, |this, _, cx| this.clear_storage(cx))).into_any_element()
+    } else {
+        // Nothing to clear: GTK greys the button out.
+        div()
+            .h(px(46.0))
+            .px(px(24.0))
+            .ui_row()
+            .items_center()
+            .rounded_full()
+            .bg(Palette::alpha(p.text, 0.12))
+            .text_color(Palette::alpha(p.text, 0.38))
+            .font_weight(FontWeight(600.0))
+            .child(crate::i18n::tr("Clear cache"))
+            .into_any_element()
+    };
     let details = crate::chrome::labeled_button(
         "storage-details",
         "Contents",
@@ -515,7 +529,11 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
     if let Some(message) = workspace.storage_message.clone() {
         summary = summary.child(div().text_color(p.muted).child(message));
     }
-    let mut cards = vec![card(p, &crate::i18n::trf("Cached previews and thumbnails: {size}", &[("size", &crate::app_pages::format_bytes(bytes))]), summary)];
+    let size_line = match bytes {
+        Some(bytes) => crate::i18n::trf("Cached previews and thumbnails: {size}", &[("size", &crate::app_pages::format_bytes(bytes))]),
+        None => crate::i18n::tr("Measuring…").to_owned(),
+    };
+    let mut cards = vec![card(p, &size_line, summary)];
     if let Some((rows, complete)) = &workspace.storage_rows {
         if !complete {
             cards.push(div().text_color(p.muted).child(crate::i18n::tr("Some folders could not be measured fully.")).into_any_element());
