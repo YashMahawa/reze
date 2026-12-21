@@ -696,7 +696,7 @@ mod tests {
             // Typing in a paragraph, a letter at a time.
             let para = text.find("Plain paragraph 1").unwrap() + 5;
             for (index, letter) in ["x", "y", " ", "z"].iter().enumerate() {
-                edit(&mut text, &mut cache, &mut last, para + index, 0, letter, "typing");
+                edit(&mut text, &mut cache, &mut last, para + index, 0, *letter, "typing");
             }
             // Backspace.
             edit(&mut text, &mut cache, &mut last, para + 3, 1, "", "backspace");
@@ -737,7 +737,7 @@ mod tests {
             edit(&mut text, &mut cache, &mut last, end, added, "", "no reference");
             let all = text.len();
             edit(&mut text, &mut cache, &mut last, 0, all, "", "empty");
-            edit(&mut text, &mut cache, &mut last, 0, 0, &base, "pasted back");
+            edit(&mut text, &mut cache, &mut last, 0, 0, base.as_str(), "pasted back");
         }
     }
 
