@@ -268,13 +268,18 @@ impl Viewer {
 
     /// The picture as PNG bytes: the file itself when it is one, else drawn.
     fn png(&self) -> Option<Vec<u8>> {
-        picture_png(&self.view, self.image.as_ref(), self.natural)
+        picture_png(&self.view, self.image.as_ref(), self.natural, self.palette.surface)
     }
 
     fn copy(&mut self, cx: &mut Context<Self>) {
-        match self.png() {
-            Some(bytes) => {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
+        let what = copy_choices(self.vector(), is_gif(&self.view, self.image.as_ref()));
+        self.copy_as(what[what.len() - 1], cx);
+    }
+
+    fn copy_as(&mut self, what: CopyAs, cx: &mut Context<Self>) {
+        match clipboard_item(&self.view, self.image.as_ref(), self.natural, self.palette.surface, what) {
+            Some(item) => {
+                cx.write_to_clipboard(item);
                 cx.emit(ViewerEvent::Notify(tr("Copied").to_owned()));
             }
             None => cx.emit(ViewerEvent::Notify(tr("Could not copy the picture.").to_owned())),
@@ -609,13 +614,96 @@ fn wheel_zoom_is_reversible_and_bounded() {
 /// Room the macOS window buttons take at the top left (main.rs places them).
 const MAC_BUTTONS: f32 = 90.0;
 
-/// A picture as PNG bytes: an SVG drawn at twice its size, or the picture's
-/// own pixels (for Copy picture here and in the note's right-click menu).
-pub fn picture_png(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (f32, f32)) -> Option<Vec<u8>> {
+/// A way to copy a picture (GTK's `media_copy::choices`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CopyAs {
+    Svg,
+    Png,
+    Gif,
+    Image,
+}
+
+impl CopyAs {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Svg => tr("Copy as SVG"),
+            Self::Png => tr("Copy as PNG"),
+            Self::Gif => tr("Copy GIF"),
+            Self::Image => tr("Copy image"),
+        }
+    }
+}
+
+/// What a picture can be copied as, the plain picture last.
+pub fn copy_choices(vector: bool, gif: bool) -> &'static [CopyAs] {
+    match (vector, gif) {
+        (true, _) => &[CopyAs::Svg, CopyAs::Png],
+        (false, true) => &[CopyAs::Gif],
+        (false, false) => &[CopyAs::Image],
+    }
+}
+
+fn gif_file(view: &Viewable) -> Option<&PathBuf> {
+    view.path.as_ref().filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gif")))
+}
+
+pub fn is_gif(view: &Viewable, image: Option<&Arc<RenderImage>>) -> bool {
+    view.svg.is_none() && (gif_file(view).is_some() || image.is_some_and(crate::gif::known))
+}
+
+/// The clipboard entries for one choice. An SVG goes as text and as
+/// `image/svg+xml`, a GIF keeps its frames. (gpui 0.3.0's Linux clipboard
+/// offers only the text entries to other apps; images reach them on macOS
+/// and Windows.)
+pub fn clipboard_item(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (f32, f32), paper: gpui::Hsla, what: CopyAs) -> Option<gpui::ClipboardItem> {
+    let picture = |format, bytes| gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(format, bytes));
+    match what {
+        CopyAs::Svg => {
+            let text = view.svg.as_ref()?.text.to_string();
+            let mut item = gpui::ClipboardItem::new_string(text.clone());
+            item.entries.extend(picture(gpui::ImageFormat::Svg, text.into_bytes()).entries);
+            Some(item)
+        }
+        CopyAs::Gif => {
+            let bytes = match gif_file(view) {
+                Some(path) => std::fs::read(path).ok()?,
+                None => crate::gif::source_bytes(image?)?,
+            };
+            Some(picture(gpui::ImageFormat::Gif, bytes))
+        }
+        CopyAs::Png | CopyAs::Image => Some(picture(gpui::ImageFormat::Png, picture_png(view, image, natural, paper)?)),
+    }
+}
+
+/// Straight-alpha RGBA laid over an opaque `paper`, so a drawing themed for
+/// a dark page stays visible when pasted onto white (GTK's `on_paper`).
+fn on_paper(rgba: &mut [u8], paper: [u8; 3]) {
+    for pixel in rgba.chunks_exact_mut(4) {
+        let alpha = u32::from(pixel[3]);
+        for channel in 0..3 {
+            pixel[channel] = ((u32::from(pixel[channel]) * alpha + u32::from(paper[channel]) * (255 - alpha)) / 255) as u8;
+        }
+        pixel[3] = 255;
+    }
+}
+
+fn encode_png(buffer: &image::RgbaImage) -> Option<Vec<u8>> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    buffer.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
+/// A picture as PNG bytes: an SVG drawn at twice its size on `paper`, or
+/// the picture's own pixels (for Copy picture here and in the note's
+/// right-click menu, and Save a copy).
+pub fn picture_png(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (f32, f32), paper: gpui::Hsla) -> Option<Vec<u8>> {
     if let Some(svg) = &view.svg {
         let natural = if natural.0 > 0.0 { natural } else { (svg.natural.0 as f32, svg.natural.1 as f32) };
         let (w, h) = (f64::from(natural.0) * 2.0, f64::from(natural.1) * 2.0);
-        return crate::render_cache::svg_png(&svg.text, (w, h), 1.0).map(|png| png.png);
+        let png = crate::render_cache::svg_png(&svg.text, (w, h), 1.0)?;
+        let mut drawn = image::load_from_memory(&png.png).ok()?.into_rgba8();
+        on_paper(&mut drawn, Palette::bytes(paper));
+        return encode_png(&drawn);
     }
     let image = image?;
     let size = image.size(0);
@@ -623,8 +711,15 @@ pub fn picture_png(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (
     for pixel in rgba.chunks_exact_mut(4) {
         pixel.swap(0, 2);
     }
-    let buffer = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, rgba)?;
-    let mut out = std::io::Cursor::new(Vec::new());
-    buffer.write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(out.into_inner())
+    encode_png(&image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, rgba)?)
+}
+
+#[test]
+fn copy_choices_follow_the_picture_and_png_sits_on_paper() {
+    assert_eq!(copy_choices(true, false), [CopyAs::Svg, CopyAs::Png]);
+    assert_eq!(copy_choices(false, true), [CopyAs::Gif]);
+    assert_eq!(copy_choices(false, false), [CopyAs::Image]);
+    let mut pixels = [0, 0, 0, 0, 10, 20, 30, 255, 200, 0, 0, 51];
+    on_paper(&mut pixels, [100, 110, 120]);
+    assert_eq!(pixels, [100, 110, 120, 255, 10, 20, 30, 255, 120, 88, 96, 255]);
 }

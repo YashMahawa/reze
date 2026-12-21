@@ -953,11 +953,12 @@ impl NoteView {
 
     // ---- Link previews -------------------------------------------------------
 
-    fn copy_picture(view: &crate::page::Viewable, image: Option<&std::sync::Arc<gpui::RenderImage>>, cx: &mut Context<Self>) {
-        match crate::viewer::picture_png(view, image, (0.0, 0.0)) {
-            Some(bytes) => {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
-                cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the picture.").into(), None));
+    fn copy_picture(view: &crate::page::Viewable, image: Option<&std::sync::Arc<gpui::RenderImage>>, paper: gpui::Hsla, what: crate::viewer::CopyAs, cx: &mut Context<Self>) {
+        match crate::viewer::clipboard_item(view, image, (0.0, 0.0), paper, what) {
+            Some(item) => {
+                cx.write_to_clipboard(item);
+                let message = if what == crate::viewer::CopyAs::Svg { "Copied the SVG." } else { "Copied the picture." };
+                cx.emit(NoteEvent::Notify(crate::i18n::tr(message).into(), None));
             }
             None => cx.emit(NoteEvent::Notify(crate::i18n::tr("Could not copy the picture.").into(), None)),
         }
@@ -1028,17 +1029,13 @@ impl NoteView {
         }
         if let Some((view, image)) = &menu.picture {
             let mut rows: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
-            if let Some(svg) = view.svg.clone() {
-                rows.push(("ctx-copy-svg".into(), tr("Copy as SVG").into(), false, Some(Box::new(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(svg.text.clone()));
-                    cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the SVG.").into(), None));
+            let gif = crate::viewer::is_gif(view, image.as_ref());
+            for &what in crate::viewer::copy_choices(view.svg.is_some(), gif) {
+                let (view, image) = (view.clone(), image.clone());
+                rows.push((SharedString::from(format!("ctx-copy-{what:?}")), what.label().into(), false, Some(Box::new(move |note, _, cx| {
+                    Self::copy_picture(&view, image.as_ref(), note.palette.surface, what, cx);
                 }))));
             }
-            let (view, image) = (view.clone(), image.clone());
-            let label = if view.svg.is_some() { tr("Copy as PNG") } else { tr("Copy image") };
-            rows.push(("ctx-copy-png".into(), label.into(), false, Some(Box::new(move |_, _, cx| {
-                Self::copy_picture(&view, image.as_ref(), cx);
-            }))));
             sections.push(rows);
         }
         if let Some((index, markdown)) = menu.table.clone() {
@@ -2481,7 +2478,9 @@ impl NoteView {
             if let Some((x, y, side)) = pane.layout.figure_copy_rect(&pane.page, index) {
                 if (x..=x + side).contains(&at.x) && (y..=y + side).contains(&at.y) {
                     if let Some((view, image)) = pane.layout.figure_at(&pane.page, at) {
-                        Self::copy_picture(&view, image.as_ref(), cx);
+                        // The button copies the plain picture: PNG for a drawing.
+                        let choices = crate::viewer::copy_choices(view.svg.is_some(), crate::viewer::is_gif(&view, image.as_ref()));
+                        Self::copy_picture(&view, image.as_ref(), self.palette.surface, choices[choices.len() - 1], cx);
                         return;
                     }
                 }

@@ -115,6 +115,22 @@ fn insert(still: &Arc<RenderImage>, source: Source) {
     });
 }
 
+/// Whether `still` is the first frame of a GIF that animates.
+pub fn known(still: &Arc<RenderImage>) -> bool {
+    let key = Arc::as_ptr(still) as usize;
+    STATE.with(|state| state.borrow().anims.get(&key).is_some_and(|anim| anim.still.strong_count() > 0))
+}
+
+/// The GIF file's own bytes behind `still`, for copying it with its frames.
+pub fn source_bytes(still: &Arc<RenderImage>) -> Option<Vec<u8>> {
+    let key = Arc::as_ptr(still) as usize;
+    let source = STATE.with(|state| state.borrow().anims.get(&key).filter(|anim| anim.still.strong_count() > 0).map(|anim| anim.source.clone()))?;
+    match source {
+        Source::Bytes(bytes) => Some(bytes.to_vec()),
+        Source::File(path) => std::fs::read(path).ok(),
+    }
+}
+
 /// The picture and frame to paint for `image`: its current frame while it
 /// animates, else `image` itself. Painting it keeps the animation running.
 pub fn shown(image: &Arc<RenderImage>) -> (Arc<RenderImage>, usize) {
