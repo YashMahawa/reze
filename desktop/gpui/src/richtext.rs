@@ -173,11 +173,9 @@ pub struct Fragment {
     pub source: Range<usize>,
     pub kind: FragmentKind,
     pub link: Option<SharedString>,
-    /// Text running against its paragraph's direction: in a right-to-left
-    /// paragraph, left-to-right text (a Latin word, a number, a web
-    /// address), kept in reading order when lines are mirrored; in a
-    /// left-to-right one, right-to-left words, whose run is turned round.
-    pub ltr: bool,
+    /// Its bidi embedding level: odd reads from the right. Fragments stay
+    /// in reading order on their line; only `x` follows the visual order.
+    pub level: u8,
 }
 
 #[derive(Clone)]
@@ -261,36 +259,39 @@ fn has_right_to_left(text: &str) -> bool {
     !text.is_ascii() && text.chars().any(right_to_left_char)
 }
 
-/// In a left-to-right paragraph: whether `segment` belongs to a
-/// right-to-left run. Its first letter says; spaces, marks and digits do
-/// when the letters on both sides are right-to-left.
-fn right_to_left_in_ltr(before: &str, segment: &str, after: &str) -> bool {
-    let letter = |c: &char| c.is_alphabetic();
-    match segment.chars().find(letter) {
-        Some(c) => right_to_left_char(c),
-        None => before.chars().rev().find(letter).is_some_and(right_to_left_char) && after.chars().find(letter).is_some_and(right_to_left_char),
+/// Cut `cuts` again wherever the bidi level changes, so that every shaped
+/// segment reads one way. No line may break at the added cuts.
+fn cut_at_levels(cuts: Vec<(usize, bool)>, levels: &[u8]) -> Vec<(usize, bool)> {
+    let mut out = Vec::with_capacity(cuts.len());
+    let mut from = 0;
+    for (cut, breaks) in cuts {
+        out.extend((from + 1..cut).filter(|&at| levels[at] != levels[at - 1]).map(|at| (at, false)));
+        out.push((cut, breaks));
+        from = cut;
     }
+    out
 }
 
-/// Right-to-left words were placed in reading order from the left: mirror
-/// each run of them within its own span, so it reads from the right.
-fn turn_runs(fragments: &mut [Fragment]) {
-    let mut index = 0;
-    while index < fragments.len() {
-        if !fragments[index].ltr {
-            index += 1;
-            continue;
-        }
-        let mut end = index + 1;
-        while end < fragments.len() && fragments[end].ltr {
+/// Move one line's fragments, laid from the left in reading order, into
+/// visual order (UAX #9 rule L2). A gap (the label column) stays a boundary;
+/// a right-to-left paragraph reads from the right edge, `mirror`.
+fn reorder_line(fragments: &mut [Fragment], rtl: bool, mirror: f32) {
+    let mut start = 0;
+    while start < fragments.len() {
+        let mut end = start + 1;
+        while end < fragments.len() && fragments[end].x - (fragments[end - 1].x + fragments[end - 1].width) < 0.01 {
             end += 1;
         }
-        let left = fragments[index].x;
-        let right = fragments[end - 1].x + fragments[end - 1].width;
-        for fragment in &mut fragments[index..end] {
-            fragment.x = left + right - fragment.x - fragment.width;
+        let segment = &mut fragments[start..end];
+        let left = segment[0].x;
+        let right = segment[segment.len() - 1].x + segment[segment.len() - 1].width;
+        let mut x = if rtl { mirror - right } else { left };
+        let levels: Vec<u8> = segment.iter().map(|f| f.level).collect();
+        for index in crate::bidi::visual_order(&levels) {
+            segment[index].x = x;
+            x += segment[index].width;
         }
-        index = end;
+        start = end;
     }
 }
 
@@ -339,16 +340,14 @@ pub const UNWRAPPED: f32 = 1.0e6;
 
 pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Window) -> Layout {
     let text_system = window.text_system().clone();
-    // The paragraph's text in reading order, each text piece's place in it,
-    // and whether it starts in a right-to-left script.
-    // Only RTL needs cross-piece context for neutral punctuation. In
-    // ordinary LTR text stop at the first letter without copying the page.
+    // Text that reads both ways: the paragraph in reading order, each
+    // piece's place in it and every byte's bidi level.
     let rtl = paragraph_rtl(paragraph);
-    // Right-to-left words inside a left-to-right paragraph.
-    let mixed = !rtl && paragraph.pieces.iter().any(|piece| matches!(piece, Piece::Text { text, .. } if has_right_to_left(text)));
+    let base = u8::from(rtl);
+    let bidi = rtl || paragraph.pieces.iter().any(|piece| matches!(piece, Piece::Text { text, .. } if crate::bidi::needed(text)));
     let mut whole = String::new();
     let mut piece_at = Vec::new();
-    if rtl || mixed {
+    if bidi {
         piece_at.reserve(paragraph.pieces.len());
         for piece in &paragraph.pieces {
             piece_at.push(whole.len());
@@ -359,6 +358,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
             }
         }
     }
+    let levels = if bidi { crate::bidi::levels(&whole, rtl) } else { Vec::new() };
     // 1. Shape each text piece whole, then cut it into fragments at the
     // places a line may break.
     struct Atom {
@@ -370,8 +370,8 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         breaks_after: bool,
         /// Trailing white space, which may hang past the line's end.
         space: bool,
-        /// Left-to-right text in a right-to-left paragraph.
-        ltr: bool,
+        /// Bidi embedding level.
+        level: u8,
     }
     let mut atoms: Vec<Atom> = Vec::new();
     // How many atoms the label (the first piece) became.
@@ -391,7 +391,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 link: None,
                 breaks_after: false,
                 space: false,
-                ltr: false,
+                level: base,
             }),
             Piece::Box { width, height, descent, source, content, link } => atoms.push(Atom {
                 width: *width,
@@ -400,19 +400,21 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 link: link.clone(),
                 breaks_after: true,
                 space: false,
-                ltr: false,
+                level: piece_at.get(piece_index).and_then(|&at| levels.get(at)).copied().unwrap_or(base),
             }),
             Piece::Text { text, source, look, replaced, link } => {
                 if text.is_empty() {
                     continue;
                 }
                 let identity = !replaced && text.len() == source.len();
-                let alone = rtl || (mixed && has_right_to_left(text));
+                let own: &[u8] = if bidi { &levels[piece_at[piece_index]..piece_at[piece_index] + text.len()] } else { &[] };
+                let alone = bidi && (rtl || crate::bidi::needed(text) || own.iter().any(|&level| level != 0));
                 // A pill is one word: it never breaks inside.
                 let cuts: Vec<(usize, bool)> = if look.chip.is_some() {
                     vec![(text.len(), true)]
                 } else {
-                    shaping_cuts(text, alone).collect()
+                    let cuts = shaping_cuts(text, alone).collect();
+                    if alone { cut_at_levels(cuts, own) } else { cuts }
                 };
                 // A right-to-left word's glyphs come out in visual order, which
                 // can't be cut by byte, so there each word is shaped alone.
@@ -424,33 +426,12 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 let mut from = 0;
                 for (cut, breaks_after) in cuts {
                     let mut segment = std::borrow::Cow::Borrowed(&text[from..cut]);
-                    let ltr = if mixed {
-                        let at = piece_at[piece_index];
-                        let turned = right_to_left_in_ltr(&whole[..at + from], &segment, &whole[at + cut..]);
-                        if turned && strong_direction(&segment).is_none() {
-                            segment = std::borrow::Cow::Owned(mirror_brackets(&segment));
-                        }
-                        turned
-                    } else {
-                        rtl && {
-                        let at = piece_at[piece_index];
-                        match strong_direction(&segment) {
-                            Some(right) => !right,
-                            // Spaces and marks between two left-to-right
-                            // words go with them; elsewhere they read from
-                            // the right, where brackets face the other way.
-                            None => {
-                                let before = whole[..at + from].chars().rev().find_map(strong_char);
-                                let after = whole[at + cut..].chars().find_map(strong_char);
-                                let ltr = before == Some(false) && after == Some(false);
-                                if !ltr {
-                                    segment = std::borrow::Cow::Owned(mirror_brackets(&segment));
-                                }
-                                ltr
-                            }
-                        }
-                        }
-                    };
+                    let level = own.get(from).copied().unwrap_or(0);
+                    // Shaped alone, marks without a right-to-left letter are
+                    // not turned by the shaper.
+                    if level % 2 == 1 && !has_right_to_left(&segment) {
+                        segment = std::borrow::Cow::Owned(mirror_brackets(&segment));
+                    }
                     let rules = (alone && (look.underline || look.strike)).then_some(Rules { color: look.color, underline: look.underline, strike: look.strike });
                     let piece = match &mut cursor {
                         Some(cursor) => cursor.take_until(cut),
@@ -472,7 +453,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                         link: link.clone(),
                         breaks_after,
                         space,
-                        ltr,
+                        level,
                     });
                     from = cut;
                 }
@@ -497,7 +478,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     };
     let limit = width.max(1.0);
     let place = |atom: Atom, x: &mut f32, current: &mut Vec<Fragment>| {
-        current.push(Fragment { x: *x, width: atom.width, source: atom.source, kind: atom.kind, link: atom.link, ltr: atom.ltr });
+        current.push(Fragment { x: *x, width: atom.width, source: atom.source, kind: atom.kind, link: atom.link, level: atom.level });
         *x += atom.width;
     };
     let total = atoms.len();
@@ -520,14 +501,14 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         if x + pending_width - hanging > limit && pending.len() == 1 && matches!(pending[0].kind, FragmentKind::Text { .. }) {
             // A word wider than the line: cut it by characters.
             let atom = pending.pop().unwrap();
-            let ltr = atom.ltr;
+            let level = atom.level;
             for piece in split_long(atom.width, atom.source, atom.kind, atom.link, limit - x, limit - paragraph.indent) {
                 if x + piece.width > limit + 0.5 && x > line_start + 0.5 {
                     flush_line(&mut current, &mut lines);
                     x = paragraph.indent;
                     line_start = paragraph.indent;
                 }
-                current.push(Fragment { x, ltr, ..piece });
+                current.push(Fragment { x, level, ..piece });
                 x += current.last().map_or(0.0, |f| f.width);
             }
         }
@@ -556,33 +537,28 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     if !current.is_empty() || lines.is_empty() {
         flush_line(&mut current, &mut lines);
     }
-    if rtl {
-        // Laid out from the left in reading order; a right-to-left
-        // paragraph reads from the right, so each line is mirrored.
+    if bidi {
         for line in &mut lines {
+            // Hidden markers go with what is before them; white space at a
+            // line's end reads as the paragraph does (rule L1).
+            let mut previous = base;
+            for fragment in &mut line.fragments {
+                if matches!(fragment.kind, FragmentKind::Hidden) {
+                    fragment.level = previous;
+                }
+                previous = fragment.level;
+            }
+            for fragment in line.fragments.iter_mut().rev() {
+                match &fragment.kind {
+                    FragmentKind::Hidden => {}
+                    FragmentKind::Text { shaped, .. } if shaped.text.trim().is_empty() => {}
+                    _ => break,
+                }
+                fragment.level = base;
+            }
             // Unwrapped, a line is mirrored in its own width.
             let mirror = if width >= UNWRAPPED { line.fragments.last().map_or(0.0, |f| f.x + f.width) } else { width };
-            let mut index = 0;
-            while index < line.fragments.len() {
-                // A run of left-to-right fragments moves as one block and
-                // keeps its order inside.
-                let mut end = index + 1;
-                if line.fragments[index].ltr {
-                    while end < line.fragments.len() && line.fragments[end].ltr {
-                        end += 1;
-                    }
-                }
-                let left = line.fragments[index].x;
-                let right = line.fragments[end - 1].x + line.fragments[end - 1].width;
-                for fragment in &mut line.fragments[index..end] {
-                    fragment.x = mirror - right + (fragment.x - left);
-                }
-                index = end;
-            }
-        }
-    } else if mixed {
-        for line in &mut lines {
-            turn_runs(&mut line.fragments);
+            reorder_line(&mut line.fragments, rtl, mirror);
         }
     }
 
@@ -615,7 +591,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         line.source = first..last.max(first);
         previous_end = line.source.end;
         let used = line.fragments.iter().map(|f| f.x + f.width).fold(0.0, f32::max);
-        let trailing = line.fragments.last().filter(|f| !f.ltr).map_or(0.0, trailing_space_fragment);
+        let trailing = line.fragments.last().filter(|f| f.level == base).map_or(0.0, trailing_space_fragment);
         line.align_shift = if rtl {
             // Mirrored lines already hug the right; centring moves them back.
             let left = line.fragments.iter().map(|f| f.x).fold(width, f32::min);
@@ -655,7 +631,7 @@ fn kind_trailing_space(kind: &FragmentKind) -> f32 {
 /// `first` wide, the rest `rest`).
 fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option<SharedString>, first: f32, rest: f32) -> Vec<Fragment> {
     let FragmentKind::Text { shaped, ascent, descent, shift, identity, rules, chip, pill } = kind else {
-        return vec![Fragment { x: 0.0, width, source, kind, link, ltr: false }];
+        return vec![Fragment { x: 0.0, width, source, kind, link, level: 0 }];
     };
     let text = shaped.text.clone();
     let mut out = Vec::new();
@@ -684,7 +660,7 @@ fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option
             source: piece_source,
             kind: FragmentKind::Text { shaped: piece, ascent, descent, shift, identity, rules, chip, pill },
             link: link.clone(),
-            ltr: false,
+            level: 0,
         });
         used_x = f32::from(shaped.x_for_index(cut));
         from = cut;
@@ -743,37 +719,78 @@ impl Layout {
     }
 }
 
+impl Fragment {
+    fn right_to_left(&self) -> bool {
+        self.level % 2 == 1
+    }
+
+    /// The x where its text starts and ends, in reading order.
+    fn edges(&self) -> (f32, f32) {
+        let (left, right) = (self.x, self.x + self.width);
+        if self.right_to_left() { (right, left) } else { (left, right) }
+    }
+}
+
+/// A shaped line's glyphs as (x, byte index), left to right.
+fn glyphs(shaped: &ShapedLine) -> Vec<(f32, usize)> {
+    shaped.runs.iter().flat_map(|run| run.glyphs.iter().map(|glyph| (f32::from(glyph.position.x), glyph.index))).collect()
+}
+
+/// The x of byte `index` in words reading from the right. Shaped as such,
+/// their glyphs run backwards and the text before `index` is to its right;
+/// marks the shaper left in order are mirrored.
+fn right_to_left_x(glyphs: &[(f32, usize)], width: f32, index: usize) -> f32 {
+    let backwards = glyphs.first().zip(glyphs.last()).is_some_and(|(first, last)| first.1 > last.1);
+    if backwards {
+        glyphs.iter().filter(|glyph| glyph.1 < index).map(|glyph| glyph.0).fold(width, f32::min)
+    } else {
+        width - glyphs.iter().find(|glyph| glyph.1 >= index).map_or(width, |glyph| glyph.0)
+    }
+}
+
+/// The x of byte `index` of a text fragment's words, from their left.
+fn x_in(shaped: &ShapedLine, right_to_left: bool, index: usize) -> f32 {
+    if right_to_left {
+        right_to_left_x(&glyphs(shaped), f32::from(shaped.width()), index)
+    } else {
+        f32::from(shaped.x_for_index(index))
+    }
+}
+
+/// The byte index nearest `x` in a text fragment's words.
+fn index_in(shaped: &ShapedLine, right_to_left: bool, x: f32) -> usize {
+    if !right_to_left {
+        return shaped.closest_index_for_x(px(x));
+    }
+    let (glyphs, width) = (glyphs(shaped), f32::from(shaped.width()));
+    let ends = shaped.text.char_indices().map(|(at, _)| at).chain(std::iter::once(shaped.text.len()));
+    ends.min_by(|&a, &b| (right_to_left_x(&glyphs, width, a) - x).abs().total_cmp(&(right_to_left_x(&glyphs, width, b) - x).abs())).unwrap_or(0)
+}
+
 fn line_offset_at(line: &Line, x: f32) -> usize {
     let mut best = line.source.start;
     let mut best_distance = f32::MAX;
     for fragment in &line.fragments {
+        let (from, to) = fragment.edges();
         match &fragment.kind {
             FragmentKind::Text { shaped, identity: true, .. } => {
                 if x >= fragment.x && x <= fragment.x + fragment.width {
-                    let index = shaped.closest_index_for_x(px(x - fragment.x - text_inset(&fragment.kind)));
+                    let index = index_in(shaped, fragment.right_to_left(), x - fragment.x - text_inset(&fragment.kind));
                     return fragment.source.start + index;
                 }
-                for (edge, offset) in [(fragment.x, fragment.source.start), (fragment.x + fragment.width, fragment.source.end)] {
-                    let distance = (x - edge).abs();
-                    if distance < best_distance {
-                        best_distance = distance;
-                        best = offset;
-                    }
+            }
+            FragmentKind::Hidden => continue,
+            _ => {
+                if x >= fragment.x && x <= fragment.x + fragment.width {
+                    return if (x - from).abs() < (x - to).abs() { fragment.source.start } else { fragment.source.end };
                 }
             }
-            FragmentKind::Hidden => {}
-            _ => {
-                let mid = fragment.x + fragment.width / 2.0;
-                if x >= fragment.x && x <= fragment.x + fragment.width {
-                    return if x < mid { fragment.source.start } else { fragment.source.end };
-                }
-                for (edge, offset) in [(fragment.x, fragment.source.start), (fragment.x + fragment.width, fragment.source.end)] {
-                    let distance = (x - edge).abs();
-                    if distance < best_distance {
-                        best_distance = distance;
-                        best = offset;
-                    }
-                }
+        }
+        for (edge, offset) in [(from, fragment.source.start), (to, fragment.source.end)] {
+            let distance = (x - edge).abs();
+            if distance < best_distance {
+                best_distance = distance;
+                best = offset;
             }
         }
     }
@@ -789,7 +806,7 @@ pub(crate) fn text_inset(kind: &FragmentKind) -> f32 {
 }
 
 fn line_x_for(line: &Line, offset: usize) -> f32 {
-    let mut x = line.fragments.first().map_or(0.0, |f| f.x);
+    let mut x = line.fragments.first().map_or(0.0, |f| f.edges().0);
     for fragment in &line.fragments {
         if offset < fragment.source.start {
             break;
@@ -798,10 +815,10 @@ fn line_x_for(line: &Line, offset: usize) -> f32 {
             FragmentKind::Text { shaped, identity: true, .. } if offset <= fragment.source.end => {
                 let index = (offset - fragment.source.start).min(shaped.text.len());
                 // Prefer the end of a visible fragment over a hidden one after it.
-                return fragment.x + text_inset(&fragment.kind) + f32::from(shaped.x_for_index(index));
+                return fragment.x + text_inset(&fragment.kind) + x_in(shaped, fragment.right_to_left(), index);
             }
-            _ if offset >= fragment.source.end => x = fragment.x + fragment.width,
-            _ => return fragment.x,
+            _ if offset >= fragment.source.end => x = fragment.edges().1,
+            _ => return fragment.edges().0,
         }
     }
     x
@@ -992,6 +1009,35 @@ pub fn range_rects(layout: &Layout, range: Range<usize>) -> Vec<(f32, f32, f32, 
         if start > end || (start == end && !(range.start <= line.source.start && range.end > line.source.end)) {
             continue;
         }
+        if line.fragments.iter().any(Fragment::right_to_left) {
+            // Text in one piece may show in several: cover each fragment's
+            // part of it.
+            let mut spans = Vec::new();
+            for fragment in &line.fragments {
+                let from = start.max(fragment.source.start);
+                let to = end.min(fragment.source.end);
+                if from >= to || matches!(fragment.kind, FragmentKind::Hidden) {
+                    continue;
+                }
+                let (a, b) = match &fragment.kind {
+                    FragmentKind::Text { shaped, identity: true, .. } => {
+                        let at = |offset: usize| {
+                            let index = (offset - fragment.source.start).min(shaped.text.len());
+                            fragment.x + text_inset(&fragment.kind) + x_in(shaped, fragment.right_to_left(), index)
+                        };
+                        (at(from), at(to))
+                    }
+                    _ => (fragment.x, fragment.x + fragment.width),
+                };
+                spans.push((a.min(b), a.max(b)));
+            }
+            if range.end > line.source.end {
+                let edge = line_x_for(line, line.source.end);
+                spans.push(if layout.rtl { (edge - 6.0, edge) } else { (edge, edge + 6.0) });
+            }
+            out.extend(join_spans(spans).into_iter().map(|(a, b)| (a + line.align_shift, line.y, b - a, line.height)));
+            continue;
+        }
         let x0 = line_x_for(line, start) + line.align_shift;
         let mut x1 = line_x_for(line, end) + line.align_shift;
         if range.end > line.source.end {
@@ -1000,6 +1046,19 @@ pub fn range_rects(layout: &Layout, range: Range<usize>) -> Vec<(f32, f32, f32, 
         }
         if x1 > x0 {
             out.push((x0, line.y, x1 - x0, line.height));
+        }
+    }
+    out
+}
+
+/// Spans in order, those that touch joined.
+fn join_spans(mut spans: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(f32, f32)> = Vec::new();
+    for (from, to) in spans {
+        match out.last_mut() {
+            Some(last) if from <= last.1 + 0.5 => last.1 = last.1.max(to),
+            _ => out.push((from, to)),
         }
     }
     out
@@ -1022,15 +1081,28 @@ mod tests {
     }
 
     #[test]
-    fn right_to_left_words_turn_round_inside_a_left_to_right_line() {
-        assert!(super::right_to_left_in_ltr("a ", "אב", " b"));
-        assert!(super::right_to_left_in_ltr("אב", " ", "גד"));
-        assert!(!super::right_to_left_in_ltr("אב", " ", "cd"));
-        assert!(!super::right_to_left_in_ltr("", "cd", ""));
-        let fragment = |x: f32, width: f32, ltr: bool| super::Fragment { x, width, source: 0..0, kind: super::FragmentKind::Hidden, link: None, ltr };
-        let mut line = [fragment(0.0, 10.0, false), fragment(10.0, 20.0, true), fragment(30.0, 5.0, true), fragment(35.0, 30.0, true), fragment(65.0, 8.0, false)];
-        super::turn_runs(&mut line);
+    fn mixed_lines_show_in_visual_order() {
+        let fragment = |x: f32, width: f32, level: u8| super::Fragment { x, width, source: 0..0, kind: super::FragmentKind::Hidden, link: None, level };
+        // A number inside right-to-left words keeps its place among them.
+        let mut line = [fragment(0.0, 10.0, 0), fragment(10.0, 20.0, 1), fragment(30.0, 5.0, 2), fragment(35.0, 30.0, 1), fragment(65.0, 8.0, 0)];
+        super::reorder_line(&mut line, false, 100.0);
         assert_eq!(line.map(|f| f.x), [0.0, 45.0, 40.0, 10.0, 65.0]);
+        // From the right edge, the label's gap kept.
+        let mut line = [fragment(0.0, 10.0, 1), fragment(30.0, 5.0, 2), fragment(35.0, 5.0, 2)];
+        super::reorder_line(&mut line, true, 100.0);
+        assert_eq!(line.map(|f| f.x), [90.0, 60.0, 65.0]);
+    }
+
+    #[test]
+    fn segments_end_where_the_direction_changes() {
+        assert_eq!(super::cut_at_levels(vec![(4, true)], &[0, 0, 1, 1]), [(2, false), (4, true)]);
+    }
+
+    #[test]
+    fn right_to_left_words_count_from_the_right() {
+        let shaped = [(0.0, 4), (10.0, 2), (20.0, 0)];
+        assert_eq!([0, 2, 4, 6].map(|i| super::right_to_left_x(&shaped, 30.0, i)), [30.0, 20.0, 10.0, 0.0]);
+        assert_eq!(super::join_spans(vec![(20.0, 30.0), (0.0, 5.0), (5.0, 8.0)]), [(0.0, 8.0), (20.0, 30.0)]);
     }
 
     #[test]

@@ -3252,6 +3252,18 @@ impl NoteView {
 
     /// The character an arrow reaches from the caret.
     fn neighbour(&self, rightwards: bool) -> usize {
+        let caret = self.caret();
+        let (start, end) = (self.line_start(caret), self.line_end(caret));
+        let line = &self.text[start..end];
+        // A line reading both ways is walked as it looks.
+        if crate::bidi::needed(line) {
+            let rtl = crate::richtext::starts_right_to_left([line]);
+            if let Some(offset) = crate::bidi::visual_step(line, caret - start, rtl, rightwards) {
+                return start + offset;
+            }
+            // Past the line's edge: on to the next line, or back.
+            return if rightwards != rtl { self.next_boundary(end) } else { self.previous_boundary(start) };
+        }
         if self.forward(rightwards) { self.next_boundary(self.caret()) } else { self.previous_boundary(self.caret()) }
     }
 

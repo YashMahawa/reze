@@ -17,6 +17,7 @@ mod clipboard;
 mod focus_ring;
 mod cloudflared;
 mod assets;
+mod bidi;
 mod artwork;
 mod export;
 mod edit_keys;

@@ -56,6 +56,7 @@ subtle = "2.6"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt", "time", "net"] }
+unicode-bidi = "0.3"
 
 # macOS's own spelling dictionaries (NSSpellChecker), as the AppKit app uses.
 [target.'cfg(target_os = "macos")'.dependencies]

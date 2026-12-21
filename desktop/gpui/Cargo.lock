@@ -6520,6 +6520,7 @@ dependencies = [
  "tokio",
  "toml_edit 0.25.22+spec-1.1.0",
  "ttf-parser",
+ "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
  "wl-clipboard-rs",

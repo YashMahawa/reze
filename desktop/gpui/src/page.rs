@@ -1879,7 +1879,7 @@ fn zoom_holds_the_same_block_under_the_viewport_centre() {
 fn task_boxes_are_hit_across_their_column_on_their_line() {
     let color: Hsla = gpui::black();
     let fragment = |x: f32, source: Range<usize>, content: BoxContent| richtext::Fragment {
-        x, width: 28.0, source, kind: richtext::FragmentKind::Box { height: 18.0, descent: 4.0, content }, link: None, ltr: false,
+        x, width: 28.0, source, kind: richtext::FragmentKind::Box { height: 18.0, descent: 4.0, content }, link: None, level: 0,
     };
     let line = |y: f32, fragments: Vec<richtext::Fragment>| richtext::Line { y, height: 24.0, baseline: 18.0, fragments, source: 0..0, align_shift: 0.0 };
     let text = Layout {
