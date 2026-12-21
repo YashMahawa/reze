@@ -570,6 +570,8 @@ struct Builder<'c, 'p> {
     callouts_seen: usize,
     /// Step decks numbered so far.
     decks: usize,
+    /// The Markdown the blocks being built were parsed from.
+    markdown: std::rc::Rc<str>,
 }
 
 impl Builder<'_, '_> {
@@ -636,7 +638,7 @@ fn read_reuses_blocks_only_for_the_current_revision() {
 }
 
 pub fn build_blocks(markdown: &str, blocks: &[Block], cx: &mut Context) -> Page {
-    let mut builder = Builder { cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0 };
+    let mut builder = Builder { cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0, markdown: markdown.into() };
     if let Some(properties) = crate::properties::parse(markdown) {
         properties_card(&mut builder, &properties);
     }
@@ -1276,7 +1278,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
 pub fn live_deck(cx: &mut Context, deck: &smd_document::StepDeck, number: usize) -> Page {
     let mut builder = Builder {
         cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None,
-        details_seen: 0, callouts_seen: 0, decks: number,
+        details_seen: 0, callouts_seen: 0, decks: number, markdown: "".into(),
     };
     step_deck(&mut builder, deck);
     builder.page
@@ -1357,7 +1359,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     if !deck.intro.trim().is_empty() {
         let blocks = smd_document::rich_presentation_html(&deck.intro);
+        let whole = std::mem::replace(&mut builder.markdown, deck.intro.as_str().into());
         render_blocks(builder, &blocks, card);
+        builder.markdown = whole;
     }
     let step = &deck.steps[current];
     let mut counter = builder.cx.body();
@@ -1376,7 +1380,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     let start = builder.page.items.len();
     let blocks = smd_document::rich_presentation_html(&step.body);
+    let whole = std::mem::replace(&mut builder.markdown, step.body.as_str().into());
     render_blocks(builder, &blocks, card);
+    builder.markdown = whole;
     let body_items = builder.page.items.len() - start;
     // The steps either side: their formulas, diagrams and pictures queue
     // behind this one's, so Next and Previous show them drawn (as GTK
@@ -1526,7 +1532,11 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
     let start = builder.page.text.len();
-    let markdown = table_markdown(rows);
+    // Copy gives the table as written (GTK's `set_source`), alignment
+    // colons and escapes kept; rebuilt from the cells only without one.
+    let markdown = rows.first().and_then(|row| row.source_start)
+        .and_then(|at| smd_document::table_source(&builder.markdown, at))
+        .unwrap_or_else(|| table_markdown(rows));
     let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.55), header_fill: palette.surface_high, markdown: markdown.into() };
     for row in rows {
         let mut cells = Vec::new();
@@ -1834,6 +1844,19 @@ fn tables_copy_as_markdown_like_gtk() {
     assert!(markdown.starts_with("| Kind | Form |\n| --- | --- |\n"), "{markdown}");
     assert!(markdown.contains("| **Finite** | $a$ |"), "{markdown}");
     assert!(markdown.contains("| `x` | a\\|b [w](https://e.com) |"), "{markdown}");
+}
+
+#[test]
+fn a_tables_copy_button_takes_the_written_source() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let table = "| A | B |\n|:--|--:|\n| __x__ | 2 |";
+    let page = build(&format!("Intro\n\n{table}\n"), &mut cx);
+    let copied = page.items.iter().find_map(|item| match &item.kind {
+        ItemKind::Table(table) => Some(table.markdown.clone()),
+        _ => None,
+    });
+    assert_eq!(copied.as_deref(), Some(table));
 }
 
 #[test]
