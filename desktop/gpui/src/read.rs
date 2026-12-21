@@ -95,6 +95,8 @@ pub struct Context<'a> {
     /// The screen's scale (device pixels per pixel).
     pub scale: f32,
     pub zoom: f32,
+    /// The tallest a figure may be at 100 %: less inside a step deck's card.
+    pub max_picture: f32,
     pub family: SharedString,
     /// The note's folder, for relative pictures.
     pub folder: Option<PathBuf>,
@@ -292,6 +294,7 @@ impl<'a> Context<'a> {
             leading: crate::reading::line_height() as f32,
             scale,
             zoom: 1.0,
+            max_picture: MAX_PICTURE_HEIGHT,
             family: crate::fonts::reading().into(),
             folder,
             assets: None,
@@ -487,7 +490,15 @@ impl<'a> Context<'a> {
                 // The caller's width, or the column when that is wider: the
                 // page narrows a figure that does not fit.
                 let room = f64::from(width.max(self.column));
-                let (w, h) = crate::visual::fit_block(language, natural, room, f64::from(MAX_PICTURE_HEIGHT));
+                // GTK's caps on a vector drawing grow with the reading size
+                // (1.25 × its own width at 18 px), so its labels keep pace
+                // with the text. AppKit's `fit_block` does that itself.
+                let text = if cfg!(target_os = "macos") { 1.0 } else { f64::from(self.size / self.zoom.max(0.01)) / 18.0 };
+                let drawn = match crate::visual::kind(language) {
+                    Some(crate::visual::Kind::Svg | crate::visual::Kind::Mermaid) => (natural.0 * text, natural.1 * text),
+                    _ => natural,
+                };
+                let (w, h) = crate::visual::fit_block(language, drawn, room, f64::from(self.max_picture));
                 // Match the drag preview, including the natural-size cap on
                 // portrait diagrams. Rasterize only at the settled zoom.
                 // Keep a stable base image across zoom levels. Only visible
@@ -1443,6 +1454,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border, accent: palette.primary, progress }, fill, parent: card_was });
     let card = Some(builder.page.cards.len() - 1);
     builder.card = card;
+    // GTK's `PICTURE_HEIGHT`: a card's pictures stay short enough that a
+    // step reads as one slide.
+    let tallest = std::mem::replace(&mut builder.cx.max_picture, (360.0 * em / builder.cx.zoom.max(0.01) / 18.0).min(MAX_PICTURE_HEIGHT));
     let text_item = |builder: &mut Builder, text: &str, look: Look, link: Option<SharedString>, above: f32, below: f32| {
         let piece = builder.text_piece(text, look.clone(), link);
         let source = piece.source();
@@ -1522,6 +1536,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
             preload_step(builder.cx, &deck.steps[neighbour].body);
         }
     }
+    builder.cx.max_picture = tallest;
     builder.card = card;
     builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.5) }, builder.page.text.len()..builder.page.text.len(), 0.85 * em, 0.65 * em, 0.0);
     // GTK's dot tooltips; past 15 steps a track replaces the dots.
@@ -1990,6 +2005,7 @@ fn zoom_changes_figure_layout_without_decoding_a_second_base_image() {
     let Some((BoxContent::Image(Some(first)), size)) = cx.figure("svg", source, 720.0) else {
         panic!("missing base image");
     };
+    cx.size = 36.0;
     cx.zoom = 2.0;
     cx.scale = 2.0;
     let Some((BoxContent::Image(Some(second)), zoomed)) = cx.figure("svg", source, 720.0) else {
@@ -1998,6 +2014,22 @@ fn zoom_changes_figure_layout_without_decoding_a_second_base_image() {
     assert!(Arc::ptr_eq(&first, &second));
     assert_eq!(zoomed, (2.0 * size.0, 2.0 * size.1));
     assert!(cx.jobs.is_empty());
+}
+
+#[test]
+fn a_vector_figure_grows_with_the_reading_size_as_gtks() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let source = r#"<svg xmlns="http://www.w3.org/2000/svg" width="360" height="90"><circle cx="45" cy="45" r="40"/></svg>"#;
+    let width = |size: f32| {
+        let mut cx = Context::new(&palette, size, 1.0, None);
+        cx.column = 1600.0;
+        cx.figure("svg", source, 720.0);
+        render_cache::run_now(std::mem::take(&mut cx.jobs));
+        cx.figure("svg", source, 720.0).expect("drawn").1 .0
+    };
+    if !cfg!(target_os = "macos") {
+        assert_eq!((width(18.0), width(36.0)), (450.0, 900.0));
+    }
 }
 
 #[test]
