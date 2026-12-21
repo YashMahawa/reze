@@ -26,6 +26,7 @@ use crate::text_field::{FieldEvent, TextField};
 
 mod entry_menu;
 mod folder_tree;
+mod mode_pill;
 mod outline;
 mod placement;
 mod popup;
@@ -155,6 +156,7 @@ pub struct Workspace {
     study_hide: Option<gpui::Task<()>>,
     /// The study bar's own node, to tell when a control on it has focus.
     study_focus: FocusHandle,
+    mode_pill: std::rc::Rc<std::cell::RefCell<mode_pill::ModePill>>,
     /// Settings sliders (Reading): key, state, the value last saved from or
     /// shown on it, and its subscription. Made when the page first opens.
     pub setting_sliders: Vec<(&'static str, Entity<gpui_material_components::SliderState>, f64, Subscription)>,
@@ -273,6 +275,7 @@ impl Workspace {
             study_hover: false,
             study_hide: None,
             study_focus: cx.focus_handle(),
+            mode_pill: Default::default(),
             setting_sliders: Vec::new(),
             more_open: false,
             repair: None,
@@ -1435,6 +1438,9 @@ impl Workspace {
         let allow_split = Mode::split_fits(width, scale);
         let shown_mode = mode.visible(allow_split);
         let mut modes = div().id("mode-strip").role(gpui::Role::RadioGroup).min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(6.0));
+        if let Some(active) = Mode::ALL.into_iter().position(|each| each == shown_mode) {
+            modes = modes.child(mode_pill::pill(&self.mode_pill, active, p.primary));
+        }
         for (index, each) in Mode::ALL.into_iter().filter(|each| allow_split || *each != Mode::Split).enumerate() {
             let active = each == shown_mode;
             let pill = div()
@@ -1448,16 +1454,14 @@ impl Workspace {
                 .rounded_full()
                 .text_size(crate::theme::ui(16.0))
                 .cursor_pointer()
-                .when(active, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
+                // The fill is the sliding pill underneath.
+                .relative()
+                .child(mode_pill::place(&self.mode_pill, Mode::ALL.into_iter().position(|mode| mode == each).unwrap_or(0)))
+                .when(active, |d| d.text_color(p.on_primary).font_weight(FontWeight(600.0)))
                 .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                 .child(crate::i18n::tr(each.label()))
                 .key_focus_keeping(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_mode(each, window, cx)));
-            let pill = if active && crate::theme::expressive() {
-                pill.with_animation(("mode-in", index + 10 * (shown_mode as usize)), Animation::new(Duration::from_millis(motion::SHORT)).with_easing(motion::emphasized), |el, delta| el.opacity(0.4 + 0.6 * delta)).into_any_element()
-            } else {
-                pill.into_any_element()
-            };
             modes = modes.child(pill);
         }
         let locked = crate::reading::centered();
