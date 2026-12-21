@@ -894,6 +894,34 @@ impl NoteView {
         cx.notify();
     }
 
+    /// The Menu key or Shift+F10: the right-click menu at the caret, or at
+    /// Read's selection.
+    fn menu_key(&mut self, _: &OpenContextMenu, _: &mut Window, cx: &mut Context<Self>) {
+        let kind = if self.visible_mode() == Mode::Read { PaneKind::Reader } else { PaneKind::Editor };
+        let offset = match kind {
+            PaneKind::Editor if self.reversed => self.selection.start,
+            PaneKind::Editor => self.selection.end,
+            PaneKind::Reader => ordered(self.read_selection.clone()).end,
+        };
+        let pane = self.pane(kind);
+        let (x, y, height) = pane.layout.caret(&pane.page, offset);
+        // Scrolled out of sight, the menu opens at the pane's edge.
+        let bounds = pane.viewport;
+        let top = (pane.origin.y + px(y - pane.scroll + height / 2.0)).max(bounds.top()).min(bounds.bottom());
+        let position = point(pane.origin.x + px(x), top);
+        let event = MouseDownEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1, first_mouse: false };
+        self.right_click(kind, &event, cx);
+    }
+
+    /// Escape closes the right-click menu first; whether it was open.
+    pub fn close_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.ctx_menu.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
     fn spell_choice(&mut self, guess: Option<String>, cx: &mut Context<Self>) {
         let Some((range, _)) = self.ctx_menu.take().and_then(|menu| menu.spelling) else { return };
         let word = self.text.get(range.clone()).unwrap_or_default().to_owned();
@@ -4026,6 +4054,7 @@ impl Render for NoteView {
             .capture_action(cx.listener(Self::caret_menu_enter))
             .capture_action(cx.listener(Self::caret_menu_tab))
             .capture_action(cx.listener(Self::caret_menu_escape))
+            .on_action(cx.listener(Self::menu_key))
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))
             .on_action(cx.listener(Self::up))

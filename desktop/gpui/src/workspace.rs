@@ -1991,6 +1991,7 @@ impl Render for Workspace {
                 if cx.has_active_drag() && this.dragging.take().is_some() {
                     // GTK: Escape keeps the tab where it was.
                     cx.stop_active_drag(window);
+                } else if this.current().cloned().is_some_and(|view| view.update(cx, |view, cx| view.close_menu(cx))) {
                 } else if this.close_popup(window, cx) {
                 } else if this.close_prompt.is_some() {
                     this.finish_close_prompt(unsaved::ESCAPE, window, cx);

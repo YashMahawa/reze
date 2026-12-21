@@ -12,7 +12,7 @@ actions!(
         SelectWordRight, Home, End, SelectHome, SelectEnd, DocStart, DocEnd, PageUp, PageDown, SelectAll, Backspace,
         Delete, DeleteWordLeft, DeleteWordRight, Enter, Tab, Untab, Copy, Cut, Paste, Undo, Redo, Bold, Italic,
         InlineCode, Strikethrough, InsertLink, Heading1, Heading2, Heading3, Paragraph, ToggleTask, ZoomIn, ZoomOut,
-        ZoomReset, Escape, InlineMath, PastePlain
+        ZoomReset, Escape, InlineMath, PastePlain, OpenContextMenu
     ]
 );
 
@@ -169,6 +169,9 @@ pub fn bind(cx: &mut App) {
         key(cx, "secondary-shift-3", Heading3, editor),
         key(cx, "secondary-shift-0", Paragraph, editor),
         key(cx, "secondary-enter", ToggleTask, editor),
+        // GTK's popover keys for the right-click menu.
+        key(cx, "menu", OpenContextMenu, editor),
+        key(cx, "shift-f10", OpenContextMenu, editor),
         key(cx, "escape", Escape, None),
         key(cx, "tab", FocusNext, Some("Workspace")),
         key(cx, "shift-tab", FocusPrevious, Some("Workspace")),
