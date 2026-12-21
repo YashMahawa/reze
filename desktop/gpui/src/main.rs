@@ -235,6 +235,8 @@ fn main() {
         let system_dark = workspace::is_dark(cx.window_appearance());
         material::init(&palette::Palette::resolve(&crate::theme::load(), system_dark), cx);
         actions::bind(cx);
+        // Skill copies installed into agents follow this version (GTK).
+        cx.background_executor().spawn(async { agent_clients::sync_installed_skills() }).detach();
         menus::set(cx);
         text_field::bind(cx);
         viewer::bind(cx);

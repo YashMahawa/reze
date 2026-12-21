@@ -51,7 +51,7 @@ fn token_placeholder() -> &'static str {
 }
 
 fn short(path: &str) -> String {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
     match path.strip_prefix(&home) {
         Some(rest) if !home.is_empty() => format!("~{rest}"),
         _ => path.to_owned(),
@@ -308,8 +308,15 @@ impl AgentsPage {
         let mut body = div().flex().flex_col().gap(px(12.0)).child(div().font_weight(FontWeight(700.0)).child(title));
         for (index, (text, commands)) in steps.into_iter().enumerate() {
             let mut column = div().flex_1().flex().flex_col().gap(px(6.0)).child(text);
-            for command in commands {
-                column = column.child(div().px(px(10.0)).py(px(6.0)).rounded(px(8.0)).bg(Palette::alpha(p.text, 0.06)).font_family(crate::fonts::MONO).text_size(crate::theme::ui(13.0)).child(command));
+            for (at, command) in commands.into_iter().enumerate() {
+                // GPUI text can't be selected, so each command copies.
+                let id = format!("guide-{}-{index}-{at}", if kind == TabKind::Local { "local" } else { "cloud" });
+                let text = command.clone();
+                column = column.child(
+                    self.row()
+                        .child(div().flex_1().min_w(px(0.0)).px(px(10.0)).py(px(6.0)).rounded(px(8.0)).bg(Palette::alpha(p.text, 0.06)).font_family(crate::fonts::MONO).text_size(crate::theme::ui(13.0)).child(command))
+                        .child(self.copy_pill(&id, move || Some(text.clone()), true, cx)),
+                );
             }
             body = body.child(
                 div()
@@ -454,17 +461,20 @@ impl AgentsPage {
             };
             // The connector form needs the token in the link.
             let usable = online && !(client == Client::ClaudeDesktop && !cloud_mcp::token_in_link());
-            agents = agents.child(
-                self.row().child(self.text_block(client.name(), detail)).child(self.copy_pill(
-                    &format!("copy-cloud-{}", client.key()),
-                    move || match (cloud_mcp::status(), cloud_mcp::token()) {
-                        (Status::Online { url }, Ok(token)) => Some(crate::agent_clients::remote_config(client, &url, &token)),
-                        _ => None,
-                    },
-                    usable,
-                    cx,
-                )),
+            let mut copy = self.copy_pill(
+                &format!("copy-cloud-{}", client.key()),
+                move || match (cloud_mcp::status(), cloud_mcp::token()) {
+                    (Status::Online { url }, Ok(token)) => Some(crate::agent_clients::remote_config(client, &url, &token)),
+                    _ => None,
+                },
+                usable,
+                cx,
             );
+            // Say why it is greyed, as GTK's tooltip does.
+            if client == Client::ClaudeDesktop && !cloud_mcp::token_in_link() {
+                copy = copy.tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Turn on “Put the access token in the link” for claude.ai and Claude Desktop").into())).into());
+            }
+            agents = agents.child(self.row().child(self.text_block(client.name(), detail)).child(copy));
         }
         let advanced = self.pill("cloud-advanced", tr("Advanced: use a named tunnel"), true, false, |page, _, cx| {
             page.advanced = !page.advanced;

@@ -4,6 +4,7 @@
 //! the portable skill as a .zip. Blocking calls run off the UI thread.
 #![allow(dead_code)]
 
+use sha2::{Digest, Sha256};
 use std::fs;
 
 include!("../../agent_clients_common.rs");
@@ -177,6 +178,9 @@ fn install_config(path: &Path, client: Client, exe: &str) -> anyhow::Result<()> 
     else {
         anyhow::bail!("An entry for super-md already exists. It was left unchanged.");
     };
+    if old.is_some() {
+        backup_once(path)?;
+    }
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(next.as_bytes())?;
     file.as_file().sync_all()?;
@@ -192,31 +196,172 @@ fn install_config(path: &Path, client: Client, exe: &str) -> anyhow::Result<()> 
     Ok(())
 }
 
-fn install_skill(client: Client, parent: &Path) -> anyhow::Result<()> {
+/// Keep the file as it was before Reze's first edit, under the name
+/// `agent_integrations.py` uses.
+fn backup_once(path: &Path) -> std::io::Result<()> {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(".before-super-md");
+    let backup = path.with_file_name(name);
+    if path.is_file() && !backup.exists() {
+        fs::copy(path, backup)?;
+    }
+    Ok(())
+}
+
+/// Install the skill for `client`; the folder when one was made. A folder
+/// already there is left alone.
+fn install_skill(client: Client, parent: &Path) -> anyhow::Result<Option<PathBuf>> {
     if client == Client::ClaudeDesktop {
-        return Ok(());
+        return Ok(None);
     }
     let root = if client == Client::ClaudeCode {
         env_path("CLAUDE_CONFIG_DIR", home().join(".claude"))
     } else {
         parent.to_owned()
     };
-    let folder = root.join("skills");
-    let destination = folder.join("super-md");
+    let destination = root.join("skills").join("super-md");
     if destination.try_exists()? {
-        return Ok(());
+        return Ok(None);
     }
-    fs::create_dir_all(&folder)?;
-    let temp = tempfile::tempdir_in(&folder)?;
+    replace_skill(&destination)?;
+    Ok(Some(destination))
+}
+
+const PREFERENCES: &str = "references/local-preferences.md";
+
+/// Put the bundled skill at `destination`, whole or not at all, keeping the
+/// person's local preferences. Links are never followed.
+fn replace_skill(destination: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(!destination.is_symlink(), "The skill folder is a link; left alone");
+    let folder = destination
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Invalid skill folder"))?;
+    fs::create_dir_all(folder)?;
+    let stage = tempfile::tempdir_in(folder)?;
     for &(name, bytes) in skill::SKILL_FILES {
-        let to = temp.path().join(name);
+        let to = stage.path().join(name);
         if let Some(parent) = to.parent() {
             fs::create_dir_all(parent)?;
         }
         fs::write(to, bytes)?;
     }
-    fs::rename(temp.path(), destination)?;
+    let preferences = destination.join(PREFERENCES);
+    let linked = preferences.parent().is_some_and(Path::is_symlink) || preferences.is_symlink();
+    if !linked && preferences.is_file() {
+        let to = stage.path().join(PREFERENCES);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&preferences, to)?;
+    }
+    if destination.exists() {
+        // The old copy moves aside inside a folder removed on drop.
+        let aside = tempfile::tempdir_in(folder)?;
+        let old = aside.path().join("old");
+        fs::rename(destination, &old)?;
+        if let Err(error) = fs::rename(stage.path(), destination) {
+            fs::rename(&old, destination)?;
+            return Err(error.into());
+        }
+    } else {
+        fs::rename(stage.path(), destination)?;
+    }
     Ok(())
+}
+
+/// The bundled skill's hash, as `agent_integrations.py`'s `skill_hash`.
+fn skill_hash() -> String {
+    let mut digest = Sha256::new();
+    for &(name, bytes) in skill::SKILL_FILES {
+        digest.update(name.as_bytes());
+        digest.update([0u8]);
+        digest.update(bytes);
+        digest.update([0u8]);
+    }
+    format!("{:x}", digest.finalize())
+}
+
+/// Where installed skills are noted (shared with GTK and the `reze agent
+/// integrations` commands).
+fn record_path() -> PathBuf {
+    env_path("XDG_CONFIG_HOME", home().join(".config")).join("super-md/agent-integrations.json")
+}
+
+/// The record, an empty one when there is none, `None` when it can't be
+/// read (and so must not be written over).
+fn read_record(path: &Path) -> Option<serde_json::Value> {
+    let record = match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str::<serde_json::Value>(&text).ok()?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            json!({"version": 1, "clients": {}})
+        }
+        Err(_) => return None,
+    };
+    record["clients"].is_object().then_some(record)
+}
+
+fn write_record(path: &Path, record: serde_json::Value) -> anyhow::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Invalid record path"))?;
+    fs::create_dir_all(parent)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all((pretty(record) + "\n").as_bytes())?;
+    file.persist(path)?;
+    Ok(())
+}
+
+fn record_skill(path: &Path, client: Client, folder: &Path) -> anyhow::Result<()> {
+    let Some(mut record) = read_record(path) else {
+        return Ok(());
+    };
+    let entry = &mut record["clients"][client.key()];
+    if !entry.is_object() {
+        *entry = json!({});
+    }
+    entry["skillDir"] = json!(folder.display().to_string());
+    entry["skillHash"] = json!(skill_hash());
+    write_record(path, record)
+}
+
+/// Refresh the recorded skill copies that this version's skill differs
+/// from (GTK's `sync_installed_skills`, at startup, off the UI thread).
+pub fn sync_installed_skills() {
+    sync_skills(&record_path());
+}
+
+fn sync_skills(path: &Path) {
+    let Some(mut record) = read_record(path) else {
+        return;
+    };
+    let wanted = skill_hash();
+    let mut changed = false;
+    let Some(clients) = record["clients"].as_object_mut() else {
+        return;
+    };
+    for entry in clients.values_mut() {
+        let Some(folder) = entry["skillDir"].as_str().map(PathBuf::from) else {
+            continue;
+        };
+        // Only Reze's own folder is ever replaced.
+        let ours = folder.is_absolute() && folder.file_name().is_some_and(|name| name == "super-md");
+        let current = entry["skillHash"].as_str() == Some(wanted.as_str()) && folder.is_dir();
+        if !ours || current || !folder.parent().is_some_and(Path::is_dir) {
+            continue;
+        }
+        match replace_skill(&folder) {
+            Ok(()) => {
+                entry["skillHash"] = json!(wanted);
+                changed = true;
+            }
+            Err(error) => log::warn!("could not refresh {}: {error}", folder.display()),
+        }
+    }
+    if changed {
+        if let Err(error) = write_record(path, record) {
+            log::warn!("could not note the refreshed skills: {error}");
+        }
+    }
 }
 
 pub fn add(client: Client) -> Result<String, String> {
@@ -229,7 +374,11 @@ pub fn add(client: Client) -> Result<String, String> {
     )
     .map_err(|err| err.to_string())?;
     if let Some(parent) = path.parent() {
-        if let Err(err) = install_skill(client, parent) {
+        let installed = install_skill(client, parent).and_then(|folder| match folder {
+            Some(folder) => record_skill(&record_path(), client, &folder),
+            None => Ok(()),
+        });
+        if let Err(err) = installed {
             return Ok(format!(
                 "Connected {}. The skill could not be installed: {err}",
                 client.name()
@@ -262,10 +411,30 @@ fn installing_local_mcp_preserves_other_entries_and_refuses_conflicts() {
         install_config(&path, client, "/Reze Test/Reze").unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("other") && text.contains("--live-mcp"));
+        let backup = dir.path().join(format!("{name}.before-super-md"));
+        assert_eq!(fs::read_to_string(backup).unwrap(), original, "the file as it was");
         assert!(install_config(&path, client, "replacement").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
         fs::write(&path, "[").unwrap();
         assert!(install_config(&path, client, "new").is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "[");
     }
+}
+
+#[test]
+fn a_recorded_skill_copy_is_refreshed_and_keeps_preferences() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("skills/super-md");
+    fs::create_dir_all(folder.join("references")).unwrap();
+    fs::write(folder.join("SKILL.md"), "old").unwrap();
+    fs::write(folder.join(PREFERENCES), "mine").unwrap();
+    let record = dir.path().join("agent-integrations.json");
+    fs::write(&record, json!({"version":1,"clients":{"codex":{"skillDir":folder,"skillHash":"old","launcher":"/r"}}}).to_string()).unwrap();
+    sync_skills(&record);
+    assert_ne!(fs::read_to_string(folder.join("SKILL.md")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(folder.join(PREFERENCES)).unwrap(), "mine");
+    let noted = read_record(&record).unwrap();
+    assert_eq!(noted["clients"]["codex"]["skillHash"], skill_hash());
+    assert_eq!(noted["clients"]["codex"]["launcher"], "/r");
+    assert_eq!(fs::read_dir(dir.path().join("skills")).unwrap().count(), 1, "nothing left beside it");
 }
