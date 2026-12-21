@@ -347,12 +347,29 @@ fn replacement_for(regex: &regex::Regex, text: &str, range: &Range<usize>, with:
     out
 }
 
+/// The find bar's count: "2 / 7", or for close matches GTK's "No exact
+/// match · close 2 / 7".
+fn find_count(count: usize, current: Option<usize>, loose: bool) -> String {
+    match (count, current) {
+        (0, _) => crate::i18n::tr("No results").into(),
+        (count, Some(index)) if loose => {
+            let position = format!("{} / {count}", index + 1);
+            crate::i18n::trf("No exact match · close {position}", &[("position", position.as_str())])
+        }
+        (count, Some(index)) => format!("{} / {count}", index + 1),
+        (count, None) => format!("{count} found"),
+    }
+}
+
 #[derive(Default, Clone)]
 pub struct FindState {
     pub term: String,
     pub options: crate::find::Options,
     pub ranges: Vec<Range<usize>>,
     pub current: Option<usize>,
+    /// Whether `ranges` are only close matches (no exact one), GTK's
+    /// `loose_ranges` fallback: marked cooler, never replaced.
+    pub loose: bool,
     /// Read's own matches, in the text Read shows (GTK searches the
     /// reader view, not the Markdown under it).
     pub read: crate::read_find::ReadFind,
@@ -1617,10 +1634,16 @@ impl NoteView {
         let Some(state) = self.find.as_mut() else { return };
         state.ranges.clear();
         state.current = None;
+        state.loose = false;
         state.read_for = None;
         if !state.term.is_empty() {
             if let Ok(regex) = crate::find::find_regex(&state.term, state.options) {
                 state.ranges = regex.find_iter(&self.text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
+                // No exact match: close ones, as GTK (never for a pattern).
+                if state.ranges.is_empty() && !state.options.regex {
+                    state.ranges = crate::find::loose_ranges(&state.term)(&self.text).into_iter().map(|(start, end)| start..end).take(10_000).collect();
+                    state.loose = !state.ranges.is_empty();
+                }
             }
             state.current = state.ranges.iter().position(|r| r.start >= caret).or((!state.ranges.is_empty()).then_some(0));
         }
@@ -1642,10 +1665,7 @@ impl NoteView {
             return false;
         }
         state.read_for = pane.built.clone();
-        let ranges = match crate::find::find_regex(&state.term, state.options) {
-            Ok(regex) if !state.term.is_empty() => crate::read_find::matches(&pane.page, &regex, &mut state.words),
-            _ => Vec::new(),
-        };
+        let (ranges, loose) = crate::read_find::search(&pane.page, &state.term, state.options, &mut state.words);
         let height = f32::from(pane.viewport.size.height);
         let span = crate::read_find::shown_span(&pane.page, &pane.layout, pane.scroll - TOP_PAD, pane.scroll - TOP_PAD + height);
         let from = match (state.read.current_range(), span) {
@@ -1654,8 +1674,8 @@ impl NoteView {
             _ => 0,
         };
         let current = crate::read_find::first_from(&ranges, from);
-        let changed = ranges != state.read.ranges || current != state.read.current;
-        state.read = crate::read_find::ReadFind { ranges, current };
+        let changed = ranges != state.read.ranges || current != state.read.current || loose != state.read.loose;
+        state.read = crate::read_find::ReadFind { ranges, current, loose };
         changed
     }
 
@@ -1707,6 +1727,10 @@ impl NoteView {
             return;
         }
         let Some(state) = self.find.clone() else { return };
+        // Close matches are never replaced (the shared `plan_replace`).
+        if state.loose {
+            return;
+        }
         let Ok(regex) = crate::find::find_regex(&state.term, state.options) else { return };
         if all {
             let replaced = if state.options.regex { regex.replace_all(&self.text, with).into_owned() } else { regex.replace_all(&self.text, regex::NoExpand(with)).into_owned() };
@@ -1739,17 +1763,19 @@ impl NoteView {
     pub fn find_status(&self) -> String {
         match &self.find {
             // Read counts what it shows.
-            Some(state) if !state.term.is_empty() && self.visible_mode() == Mode::Read => match (state.read.ranges.len(), state.read.current) {
-                (0, _) => "No results".into(),
-                (count, Some(index)) => format!("{} of {count}", index + 1),
-                (count, None) => format!("{count} found"),
-            },
-            Some(state) if !state.term.is_empty() => match (state.ranges.len(), state.current) {
-                (0, _) => "No results".into(),
-                (count, Some(index)) => format!("{} of {count}", index + 1),
-                (count, None) => format!("{count} found"),
-            },
+            Some(state) if !state.term.is_empty() && self.visible_mode() == Mode::Read => find_count(state.read.ranges.len(), state.read.current, state.read.loose),
+            Some(state) if !state.term.is_empty() => find_count(state.ranges.len(), state.current, state.loose),
             _ => String::new(),
+        }
+    }
+
+    /// Whether the matches shown are only close ones (the bar says so in
+    /// a cooler colour, as GTK's `.find-status.loose`).
+    pub fn find_loose(&self) -> bool {
+        match &self.find {
+            Some(state) if self.visible_mode() == Mode::Read => state.read.loose && !state.read.ranges.is_empty(),
+            Some(state) => state.loose && !state.ranges.is_empty(),
+            None => false,
         }
     }
 
@@ -3440,7 +3466,7 @@ impl Element for PageElement {
             if kind == PaneKind::Editor {
                 if let Some(find) = &view.find {
                     for (index, range) in find.ranges.iter().enumerate() {
-                        let color = if Some(index) == find.current { Palette::alpha(palette.primary, 0.42) } else { palette.find };
+                        let color = crate::read_find::wash(palette, Some(index) == find.current, find.loose);
                         for (x, y, w, h) in layout.range_rects(page, range.clone()) {
                             window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
                         }
@@ -3868,4 +3894,16 @@ fn check_note_file(path: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(meta.is_file(), "{}", crate::i18n::tr("Choose a regular note file."));
     anyhow::ensure!(meta.len() <= smd_portable::MAX_FILE as u64, "{}", crate::i18n::tr("Note exceeds 120 MB."));
     Ok(())
+}
+
+#[test]
+fn find_count_says_when_matches_are_only_close() {
+    assert_eq!(find_count(7, Some(1), false), "2 / 7");
+    assert_eq!(find_count(2, Some(0), true), "No exact match · close 1 / 2");
+    assert_eq!(find_count(3, None, false), "3 found");
+    assert_eq!(find_count(0, None, true), "No results");
+    // The editor's fallback finds what the shared close matcher finds, in bytes.
+    let text = "αβ: a time-series model";
+    let found: Vec<_> = crate::find::loose_ranges("timeseries")(text).into_iter().map(|(a, b)| &text[a..b]).collect();
+    assert_eq!(found, ["time-series"]);
 }

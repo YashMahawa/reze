@@ -249,8 +249,8 @@ fn apply(text: &str, edits: &[Edit]) -> String {
 /// still lands somewhere: first ignoring spacing and punctuation
 /// ("timeseries" finds "time-series"), then allowing small typos per word
 /// (one edit up to 7 letters, two beyond; the last word may be a prefix).
-/// Byte ranges.
-fn loose_ranges(term: &str) -> impl Fn(&str) -> Vec<(usize, usize)> {
+/// Byte ranges. Public for the GPUI app, which keeps byte offsets.
+pub fn loose_ranges(term: &str) -> impl Fn(&str) -> Vec<(usize, usize)> {
     let letters: Vec<String> = term.chars().filter(|c| c.is_alphanumeric()).map(|c| regex::escape(&c.to_string())).collect();
     let squeezed = (letters.len() >= 3)
         .then(|| {

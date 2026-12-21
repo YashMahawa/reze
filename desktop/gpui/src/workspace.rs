@@ -1495,6 +1495,7 @@ impl Workspace {
     fn find_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let status = self.current().map(|view| view.read(cx).find_status()).unwrap_or_default();
+        let loose = self.current().is_some_and(|view| view.read(cx).find_loose());
         let options = self.find_options;
         let toggle = |id: &'static str, icon: &'static str, on: bool| {
             div()
@@ -1526,7 +1527,7 @@ impl Workspace {
                     .items_center()
                     .gap(px(6.0))
                     .child(field_box(self.find.clone()).child(crate::focus_ring::field(&self.find, 21.0, cx)))
-                    .child(div().min_w(px(70.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(status))
+                    .child(find_status_chip(status, loose, &p))
                     .child(toggle("case", "MatchCase", options.case).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(0, cx))))
                     .child(toggle("word", "WholeWord", options.word).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(1, cx))))
                     .child(toggle("regex", "Regex", options.regex).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(2, cx))))
@@ -2662,6 +2663,27 @@ fn closing_asks_only_about_words_that_would_be_lost() {
     // A note with a file still dirty after the flush couldn't save.
     assert!(needs_close_prompt(true, true, false));
     assert!(needs_close_prompt(true, true, true));
+}
+
+/// The find bar's count. Close matches (no exact one) say so plainly in
+/// a cooler pill that matches their wash, with GTK's tooltip
+/// (`.find-status.loose`).
+fn find_status_chip(status: String, loose: bool, p: &Palette) -> AnyElement {
+    let chip = div().id("find-status").min_w(px(70.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(status);
+    if !loose {
+        return chip.into_any_element();
+    }
+    let cool = crate::read_find::loose_color();
+    chip.text_color(cool)
+        .bg(Palette::alpha(cool, 0.12))
+        .rounded_full()
+        .px(px(10.0))
+        .py(px(3.0))
+        .font_weight(gpui::FontWeight(650.0))
+        .tooltip(|_, cx| {
+            cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr("No exact match. Showing close matches: spacing and punctuation ignored, small typos allowed.").into())).into()
+        })
+        .into_any_element()
 }
 
 #[test]

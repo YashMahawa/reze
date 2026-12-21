@@ -7,18 +7,19 @@
 
 use std::ops::Range;
 
-use gpui::{point, px, size, Bounds, Pixels, Point, Window};
+use gpui::{point, px, size, Bounds, Hsla, Pixels, Point, Window};
 
 use crate::page::{ItemKind, Page, PageLayout, Placed};
 use crate::palette::Palette;
 use crate::richtext::{BoxContent, Paragraph, Piece};
 
 /// Read's matches: byte ranges of its page's text, in order, and the one
-/// shown.
+/// shown; `loose` when they are only close ones (no exact match).
 #[derive(Default, Clone)]
 pub struct ReadFind {
     pub ranges: Vec<Range<usize>>,
     pub current: Option<usize>,
+    pub loose: bool,
 }
 
 impl ReadFind {
@@ -35,11 +36,51 @@ pub type Words = std::collections::HashMap<u64, std::sync::Arc<str>>;
 /// found, once, by its title, its file and the words its SVG shows (GTK's
 /// `searchable_pictures`), not by the "Diagram" label standing for it.
 pub fn matches(page: &Page, regex: &regex::Regex, words: &mut Words) -> Vec<Range<usize>> {
+    let exact = |text: &str| regex.find_iter(text).filter(|found| !found.is_empty()).map(|found| found.range()).collect::<Vec<_>>();
+    matches_with(page, &exact, words)
+}
+
+/// Read's matches, exact ones, else (not for a regular expression) close
+/// ones as GTK's `select_match` falls back to `loose_ranges`: whether they
+/// are close. Nothing to find gives no matches.
+pub fn search(page: &Page, term: &str, options: crate::find::Options, words: &mut Words) -> (Vec<Range<usize>>, bool) {
+    if term.is_empty() {
+        return (Vec::new(), false);
+    }
+    let Ok(regex) = crate::find::find_regex(term, options) else { return (Vec::new(), false) };
+    let exact = matches(page, &regex, words);
+    if !exact.is_empty() || options.regex {
+        return (exact, false);
+    }
+    let close = crate::find::loose_ranges(term);
+    let found = matches_with(page, &|text: &str| close(text).into_iter().map(|(start, end)| start..end).collect::<Vec<_>>(), words);
+    let loose = !found.is_empty();
+    (found, loose)
+}
+
+/// The colour of close matches, cooler than exact ones (GTK's
+/// `find-active-loose`, #a9c9ef).
+pub fn loose_color() -> Hsla {
+    gpui::rgb(0xa9c9ef).into()
+}
+
+/// The wash for a match: the shown one stronger, close ones cooler.
+pub fn wash(palette: &Palette, current: bool, loose: bool) -> Hsla {
+    match (loose, current) {
+        (false, true) => Palette::alpha(palette.primary, 0.42),
+        (false, false) => palette.find,
+        (true, true) => Palette::alpha(loose_color(), 0.75),
+        (true, false) => Palette::alpha(loose_color(), 0.32),
+    }
+}
+
+/// `matches` with any way of finding: `find` gives the byte ranges it
+/// finds in a text, in order, none empty.
+pub fn matches_with(page: &Page, find: &dyn Fn(&str) -> Vec<Range<usize>>, words: &mut Words) -> Vec<Range<usize>> {
     let labels = labels(page);
-    let mut found: Vec<Range<usize>> = regex
-        .find_iter(&page.text)
+    let mut found: Vec<Range<usize>> = find(&page.text)
+        .into_iter()
         .filter(|found| !found.is_empty())
-        .map(|found| found.range())
         .filter(|range| !labels.iter().any(|label| label.start <= range.start && range.end <= label.end))
         .take(10_000)
         .collect();
@@ -50,7 +91,7 @@ pub fn matches(page: &Page, regex: &regex::Regex, words: &mut Words) -> Vec<Rang
         // A diagram's title is only "Diagram": a note picture's is its own.
         let title = view.target.is_some().then(|| view.title.as_str());
         let target = view.target.as_ref().map(|(target, _)| target.as_str());
-        let hit = [title, target, svg.as_deref()].into_iter().flatten().any(|text| regex.find_iter(text).any(|found| !found.is_empty()));
+        let hit = [title, target, svg.as_deref()].into_iter().flatten().any(|text| find(text).iter().any(|found| !found.is_empty()));
         if hit && !item.source.is_empty() {
             found.push(item.source.clone());
         }
@@ -219,7 +260,7 @@ pub fn paint(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pi
         if range.start > span.end {
             break;
         }
-        let color = if Some(index) == find.current { Palette::alpha(palette.primary, 0.42) } else { palette.find };
+        let color = wash(palette, Some(index) == find.current, find.loose);
         for (x, y, w, h) in layout.range_rects(page, range.clone()) {
             window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
         }
@@ -293,6 +334,26 @@ mod tests {
         assert_eq!(matches(&shown, &exact, &mut Words::default()), [18..22]);
         let empty = crate::find::find_regex("x*", crate::find::Options { regex: true, ..Default::default() }).unwrap();
         assert!(matches(&shown, &empty, &mut Words::default()).is_empty());
+    }
+
+    #[test]
+    fn read_falls_back_to_close_matches() {
+        let options = crate::find::Options::default();
+        let shown = page("A time-series model\nthe silhouette score\n");
+        let (ranges, loose) = search(&shown, "timeseries", options, &mut Words::default());
+        assert!(loose);
+        assert_eq!(ranges.iter().map(|r| &shown.text[r.clone()]).collect::<Vec<_>>(), ["time-series"]);
+        let (ranges, loose) = search(&shown, "silhoutte", options, &mut Words::default());
+        assert!(loose);
+        assert_eq!(ranges.iter().map(|r| &shown.text[r.clone()]).collect::<Vec<_>>(), ["silhouette"]);
+        // An exact match wins, and is not close.
+        let (ranges, loose) = search(&shown, "model", options, &mut Words::default());
+        assert_eq!((ranges, loose), (vec![14..19], false));
+        // Never for a pattern, nor with nothing to find.
+        let pattern = crate::find::Options { regex: true, ..options };
+        assert_eq!(search(&shown, "timeseries", pattern, &mut Words::default()), (Vec::new(), false));
+        assert_eq!(search(&shown, "", options, &mut Words::default()), (Vec::new(), false));
+        assert_eq!(search(&shown, "zzzzqqq", options, &mut Words::default()), (Vec::new(), false));
     }
 
     #[test]
