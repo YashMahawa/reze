@@ -360,7 +360,7 @@ pub struct NoteView {
     pub active_deck: Option<usize>,
     /// A two-finger swipe across a step deck: the deck, the sideways
     /// distance so far, and whether it already turned a step.
-    deck_swipe: Option<(usize, f32, bool, std::time::Instant)>,
+    deck_swipe: Option<decks::Swipe>,
     /// Where notes are looked up from (the window's folder).
     pub workspace_root: Option<PathBuf>,
     autosave: Option<Task<()>>,
@@ -2480,43 +2480,7 @@ impl NoteView {
         if self.wide_wheel(kind, event, line, cx) || self.wheel_deck(kind, event, cx) {
             return;
         }
-        // A sideways two-finger swipe over a step deck turns its step (GTK
-        // and Android): locked to the horizontal axis, so scrolling still
-        // scrolls, one step a swipe.
-        if let ScrollDelta::Pixels(delta) = event.delta {
-            let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
-            // A pause ends a swipe where the platform reports no phases.
-            if event.touch_phase == TouchPhase::Started || self.deck_swipe.is_some_and(|(.., last)| last.elapsed() > Duration::from_millis(220)) {
-                self.deck_swipe = None;
-            }
-            let at = self.page_point(kind, event.position);
-            let pane = self.pane(kind);
-            // Unlocked and zoomed, a sideways swipe pans the page instead.
-            let swipes = crate::reading::centered() || pane.layout.width <= f32::from(pane.viewport.size.width);
-            let over = (swipes && (kind == PaneKind::Reader || self.mode == Mode::Live)).then(|| pane.layout.deck_at(&pane.page, at)).flatten();
-            let sideways = dx.abs() > dy.abs() * 1.5;
-            if let Some((deck, current, count)) = over.filter(|_| sideways) {
-                let (moved, mut turned) = match self.deck_swipe {
-                    Some((swiping, moved, turned, _)) if swiping == deck => (moved - dx, turned),
-                    _ => (-dx, false),
-                };
-                if !turned && moved.abs() > SWIPE_STEP {
-                    let forward = (moved > 0.0) != crate::i18n::rtl();
-                    let target = if forward { (current + 1).min(count - 1) } else { current.saturating_sub(1) };
-                    if target != current {
-                        self.steps.insert(deck, target);
-                        self.active_deck = Some(deck);
-                    }
-                    turned = true;
-                }
-                self.deck_swipe = (event.touch_phase != TouchPhase::Ended).then_some((deck, moved, turned, std::time::Instant::now()));
-                cx.notify();
-                return;
-            }
-            if event.touch_phase == TouchPhase::Ended {
-                self.deck_swipe = None;
-            }
-        }
+        if self.slide(kind, event, window, cx) { return; }
         let line = window.line_height();
         let (dx, delta) = match event.delta {
             ScrollDelta::Pixels(delta) => {
@@ -3709,6 +3673,7 @@ impl Element for PageElement {
                 let height = window.display(_cx).map_or(900.0, |display| f32::from(display.bounds().size.height));
                 view.display = Some((frame, scale, height));
             }
+            view.settle_slide(kind, window, _cx);
             let pane_width = f32::from(bounds.size.width);
             let share = crate::reading::column_share();
             // Source reflows to the magnified type, as a code editor's zoom;
@@ -3869,6 +3834,9 @@ impl Element for PageElement {
                 if figure.svg.as_ref()?.id != detail.key.0 || figure.pass != detail.key.3 { return None; }
                 detail.image.as_ref()
             });
+            if let Some(swipe) = view.deck_swipe.as_ref().filter(|_| pane.preview.is_none()) {
+                swipe.paint(kind, page, layout, origin, window, cx, &wide);
+            }
             // GIFs painted above advance on one timer while they show.
             crate::gif::pump(window, cx);
             // Read's shown match: its table cell (and picture) marked.
@@ -3935,8 +3903,6 @@ impl Element for PageElement {
     }
 }
 
-/// How far a two-finger swipe goes before a step deck turns.
-const SWIPE_STEP: f32 = 72.0;
 
 const SIDE_PAD: f32 = 28.0;
 
