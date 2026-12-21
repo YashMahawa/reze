@@ -4985,7 +4985,9 @@ fn menu_rows_name_real_shortcuts_as_gtk_hints_them() {
 
 fn column_geometry(width: f32, share: f32, zoom: f32) -> (f32, f32) {
     let available = (width - 2.0 * SIDE_PAD).max(120.0);
-    let base = (width * share - 2.0 * SIDE_PAD).max(200.0).min(available).max(120.0);
+    // GTK `set_reading_margins`: the share of the pane less a 16 px gutter
+    // each side and the scrollbar's 16 px, never narrower than 240 px.
+    let base = ((width - 48.0) * share).max(240.0).min(available).max(120.0);
     let column = base * zoom;
     (column, (column - available).max(0.0) / 2.0)
 }

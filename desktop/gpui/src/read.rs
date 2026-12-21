@@ -999,6 +999,20 @@ fn run_look(cx: &Context, base: &Look, run: &Run) -> (Look, Option<SharedString>
     (look, link)
 }
 
+/// What GTK's line pitch is to `leading × em`. Pango scales the line's
+/// ascent and descent, rounded up to whole pixels at `em` (Manrope: 1.066
+/// and .3), by the leading over their sum at 100 px (`Metrics::line_factor`).
+/// Taken at the unzoomed size, so a zoom only magnifies.
+fn pango_leading(em: f32) -> f32 {
+    ((1.066 * em).ceil() + (0.3 * em).ceil()) / (1.37 * em)
+}
+
+#[test]
+fn a_read_line_is_as_tall_as_gtks() {
+    // 32 px text at 1.65: GTK's lines are 54 px apart, not 52.8.
+    assert!((32.0 * 1.65 * pango_leading(32.0) - 54.2).abs() < 0.1);
+}
+
 fn paragraph(builder: &mut Builder, block: &Block) {
     paragraph_runs(builder, block, &block.runs);
 }
@@ -1018,6 +1032,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
         below = b * base.size;
         if block.level <= 3 { leading = heading_leading; }
     }
+    leading *= pango_leading(base.size / builder.cx.zoom.max(0.01));
     let list_indent = LIST_STEP * f32::from(block.list_depth);
     if block.list_depth > 0 {
         let (previous_item, next_item) = builder.list_neighbours;
