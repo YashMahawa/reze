@@ -1,8 +1,9 @@
 //! The note panes' own scrolling behaviour, kept out of `note_view.rs`:
 //! the kinetic glide after a touchpad lift-off (`momentum`) and the
 //! draggable, self-hiding page scrollbar with its section pill
-//! (`scrollbar`), and the scroll of a drag-selection held at an edge
-//! (`autoscroll`).
+//! (`scrollbar`), the scroll of a drag-selection held at an edge
+//! (`autoscroll`), and the step deck the reader's arrow keys and a
+//! sideways wheel turn without a click first.
 //!
 //! The glide moves `Pane::scroll` by relative steps, one per frame, so the
 //! scroll anchoring (`crate::scroll_anchor`) that corrects `scroll` while
@@ -45,6 +46,11 @@ pub(super) struct PaneScroll {
     drag_at: Option<Point<Pixels>>,
     /// The last frame the edge auto-scroll moved the page.
     auto_last: Option<Instant>,
+    /// The step deck under the pointer (GTK's `step_cards::HOVERED`).
+    hover_deck: Option<usize>,
+    /// The pane took the last press (in Split, where the reader's keys go
+    /// to it rather than to the editor's caret: GTK's focused view).
+    keys: bool,
 }
 
 /// A held thumb: where it was grabbed (from its top), and the note's
@@ -58,7 +64,7 @@ impl PaneScroll {
     /// Whether the pane needs the pointer while it is outside the pane:
     /// a drag that left it, or hover state to clear.
     fn watches_pointer(&self) -> bool {
-        self.bar_drag.is_some() || self.bar_hover
+        self.bar_drag.is_some() || self.bar_hover || self.hover_deck.is_some()
     }
 
     /// Whether the pointer is on the bar (an arrow, not an I-beam).
@@ -194,6 +200,8 @@ impl NoteView {
     /// trough) and is the bar's alone. Whether the bar took it.
     pub(super) fn scroll_press(&mut self, kind: PaneKind, event: &MouseDownEvent, cx: &mut Context<Self>) -> bool {
         self.stop_glides();
+        self.editor.scrolling.keys = kind == PaneKind::Editor;
+        self.reader.scrolling.keys = kind == PaneKind::Reader;
         let pane = self.pane(kind);
         if !pane.in_bar_lane(event.position) {
             return false;
@@ -286,6 +294,7 @@ impl NoteView {
         }
         if event.pressed_button.is_none() {
             self.bar_pointer(kind, event.position, cx);
+            self.deck_hover(kind, event.position);
         } else if self.selecting == Some(kind) && event.pressed_button == Some(MouseButton::Left) {
             // Held at or past an edge, the selection scrolls the page.
             let starting = self.pane(kind).scrolling.auto_last.is_none();
@@ -322,6 +331,14 @@ impl NoteView {
             self.bar_wake(kind, cx);
             cx.notify();
         }
+        // GTK's motion `leave`: no deck or wide block is hovered any more
+        // (a wide block's indicator lingers, then fades).
+        let pane = self.pane_mut(kind);
+        pane.scrolling.hover_deck = None;
+        if let Some(left) = pane.wide_hover.take() {
+            self.wide_poke(kind, left, cx);
+            cx.notify();
+        }
     }
 
     /// A button came up: a held thumb lets go, and the bar hides a
@@ -341,7 +358,7 @@ impl NoteView {
     /// While painting: listen to the pointer outside the pane too, while
     /// the pane needs it (see `pointer_anywhere`).
     pub(super) fn watch_pointer(&self, kind: PaneKind, view: WeakEntity<NoteView>, window: &mut Window) {
-        if !self.pane(kind).scrolling.watches_pointer() && !self.drags_in(kind) {
+        if !self.pane(kind).scrolling.watches_pointer() && self.pane(kind).wide_hover.is_none() && !self.drags_in(kind) {
             return;
         }
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
@@ -510,5 +527,118 @@ impl NoteView {
             self.sync_split(kind);
         }
         window.request_animation_frame();
+    }
+}
+
+// ---- Step decks under the pointer -------------------------------------------
+
+impl NoteView {
+    /// Note the step deck under the pointer (no button held).
+    fn deck_hover(&mut self, kind: PaneKind, at: Point<Pixels>) {
+        let at = self.page_point(kind, at);
+        let pane = self.pane(kind);
+        let deck = pane.layout.deck_at(&pane.page, at).map(|(deck, _, _)| deck);
+        self.pane_mut(kind).scrolling.hover_deck = deck;
+    }
+
+    /// Whether Read's page takes the arrow keys (wide blocks, decks): in
+    /// Read, and in Split once the reader side was last pressed. Live's
+    /// arrows stay the caret's, as GTK's editable views ignore them.
+    pub(super) fn reader_takes_keys(&self) -> bool {
+        match self.visible_mode() {
+            Mode::Read => true,
+            Mode::Split => self.reader.scrolling.keys,
+            Mode::Live | Mode::Source => false,
+        }
+    }
+
+    /// The deck the reader's keys turn (GTK's `attach_reader`): the one
+    /// under the pointer; else the one last clicked while still on
+    /// screen; else, for Left and Right (`nearest`), the deck on screen
+    /// nearest the middle of the view.
+    pub(super) fn key_deck(&self, nearest: bool) -> Option<usize> {
+        let pane = &self.reader;
+        if let Some(deck) = pane.scrolling.hover_deck {
+            return Some(deck);
+        }
+        let top = pane.scroll - TOP_PAD;
+        let bottom = top + f32::from(pane.viewport.size.height);
+        let decks: Vec<(usize, f32, f32)> = pane
+            .layout
+            .cards
+            .iter()
+            .filter(|(card, ..)| matches!(pane.page.cards.get(*card).map(|card| &card.kind), Some(crate::page::CardKind::StepDeck { .. })))
+            .filter_map(|&(card, _, y, _, h)| {
+                let deck = pane.page.items.iter().find_map(|item| match &item.kind {
+                    crate::page::ItemKind::StepNav(nav) if item.card == Some(card) => Some(nav.deck),
+                    _ => None,
+                })?;
+                Some((deck, y, h))
+            })
+            .collect();
+        let shown = |deck: usize| decks.iter().any(|&(d, y, h)| d == deck && y + h > top && y < bottom);
+        if let Some(deck) = self.active_deck.filter(|&deck| shown(deck)) {
+            return Some(deck);
+        }
+        if !nearest {
+            return None;
+        }
+        nearest_visible(&decks, top, bottom)
+    }
+
+    /// A sideways wheel notch over a step deck turns it one step (GTK's
+    /// `Deck::swipe` for `ScrollUnit::Wheel`), in Read and Live, focused or
+    /// not. Whether a deck took the scroll.
+    pub(super) fn wheel_deck(&mut self, kind: PaneKind, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
+        let ScrollDelta::Lines(lines) = event.delta else { return false };
+        if !(lines.x.abs() > lines.y.abs()) || !(kind == PaneKind::Reader || self.mode == Mode::Live) {
+            return false;
+        }
+        let at = self.page_point(kind, event.position);
+        let pane = self.pane(kind);
+        // Unlocked and zoomed, a sideways scroll pans the page instead.
+        if !(crate::reading::centered() || pane.layout.width <= f32::from(pane.viewport.size.width)) {
+            return false;
+        }
+        let Some((deck, current, count)) = pane.layout.deck_at(&pane.page, at) else { return false };
+        // gpui's deltas move the content: a notch to the right is negative.
+        let forward = (lines.x < 0.0) != crate::i18n::rtl();
+        let target = if forward { (current + 1).min(count.saturating_sub(1)) } else { current.saturating_sub(1) };
+        if target != current {
+            self.steps.insert(deck, target);
+            self.active_deck = Some(deck);
+            cx.notify();
+        }
+        true
+    }
+}
+
+/// Of `decks` (deck, top, height in page pixels), the one partly in the
+/// view from `top` to `bottom` whose middle is nearest the view's
+/// (GTK's `deck_in_view`).
+fn nearest_visible(decks: &[(usize, f32, f32)], top: f32, bottom: f32) -> Option<usize> {
+    let middle = (top + bottom) / 2.0;
+    decks
+        .iter()
+        .filter(|&&(_, y, h)| y + h > top && y < bottom)
+        .min_by(|a, b| (a.1 + a.2 / 2.0 - middle).abs().total_cmp(&(b.1 + b.2 / 2.0 - middle).abs()))
+        .map(|&(deck, ..)| deck)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nearest_visible;
+
+    #[test]
+    fn arrows_turn_the_deck_on_screen_nearest_the_middle() {
+        let decks = [(0, -400.0, 300.0), (1, 100.0, 200.0), (2, 500.0, 300.0), (3, 1200.0, 200.0)];
+        // View 0..800: deck 0 is above it, 3 below; 1's middle (200) is
+        // 200 from 400, 2's (650) 250.
+        assert_eq!(nearest_visible(&decks, 0.0, 800.0), Some(1));
+        assert_eq!(nearest_visible(&decks, 300.0, 1100.0), Some(2));
+        // Partly shown counts.
+        assert_eq!(nearest_visible(&decks, 1350.0, 2000.0), Some(3));
+        assert_eq!(nearest_visible(&decks, 2000.0, 2800.0), None);
+        assert_eq!(nearest_visible(&[], 0.0, 800.0), None);
     }
 }

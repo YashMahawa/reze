@@ -2492,7 +2492,7 @@ impl NoteView {
             return;
         }
         let line = f32::from(window.line_height());
-        if self.wide_wheel(kind, event, line, cx) {
+        if self.wide_wheel(kind, event, line, cx) || self.wheel_deck(kind, event, cx) {
             return;
         }
         // A sideways two-finger swipe over a step deck turns its step (GTK
@@ -2615,11 +2615,12 @@ impl NoteView {
         cx.notify();
     }
 
-    /// In Read, Left/Right/Home/End pan the wide block under the pointer
-    /// (GTK's `wide::keys_pan_hovered`: a read-only view's arrows move no
-    /// caret). Whether a block took the key.
+    /// In Read (and Split's reader side, once pressed), Left/Right/Home/End
+    /// pan the wide block under the pointer, no click needed (GTK's
+    /// `wide::keys_pan_hovered`: a read-only view's arrows move no caret).
+    /// Whether a block took the key.
     fn wide_key(&mut self, pan: crate::page::Pan, cx: &mut Context<Self>) -> bool {
-        if self.visible_mode() != Mode::Read {
+        if !self.reader_takes_keys() {
             return false;
         }
         let pane = &mut self.reader;
@@ -2703,13 +2704,16 @@ impl NoteView {
         self.goal_x = Some(goal);
     }
 
-    /// In Read, step the active deck: `Some(delta)` by one, `None` to the
-    /// first (`first`) or last step. Whether a deck took the key.
+    /// In Read (and Split's reader side, once pressed), step a deck with
+    /// no click needed: the hovered one, the clicked one on screen, or for
+    /// Left/Right the one nearest the middle (`key_deck`). `Some(delta)` by
+    /// one, `None` to the first (`first`) or last step. Whether a deck took
+    /// the key.
     fn step_key(&mut self, delta: Option<isize>, first: bool, cx: &mut Context<Self>) -> bool {
-        if self.mode != Mode::Read {
+        if !self.reader_takes_keys() {
             return false;
         }
-        let Some(deck) = self.active_deck else { return false };
+        let Some(deck) = self.key_deck(delta.is_some()) else { return false };
         let pane = self.pane(PaneKind::Reader);
         let Some((current, count)) = pane.page.items.iter().find_map(|item| match &item.kind {
             crate::page::ItemKind::StepNav(nav) if nav.deck == deck => Some((nav.current, nav.count)),
