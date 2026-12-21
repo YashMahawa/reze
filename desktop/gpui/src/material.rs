@@ -5,13 +5,17 @@
 //! Standard motion scheme as Settings › Appearance chooses.
 
 use gpui::{App, Hsla, Window};
-use gpui_material_theme::{Appearance, Argb, ColorRole, FontFamilies, MaterialTheme, MotionScheme, Typography};
+use gpui_material_theme::{Appearance, Argb, ColorRole, Direction, FontFamilies, MaterialTheme, MotionScheme, Typography};
 
 use crate::palette::Palette;
 
 fn argb(color: Hsla) -> Argb {
     let [r, g, b] = Palette::bytes(color);
     Argb::from_rgb(r, g, b)
+}
+
+fn direction(rtl: bool) -> Direction {
+    if rtl { Direction::Rtl } else { Direction::Ltr }
 }
 
 pub fn theme(palette: &Palette) -> MaterialTheme {
@@ -54,6 +58,9 @@ pub fn theme(palette: &Palette) -> MaterialTheme {
     // Accessibility › Interface text size grows the controls' text too.
     theme.typography = typography.with_text_scale(crate::theme::text_scale() as f32);
     theme.motion = if crate::theme::expressive() { MotionScheme::Expressive } else { MotionScheme::Standard };
+    // The controls mirror themselves (sliders, switches, menus) as GTK's
+    // widgets do in a right-to-left interface.
+    theme.layout.direction = direction(crate::i18n::rtl());
     theme
 }
 
@@ -65,4 +72,15 @@ pub fn init(palette: &Palette, cx: &mut App) {
 /// Give `window`'s controls `palette` (its scheme can differ from another window's).
 pub fn apply(palette: &Palette, window: &mut Window, cx: &mut App) {
     gpui_material_foundation::set_window_material_theme(Some(theme(palette)), window, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn controls_follow_the_interface_direction() {
+        assert_eq!(direction(true), Direction::Rtl);
+        assert_eq!(direction(false), Direction::Ltr);
+    }
 }
