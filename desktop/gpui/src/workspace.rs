@@ -153,6 +153,8 @@ pub struct Workspace {
     study_slide: Option<(std::time::Instant, f32)>,
     study_hover: bool,
     study_hide: Option<gpui::Task<()>>,
+    /// The study bar's own node, to tell when a control on it has focus.
+    study_focus: FocusHandle,
     /// Settings sliders (Reading): key, state, the value last saved from or
     /// shown on it, and its subscription. Made when the page first opens.
     pub setting_sliders: Vec<(&'static str, Entity<gpui_material_components::SliderState>, f64, Subscription)>,
@@ -264,6 +266,7 @@ impl Workspace {
             study_slide: None,
             study_hover: false,
             study_hide: None,
+            study_focus: cx.focus_handle(),
             setting_sliders: Vec::new(),
             more_open: false,
             repair: None,
@@ -2390,9 +2393,12 @@ impl Workspace {
         }
         self.study_hide = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(2200)).await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.study_hide = None;
-                if !this.study_hover {
+                // Resting on the bar, or on one of its controls with the
+                // keyboard (GTK's `focus_child`), keeps it.
+                let control = this.study_focus.contains_focused(window, cx) && !this.study_focus.is_focused(window);
+                if !this.study_hover && !control {
                     this.reveal_study(false, cx);
                 }
             });
@@ -2423,6 +2429,7 @@ impl Workspace {
         let bar = (shown > 0.0).then(|| {
             div()
                 .id("study-bar")
+                .track_focus(&self.study_focus)
                 .role(gpui::Role::Toolbar)
                 .occlude()
                 .absolute()
