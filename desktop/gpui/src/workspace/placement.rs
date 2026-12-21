@@ -38,7 +38,7 @@ impl Placement {
             let Some(data) = json_request(&self.socket, "j/clients") else { return };
             let Some(clients) = data.as_array() else { return };
             if let Some(client) = clients.iter().find(|client| client["pid"].as_u64() == Some(pid) && client["title"].as_str() == Some(title)) {
-                if workspace_selector(&client["workspace"]).as_deref() == Some(&self.workspace) {
+                if workspace_selector(&client["workspace"]).as_deref() == Some(self.workspace.as_str()) {
                     return;
                 }
                 let Some(address) = client["address"].as_str().filter(|address| address.strip_prefix("0x").is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))) else { return };
