@@ -292,6 +292,19 @@ impl Workspace {
                 let note = editable.then(|| view.downgrade());
                 this.open_viewer(viewable.clone(), image.clone(), note, window, cx)
             }
+            NoteEvent::PythonSetup(package) => {
+                let folder = this.folder_path();
+                let palette = this.palette.clone();
+                let page = this.python_page.get_or_insert_with(|| {
+                    cx.new(|cx| crate::python_page::PythonPage::new(palette, folder.clone(), cx))
+                });
+                page.update(cx, |page, cx| {
+                    page.set_folder(folder, cx);
+                    page.suggest_package(package, cx);
+                });
+                this.settings_open = true;
+                this.set_settings_page(5, cx);
+            }
             NoteEvent::Present(source, deck, step) => this.present(view.downgrade(), source, *deck, *step, window, cx),
         });
         self._subscriptions.push(subscription);

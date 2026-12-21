@@ -270,6 +270,7 @@ pub enum NoteEvent {
     Saved,
     /// A link was followed: the target as written.
     OpenLink(String),
+    PythonSetup(String),
     /// A message for the window, with a file it can offer to open.
     Notify(String, Option<PathBuf>),
     /// A picture or diagram was clicked: open it in the viewer.
@@ -807,7 +808,7 @@ impl NoteView {
         });
         let pane = self.pane(kind);
         let link = pane.layout.link_at(&pane.page, at).filter(|link| {
-            ![crate::read::DETAILS_LINK, crate::read::STEP_LINK, crate::read::RUN_LINK, crate::read::COPY_LINK].iter().any(|prefix| link.starts_with(prefix))
+            ![crate::read::DETAILS_LINK, crate::read::STEP_LINK, crate::read::RUN_LINK, crate::read::COPY_LINK, crate::read::PY_SETUP].iter().any(|prefix| link.starts_with(prefix))
         });
         let picture = pane.layout.figure_at(&pane.page, at);
         let table = pane.layout.table_at(&pane.page, at).and_then(|index| match &pane.page.items[index].kind {
@@ -872,7 +873,7 @@ impl NoteView {
         }
         let pane = self.pane(kind);
         let link = pane.layout.link_at(&pane.page, at).filter(|link| {
-            ![crate::read::DETAILS_LINK, crate::read::STEP_LINK, crate::read::RUN_LINK, crate::read::COPY_LINK].iter().any(|prefix| link.starts_with(prefix))
+            ![crate::read::DETAILS_LINK, crate::read::STEP_LINK, crate::read::RUN_LINK, crate::read::COPY_LINK, crate::read::PY_SETUP].iter().any(|prefix| link.starts_with(prefix))
         });
         self.track_link(link, position, cx);
     }
@@ -2195,6 +2196,12 @@ impl NoteView {
         // click in Source (or Split's editor) only places the caret.
         let follow = kind == PaneKind::Reader || (self.mode == Mode::Live && event.modifiers.secondary(cx));
         if let Some(link) = pane.layout.link_at(&pane.page, at) {
+            if let Some(id) = link.strip_prefix(crate::read::PY_SETUP).and_then(|s| s.parse::<usize>().ok()) {
+                if let Some(package) = self.cells.get(&id).and_then(|(_, cell)| cell.setup()) {
+                    cx.emit(NoteEvent::PythonSetup(package.to_owned()));
+                }
+                return;
+            }
             if follow || (self.mode == Mode::Live && link.starts_with(crate::read::STEP_LINK)) {
                 if let Some(number) = link.strip_prefix(crate::read::DETAILS_LINK).and_then(|n| n.parse::<usize>().ok()) {
                     // A summary or a foldable callout's title: show or hide it.

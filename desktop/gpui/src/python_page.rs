@@ -330,6 +330,13 @@ impl PythonPage {
     /// pip `action` ("install", "update" or "remove") for `spec`, as GTK's
     /// `Packages::pip`: live output into the log, then the new list and a
     /// result line ("pandas 2.2.3 installed.").
+    pub fn suggest_package(&mut self, package: &str, cx: &mut Context<Self>) {
+        if !package.is_empty() {
+            self.spec.update(cx, |field, cx| field.set_text(package, cx));
+            cx.notify();
+        }
+    }
+
     fn pip(&mut self, action: &'static str, spec: String, cx: &mut Context<Self>) {
         if self.busy.is_some() || spec.is_empty() {
             return;

@@ -1203,7 +1203,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
         last.below = if has_output { 0.4 * em } else { 1.1 * em };
     }
     if let Some(cell) = cell {
-        cell_output(builder, &cell, &look);
+        cell_output(builder, number, &cell, &look);
     }
     builder.card = card_was;
 }
@@ -1350,7 +1350,31 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
 
 /// A Python cell's output inside its box: printed text, errors in the
 /// error colour, Matplotlib figures, or Running….
-fn cell_output(builder: &mut Builder, cell: &PyCell, code_look: &Look) {
+pub const PY_SETUP: &str = "reze-python-setup:";
+
+impl PyCell {
+    // A link carries only a cell number. Never accept a pip argument
+    // from a link written by a document.
+    pub fn setup(&self) -> Option<&str> {
+        let Self::Done(result) = self else { return None };
+        match result.as_ref() {
+            Err(reason) if reason == crate::python::NOT_SET_UP => Some(""),
+            Ok(output) => output.missing.as_deref().map(crate::python::package_for_module)
+                .filter(|name| crate::python::valid_spec(name)),
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn python_setup_is_offered_only_for_actionable_output() {
+    let failed = |why: &str| PyCell::Done(std::sync::Arc::new(Err(why.to_owned())));
+    assert_eq!(failed(crate::python::NOT_SET_UP).setup(), Some(""));
+    assert_eq!(failed("user stopped the cell").setup(), None);
+    assert_eq!(PyCell::Running.setup(), None);
+}
+
+fn cell_output(builder: &mut Builder, number: usize, cell: &PyCell, code_look: &Look) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
     let error: Hsla = if palette.dark { gpui::rgb(0xffb4ab).into() } else { gpui::rgb(0xba1a1a).into() };
@@ -1375,14 +1399,8 @@ fn cell_output(builder: &mut Builder, cell: &PyCell, code_look: &Look) {
                 if !output.stderr.trim_end().is_empty() {
                     texts.push((output.stderr.trim_end().to_owned(), if output.ok { out.clone() } else { failed.clone() }));
                 }
-                if let Some(module) = &output.missing {
-                    let mut look = builder.cx.body();
-                    look.color = palette.muted;
-                    let package = crate::python::package_for_module(module);
-                    texts.push((format!("Install {package} in Settings › Python to use it here."), look));
-                }
                 figures = output.figures.clone();
-                if texts.is_empty() && figures.is_empty() {
+                if texts.is_empty() && figures.is_empty() && output.missing.is_none() {
                     let mut look = builder.cx.body();
                     look.color = palette.muted;
                     texts.push(("Ran with no output.".to_owned(), look));
@@ -1391,7 +1409,7 @@ fn cell_output(builder: &mut Builder, cell: &PyCell, code_look: &Look) {
             Err(reason) => {
                 let mut look = builder.cx.body();
                 look.color = error;
-                let message = if reason == crate::python::NOT_SET_UP { format!("{reason} Set it up in Settings › Python.") } else { reason.clone() };
+                let message = reason.clone();
                 texts.push((message, look));
             }
         },
@@ -1408,6 +1426,19 @@ fn cell_output(builder: &mut Builder, cell: &PyCell, code_look: &Look) {
         }
         let end = builder.page.text.len();
         builder.item(ItemKind::Text(lines), start..end, 0.3 * em, 0.3 * em, 4.0);
+    }
+    if let Some(package) = cell.setup() {
+        let label = if package.is_empty() {
+            crate::i18n::tr("Set up Python").to_owned()
+        } else {
+            crate::i18n::trf("Install {name}", &[("name", package)])
+        };
+        let mut look = builder.cx.body();
+        look.color = palette.primary;
+        let piece = builder.text_piece(&label, look.clone(), Some(format!("{PY_SETUP}{number}").into()));
+        let source = piece.source();
+        builder.newline();
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.5, look.size)]), source, 0.2 * em, 0.4 * em, 16.0);
     }
     for svg in figures {
         if let Some((content, natural)) = builder.cx.figure("svg", &svg, 680.0) {
