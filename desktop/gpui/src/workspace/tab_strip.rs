@@ -57,7 +57,9 @@ impl Workspace {
             let weak = cx.entity().downgrade();
             strip = strip.child(
                 div()
-                    .id(("tab", index)).flex_none().max_w(px(290.0))
+                    // Keyed by the note, not its place: hover state (and the path
+                    // shown) must move with a dragged tab.
+                    .id(("tab", tab.entity_id())).flex_none().max_w(px(290.0))
                     .named(gpui::Role::Tab, title.clone())
                     .aria_selected(active)
                     .ui_row()
@@ -91,7 +93,7 @@ impl Workspace {
                     })
                     .child(
                         div()
-                            .id(("close-tab", index)).flex_none()
+                            .id(("close-tab", tab.entity_id())).flex_none()
                             .named(gpui::Role::Button, tr("Close note tab"))
                             .size(px(28.0))
                             .ui_row()
