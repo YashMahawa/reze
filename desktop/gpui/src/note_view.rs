@@ -3959,6 +3959,10 @@ impl Render for NoteView {
             }
         }
         gpui::div()
+            // A node of its own, so a screen reader knows where focus is and
+            // lets the pane inside claim it.
+            .id("note-view")
+            .role(gpui::Role::Group)
             .key_context("Editor")
             .track_focus(&self.focus)
             // Any key ends a touchpad glide, as in GTK.
