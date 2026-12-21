@@ -200,6 +200,27 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 image(&mut svg, x + left, placed.y, *w, *h, picture);
             }
             (Placed::Rule, ItemKind::Rule { color: line }) => rect(&mut svg, x, placed.y, placed.width, 1.0, *line, 0.0),
+            (Placed::StepHead(row), ItemKind::StepHead(head)) => {
+                let (dx, dy, w, h) = row.pill;
+                rect(&mut svg, x + dx, placed.y + dy, w, h, head.pill, h * 0.5);
+                header_text(&mut svg, &head.label, x + dx + w / 2.0, placed.y + dy + h / 2.0, head.font_size, head.text);
+                let (dx, dy, w, h) = row.present;
+                rect(&mut svg, x + dx, placed.y + dy, w, h, head.button, h / 2.0);
+                header_text(&mut svg, "▣", x + dx + w / 2.0, placed.y + dy + h / 2.0, head.font_size, head.icon);
+            }
+            (Placed::CodeHead(row), ItemKind::CodeHead(head)) => {
+                let mid = placed.y + placed.height * 0.5;
+                let (dx, dy, w, h) = row.chip;
+                rect(&mut svg, x + dx, placed.y + dy, w, h, Hsla { a: 0.12, ..head.accent }, h / 2.0);
+                header_text(&mut svg, &row.language.text, x + dx + w / 2.0, mid, row.language.font_size.into(), head.accent);
+                header_text(&mut svg, &row.lines.text, x + row.count_x + f32::from(row.lines.width) / 2.0, mid, row.lines.font_size.into(), head.muted);
+                for (slot, label) in [(Some(row.well), if head.open { "▾" } else { "›" }), (row.run, if head.running { "■" } else { "▶" }), (Some(row.copy), "⧉")] {
+                    if let Some((dx, dy, w, h)) = slot {
+                        rect(&mut svg, x + dx, placed.y + dy, w, h, Hsla { a: 0.1, ..head.accent }, h / 2.0);
+                        header_text(&mut svg, label, x + dx + w / 2.0, mid, head.em * 0.8, head.text);
+                    }
+                }
+            }
             (Placed::StepNav(layout), ItemKind::StepNav(nav)) => {
                 let label = |svg: &mut String, line: &gpui::ShapedLine, center: f32, ink: Hsla| {
                     let (fill, alpha) = color(ink);
@@ -213,6 +234,15 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 ] {
                     rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { bg } else { disabled }, r.3 * 0.5);
                     label(&mut svg, line, x + r.0 + r.2 / 2.0, if enabled { fg } else { nav.muted });
+                }
+                if let Some((left, width)) = layout.track {
+                    let fraction = nav.current as f32 / (nav.count - 1) as f32;
+                    let y = placed.y + placed.height / 2.0;
+                    let start = x + left;
+                    let thumb = start + width * if crate::i18n::rtl() { 1.0 - fraction } else { fraction };
+                    rect(&mut svg, start, y - 3.0, width, 6.0, Hsla { a: 0.16, ..nav.primary }, 3.0);
+                    rect(&mut svg, if crate::i18n::rtl() { thumb } else { start }, y - 3.0, width * fraction, 6.0, nav.primary, 3.0);
+                    rect(&mut svg, thumb - 3.0, y - 12.0, 6.0, 24.0, nav.primary, 3.0);
                 }
                 if let Some(counter) = &layout.counter {
                     label(&mut svg, counter, x + placed.width / 2.0, nav.muted);
@@ -261,15 +291,44 @@ pub fn raster(svg: &str, scale: f32, jpeg: bool) -> Option<(Vec<u8>, u32, u32)> 
     options.fontdb = fonts.clone();
     options.font_family = family.clone();
     let tree = resvg::usvg::Tree::from_str(svg, &options).ok()?;
-    let (w, h) = ((tree.size().width() * scale).ceil() as u32, (tree.size().height() * scale).ceil() as u32);
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(w.max(1), h.max(1))?;
-    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
-    if !jpeg {
-        return Some((pixmap.encode_png().ok()?, w, h));
+    let width = tree.size().width();
+    let height = tree.size().height();
+    let mut scale = scale.min(1280.0 / width).min(8192.0 / height);
+    const MAX_BYTES: usize = 1024 * 1024;
+    while scale > 0.0 {
+        let w = (width * scale).round().max(1.0) as u32;
+        let h = (height * scale).round().max(1.0) as u32;
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
+        resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+        if jpeg {
+            let rgba = image::RgbaImage::from_raw(w, h, pixmap.take())?;
+            let rgb = image::DynamicImage::ImageRgba8(rgba).to_rgb8();
+            for quality in [85, 70, 55] {
+                let mut bytes = Vec::new();
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality).encode_image(&rgb).ok()?;
+                if bytes.len() <= MAX_BYTES { return Some((bytes, w, h)); }
+            }
+        } else {
+            let bytes = pixmap.encode_png().ok()?;
+            if bytes.len() <= MAX_BYTES { return Some((bytes, w, h)); }
+        }
+        if w == 1 && h == 1 { break; }
+        scale *= 0.75;
     }
-    let rgba = image::RgbaImage::from_raw(w, h, pixmap.data().to_vec())?;
-    let rgb = image::DynamicImage::ImageRgba8(rgba).to_rgb8();
-    let mut out = std::io::Cursor::new(Vec::new());
-    rgb.write_to(&mut out, image::ImageFormat::Jpeg).ok()?;
-    Some((out.into_inner(), w, h))
+    None
+}
+
+fn header_text(svg: &mut String, text: &str, x: f32, mid: f32, size: f32, ink: Hsla) {
+    let (fill, alpha) = color(ink);
+    let y = mid + size * 0.33;
+    let _ = write!(svg, r#"<text x="{x}" y="{y}" text-anchor="middle" font-size="{size}" fill="{fill}" opacity="{alpha}">{}</text>"#, escape(text));
+}
+
+#[test]
+fn snapshot_respects_remote_limits_for_both_formats() {
+    for jpeg in [true, false] {
+        let (bytes, w, h) = raster(r#"<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="100"/>"#, 2.0, jpeg).unwrap();
+        assert_eq!((w, h), (1280, 64));
+        assert!(bytes.len() <= 1024 * 1024);
+    }
 }

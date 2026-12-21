@@ -119,13 +119,13 @@ pub struct CodeHead {
 }
 
 pub struct CodeHeadPlaced {
-    language: gpui::ShapedLine,
-    lines: gpui::ShapedLine,
-    well: (f32, f32, f32, f32),
-    chip: (f32, f32, f32, f32),
-    count_x: f32,
-    run: Option<(f32, f32, f32, f32)>,
-    copy: (f32, f32, f32, f32),
+    pub(crate) language: gpui::ShapedLine,
+    pub(crate) lines: gpui::ShapedLine,
+    pub(crate) well: (f32, f32, f32, f32),
+    pub(crate) chip: (f32, f32, f32, f32),
+    pub(crate) count_x: f32,
+    pub(crate) run: Option<(f32, f32, f32, f32)>,
+    pub(crate) copy: (f32, f32, f32, f32),
 }
 
 /// What a press on a code header does.
