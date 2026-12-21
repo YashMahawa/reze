@@ -204,7 +204,9 @@ impl Workspace {
     }
 
     fn refresh_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let palette = Palette::resolve(&crate::theme::load(), is_dark(window.appearance()));
+        let value = crate::theme::load();
+        let scheme = crate::theme::window_scheme(&value, is_dark(window.appearance()), self.study);
+        let palette = Palette::with_scheme(&value, scheme);
         if palette != self.palette {
             self.palette = palette.clone();
             for tab in &self.tabs {
@@ -1566,6 +1568,7 @@ impl Render for Workspace {
         if std::mem::take(&mut self.pending_settings) {
             self.settings_changed(window, cx);
         }
+        self.follow_study(window, cx);
         let p = self.palette.clone();
         if let Some(view) = self.current() {
             let title = view.read(cx).title_ref();
@@ -1584,7 +1587,6 @@ impl Render for Workspace {
                 self.zoom_slider.update(cx, |slider, cx| slider.set_value(zoom, window, cx));
             }
         }
-        self.follow_study(window);
         // Move an overlay, never reflow a long document on every animation frame.
         let slide = self.slide_position(std::time::Instant::now());
         if self.sidebar_slide.is_some() { window.request_animation_frame(); }
@@ -1811,12 +1813,13 @@ impl Render for Workspace {
 impl Workspace {
     /// Study full screen follows the window, however it went full screen
     /// (F11, the header button, the system's own control): GTK's set_study.
-    fn follow_study(&mut self, window: &mut Window) {
+    fn follow_study(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let study = window.is_fullscreen() && self.presenter.is_none();
         if study == self.study {
             return;
         }
         self.study = study;
+        self.refresh_palette(window, cx);
         self.study_shown = false;
         self.study_slide = None;
         self.study_hover = false;

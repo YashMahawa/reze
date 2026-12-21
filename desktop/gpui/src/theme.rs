@@ -235,9 +235,23 @@ pub fn chosen_scheme(value: &Value) -> &str {
     }
 }
 
-/// The scheme to paint: light, dark or black.
+/// Study mode follows the desktop by default, independently of the
+/// workspace. As in GTK, ignore a malformed fullscreen override.
+pub fn study_choice(value: &Value) -> &str {
+    match value["fullscreen"].as_str() {
+        None => "system",
+        Some(name @ ("light" | "dark" | "black" | "system")) => name,
+        _ => chosen_scheme(value),
+    }
+}
+
 pub fn scheme(value: &Value, system_dark: bool) -> &'static str {
-    match chosen_scheme(value) {
+    window_scheme(value, system_dark, false)
+}
+
+pub fn window_scheme(value: &Value, system_dark: bool, study: bool) -> &'static str {
+    let chosen = if study { study_choice(value) } else { chosen_scheme(value) };
+    match chosen {
         "light" => "light",
         "dark" => "dark",
         "black" => "black",
@@ -349,6 +363,15 @@ pub fn rgb(color: Rgb) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn study_uses_its_own_theme_and_restores_workspace_ink() {
+        let value = json!({"scheme":"light", "fullscreen":"black"});
+        assert_eq!(window_scheme(&value, false, true), "black");
+        assert_eq!(window_scheme(&value, false, false), "light");
+        assert_eq!(window_scheme(&json!({"scheme":"light"}), true, true), "dark");
+        assert_eq!(window_scheme(&json!({"scheme":"dark","fullscreen":"invalid"}), false, true), "dark");
+    }
 
     #[test]
     fn every_palette_parses() {

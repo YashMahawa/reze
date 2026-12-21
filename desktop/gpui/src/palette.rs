@@ -49,7 +49,10 @@ fn color(value: u32) -> Hsla {
 
 impl Palette {
     pub fn resolve(value: &Value, system_dark: bool) -> Self {
-        let scheme = theme::scheme(value, system_dark);
+        Self::with_scheme(value, theme::scheme(value, system_dark))
+    }
+
+    pub fn with_scheme(value: &Value, scheme: &'static str) -> Self {
         let dark = scheme != "light";
         // The System accent has no colours of its own off macOS's AppKit
         // app; it paints in Reze red here.

@@ -212,6 +212,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
     // A theme document chooses its own colours, as GTK greys the swatches.
     let themed = value["theme"]["variants"].is_object();
     let schemes = segmented(p, "scheme", &crate::theme::SCHEMES, &scheme, "scheme", cx);
+    let fullscreen = segmented(p, "fullscreen-scheme", &crate::theme::SCHEMES, crate::theme::study_choice(&value), "fullscreen", cx);
     let mut swatches = div().ui_row().flex_wrap().gap(px(8.0)).when(themed, |d| d.opacity(0.42));
     for (index, (id, label)) in crate::theme::ACCENTS.iter().enumerate() {
         let on = if *id == "custom" { custom_seed.is_some() } else { *id == accent };
@@ -284,6 +285,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         crate::i18n::tr("System follows your desktop colors. Fullscreen can have a different theme."),
         vec![
             card(p, crate::i18n::tr("Workspace theme"), schemes),
+            card(p, crate::i18n::tr("Fullscreen theme"), fullscreen),
             card(p, crate::i18n::tr("Theme color"), colors),
             motion_tile,
             custom_theme(p, &value, cx),
