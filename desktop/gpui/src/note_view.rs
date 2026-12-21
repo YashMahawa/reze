@@ -3036,6 +3036,15 @@ impl EntityInputHandler for NoteView {
         // Typed pairs: ( → (|), and stepping over a typed closer.
         let mut chars = text.chars();
         if let (Some(ch), None) = (chars.next(), chars.next()) {
+            // An opener typed over a selection wraps it, the text staying
+            // selected (GTK typed_char): `*` twice makes `**bold**`.
+            if !range.is_empty() && self.marked.is_none() && crate::settings::auto_pair() {
+                if let Some((wrapped, inner)) = self.text.get(range.clone()).and_then(|inner| crate::select::wrap_pair(ch, inner)) {
+                    let start = range.start;
+                    self.edit(range, &wrapped, Some(start + inner.start..start + inner.end), "wrap", cx);
+                    return;
+                }
+            }
             if range.is_empty() && self.marked.is_none() && crate::settings::auto_pair() {
                 let (before, after) = (&self.text[..range.start], &self.text[range.start..]);
                 if let Some(pair) = smd_document::editing::type_pair(ch, before, after) {

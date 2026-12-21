@@ -1,6 +1,7 @@
 //! Selection helpers that need no window, after GTK's `GtkTextView`:
 //! the word or line a double or triple click takes and what a click does
-//! to Read's selection. `note_view` applies them.
+//! to Read's selection, and how an opening pair wraps a selection (GTK
+//! `editing.rs`: `typed_char`). `note_view` applies them.
 
 use std::ops::Range;
 
@@ -53,6 +54,15 @@ pub fn read_click(text: &str, current: Range<usize>, offset: usize, clicks: usiz
     }
 }
 
+/// Typing the opener `typed` over the selection `inner` wraps it: the new
+/// text and, inside it, the range to select (`inner` again, so `*` typed
+/// twice makes `**bold**`). `None` when `typed` opens no pair.
+pub fn wrap_pair(typed: char, inner: &str) -> Option<(String, Range<usize>)> {
+    let close = smd_document::editing::pair(typed)?;
+    let open = typed.len_utf8();
+    Some((format!("{typed}{inner}{close}"), open..open + inner.len()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,5 +105,26 @@ mod tests {
         assert_eq!(read_click(text, 8..9, 1, 1, true), 8..1);
         // Past the end: clamped.
         assert_eq!(read_click(text, 0..0, 99, 1, false), text.len()..text.len());
+    }
+
+    #[test]
+    fn an_opener_wraps_the_selection_and_keeps_it_selected() {
+        let (text, inner) = wrap_pair('(', "a b").unwrap();
+        assert_eq!(text, "(a b)");
+        assert_eq!(&text[inner], "a b");
+        // Typed twice: bold.
+        let (once, inner) = wrap_pair('*', "bold").unwrap();
+        let (twice, inner2) = wrap_pair('*', &once[inner.clone()]).unwrap();
+        let mut whole = once.clone();
+        whole.replace_range(inner, &twice);
+        assert_eq!(whole, "**bold**");
+        assert_eq!(&twice[inner2], "bold");
+        for (open, close) in [('[', ']'), ('{', '}'), ('`', '`'), ('$', '$'), ('_', '_'), ('"', '"'), ('\'', '\''), ('~', '~'), ('=', '=')] {
+            assert_eq!(wrap_pair(open, "x").unwrap().0, format!("{open}x{close}"));
+        }
+        let (text, inner) = wrap_pair('"', "héllo").unwrap();
+        assert_eq!(&text[inner], "héllo");
+        assert_eq!(wrap_pair('a', "x"), None);
+        assert_eq!(wrap_pair(')', "x"), None);
     }
 }
