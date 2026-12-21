@@ -1428,7 +1428,10 @@ impl Workspace {
             .ui_row()
             .items_center()
             .justify_between()
-            .h(px(74.0))
+            // GTK's `.window-header`: 14 px above the buttons, 8 below.
+            .h(px(68.0))
+            .pt(px(14.0))
+            .pb(px(8.0))
             .px(px(14.0)).when(mac, |d| d.pl(px(90.0)))
             .bg(p.surface_low)
             .when_some(p.artwork.toolbar.as_ref(), |d, layer| d.child(layer.backdrop(p.surface_low)))
