@@ -306,7 +306,6 @@ impl<'a> Context<'a> {
         // GTK's colours: explicit `\color`s stay, only the default black
         // follows the theme (`render_cache::formula_png_themed`).
         let base = Palette::bytes(self.palette.text);
-        let key = FormulaKey::themed(tex, display, f64::from(size), f64::from(self.scale), ink_bytes, base);
         let metrics = match render_cache::lookup_engine(tex, display) {
             Got::Ready(image) => Some(render_cache::metrics(&image, f64::from(size))),
             Got::Failed => None,
@@ -315,6 +314,9 @@ impl<'a> Context<'a> {
         let Some(metrics) = metrics else {
             return (BoxContent::Empty, 0.0, 0.0, 0.0);
         };
+        // GTK's raster limits: 8000 px across and 64 MB.
+        let scale = capped_scale(self.scale, metrics.width as f32, metrics.height as f32);
+        let key = FormulaKey::themed(tex, display, f64::from(size), f64::from(scale), ink_bytes, base);
         let content = match render_cache::lookup_formula(&key) {
             Got::Ready(png) => BoxContent::Image(crate::pictures::formula(key, &png)),
             Got::Failed => BoxContent::Empty,
@@ -470,6 +472,20 @@ impl<'a> Context<'a> {
             }
         }
     }
+}
+
+/// The device scale a formula `width` by `height` may be drawn at.
+fn capped_scale(scale: f32, width: f32, height: f32) -> f32 {
+    let across = 8000.0 / width.max(1.0);
+    let area = (16_000_000.0 / (width * height).max(1.0)).sqrt();
+    scale.min(across).min(area).max(0.1)
+}
+
+#[test]
+fn a_huge_formula_is_drawn_smaller() {
+    assert_eq!(capped_scale(2.0, 400.0, 40.0), 2.0);
+    assert_eq!(capped_scale(2.0, 8000.0, 40.0), 1.0);
+    assert!(capped_scale(2.0, 4000.0, 4000.0) <= 1.0);
 }
 
 /// The callout family GTK colours and icons by.

@@ -1054,6 +1054,9 @@ struct LineInk {
     descent: f32,
     text_size: f32,
     has_image: bool,
+    /// The most an inline box reaches above and below the baseline.
+    box_above: f32,
+    box_below: f32,
 }
 
 impl LineInk {
@@ -1067,6 +1070,8 @@ impl LineInk {
         self.ascent = self.ascent.max(height - descent);
         self.descent = self.descent.max(descent);
         self.has_image |= height > 0.0;
+        self.box_above = self.box_above.max(height - descent);
+        self.box_below = self.box_below.max(descent);
     }
 
     fn metrics(mut self, empty: f32, leading: f32) -> (f32, f32) {
@@ -1076,7 +1081,10 @@ impl LineInk {
         let natural = self.ascent + self.descent;
         let leading = leading.max(1.0);
         // Keep a pixel on each side even on formula-only lines at tight leading.
-        let minimum = if self.has_image { 2.0 } else { 0.0 };
+        // A tall fraction or integral keeps GTK's .13em of air each side.
+        let em = self.text_size.max(empty);
+        let tall = self.box_above > 1.05 * em || self.box_below > 0.43 * em;
+        let minimum = if tall { 0.26 * em } else if self.has_image { 2.0 } else { 0.0 };
         // Font ascent + descent often exceeds one em. Apply the user's
         // leading to the em once, retaining the actual ink as a hard floor.
         let extra = (self.text_size * leading - natural).max(minimum);
