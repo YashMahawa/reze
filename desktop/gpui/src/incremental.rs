@@ -55,6 +55,8 @@ struct Part {
     /// `Context::reveal` likewise: point, line, selection and found, from
     /// the part's start (-2 when there is none).
     reveal: Option<[isize; 7]>,
+    /// What Source's folds hid of it, from its start.
+    folded: Vec<(usize, usize)>,
     /// Step decks numbered before it, and how many it numbered.
     decks: (usize, usize),
     /// Code blocks numbered before it, and the ones it added.
@@ -142,6 +144,10 @@ impl LiveCache {
                 let (selection, found) = (pair(&reveal.selection), pair(&reveal.found));
                 [relative(reveal.point), relative(reveal.line.start), relative(reveal.line.end), selection.0, selection.1, found.0, found.1]
             });
+            let part_folded: Vec<(usize, usize)> = cx.folded.iter()
+                .filter(|hidden| hidden.start <= end && hidden.end > start)
+                .map(|hidden| (hidden.start.saturating_sub(start), hidden.end.min(end + 1) - start))
+                .collect();
             // The same bytes (with the margin `build_part` reads) before the
             // edit, or after it, moved.
             let before = (end + MARGIN).min(new_len) <= prefix;
@@ -163,6 +169,7 @@ impl LiveCache {
                     && (range.end == old_len) == (end == new_len)
                     && part.active == part_active
                     && part.reveal == part_reveal
+                    && part.folded == part_folded
                     && (part.decks.1 == 0 || part.decks.0 == decks)
                     && (part.code.1.is_empty() || part.code.0 == cx.code.len())
                     && part.images.iter().all(|(target, before, _)| cx.image_uses.get(target).copied().unwrap_or(0) == *before)
@@ -199,6 +206,7 @@ impl LiveCache {
                         cards: card_base..page.cards.len(),
                         active: part_active,
                         reveal: part_reveal,
+                        folded: part_folded,
                         decks: (decks - part.decks.1, part.decks.1),
                         code: (cx.code.len() - part.code.1.len(), part.code.1.clone()),
                         images: part.images.clone(),
@@ -254,6 +262,7 @@ impl LiveCache {
                         cards: card_base..page.cards.len(),
                         active: part_active,
                         reveal: part_reveal,
+                        folded: part_folded,
                         decks: (decks_before, decks - decks_before),
                         code: (code_before, cx.code[code_before..].to_vec()),
                         images,
@@ -769,6 +778,26 @@ mod tests {
             let mut whole = Context::new(&palette, 18.0, 1.0, None);
             whole.reveal = Some(reveal);
             assert_eq!(print(&page), print(&live::build(&text, Flavor::Live, line.clone(), &mut whole)));
+            last = page;
+        }
+    }
+
+    #[test]
+    fn incremental_source_matches_a_whole_build_as_folds_change() {
+        let text = note();
+        let palette = palette();
+        let mut cache = LiveCache { min_part: 0, ..Default::default() };
+        let mut last = Page::default();
+        let outline = crate::source_chrome::Outline::new(&text);
+        let section = outline.hidden(&text, text.find("## Section 1").unwrap()).unwrap();
+        let fence = outline.hidden(&text, text.find("```python").unwrap()).unwrap();
+        for folded in [vec![], vec![section.clone()], vec![section, fence.clone()], vec![fence], vec![]] {
+            let mut cx = Context::new(&palette, 18.0, 1.0, None);
+            cx.folded = folded.clone();
+            let (page, _, _) = cache.build(&text, Flavor::Source, 0..0, 7, std::mem::take(&mut last), &mut cx);
+            let mut whole = Context::new(&palette, 18.0, 1.0, None);
+            whole.folded = folded;
+            assert_eq!(print(&page), print(&live::build(&text, Flavor::Source, 0..0, &mut whole)));
             last = page;
         }
     }

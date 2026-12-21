@@ -251,6 +251,9 @@ pub fn label_width(paragraph: &Paragraph, window: &mut Window) -> f32 {
     f32::from(shaped.width) + 0.45 * look.size
 }
 
+/// The width that never wraps a line (Source with "Wrap lines" off).
+pub const UNWRAPPED: f32 = 1.0e6;
+
 pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Window) -> Layout {
     let text_system = window.text_system().clone();
     // The paragraph's text in reading order, each text piece's place in it,
@@ -460,6 +463,8 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         // Laid out from the left in reading order; a right-to-left
         // paragraph reads from the right, so each line is mirrored.
         for line in &mut lines {
+            // Unwrapped, a line is mirrored in its own width.
+            let mirror = if width >= UNWRAPPED { line.fragments.last().map_or(0.0, |f| f.x + f.width) } else { width };
             let mut index = 0;
             while index < line.fragments.len() {
                 // A run of left-to-right fragments moves as one block and
@@ -473,7 +478,7 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 let left = line.fragments[index].x;
                 let right = line.fragments[end - 1].x + line.fragments[end - 1].width;
                 for fragment in &mut line.fragments[index..end] {
-                    fragment.x = width - right + (fragment.x - left);
+                    fragment.x = mirror - right + (fragment.x - left);
                 }
                 index = end;
             }

@@ -125,6 +125,8 @@ pub struct Context<'a> {
     /// What of the note Live shows as source beyond the caret's own line
     /// (`None`: every widget the active range touches).
     pub reveal: Option<crate::live::Reveal>,
+    /// The bytes Source's folds hide (`source_chrome`).
+    pub folded: Vec<std::ops::Range<usize>>,
 }
 
 /// A deck's Previous, Next and dot links: `reze-step:<deck>:<step>`.
@@ -249,6 +251,7 @@ impl<'a> Context<'a> {
             image_uses: Default::default(),
             column: 0.0,
             reveal: None,
+            folded: Vec::new(),
         }
     }
 

@@ -55,6 +55,7 @@ mod session_store;
 mod settings_panel;
 mod sidebar_icon;
 mod snapshot;
+mod source_chrome;
 mod spell;
 mod style;
 mod switcher;

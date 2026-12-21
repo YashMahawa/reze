@@ -231,6 +231,9 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         if line.start < skip_until {
             continue;
         }
+        if flavor == Flavor::Source && cx.folded.iter().any(|hidden| crate::source_chrome::covers(hidden, line.start, text.len())) {
+            continue;
+        }
         while breaks.peek().is_some_and(|end| *end < line.start) {
             breaks.next();
         }

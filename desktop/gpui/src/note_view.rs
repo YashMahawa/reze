@@ -122,6 +122,11 @@ pub struct Pane {
     scroll_target: Option<f32>,
     scroll_frame: Option<Instant>,
     source_lines: Vec<usize>,
+    /// Source unwrapped: how wide its longest line is (0 while wrapping),
+    /// half of what overflows the column, and a caret to bring into view.
+    content_width: f32,
+    overflow: f32,
+    follow_x: bool,
     preview: Option<crate::zoom_preview::Preview>,
     /// The wide block (table, formula) under the pointer: its indicator
     /// shows, and in Read the arrow keys pan it (GTK's `wide::HOVERED`).
@@ -262,6 +267,8 @@ struct BuildKey {
     active: Option<Range<usize>>,
     /// Live's opened source beyond the caret's line (`live::Reveal`).
     reveal: Option<crate::live::Reveal>,
+    /// What Source's folds hide.
+    folded: Vec<Range<usize>>,
     flavor: Option<Flavor>,
     palette: u64,
     size: u32,
@@ -330,6 +337,8 @@ pub struct NoteView {
     /// landed (a double click selects there even if the text has moved).
     reveal_held: usize,
     press_offset: usize,
+    /// Source's folds, from entering Source until Live rebuilds the editor.
+    source_folds: Option<crate::source_chrome::Folds>,
     /// Read's own selection (its shown text).
     read_selection: Range<usize>,
     pub palette: Palette,
@@ -489,6 +498,7 @@ impl NoteView {
             selecting: None,
             reveal_held: 0,
             press_offset: 0,
+            source_folds: None,
             read_selection: 0..0,
             palette_key: palette_key(&palette),
             palette,
@@ -2025,11 +2035,33 @@ impl NoteView {
         } else {
             (None, None)
         };
+        let folded = if flavor == Some(Flavor::Source) {
+            let caret = self.caret();
+            let old = self.editor.built.as_ref().map(|built| (built.revision, self.editor.page.text.as_str()));
+            let folds = match &mut self.source_folds {
+                Some(folds) => {
+                    folds.update(old, &self.text, self.revision);
+                    folds
+                }
+                none => none.insert(crate::source_chrome::Folds::new(&self.text, caret, self.revision)),
+            };
+            folds.reveal(&self.text, caret);
+            folds.hidden().to_vec()
+        } else {
+            if kind == PaneKind::Editor {
+                self.source_folds = None;
+            }
+            Vec::new()
+        };
+        // Source with "Wrap lines" off keeps every line whole (GTK's).
+        let wrap = flavor != Some(Flavor::Source) || crate::settings::flag("sourceWrap", true);
+        let layout_width = if wrap { width } else { crate::richtext::UNWRAPPED };
         let mut key = BuildKey {
             revision: self.revision,
             toggles,
             active,
             reveal,
+            folded,
             flavor,
             palette: self.palette_key,
             size: (size * 100.0) as u32,
@@ -2079,6 +2111,7 @@ impl NoteView {
             cx.zoom = self.zoom;
             cx.column = key.breaks as f32;
             cx.reveal = key.reveal.clone();
+            cx.folded = key.folded.clone();
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
@@ -2139,7 +2172,7 @@ impl NoteView {
             pane.built = Some(key.clone());
             rebuilt = true;
         }
-        let width_key = (width * 4.0) as u32;
+        let width_key = (layout_width * 4.0) as u32;
         let room = pane.wide_room;
         let room_key = (room * 4.0) as u32;
         if rebuilt || pane.laid_out != Some((key.revision, width_key, room_key)) {
@@ -2147,14 +2180,27 @@ impl NoteView {
             let started = Instant::now();
             // A page just built keeps the shaped lines of its unchanged items
             // from the last layout, when that was at this very width.
-            let reuse = pane.reuse.take().filter(|_| rebuilt && !reflow && pane.layout.width.to_bits() == width.to_bits());
+            let reuse = pane.reuse.take().filter(|_| rebuilt && !reflow && pane.layout.width.to_bits() == layout_width.to_bits());
             let mut layout = match reuse {
                 Some(reuse) => {
                     let old = std::mem::take(&mut pane.layout.items);
-                    pane.page.layout_with_room(width, room, window, &reuse, old)
+                    pane.page.layout_with_room(layout_width, room, window, &reuse, old)
                 }
-                None => pane.page.layout_with_room(width, room, window, &[], Vec::new()),
+                None => pane.page.layout_with_room(layout_width, room, window, &[], Vec::new()),
             };
+            pane.content_width = 0.0;
+            if !wrap {
+                for placed in &layout.items {
+                    if let crate::page::Placed::Text(lines) = &placed.placed {
+                        let right = lines.iter().flat_map(|(_, text)| &text.lines).filter_map(|line| line.fragments.last()).map(|f| f.x + f.width).fold(0.0f32, f32::max);
+                        pane.content_width = pane.content_width.max(placed.x + right);
+                    }
+                }
+                // Cards end with the longest line, not at the unwrapped width.
+                for card in &mut layout.cards {
+                    card.3 = card.3.min(pane.content_width + crate::page::CARD_PAD - card.1).max(0.0);
+                }
+            }
             if self.presenter_owner.is_some() {
                 layout.present(&pane.page, window);
             } else if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
@@ -2226,6 +2272,7 @@ impl NoteView {
         }
         let caret = self.caret();
         let pane = &mut self.editor;
+        pane.follow_x = true;
         if pane.page.items.is_empty() {
             return;
         }
@@ -2277,6 +2324,9 @@ impl NoteView {
             pane.wide_drag = Some((index, at.x, pane.layout.shift_at(index)));
             self.wide_poke(kind, index, cx);
             cx.notify();
+            return;
+        }
+        if kind == PaneKind::Editor && self.click_fold(at, cx) {
             return;
         }
         // Pictures copy as PNG, tables as Markdown.
@@ -2427,6 +2477,32 @@ impl NoteView {
             _ => self.move_to(offset, cx),
         }
         self.goal_x = None;
+    }
+
+    /// A press on a fold arrow in Source's gutter folds or opens it.
+    fn click_fold(&mut self, at: Point<f32>, cx: &mut Context<Self>) -> bool {
+        let pane = &self.editor;
+        if (at.x - (pane.overflow - pane.pan_x - FOLD_ARROW)).abs() > 9.0 {
+            return false;
+        }
+        let Some(start) = pane.layout.item_at(at.y)
+            .filter(|&index| pane.layout.items.get(index).is_some_and(|placed| at.y >= placed.y && at.y <= placed.y + placed.height))
+            .and_then(|index| pane.page.items.get(index))
+            .map(|item| item.source.start)
+        else {
+            return false;
+        };
+        let Some(folds) = self.source_folds.as_mut().filter(|folds| folds.foldable(&self.text, start)) else { return false };
+        if let Some(hidden) = folds.toggle(&self.text, start) {
+            // Keep the caret out of what was just hidden.
+            if crate::source_chrome::covers(&hidden, self.caret(), self.text.len()) {
+                let end = self.line_end(start);
+                self.selection = end..end;
+                self.reversed = false;
+            }
+        }
+        cx.notify();
+        true
     }
 
     fn mouse_move(&mut self, kind: PaneKind, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -3690,13 +3766,45 @@ impl Render for NoteView {
                 .capture_any_mouse_down(cx.listener(move |view, event: &MouseDownEvent, _, cx| view.pan_press(kind, event, cx)))
                 .child(PageElement { view: entity.clone(), kind })
         };
+        // Source (and Split's source side) carries GTK's status bar.
+        let status = matches!(self.visible_mode(), Mode::Source | Mode::Split).then(|| {
+            let (line, column) = crate::source_chrome::position(&self.text, self.caret());
+            let typewriter = crate::settings::typewriter();
+            let wrap = crate::settings::flag("sourceWrap", true);
+            crate::source_chrome::status_bar(
+                &palette,
+                line,
+                column,
+                (typewriter, cx.listener(move |view: &mut Self, _: &gpui::ClickEvent, _, cx| {
+                    crate::settings::set_flag("typewriter", !typewriter);
+                    view.reveal_caret();
+                    cx.notify();
+                })),
+                (wrap, cx.listener(move |view: &mut Self, _: &gpui::ClickEvent, _, cx| {
+                    crate::settings::set_flag("sourceWrap", !wrap);
+                    view.reveal_caret();
+                    cx.notify();
+                })),
+            )
+        });
+        let editor = |pane: gpui::AnyElement, status: Option<gpui::AnyElement>| {
+            gpui::div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .h_full()
+                .min_w(px(0.0))
+                .child(gpui::div().flex().flex_1().min_h(px(0.0)).child(pane))
+                .children(status)
+        };
         let mut body = gpui::div().ui_row().size_full();
         match self.visible_mode() {
-            Mode::Live | Mode::Source => body = body.child(pane(PaneKind::Editor, cx)),
+            Mode::Live => body = body.child(pane(PaneKind::Editor, cx)),
+            Mode::Source => body = body.child(editor(pane(PaneKind::Editor, cx).into_any_element(), status)),
             Mode::Read => body = body.child(pane(PaneKind::Reader, cx)),
             Mode::Split => {
                 body = body
-                    .child(pane(PaneKind::Editor, cx))
+                    .child(editor(pane(PaneKind::Editor, cx).into_any_element(), status))
                     .child(gpui::div().w(px(1.0)).h_full().bg(palette.outline))
                     .child(pane(PaneKind::Reader, cx));
             }
@@ -3862,7 +3970,7 @@ impl Element for PageElement {
             // `relayout_for_zoom`); a zoom in progress still magnifies.
             let refit = !reflows && crate::zoom::refits();
             let settled = magnify(view.zoom);
-            let (column, limit) = zoom_geometry(pane_width, share, settled, settled, refit);
+            let (column, mut limit) = zoom_geometry(pane_width, share, settled, settled, refit);
             view.pane_mut(kind).wide_room = wide_room(pane_width, column, settled, refit);
             // A completed picture must not invalidate the entire document on
             // a drag frame. The settled layout picks up all completed jobs.
@@ -3884,9 +3992,29 @@ impl Element for PageElement {
             if kind == PaneKind::Reader && view.refresh_read_find() {
                 window.request_animation_frame();
             }
-            let (column, limit) = if preview.is_some() {
+            let (column, zoomed_limit) = if preview.is_some() {
                 zoom_geometry(pane_width, share, settled, magnify(view.shown_zoom()), refit)
             } else { (column, limit) };
+            limit = zoomed_limit;
+            // Unwrapped Source pans from its line starts to its longest
+            // line's end, on the zoomed page's own scrollbar and gestures.
+            let caret = view.caret();
+            let pane = view.pane_mut(kind);
+            let overflow = if pane.content_width > 0.0 { (pane.content_width + 8.0 - column).max(0.0) / 2.0 } else { 0.0 };
+            // Keep what is on screen where it was as lines grow and shrink.
+            pane.pan_x += overflow - pane.overflow;
+            if overflow > 0.0 && pane.follow_x {
+                let x = pane.layout.caret(&pane.page, caret).0;
+                let from = overflow - pane.pan_x;
+                if x < from + 8.0 {
+                    pane.pan_x = overflow - (x - 24.0).max(0.0);
+                } else if x > from + column - 24.0 {
+                    pane.pan_x = overflow - (x - column + 24.0);
+                }
+            }
+            pane.follow_x = false;
+            pane.overflow = overflow;
+            limit = limit.max(overflow);
             let pinching = view.pinch_start.is_some();
             let shown_zoom = view.shown_zoom();
             let pane = view.pane_mut(kind);
@@ -3916,10 +4044,13 @@ impl Element for PageElement {
                 pane.pan_x = line_starts_pan(limit);
             }
             pane.painted_zoom = Some(shown);
+            if overflow == 0.0 && pane.content_width > 0.0 {
+                pane.pan_x = 0.0;
+            }
             if preview.is_none() && !pinching { pane.zoom_anchor_x = None; }
             pane.pan_x = pane.pan_x.clamp(-limit, limit);
             pane.pan_limit = limit;
-            let left = bounds.origin.x + px((pane_width - column) / 2.0 + pane.pan_x);
+            let left = bounds.origin.x + px((pane_width - column) / 2.0 - overflow + pane.pan_x);
             pane.origin = point(left, bounds.origin.y + px(TOP_PAD));
             pane.viewport = bounds;
             let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(bounds.size.height)).max(0.0);
@@ -3981,6 +4112,15 @@ impl Element for PageElement {
                             window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
                         }
                     }
+                }
+            }
+            // GTK's active-line wash in Source, across the whole pane.
+            if kind == PaneKind::Editor && view.visible_mode() != Mode::Live && view.selection.is_empty() && pane.preview.is_none() {
+                let caret = view.caret();
+                let index = page.items.partition_point(|item| item.source.start <= caret);
+                if let Some(placed) = index.checked_sub(1).and_then(|index| layout.items.get(index)) {
+                    let line = Bounds::new(point(bounds.left(), origin.y + px(placed.y)), size(bounds.size.width, px(placed.height)));
+                    window.paint_quad(gpui::fill(line, Palette::alpha(palette.primary, 0.07)));
                 }
             }
             // Wide blocks: the indicator of the one hovered or dragged, or
@@ -4045,10 +4185,6 @@ impl Element for PageElement {
                     }
                 }
             }
-            // GTK's line numbers in Source (and Split's source side).
-            if kind == PaneKind::Editor && matches!(view.mode, Mode::Source | Mode::Split) && crate::settings::line_numbers() {
-                paint_line_numbers(view, page, layout, origin, bounds, window, cx);
-            }
             // Selection.
             let selection = match kind {
                 PaneKind::Editor => view.selection.clone(),
@@ -4064,6 +4200,17 @@ impl Element for PageElement {
                 let (x, y, h) = layout.caret(page, view.caret());
                 let caret = Bounds::new(point(origin.x + px(x - 1.0), origin.y + px(y + h * 0.12)), size(px(2.0), px(h * 0.76)));
                 window.paint_quad(gpui::fill(caret, palette.primary).corner_radii(px(1.0)));
+            }
+            // GTK's gutter in Source (and Split's source side): line
+            // numbers and fold arrows. It stays put as unwrapped text pans
+            // under it.
+            if kind == PaneKind::Editor && matches!(view.mode, Mode::Source | Mode::Split) {
+                let fixed = point(origin.x + px(pane.overflow - pane.pan_x), origin.y);
+                if pane.overflow > 0.0 {
+                    let right = fixed.x - px(4.0);
+                    window.paint_quad(gpui::fill(Bounds::new(bounds.origin, size((right - bounds.left()).max(px(0.0)), bounds.size.height)), palette.surface));
+                }
+                paint_line_numbers(view, page, layout, fixed, bounds, window, cx);
             }
             // GTK's page scrollbar: draggable, self-hiding, with the
             // section pill while dragged (`scrolling`).
@@ -4082,6 +4229,8 @@ impl Element for PageElement {
 
 
 const SIDE_PAD: f32 = 28.0;
+/// A fold arrow's centre, left of the text (line numbers end 32 px left).
+const FOLD_ARROW: f32 = 16.0;
 
 /// Each source line's number, right-aligned in the margin left of the
 /// text, the caret's line in the accent colour.
@@ -4094,6 +4243,7 @@ fn paint_line_numbers(view: &NoteView, page: &Page, layout: &PageLayout, origin:
     let font = gpui::Font { family: crate::fonts::MONO.into(), ..gpui::font(crate::fonts::MONO) };
     let bold = gpui::Font { weight: gpui::FontWeight::SEMIBOLD, ..font.clone() };
     let caret = view.caret();
+    let numbers = crate::settings::line_numbers();
     let (top, bottom) = (f32::from(bounds.top()), f32::from(bounds.bottom()));
     for index in layout.visible_items(top - f32::from(origin.y), bottom - f32::from(origin.y)) {
         let item = &page.items[index];
@@ -4112,6 +4262,26 @@ fn paint_line_numbers(view: &NoteView, page: &Page, layout: &PageLayout, origin:
         }
         let end = pane.source_lines.get(line).map_or(view.text.len(), |next| next - 1);
         let current = (start..=end).contains(&caret);
+        if view.source_folds.as_ref().is_some_and(|folds| folds.foldable(&view.text, start)) {
+            let folded = view.source_folds.as_ref().is_some_and(|folds| folds.folded(start));
+            let (x, y) = (origin.x - px(FOLD_ARROW), px(y + h / 2.0));
+            let mut path = gpui::PathBuilder::stroke(px(1.8));
+            if folded {
+                path.move_to(point(x - px(2.5), y - px(5.0)));
+                path.line_to(point(x + px(2.5), y));
+                path.line_to(point(x - px(2.5), y + px(5.0)));
+            } else {
+                path.move_to(point(x - px(5.0), y - px(2.5)));
+                path.line_to(point(x, y + px(2.5)));
+                path.line_to(point(x + px(5.0), y - px(2.5)));
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, view.palette.muted);
+            }
+        }
+        if !numbers {
+            continue;
+        }
         let color = if current { view.palette.primary } else { view.palette.muted };
         let text = SharedString::from(line.to_string());
         let run = gpui::TextRun { len: text.len(), font: if current { bold.clone() } else { font.clone() }, color, background_color: None, underline: None, strikethrough: None };
