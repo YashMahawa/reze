@@ -30,6 +30,7 @@ mod outline;
 mod popup;
 mod recent_panel;
 mod resize;
+mod tab_strip;
 
 /// What a close in progress ends with, once every unsaved note is saved or
 /// let go: this window closing, or the whole app quitting.
@@ -155,6 +156,8 @@ pub struct Workspace {
     placed: HashSet<gpui::EntityId>,
     place_timer: Option<gpui::Task<()>>,
     place_seen: Option<(gpui::EntityId, usize)>,
+    /// Tabs whose file changed on disk under unsaved edits.
+    conflicted: HashSet<gpui::EntityId>,
 }
 
 impl Workspace {
@@ -261,6 +264,7 @@ impl Workspace {
             placed: HashSet::new(),
             place_timer: None,
             place_seen: None,
+            conflicted: HashSet::new(),
         };
         this.restore(restore, window, cx);
         for path in paths {
@@ -341,10 +345,11 @@ impl Workspace {
             }
             NoteEvent::Present(source, deck, step) => this.present(view.downgrade(), source, *deck, *step, window, cx),
         });
-        // Scrolling and caret moves mark the Contents section in view, and
-        // the reading place is saved once it settles.
+        // Scrolling and caret moves mark the Contents section in view and
+        // save the reading place once it settles; a disk conflict dots the tab.
         let watch = cx.observe(&view, |this, view, cx| {
             this.follow_section(&view, cx);
+            this.follow_conflict(&view, cx);
             this.track_place(&view, cx);
         });
         self.tab_subscriptions.insert(view.entity_id(), [subscription, watch]);
@@ -585,11 +590,11 @@ impl Workspace {
 
     /// GTK's "Move tab to new window": the note opens in a window of its
     /// own, unsaved words and all, and leaves this one.
-    fn detach_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn detach_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() < 2 {
             return;
         }
-        let Some(view) = self.current().cloned() else { return };
+        let Some(view) = self.tabs.get(index).cloned() else { return };
         let tab = {
             let view = view.read(cx);
             crate::session::Tab { path: view.path.clone(), draft: view.dirty().then(|| view.text.clone()) }
@@ -599,8 +604,12 @@ impl Workspace {
         self.record_place(cx);
         // Clean here, so leaving this window neither saves nor asks.
         view.update(cx, |view, _| view.saved_text = view.text.clone());
-        let index = self.active;
+        self.placed.remove(&view.entity_id());
+        self.tab_subscriptions.remove(&view.entity_id());
         self.tabs.remove(index);
+        if index < self.active {
+            self.active -= 1;
+        }
         self.active = self.active.min(self.tabs.len() - 1);
         self.focus_note(window, cx);
         self.persist(cx);
@@ -1336,57 +1345,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn tab_strip(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette.clone();
-        let mut strip = div().id("tabs").named(gpui::Role::TabList, crate::i18n::tr("Open notes")).ui_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll();
-        for (index, tab) in self.tabs.iter().enumerate() {
-            let view = tab.read(cx);
-            let active = index == self.active;
-            let title = if view.dirty() { format!("{} •", view.title()) } else { view.title() };
-            strip = strip.child(
-                div()
-                    .id(("tab", index)).flex_none().max_w(px(290.0))
-                    .named(gpui::Role::Tab, title.clone())
-                    .aria_selected(active)
-                    .ui_row()
-                    .items_center()
-                    .gap(px(10.0))
-                    .h(px(44.0))
-                    .ui_padding(px(28.0), px(12.0))
-                    .min_w(px(180.0))
-                    .justify_between()
-                    .rounded_full()
-                    .when(active, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
-                    .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
-                    .cursor_pointer()
-                    .key_focus_keeping(p.primary)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.activate(index, window, cx)))
-                    .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx)))
-                    .child(div().min_w(px(0.0)).truncate().text_size(crate::theme::ui(16.0)).child(title))
-                    .child(
-                        div()
-                            .id(("close-tab", index)).flex_none()
-                            .named(gpui::Role::Button, crate::i18n::tr("Close note tab"))
-                            .size(px(28.0))
-                            .ui_row()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
-                            .child(svg().path("icons/X.svg").size(px(16.0)).text_color(if active { p.on_secondary_container } else { p.text }))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.close_tab(index, window, cx)
-                            })),
-                    ),
-            );
-        }
-        div().ui_row().items_center().gap(px(8.0)).h(px(48.0)).flex_none().px(px(18.0)).bg(p.surface)
-            .child(strip)
-            .child(crate::chrome::icon_button("new-tab", "Plus", crate::i18n::tr("New note"), &p, crate::chrome::act(cx, |this, window, cx| this.new_note(window, cx))))
-            .into_any_element()
-    }
-
     fn mode_bar(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
@@ -2085,7 +2043,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &QuickSwitcher, window, cx| this.open_switcher(window, cx)))
             .on_action(cx.listener(|this, _: &SearchFolder, window, cx| this.open_folder_search(window, cx)))
             .on_action(cx.listener(|this, _: &ReviewRepairs, window, cx| this.open_repairs(window, cx)))
-            .on_action(cx.listener(|this, _: &DetachTab, window, cx| this.detach_tab(window, cx)))
+            .on_action(cx.listener(|this, _: &DetachTab, window, cx| this.detach_tab(this.active, window, cx)))
             .on_action(cx.listener(|this, _: &InsertMedia, window, cx| this.insert_media(window, cx)))
             .on_action(cx.listener(|this, _: &TypewriterScroll, window, cx| {
                 let on = !crate::settings::typewriter();
