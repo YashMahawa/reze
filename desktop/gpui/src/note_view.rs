@@ -26,6 +26,9 @@ use crate::page::{Page, PageLayout};
 use crate::palette::Palette;
 use crate::read::{self, Context as BuildContext};
 
+mod momentum;
+mod scrolling;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     Live,
@@ -124,6 +127,8 @@ pub struct Pane {
     /// A drag along a wide block's indicator: the block, where the
     /// pointer started across the page, and the offset then.
     wide_drag: Option<(usize, f32, f32)>,
+    /// Kinetic glide, scrollbar and edge auto-scroll (`scrolling`).
+    scrolling: scrolling::PaneScroll,
 }
 
 /// A drag that moves a magnified page (GTK `zoom_surface.rs`): the
@@ -2164,6 +2169,7 @@ impl NoteView {
     // ---- Mouse ------------------------------------------------------------
 
     fn mouse_down(&mut self, kind: PaneKind, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop_glides();
         self.hover_link = None;
         window.focus(&self.focus, cx);
         let at = self.page_point(kind, event.position);
@@ -2453,6 +2459,7 @@ impl NoteView {
 
     fn scroll(&mut self, kind: PaneKind, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.hover_link = None;
+        self.stop_glides();
         if event.modifiers.control || event.modifiers.secondary(cx) {
             let lines = match event.delta {
                 ScrollDelta::Pixels(delta) => f32::from(delta.y) / 40.0,
@@ -2535,6 +2542,7 @@ impl NoteView {
         if self.visible_mode() == Mode::Split && crate::settings::split_scroll_sync() {
             self.sync_split(kind);
         }
+        self.glide_track(kind, event, delta, cx);
         cx.notify();
     }
 
@@ -3457,6 +3465,7 @@ impl Render for NoteView {
                 }
             }
         }
+        self.tick_glides(window);
         let palette = self.palette.clone();
         let entity = cx.entity();
         let over_link = self.hover_link.is_some();
@@ -3495,6 +3504,8 @@ impl Render for NoteView {
         gpui::div()
             .key_context("Editor")
             .track_focus(&self.focus)
+            // Any key ends a touchpad glide, as in GTK.
+            .capture_key_down(cx.listener(|view, _: &gpui::KeyDownEvent, _, _| view.stop_glides()))
             // Files dropped on the note go in as GTK's drop does.
             .on_drop(cx.listener(|view, paths: &gpui::ExternalPaths, window, cx| view.drop_files(paths.paths().to_vec(), window, cx)))
             .size_full()
