@@ -1369,6 +1369,21 @@ impl Workspace {
             .flex_1()
             .min_w(px(8.0))
             .h_full()
+            .ui_row()
+            .items_center()
+            .justify_center()
+            // GTK's `window-caption`: the note's name, centred in the free
+            // space and cut short when that is narrow.
+            .child(
+                div()
+                    .min_w(px(0.0))
+                    .px(px(8.0))
+                    .truncate()
+                    .text_size(crate::theme::ui(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .children(self.current().map(|view| view.read(cx).title_ref().into_owned())),
+            )
             .on_mouse_down(MouseButton::Left, |event, window, _| {
                 if event.click_count == 2 {
                     window.zoom_window();
