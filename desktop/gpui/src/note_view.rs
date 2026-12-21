@@ -339,6 +339,11 @@ pub struct NoteView {
     press_offset: usize,
     /// Source's folds, from entering Source until Live rebuilds the editor.
     source_folds: Option<crate::source_chrome::Folds>,
+    /// Split: the divider is being dragged; the pointer is over Read, which
+    /// then leads the scroll; the source scroll and Read layout last synced.
+    dividing: bool,
+    reader_leads: bool,
+    split_seen: (f32, u64),
     /// Read's own selection (its shown text).
     read_selection: Range<usize>,
     pub palette: Palette,
@@ -499,6 +504,9 @@ impl NoteView {
             reveal_held: 0,
             press_offset: 0,
             source_folds: None,
+            dividing: false,
+            reader_leads: false,
+            split_seen: (0.0, 0),
             read_selection: 0..0,
             palette_key: palette_key(&palette),
             palette,
@@ -2812,46 +2820,106 @@ impl NoteView {
         true
     }
 
-    /// GTK's Split scroll sync: the other side shows the block at the top
-    /// of the side being scrolled.
+    /// Read's blocks as (source offset, item), each where it starts, in
+    /// the note's order.
+    fn split_blocks(&self) -> Vec<(usize, usize)> {
+        let mut blocks: Vec<(usize, usize)> = Vec::new();
+        for (index, item) in self.reader.page.items.iter().enumerate() {
+            if let Some(anchor) = item.anchor {
+                if blocks.last().is_none_or(|&(last, _)| anchor > last) {
+                    blocks.push((anchor.min(self.text.len()), index));
+                }
+            }
+        }
+        blocks
+    }
+
+    /// GTK's Split scroll sync: the other side shows what the top of the
+    /// side being scrolled shows.
     fn sync_split(&mut self, from: PaneKind) {
-        match from {
-            PaneKind::Editor => {
-                let pane = &self.editor;
-                if pane.page.items.is_empty() || self.reader.page.items.is_empty() {
-                    return;
-                }
-                let offset = pane.layout.offset_at(&pane.page, Point { x: 0.0, y: pane.scroll });
-                let reader = &mut self.reader;
-                let Some(index) = reader.page.items.iter().rposition(|item| item.anchor.is_some_and(|anchor| anchor <= offset)) else {
-                    reader.scroll = 0.0;
-                    return;
-                };
-                let Some(placed) = reader.layout.items.get(index) else { return };
-                // Within the block, as far as the source side is through it.
-                let next = reader.page.items.iter().skip(index + 1).find_map(|item| item.anchor).unwrap_or(self.text.len());
-                let start = reader.page.items[index].anchor.unwrap_or(0);
-                let (_, start_y, _) = pane.layout.caret(&pane.page, start);
-                let (_, next_y, _) = pane.layout.caret(&pane.page, next.min(self.text.len()));
-                let through = if next_y > start_y { ((pane.scroll - start_y) / (next_y - start_y)).clamp(0.0, 1.0) } else { 0.0 };
-                let end_y = reader.page.items.iter().enumerate().skip(index + 1).find(|(_, item)| item.anchor.is_some()).and_then(|(i, _)| reader.layout.items.get(i)).map_or(placed.y + placed.height, |p| p.y);
-                let max = (reader.layout.height + 2.0 * TOP_PAD - f32::from(reader.viewport.size.height)).max(0.0);
-                reader.scroll = (placed.y + (end_y - placed.y) * through).clamp(0.0, max);
-                reader.scroll_target = None;
-            }
-            PaneKind::Reader => {
-                let reader = &self.reader;
-                let Some(index) = reader.layout.item_at(reader.scroll) else { return };
-                let Some(anchor) = reader.page.items[..=index.min(reader.page.items.len().saturating_sub(1))].iter().rev().find_map(|item| item.anchor) else { return };
-                let editor = &mut self.editor;
-                if editor.page.items.is_empty() {
-                    return;
-                }
-                let (_, y, _) = editor.layout.caret(&editor.page, anchor.min(self.text.len()));
-                let max = (editor.layout.height + 2.0 * TOP_PAD - f32::from(editor.viewport.size.height)).max(0.0);
-                editor.scroll = y.clamp(0.0, max);
-                editor.scroll_target = None;
-            }
+        let (editor, reader) = (&self.editor, &self.reader);
+        if editor.page.items.is_empty() || reader.page.items.is_empty() {
+            return;
+        }
+        let mut blocks = self.split_blocks();
+        blocks.retain(|&(_, index)| index < reader.layout.items.len());
+        if blocks.is_empty() {
+            return;
+        }
+        let bottom = |pane: &Pane| (pane.layout.height + 2.0 * TOP_PAD - f32::from(pane.viewport.size.height)).max(0.0);
+        let from_reader = from == PaneKind::Reader;
+        let (lead, other) = if from_reader { (reader, editor) } else { (editor, reader) };
+        let top = lead.scroll;
+        let after = if from_reader {
+            blocks.partition_point(|&(_, index)| reader.layout.items[index].y <= top)
+        } else {
+            let offset = editor.layout.offset_at(&editor.page, Point { x: 0.0, y: top });
+            blocks.partition_point(|&(anchor, _)| anchor <= offset)
+        };
+        // Only the two blocks around the top need measuring.
+        let first = after.saturating_sub(1);
+        let points: Vec<(f64, f64)> = blocks[first..(after + 1).min(blocks.len())]
+            .iter()
+            .map(|&(anchor, index)| {
+                let source = f64::from(editor.layout.caret(&editor.page, anchor).1);
+                let shown = f64::from(reader.layout.items[index].y);
+                if from_reader { (shown, source) } else { (source, shown) }
+            })
+            .collect();
+        let target = crate::split_sync::target(top, bottom(lead), bottom(other), &points, after - first);
+        let pane = self.pane_mut(if from_reader { PaneKind::Editor } else { PaneKind::Reader });
+        pane.scroll = target;
+        pane.scroll_target = None;
+        pane.scroll_frame = None;
+        self.split_seen = (self.editor.scroll, self.reader.laid_out.map_or(0, |laid| laid.0));
+    }
+
+    /// The source moved by itself (typing, the caret, a jump) or Read was
+    /// drawn again: line Read up with it, unless the pointer is over Read.
+    fn align_split(&mut self) {
+        let now = (self.editor.scroll, self.reader.laid_out.map_or(0, |laid| laid.0));
+        if self.split_seen != now && !self.reader_leads && crate::settings::split_scroll_sync() {
+            self.sync_split(PaneKind::Editor);
+        }
+    }
+
+    /// Where the block the source caret is in sits in Read: the top and
+    /// bottom of its items.
+    fn active_block(&self) -> Option<(f32, f32)> {
+        let caret = self.caret();
+        let blocks = self.split_blocks();
+        let after = blocks.partition_point(|&(anchor, _)| anchor <= caret);
+        let first = blocks.get(after.checked_sub(1)?)?.1;
+        let end = blocks.get(after).map_or(self.reader.page.items.len(), |&(_, index)| index);
+        let items = self.reader.layout.items.get(first..end)?;
+        let top = items.first()?.y;
+        let bottom = items.iter().map(|item| item.y + item.height).fold(top, f32::max);
+        Some((top, bottom))
+    }
+
+    /// A drag of Split's divider.
+    fn divide(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if !self.dividing {
+            return;
+        }
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.end_divide(cx);
+            return;
+        }
+        let mirrored = crate::i18n::rtl();
+        let (first, last) = if mirrored { (&self.reader, &self.editor) } else { (&self.editor, &self.reader) };
+        let left = f32::from(first.viewport.left());
+        let right = f32::from(last.viewport.right());
+        if let Some(ratio) = crate::split_sync::ratio_at(f32::from(event.position.x), left, right, mirrored) {
+            crate::split_sync::set_ratio(ratio);
+            cx.notify();
+        }
+    }
+
+    fn end_divide(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.dividing) {
+            crate::split_sync::save_ratio();
+            cx.notify();
         }
     }
 
@@ -3739,7 +3807,11 @@ impl Render for NoteView {
             gpui::div()
                 .id(if kind == PaneKind::Editor { "note-editor-pane" } else { "note-reader-pane" })
                 // Leaving the pane (or typing) ends a link's hover preview.
-                .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
+                .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                    // Whichever side the pointer is in leads Split's scroll.
+                    if *hovered {
+                        view.reader_leads = kind == PaneKind::Reader;
+                    }
                     if !*hovered {
                         view.hide_link_preview(cx);
                     }
@@ -3803,17 +3875,41 @@ impl Render for NoteView {
             Mode::Source => body = body.child(editor(pane(PaneKind::Editor, cx).into_any_element(), status)),
             Mode::Read => body = body.child(pane(PaneKind::Reader, cx)),
             Mode::Split => {
+                // A hairline with a wider grab strip (GTK's Paned).
+                let divider = gpui::div()
+                    .id("split-divider")
+                    .flex_none()
+                    .w(px(7.0))
+                    .h_full()
+                    .flex()
+                    .justify_center()
+                    .cursor(CursorStyle::ResizeColumn)
+                    .on_mouse_down(MouseButton::Left, cx.listener(|view: &mut Self, _: &MouseDownEvent, _, cx| {
+                        view.dividing = true;
+                        cx.stop_propagation();
+                    }))
+                    .child(gpui::div().w(px(1.0)).h_full().bg(palette.outline));
+                let source = editor(pane(PaneKind::Editor, cx).into_any_element(), status)
+                    .flex_grow_0()
+                    .flex_shrink_0()
+                    .flex_basis(gpui::relative(crate::split_sync::ratio()));
                 body = body
-                    .child(editor(pane(PaneKind::Editor, cx).into_any_element(), status))
-                    .child(gpui::div().w(px(1.0)).h_full().bg(palette.outline))
-                    .child(pane(PaneKind::Reader, cx));
+                    .child(source)
+                    .child(divider)
+                    .child(pane(PaneKind::Reader, cx))
+                    .on_mouse_move(cx.listener(|view: &mut Self, event: &MouseMoveEvent, _, cx| view.divide(event, cx)))
+                    .on_mouse_up(MouseButton::Left, cx.listener(|view: &mut Self, _: &MouseUpEvent, _, cx| view.end_divide(cx)))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(|view: &mut Self, _: &MouseUpEvent, _, cx| view.end_divide(cx)));
             }
         }
         gpui::div()
             .key_context("Editor")
             .track_focus(&self.focus)
             // Any key ends a touchpad glide, as in GTK.
-            .capture_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| view.presentation_key(event, cx)))
+            .capture_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
+                view.reader_leads = false;
+                view.presentation_key(event, cx)
+            }))
             // Files dropped on the note go in as GTK's drop does.
             .on_drop(cx.listener(|view, paths: &gpui::ExternalPaths, window, cx| view.drop_files(paths.paths().to_vec(), window, cx)))
             .size_full()
@@ -4055,6 +4151,10 @@ impl Element for PageElement {
             pane.viewport = bounds;
             let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(bounds.size.height)).max(0.0);
             pane.scroll = pane.scroll.clamp(0.0, max);
+            if kind == PaneKind::Reader && view.visible_mode() == Mode::Split && preview.is_none() {
+                view.align_split();
+            }
+            let pane = view.pane_mut(kind);
             if preview.is_none() {
                 pane.update_details(kind, scale, _cx);
             }
@@ -4121,6 +4221,18 @@ impl Element for PageElement {
                 if let Some(placed) = index.checked_sub(1).and_then(|index| layout.items.get(index)) {
                     let line = Bounds::new(point(bounds.left(), origin.y + px(placed.y)), size(bounds.size.width, px(placed.height)));
                     window.paint_quad(gpui::fill(line, Palette::alpha(palette.primary, 0.07)));
+                }
+            }
+            // Split marks the block being written: a soft accent wash with a
+            // slim bar at its left (GTK's `draw_active_block`).
+            if kind == PaneKind::Reader && view.visible_mode() == Mode::Split && pane.preview.is_none() {
+                if let Some((top, end)) = view.active_block() {
+                    let area = Bounds::new(point(origin.x - px(14.0), origin.y + px(top - 4.0)), size(px(layout.width + 28.0), px(end - top + 8.0)));
+                    if area.bottom() >= bounds.top() && area.top() <= bounds.bottom() {
+                        window.paint_quad(gpui::fill(area, Palette::alpha(palette.primary, 0.07)).corner_radii(px(10.0)));
+                        let bar = Bounds::new(area.origin, size(px(3.0), area.size.height));
+                        window.paint_quad(gpui::fill(bar, Palette::alpha(palette.primary, 0.75)).corner_radii(px(1.5)));
+                    }
                 }
             }
             // Wide blocks: the indicator of the one hovered or dragged, or

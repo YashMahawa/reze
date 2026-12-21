@@ -56,6 +56,7 @@ mod settings_panel;
 mod sidebar_icon;
 mod snapshot;
 mod source_chrome;
+mod split_sync;
 mod spell;
 mod style;
 mod switcher;
