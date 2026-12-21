@@ -989,6 +989,21 @@ impl NoteView {
         cx.emit(NoteEvent::Notify(crate::i18n::tr(message).into(), None));
     }
 
+    /// GTK's `copy-formula-image`: the formula at twice its size, on the
+    /// page's paper.
+    fn copy_formula_image(&mut self, tex: &str, display: bool, cx: &mut Context<Self>) {
+        let ink = Palette::bytes(self.palette.text);
+        let size = f64::from(self.text_size());
+        let message = match formula_on_paper(tex, display, size, ink, Palette::bytes(self.palette.surface)) {
+            Some(bytes) => {
+                cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)));
+                "Copied the picture."
+            }
+            None => "Could not copy the picture.",
+        };
+        cx.emit(NoteEvent::Notify(crate::i18n::tr(message).into(), None));
+    }
+
     /// The pointer moved with no button down: track the link under it, and
     /// show its preview once it rests there (GTK's link tooltips).
     fn hover(&mut self, kind: PaneKind, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -1071,10 +1086,16 @@ impl NoteView {
                 cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
                 cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the code.").into(), None));
             })))]),
-            Some(smd_document::Copyable::Math { tex, .. }) => sections.push(vec![("ctx-latex".into(), tr("Copy LaTeX").into(), false, Some(Box::new(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(tex.clone()));
-                cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the LaTeX.").into(), None));
-            })))]),
+            Some(smd_document::Copyable::Math { tex, display }) => {
+                let formula = tex.clone();
+                sections.push(vec![
+                    ("ctx-latex".into(), tr("Copy LaTeX").into(), false, Some(Box::new(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(tex.clone()));
+                        cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the LaTeX.").into(), None));
+                    }))),
+                    ("ctx-latex-image".into(), tr("Copy as image").into(), false, Some(Box::new(move |view, _, cx| view.copy_formula_image(&formula, display, cx)))),
+                ]);
+            }
             None => {}
         }
         if let Some(link) = menu.link.clone() {
@@ -5228,4 +5249,32 @@ fn portable_save_as_keeps_a_selection_after_an_inline_image() {
     let start = old.find("Moon").unwrap();
     assert_eq!(&new[after_pack(&old, &new, start..old.len())], "Moon 🌙");
     assert_eq!(after_pack(&old, &new, old.len()..old.len()), new.len()..new.len());
+}
+
+/// `tex` rasterised at 2× over `paper` with a small margin, as PNG bytes.
+/// Typesets it here if the page never drew it.
+fn formula_on_paper(tex: &str, display: bool, size: f64, ink: [u8; 3], paper: [u8; 3]) -> Option<Vec<u8>> {
+    use crate::render_cache::{self, FormulaKey, Got, Job};
+    let mut engine = render_cache::lookup_engine(tex, display);
+    if matches!(engine, Got::Missing) {
+        render_cache::run_now(vec![Job::Formula(FormulaKey::themed(tex, display, size, 2.0, ink, ink))]);
+        engine = render_cache::lookup_engine(tex, display);
+    }
+    let Got::Ready(engine) = engine else { return None };
+    let drawn = render_cache::formula_png_themed(&engine, size, 2.0, ink, ink)?;
+    let formula = image::load_from_memory(&drawn.png).ok()?.to_rgba8();
+    let [r, g, b] = paper;
+    let mut sheet = image::RgbaImage::from_pixel(formula.width() + 24, formula.height() + 24, image::Rgba([r, g, b, 255]));
+    image::imageops::overlay(&mut sheet, &formula, 12, 12);
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    sheet.write_to(&mut bytes, image::ImageFormat::Png).ok()?;
+    Some(bytes.into_inner())
+}
+
+#[test]
+fn a_formula_copies_as_a_picture_on_paper() {
+    let png = formula_on_paper("x^2 + 1", false, 18.0, [0, 0, 0], [255, 255, 255]).unwrap();
+    let image = image::load_from_memory(&png).unwrap().to_rgba8();
+    assert_eq!(image.get_pixel(0, 0).0, [255, 255, 255, 255]);
+    assert!(image.pixels().any(|pixel| pixel.0[0] < 128));
 }
