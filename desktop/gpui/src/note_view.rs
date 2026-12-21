@@ -3925,8 +3925,9 @@ impl NoteView {
             if let Some(number) = folded.filter(|_| tries < 40) {
                 // Flipping the toggle of a closed block opens it.
                 let key = read::CODE_TOGGLE + number;
-                if !self.toggled.remove(&key) {
-                    self.toggled.insert(key);
+                let toggled = std::rc::Rc::make_mut(&mut self.toggled);
+                if !toggled.remove(&key) {
+                    toggled.insert(key);
                 }
                 self.reader.built = None;
                 cx.notify();

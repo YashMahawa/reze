@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use gpui::prelude::*;
 use gpui::{div, px, uniform_list, Context, Entity, Focusable as _, FontWeight, ScrollStrategy, SharedString, UniformListScrollHandle, WeakEntity, Window};
-use gpui_material_components::{ButtonPart, ButtonVariant};
+use gpui_material_components::{button_composition::ButtonPart, ButtonVariant};
 
 use crate::a11y::Named;
 use crate::palette::Palette;
@@ -49,6 +49,8 @@ impl FontPicker {
             }
             FieldEvent::Up => self.mark(self.marked.saturating_sub(1)),
             FieldEvent::Down => self.mark(self.marked + 1),
+            FieldEvent::PageUp => self.mark(self.marked.saturating_sub(VISIBLE as usize)),
+            FieldEvent::PageDown => self.mark(self.marked + VISIBLE as usize),
             FieldEvent::Submit { .. } => {
                 if let Some(name) = self.shown.get(self.marked).cloned() {
                     self.choose(&name, window, cx);
