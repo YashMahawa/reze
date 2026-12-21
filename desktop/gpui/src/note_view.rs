@@ -3490,6 +3490,9 @@ impl Render for NoteView {
                 .flex_1()
                 .h_full()
                 .min_w(px(0.0))
+                // Any button's press ends a touchpad glide (GTK), before a
+                // middle-button pan or anything else claims it.
+                .capture_any_mouse_down(cx.listener(|view, _: &MouseDownEvent, _, _| view.stop_glides()))
                 .cursor(if on_bar { CursorStyle::Arrow } else if over_link && kind == PaneKind::Reader { CursorStyle::PointingHand } else { CursorStyle::IBeam })
                 .on_mouse_down(MouseButton::Left, cx.listener(move |view, event, window, cx| view.mouse_down(kind, event, window, cx)))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, _, cx| view.right_click(kind, event, cx)))
