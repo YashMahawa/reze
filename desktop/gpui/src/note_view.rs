@@ -309,7 +309,8 @@ pub struct NoteView {
     _proofread: Option<Task<()>>,
     /// The right-click menu, while open (GTK's context_menu).
     pub ctx_menu: Option<ContextMenu>,
-    /// The `/` insert menu at the caret, while open (`slash_menu.rs`).
+    /// The `/` insert and `[[` note-link menus at the caret
+    /// (`slash_menu.rs`, `wikilink_menu.rs`).
     pub caret_menus: crate::slash_menu::CaretMenus,
     /// The link under the pointer, where, and since when (hover previews).
     hover_link: Option<(SharedString, Point<Pixels>, std::time::Instant)>,

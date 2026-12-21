@@ -1,8 +1,9 @@
 //! The caret menus, as GTK's (`linux-gtk/src/editing.rs`: `SLASH`,
 //! `open_menu`, `fill_menu`, `menu_key`, `accept`): typing `/` at the start
 //! of a line or after a space opens an insert menu at the caret, filtered
-//! fuzzily as the words after the slash are typed; ↑/↓ move, Enter or Tab
-//! insert, Esc (or a click elsewhere, or leaving the note) closes it.
+//! fuzzily as the words after the slash are typed; typing `[[` opens the
+//! note-link menu (its rows are `wikilink_menu.rs`'s). ↑/↓ move, Enter or
+//! Tab insert, Esc (or a click elsewhere, or leaving the note) closes it.
 //!
 //! The menu keeps only where its query starts (`anchor`). Its rows are
 //! rebuilt from the note's text and caret whenever they are looked at, so
@@ -53,6 +54,8 @@ const GAP: f32 = 4.0;
 pub enum MenuKind {
     /// `/`: blocks to insert.
     Slash,
+    /// `[[`: notes (and `#` headings) to link.
+    Wiki,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +64,10 @@ pub enum Choice {
     Snippet(String),
     /// Run Insert image or file….
     InsertMedia,
+    /// A note link target (`[[target]]`).
+    Note(String),
+    /// Link a note that does not exist yet, creating it beside this one.
+    Create(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,7 +80,8 @@ pub struct Row {
 
 pub struct CaretMenu {
     pub kind: MenuKind,
-    /// Byte offset in the note where the query starts: at the `/`.
+    /// Byte offset in the note where the query starts: at the `/`, or
+    /// after the `[[`.
     pub anchor: usize,
     pub rows: Vec<Row>,
     pub selected: usize,
@@ -88,18 +96,27 @@ impl CaretMenu {
     fn new(kind: MenuKind, anchor: usize) -> Self {
         CaretMenu { kind, anchor, rows: Vec::new(), selected: 0, empty: "", built_for: None, scroll: ScrollHandle::new() }
     }
+
+    /// Rebuild the rows next time they are looked at (what they come from
+    /// changed: the workspace's notes arrived).
+    pub(crate) fn invalidate(&mut self) {
+        self.built_for = None;
+    }
 }
 
-/// The note's caret menus: the one open, if any.
+/// The note's caret menus: the one open, if any, and what the `[[` menu
+/// knows of the workspace.
 #[derive(Default)]
 pub struct CaretMenus {
     pub open: Option<CaretMenu>,
+    pub wiki: crate::wikilink_menu::WikiState,
 }
 
 /// The query typed into a menu whose query starts at `anchor`, with the
 /// caret at `caret`; `None` once it is no longer one and the menu should
-/// close (GTK's `fill_menu`): the caret left it, it crossed a line or a
-/// bracket, it grew past 80 characters, or (for `/`) it holds a space.
+/// close (GTK's `fill_menu`): the caret left it, its `/` or `[[` went, it
+/// crossed a line or a bracket, it grew past 80 characters, or (for `/`)
+/// it holds a space.
 pub fn menu_query(kind: MenuKind, text: &str, anchor: usize, caret: usize) -> Option<String> {
     if caret < anchor || caret > text.len() || !text.is_char_boundary(anchor) || !text.is_char_boundary(caret) {
         return None;
@@ -107,6 +124,7 @@ pub fn menu_query(kind: MenuKind, text: &str, anchor: usize, caret: usize) -> Op
     let typed = &text[anchor..caret];
     let query = match kind {
         MenuKind::Slash => typed.strip_prefix('/')?,
+        MenuKind::Wiki => text[..anchor].ends_with("[[").then_some(typed)?,
     };
     if query.contains(['\n', ']', '[']) || query.chars().count() > 80 || (kind == MenuKind::Slash && query.contains(' ')) {
         return None;
@@ -140,25 +158,37 @@ pub fn slash_rows(query: &str) -> Vec<Row> {
     scored.into_iter().map(|(_, row)| row).take(40).collect()
 }
 
-/// What accepting a row does to the note: replace `range` (the slash and
-/// its query) with `text`, then put the caret at `caret` (a byte offset
-/// in the note after the edit).
+/// What accepting a row does to the note: replace `range` (the slash or
+/// the link's words, and the query) with `text`, then put the caret at
+/// `caret` (a byte offset in the note after the edit); `wiki` opens the
+/// note-link menu there (after "Link to note" put in `[[]]`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Insert {
     pub range: Range<usize>,
     pub text: String,
     pub caret: usize,
+    pub wiki: Option<usize>,
 }
 
-/// The edit for `choice`, the menu's query running from `anchor` to the
-/// caret at `caret` (GTK's `accept`).
-pub fn insert_for(choice: &Choice, anchor: usize, caret: usize) -> Insert {
+/// The edit for `choice` in `text`, the menu's query running from
+/// `anchor` to the caret at `caret` (GTK's `accept`). A link target closes
+/// the link with `]]` unless they follow already, and the caret goes past
+/// them.
+pub fn insert_for(choice: &Choice, text: &str, anchor: usize, caret: usize) -> Insert {
     match choice {
         Choice::Snippet(snippet) => {
             let at = snippet.find('‸').unwrap_or(snippet.len());
-            Insert { range: anchor..caret, text: snippet.replacen('‸', "", 1), caret: anchor + at }
+            let body = snippet.replacen('‸', "", 1);
+            let wiki = (body == "[[]]").then_some(anchor + 2);
+            Insert { range: anchor..caret, text: body, caret: anchor + at, wiki }
         }
-        Choice::InsertMedia => Insert { range: anchor..caret, text: String::new(), caret: anchor },
+        Choice::InsertMedia => Insert { range: anchor..caret, text: String::new(), caret: anchor, wiki: None },
+        Choice::Note(target) | Choice::Create(target) => {
+            let closed = text.get(caret..).is_some_and(|rest| rest.starts_with("]]"));
+            let new = if closed { target.clone() } else { format!("{target}]]") };
+            let end = anchor + new.len() + if closed { 2 } else { 0 };
+            Insert { range: anchor..caret, text: new, caret: end, wiki: None }
+        }
     }
 }
 
@@ -194,7 +224,8 @@ enum Key {
 
 impl NoteView {
     /// After text was typed at the caret: a `/` at a line's start or after
-    /// a space opens the insert menu at it (GTK's `typed_char`).
+    /// a space opens the insert menu at it, a second `[` the note-link menu
+    /// after it (GTK's `typed_char`).
     pub(crate) fn caret_menu_typed(&mut self, typed: &str, cx: &mut Context<Self>) {
         let selection = self.selection();
         if !selection.is_empty() {
@@ -206,18 +237,23 @@ impl NoteView {
             if opens_slash(before) {
                 self.open_caret_menu(MenuKind::Slash, caret - 1, cx);
             }
+        } else if typed == "[" && self.text[..caret].ends_with("[[") {
+            self.open_caret_menu(MenuKind::Wiki, caret, cx);
         }
     }
 
     pub(crate) fn open_caret_menu(&mut self, kind: MenuKind, anchor: usize, cx: &mut Context<Self>) {
         self.caret_menus.open = Some(CaretMenu::new(kind, anchor));
+        if kind == MenuKind::Wiki {
+            self.load_wiki_notes(cx);
+        }
         self.refresh_caret_menu();
         cx.notify();
     }
 
     /// Bring the open menu's rows up to date with the text and caret, or
     /// close it when its query is gone. Whether a menu is open.
-    fn refresh_caret_menu(&mut self) -> bool {
+    pub(crate) fn refresh_caret_menu(&mut self) -> bool {
         let Some((kind, anchor, built_for)) = self.caret_menus.open.as_ref().map(|menu| (menu.kind, menu.anchor, menu.built_for.clone())) else { return false };
         let selection = self.selection();
         let query = if selection.is_empty() { menu_query(kind, &self.text, anchor, selection.start) } else { None };
@@ -230,6 +266,7 @@ impl NoteView {
         }
         let (rows, empty) = match kind {
             MenuKind::Slash => (slash_rows(&query), "No matching blocks"),
+            MenuKind::Wiki => self.wiki_rows(&query),
         };
         if let Some(menu) = self.caret_menus.open.as_mut() {
             menu.rows = rows;
@@ -303,8 +340,14 @@ impl NoteView {
         let Some(menu) = self.caret_menus.open.take() else { return };
         let Some(row) = menu.rows.get(index).cloned() else { return };
         let caret = self.selection().end;
-        let insert = insert_for(&row.choice, menu.anchor, caret);
+        if let Choice::Create(name) = &row.choice {
+            self.create_linked_note(name, cx);
+        }
+        let insert = insert_for(&row.choice, &self.text, menu.anchor, caret);
         self.edit(insert.range, &insert.text, Some(insert.caret..insert.caret), "insert", cx);
+        if let Some(at) = insert.wiki {
+            self.open_caret_menu(MenuKind::Wiki, at, cx);
+        }
         if row.choice == Choice::InsertMedia {
             window.dispatch_action(Box::new(crate::actions::InsertMedia), cx);
         }
@@ -436,18 +479,47 @@ mod tests {
     #[test]
     fn snippets_replace_the_slash_and_put_the_caret_at_the_mark() {
         // "Notes\n/tab|" with the menu's query from byte 6.
-        let insert = insert_for(&Choice::Snippet("| Column | Column |\n| --- | --- |\n| ‸ | |".into()), 6, 10);
+        let insert = insert_for(&Choice::Snippet("| Column | Column |\n| --- | --- |\n| ‸ | |".into()), "Notes\n/tab", 6, 10);
         assert_eq!(insert.range, 6..10);
         assert_eq!(insert.text, "| Column | Column |\n| --- | --- |\n|  | |");
         assert_eq!(&insert.text[..insert.caret - 6], "| Column | Column |\n| --- | --- |\n| ");
-        let heading = insert_for(&Choice::Snippet("# ‸".into()), 0, 3);
+        let heading = insert_for(&Choice::Snippet("# ‸".into()), "/h1", 0, 3);
         assert_eq!((heading.text.as_str(), heading.caret), ("# ", 2));
-        let fence = insert_for(&Choice::Snippet("```\n‸\n```".into()), 2, 4);
+        let fence = insert_for(&Choice::Snippet("```\n‸\n```".into()), "a /co", 2, 4);
         assert_eq!((fence.text.as_str(), fence.caret), ("```\n\n```", 2 + 4));
-        let callout = insert_for(&Choice::Snippet("> [!note] ‸\n> ".into()), 0, 1);
+        let callout = insert_for(&Choice::Snippet("> [!note] ‸\n> ".into()), "/", 0, 1);
         assert_eq!((callout.text.as_str(), callout.caret), ("> [!note] \n> ", 10));
         // Insert image or file… only takes the slash away.
-        assert_eq!(insert_for(&Choice::InsertMedia, 4, 9), Insert { range: 4..9, text: String::new(), caret: 4 });
+        assert_eq!(insert_for(&Choice::InsertMedia, "abc /insert", 4, 9), Insert { range: 4..9, text: String::new(), caret: 4, wiki: None });
+        // "Link to note" puts in [[]] and opens the note-link menu inside it.
+        let link = insert_for(&Choice::Snippet("[[‸]]".into()), "see /li", 4, 7);
+        assert_eq!(link, Insert { range: 4..7, text: "[[]]".into(), caret: 6, wiki: Some(6) });
+    }
+
+    #[test]
+    fn a_link_target_closes_the_link_once() {
+        // "See [[pla|]]" (auto-paired brackets): the target replaces the
+        // query and the caret lands after the existing "]]".
+        let text = "See [[pla]] now";
+        let insert = insert_for(&Choice::Note("Plans".into()), text, 6, 9);
+        assert_eq!(insert, Insert { range: 6..9, text: "Plans".into(), caret: 6 + 5 + 2, wiki: None });
+        // Without the closing brackets they are added.
+        let text = "See [[pla";
+        let insert = insert_for(&Choice::Note("Plans#Goals".into()), text, 6, 9);
+        assert_eq!(insert, Insert { range: 6..9, text: "Plans#Goals]]".into(), caret: 6 + 13, wiki: None });
+        let create = insert_for(&Choice::Create("New idea".into()), "[[New idea]]", 2, 10);
+        assert_eq!((create.text.as_str(), create.caret), ("New idea", 12));
+    }
+
+    #[test]
+    fn the_link_query_needs_its_brackets() {
+        let text = "See [[Pla]]";
+        assert_eq!(menu_query(MenuKind::Wiki, text, 6, 9).as_deref(), Some("Pla"));
+        assert_eq!(menu_query(MenuKind::Wiki, "See [[Notes#Go", 6, 14).as_deref(), Some("Notes#Go"));
+        // Spaces are fine in note names; the brackets going ends it.
+        assert_eq!(menu_query(MenuKind::Wiki, "[[My note", 2, 9).as_deref(), Some("My note"));
+        assert_eq!(menu_query(MenuKind::Wiki, "See [Pla", 5, 8), None);
+        assert_eq!(menu_query(MenuKind::Wiki, "[[a]] b", 2, 7), None);
     }
 
     #[test]
