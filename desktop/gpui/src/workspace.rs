@@ -27,9 +27,11 @@ use crate::text_field::{FieldEvent, TextField};
 mod entry_menu;
 mod folder_tree;
 mod outline;
+mod placement;
 mod popup;
 mod recent_panel;
 mod resize;
+mod tab_drag;
 mod tab_strip;
 
 /// What a close in progress ends with, once every unsaved note is saved or
@@ -158,6 +160,9 @@ pub struct Workspace {
     place_seen: Option<(gpui::EntityId, usize)>,
     /// Tabs whose file changed on disk under unsaved edits.
     conflicted: HashSet<gpui::EntityId>,
+    /// The tab being dragged, until it is dropped or let go.
+    dragging: Option<Entity<NoteView>>,
+    tab_scroll: gpui::ScrollHandle,
 }
 
 impl Workspace {
@@ -265,8 +270,11 @@ impl Workspace {
             place_timer: None,
             place_seen: None,
             conflicted: HashSet::new(),
+            dragging: None,
+            tab_scroll: Default::default(),
         };
         this.restore(restore, window, cx);
+        this.receive_tab(window, cx);
         for path in paths {
             this.open_path(&path, window, cx);
         }
@@ -586,35 +594,6 @@ impl Workspace {
             // Out of this window's update first: quitting asks every window.
             Closing::App => cx.spawn(async move |_, cx| cx.update(quit)).detach(),
         }
-    }
-
-    /// GTK's "Move tab to new window": the note opens in a window of its
-    /// own, unsaved words and all, and leaves this one.
-    fn detach_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() < 2 {
-            return;
-        }
-        let Some(view) = self.tabs.get(index).cloned() else { return };
-        let tab = {
-            let view = view.read(cx);
-            crate::session::Tab { path: view.path.clone(), draft: view.dirty().then(|| view.text.clone()) }
-        };
-        let folder = self.folder.clone();
-        // The new window reads the place from the list.
-        self.record_place(cx);
-        // Clean here, so leaving this window neither saves nor asks.
-        view.update(cx, |view, _| view.saved_text = view.text.clone());
-        self.placed.remove(&view.entity_id());
-        self.tab_subscriptions.remove(&view.entity_id());
-        self.tabs.remove(index);
-        if index < self.active {
-            self.active -= 1;
-        }
-        self.active = self.active.min(self.tabs.len() - 1);
-        self.focus_note(window, cx);
-        self.persist(cx);
-        cx.notify();
-        crate::open_window(Vec::new(), folder, crate::session::Window { tabs: vec![tab], active: 0 }, cx);
     }
 
     /// The open notes, in tab order (for agents).
@@ -1925,8 +1904,14 @@ impl Render for Workspace {
             .key_context("Workspace")
             .track_focus(&self.focus)
             .on_drag_move::<resize::ResizeEdge>(cx.listener(Self::resize_dragged))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.resize_done()))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.resize_done()))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
+                this.resize_done();
+                this.dragging = None;
+            }))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
+                this.resize_done();
+                this.tab_released(event.position, window, cx);
+            }))
             .when(modal, block_while_modal)
             .size_full()
             .flex()
@@ -1955,7 +1940,10 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.close_popup(window, cx) {
+                if cx.has_active_drag() && this.dragging.take().is_some() {
+                    // GTK: Escape keeps the tab where it was.
+                    cx.stop_active_drag(window);
+                } else if this.close_popup(window, cx) {
                 } else if this.close_prompt.is_some() {
                     this.finish_close_prompt(unsaved::ESCAPE, window, cx);
                 } else if this.export_error.take().is_some() {
@@ -2043,7 +2031,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &QuickSwitcher, window, cx| this.open_switcher(window, cx)))
             .on_action(cx.listener(|this, _: &SearchFolder, window, cx| this.open_folder_search(window, cx)))
             .on_action(cx.listener(|this, _: &ReviewRepairs, window, cx| this.open_repairs(window, cx)))
-            .on_action(cx.listener(|this, _: &DetachTab, window, cx| this.detach_tab(this.active, window, cx)))
+            .on_action(cx.listener(|this, _: &DetachTab, window, cx| {
+                if let Some(view) = this.current().cloned() {
+                    this.detach_tab(view, window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &InsertMedia, window, cx| this.insert_media(window, cx)))
             .on_action(cx.listener(|this, _: &TypewriterScroll, window, cx| {
                 let on = !crate::settings::typewriter();

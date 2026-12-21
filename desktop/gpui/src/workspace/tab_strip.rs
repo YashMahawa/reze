@@ -6,6 +6,7 @@ use gpui::prelude::*;
 use gpui::{div, px, svg, AnyElement, ClickEvent, Context, Entity, MouseButton, MouseDownEvent, SharedString, Window};
 
 use super::popup::Item;
+use super::tab_drag::DraggedTab;
 use super::Workspace;
 use crate::a11y::Named;
 use crate::focus_ring::KeyFocus;
@@ -34,7 +35,7 @@ impl Workspace {
 
     pub(super) fn tab_strip(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
-        let mut strip = div().id("tabs").named(gpui::Role::TabList, tr("Open notes")).ui_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll();
+        let mut strip = div().id("tabs").named(gpui::Role::TabList, tr("Open notes")).ui_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll().track_scroll(&self.tab_scroll);
         for (index, tab) in self.tabs.iter().enumerate() {
             let view = tab.read(cx);
             let active = index == self.active;
@@ -43,6 +44,8 @@ impl Workspace {
             let place = view.path.as_ref().map_or_else(|| view.title(), |path| path.display().to_string());
             let tip = SharedString::from(tab_tip(&place, conflicted));
             let menu = tab.clone();
+            let drag = DraggedTab { view: tab.clone(), title: SharedString::from(title.clone()), ink: p.on_secondary_container, fill: p.secondary_container };
+            let weak = cx.entity().downgrade();
             strip = strip.child(
                 div()
                     .id(("tab", index)).flex_none().max_w(px(290.0))
@@ -61,6 +64,10 @@ impl Workspace {
                     .cursor_pointer()
                     .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into())
                     .key_focus_keeping(p.primary)
+                    .on_drag(drag, move |drag, _, _, cx| {
+                        let _ = weak.update(cx, |this, _| this.dragging = (!this.modal_open()).then(|| drag.view.clone()));
+                        cx.new(|_| drag.clone())
+                    })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.activate(index, window, cx)))
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx)))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -92,6 +99,7 @@ impl Workspace {
             );
         }
         div().ui_row().items_center().gap(px(8.0)).h(px(48.0)).flex_none().px(px(18.0)).bg(p.surface)
+            .on_drop(cx.listener(|this, drag: &DraggedTab, window, cx| this.drop_tab(drag, window, cx)))
             .child(strip)
             .child(crate::chrome::icon_button("new-tab", "Plus", tr("New note"), &p, crate::chrome::act(cx, |this, window, cx| this.new_note(window, cx))))
             .into_any_element()
@@ -99,9 +107,7 @@ impl Workspace {
 
     fn tab_menu(&mut self, view: Entity<NoteView>, at: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let item = Item::new("tab-detach", tr("Move to new window"), move |this, window, cx| {
-            if let Some(index) = this.tabs.iter().position(|tab| *tab == view) {
-                this.detach_tab(index, window, cx);
-            }
+            this.detach_tab(view.clone(), window, cx);
         });
         self.open_menu(at, vec![item], window, cx);
     }
