@@ -116,6 +116,24 @@ impl Palette {
         Hsla { a: alpha, ..color }
     }
 
+    /// GTK's frosted menu and dialog surface (`glass.rs` `tint` for
+    /// "surface-low"), opaque since GPUI can't blur what is behind it.
+    pub fn glass_low(&self) -> Hsla {
+        let paper = if self.dark { self.surface_high } else { self.surface_low.blend(Self::alpha(gpui::white(), 0.55)) };
+        Self::alpha(paper, 1.0)
+    }
+
+    /// The same for "surface-high" (the name prompt).
+    pub fn glass_high(&self) -> Hsla {
+        let paper = self.surface_high.blend(if self.dark { Self::alpha(self.text, 0.05) } else { Self::alpha(gpui::white(), 0.55) });
+        Self::alpha(paper, 1.0)
+    }
+
+    /// A CSS `box-shadow: 0 {y}px {blur}px rgba(0, 0, 0, {alpha})`.
+    pub fn drop_shadow(y: f32, blur: f32, alpha: f32) -> Vec<gpui::BoxShadow> {
+        vec![gpui::BoxShadow::new(gpui::px(0.0), gpui::px(y), Self::alpha(gpui::black(), alpha)).blur_radius(gpui::px(blur))]
+    }
+
     /// The window's own ground: GTK's 0.985 cap on surfaces.
     pub fn window_paper(surface: Hsla) -> Hsla {
         Hsla { a: if cfg!(target_os = "linux") { surface.a.min(0.985) } else { surface.a }, ..surface }

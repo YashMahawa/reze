@@ -120,7 +120,7 @@ impl Workspace {
         let item = Item::new("tab-detach", tr("Move to new window"), move |this, window, cx| {
             this.detach_tab(view.clone(), window, cx);
         });
-        self.open_menu(at, vec![item], window, cx);
+        self.open_menu_below(at, vec![item], window, cx);
     }
 }
 

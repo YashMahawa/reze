@@ -95,7 +95,8 @@ pub struct Workspace {
     untitled: usize,
     switcher: Option<(Entity<crate::switcher::QuickSwitcher>, Subscription)>,
     folder_search: Option<(Entity<crate::folder_search::FolderSearch>, Subscription)>,
-    more_open: bool,
+    /// Where the header's More button was last drawn: its menu hangs there.
+    more_anchor: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
     repair: Option<(Entity<crate::repair_panel::RepairPanel>, Subscription)>,
     /// Whether the note has anything for Fix LaTeX, the note and revision
     /// that was last looked at, and the pending look.
@@ -282,7 +283,7 @@ impl Workspace {
             study_focus: cx.focus_handle(),
             mode_pill: Default::default(),
             setting_sliders: Vec::new(),
-            more_open: false,
+            more_anchor: Default::default(),
             repair: None,
             repairable: true,
             repair_seen: None,
@@ -1367,7 +1368,7 @@ impl Workspace {
                 d.child(crate::chrome::icon_button_enabled("repair", "Wrench", crate::i18n::tr(label), &p, self.repairable, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))))
             })
             .when(!layout.compact, |d| d.child(crate::chrome::icon_button("share", "ShareNetwork", crate::i18n::tr("Share note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx)))))
-            .child(self.more_menu(&p, layout, cx))
+            .child(self.more_button(&p, layout, cx))
             .when(!layout.icons, |d| d.child(crate::chrome::filled_button("export", "Export", crate::i18n::tr("Export"), &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx)))))
             .when(layout.icons, |d| d.child(crate::chrome::round_button("export", "Export", crate::i18n::tr("Export"), &p, true, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx)))))
             .when(!layout.tiny, |d| d.child(crate::chrome::icon_button("settings", "GearSix", crate::i18n::tr("Settings"), &p, crate::chrome::act(cx, |this, _, cx| {
@@ -2596,86 +2597,63 @@ impl Workspace {
         cx.notify();
     }
 
-    /// GTK's note menu: insert, reopen a closed tab, save as, the quick
-    /// switcher, then the note's counts.
-    fn more_menu(&self, p: &Palette, layout: HeaderLayout, cx: &mut Context<Self>) -> impl IntoElement {
-        use crate::chrome::{act, menu_item};
+    /// The More button, noting where it is for the menu under it.
+    fn more_button(&self, p: &Palette, layout: HeaderLayout, cx: &mut Context<Self>) -> impl IntoElement {
+        let slot = self.more_anchor.clone();
+        div()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    slot.set(*bounds);
+                }
+            })
+            .child(crate::chrome::icon_button("more", "More", crate::i18n::tr("More note actions"), p, crate::chrome::act(cx, move |this, window, cx| this.open_more(layout, window, cx))))
+    }
+
+    /// GTK's note menu: what the narrow header dropped, insert, reopen a
+    /// closed tab, save as, the quick switcher, then the note's counts.
+    fn open_more(&mut self, layout: HeaderLayout, window: &mut Window, cx: &mut Context<Self>) {
         use crate::actions::keys;
-        // Avoid scanning and copying the whole note on every workspace redraw.
-        let (words, characters) = if self.more_open {
-            self.current().map(|view| {
-                let text = &view.read(cx).text;
-                (text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count(),
-                 text.chars().filter(|c| !matches!(c, '\n' | '\r')).count())
-            }).unwrap_or_default()
-        } else { (0, 0) };
-        let stats = format!("{words} words · {characters} characters");
-        let reading = format!("{} min read", words.div_ceil(200));
+        use popup::Item;
+        let tr = crate::i18n::tr;
+        let (words, characters) = self.current().map(|view| {
+            let text = &view.read(cx).text;
+            (text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count(),
+             text.chars().filter(|c| !matches!(c, '\n' | '\r')).count())
+        }).unwrap_or_default();
+        let counts = crate::i18n::trf("{words} words · {characters} characters · {minutes} min read",
+            &[("words", &words.to_string()), ("characters", &characters.to_string()), ("minutes", &words.div_ceil(200).to_string())]);
         let mut items = Vec::new();
         if layout.compact {
-            items.push(menu_item("more-open-folder", crate::i18n::tr("Open folder"), Some("FolderOpen"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_folder_dialog(window, cx))));
+            items.push(Item::new("more-open-folder", tr("Open folder"), |this, window, cx| this.open_folder_dialog(window, cx)).icon("FolderOpen"));
         }
         if layout.tiny {
-            items.push(menu_item("more-open-note", crate::i18n::tr("Open note"), Some("File"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx))));
+            items.push(Item::new("more-open-note", tr("Open note"), |this, window, cx| this.open_dialog(window, cx)).icon("File"));
+            items.push(Item::new("more-save", tr("Save note"), |this, window, cx| this.save(window, cx)).icon("FloppyDisk"));
+            items.push(Item::new("more-find", tr("Find in note"), |this, window, cx| this.open_find(false, window, cx)).icon("MagnifyingGlass"));
+        }
+        if layout.compact {
+            items.push(Item::new("more-undo", tr("Undo"), |this, _, cx| this.undo(cx)).icon("Undo"));
+            items.push(Item::new("more-redo", tr("Redo"), |this, _, cx| this.redo(cx)).icon("Redo"));
         }
         if layout.tiny {
-            items.push(menu_item("more-save", crate::i18n::tr("Save note"), Some("FloppyDisk"), None, p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx))));
-        }
-        if layout.compact {
-            items.push(menu_item("more-undo", crate::i18n::tr("Undo"), Some("Undo"), None, p, crate::chrome::act(cx, |this, _, cx| this.undo(cx))));
-        }
-        if layout.compact {
-            items.push(menu_item("more-redo", crate::i18n::tr("Redo"), Some("Redo"), None, p, crate::chrome::act(cx, |this, _, cx| this.redo(cx))));
-        }
-        if layout.tiny {
-            items.push(menu_item("more-find", crate::i18n::tr("Find in note"), Some("MagnifyingGlass"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx))));
-        }
-        if layout.compact {
-            items.push(menu_item("more-repair", crate::i18n::tr("Fix LaTeX"), Some("Wrench"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))));
-        }
-        if layout.compact {
-            items.push(menu_item("more-share", crate::i18n::tr("Share note"), Some("ShareNetwork"), None, p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx))));
-        }
-        if layout.tiny {
-            items.push(menu_item("more-settings", crate::i18n::tr("Settings"), Some("GearSix"), None, p, crate::chrome::act(cx, |this, _, cx| {
+            items.push(Item::new("more-settings", tr("Settings"), |this, _, cx| {
                 this.settings_open = true;
                 cx.notify();
-            })));
+            }).icon("GearSix"));
         }
-        items.extend([
-            menu_item("more-insert", crate::i18n::tr("Insert image or file…"), Some("Image"), None, p, act(cx, |this, window, cx| this.insert_media(window, cx))),
-            menu_item("more-reopen", crate::i18n::tr("Reopen closed tab"), Some("Undo"), Some(keys("reopen_tab")), p, act(cx, |this, window, cx| {
-                if let Some(path) = crate::closed_tabs::take() {
-                    this.open_path(&path, window, cx);
-                }
-            }))
-            .disabled(!crate::closed_tabs::any()),
-            menu_item("more-save-as", crate::i18n::tr("Save as"), Some("FloppyDisk"), Some(keys("save_as")), p, act(cx, |this, window, cx| this.save_as(window, cx))),
-            menu_item("more-switcher", crate::i18n::tr("Quick switcher"), Some("File"), Some(keys("quick_switcher")), p, act(cx, |this, window, cx| this.open_switcher(window, cx))),
-            gpui_material_components::MenuItem::divider("more-divider"),
-            {
-                let muted = p.muted;
-                let (stats, reading) = (SharedString::from(stats), SharedString::from(reading));
-                gpui_material_components::MenuItem::new("more-stats", format!("{stats} · {reading}"))
-                    .disabled(true)
-                    .content(move || {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .text_size(crate::theme::ui(13.0))
-                            .text_color(muted)
-                            .child(div().whitespace_nowrap().child(stats.clone()))
-                            .child(reading.clone())
-                    })
-            },
-        ]);
-        let weak = cx.entity().downgrade();
-        crate::chrome::menu_button("more", "More", crate::i18n::tr("More note actions"), p, self.more_open, items, move |open, _, cx| {
-            let _ = weak.update(cx, |this, cx| {
-                this.more_open = open;
-                cx.notify();
-            });
-        })
+        items.push(Item::new("more-insert", tr("Insert image or file…"), |this, window, cx| this.insert_media(window, cx)).icon("Image"));
+        items.push(Item::new("more-reopen", tr("Reopen closed tab"), |this, window, cx| {
+            if let Some(path) = crate::closed_tabs::take() {
+                this.open_path(&path, window, cx);
+            }
+        }).icon("Undo").keys(keys("reopen_tab")).disabled(!crate::closed_tabs::any()));
+        items.push(Item::new("more-save-as", tr("Save as"), |this, window, cx| this.save_as(window, cx)).icon("FloppyDisk").keys(keys("save_as")));
+        items.push(Item::new("more-switcher", tr("Quick switcher"), |this, window, cx| this.open_switcher(window, cx)).icon("File").keys(keys("quick_switcher")));
+        if layout.compact {
+            items.push(Item::new("more-repair", tr("Fix LaTeX"), |this, window, cx| this.open_repairs(window, cx)).icon("Wrench"));
+            items.push(Item::new("more-share", tr("Share note"), |this, window, cx| this.open_export(true, window, cx)).icon("ShareNetwork"));
+        }
+        self.open_note_menu(self.more_anchor.get(), items, counts.into(), window, cx);
     }
 
     /// The immersive viewer over the whole window, as GTK's.
