@@ -736,19 +736,24 @@ pub fn card_pads(kind: &CardKind) -> (f32, f32) {
 pub const FRAME_RADIUS: f32 = 12.0;
 pub(crate) const CELL_PAD_X: f32 = 12.0;
 pub(crate) const CELL_PAD_Y: f32 = 9.0;
-/// Fixed icon and gap in both Read and Live, independent of text zoom.
-pub const CALLOUT_TITLE_INSET: f32 = 36.0;
-
 /// GTK's callout icon for reading text `em` pixels high: 1.15em of the
 /// title's 0.89em.
 pub fn callout_icon_size(em: f32) -> f32 {
     (1.15 * 0.89 * em).clamp(12.0, 64.0)
 }
 
-/// Where a callout's title starts after its icon: the icon's inset past the
-/// text's (8 px), the icon and GTK's .5em gap.
+/// How far past the text's edge a callout's icon starts: a part of the icon,
+/// so that it magnifies with the page.
+pub fn callout_icon_offset(icon_size: f32) -> f32 {
+    0.43 * icon_size
+}
+
+/// Where a callout's title starts after its icon: the icon's offset, the icon
+/// and GTK's .5em gap. All of it scales with the text, so a zoom preview and
+/// the settled page put the title in the same place.
 pub fn callout_title_inset(em: f32) -> f32 {
-    8.0 + callout_icon_size(em) + 0.5 * 0.89 * em
+    let icon = callout_icon_size(em);
+    callout_icon_offset(icon) + icon + 0.5 * 0.89 * em
 }
 
 impl Page {
@@ -1649,8 +1654,8 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                         let top = first_y + (line_h - side) / 2.0 + 0.5;
                         // A right-to-left title starts at the right: its icon mirrors.
                         let left = match title {
-                            Some((paragraph, item_x, item_width)) if paragraph.rtl => item_x + item_width - (x + CARD_PAD + 7.0 - item_x) - side,
-                            _ => x + CARD_PAD + 7.0,
+                            Some((paragraph, item_x, item_width)) if paragraph.rtl => item_x + item_width - (x + CARD_PAD + callout_icon_offset(side) - item_x) - side,
+                            _ => x + CARD_PAD + callout_icon_offset(side),
                         };
                         let icon_bounds = Bounds::new(at(left, top), size(px(side), px(side)));
                         let _ = window.paint_image(icon_bounds, icon_bounds, Default::default(), image, 0, false);

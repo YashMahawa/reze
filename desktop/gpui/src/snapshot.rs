@@ -177,7 +177,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                         _ => None,
                     }).map_or(*icon_size * 1.5, |line| line.height);
                     let top = first.map_or(y + crate::page::CARD_PAD, |item| item.y) + (line - *icon_size) / 2.0 + 0.5;
-                    image(&mut svg, x + crate::page::CARD_PAD + 7.0, top, *icon_size, *icon_size, &picture);
+                    image(&mut svg, x + crate::page::CARD_PAD + crate::page::callout_icon_offset(*icon_size), top, *icon_size, *icon_size, &picture);
                 }
             }
             CardKind::Quote { accent } => {
