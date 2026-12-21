@@ -134,12 +134,33 @@ impl ExportJob {
     }
 }
 
+// The portable document budget, applied as each decoded PDF image
+// arrives so a long note cannot accumulate an unbounded asset map.
+fn image_budget(count: usize, total: usize) -> anyhow::Result<()> {
+    anyhow::ensure!(count <= 512 && total <= 75_000_000,
+        "{}", crate::i18n::tr("The export contains too many images or exceeds the image size budget."));
+    Ok(())
+}
+
+#[test]
+fn pdf_asset_budget_matches_portable_limits() {
+    assert!(image_budget(512, 75_000_000).is_ok());
+    assert!(image_budget(513, 10).is_err());
+    assert!(image_budget(5, 75_000_001).is_err());
+}
+
 fn pdf(source: &Source, options: &serde_json::Value, target: &Path, job: &ExportJob) -> anyhow::Result<()> {
     let mut assets = HashMap::new();
+    let mut total = 0;
     for name in smd_core::image_sources(&source.text) {
         anyhow::ensure!(!job.cancelled(), "PDF export canceled.");
+        if assets.contains_key(&name) { continue; }
         if let Some(bytes) = picture(source, &name, true) {
+            total += bytes.len();
+            image_budget(assets.len() + 1, total)?;
             assets.insert(name, bytes);
+        } else if crate::web_images::enabled() && smd_portable::web_image_url(&name).is_some() {
+            anyhow::bail!("{}", crate::i18n::tr("Could not download the image {target}.").replace("{target}", &name));
         }
     }
     let mut parsed: smd_core::PdfOptions = serde_json::from_value(options.clone()).unwrap_or_default();
