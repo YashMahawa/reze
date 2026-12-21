@@ -904,11 +904,37 @@ fn touching_code_words_share_one_pill() {
     assert_eq!(merge_spans(spans.into_iter()), [(0.0, 10.0 + 10.0, 1), (20.0, 40.0, 1), (40.0, 50.0, 2)]);
 }
 
+/// Where to paint a raster made for this place so that each of its pixels
+/// lands on one screen pixel: resampled by a fraction, a formula's thin
+/// strokes turn soft and dim beside the text. `None` for one drawn at
+/// another size (a zoom in progress, a capped or fitted picture).
+fn exact_pixels((x, y): (f32, f32), (width, height): (f32, f32), (across, down): (f32, f32), scale: f32) -> Option<((f32, f32), (f32, f32))> {
+    if (width * scale - across).abs() >= 1.5 || (height * scale - down).abs() >= 1.5 {
+        return None;
+    }
+    let snap = |v: f32| (v * scale).round() / scale;
+    Some(((snap(x), snap(y)), (across / scale, down / scale)))
+}
+
+#[test]
+fn a_formula_raster_paints_pixel_for_pixel() {
+    let place = exact_pixels((10.3, 20.7), (40.4, 18.2), (41.0, 19.0), 1.0);
+    assert_eq!(place, Some(((10.0, 21.0), (41.0, 19.0))));
+    assert_eq!(exact_pixels((0.0, 0.0), (80.0, 20.0), (41.0, 19.0), 1.0), None);
+}
+
 pub fn paint_box(content: &BoxContent, bounds: Bounds<Pixels>, window: &mut Window) {
     match content {
         BoxContent::Image(Some(image)) => {
             // A GIF paints its current frame (and keeps animating).
             let (image, frame) = crate::gif::shown(image);
+            let pixels = image.size(frame);
+            let at = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+            let shown = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+            let bounds = match exact_pixels(at, shown, (pixels.width.0 as f32, pixels.height.0 as f32), window.scale_factor()) {
+                Some(((x, y), (w, h))) => Bounds::new(point(px(x), px(y)), size(px(w), px(h))),
+                None => bounds,
+            };
             let _ = window.paint_image(bounds, bounds, Default::default(), image, frame, false);
         }
         BoxContent::Bullet(color, depth) => {
