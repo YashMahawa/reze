@@ -351,6 +351,7 @@ pub struct NoteView {
     hover_copy: Option<(PaneKind, usize)>,
     /// The step deck last clicked in Read, which the arrow keys, Home and
     /// End step through (GTK: a focused deck).
+    scrub: Option<(PaneKind, usize, f32, f32, usize)>,
     pub presenting: bool,
     pub active_deck: Option<usize>,
     /// A two-finger swipe across a step deck: the deck, the sideways
@@ -480,6 +481,7 @@ impl NoteView {
             caret_menus: Default::default(),
             link_hover: Default::default(),
             hover_copy: None,
+            scrub: None,
             presenting: false,
             active_deck: None,
             deck_swipe: None,
@@ -2168,6 +2170,11 @@ impl NoteView {
             return;
         }
         if kind == PaneKind::Reader || self.mode == Mode::Live {
+            if let Some((deck, left, width, count)) = pane.layout.scrub_at(&pane.page, at) {
+                self.scrub = Some((kind, deck, left, width, count));
+                self.show_step(deck, crate::page::scrub_step((at.x - left) / width, count, crate::i18n::rtl()), cx);
+                return;
+            }
             if let Some(deck) = pane.layout.present_at(&pane.page, at) {
                 let source = pane.page.items.iter().find_map(|item| match &item.kind {
                     crate::page::ItemKind::StepHead(head) if head.deck == deck => Some(head.source.clone()),
@@ -2253,6 +2260,15 @@ impl NoteView {
     }
 
     fn mouse_move(&mut self, kind: PaneKind, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((pane, deck, left, width, count)) = self.scrub {
+            if event.pressed_button == Some(MouseButton::Left) {
+                let x = self.page_point(pane, event.position).x;
+                let step = crate::page::scrub_step((x - left) / width, count, crate::i18n::rtl());
+                if step != self.shown_step(deck) { self.show_step(deck, step, cx); }
+                return;
+            }
+            self.scrub = None;
+        }
         if self.scroll_pointer(kind, event, cx) {
             return;
         }
@@ -2284,6 +2300,7 @@ impl NoteView {
     }
 
     fn mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        self.scrub = None;
         self.scroll_release(cx);
         let selected = self.selecting.take();
         for kind in [PaneKind::Editor, PaneKind::Reader] {

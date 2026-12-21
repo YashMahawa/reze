@@ -216,6 +216,7 @@ pub struct StepNavPlaced {
     pub(crate) counter: Option<gpui::ShapedLine>,
     pub(crate) prev_rect: (f32, f32, f32, f32),
     pub(crate) next_rect: (f32, f32, f32, f32),
+    pub(crate) track: Option<(f32, f32)>,
     pub(crate) dots: Vec<(f32, f32, f32, f32, usize)>,
 }
 
@@ -885,7 +886,10 @@ fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPla
     let (prev_rect, next_rect) = if rtl { (right, left) } else { (left, right) };
     let mut dots = Vec::new();
     let total = 14.0 * nav.count as f32 + 8.0;
-    let counter = if nav.count <= 15 && total <= room {
+    let track = (nav.count > 15 && room >= 32.0).then_some(((width - room) / 2.0, room));
+    let counter = if track.is_some() {
+        None
+    } else if nav.count <= 15 && total <= room {
         let mut x = (width - total) / 2.0;
         for index in 0..nav.count {
             let dw = if index == nav.current { 22.0 } else { 6.0 };
@@ -897,7 +901,7 @@ fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPla
         let label = shape(format!("{} / {}", nav.current + 1, nav.count).into(), nav.muted);
         (f32::from(label.width) <= room).then_some(label)
     };
-    StepNavPlaced { prev, next, counter, prev_rect, next_rect, dots }
+    StepNavPlaced { prev, next, counter, prev_rect, next_rect, dots, track }
 }
 
 /// A picture's size in a column: its own size, smaller to fit.
@@ -1207,6 +1211,16 @@ impl PageLayout {
         Some((x, placed.y + TABLE_COPY_INSET, TABLE_COPY))
     }
 
+    pub fn scrub_at(&self, page: &Page, at: Point<f32>) -> Option<(usize, f32, f32, usize)> {
+        let index = self.item_at(at.y)?;
+        let item = self.items.get(index)?;
+        let (Placed::StepNav(layout), ItemKind::StepNav(nav)) = (&item.placed, &page.items.get(index)?.kind) else { return None };
+        let (left, width) = layout.track?;
+        let start = item.x + left;
+        ((start - 5.0..=start + width + 5.0).contains(&at.x) && (item.y..=item.y + item.height).contains(&at.y))
+            .then_some((nav.deck, start, width, nav.count))
+    }
+
     pub fn figure_at(&self, page: &Page, at: Point<f32>) -> Option<(std::sync::Arc<Viewable>, Option<std::sync::Arc<gpui::RenderImage>>)> {
         let index = self.figure_index_at(page, at)?;
         let ItemKind::Figure { content, view: Some(view), .. } = &page.items[index].kind else { return None };
@@ -1507,7 +1521,18 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let ny = placed.y + (placed_nav.next_rect.3 - f32::from(placed_nav.next.font_size) * 1.25) / 2.0 - 1.5;
                 let nx_text = placed.x + placed_nav.next_rect.0 + (placed_nav.next_rect.2 - f32::from(placed_nav.next.width)) / 2.0;
                 let _ = placed_nav.next.paint(at(nx_text, ny), px(f32::from(placed_nav.next.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
-                if let Some(counter) = &placed_nav.counter {
+                if let Some((left, width)) = placed_nav.track {
+                    let x = placed.x + left;
+                    let y = placed.y + STEP_HEIGHT / 2.0;
+                    let fraction = nav.current as f32 / (nav.count - 1) as f32;
+                    let rtl = crate::i18n::rtl();
+                    let thumb = x + width * if rtl { 1.0 - fraction } else { fraction };
+                    let mut bar = |x, w, h, color| window.paint_quad(gpui::fill(
+                        Bounds::new(at(x, y - h * 0.5), size(px(w), px(h))), color).corner_radii(px(3.0)));
+                    bar(x, width, 6.0, Hsla { a: 0.16, ..nav.primary });
+                    bar(if rtl { thumb } else { x }, width * fraction, 6.0, nav.primary);
+                    bar(thumb - 3.0, 6.0, 24.0, nav.primary);
+                } else if let Some(counter) = &placed_nav.counter {
                     let cy = placed.y + (STEP_HEIGHT - f32::from(counter.font_size) * 1.25) / 2.0 - 1.5;
                     let cx_text = placed.x + (placed.width - f32::from(counter.width)) / 2.0;
                     let _ = counter.paint(at(cx_text, cy), px(f32::from(counter.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
@@ -1817,4 +1842,17 @@ fn paint_callout_bar(bounds: Bounds<Pixels>, accent: Hsla, window: &mut Window) 
         gpui::Corners { top_right: round, bottom_right: round, ..Default::default() }
     };
     window.paint_quad(gpui::fill(bar, accent).corner_radii(corners));
+}
+
+pub fn scrub_step(fraction: f32, count: usize, rtl: bool) -> usize {
+    let t = fraction.clamp(0.0, 1.0);
+    ((if rtl { 1.0 - t } else { t }) * count.saturating_sub(1) as f32).round() as usize
+}
+
+#[test]
+fn long_decks_scrub_to_nearest_step_and_clamp_outside() {
+    assert_eq!(scrub_step(-0.5, 17, false), 0);
+    assert_eq!(scrub_step(0.49, 17, false), 8);
+    assert_eq!(scrub_step(1.4, 17, false), 16);
+    assert_eq!(scrub_step(0.25, 17, true), 12);
 }
