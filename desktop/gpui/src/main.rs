@@ -65,6 +65,7 @@ mod zoom;
 mod zoom_preview;
 mod http;
 mod web_images;
+mod web_preview;
 mod workspace;
 mod youtube;
 

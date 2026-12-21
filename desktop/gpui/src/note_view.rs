@@ -30,6 +30,7 @@ mod autoscroll;
 mod momentum;
 mod scrollbar;
 mod scrolling;
+mod link_hover;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
@@ -343,8 +344,8 @@ pub struct NoteView {
     /// The `/` insert and `[[` note-link menus at the caret
     /// (`slash_menu.rs`, `wikilink_menu.rs`).
     pub caret_menus: crate::slash_menu::CaretMenus,
-    /// The link under the pointer, where, and since when (hover previews).
-    hover_link: Option<(SharedString, Point<Pixels>, std::time::Instant)>,
+    /// The link under the pointer and its preview (`link_hover.rs`).
+    link_hover: link_hover::LinkHover,
     /// The table under the pointer, which shows its Copy button (GTK's
     /// table tools), by pane and item.
     hover_table: Option<(PaneKind, usize)>,
@@ -354,8 +355,6 @@ pub struct NoteView {
     /// A two-finger swipe across a step deck: the deck, the sideways
     /// distance so far, and whether it already turned a step.
     deck_swipe: Option<(usize, f32, bool, std::time::Instant)>,
-    /// Hover previews of note links: title and excerpt, `None` while read.
-    previews: std::collections::HashMap<String, Option<(String, String)>>,
     /// Where notes are looked up from (the window's folder).
     pub workspace_root: Option<PathBuf>,
     autosave: Option<Task<()>>,
@@ -478,11 +477,10 @@ impl NoteView {
             _proofread: None,
             ctx_menu: None,
             caret_menus: Default::default(),
-            hover_link: None,
+            link_hover: Default::default(),
             hover_table: None,
             active_deck: None,
             deck_swipe: None,
-            previews: Default::default(),
             workspace_root: None,
             autosave: None,
             disk: None,
@@ -623,6 +621,7 @@ impl NoteView {
         self.wheel_settle = None;
         self.pinch_start = None;
         self.preview_zoom = None;
+        self.link_hover.hide(Instant::now());
         self.editor.details.clear();
         self.reader.details.clear();
         self.editor.preview = None;
@@ -823,7 +822,7 @@ impl NoteView {
             let characters = self.text[..self.text.floor_char_boundary(offset)].chars().count();
             smd_document::copyable_at(&self.text, characters as i32)
         });
-        self.hover_link = None;
+        self.link_hover.hide(Instant::now());
         self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling, selection, link, picture, table, block });
         cx.notify();
     }
@@ -861,75 +860,7 @@ impl NoteView {
         let link = pane.layout.link_at(&pane.page, at).filter(|link| {
             ![crate::read::DETAILS_LINK, crate::read::STEP_LINK, crate::read::RUN_LINK, crate::read::COPY_LINK].iter().any(|prefix| link.starts_with(prefix))
         });
-        match (link, &self.hover_link) {
-            (None, None) => {}
-            (None, Some(_)) => {
-                self.hover_link = None;
-                cx.notify();
-            }
-            (Some(link), Some((current, _, _))) if *current == link => {}
-            (Some(link), _) => {
-                self.hover_link = Some((link, position, std::time::Instant::now()));
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(std::time::Duration::from_millis(520)).await;
-                    let _ = this.update(cx, |_, cx| cx.notify());
-                })
-                .detach();
-                cx.notify();
-            }
-        }
-    }
-
-    /// A link's preview: a note's name and opening text (or its heading's
-    /// section), a heading's name, or a web link's address.
-    fn link_preview(&mut self, href: &str, cx: &mut Context<Self>) -> Option<(String, String)> {
-        use crate::links::Destination;
-        match Destination::parse(href)? {
-            Destination::External(uri) => Some((uri, String::new())),
-            Destination::Heading(heading) => Some((format!("# {heading}"), String::new())),
-            Destination::Note { relative, heading } => {
-                if let Some(entry) = self.previews.get(href) {
-                    return entry.clone();
-                }
-                let source = self.path.clone()?;
-                let root = self.workspace_root.clone().or_else(|| source.parent().map(Path::to_path_buf))?;
-                self.previews.insert(href.to_owned(), None);
-                let key = href.to_owned();
-                cx.spawn(async move |this, cx| {
-                    let entry = cx.background_executor().spawn(async move { crate::links::preview(&source, &root, &relative, &heading) }).await;
-                    let _ = this.update(cx, |view, cx| {
-                        view.previews.insert(key, Some(entry));
-                        cx.notify();
-                    });
-                })
-                .detach();
-                None
-            }
-        }
-    }
-
-    fn link_preview_view(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let (href, at, since) = self.hover_link.clone()?;
-        if since.elapsed() < std::time::Duration::from_millis(500) || self.ctx_menu.is_some() || self.selecting.is_some() {
-            return None;
-        }
-        let (title, excerpt) = self.link_preview(&href, cx)?;
-        let p = self.palette.clone();
-        let card = gpui::div()
-            .max_w(px(420.0))
-            .px(px(12.0))
-            .py(px(9.0))
-            .rounded(px(10.0))
-            .bg(gpui::hsla(0.0, 0.0, 0.16, 0.97))
-            .text_color(gpui::hsla(0.0, 0.0, 0.96, 1.0))
-            .text_size(crate::theme::ui(13.0))
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(gpui::div().font_weight(gpui::FontWeight(700.0)).child(title))
-            .when(!excerpt.is_empty(), |d| d.child(gpui::div().line_height(gpui::relative(1.35)).child(excerpt)));
-        let _ = p;
-        Some(gpui::deferred(gpui::anchored().position(at + gpui::point(px(12.0), px(18.0))).snap_to_window_with_margin(px(8.0)).child(card)).with_priority(1).into_any_element())
+        self.track_link(link, position, cx);
     }
 
     fn context_menu_view(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -2175,7 +2106,7 @@ impl NoteView {
         if self.scroll_press(kind, event, cx) {
             return;
         }
-        self.hover_link = None;
+        self.hide_link_preview(cx);
         window.focus(&self.focus, cx);
         let at = self.page_point(kind, event.position);
         // A press on a wide block's indicator strip drags it sideways (GTK).
@@ -2467,7 +2398,7 @@ impl NoteView {
     }
 
     fn scroll(&mut self, kind: PaneKind, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.hover_link = None;
+        self.hide_link_preview(cx);
         self.stop_glides();
         if event.modifiers.control || event.modifiers.secondary(cx) {
             let lines = match event.delta {
@@ -3492,11 +3423,18 @@ impl Render for NoteView {
         self.tick_auto_scroll(window, cx);
         let palette = self.palette.clone();
         let entity = cx.entity();
-        let over_link = self.hover_link.is_some();
+        let over_link = self.link_hover.over_link();
         let over_bar = (self.editor.scrolling.over_bar(), self.reader.scrolling.over_bar());
         let pane = |kind: PaneKind, cx: &mut Context<Self>| {
             let on_bar = if kind == PaneKind::Editor { over_bar.0 } else { over_bar.1 };
             gpui::div()
+                .id(if kind == PaneKind::Editor { "note-editor-pane" } else { "note-reader-pane" })
+                // Leaving the pane (or typing) ends a link's hover preview.
+                .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
+                    if !*hovered {
+                        view.hide_link_preview(cx);
+                    }
+                }))
                 .flex_1()
                 .h_full()
                 .min_w(px(0.0))
