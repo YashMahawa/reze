@@ -125,6 +125,7 @@ pub struct Workspace {
     zoom_field: Entity<TextField>,
     zoom_field_shown: f32,
     snackbars: Entity<gpui_material_components::SnackbarHost>,
+    toast_paint: crate::toast::Paint,
     /// Settings › Keyboard shortcuts: the row waiting for keys, and the
     /// interceptor that takes them before any action does.
     pub recording: Option<(&'static str, Subscription)>,
@@ -224,6 +225,7 @@ impl Workspace {
             cx.subscribe_in(&replace, window, Self::replace_event),
         ];
         subscriptions.shrink_to_fit();
+        let toast_paint = crate::toast::Paint::default();
         let mut this = Self {
             tabs: Vec::new(),
             active: 0,
@@ -298,7 +300,8 @@ impl Workspace {
             zoom_slider,
             zoom_field,
             zoom_field_shown: 1.0,
-            snackbars: cx.new(|_| gpui_material_components::SnackbarHost::default()),
+            snackbars: cx.new(|_| crate::toast::host(toast_paint.clone())),
+            toast_paint,
             _subscriptions: subscriptions,
             tab_subscriptions: Default::default(),
             session_slot: crate::session_store::Slot::new(),
@@ -1055,10 +1058,11 @@ impl Workspace {
         let Some((format, job, _)) = &self.exporting else { return };
         let toast = if *format == crate::export::Format::Pdf {
             let job = job.clone();
-            gpui_material_components::Snackbar::new(crate::i18n::tr("Typesetting PDF…"))
+            self.snackbar(crate::i18n::tr("Typesetting PDF…"))
                 .action(crate::i18n::tr("Cancel"), move |_, _| job.cancel())
+                .show_dismiss(false)
         } else {
-            gpui_material_components::Snackbar::new(crate::i18n::tr("Exporting note…"))
+            self.snackbar(crate::i18n::tr("Exporting note…"))
         };
         self.snackbars.update(cx, |host, cx| host.replace(toast.timeout(None), window, cx));
     }
@@ -1278,20 +1282,23 @@ impl Workspace {
                 match result {
                     Ok(()) if sharing => {
                         let path = target.clone();
-                        let snackbar = gpui_material_components::Snackbar::new(crate::i18n::trf("Share copy ready: {name}", &[("name", &name)]))
+                        let snackbar = this.snackbar(crate::i18n::trf("Share copy ready: {name}", &[("name", &name)]))
                             .action(crate::i18n::tr("Open with…"), move |_, cx| cx.open_with_system(&path))
+                            .show_dismiss(false)
                             .timeout(Some(std::time::Duration::from_secs(12)));
                         this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
                     }
                     Ok(()) => {
-                        let snackbar = gpui_material_components::Snackbar::new(crate::i18n::trf("Exported {name}", &[("name", &name)])).timeout(Some(std::time::Duration::from_secs(6)));
+                        let snackbar = this.snackbar(crate::i18n::trf("Exported {name}", &[("name", &name)])).timeout(Some(std::time::Duration::from_secs(6)));
                         this.snackbars.update(cx, |host, cx| host.replace(snackbar, window, cx));
                     }
                     Err(error) => {
                         let title = crate::i18n::tr(if format == Format::Pdf { "Could not export the PDF." } else { "Could not export the note." });
                         let reason = crate::i18n::tr_dynamic(&format!("{error:#}"));
                         let weak = cx.entity().downgrade();
-                        let snackbar = gpui_material_components::Snackbar::new(title)
+                        let snackbar = this.snackbar(title)
+                            .timeout(None)
+                            .show_dismiss(false)
                             .action(crate::i18n::tr("Show details"), move |_, cx| {
                                 let _ = weak.update(cx, |this, cx| {
                                     this.export_error = Some((title.to_owned(), reason.clone()));
@@ -1947,6 +1954,7 @@ impl Render for Workspace {
         self.follow_repairable(cx);
         let modal = self.modal_open();
         let p = self.palette.clone();
+        self.toast_paint.set([p.surface_high, p.outline, p.text]);
         if let Some(view) = self.current() {
             let title = view.read(cx).title_ref();
             if self.window_title != title {
@@ -2232,7 +2240,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &Copy, window, cx| {
                 let Some(view) = this.current().cloned().filter(|_| !this.modal_open()) else { return };
                 if view.update(cx, |view, cx| view.copy_selected(window, cx)) {
-                    this.notify_text(crate::i18n::tr("Copied"), window, cx);
+                    let toast = this.snackbar(crate::i18n::tr("Copied")).timeout(Some(crate::toast::BRIEF));
+                    this.show_toast(toast, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &FocusNext, window, cx| this.move_focus(true, window, cx)))
@@ -2314,7 +2323,11 @@ impl Render for Workspace {
                     .children(close_prompt)
             }))
             .children(popup)
-            .child(self.snackbars.clone())
+            // GTK's toasts: centred, 30 px off the bottom edge.
+            .child(
+                div().absolute().left_0().right_0().bottom(px(30.0)).flex().justify_center()
+                    .child(div().w(px(672.0)).max_w_full().child(self.snackbars.clone())),
+            )
             .children(veil)
     }
 }
@@ -2579,9 +2592,18 @@ impl Workspace {
 
     /// A short message at the bottom of the window (GTK's notify_text).
     pub fn notify_text(&mut self, message: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
-        let message = message.into();
+        let toast = self.snackbar(message);
+        self.show_toast(toast, window, cx);
+    }
+
+    fn snackbar(&self, message: impl Into<SharedString>) -> gpui_material_components::Snackbar {
+        crate::toast::snackbar(&self.palette, message)
+    }
+
+    /// The newest message takes the place of the last, as GTK's sit atop.
+    fn show_toast(&mut self, toast: gpui_material_components::Snackbar, window: &mut Window, cx: &mut Context<Self>) {
         self.snackbars.update(cx, |host, cx| {
-            host.push_message(message, window, cx);
+            host.replace(toast, window, cx);
         });
     }
 
@@ -2589,12 +2611,13 @@ impl Workspace {
     fn notify_with_file(&mut self, message: String, file: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(file) = file else { return self.notify_text(message, window, cx) };
         let weak = cx.entity().downgrade();
-        let snackbar = gpui_material_components::Snackbar::new(message)
+        let snackbar = self.snackbar(message)
             .action(crate::i18n::tr("Open copy"), move |window, cx| {
                 let _ = weak.update(cx, |this, cx| this.open_path(&file, window, cx));
             })
-            .timeout(Some(std::time::Duration::from_secs(12)));
-        self.snackbars.update(cx, |host, cx| host.push(snackbar, window, cx));
+            .timeout(Some(std::time::Duration::from_secs(12)))
+            .show_dismiss(false);
+        self.show_toast(snackbar, window, cx);
     }
 
     /// GTK's `watch_button`: once typing pauses for 0.9 s, look off the UI

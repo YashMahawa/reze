@@ -70,6 +70,7 @@ mod switcher;
 mod text_field;
 mod theme;
 mod theme_controls;
+mod toast;
 mod tooltip;
 mod viewer;
 mod zoom;
