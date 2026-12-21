@@ -1794,6 +1794,8 @@ fn block_while_modal(root: gpui::Div) -> gpui::Div {
         .capture_action(stop::<ReviewRepairs>)
         .capture_action(stop::<DetachTab>)
         .capture_action(stop::<InsertMedia>)
+        .capture_action(stop::<ShareNote>)
+        .capture_action(stop::<ToggleTheme>)
         .capture_action(stop::<Undo>)
         .capture_action(stop::<Redo>)
 }
@@ -2086,6 +2088,8 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &InsertMedia, window, cx| this.insert_media(window, cx)))
+            .on_action(cx.listener(|this, _: &ShareNote, window, cx| this.open_export(true, window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)))
             .on_action(cx.listener(|this, _: &TypewriterScroll, window, cx| {
                 let on = !crate::settings::typewriter();
                 crate::settings::set_typewriter(on);
@@ -3007,6 +3011,16 @@ impl Workspace {
                 self.open_path(&path, window, cx);
             }
             Err(error) => self.notify_text(crate::i18n::trf("Could not open link. {error}", &[("error", &error.to_string())]), window, cx),
+        }
+    }
+
+    /// GTK's `toggle_dark`: light and dark, from what the workspace shows.
+    fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = crate::theme::scheme(&crate::theme::load(), is_dark(window.appearance()));
+        let next = if shown == "light" { "dark" } else { "light" };
+        match crate::theme::save("scheme", serde_json::json!(next)) {
+            Ok(_) => self.settings_changed(window, cx),
+            Err(error) => self.notify_text(error.to_string(), window, cx),
         }
     }
 

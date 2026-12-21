@@ -16,7 +16,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::actions::key;
 
-actions!(text_field, [FieldBackspace, FieldDelete, FieldLeft, FieldRight, FieldSelectLeft, FieldSelectRight, FieldSelectAll, FieldHome, FieldEnd, FieldPaste, FieldCopy, FieldCut, FieldSubmit, FieldSubmitBack, FieldEscape, FieldUp, FieldDown, FieldWordLeft, FieldWordRight, FieldSelectWordLeft, FieldSelectWordRight, FieldSelectHome, FieldSelectEnd, FieldDeleteWordLeft, FieldDeleteWordRight, FieldUndo, FieldRedo]);
+actions!(text_field, [FieldBackspace, FieldDelete, FieldLeft, FieldRight, FieldSelectLeft, FieldSelectRight, FieldSelectAll, FieldHome, FieldEnd, FieldPaste, FieldCopy, FieldCut, FieldSubmit, FieldSubmitBack, FieldEscape, FieldUp, FieldDown, FieldPageUp, FieldPageDown, FieldWordLeft, FieldWordRight, FieldSelectWordLeft, FieldSelectWordRight, FieldSelectHome, FieldSelectEnd, FieldDeleteWordLeft, FieldDeleteWordRight, FieldUndo, FieldRedo]);
 
 pub fn bind(cx: &mut App) {
     let context = Some("TextField");
@@ -38,6 +38,8 @@ pub fn bind(cx: &mut App) {
         key(cx, "escape", FieldEscape, context),
         key(cx, "up", FieldUp, context),
         key(cx, "down", FieldDown, context),
+        key(cx, "pageup", FieldPageUp, context),
+        key(cx, "pagedown", FieldPageDown, context),
         key(cx, "shift-home", FieldSelectHome, context),
         key(cx, "shift-end", FieldSelectEnd, context),
         key(cx, "secondary-z", FieldUndo, context),
@@ -75,6 +77,8 @@ pub enum FieldEvent {
     Escape,
     Up,
     Down,
+    PageUp,
+    PageDown,
 }
 
 impl EventEmitter<FieldEvent> for TextField {}
@@ -406,6 +410,8 @@ impl Render for TextField {
             .on_action(cx.listener(|_, _: &FieldEscape, _, cx| cx.emit(FieldEvent::Escape)))
             .on_action(cx.listener(|_, _: &FieldUp, _, cx| cx.emit(FieldEvent::Up)))
             .on_action(cx.listener(|_, _: &FieldDown, _, cx| cx.emit(FieldEvent::Down)))
+            .on_action(cx.listener(|_, _: &FieldPageUp, _, cx| cx.emit(FieldEvent::PageUp)))
+            .on_action(cx.listener(|_, _: &FieldPageDown, _, cx| cx.emit(FieldEvent::PageDown)))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
                 window.focus(&this.focus, cx);
                 let at = this.index_at(event.position);

@@ -48,8 +48,11 @@ pub fn is_note(path: &Path) -> bool {
 pub fn commands() -> Vec<Candidate> {
     let mut commands = vec![
         Candidate::command(crate::i18n::tr("Export PDF…"), "export_pdf", String::new()),
+        Candidate::command(crate::i18n::tr("Share note"), "share", String::new()),
         Candidate::command(crate::i18n::tr("Review LaTeX repairs"), "review_repairs", String::new()),
+        Candidate::command(crate::i18n::tr("Toggle light and dark theme"), "toggle_theme", String::new()),
         Candidate::command(crate::i18n::tr("Move to new window"), "detach_tab", String::new()),
+        Candidate::command(crate::i18n::tr("Insert image or file…"), "insert_media", String::new()),
         Candidate::command(crate::i18n::tr("Open folder…"), "open_folder", String::new()),
         Candidate::command(crate::i18n::tr("Show or hide the sidebar"), "toggle_sidebar", String::new()),
     ];
@@ -133,6 +136,9 @@ impl QuickSwitcher {
             FieldEvent::Escape => cx.emit(SwitcherEvent::Dismissed),
             FieldEvent::Up => self.step(-1, cx),
             FieldEvent::Down => self.step(1, cx),
+            // GTK moves eight rows.
+            FieldEvent::PageUp => self.step(-8, cx),
+            FieldEvent::PageDown => self.step(8, cx),
         }
     }
 
@@ -140,8 +146,7 @@ impl QuickSwitcher {
         if self.shown.is_empty() {
             return;
         }
-        let last = self.shown.len() as isize - 1;
-        self.selected = (self.selected as isize + by).clamp(0, last) as usize;
+        self.selected = stepped(self.selected, by, self.shown.len());
         self.scroll.scroll_to_item(self.selected);
         cx.notify();
     }
@@ -176,6 +181,19 @@ impl QuickSwitcher {
             (false, count) => crate::i18n::trf("{count} notes", &[("count", &count.to_string())]),
         }
     }
+}
+
+/// The row `by` rows from `selected` among `rows`, stopping at the ends.
+fn stepped(selected: usize, by: isize, rows: usize) -> usize {
+    selected.saturating_add_signed(by).min(rows.saturating_sub(1))
+}
+
+#[test]
+fn paging_stops_at_the_ends() {
+    assert_eq!(stepped(0, 8, 20), 8);
+    assert_eq!(stepped(15, 8, 20), 19);
+    assert_eq!(stepped(3, -8, 20), 0);
+    assert_eq!(stepped(0, 1, 1), 0);
 }
 
 fn search_keys() -> String {
@@ -272,6 +290,11 @@ impl Render for QuickSwitcher {
                     )
                 })
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(row, cx)));
+            // A note's full path on hover, as GTK.
+            let entry = entry.when(item.action.is_none(), |entry| {
+                let path = SharedString::from(item.path.display().to_string());
+                entry.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(path.clone())).into())
+            });
             list = list.child(entry);
         }
         let hint = format!("↑↓ choose · Enter opens · {} searches inside notes", search_keys());

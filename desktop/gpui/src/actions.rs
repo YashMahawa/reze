@@ -23,7 +23,7 @@ actions!(
         QuickSwitcher, SearchFolder, CloseTab, NextTab, PreviousTab, MoveTabLeft, MoveTabRight, ReopenTab, Tab1, Tab2,
         Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, CloseWindow, Settings, Fullscreen, TypewriterScroll, ModeLive,
         ModeSource, ModeRead, ModeSplit, ToggleSidebar, ExportPdf, Quit, About, ReviewRepairs, DetachTab,
-        InsertMedia
+        InsertMedia, ShareNote, ToggleTheme
     ]
 );
 
@@ -78,6 +78,9 @@ pub fn app_action(id: &str) -> Option<Box<dyn gpui::Action>> {
         "detach_tab" => Box::new(DetachTab),
         "toggle_sidebar" => Box::new(ToggleSidebar),
         "open_folder" => Box::new(OpenFolder),
+        "share" => Box::new(ShareNote),
+        "toggle_theme" => Box::new(ToggleTheme),
+        "insert_media" => Box::new(InsertMedia),
         _ => return None,
     })
 }
