@@ -1305,7 +1305,9 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)).imePadding().clipToBounds()) {
                     // With the toolbar slid away the status bar keeps a solid band, so the
                     // page never runs under the clock and icons.
-                    if (!state.fullscreen) Box(Modifier.fillMaxWidth().zIndex(1f)
+                    // When reading tucks the bars away (as full screen does), the band
+                    // goes with them, so the page looks as it does in full screen.
+                    if (!state.fullscreen && !immersive) Box(Modifier.fillMaxWidth().zIndex(1f)
                         .windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.captionBar)).background(palette.surfaceContainerLow))
                     Column(Modifier.fillMaxWidth().zIndex(2f).onSizeChanged {chromeHeight=it.height}
                         .graphicsLayer {translationY=-size.height*(1f-chromeReveal);alpha=chromeReveal}
@@ -1484,7 +1486,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 maxOf(16f, state.size) * state.zoom / 100f, state.lineHeight, dark, palette.onSurface, palette.primary,
                                 { followLink.value(it) }, { asset -> runCatching { model.resolveReaderAsset(id, asset).second }.getOrNull() },
                                 { code -> PythonCellRunner.run(activity.application, scope, code) }, { viewer = it }, { peekLink.value(it) },
-                                motion = motion,
+                                motion = motion, paper = palette.surface,
                             ))
                         }
                         AndroidView(
@@ -1556,7 +1558,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 // An accent tint that keeps text, maths and code readable under a selection.
                                 editor.highlightColor = palette.primary.copy(alpha = if (dark) .34f else .26f).toArgb()
                                 editor.look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.copy(alpha = .75f).toArgb(), palette.primary.toArgb(),
-                                    palette.surfaceContainerHigh.toArgb(), palette.primaryContainer.copy(alpha = .45f).toArgb(), dark)
+                                    palette.surfaceContainerHigh.toArgb(), palette.primaryContainer.copy(alpha = .45f).toArgb(), dark,
+                                    palette.surface.toArgb())
                                 editor.bind(state.active.content, palette.onSurface.toArgb(),
                                     sourceSize, state.lineHeight, chromeHeight + gutter, gutter)
                             },
@@ -1605,6 +1608,9 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             motion = motion && viewer == null && stepPresentation == null && !modalOpen && !commandPalette,
                             initialReadingOffset = initialReadingOffset,
                             linkedReadingOffset = readerFollowOffset.takeIf { split && it >= 0 },
+                            // Full screen: a tap on the page shows the toolbar (it hides 4 s later).
+                            // Read reports it itself, ahead of its text selection and links.
+                            onPageTap = if (state.fullscreen) ({ readingChromeVisible = true; chromeRevealTick++ }) else null,
                             onSourceTap = if (split) { offset -> sourceEditor?.let { editor ->
                                 editor.followReadingOffset(offset)
                                 editor.setSelection(offset.coerceIn(0, editor.text?.length ?: 0))

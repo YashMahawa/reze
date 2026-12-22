@@ -1806,6 +1806,76 @@ pub extern "system" fn Java_dev_supermd_studio_NativeRender_picture(
 
 #[cfg(target_os = "android")]
 #[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_NativeRender_themedDiagram(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
+    paper: jni::sys::jint, accent: jni::sys::jint, width: jni::sys::jfloat, density: jni::sys::jfloat,
+) -> jni::sys::jbyteArray {
+    let packed = jni_guard(Vec::new(), || {
+        let source: String = env.get_string(&source)?.into();
+        Ok(android_native::Raster::pack(&[android_native::themed_diagram(&source, paper, accent, width, density)]))
+    });
+    jni_bytes(&env, &packed)
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_NativeRender_themedPicture(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
+    paper: jni::sys::jint, ink: jni::sys::jint, monochrome: jni::sys::jboolean,
+    width: jni::sys::jfloat, density: jni::sys::jfloat,
+) -> jni::sys::jbyteArray {
+    let packed = jni_guard(Vec::new(), || {
+        let source: String = env.get_string(&source)?.into();
+        Ok(android_native::Raster::pack(&[android_native::themed_svg(
+            &source, paper, ink, monochrome != 0, width, density,
+        )]))
+    });
+    jni_bytes(&env, &packed)
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_NativeRender_themedSvgText(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
+    paper: jni::sys::jint, ink: jni::sys::jint, monochrome: jni::sys::jboolean,
+) -> jni::sys::jstring {
+    let text = jni_guard(String::new(), || {
+        let source: String = env.get_string(&source)?.into();
+        Ok(android_native::themed_svg_text(&source, paper, ink, monochrome != 0))
+    });
+    env.new_string(text).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_NativeRender_themedDiagramSvg(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
+    paper: jni::sys::jint, accent: jni::sys::jint,
+) -> jni::sys::jstring {
+    let text = jni_guard(String::new(), || {
+        let source: String = env.get_string(&source)?.into();
+        Ok(android_native::themed_diagram_svg(&source, paper, accent).unwrap_or_default())
+    });
+    env.new_string(text).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_NativeRender_svgRegion(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
+    full_width: jni::sys::jfloat, x: jni::sys::jfloat, y: jni::sys::jfloat,
+    width: jni::sys::jint, height: jni::sys::jint,
+) -> jni::sys::jbyteArray {
+    let packed = jni_guard(Vec::new(), || {
+        let source: String = env.get_string(&source)?.into();
+        let raster = android_native::svg_region(&source, full_width, x, y, width.max(0) as u32, height.max(0) as u32);
+        Ok(android_native::Raster::pack(&[raster]))
+    });
+    jni_bytes(&env, &packed)
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
 pub extern "system" fn Java_dev_supermd_studio_NativeRender_exportObsidian(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, markdown: jni::objects::JString,
     name: jni::objects::JString, paths: jni::objects::JString, output: jni::objects::JString,

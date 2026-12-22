@@ -338,6 +338,71 @@ pub fn diagram(source: &str, dark: bool, width: f32, density: f32) -> Option<Ras
     svg_fitted(&svg, width, density)
 }
 
+/// A Mermaid diagram drawn straight in the reader's theme (`paper` and
+/// `accent` as `0xAARRGGBB`), as GTK draws it, so it needs no recolouring.
+pub fn themed_diagram(source: &str, paper: i32, accent: i32, width: f32, density: f32) -> Option<Raster> {
+    let rgb = |argb: i32| {
+        let v = argb as u32;
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    let palette = smd_document::mermaid::Palette::themed(rgb(paper), rgb(accent));
+    let svg = smd_document::mermaid::render_with(source, &palette)?;
+    svg_fitted(&svg, width, density)
+}
+
+/// An SVG picture recoloured for the reader's theme paint by paint, as GTK
+/// does (`paper` and `ink` as `0xAARRGGBB`): neutral paper and ink follow
+/// the theme, coloured shapes keep their colour, and every label is set to
+/// read on the shape it sits on. Drawn as it is when it cannot be themed.
+pub fn themed_svg(svg: &str, paper: i32, ink: i32, monochrome: bool, width: f32, density: f32) -> Option<Raster> {
+    let rgb = |argb: i32| {
+        let v = argb as u32;
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    match smd_document::svg_theme::adapt(svg, rgb(paper), rgb(ink), monochrome) {
+        Some(themed) => svg_fitted(&themed, width, density),
+        None => svg_fitted(svg, width, density),
+    }
+}
+
+/// The SVG text [`themed_svg`] draws: recoloured for the theme, or as it
+/// is when it cannot be themed.
+pub fn themed_svg_text(svg: &str, paper: i32, ink: i32, monochrome: bool) -> String {
+    let rgb = |argb: i32| {
+        let v = argb as u32;
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    smd_document::svg_theme::adapt(svg, rgb(paper), rgb(ink), monochrome).unwrap_or_else(|| svg.to_owned())
+}
+
+/// The SVG text [`themed_diagram`] draws.
+pub fn themed_diagram_svg(source: &str, paper: i32, accent: i32) -> Option<String> {
+    let rgb = |argb: i32| {
+        let v = argb as u32;
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    smd_document::mermaid::render_with(source, &smd_document::mermaid::Palette::themed(rgb(paper), rgb(accent)))
+}
+
+/// Part of an SVG drawn sharp, for a zoomed viewer: the whole picture scaled
+/// to `full_width` pixels across, and the `width` x `height` pixels of it
+/// whose top-left corner is at (`x`, `y`).
+pub fn svg_region(svg: &str, full_width: f32, x: f32, y: f32, width: u32, height: u32) -> Option<Raster> {
+    let tree = tree(svg, true)?;
+    let natural = tree.size().width();
+    if !(full_width > 0.0 && natural > 0.0) || width == 0 || height == 0 {
+        return None;
+    }
+    // Never more than a large tablet screen of pixels.
+    if u64::from(width) * u64::from(height) * 4 > 2 * MAX_BITMAP_BYTES as u64 {
+        return None;
+    }
+    let scale = full_width / natural;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+    resvg::render(&tree, tiny_skia::Transform::from_row(scale, 0.0, 0.0, scale, -x, -y), &mut pixmap.as_mut());
+    Some(Raster { width, height, baseline: 0.0, pixels: pixmap.take() })
+}
+
 /// Any SVG (a note's picture) at its natural size (`density` pixels per CSS
 /// pixel), shrunk to fit `width` pixels: a small diagram is never blown up.
 pub fn svg_fitted(svg: &str, width: f32, density: f32) -> Option<Raster> {
@@ -496,6 +561,48 @@ mod tests {
         assert_eq!(edit["steps"][0]["body"], "![A](<assets/a.png>)");
         assert_eq!(edit["steps"][1]["body"], "$x$");
         assert!(steps_json("missing step headings").is_null());
+    }
+
+    #[test]
+    fn themed_diagrams_draw_light_lines_on_a_dark_page() {
+        // A dark Material page (0xff1d1b20) with its primary (0xffd0bcff).
+        let raster = themed_diagram("graph TD; A --> B", 0xff1d1b20_u32 as i32, 0xffd0bcff_u32 as i32, 400.0, 1.0)
+            .expect("drawn");
+        let opaque: Vec<&[u8]> = raster.pixels.chunks(4).filter(|p| p[3] == 255).collect();
+        assert!(!opaque.is_empty());
+        let light = opaque.iter().filter(|p| p[0] > 180 && p[1] > 180 && p[2] > 180).count();
+        let dark = opaque.iter().filter(|p| p[0] < 70 && p[1] < 70 && p[2] < 70).count();
+        // Mostly the page and node fills, with light text and lines on them.
+        assert!(light > 50, "{light} light of {}", opaque.len());
+        assert!(dark > light, "{dark} dark, {light} light");
+    }
+
+    #[test]
+    fn themed_svgs_keep_labels_readable_on_their_boxes() {
+        // An orange box with a mid-grey label, as notes draw by hand: on a
+        // dark page GTK gives the label a dark tone that reads on the orange.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80" viewBox="0 0 200 80"><rect width="200" height="80" fill="#ffffff"/><rect x="10" y="10" width="180" height="60" rx="8" fill="#ffb36b"/><text x="100" y="48" text-anchor="middle" font-size="24" fill="#555555">Server</text></svg>"##;
+        let themed = smd_document::svg_theme::adapt(svg, [0x1d, 0x1b, 0x20], [0xe6, 0xe1, 0xe5], false).unwrap();
+        let fill = themed.split("<text").nth(1).unwrap().split("fill:").nth(1).unwrap()[..7].to_owned();
+        let channel = |i: usize| u8::from_str_radix(&fill[1 + 2 * i..3 + 2 * i], 16).unwrap();
+        assert!(channel(0) < 0x50 && channel(1) < 0x50 && channel(2) < 0x50, "label {fill} on orange");
+        let raster = themed_svg(svg, 0xff1d1b20_u32 as i32, 0xffe6e1e5_u32 as i32, false, 200.0, 1.0).unwrap();
+        // The white page behind the drawing turns into the dark page.
+        assert!(raster.pixels[..4].iter().take(3).all(|&c| c < 0x40), "{:?}", &raster.pixels[..4]);
+    }
+
+    #[test]
+    fn a_region_matches_the_same_part_of_the_whole_picture() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><rect width="50" height="50" fill="#ff0000"/><rect x="50" width="50" height="50" fill="#0000ff"/></svg>"##;
+        // At 8x the picture is 800 px across; its right half starts at 400.
+        let right = svg_region(svg, 800.0, 400.0, 0.0, 200, 100).unwrap();
+        assert_eq!((right.width, right.height), (200, 100));
+        assert!(right.pixels.chunks(4).all(|p| p[2] == 255 && p[0] == 0), "only the blue half");
+        let edge = svg_region(svg, 800.0, 300.0, 0.0, 200, 100).unwrap();
+        let px = |x: usize| &edge.pixels[x * 4..x * 4 + 4];
+        assert_eq!(px(10)[0], 255);
+        assert_eq!(px(190)[2], 255);
+        assert!(svg_region(svg, 800.0, 0.0, 0.0, 100_000, 100_000).is_none());
     }
 
     #[test]

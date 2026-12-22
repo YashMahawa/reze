@@ -158,10 +158,8 @@ mod web_images;
 mod workspace;
 #[cfg(target_os = "macos")]
 mod style;
-// The GTK app's SVG theming, shared by path as the Windows app does.
-#[path = "../../linux-gtk/src/svg_theme.rs"]
-#[allow(dead_code)]
-mod svg_theme;
+// SVG theming, shared with the other apps in smd-document.
+use smd_document::svg_theme;
 // The GTK app's task checkbox geometry, so a box looks the same on both.
 #[path = "../../linux-gtk/src/task_box.rs"]
 mod task_box;

@@ -63,7 +63,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,19 +100,29 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** What the viewer shows: a still bitmap, or an animated GIF/WebP drawable. */
 internal sealed interface ViewerContent {
     val width: Int
     val height: Int
-    class Still(val bitmap: Bitmap) : ViewerContent { override val width get() = bitmap.width; override val height get() = bitmap.height }
+    /** [sharpen], for a vector picture: how to draw part of it sharp again when zoomed in. */
+    class Still(val bitmap: Bitmap, val sharpen: ViewerSharpen? = null) : ViewerContent { override val width get() = bitmap.width; override val height get() = bitmap.height }
     class Moving(val drawable: Drawable, override val width: Int, override val height: Int) : ViewerContent
 }
+
+/** A sharp redraw of the part of a zoomed vector picture on screen, for the zoom and pan it was drawn at. */
+private class SharpTile(val bitmap: Bitmap, val region: ViewerMath.SharpRegion, val box: IntSize, val zoom: Float, val panX: Float, val panY: Float)
+
+/** A vector picture's SVG (as drawn, in the theme's colours) and the recolouring of its pixels, if any. */
+internal class ViewerSharpen(val svg: String, val adapt: ((Bitmap) -> Bitmap)?)
 
 /**
  * A picture or diagram to open full screen. [load] draws it for a canvas
@@ -134,6 +146,33 @@ internal object ViewerMath {
     fun bounds(image: IntSize, box: IntSize, zoom: Float): Offset {
         val scale = fit(image, box) * zoom
         return Offset(max(0f, (image.width * scale - box.width) / 2f), max(0f, (image.height * scale - box.height) / 2f))
+    }
+
+    /**
+     * The part of a zoomed picture on screen, to draw again sharp: the whole
+     * picture at its on-screen size ([fullWidth] pixels across) and the
+     * [width] x [height] pixels of it at ([x], [y]) that the [box] shows,
+     * whose top-left corner sits at ([screenX], [screenY]). Null when the
+     * picture already has a pixel for every screen pixel.
+     */
+    class SharpRegion(val fullWidth: Float, val x: Float, val y: Float, val width: Int, val height: Int, val screenX: Int, val screenY: Int)
+
+    fun sharpRegion(image: IntSize, box: IntSize, zoom: Float, pan: Offset): SharpRegion? {
+        if (image.width <= 0 || image.height <= 0 || box.width <= 0 || box.height <= 0) return null
+        val scale = fit(image, box) * zoom
+        if (scale <= 1.05f) return null
+        val fullWidth = image.width * scale
+        val fullHeight = image.height * scale
+        // Where the whole picture's top-left corner is on screen (it is
+        // centred in the box, then zoomed about the centre and panned).
+        val left = (box.width / 2f + pan.x - fullWidth / 2f).roundToInt()
+        val top = (box.height / 2f + pan.y - fullHeight / 2f).roundToInt()
+        val x0 = max(0, -left)
+        val y0 = max(0, -top)
+        val x1 = min(ceil(fullWidth).toInt(), box.width - left)
+        val y1 = min(ceil(fullHeight).toInt(), box.height - top)
+        if (x1 <= x0 || y1 <= y0) return null
+        return SharpRegion(fullWidth, x0.toFloat(), y0.toFloat(), x1 - x0, y1 - y0, left + x0, top + y0)
     }
 
     fun clamp(offset: Offset, limit: Offset) = Offset(offset.x.coerceIn(-limit.x, limit.x), offset.y.coerceIn(-limit.y, limit.y))
@@ -279,6 +318,34 @@ internal fun ImmersiveViewer(request: ViewerRequest, motion: Boolean, onDismiss:
                 }
             }
         }
+        // Zoomed in on a diagram or SVG: once the zoom and pan settle, the part
+        // on screen is drawn again from the vector at screen resolution and
+        // laid over the picture, so it stays sharp (as a PDF viewer does).
+        // While a gesture moves it, the scaled picture shows alone.
+        val sharpen = (shown as? ViewerContent.Still)?.sharpen
+        if (sharpen != null) {
+            var tile by remember(shown) { mutableStateOf<SharpTile?>(null) }
+            val latestBox = rememberUpdatedState(box)
+            val latestSize = rememberUpdatedState(imageSize)
+            LaunchedEffect(shown) {
+                snapshotFlow { Triple(zoom.value, panX.value, panY.value) }.collectLatest { (z, x, y) ->
+                    val region = ViewerMath.sharpRegion(latestSize.value, latestBox.value, z, Offset(x, y))
+                    if (region == null) { tile = null; return@collectLatest }
+                    delay(180)
+                    val bitmap = Pictures.region(sharpen, region.fullWidth, region.x, region.y, region.width, region.height) ?: return@collectLatest
+                    tile = SharpTile(bitmap, region, latestBox.value, z, x, y)
+                }
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val shownTile = tile ?: return@Canvas
+                val still = shownTile.box == box && abs(shownTile.zoom - zoom.value) < 1e-3f &&
+                    abs(shownTile.panX - panX.value) < 0.5f && abs(shownTile.panY - panY.value) < 0.5f
+                if (!still) return@Canvas
+                drawImage(shownTile.bitmap.asImageBitmap(),
+                    dstOffset = androidx.compose.ui.unit.IntOffset(shownTile.region.screenX, shownTile.region.screenY),
+                    dstSize = IntSize(shownTile.region.width, shownTile.region.height))
+            }
+        }
         val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
         AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter).fillMaxWidth(),
             enter = fadeIn(tween(if (motion) 160 else 0)) + slideInVertically(tween(if (motion) 200 else 0)) { -it / 3 },
@@ -384,7 +451,7 @@ private fun Offset.isSpecified() = x.isFinite() && y.isFinite()
 internal fun decodeViewerContent(bytes: () -> java.io.InputStream, mime: String, maxSide: Int): ViewerContent? {
     if (mime.contains("svg")) {
         val text = bytes().use { it.readBytes().toString(Charsets.UTF_8) }
-        return Pictures.unpackOne(NativeRender.picture(text, false, false, maxSide.toFloat(), 8f))?.let { ViewerContent.Still(it.bitmap) }
+        return Pictures.unpackOne(NativeRender.picture(text, false, false, maxSide.toFloat(), 8f))?.let { ViewerContent.Still(it.bitmap, ViewerSharpen(text, null)) }
     }
     if (Build.VERSION.SDK_INT >= 28 && (mime == "image/gif" || mime == "image/webp")) {
         val data = bytes().use { it.readBytes() }

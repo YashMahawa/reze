@@ -24,6 +24,12 @@ internal object NativeRender {
     @JvmStatic external fun codeSpans(language: String, code: String): IntArray?
     @JvmStatic external fun formulas(snippets: String, pxPerPt: Float, ink: String): ByteArray
     @JvmStatic external fun picture(source: String, mermaid: Boolean, dark: Boolean, width: Float, density: Float): ByteArray
+    /** A Mermaid diagram drawn in the theme's own colours (`android_native::themed_diagram`), as GTK draws it. */
+    @JvmStatic external fun themedDiagram(source: String, paper: Int, accent: Int, width: Float, density: Float): ByteArray
+    @JvmStatic external fun themedPicture(source: String, paper: Int, ink: Int, monochrome: Boolean, width: Float, density: Float): ByteArray
+    @JvmStatic external fun themedSvgText(source: String, paper: Int, ink: Int, monochrome: Boolean): String
+    @JvmStatic external fun themedDiagramSvg(source: String, paper: Int, accent: Int): String
+    @JvmStatic external fun svgRegion(source: String, fullWidth: Float, x: Float, y: Float, width: Int, height: Int): ByteArray
     /** An agent document operation on [content]: `{"result": …}` or `{"error": "…"}`. */
     @JvmStatic external fun agent(request: String, content: String): String
     /** An editing transform of the shared core (`android_native::edit_json`); offsets are UTF-16. */
@@ -109,13 +115,90 @@ internal object Pictures {
         return pictures.asList()
     }
 
-    /** A Mermaid diagram or SVG source, fitted to [width] pixels. */
-    suspend fun vector(source: String, mermaid: Boolean, dark: Boolean, width: Int): Drawn? {
-        val key = "v|$mermaid|$dark|$width|${source.hashCode()}|${source.length}"
+    /**
+     * A Mermaid diagram or SVG source, fitted to [width] pixels. [sharp] draws
+     * it that many times finer (a zoomed page): its natural size times the
+     * screen density is the cap, so a small diagram re-drawn only wider came
+     * back the same size and blurred when magnified.
+     */
+    suspend fun vector(source: String, mermaid: Boolean, dark: Boolean, width: Int, sharp: Float = 1f): Drawn? {
+        val key = "v|$mermaid|$dark|$width|$sharp|${source.hashCode()}|${source.length}"
         cache.get(key)?.let { return it }
         return withContext(worker) {
-            unpack(NativeRender.picture(source, mermaid, dark, width.toFloat(), density)).firstOrNull()?.also { cache.put(key, it) }
+            unpack(NativeRender.picture(source, mermaid, dark, width.toFloat(), density * sharp)).firstOrNull()?.also { cache.put(key, it) }
         }
+    }
+
+    /**
+     * A Mermaid diagram drawn straight in the theme ([paper] page, its text
+     * tone and [accent]), fitted to [width] pixels, as GTK draws it. It needs
+     * no recolouring: recolouring a diagram drawn in the warm built-in palette
+     * left half-tinted text on half-tinted node fills in dark themes.
+     */
+    suspend fun mermaid(source: String, paper: Int, accent: Int, width: Int, sharp: Float = 1f): Drawn? {
+        val key = "m|$paper|$accent|$width|$sharp|${source.hashCode()}|${source.length}"
+        cache.get(key)?.let { return it }
+        return withContext(worker) {
+            // [sharp] as for [vector]: a zoomed page draws the diagram finer, not only wider.
+            unpack(NativeRender.themedDiagram(source, paper, accent, width.toFloat(), density * sharp)).firstOrNull()?.also { cache.put(key, it) }
+        }
+    }
+
+    /** Whether Settings › Images & diagrams themes SVG pictures paint by paint, as GTK does. */
+    fun themesSvg(mode: String): Boolean = mode == "auto" || mode == "monochrome"
+
+    /**
+     * An SVG picture recoloured for the theme paint by paint, as GTK does
+     * (shared `svg_theme`): neutral paper and ink follow [paper] and [ink],
+     * coloured shapes keep their colour and each label is made to read on
+     * the shape under it. Recolouring the drawn pixels instead left grey
+     * labels on orange and teal boxes in dark themes.
+     */
+    suspend fun themedVector(source: String, paper: Int, ink: Int, mode: String, width: Int, sharp: Float = 1f): Drawn? {
+        val key = "tv|$paper|$ink|$mode|$width|$sharp|${source.hashCode()}|${source.length}"
+        cache.get(key)?.let { return it }
+        return withContext(worker) {
+            unpackOne(NativeRender.themedPicture(source, paper, ink, mode == "monochrome", width.toFloat(), density * sharp))
+                ?.also { cache.put(key, it) }
+        }
+    }
+
+    /** An SVG file, [themedVector]. */
+    suspend fun themedImage(paper: Int, ink: Int, mode: String, width: Int, open: () -> InputStream, sharp: Float = 1f): Drawn? {
+        val text = withContext(worker) { open().use { it.readBytes().toString(Charsets.UTF_8) } }
+        return themedVector(text, paper, ink, mode, width, sharp)
+    }
+
+    /**
+     * An SVG for the full-screen viewer, up to [maxSide] pixels, never cached,
+     * with what the viewer needs to draw the part on screen sharp again once
+     * zoomed in: the SVG and the recolouring of its pixels, if any.
+     */
+    suspend fun viewerSvg(svg: String, maxSide: Int, adapt: ((Bitmap) -> Bitmap)?): ViewerContent? = withContext(worker) {
+        val drawn = unpackOne(NativeRender.picture(svg, false, false, maxSide.toFloat(), 8f)) ?: return@withContext null
+        val bitmap = adapt?.let { runCatching { it(drawn.bitmap) }.getOrNull() } ?: drawn.bitmap
+        ViewerContent.Still(bitmap, ViewerSharpen(svg, adapt))
+    }
+
+    /** A Mermaid diagram in the theme ([mermaid]) for the viewer, redrawn sharp when zoomed. */
+    suspend fun viewerDiagram(source: String, paper: Int, accent: Int, maxSide: Int): ViewerContent? {
+        val svg = withContext(worker) { NativeRender.themedDiagramSvg(source, paper, accent) }.takeIf { it.isNotEmpty() } ?: return null
+        return viewerSvg(svg, maxSide, null)
+    }
+
+    /** An SVG recoloured for the theme ([themedVector]) for the viewer, redrawn sharp when zoomed. */
+    suspend fun viewerThemedSvg(source: String, paper: Int, ink: Int, mode: String, maxSide: Int): ViewerContent? {
+        val svg = withContext(worker) { NativeRender.themedSvgText(source, paper, ink, mode == "monochrome") }.takeIf { it.isNotEmpty() } ?: source
+        return viewerSvg(svg, maxSide, null)
+    }
+
+    /**
+     * The [width] x [height] pixels at ([x], [y]) of [sharpen]'s SVG drawn
+     * [fullWidth] pixels across, recoloured as the viewer's picture is.
+     */
+    suspend fun region(sharpen: ViewerSharpen, fullWidth: Float, x: Float, y: Float, width: Int, height: Int): Bitmap? = withContext(worker) {
+        val drawn = unpackOne(NativeRender.svgRegion(sharpen.svg, fullWidth, x, y, width, height)) ?: return@withContext null
+        sharpen.adapt?.let { runCatching { it(drawn.bitmap) }.getOrNull() } ?: drawn.bitmap
     }
 
     /** A note picture, decoded no larger than [width] pixels across. */
@@ -138,14 +221,6 @@ internal object Pictures {
             }
             drawn?.also { cache.put(sized, it) }
         }
-    }
-
-    /**
-     * A Mermaid diagram or SVG drawn for the full-screen viewer, up to
-     * [maxSide] pixels across and never cached: it is freed with the viewer.
-     */
-    suspend fun viewerVector(source: String, mermaid: Boolean, dark: Boolean, maxSide: Int): Drawn? = withContext(worker) {
-        unpackOne(NativeRender.picture(source, mermaid, dark, maxSide.toFloat(), 8f))
     }
 
     fun unpackOne(bytes: ByteArray): Drawn? = unpack(bytes).firstOrNull()

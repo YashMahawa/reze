@@ -122,8 +122,10 @@ internal class StudioSettingsCoordinator(
     fun fullscreen(value: Boolean) = changeState { s ->
         if (value == s.fullscreen) s else s.copy(
             fullscreen = value,
-            // Fullscreen is a chrome change, not a request to load an old scale.
+            // Fullscreen is a chrome change, not a request to load an old scale:
+            // the text size carries in and back out, so the page looks the same.
             fullscreenZoom = if (value) s.normalZoom else s.fullscreenZoom,
+            normalZoom = if (value) s.normalZoom else s.fullscreenZoom,
         )
     }
 
@@ -135,9 +137,10 @@ internal class StudioSettingsCoordinator(
         else s.copy(normalZoom = value.coerceIn(40f, 300f), zoomCommand = command)
     }
 
+    /** Read's pinch magnification, shared by full screen ([fullscreen] is kept for callers). */
+    @Suppress("UNUSED_PARAMETER")
     fun readerZoom(value: Float, fullscreen: Boolean) = changeState { s ->
-        if (fullscreen) s.copy(fullscreenReaderScale = value.coerceIn(50f, 300f))
-        else s.copy(readerScale = value.coerceIn(50f, 300f))
+        s.copy(readerScale = value.coerceIn(50f, 300f))
     }
 
     fun appearance(accent: String? = null, theme: String? = null, fullTheme: String? = null, motion: Boolean? = null, font: String? = null, size: Float? = null) {

@@ -329,6 +329,8 @@ internal data class ReadContext(
     val toggleDetails: (Int) -> Unit = {},
     /** Ticks or unticks the task whose block starts at this source offset (UTF-16); null when Read cannot edit. */
     val toggleTask: ((Int) -> Unit)? = null,
+    /** Tallest a picture is drawn, in px (the step presenter's room); diagrams are drawn again at that size, not scaled down. */
+    val pictureMaxHeight: Float = Float.POSITIVE_INFINITY,
 )
 
 @Composable
@@ -360,6 +362,8 @@ internal fun NativeDocumentRead(
     linkedReadingOffset: Int? = null,
     onReadingOffsetChanged: (Int) -> Unit = {},
     onSourceTap: ((Int) -> Unit)? = null,
+    /** A plain tap anywhere on the page: full screen shows its toolbar. */
+    onPageTap: (() -> Unit)? = null,
     onToggleTask: ((Int) -> Unit)? = null,
     zoom: Float = 1f,
     centerLock: Boolean = true,
@@ -464,7 +468,7 @@ internal fun NativeDocumentRead(
             toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null)
     }
     val selection = androidx.compose.foundation.text.selection.TextSelectionColors(palette.primary, palette.primary.copy(alpha = if (dark) .34f else .26f))
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) { SelectionContainer { ZoomablePage(zoom, onZoom, list, chromeHeight, centerLock) { androidx.compose.runtime.CompositionLocalProvider(LocalFormulaSharpness provides formulaSharpness(zoom)) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) { SelectionContainer { ZoomablePage(zoom, onZoom, list, chromeHeight, centerLock, onTap = onPageTap) { androidx.compose.runtime.CompositionLocalProvider(LocalFormulaSharpness provides formulaSharpness(zoom)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         // The reading width setting sets the column; the rest is even margins.
         val side = ((maxWidth.value - readingColumn(maxWidth.value, widthPercent)) / 2f).coerceAtLeast(12f).dp
@@ -516,8 +520,8 @@ internal fun ReadExcerpt(markdown: String, modifier: Modifier = Modifier) {
     }
     val palette = MaterialTheme.colorScheme
     val dark = palette.surface.luminance() < 0.5f
-    val context = remember(palette.onSurfaceVariant, palette.primary, dark) {
-        ReadContext(15f, 1.5f, dark, palette.onSurfaceVariant, palette.primary, {}, { null }, null)
+    val context = remember(palette.onSurfaceVariant, palette.primary, palette.surface, dark) {
+        ReadContext(15f, 1.5f, dark, palette.onSurfaceVariant, palette.primary, {}, { null }, null, paper = palette.surface)
     }
     val shown = items
     if (shown == null) Text(markdown, modifier, color = palette.onSurfaceVariant)
@@ -960,30 +964,54 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         // The adapted picture is cached too, so a row that scrolls (or zooms)
         // back into view shows its picture in the first frame, not a
         // placeholder that grows a frame later and shifts the page.
-        val shown = remember(source, vector, width, context.dark, mermaid != null, context.imageMode, context.svgMode, context.paper, context.ink) {
-            "a|$width|${context.dark}|${mermaid != null}|${context.imageMode}|${context.svgMode}|${context.paper.toArgb()}|${context.ink.toArgb()}|${vector?.hashCode() ?: 0}|${vector?.length ?: 0}|$source"
+        val shown = remember(source, vector, width, context.dark, mermaid != null, context.imageMode, context.svgMode, context.paper, context.ink, context.accent) {
+            "a|$width|${context.dark}|${mermaid != null}|${context.imageMode}|${context.svgMode}|${context.paper.toArgb()}|${context.ink.toArgb()}|${context.accent.toArgb()}|${vector?.hashCode() ?: 0}|${vector?.length ?: 0}|$source"
         }
         suspend fun load(at: Int): Drawn? {
+            // A zoomed page asks for `at` wider than the column: vectors are drawn that much finer too.
+            val sharp = (at.toFloat() / width.coerceAtLeast(1)).coerceAtLeast(1f)
+            // Mermaid is drawn in the theme's colours and shown as drawn, as on GTK.
+            if (mermaid != null) return runCatching { Pictures.mermaid(mermaid, context.paper.toArgb(), context.accent.toArgb(), at, sharp) }.getOrNull()
             var isSvg = vector != null
+            // SVGs are recoloured paint by paint for the theme, as on GTK.
+            val themeSvg = Pictures.themesSvg(context.svgMode)
+            val paper = context.paper.toArgb(); val ink = context.ink.toArgb()
             val plain = runCatching {
-                if (vector != null) Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at)
-                else context.openAsset(source)?.let { asset ->
+                if (vector != null) {
+                    if (themeSvg) Pictures.themedVector(vector, paper, ink, context.svgMode, at, sharp)
+                    else Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at, sharp)
+                } else context.openAsset(source)?.let { asset ->
                     raster = !asset.mime.contains("svg")
                     PictureSizes.markRaster(source, raster)
                     isSvg = asset.mime.contains("svg")
-                    Pictures.image(asset.fingerprint, at, asset.mime.contains("svg"), asset.open)
+                    if (isSvg && themeSvg) Pictures.themedImage(paper, ink, context.svgMode, at, asset.open, sharp)
+                    else Pictures.image(asset.fingerprint, at, asset.mime.contains("svg"), asset.open)
                 }
             }.getOrNull() ?: return null
             // The appearance setting (Settings › Reading › Images & diagrams).
             val mode = if (isSvg) context.svgMode else context.imageMode
-            if (mode == "original") return plain
+            if (mode == "original" || (isSvg && themeSvg)) return plain
             return withContext(Dispatchers.Default) {
                 runCatching { Drawn(adaptPicture(plain.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb()), plain.baseline) }.getOrDefault(plain)
             }
         }
-        val drawn by produceState(Pictures.cached(shown), shown) {
-            if (value != null) return@produceState
-            value = load(width)?.also { Pictures.store(shown, it); PictureSizes.remember(shown, it.bitmap.width, it.bitmap.height) }
+        // Drawn again whenever the column or the look changes (a step page
+        // that first laid out narrower, the presenter's bars going away, a
+        // theme switch); the old picture stays up until the new one lands.
+        // Before, a picture first drawn at a passing width kept that size
+        // until its page was rebuilt (in the presenter, until Next and Back).
+        var drawn by remember(source, vector) { mutableStateOf(Pictures.cached(shown)) }
+        LaunchedEffect(shown) {
+            Pictures.cached(shown)?.let { drawn = it; return@LaunchedEffect }
+            load(width)?.also { Pictures.store(shown, it); PictureSizes.remember(shown, it.bitmap.width, it.bitmap.height); drawn = it }
+        }
+        // A diagram taller than the room it has (the presenter) is drawn
+        // again at the size it shows, so it is not a big bitmap scaled down.
+        val room = context.pictureMaxHeight
+        val fitWidth = drawn?.takeIf { vector != null && room.isFinite() && it.bitmap.height > room * 1.02f }
+            ?.let { (room * it.bitmap.width / it.bitmap.height).toInt().coerceAtLeast(1) }
+        val fitted by produceState<Drawn?>(null, shown, fitWidth) {
+            value = fitWidth?.let { at -> "$shown|h$at".let { key -> Pictures.cached(key) ?: load(at)?.also { Pictures.store(key, it) } } }
         }
         // After a pinch settles above 100%, the rows on screen are drawn again
         // at that scale (as formulas are) and painted into the same frame, so
@@ -1014,26 +1042,40 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         val density = LocalDensity.current
         val title = alt.ifBlank { if (source.startsWith("data:", ignoreCase = true)) "" else source.substringAfterLast('/') }
         val viewerTitle = if (vector != null) stringResource(R.string.viewer_diagram) else title
-        drawn?.let { picture ->
+        (fitted ?: drawn)?.let { picture ->
             // `<img width height>`: that size (CSS px at the reading size), never wider than the column.
             val asked = htmlSize?.widthFor(picture.bitmap.width.toFloat() / picture.bitmap.height.coerceAtLeast(1))
                 ?.let { (it * context.size / 18f).coerceAtLeast(8f) * density.density }
             val scale = minOf(width.toFloat() / picture.bitmap.width, if (raster) density.density else 1f)
                 .let { fitted -> if (asked != null) minOf(width.toFloat(), asked) / picture.bitmap.width else fitted }
+                .let { fitted -> if (room.isFinite()) minOf(fitted, room / picture.bitmap.height.coerceAtLeast(1)) else fitted }
             // A tap opens the picture or diagram in the immersive viewer, drawn
             // again at screen resolution so zooming stays sharp.
             val open = if (link != null) ({ context.openLink(link) }) else context.openViewer?.let { show -> {
                 show(ViewerRequest(viewerTitle) { maxSide ->
                     // The viewer shows the picture as Read does, theme appearance included.
-                    fun adapt(content: ViewerContent?, svg: Boolean): ViewerContent? {
-                        val mode = if (svg) context.svgMode else context.imageMode
+                    val themeSvg = Pictures.themesSvg(context.svgMode)
+                    val paper = context.paper.toArgb(); val ink = context.ink.toArgb()
+                    /** The pixel recolouring the appearance setting asks for, if any. */
+                    fun recolour(mode: String): ((android.graphics.Bitmap) -> android.graphics.Bitmap)? =
+                        if (mode == "original") null else ({ bitmap -> adaptPicture(bitmap, mode, context.dark, paper, ink) })
+                    fun adapt(content: ViewerContent?): ViewerContent? {
                         val still = content as? ViewerContent.Still ?: return content
-                        if (mode == "original") return content
-                        return runCatching { ViewerContent.Still(adaptPicture(still.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb())) }.getOrDefault(content)
+                        val apply = recolour(context.imageMode) ?: return content
+                        return runCatching { ViewerContent.Still(apply(still.bitmap)) }.getOrDefault(content)
                     }
+                    // Vector pictures keep their SVG, so the viewer draws them sharp again when zoomed.
                     withContext(Dispatchers.Default) {
-                        if (vector != null) adapt(Pictures.viewerVector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), maxSide)?.let { ViewerContent.Still(it.bitmap) }, true)
-                        else context.openAsset(source)?.let { asset -> adapt(decodeViewerContent(asset.open, asset.mime, maxSide), asset.mime.contains("svg")) }
+                        if (mermaid != null) Pictures.viewerDiagram(mermaid, paper, context.accent.toArgb(), maxSide)
+                        else if (vector != null && themeSvg) Pictures.viewerThemedSvg(vector, paper, ink, context.svgMode, maxSide)
+                        else if (vector != null) Pictures.viewerSvg(vector, maxSide, recolour(context.svgMode))
+                        else context.openAsset(source)?.let { asset ->
+                            if (asset.mime.contains("svg")) {
+                                val text = asset.open().use { it.readBytes().toString(Charsets.UTF_8) }
+                                if (themeSvg) Pictures.viewerThemedSvg(text, paper, ink, context.svgMode, maxSide)
+                                else Pictures.viewerSvg(text, maxSide, recolour(context.svgMode))
+                            } else adapt(decodeViewerContent(asset.open, asset.mime, maxSide))
+                        }
                     }
                 })
             } }
@@ -1222,11 +1264,11 @@ internal fun highlightCode(code: String, language: String, colours: CodeColours)
 
 @Composable
 internal fun ReadStepMarkdown(markdown: String, context: ReadContext, part: Boolean? = null) {
-    val items by produceState<List<ReadItem>>(emptyList(), markdown) {
-        value = withContext(Dispatchers.Default) {
-            readItems(foldDetails(decodeNativeDocument(NativeRender.document(markdown)), emptySet()))
-        }
-    }
+    // A step seen before (a page swiped back to, a deck scrolled or zoomed
+    // back into view) shows in its first frame, not empty and then grown.
+    val items by key(markdown) { produceState(StepItems.cached(markdown) ?: emptyList()) {
+        if (StepItems.cached(markdown) == null) value = withContext(Dispatchers.Default) { StepItems.parse(markdown) }
+    } }
     // The presenter's landscape slide: pictures (part = true) beside the text (false).
     val shown = items.filter { part == null || isPictureItem(it) == part }
     shown.forEachIndexed { index, item -> ReadGap(shown.getOrNull(index - 1), item, context.size); ReadItemView(item, context) }
@@ -1309,12 +1351,20 @@ internal fun isPictureItem(item: ReadItem): Boolean {
 /** The markdown's own pictures, without parsing it twice per frame. */
 @Composable
 internal fun hasPictures(markdown: String): Boolean {
-    val found by produceState(false, markdown) {
-        value = withContext(Dispatchers.Default) {
-            runCatching { readItems(foldDetails(decodeNativeDocument(NativeRender.document(markdown)), emptySet())).any(::isPictureItem) }.getOrDefault(false)
+    val found by key(markdown) { produceState(StepItems.cached(markdown)?.any(::isPictureItem) ?: false) {
+        if (StepItems.cached(markdown) == null) value = withContext(Dispatchers.Default) {
+            runCatching { StepItems.parse(markdown).any(::isPictureItem) }.getOrDefault(false)
         }
-    }
+    } }
     return found
+}
+
+/** Step bodies as Read items, parsed once and kept for the steps around the one shown. */
+internal object StepItems {
+    private val items = object : android.util.LruCache<String, List<ReadItem>>(96) {}
+    fun cached(markdown: String): List<ReadItem>? = items.get(markdown)
+    fun parse(markdown: String): List<ReadItem> = items.get(markdown)
+        ?: readItems(foldDetails(decodeNativeDocument(NativeRender.document(markdown)), emptySet())).also { items.put(markdown, it) }
 }
 
 @Composable

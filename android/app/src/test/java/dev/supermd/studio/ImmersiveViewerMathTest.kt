@@ -38,4 +38,36 @@ class ImmersiveViewerMathTest {
         assertEquals(320 to 240, gifDecodeSize(320, 240, 4096))
         assertEquals(1 to 1, gifDecodeSize(0, 10, 100))
     }
+
+    @Test fun aFittedPictureNeedsNoSharpRedraw() {
+        // 4000 px drawn into a 1000 px box: more than a pixel per screen pixel.
+        assertEquals(null, ViewerMath.sharpRegion(IntSize(4000, 2000), IntSize(1000, 2000), 1f, Offset.Zero))
+        assertEquals(null, ViewerMath.sharpRegion(IntSize(4000, 2000), IntSize(1000, 2000), 4f, Offset.Zero))
+    }
+
+    @Test fun aZoomedPictureRedrawsOnlyThePartOnScreen() {
+        val image = IntSize(4000, 2000); val box = IntSize(1000, 2000)
+        // fit 0.25, zoom 8: the picture is 8000 x 4000 on screen, centred.
+        val centre = ViewerMath.sharpRegion(image, box, 8f, Offset.Zero)!!
+        assertEquals(8000f, centre.fullWidth, 1e-3f)
+        assertEquals(3500f, centre.x, 1e-3f)
+        assertEquals(1000f, centre.y, 1e-3f)
+        assertEquals(1000, centre.width); assertEquals(2000, centre.height)
+        assertEquals(0, centre.screenX); assertEquals(0, centre.screenY)
+        // Panned to the picture's right edge: the region ends where the picture does.
+        val limit = ViewerMath.bounds(image, box, 8f)
+        val right = ViewerMath.sharpRegion(image, box, 8f, Offset(-limit.x, 0f))!!
+        assertEquals(8000, (right.x + right.width).toInt())
+        assertEquals(1000, right.width)
+    }
+
+    @Test fun aSmallZoomedPictureRedrawsWhereItSitsInTheBox() {
+        // 500 x 400 at fit 2 (1000 x 800), zoomed 1.5x: 1500 x 1200, centred in 1000 x 2000.
+        val region = ViewerMath.sharpRegion(IntSize(500, 400), IntSize(1000, 2000), 1.5f, Offset.Zero)!!
+        assertEquals(250f, region.x, 1e-3f)
+        assertEquals(0f, region.y, 1e-3f)
+        assertEquals(1000, region.width); assertEquals(1200, region.height)
+        assertEquals(0, region.screenX); assertEquals(400, region.screenY)
+        assertTrue(region.fullWidth > 1499f)
+    }
 }
