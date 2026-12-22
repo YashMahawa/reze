@@ -256,7 +256,7 @@ internal class NativeLiveEditor(
     override fun onScrollChanged(horizontal: Int, vertical: Int, oldHorizontal: Int, oldVertical: Int) {
         super.onScrollChanged(horizontal, vertical, oldHorizontal, oldVertical)
         placeDecks()
-        if (decks.isNotEmpty() || cards_.isNotEmpty()) syncDecks()
+        if (decks.isNotEmpty() || cards_.isNotEmpty()) scheduleDecks()
         val visible = visibleRange() ?: return
         // Restyle before the screen reaches the edge of the styled range.
         if (visible.first - window.first < MARGIN / 3 && window.first > 0 ||
@@ -678,7 +678,7 @@ internal class NativeLiveEditor(
             else if (span is DeckSpace) deckSpans[span.id] = span
         }
         wanted.values.removeAll { (_, start, end) -> composing(start, end) }
-        if (stale.isEmpty() && wanted.isEmpty()) { if (fresh) { fresh = false; incoming = null; setQuietly(target) }; syncDecks(); return }
+        if (stale.isEmpty() && wanted.isEmpty()) { if (fresh) { fresh = false; incoming = null; setQuietly(target) }; scheduleDecks(); return }
         // In start order: SpannableStringBuilder sorts on insert, so unsorted
         // spans cost quadratic time (1.4 s for 8000 of them).
         val adding = wanted.values.sortedBy { it.second }
@@ -715,7 +715,7 @@ internal class NativeLiveEditor(
             }
         }
         if (fresh) { fresh = false; incoming = null; setQuietly(target) }
-        syncDecks()
+        scheduleDecks()
     }
 
     // ---- Source's gutter: line numbers and fold arrows (as Obsidian and Typora) ----
@@ -1184,8 +1184,15 @@ internal class NativeLiveEditor(
     private class Cards(val of: Map<Element, Card>, val blocks: List<Card>)
     private var cardCache: Triple<Parsed, String, Cards>? = null
     private var cardFailures = 0
-    private var deckPass = false
-    private val nextDeck = Runnable { deckPass = false; syncDecks() }
+    private val nextDeck = Runnable { syncDecks() }
+    /**
+     * Views are added and removed on the next frame only: a glide scrolls
+     * from inside drawing, where removing a child crashes the parent's draw.
+     */
+    private fun scheduleDecks() {
+        removeCallbacks(nextDeck)
+        postOnAnimation(nextDeck)
+    }
 
     /** Keys count equal cards in document order, so a card keeps its key wherever the styled window is. */
     private fun cardsFor(layout: Parsed, source: String): Cards {
@@ -1261,7 +1268,7 @@ internal class NativeLiveEditor(
         }
         decks.keys.filter { it !in wanted }.forEach { key -> decks.remove(key)?.let { host.removeView(it.view) } }
         val card = next ?: return placeDecks()
-        if (!deckPass) {
+        run {
             val slot = DeckSlot(make(card.deck))
             val key = card.key
             slot.view.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
@@ -1272,7 +1279,7 @@ internal class NativeLiveEditor(
             host.addView(slot.view, android.widget.FrameLayout.LayoutParams(column + endExtra(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
             missing--
         }
-        if (missing > 0 && !deckPass) { deckPass = true; postOnAnimation(nextDeck) }
+        if (missing > 0) scheduleDecks()
         placeDecks()
     }
 
