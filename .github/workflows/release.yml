@@ -3,8 +3,9 @@ name: Publish releases
 # Pushing a vX.Y.Z or vX.Y.Z-(alpha|beta|rc).N tag publishes a release with
 # the native Linux packages (AppImage, deb, rpm, pacman, tarball, plus the
 # signed apt, pacman and dnf repositories) and, when its build and checks
-# pass, the signed Android APK and the native Windows ZIP. A pre-release tag
-# publishes a pre-release that never becomes Latest. macOS is not built yet.
+# pass, the signed Android APK, the native Windows builds and the macOS DMG.
+# Betas are full releases marked Latest (the apps' updaters only look there);
+# alpha and rc tags publish pre-releases.
 
 on:
   push:
@@ -57,7 +58,7 @@ jobs:
             node -e 'if (!JSON.parse(require("fs").readFileSync(process.argv[1])).isDraft) throw Error("Refusing to alter an already published release")' "$RUNNER_TEMP/release.json"
           else
             case "${{ steps.version.outputs.version }}" in
-              *-*) prerelease=--prerelease ;;
+              *-alpha.*|*-rc.*) prerelease=--prerelease ;;
               *) prerelease= ;;
             esac
             gh release create "$RELEASE_TAG" --verify-tag --draft $prerelease --title "Reze $RELEASE_TAG" --notes-file RELEASE_NOTES.md
@@ -282,6 +283,7 @@ jobs:
     # Linux is required; Android, Windows and macOS ship only when their jobs passed.
     if: ${{ !cancelled() && !inputs.attach_android && needs.prepare.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
+    environment: release
     steps:
       - uses: actions/checkout@v4
         with:
@@ -325,14 +327,23 @@ jobs:
           gh release download "$RELEASE_TAG" --dir "$RUNNER_TEMP/packages"
           cd "$RUNNER_TEMP/packages"
           for package in *; do
-            case "$package" in SHA256SUMS|SHA256SUMS-linux|SHA256SUMS-linux.sig) ;; *) sha256sum "$package" ;; esac
+            case "$package" in SHA256SUMS|SHA256SUMS.sig|SHA256SUMS-linux|SHA256SUMS-linux.sig) ;; *) sha256sum "$package" ;; esac
           done > "$RUNNER_TEMP/SHA256SUMS"
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/SHA256SUMS" --clobber
-      - name: Publish (a pre-release never becomes Latest)
+      - name: Sign the combined checksums for the macOS and Windows updaters
+        env:
+          SUPERMD_UPDATE_SIGNING_KEY: ${{ secrets.SUPERMD_UPDATE_SIGNING_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$SUPERMD_UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.pem"
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/update.pem" -in "$RUNNER_TEMP/SHA256SUMS" -out "$RUNNER_TEMP/SHA256SUMS.sig"
+          rm -f "$RUNNER_TEMP/update.pem"
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/SHA256SUMS.sig" --clobber
+      - name: Publish (betas are Latest; alpha and rc never are)
         run: |
           case "${{ needs.prepare.outputs.version }}" in
-            *-*) gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false ;;
-            *) gh release edit "$RELEASE_TAG" --draft=false --latest ;;
+            *-alpha.*|*-rc.*) gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false ;;
+            *) gh release edit "$RELEASE_TAG" --draft=false --prerelease=false --latest ;;
           esac
           gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,url,assets > "$RUNNER_TEMP/public.json"
           node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); if (r.isDraft || !r.assets.some(a => a.name === "SHA256SUMS")) throw Error("Publication verification failed"); console.log(r.url, r.isPrerelease ? "(pre-release)" : "")' "$RUNNER_TEMP/public.json"
@@ -342,14 +353,22 @@ jobs:
     needs: [prepare, android]
     if: ${{ inputs.attach_android }}
     runs-on: ubuntu-24.04
+    environment: release
     steps:
       - name: Refresh the combined checksums and add the APK to the notes
+        env:
+          SUPERMD_UPDATE_SIGNING_KEY: ${{ secrets.SUPERMD_UPDATE_SIGNING_KEY }}
         run: |
           mkdir "$RUNNER_TEMP/packages" && cd "$RUNNER_TEMP/packages"
           gh release download "$RELEASE_TAG"
           for package in *; do
-            case "$package" in SHA256SUMS|SHA256SUMS-linux|SHA256SUMS-linux.sig) ;; *) sha256sum "$package" ;; esac
+            case "$package" in SHA256SUMS|SHA256SUMS.sig|SHA256SUMS-linux|SHA256SUMS-linux.sig) ;; *) sha256sum "$package" ;; esac
           done > "$RUNNER_TEMP/SHA256SUMS"
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/SHA256SUMS" --clobber
+          umask 077
+          printf '%s\n' "$SUPERMD_UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.pem"
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/update.pem" -in "$RUNNER_TEMP/SHA256SUMS" -out "$RUNNER_TEMP/SHA256SUMS.sig"
+          rm -f "$RUNNER_TEMP/update.pem"
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/SHA256SUMS.sig" --clobber
           gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -q -- '-arm64-release\.apk$'
           gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -q -- '-armeabi-v7a-release\.apk$'
