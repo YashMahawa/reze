@@ -2118,7 +2118,7 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .on_drag_move::<resize::ResizeEdge>(cx.listener(Self::resize_dragged))
             .on_drag_move::<tab_drag::DraggedTab>(cx.listener(Self::tab_dragged))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 this.resize_done();
                 this.dragging = None;
                 this.end_drag_hints(cx);
