@@ -390,6 +390,11 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 _ => {}
             }
         }
+        // GTK's Live spacing for running text and list items. Blank lines
+        // keep theirs, which the block margins are reckoned by.
+        if flavor == Flavor::Live && !in_code && !line_spans.iter().any(|s| matches!(s.style, LiveStyle::Heading(_) | LiveStyle::Blank | LiveStyle::Properties)) {
+            paragraph.leading = read::live_leading(em / k, cx.leading);
+        }
         // GTK's Source: CodeMirror's fixed 1.7 leading.
         if flavor == Flavor::Source {
             paragraph.leading = 1.7;

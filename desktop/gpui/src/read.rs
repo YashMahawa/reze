@@ -1018,6 +1018,23 @@ fn pango_leading(em: f32) -> f32 {
     ((1.066 * em).ceil() + (0.3 * em).ceil()) / (1.37 * em)
 }
 
+/// GTK's Live line pitch in ems for text `em` pixels high at `leading`:
+/// Pango's natural line and `apply_editor_spacing`'s space above it.
+pub(crate) fn live_leading(em: f32, leading: f32) -> f32 {
+    natural_leading(em) + (em * (leading - 1.0) - 4.0).max(0.0).round() / em
+}
+
+/// Pango's own line height in ems (Manrope, rounded up to whole pixels).
+pub(crate) fn natural_leading(em: f32) -> f32 {
+    ((1.066 * em).ceil() + (0.3 * em).ceil()) / em
+}
+
+#[test]
+fn a_live_line_is_as_tall_as_gtks() {
+    // 32 px at 1.65: 35 + 10 natural, 17 above.
+    assert!((live_leading(32.0, 1.65) * 32.0 - 62.0).abs() < 0.01);
+}
+
 #[test]
 fn a_read_line_is_as_tall_as_gtks() {
     // 32 px text at 1.65: GTK's lines are 54 px apart, not 52.8.
