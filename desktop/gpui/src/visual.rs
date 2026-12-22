@@ -8,31 +8,14 @@ pub fn svg(language: &str, source: &str, look: &Look) -> Option<String> {
         return Some(svg);
     }
     Some(match look.mode {
-        // As GTK: Mermaid is already drawn in the theme's colours. Only a
-        // diagram that picks its own fills needs its labels checked.
-        Mode::Auto if !colours_itself(source) => svg,
-        Mode::Auto => crate::svg_theme::adapt(&svg, look.paper, look.ink, false)
+        // As GTK, the theme's colours stay. Only a label that cannot be read
+        // on the fill the diagram gave it is repainted.
+        Mode::Auto => crate::svg_theme::readable_labels(&svg, look.paper, look.ink)
             .and_then(|adapted| replace_labels(&svg, &adapted))
             .unwrap_or(svg),
         Mode::Monochrome => themed(&svg, look),
         _ => svg,
     })
-}
-
-/// Whether the diagram's source sets colours of its own.
-fn colours_itself(source: &str) -> bool {
-    source
-        .split(['\n', ';'])
-        .any(|line| ["style ", "classDef ", "%%{"].iter().any(|word| line.trim_start().starts_with(word)))
-}
-
-#[test]
-fn a_plain_mermaid_diagram_keeps_the_themes_label_colour() {
-    let look = Look::new([27, 18, 18], [255, 181, 175], true);
-    let source = "flowchart LR\n A[Start] --> B[Finish]";
-    assert_eq!(svg("mermaid", source, &look), crate::visual_core::svg("mermaid", source, &look));
-    assert!(colours_itself("flowchart LR; style A fill:#fff"));
-    assert!(!colours_itself("flowchart LR\n A[styled] --> B"));
 }
 
 /// Mermaid already styles its paths and markers for the current page.
@@ -64,20 +47,21 @@ fn replace_labels(source: &str, adjusted: &str) -> Option<String> {
 }
 
 #[test]
-fn mermaid_custom_node_labels_are_checked_against_their_fills() {
+fn only_unreadable_mermaid_labels_are_repainted() {
     let look = Look::new([27, 18, 18], [255, 181, 175], true);
-    let source = "flowchart LR\n A[Training] --> B[Evaluation]\n style A fill:#f49328,color:#343434\n style B fill:#00897b,color:#343434";
+    // One readable custom fill, one unreadable, one node left to the theme.
+    let source = "flowchart LR\n A[Training] --> B[Evaluation] --> C[Report]\n style A fill:#f49328,color:#343434\n style B fill:#00897b,color:#343434";
     let original = crate::visual_core::svg("mermaid", source, &look).unwrap();
-    let (adapted, report) =
-        crate::svg_theme::adapt_report(&original, look.paper, look.ink, false).unwrap();
     let result = svg("mermaid", source, &look).unwrap();
-    assert_eq!(replace_labels(&result, &original).unwrap(), original);
-    assert_eq!(result, replace_labels(&original, &adapted).unwrap());
-    let labels: Vec<_> = report.iter().filter(|check| check.what == "text").collect();
-    assert!(labels.len() >= 2, "{report:?}");
-    for label in labels {
-        assert!(label.contrast >= 4.5, "{label:?}");
-    }
+    let texts = |xml: &str| -> Vec<String> {
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        doc.descendants().filter(|node| node.has_tag_name("text")).map(|node| xml[node.range()].to_owned()).collect()
+    };
+    let changed: Vec<String> = texts(&original).into_iter().zip(texts(&result)).filter(|(old, new)| old != new).map(|(old, _)| old).collect();
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert!(changed[0].contains("Evaluation"), "{changed:?}");
+    let plain = "flowchart LR\n A[Start] --> B[Finish]";
+    assert_eq!(svg("mermaid", plain, &look), crate::visual_core::svg("mermaid", plain, &look));
 }
 
 /// Choose physical dimensions separately from layout. Bound both dimensions

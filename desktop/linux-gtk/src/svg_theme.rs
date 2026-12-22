@@ -611,8 +611,19 @@ impl Check {
     }
 }
 
+/// Change only the labels that cannot be read where they sit: every shape
+/// keeps its fill, and a label at 4.5:1 or better keeps its colour. Callers
+/// take the `<text>` elements from the result.
+pub(super) fn readable_labels(source: &str, paper: [u8; 3], ink: [u8; 3]) -> Option<String> {
+    recolour(source, paper, ink, false, true).map(|(svg, _)| svg)
+}
+
 /// `adapt`, plus the contrast each text and line ended up with.
 pub(super) fn adapt_report(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool) -> Option<(String, Vec<Check>)> {
+    recolour(source, paper, ink, monochrome, false)
+}
+
+fn recolour(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool, labels_only: bool) -> Option<(String, Vec<Check>)> {
     if source.len() > 1_000_000 {
         return None;
     }
@@ -775,6 +786,18 @@ pub(super) fn adapt_report(source: &str, paper: [u8; 3], ink: [u8; 3], monochrom
                 visible && overlaps
             })
         };
+        if labels_only {
+            if let Some(c) = rgb(&paint.fill) {
+                if !paint.label {
+                    painted.insert(paint.index, c);
+                } else if contrast(c, background) < 4.5 {
+                    let fill = readable(&paint.fill, background, 4.5);
+                    report.push(Check::new("text", &fill, background, 4.5));
+                    edits.entry(paint.node).or_default().push(("fill", fill));
+                }
+            }
+            continue;
+        }
         if dark_authored {
             // A diagram drawn for a dark page, on a light one: its dark
             // backdrop goes, dark surfaces become light tints and light ink
