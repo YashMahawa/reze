@@ -436,6 +436,8 @@ pub struct NoteView {
     pub active_deck: Option<usize>,
     /// A drag and its release glide, with at most one neighbouring page.
     deck_slide: Option<decks::Slide>,
+    /// When the swipe that last turned a deck was last heard.
+    swipe_spent: Option<std::time::Instant>,
     /// Where notes are looked up from (the window's folder).
     pub workspace_root: Option<PathBuf>,
     autosave: Option<Task<()>>,
@@ -591,6 +593,7 @@ impl NoteView {
             fitted_stage: None,
             active_deck: None,
             deck_slide: None,
+            swipe_spent: None,
             workspace_root: None,
             autosave: None,
             disk: None,

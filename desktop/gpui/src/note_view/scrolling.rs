@@ -606,7 +606,11 @@ impl NoteView {
         // gpui's deltas move the content: a notch to the right is negative.
         let forward = (lines.x < 0.0) != crate::i18n::rtl();
         let target = if forward { (current + 1).min(count.saturating_sub(1)) } else { current.saturating_sub(1) };
-        if target != current {
+        // One step for a whole burst of notches.
+        let now = std::time::Instant::now();
+        let spent = super::decks::same_swipe(self.swipe_spent, now);
+        self.swipe_spent = Some(now);
+        if target != current && !spent {
             self.turn(deck, target, cx);
         }
         true

@@ -241,8 +241,12 @@ impl NoteView {
         let now = Instant::now();
         if !self.deck_slide.as_ref().is_some_and(|s| s.drag.is_some()) {
             if dx.abs() <= dy.abs() * 1.5 || !(kind == PaneKind::Reader || self.mode == Mode::Live) { return false; }
-            // What is left of a released swipe's stream.
-            if event.touch_phase != TouchPhase::Started && self.deck_slide.as_ref().is_some_and(|s| s.pane == kind) { return true; }
+            // What is left of a swipe that already turned: macOS sends its
+            // momentum on well after the slide has settled.
+            if event.touch_phase != TouchPhase::Started && same_swipe(self.swipe_spent, now) {
+                self.swipe_spent = Some(now);
+                return true;
+            }
             let pane = self.pane(kind);
             if !crate::reading::centered() && pane.layout.width > f32::from(pane.viewport.size.width) { return false; }
             let at = self.page_point(kind, event.position);
@@ -270,6 +274,7 @@ impl NoteView {
             slide.position = drag.current as f32 + if end { rubber(drag.offset) } else { drag.offset };
         }
         if event.touch_phase == TouchPhase::Ended {
+            self.swipe_spent = Some(now);
             self.release(slide, cx);
         } else {
             self.deck_slide = Some(slide);
@@ -367,6 +372,20 @@ impl Slide {
             });
         }
     }
+}
+
+/// Whether a scroll event at `now` still belongs to the stream last heard at
+/// `last`: fingers or momentum, its events follow closely on each other.
+pub(super) fn same_swipe(last: Option<Instant>, now: Instant) -> bool {
+    last.is_some_and(|last| now.saturating_duration_since(last) < Duration::from_millis(180))
+}
+
+#[test]
+fn one_stream_of_scrolling_is_one_swipe() {
+    let start = Instant::now();
+    assert!(!same_swipe(None, start));
+    assert!(same_swipe(Some(start), start + Duration::from_millis(16)));
+    assert!(!same_swipe(Some(start), start + Duration::from_millis(400)));
 }
 
 #[test]

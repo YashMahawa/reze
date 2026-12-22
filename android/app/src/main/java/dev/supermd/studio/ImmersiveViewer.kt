@@ -302,7 +302,8 @@ internal fun ImmersiveViewer(request: ViewerRequest, motion: Boolean, onDismiss:
             ViewerPill(Modifier.windowInsetsPadding(insets).padding(16.dp)) {
                 Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { zoomBy(0.8f) }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Remove, stringResource(R.string.viewer_zoom_out)) }
-                    TextButton(onClick = { settle(1f, Offset.Zero); poke++ }, Modifier.semantics { contentDescription = resetLabel }) {
+                    TextButton(onClick = { settle(1f, Offset.Zero); poke++ }, Modifier.semantics { contentDescription = resetLabel },
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
                         Text("${(zoom.value * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                     }
                     IconButton(onClick = { zoomBy(1.25f) }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Add, stringResource(R.string.viewer_zoom_in)) }
