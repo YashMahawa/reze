@@ -137,7 +137,9 @@ impl Palette {
             }
         }
         if let Some(pattern) = &mut self.pattern {
-            pattern.color.a = (pattern.color.a * 1.8).min(0.25);
+            // Small dots cover far less than lines, so they need more.
+            let boost = if pattern.kind == "dots" { 3.0 } else { 1.8 };
+            pattern.color.a = (pattern.color.a * boost).min(0.25);
         }
     }
 

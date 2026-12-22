@@ -1722,7 +1722,13 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let well = rect(placed_head.well);
                 // Android's header: a strip across the card's top.
                 let pad = CARD_PAD * page.k();
-                let strip = Bounds::new(at(placed.x - pad, placed.y - pad), size(px(placed.width + 2.0 * pad), px(placed.height + pad)));
+                // As wide as the card itself.
+                let (left, width) = layout
+                    .cards
+                    .iter()
+                    .find(|(card, ..)| Some(*card) == item.card)
+                    .map_or((placed.x - pad, placed.width + 2.0 * pad), |&(_, x, _, w, _)| (x, w));
+                let strip = Bounds::new(at(left, placed.y - pad), size(px(width), px(placed.height + pad)));
                 let corner = if head.open { px(0.0) } else { px(14.0) };
                 window.paint_quad(gpui::fill(strip, Hsla { a: 0.05, ..head.text }).corner_radii(gpui::Corners { top_left: px(14.0), top_right: px(14.0), bottom_left: corner, bottom_right: corner }));
                 if folding {
