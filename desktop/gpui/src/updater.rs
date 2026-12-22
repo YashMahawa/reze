@@ -418,6 +418,11 @@ pub fn install_on_quit() {
         match outcome {
             Ok(()) => {
                 keep::<Staged>(PENDING, None);
+                // Windows' setup program, which runs after this process,
+                // starts Reze again itself.
+                if restart && !cfg!(windows) {
+                    platform::relaunch(&target);
+                }
                 return;
             }
             Err((error, damaged)) => {

@@ -542,7 +542,7 @@ fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, sta
         let paused = matches!(stage, Stage::Paused(..));
         let updater = updater.clone();
         let label = if paused { crate::i18n::tr("Resume download") } else { crate::i18n::tr("Pause download") };
-        let button = crate::chrome::filled_button("updates-pause", if paused { "Play" } else { "Pause" }, label, p, move |_, cx| {
+        let button = crate::chrome::filled_button("updates-pause", if paused { "PlayArrow" } else { "Pause" }, label, p, move |_, cx| {
             updater.update(cx, |updater, cx| if paused { updater.resume(cx) } else { updater.pause() });
         });
         column = column.child(div().ui_row().child(button));
