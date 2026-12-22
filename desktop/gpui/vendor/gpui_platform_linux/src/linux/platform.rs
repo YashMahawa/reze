@@ -1305,24 +1305,28 @@ fn validate_xkb_context(context: xkb::Context) -> anyhow::Result<xkb::Context> {
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::State> {
+    // Reze: the table depends on the locale alone, and reading it takes
+    // milliseconds, so a new keymap (some tools send one a key) reuses it.
+    thread_local! {
+        static TABLE: std::cell::OnceCell<Option<xkb::compose::Table>> = const { std::cell::OnceCell::new() };
+    }
+    TABLE.with(|table| {
+        table
+            .get_or_init(|| read_xkb_compose_table(cx))
+            .as_ref()
+            .map(|table| xkb::compose::State::new(table, xkb::compose::STATE_NO_FLAGS))
+    })
+}
+
+fn read_xkb_compose_table(cx: &xkb::Context) -> Option<xkb::compose::Table> {
     let mut locales = Vec::default();
     if let Some(locale) = env::var_os("LC_CTYPE") {
         locales.push(locale);
     }
     locales.push(OsString::from("C"));
-    let mut state: Option<xkb::compose::State> = None;
-    for locale in locales {
-        if let Ok(table) =
-            xkb::compose::Table::new_from_locale(cx, &locale, xkb::compose::COMPILE_NO_FLAGS)
-        {
-            state = Some(xkb::compose::State::new(
-                &table,
-                xkb::compose::STATE_NO_FLAGS,
-            ));
-            break;
-        }
-    }
-    state
+    locales.iter().find_map(|locale| {
+        xkb::compose::Table::new_from_locale(cx, locale, xkb::compose::COMPILE_NO_FLAGS).ok()
+    })
 }
 
 #[cfg(feature = "wayland")]

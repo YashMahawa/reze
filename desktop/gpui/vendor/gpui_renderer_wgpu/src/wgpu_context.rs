@@ -472,10 +472,10 @@ impl WgpuContext {
                 label: Some("gpui_device"),
                 required_features,
                 required_limits,
-                // Reze: blocks of 8 to 16 MB. The preset lets them double up to 64 MB
+                // Reze: blocks of 4 to 16 MB. The preset lets them double up to 64 MB
                 // each, most of it slack held for as long as the app runs.
                 memory_hints: wgpu::MemoryHints::Manual {
-                    suballocated_device_memory_block_size: (8 << 20)..(16 << 20),
+                    suballocated_device_memory_block_size: (4 << 20)..(16 << 20),
                 },
                 trace: wgpu::Trace::Off,
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
@@ -504,7 +504,10 @@ impl WgpuContext {
     ) -> wgpu::Instance {
         wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends,
-            flags: wgpu::InstanceFlags::default(),
+            // Reze: nothing here draws indirectly, so the pipelines that check
+            // indirect draws (compiled for each device) are left out.
+            flags: wgpu::InstanceFlags::default()
+                .difference(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL),
             backend_options: wgpu::BackendOptions::default(),
             memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
             display,
