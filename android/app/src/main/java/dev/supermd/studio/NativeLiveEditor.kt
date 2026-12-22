@@ -696,7 +696,7 @@ internal class NativeLiveEditor(
                 end = if (card.first in foldable) (textSize * 1.3f).toInt() else 0), lineStart, lineEnd)
         }
         // `[^1]` reads as `[1]`, a reference in the link colour.
-        if (!sourceMode) FOOTNOTE.findAll(source.substring(region.first, region.last.coerceAtMost(source.length))).forEach { match ->
+        if (!sourceMode) FOOTNOTE.findAll(source.substring(region.first, region.last.coerceIn(region.first, source.length))).forEach { match ->
             val start = region.first + match.range.first
             val end = region.first + match.range.last + 1
             if (onCaretLine(start, end) || viewed(start) || inFence(start)) return@forEach
