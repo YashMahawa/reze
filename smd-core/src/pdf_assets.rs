@@ -51,44 +51,113 @@ pub fn load_referenced_assets(markdown: &str, directory: &Path) -> Result<HashMa
     Ok(assets)
 }
 
-/// `markdown` with its `data:` URL pictures, and the web pictures already in
-/// the cache `web_dir`, pointed at flat asset names whose bytes go into
-/// `assets`, so the typesetter finds them as it finds staged files. A picture
-/// that cannot be used (an unsupported `data:` type, a web picture not
-/// cached) keeps its target and the export names it.
-pub fn inline_pictures(markdown: &str, web_dir: Option<&Path>, assets: &mut HashMap<String, Vec<u8>>) -> Result<String> {
-    let mut total: usize = assets.values().map(Vec::len).sum();
-    let mut named = HashMap::<String, String>::new();
+/// What one PDF may hold: a portable note's own limits.
+pub const MAX_PICTURES: usize = 512;
+pub const MAX_PICTURE_BYTES: usize = 75_000_000;
+
+/// A typed error, so an app can show it in its own language.
+#[derive(Debug)]
+pub struct TooManyPictures;
+
+impl std::fmt::Display for TooManyPictures {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The export contains too many images or exceeds the image size budget.")
+    }
+}
+
+impl std::error::Error for TooManyPictures {}
+
+fn within_budget(count: usize, total: usize) -> Result<()> {
+    if count > MAX_PICTURES || total > MAX_PICTURE_BYTES { return Err(TooManyPictures.into()); }
+    Ok(())
+}
+
+/// The PDF of a note, for every app (GPUI on Linux, macOS and Windows; Android
+/// through JNI): its pictures are gathered here, then typeset. `assets` holds
+/// fonts and pictures already read; `picture` reads one more by the target the
+/// note shows it with (a linked file, a held picture, a web picture's cached
+/// copy), or gives `None`. `data:` pictures are decoded here. `cancelled` is
+/// asked between pictures and before typesetting.
+pub fn export_note(
+    markdown: &str,
+    options: &crate::PdfOptions,
+    mut assets: HashMap<String, Vec<u8>>,
+    picture: &mut dyn FnMut(&str) -> Result<Option<Vec<u8>>>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>> {
+    let markdown = gather_pictures(markdown, &mut assets, picture, cancelled)?;
+    if cancelled() { bail!("PDF export canceled."); }
+    crate::export(&markdown, options, &assets)
+}
+
+/// `markdown` with its `data:` URL and web pictures pointed at flat asset
+/// names, and the bytes of every picture `picture` can read in `assets`, so
+/// the typesetter finds them all alike. A picture that cannot be used keeps
+/// its target and the export names it.
+fn gather_pictures(
+    markdown: &str,
+    assets: &mut HashMap<String, Vec<u8>>,
+    picture: &mut dyn FnMut(&str) -> Result<Option<Vec<u8>>>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<String> {
+    let mut count = assets.keys().filter(|name| !crate::is_font_asset(name)).count();
+    let mut total: usize = assets.iter().filter(|(name, _)| !crate::is_font_asset(name)).map(|(_, bytes)| bytes.len()).sum();
+    let mut read = |source: &str| -> Result<Option<Vec<u8>>> {
+        if cancelled() { bail!("PDF export canceled."); }
+        let bytes = if is_data_url(source) { crate::portable::image_bytes(source).ok().map(|(_, bytes)| bytes) } else { picture(source)? };
+        if let Some(bytes) = &bytes {
+            count += 1;
+            total += bytes.len();
+            within_budget(count, total)?;
+        }
+        Ok(bytes)
+    };
+    let mut named = HashMap::<String, Option<String>>::new();
     let mut next = 0usize;
-    smd_document::images::rewrite_images(markdown, |image| -> Result<Option<String>> {
+    let rewritten = smd_document::images::rewrite_images(markdown, |image| -> Result<Option<String>> {
         let source = image.target.as_str();
-        if assets.contains_key(source) { return Ok(None); }
-        if let Some(name) = named.get(source) { return Ok(Some(name.clone())); }
-        let picture = if source.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("data:")) {
-            crate::portable::image_bytes(source).ok().map(|(mime, bytes)| {
-                (match mime { "image/svg+xml" => "svg", "image/jpeg" => "jpg", other => other.trim_start_matches("image/") }.to_owned(), bytes)
-            })
-        } else if let (Some(dir), Some(url)) = (web_dir, smd_portable::web_image_url(source)) {
-            smd_portable::cached_web_image(dir, &url).and_then(|path| {
-                let ext = path.extension()?.to_str()?.to_owned();
-                let bytes = fs::read(&path).ok()?;
-                (bytes.len() <= crate::portable::MAX_IMAGE).then_some((ext, bytes))
-            })
-        } else {
-            None
+        if assets.contains_key(source) || !(is_data_url(source) || smd_portable::web_image_url(source).is_some()) { return Ok(None); }
+        if let Some(name) = named.get(source) { return Ok(name.clone()); }
+        let name = match read(source)? {
+            None => None,
+            Some(bytes) => {
+                let extension = match crate::portable::sniff_image(&bytes) {
+                    Some("image/jpeg") => "jpg",
+                    Some("image/png") => "png",
+                    Some("image/gif") => "gif",
+                    Some("image/webp") => "webp",
+                    Some("image/avif") => "avif",
+                    _ => "svg",
+                };
+                let name = loop {
+                    next += 1;
+                    let name = format!("inline-picture-{next}.{extension}");
+                    if !assets.contains_key(&name) { break name; }
+                };
+                assets.insert(name.clone(), bytes);
+                Some(name)
+            }
         };
-        let Some((ext, bytes)) = picture else { return Ok(None) };
-        total += bytes.len();
-        if total > crate::portable::MAX_FILE { bail!("PDF assets exceed the 120 MB memory budget"); }
-        let name = loop {
-            next += 1;
-            let name = format!("inline-picture-{next}.{ext}");
-            if !assets.contains_key(&name) { break name; }
-        };
-        assets.insert(name.clone(), bytes);
         named.insert(source.to_owned(), name.clone());
-        Ok(Some(name))
-    })
+        Ok(name)
+    })?;
+    // The rest keep the targets they are written with.
+    let mut missing = HashSet::new();
+    for source in crate::image_sources(&rewritten) {
+        if assets.contains_key(&source) || named.contains_key(&source) || crate::is_font_asset(&source) || !missing.insert(source.clone()) { continue; }
+        if let Some(bytes) = read(&source)? { assets.insert(source, bytes); }
+    }
+    Ok(rewritten)
+}
+
+fn is_data_url(source: &str) -> bool {
+    source.get(..5).is_some_and(|start| start.eq_ignore_ascii_case("data:"))
+}
+
+/// A web picture's copy in the cache `folder`, if it is there.
+pub fn cached_web_picture(folder: &Path, source: &str) -> Option<Vec<u8>> {
+    let path = smd_portable::cached_web_image(folder, &smd_portable::web_image_url(source)?)?;
+    fs::read(path).ok().filter(|bytes| bytes.len() <= crate::portable::MAX_IMAGE)
 }
 
 /// Where the picture `source` is staged under `directory`: a relative path
@@ -173,7 +242,7 @@ mod tests {
         fs::write(dir.join(smd_portable::web_image_key(url)).with_extension("png"), &png).unwrap();
         let note = format!("![x]({data})\n\n<img src=\"{data}\">\n\n![w](http://example.org/pdf-test.png)\n\n![missing](https://example.org/other.png)\n");
         let mut assets = HashMap::new();
-        let rewritten = inline_pictures(&note, Some(&dir), &mut assets).unwrap();
+        let rewritten = gather_pictures(&note, &mut assets, &mut |source| Ok(cached_web_picture(&dir, source)), &|| false).unwrap();
         assert!(!rewritten.contains("data:"));
         assert_eq!(rewritten.matches("inline-picture-1.png").count(), 2);
         assert!(rewritten.contains("![w](inline-picture-2.png)"));
@@ -186,10 +255,37 @@ mod tests {
         // stays too, and the error does not print the whole URL.
         let mut none = HashMap::new();
         let bad = format!("![b](data:text/plain;base64,{})\n", "QUJD".repeat(500));
-        let kept = inline_pictures(&bad, None, &mut none).unwrap();
+        let kept = gather_pictures(&bad, &mut none, &mut |_| Ok(None), &|| false).unwrap();
         assert_eq!(kept, bad);
         let error = crate::export(&kept, &crate::PdfOptions::default(), &none).unwrap_err().to_string();
         assert!(error.contains("Image unavailable for PDF") && error.len() < 200, "{error}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn budget_matches_a_portable_note() {
+        assert!(within_budget(512, 75_000_000).is_ok());
+        assert!(within_budget(513, 10).is_err() && within_budget(5, 75_000_001).is_err());
+    }
+
+    /// What GPUI hands over (a reader callback) and what Android hands over
+    /// (staged files) make the same PDF.
+    #[test]
+    fn staged_and_callback_pictures_make_the_same_pdf() {
+        let dir = std::env::temp_dir().join(format!("smd-pdf-same-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("assets")).unwrap();
+        let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='9' height='9'/></svg>".to_vec();
+        fs::write(dir.join("assets/a.svg"), &svg).unwrap();
+        let note = "# Same\n\n![a](assets/a.svg)\n\n```smd-steps\n{\"title\":\"T\",\"steps\":[{\"label\":\"A\",\"image\":\"assets/a.svg\"},{\"label\":\"B\",\"description\":\"b\"}]}\n```\n";
+        let options = crate::PdfOptions::default();
+        let staged = load_referenced_assets(note, &dir).unwrap();
+        let android = export_note(note, &options, staged, &mut |_| Ok(None), &|| false).unwrap();
+        let mut reads = 0;
+        let desktop = export_note(note, &options, HashMap::new(), &mut |source| { reads += 1; assert_eq!(source, "assets/a.svg"); Ok(Some(svg.clone())) }, &|| false).unwrap();
+        assert_eq!(reads, 1);
+        assert_eq!(android.len(), desktop.len());
+        assert!(export_note(note, &options, HashMap::new(), &mut |_| Ok(None), &|| true).unwrap_err().to_string().contains("canceled"));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

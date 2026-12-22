@@ -182,26 +182,89 @@
     }
   })
 }
-#let smd-image(src, width: none, zoom: none, format: auto) = layout(size => {
-  let pic = image(src, format: format)
-  let bounds = measure(pic)
+// The height a page has for content; pictures never exceed it.
+#let smd-room() = page.height - 2 * smd-margin
+// A picture's own width on paper. A CSS pixel is .75pt, and a drawing with
+// labels is set smaller still when they would print larger than the text
+// around it (`info` comes from picture_size.rs, in pixels). Never larger.
+#let smd-natural-width(info, bounds) = {
+  if info == none { return .75 * bounds.width }
+  let (w, h) = (info.w * .75pt, info.h * .75pt)
+  // A photo turned by its EXIF orientation.
+  if (w > h) != (bounds.width > bounds.height) { (w, h) = (h, w) }
+  if info.label == none { return w }
+  let body = text.size.to-absolute()
+  w * calc.min(1, calc.max(body / (info.label * .75pt), 6.5pt / (info.least * .75pt)))
+}
+// The smallest labels' print size when the picture is `width` wide.
+#let smd-label-size(info, width) = info.least / info.w * width
+#let smd-image(src, width: none, zoom: none, format: auto, info: auto, max-height: none) = layout(size => {
+  let info = if info == auto { if type(src) == str { smd-pictures.at(src, default: none) } else { none } } else { info }
+  let bounds = measure(image(src, format: format))
+  let natural = smd-natural-width(info, bounds)
+  let aspect = if bounds.height > 0pt { bounds.width / bounds.height } else { 1 }
+  let sized = width != none or zoom != none
   let base = if width == none {
-    if zoom == none {
-      if bounds.height > 0pt { 170mm * (bounds.width / bounds.height) } else { size.width }
-    } else {
-      bounds.width
-    }
+    if zoom == none { natural } else if info == none { bounds.width * .75 } else { info.w * .75pt }
   } else if type(width) == ratio {
     size.width * width
   } else {
     width
   }
-  let target = if zoom == none { base } else { base * zoom }
-  image(src, format: format, width: calc.min(size.width, target))
+  let target = calc.min(size.width, if zoom == none { base } else { base * zoom })
+  // Tall pictures leave room for text on the page, unless their labels need
+  // the whole page to stay readable.
+  let room = smd-room()
+  let tallest = if sized {
+    .94 * room
+  } else {
+    let usual = if max-height == none { .6 * room } else { calc.min(max-height, .6 * room) }
+    if info != none and info.least != none {
+      let readable = info.w / info.least * 6pt / aspect
+      calc.max(usual, calc.min(readable, .94 * room))
+    } else { usual }
+  }
+  align(center, image(src, format: format, width: calc.min(target, tallest * aspect)))
 })
-// Compact export-only sequence cells: no card chrome or fixed empty stage.
-#let smd-step-image(path) = layout(size => {
-  let bounds = measure(image(path))
-  let width = calc.min(size.width, 90mm * (bounds.width / bounds.height))
-  align(center, image(path, width: width))
+// How many steps go side by side: as many as keep every picture near its own
+// size with readable labels. `infos` are the pictures' sizes.
+#let smd-step-columns(count, infos, width, gutter, most) = {
+  let fits(columns, shrink) = {
+    let cell = (width - (columns - 1) * gutter) / columns
+    infos.all(info => {
+      if info == none { return columns <= 2 }
+      let natural = smd-natural-width(info, (width: info.w * 1pt, height: info.h * 1pt))
+      let shown = calc.min(natural, cell)
+      shown >= shrink * natural and (info.least == none or smd-label-size(info, shown) >= 5.4pt)
+    })
+  }
+  // Four or more steps go three across only where nothing shrinks.
+  if count >= 3 and most >= 3 and count != 4 and fits(3, if count == 3 { .6 } else { 1 }) { 3 }
+  else if count >= 2 and most >= 2 and fits(2, .55) { 2 }
+  else { 1 }
+}
+// A step deck: rows of steps, each row kept whole on one page.
+#let smd-steps(infos, most: 3, ..cells) = layout(size => {
+  set text(size: .94em)
+  set par(spacing: 4pt, leading: .4em)
+  context {
+    let gutter = 14pt
+    let cells = cells.pos()
+    let columns = smd-step-columns(cells.len(), infos, size.width, gutter, most)
+    for row in cells.chunks(columns) {
+      let body = grid(columns: (1fr,) * columns, column-gutter: gutter, align: top, ..row)
+      let height = measure(block(width: size.width, body)).height
+      block(width: 100%, breakable: height > .94 * smd-room(), above: 6pt, below: 15pt, body)
+    }
+  }
+})
+// A short table moves to the next page whole, so no lone row is carried over.
+#let smd-table(body) = layout(size => {
+  let height = measure(block(width: size.width, body)).height
+  block(width: 100%, breakable: height > .35 * smd-room(), above: 1em, below: 1em, body)
+})
+// Moves to the next page whole when it is short enough to be worth it.
+#let smd-keep(body) = layout(size => {
+  let height = measure(block(width: size.width, body)).height
+  block(width: 100%, breakable: height > .5 * smd-room(), above: 6pt, below: 8pt, body)
 })

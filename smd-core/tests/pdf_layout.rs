@@ -325,7 +325,7 @@ fn multiline_python_docstrings_render_as_one_raw_block_and_keep_syntax_colors() 
 }
 
 #[test]
-fn explicit_image_widths_and_zoom_scale_and_clamp_without_changing_unsized_portrait_bounds() {
+fn explicit_image_widths_and_zoom_scale_and_clamp_and_unsized_pictures_keep_their_size() {
     let wide_svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="40pt"><rect width="400pt" height="40pt" fill="#00a859"/></svg>"##.to_vec();
     let portrait_svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40pt" height="160pt"><rect width="40pt" height="160pt" fill="#00a859"/></svg>"##.to_vec();
     let assets = HashMap::from([
@@ -388,7 +388,7 @@ fn explicit_image_widths_and_zoom_scale_and_clamp_without_changing_unsized_portr
         assert!((actual - expected).abs() <= 1.5, "Expected ~{expected}pt PDF clip width, got {actual}pt");
     }
     assert_eq!(stream_clip_widths[1].len(), 1, "Expected 1 portrait bar on page 2: {:?}", stream_clip_widths[1]);
-    assert!((stream_clip_widths[1][0] - 120.47).abs() <= 1.5, "Expected ~120.5pt portrait clip width, got {}pt", stream_clip_widths[1][0]);
+    assert!((stream_clip_widths[1][0] - 40.0).abs() <= 1.5, "Expected ~40pt portrait clip width, got {}pt", stream_clip_widths[1][0]);
 
     let path = std::env::temp_dir().join(format!("supermd-image-widths-{}.pdf", std::process::id()));
     let ppm_dir = std::env::temp_dir().join(format!("supermd-image-widths-ppm-{}", std::process::id()));
@@ -439,10 +439,10 @@ fn explicit_image_widths_and_zoom_scale_and_clamp_without_changing_unsized_portr
                 for (actual, expected) in page1.into_iter().zip([90usize, 120, 150, 200, 258, 516]) {
                     assert!(actual.abs_diff(expected) <= 3, "Expected ~{expected}pt width, got {actual}pt");
                 }
-                // Unsized 40x160 portrait keeps 170mm * (40/160) = 42.5mm (~120.5pt), never full 516pt width.
+                // An unsized 40x160 portrait prints at its own size, never enlarged.
                 let page2 = band_widths(ppm2);
                 assert_eq!(page2.len(), 1, "Expected 1 portrait bar on page 2, got {page2:?}");
-                assert!(page2[0].abs_diff(120) <= 3, "Expected ~120pt portrait width, got {}pt", page2[0]);
+                assert!(page2[0].abs_diff(40) <= 3, "Expected ~40pt portrait width, got {}pt", page2[0]);
             }
         }
     }

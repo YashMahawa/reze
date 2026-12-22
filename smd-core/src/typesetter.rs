@@ -571,6 +571,27 @@ pub fn export_typst(
     compile_and_encode(world)
 }
 
+/// Every picture the export places: its page and its box in points.
+#[cfg(test)]
+pub(crate) fn picture_boxes(source_text: String, options: &crate::PdfOptions, assets: &HashMap<String, Vec<u8>>) -> Result<Vec<(usize, f64, f64, f64, f64)>> {
+    use typst::layout::{Frame, FrameItem};
+    fn walk(frame: &Frame, page: usize, x: f64, y: f64, found: &mut Vec<(usize, f64, f64, f64, f64)>) {
+        for (position, item) in frame.items() {
+            let (x, y) = (x + position.x.to_pt(), y + position.y.to_pt());
+            match item {
+                FrameItem::Group(group) => walk(&group.frame, page, x, y, found),
+                FrameItem::Image(_, size, _) => found.push((page, x, y, size.x.to_pt(), size.y.to_pt())),
+                _ => {}
+            }
+        }
+    }
+    let world = ExportWorld::new(source_text, &options.font_family, assets, None)?;
+    let document = typst::compile::<typst_layout::PagedDocument>(&world).output.map_err(|errors| anyhow!("{}", describe_errors(&world, &errors)))?;
+    let mut found = Vec::new();
+    for (index, page) in document.pages().iter().enumerate() { walk(&page.frame, index, 0.0, 0.0, &mut found); }
+    Ok(found)
+}
+
 pub(crate) const FORMULA_BASELINE_MARKER: &str = r##"#box(width: 0pt, baseline: 0pt)[#text(size: 0.25pt, top-edge: "baseline", bottom-edge: "baseline", fill: rgb("#00000000"))[M]]"##;
 
 pub(crate) fn math_svg_pages(source: String) -> Result<Vec<smd_document::FormulaImage>> {

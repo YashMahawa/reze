@@ -20,6 +20,7 @@ pub mod obsidian;
 mod diagram;
 mod equations;
 mod math_compatibility;
+mod picture_size;
 mod step_grid;
 mod study;
 mod typesetter;
@@ -126,6 +127,27 @@ fn format_smd_image(key: &str, width: Option<&str>, zoom: Option<&str>) -> Strin
         (Some(w), None) => format!("#smd-image({}, width: {w})", string(key)),
         (None, Some(z)) => format!("#smd-image({}, zoom: {z})", string(key)),
         (Some(w), Some(z)) => format!("#smd-image({}, width: {w}, zoom: {z})", string(key)),
+    }
+}
+
+/// A drawing made while exporting, placed as vectors.
+pub(crate) fn svg_picture(svg: &str) -> String {
+    format!("#smd-image(bytes({}), format: \"svg\", info: {})", string(svg), picture_size::typst_info(svg.as_bytes()))
+}
+
+/// The drawing a fenced block shows, or `None` when it is code.
+pub(crate) fn fenced_picture(lang: &str, code: &str) -> Result<Option<String>> {
+    match lang {
+        "mermaid" => {
+            let svg = smd_document::mermaid::render(code, false).context("Could not render the Mermaid diagram for PDF")?;
+            diagram::validate_svg(&svg).map(Some)
+        }
+        // A static snapshot at the sliders' values; an invalid chart keeps
+        // its source instead of failing the PDF.
+        "smd-chart" => Ok(chart::render_svg(code).and_then(|svg| diagram::validate_svg(&svg)).ok()),
+        "svg" | "smd-tree" | "smd-diagram" => diagram::render_vector_block(lang, code).map(Some),
+        "" | "xml" | "html" | "svg+xml" | "image/svg+xml" if diagram::looks_like_svg(code) => diagram::render_vector_block("svg", code).map(Some),
+        _ => Ok(None),
     }
 }
 
@@ -1112,7 +1134,7 @@ impl<'a> Renderer<'a> {
             out.push_str("#linebreak()");
         } else if diagram::looks_like_svg(trimmed) {
             let svg = diagram::validate_svg(trimmed)?;
-            out.push_str(&format!("\n#smd-image(bytes({}), format: \"svg\")\n\n", string(&svg)));
+            out.push_str(&format!("\n{}\n\n", svg_picture(&svg)));
         } else if is_page_break_div(html) {
             out.push_str(if is_block { "\n#pagebreak()\n\n" } else { "#pagebreak()" });
         } else {
@@ -1135,6 +1157,27 @@ impl<'a> Renderer<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The paragraph just opened leads into what follows: it is right before a
+    /// step deck, or ends with a colon before a picture, table or code block.
+    fn introduces_a_block(&self) -> bool {
+        let mut colon = false;
+        let mut events = self.events.clone();
+        for event in events.by_ref() {
+            match event {
+                Event::End(TagEnd::Paragraph) => break,
+                Event::Text(value) => colon = value.trim_end().ends_with(':'),
+                Event::End(_) => {}
+                _ => colon = false,
+            }
+        }
+        match events.next() {
+            Some(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))) if ["smd-steps", "smd-step-grid"].contains(&smd_document::fence_language(&info).to_ascii_lowercase().as_str()) => true,
+            Some(Event::Start(Tag::Paragraph)) => colon && matches!(events.next(), Some(Event::Start(Tag::Image { .. }))),
+            Some(Event::Start(Tag::CodeBlock(_) | Tag::Table(_))) => colon,
+            _ => false,
+        }
     }
 
     fn render(&mut self, end: Option<TagEnd>) -> Result<String> {
@@ -1248,27 +1291,8 @@ impl<'a> Renderer<'a> {
                                 out.push_str(&step_grid::render(&code, self.assets, self.footnote_number)?);
                                 continue;
                             }
-                            if lang == "mermaid" {
-                                let svg = smd_document::mermaid::render(&code, false)
-                                    .context("Could not render the Mermaid diagram for PDF")?;
-                                let svg = diagram::validate_svg(&svg)?;
-                                out.push_str(&format!("\n#smd-image(bytes({}), format: \"svg\")\n\n", string(&svg)));
-                                continue;
-                            }
-                            if lang == "smd-chart" {
-                                // A static snapshot at the sliders' values; an invalid
-                                // chart keeps its source instead of failing the PDF.
-                                if let Ok(svg) = chart::render_svg(&code).and_then(|svg| diagram::validate_svg(&svg)) {
-                                    out.push_str(&format!("\n#smd-image(bytes({}), format: \"svg\")\n\n", string(&svg)));
-                                    continue;
-                                }
-                            }
-                            let raw_svg_fence = (lang.is_empty() || ["xml", "html", "svg+xml", "image/svg+xml"].contains(&lang.as_str()))
-                                && diagram::looks_like_svg(&code);
-                            if ["svg", "smd-tree", "smd-diagram"].contains(&lang.as_str()) || raw_svg_fence {
-                                let vector_kind = if matches!(lang.as_str(), "smd-tree" | "smd-diagram") { lang.as_str() } else { "svg" };
-                                let svg = diagram::render_vector_block(vector_kind, &code)?;
-                                out.push_str(&format!("\n#smd-image(bytes({}), format: \"svg\")\n\n", string(&svg)));
+                            if let Some(svg) = fenced_picture(&lang, &code)? {
+                                out.push_str(&format!("\n{}\n\n", svg_picture(&svg)));
                                 continue;
                             }
                             // Highlight the whole block once and fit individual
@@ -1310,8 +1334,8 @@ impl<'a> Renderer<'a> {
                                 Alignment::Right => "right,",
                                 _ => "left,",
                             }).collect::<String>();
-                            out.push_str(&format!("\n#table(columns: ({widths}), align: ({alignments}), inset: 6pt, stroke: .4pt + smd-line, fill: (x, y) => if y == 0 {{ smd-header-fill }} else {{ none }},\n"));
-                            out.push_str(&self.render(Some(close))?); out.push_str(")\n\n");
+                            out.push_str(&format!("\n#smd-table[#table(columns: ({widths}), align: ({alignments}), inset: 6pt, stroke: .4pt + smd-line, fill: (x, y) => if y == 0 {{ smd-header-fill }} else {{ none }},\n"));
+                            out.push_str(&self.render(Some(close))?); out.push_str(")]\n\n");
                         },
                         Tag::TableHead => { out.push_str("table.header("); out.push_str(&self.render(Some(close))?); out.push_str("),\n"); },
                         Tag::TableRow => out.push_str(&self.render(Some(close))?),
@@ -1412,12 +1436,15 @@ impl<'a> Renderer<'a> {
                             if matches!(tag, Tag::Link { .. }) {
                                 self.link_depth += 1;
                             }
+                            let introduces = matches!(tag, Tag::Paragraph) && self.introduces_a_block();
                             let body_res = self.render(Some(close));
                             if matches!(tag, Tag::Link { .. }) {
                                 self.link_depth -= 1;
                             }
                             let body = body_res?;
                             match tag {
+                                // "The result:" stays on the page of the picture, table or code it introduces.
+                                Tag::Paragraph if self.footnote_depth == 0 && self.link_depth == 0 && introduces && body.len() < 600 => out.push_str(&format!("#block(sticky: true)[{body}]\n\n")),
                                 Tag::Paragraph => { if self.footnote_depth == 0 && body.starts_with("#strong[") && body.ends_with(']') { out.push_str(&format!("#block(sticky: true, below: .35em)[{body}]\n\n")); } else { out.push_str(&format!("{body}\n\n")); } },
                                 Tag::Heading { level, .. } => out.push_str(&format!("\n#heading(level: {})[{body}] <smd-{}>\n\n", level as u8, heading.unwrap())),
                                 Tag::Emphasis => out.push_str(&format!("#emph[{body}]")),
@@ -1512,12 +1539,52 @@ impl Drop for DepthGuard {
     }
 }
 
+const FRAGMENT_OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH).union(Options::ENABLE_SUBSCRIPT).union(Options::ENABLE_SUPERSCRIPT)
+    .union(Options::ENABLE_TASKLISTS).union(Options::ENABLE_MATH).union(Options::ENABLE_FOOTNOTES);
+
+fn normalized_fragment(markdown: &str) -> String {
+    let stripped = strip_percent_comments(frontmatter::strip_frontmatter(markdown));
+    normalize_table_math(&normalize_callouts_body(&smd_document::repair::mask_dollar_runs(&stripped)))
+}
+
+/// The one picture (as a `document.typ` size) of a step that is only that
+/// picture and a short caption, so it can sit beside its neighbours; an
+/// empty list when it has no picture; `None` for anything longer or richer.
+pub(crate) fn captioned_picture(markdown: &str, assets: &HashMap<String, Vec<u8>>) -> Option<Vec<String>> {
+    let normalized = normalized_fragment(markdown);
+    let mut pictures = Vec::new();
+    let (mut letters, mut paragraphs) = (0, 0);
+    let mut code: Option<(String, String)> = None;
+    let mut alt = 0;
+    for event in study::enrich_events(&normalized, FRAGMENT_OPTIONS) {
+        match event {
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                alt += 1;
+                pictures.push(assets.get(&*dest_url).map_or_else(|| "none".into(), |bytes| picture_size::typst_info(bytes)));
+            }
+            Event::End(TagEnd::Image) => alt -= 1,
+            _ if alt > 0 => {}
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
+                code = Some((smd_document::fence_language(parse_braced_fence_language(&info).unwrap_or_else(|| info.split_whitespace().next().unwrap_or(""))).to_ascii_lowercase(), String::new()));
+            }
+            Event::Text(value) if code.is_some() => { if let Some((_, body)) = &mut code { body.push_str(&value); } }
+            Event::End(TagEnd::CodeBlock) => {
+                let (lang, body) = code.take()?;
+                pictures.push(picture_size::typst_info(fenced_picture(&lang, &body).ok()??.as_bytes()));
+            }
+            Event::Start(Tag::Paragraph) => paragraphs += 1,
+            Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Subscript | Tag::Superscript | Tag::Link { .. }) | Event::End(_) | Event::SoftBreak | Event::HardBreak => {}
+            Event::Text(value) | Event::Code(value) | Event::InlineMath(value) => letters += value.chars().count(),
+            _ => return None,
+        }
+    }
+    (pictures.len() <= 1 && paragraphs <= 4 && letters <= 320).then_some(pictures)
+}
+
 pub(crate) fn render_fragment(markdown: &str, assets: &HashMap<String, Vec<u8>>, footnote_number: &std::cell::Cell<usize>) -> Result<String> {
     let _depth = DepthGuard::enter(&FRAGMENT_DEPTH, MAX_STEP_NESTING_DEPTH, "Step cards")?;
-    let body = frontmatter::strip_frontmatter(markdown);
-    let stripped = strip_percent_comments(body);
-    let normalized = normalize_table_math(&normalize_callouts_body(&smd_document::repair::mask_dollar_runs(&stripped)));
-    let mut events = study::enrich_events(&normalized, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_SUBSCRIPT | Options::ENABLE_SUPERSCRIPT | Options::ENABLE_TASKLISTS | Options::ENABLE_MATH | Options::ENABLE_FOOTNOTES);
+    let normalized = normalized_fragment(markdown);
+    let mut events = study::enrich_events(&normalized, FRAGMENT_OPTIONS);
     number_environments(&mut events);
     let mut equations = HashMap::new();
     for event in &events {
@@ -1562,6 +1629,10 @@ pub fn source(markdown: &str, options: &PdfOptions, assets: &HashMap<String, Vec
 #let smd-link = if smd-themed {{ color.mix((rgb("#202020"), 45%), (smd-accent, 55%)) }} else {{ rgb("#315d99") }}
 #let smd-highlight = if smd-themed {{ color.mix((smd-paper, 58%), (rgb("#f6c945"), 42%)) }} else {{ rgb("#fff2a8") }}
 "##, string(accent));
+    let mut pictures: Vec<_> = assets.iter().filter(|(name, _)| !is_font_asset(name))
+        .filter_map(|(name, bytes)| Some(format!("{}: {},", string(name), picture_size::picture_size(bytes)?.typst()))).collect();
+    pictures.sort_unstable();
+    let palette = format!("{palette}#let smd-margin = {}mm\n#let smd-pictures = ({})\n", options.margin, if pictures.is_empty() { ":".into() } else { pictures.concat() });
     // Typst collapses paragraph spacing against leading. Add leading so the
     // export control specifies the visible gap instead of disappearing below it.
     Ok(format!("#import \"/mitex/standard.typ\": scope as mitex-scope\n#let smd-math-scope = mitex-scope + (sect: sym.inter,)\n{palette}{doc_metadata}#set page(paper: {}, margin: {}mm, fill: smd-paper)\n#set text(font: ({}, \"Libertinus Serif\", \"New Computer Modern\"), size: {}pt)\n#set par(leading: {}em, spacing: {}em)\n{template}\n{body}", string(paper), options.margin, string(&options.font_family), options.font_size, options.line_height - 0.7, options.line_height - 0.7 + options.paragraph_spacing))
@@ -1917,10 +1988,9 @@ pub extern "system" fn Java_dev_supermd_studio_PdfEngine_export(
             let output: String = env.get_string(&output)?.into();
             let web_dir: String = env.get_string(&web_dir)?.into();
             let options: PdfOptions = serde_json::from_str(&options)?;
-            let mut assets = pdf_assets::load_referenced_assets(&markdown, std::path::Path::new(&asset_dir))?;
-            let web_dir = (!web_dir.is_empty()).then(|| std::path::Path::new(&web_dir));
-            let markdown = pdf_assets::inline_pictures(&markdown, web_dir, &mut assets)?;
-            std::fs::write(&output, export(&markdown, &options, &assets)?)?;
+            let assets = pdf_assets::load_referenced_assets(&markdown, std::path::Path::new(&asset_dir))?;
+            let mut web_picture = |source: &str| Ok((!web_dir.is_empty()).then(|| pdf_assets::cached_web_picture(std::path::Path::new(&web_dir), source)).flatten());
+            std::fs::write(&output, pdf_assets::export_note(&markdown, &options, assets, &mut web_picture, &|| false)?)?;
             Ok(())
         })();
         result.err().map(|e| format!("{e:#}")).unwrap_or_default()
