@@ -2737,6 +2737,12 @@ impl NoteView {
                 return;
             }
         }
+        // A press on a Live card's own surface gives it the arrows and
+        // leaves the caret out of its source; "Edit step Markdown" edits.
+        if kind != PaneKind::Reader && self.mode == Mode::Live && self.active_deck.is_some() {
+            cx.notify();
+            return;
+        }
         let offset = pane.layout.offset_at(&pane.page, at);
         // Showing a line's syntax moves its words, so a double or triple
         // click selects where the first click landed (GTK's `press_mark`).
