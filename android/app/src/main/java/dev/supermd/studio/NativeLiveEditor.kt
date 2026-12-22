@@ -1426,7 +1426,22 @@ internal class NativeLiveEditor(
         var after = at
         while (after < source.length && source[after].isWhitespace()) after++
         if (before < 0 || after >= source.length) return false
-        return LIST_ITEM.matchesAt(source, source.lastIndexOf('\n', before) + 1) && LIST_ITEM.matchesAt(source, source.lastIndexOf('\n', after) + 1)
+        return listItemAt(source, source.lastIndexOf('\n', before) + 1) && listItemAt(source, source.lastIndexOf('\n', after) + 1)
+    }
+
+    /**
+     * Whether the line at [start] opens a list item (`- `, `1. `). By hand:
+     * a regex is handed the whole note on every call, 9 ms of a scrolled frame.
+     */
+    private fun listItemAt(source: String, start: Int): Boolean {
+        fun space(at: Int) = at < source.length && (source[at] == ' ' || source[at] == '\t')
+        var at = start
+        while (space(at)) at++
+        if (at >= source.length) return false
+        if (source[at] in "-+*") return space(at + 1)
+        val digits = at
+        while (at < source.length && source[at].isDigit()) at++
+        return at > digits && at < source.length && (source[at] == '.' || source[at] == ')') && space(at + 1)
     }
 
     private fun afterProperties(layout: Parsed, source: String, at: Int): Boolean {
@@ -2085,7 +2100,6 @@ internal class NativeLiveEditor(
         const val CLUSTER_GAP = 400
         /** Span changes applied per frame while a scroll styles a new stretch. */
         const val SCROLL_CHUNK = 60
-        private val LIST_ITEM = Regex("[ \\t]*(?:[-+*]|\\d+[.)])[ \\t]")
         private val FOOTNOTE = Regex("\\[\\^[^\\]\\s]+\\]")
         /** Characters beyond the screen within which a card gets its view. */
         const val DECK_AHEAD = 1_500
