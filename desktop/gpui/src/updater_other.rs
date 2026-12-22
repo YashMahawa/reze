@@ -20,4 +20,10 @@ pub fn install(_staged: &Staged, _target: &Path) -> Result<(), String> {
     Err(String::new())
 }
 
+pub fn sound(_staged: &Staged) -> bool {
+    false
+}
+
+pub fn discard(_staged: &Staged) {}
+
 pub fn relaunch() {}

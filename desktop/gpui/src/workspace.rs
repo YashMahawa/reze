@@ -3003,8 +3003,7 @@ impl Workspace {
         let stage = updater.read(cx).stage.clone();
         let (message, action) = match stage {
             Stage::Available(latest) => (crate::i18n::trf("Reze {latest} is available.", &[("latest", &latest)]), Some(crate::i18n::tr("Download update"))),
-            Stage::Downloaded(latest) => (crate::i18n::trf("Reze {latest} is downloaded. Restart to install it.", &[("latest", &latest)]), Some(crate::i18n::tr("Restart to update"))),
-            Stage::Installed(latest) => (crate::i18n::trf("Reze {latest} is installed. Restart to use it.", &[("latest", &latest)]), Some(crate::i18n::tr("Restart to update"))),
+            Stage::Downloaded(latest) => (crate::i18n::trf("Reze {latest} is downloaded. Restart to install it.", &[("latest", &latest)]), Some(crate::i18n::tr("Install and restart"))),
             Stage::Failed(reason) => (reason, None),
             _ => return,
         };

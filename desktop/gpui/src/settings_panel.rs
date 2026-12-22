@@ -514,7 +514,7 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
     )
 }
 
-/// The AppImage's part of the Updates page: the two switches, where the
+/// The AppImage's part of the Updates page: the switch, where the
 /// update stands, and the button for the next step.
 fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, stage: crate::updater::Stage) -> AnyElement {
     use crate::updater::Stage;
@@ -527,23 +527,17 @@ fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, sta
         Stage::Available(latest) => Some(crate::i18n::trf("Reze {latest} is available.", &[("latest", latest)])),
         Stage::Downloading(latest, percent) => Some(format!("{} {percent}%", crate::i18n::trf("Downloading Reze {latest}…", &[("latest", latest)]))),
         Stage::Downloaded(latest) => Some(crate::i18n::trf("Reze {latest} is downloaded. Restart to install it.", &[("latest", latest)])),
-        Stage::Installing(latest) => Some(crate::i18n::trf("Installing Reze {latest}…", &[("latest", latest)])),
-        Stage::Installed(latest) => Some(crate::i18n::trf("Reze {latest} is installed. Restart to use it.", &[("latest", latest)])),
         Stage::Failed(reason) => Some(reason.clone()),
     };
-    let download = updater.clone();
-    let install = updater.clone();
+    let toggle = updater.clone();
     let mut column = div()
         .flex()
         .flex_col()
         .gap(px(10.0))
         .child(
-            SwitchTile::new("updates-auto-download", crate::i18n::tr("Download updates automatically"), crate::updater::auto_download()).in_card()
-                .on_change(move |on, _, cx| download.update(cx, |updater, cx| updater.set_auto_download(on, cx))),
-        )
-        .child(
-            SwitchTile::new("updates-auto-install", crate::i18n::tr("Install updates automatically"), crate::updater::auto_install()).in_card()
-                .on_change(move |on, _, cx| install.update(cx, |updater, cx| updater.set_auto_install(on, cx))),
+            SwitchTile::new("updates-automatic", crate::i18n::tr("Download and install updates automatically"), crate::updater::auto_update()).in_card()
+                .supporting(crate::i18n::tr("A downloaded version is installed when you close Reze."))
+                .on_change(move |on, _, cx| toggle.update(cx, |updater, cx| updater.set_auto_update(on, cx))),
         )
         .children(message.map(|message| div().child(message)));
     if matches!(stage, Stage::Available(_)) {
@@ -552,9 +546,9 @@ fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, sta
             updater.update(cx, |updater, cx| updater.download(cx));
         });
         column = column.child(div().ui_row().child(button));
-    } else if matches!(stage, Stage::Downloaded(_) | Stage::Installed(_)) {
+    } else if matches!(stage, Stage::Downloaded(_)) {
         let updater = updater.clone();
-        let button = crate::chrome::filled_button("updates-restart", "ArrowClockwise", crate::i18n::tr("Restart to update"), p, move |_, cx| {
+        let button = crate::chrome::filled_button("updates-restart", "ArrowClockwise", crate::i18n::tr("Install and restart"), p, move |_, cx| {
             updater.update(cx, |updater, cx| updater.restart(cx));
         });
         column = column.child(div().ui_row().child(button));

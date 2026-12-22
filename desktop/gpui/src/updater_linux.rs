@@ -171,6 +171,19 @@ fn install_with(key: &str, staged: &Staged, target: &Path) -> Result<(), String>
     update_core::replace_appimage(&staged.file, target, &expected)
 }
 
+/// The download still matches its signed checksum.
+pub fn sound(staged: &Staged) -> bool {
+    update_core::signed_digest(&key(), verify, &staged.sums, &staged.signature, &asset(&staged.version))
+        .is_ok_and(|expected| update_core::sha256_file(&staged.file).is_ok_and(|digest| digest == expected))
+}
+
+/// Delete a download that will not be installed (only ever our own files).
+pub fn discard(staged: &Staged) {
+    if staged.file.file_name().is_some_and(|name| name.to_string_lossy().starts_with(PREFIX)) {
+        let _ = std::fs::remove_file(&staged.file);
+    }
+}
+
 /// Start the AppImage again once this process has gone.
 pub fn relaunch() {
     let Some(target) = target() else { return };

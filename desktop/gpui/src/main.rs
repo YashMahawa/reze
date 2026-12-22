@@ -271,6 +271,8 @@ fn main() {
         cx.on_app_quit(|_| {
             // Every window's tabs, before the windows are torn down.
             crate::session_store::quit();
+            // A downloaded update goes in now that every note is answered for.
+            updater::install_on_quit();
             reze_services::cloud_mcp::shutdown();
             reze_services::agent_bridge::stop();
             // Running cells, pip and installs end with their helpers.

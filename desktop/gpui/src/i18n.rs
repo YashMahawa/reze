@@ -223,12 +223,11 @@ mod tests {
         "Could not save the setting. {error}",
         "Close the notes in this folder before renaming it.",
         "Download update",
-        "Restart to update",
-        "Download updates automatically",
-        "Install updates automatically",
+        "Install and restart",
+        "Download and install updates automatically",
+        "A downloaded version is installed when you close Reze.",
         "Reze {latest} is downloaded. Restart to install it.",
         "Reze {latest} has no update for this build yet.",
-        "Installing Reze {latest}…",
         "Reze cannot replace {path}: it is read-only.",
     ];
 
