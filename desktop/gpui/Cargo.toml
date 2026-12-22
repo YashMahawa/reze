@@ -70,6 +70,11 @@ wl-clipboard-rs = "0.9.5"
 ring = "0.17"
 
 
+# Vendored for `Primitive::Backdrop` (backdrop blur), which gpui 0.3.0 lacks.
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
+
 [profile.dev]
 debug = 0
 
