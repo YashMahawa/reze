@@ -165,6 +165,9 @@ pub struct Paragraph {
     /// A label column: past the first piece the line goes on at least this
     /// far in, so the values of label rows line up (the properties card).
     pub label: f32,
+    /// This many leading pieces are a list marker: it hangs left of
+    /// `indent`, where the text and its wrapped lines start (0: none).
+    pub hang: usize,
 }
 
 /// A laid-out fragment: text or a box at `x` on its line.
@@ -378,7 +381,12 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     let mut atoms: Vec<Atom> = Vec::new();
     // How many atoms the label (the first piece) became.
     let mut label_atoms = 0;
+    // How many atoms the hanging marker became.
+    let mut hang_atoms = 0;
     for (piece_index, piece) in paragraph.pieces.iter().enumerate() {
+        if piece_index == paragraph.hang {
+            hang_atoms = atoms.len();
+        }
         if piece_index == 1 && paragraph.label > 0.0 {
             label_atoms = atoms.len();
             if let Some(last) = atoms.last_mut() {
@@ -471,8 +479,18 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     // 2. Fill lines greedily.
     let mut lines: Vec<Line> = Vec::new();
     let mut current: Vec<Fragment> = Vec::new();
-    let mut x = paragraph.first_indent;
-    let mut line_start = paragraph.first_indent;
+    let (first_indent, indent) = if paragraph.hang == 0 {
+        (paragraph.first_indent, paragraph.indent)
+    } else {
+        if paragraph.hang >= paragraph.pieces.len() {
+            hang_atoms = atoms.len();
+        }
+        let marker: f32 = atoms[..hang_atoms].iter().map(|atom| atom.width).sum();
+        let (first, wrapped) = crate::hang::hanging(f64::from(paragraph.indent), f64::from(marker));
+        (first as f32, wrapped as f32)
+    };
+    let mut x = first_indent;
+    let mut line_start = first_indent;
     let mut pending: Vec<Atom> = Vec::new();
     let mut pending_width = 0.0f32;
     let flush_line = |current: &mut Vec<Fragment>, lines: &mut Vec<Line>| {
@@ -497,18 +515,18 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
         let hanging = if space { pending.last().map_or(0.0, |a| kind_trailing_space(&a.kind)) } else { 0.0 };
         if x + pending_width - hanging > limit && x > line_start + 0.5 {
             flush_line(&mut current, &mut lines);
-            x = paragraph.indent;
-            line_start = paragraph.indent;
+            x = indent;
+            line_start = indent;
         }
         if x + pending_width - hanging > limit && pending.len() == 1 && matches!(pending[0].kind, FragmentKind::Text { .. }) {
             // A word wider than the line: cut it by characters.
             let atom = pending.pop().unwrap();
             let level = atom.level;
-            for piece in split_long(atom.width, atom.source, atom.kind, atom.link, limit - x, limit - paragraph.indent) {
+            for piece in split_long(atom.width, atom.source, atom.kind, atom.link, limit - x, limit - indent) {
                 if x + piece.width > limit + 0.5 && x > line_start + 0.5 {
                     flush_line(&mut current, &mut lines);
-                    x = paragraph.indent;
-                    line_start = paragraph.indent;
+                    x = indent;
+                    line_start = indent;
                 }
                 current.push(Fragment { x, level, ..piece });
                 x += current.last().map_or(0.0, |f| f.width);

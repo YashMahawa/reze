@@ -473,7 +473,7 @@ fn moved(old: &Range<usize>, new: &Range<usize>, delta: isize) -> bool {
 
 fn same_paragraph(a: &Paragraph, b: &Paragraph, delta: isize) -> bool {
     a.leading == b.leading && a.align == b.align && a.first_indent == b.first_indent && a.indent == b.indent
-        && a.empty_size == b.empty_size && a.label == b.label && a.pieces.len() == b.pieces.len()
+        && a.empty_size == b.empty_size && a.label == b.label && a.hang == b.hang && a.pieces.len() == b.pieces.len()
         && a.pieces.iter().zip(&b.pieces).all(|(a, b)| same_piece(a, b, delta))
 }
 

@@ -551,6 +551,7 @@ mod tests {
 
     fn paragraph_print(paragraph: &Paragraph) -> String {
         let mut out = format!("[{} {:?} {} {} {} {}]", paragraph.leading, paragraph.align, paragraph.first_indent, paragraph.indent, paragraph.empty_size, paragraph.label);
+        out += &format!("<{}>", paragraph.hang);
         for piece in &paragraph.pieces {
             out.push_str(&match piece {
                 Piece::Text { text, source, look, replaced, link } => format!(" T({text:?} {source:?} {look:?} {replaced} {link:?})"),

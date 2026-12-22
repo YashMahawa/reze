@@ -977,7 +977,7 @@ fn properties_card(builder: &mut Builder, properties: &crate::properties::Proper
 }
 
 fn para(pieces: Vec<Piece>, leading: f32, size: f32) -> Paragraph {
-    Paragraph { pieces, leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: size, label: 0.0 }
+    Paragraph { pieces, leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: size, label: 0.0, hang: 0 }
 }
 
 /// A run's look: marks, code, links, sub/superscript.

@@ -95,6 +95,27 @@ pub fn build(text: &str, flavor: Flavor, active: Range<usize>, cx: &mut Context)
     page
 }
 
+/// The bytes of the list marker (and its space) that `bare` starts with.
+fn list_marker_end(bare: &str) -> Option<usize> {
+    let bytes = bare.as_bytes();
+    let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+    let sign = match bytes.get(digits) {
+        Some(b'-' | b'*' | b'+') if digits == 0 => 1,
+        Some(b'.' | b')') if (1..=9).contains(&digits) => digits + 1,
+        _ => return None,
+    };
+    matches!(bytes.get(sign), Some(b' ' | b'\t')).then_some(sign + 1)
+}
+
+#[test]
+fn list_markers_end_after_their_space() {
+    assert_eq!(list_marker_end("1. one"), Some(3));
+    assert_eq!(list_marker_end("12) two"), Some(4));
+    assert_eq!(list_marker_end("- [ ] task"), Some(2));
+    assert_eq!(list_marker_end("**bold**"), None);
+    assert_eq!(list_marker_end("1.5 volts"), None);
+}
+
 /// `build` for the lines of `part` alone: from a line's start to the start
 /// of a later line (or the note's end). The part is parsed on its own, so
 /// it must be one `crate::incremental::part_starts` cuts, where parsing
@@ -312,7 +333,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             continue;
         }
         let mut rows = Vec::new();
-        let mut paragraph = Paragraph { pieces: Vec::new(), leading: cx.leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: em, label: 0.0 };
+        let mut paragraph = Paragraph { pieces: Vec::new(), leading: cx.leading, align: TextAlign::Left, first_indent: 0.0, indent: 0.0, empty_size: em, label: 0.0, hang: 0 };
         let mut base = if flavor == Flavor::Source { cx.mono(0.8) } else { cx.body() };
         let mut above = 0.0;
         let mut below = 0.0;
@@ -399,6 +420,18 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             cuts.push(range.start);
             cuts.push(range.end);
         }
+        // A list marker that stays as text (a number, or any marker shown
+        // at the caret) hangs, so its words start at the list's column.
+        let hang_end = (flavor == Flavor::Live
+            && bullets_here.len() <= 1
+            && (is_active || bullets_here.is_empty())
+            && line_spans.iter().any(|s| matches!(s.style, LiveStyle::ListItem(..))))
+        .then(|| {
+            let bare = line_text.trim_start_matches([' ', '\t', '>']);
+            list_marker_end(bare).map(|end| line.start + line_text.len() - bare.len() + end)
+        })
+        .flatten();
+        cuts.extend(hang_end);
         cuts.retain(|at| text.is_char_boundary(*at));
         cuts.sort_unstable();
         cuts.dedup();
@@ -502,6 +535,10 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             }
         } else if prefix > 0 {
             paragraph.indent = em * 0.55 * text[line.start..line.start + prefix].chars().count() as f32;
+        }
+        if let Some(end) = hang_end {
+            paragraph.hang = paragraph.pieces.iter().take_while(|piece| piece.source().end <= end).count();
+            paragraph.indent = NEST * k;
         }
         // A callout's title line leaves room for its icon.
         if flavor == Flavor::Live && line_spans.iter().any(|s| s.style == LiveStyle::CalloutTitle) {
