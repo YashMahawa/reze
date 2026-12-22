@@ -550,6 +550,11 @@ impl TextSystem {
         }
     }
 
+    /// Reze: forget the bounds of glyphs that left the atlas.
+    pub(crate) fn retain_raster_bounds(&self, mut keep: impl FnMut(&RenderGlyphParams) -> bool) {
+        self.raster_bounds.write().retain(|params, _| keep(params));
+    }
+
     pub(crate) fn rasterize_glyph_with_bounds(
         &self,
         params: &RenderGlyphParams,
@@ -793,7 +798,7 @@ impl WindowTextSystem {
             "text argument should not contain newlines"
         );
 
-        let mut decoration_runs = SmallVec::<[DecorationRun; 32]>::new();
+        let mut decoration_runs = SmallVec::<[DecorationRun; 1]>::new();
         for run in runs {
             if let Some(last_run) = decoration_runs.last_mut()
                 && last_run.color == run.color

@@ -1452,26 +1452,83 @@ const MAX_GLYPH_CACHE_ENTRIES: usize = 16_384;
 struct CachedGlyph {
     raster_bounds: Bounds<DevicePixels>,
     tile: Option<AtlasTile>,
+    /// The sweep that last saw it painted.
+    seen: u32,
 }
+
+/// Reze: glyph tiles added since the last sweep before the next one.
+const GLYPH_SWEEP_BYTES: usize = 8 * 1024 * 1024;
 
 /// Foreground-only cache for glyph raster bounds and atlas tiles.
 ///
 /// Every entry in the cache is valid; the window clears it on scale-factor
 /// changes or when [`PlatformAtlas::take_glyphs_invalidated`] reports that the
 /// atlas was cleared or glyph tiles were removed.
+///
+/// Reze: the atlas itself never dropped a glyph, so every size a zoom passes
+/// through stayed on the GPU for good (32 MB a zoom in and out). Once enough
+/// was added, one frame is painted whole (no cached view), and the glyphs
+/// and icons it did not use leave the atlas.
 struct WindowGlyphCache {
     entries: FxHashMap<RenderGlyphParams, CachedGlyph>,
+    sweep: u32,
+    sweeping: bool,
+    sweep_wanted: bool,
+    added_bytes: usize,
+    swept_svgs: FxHashSet<RenderSvgParams>,
 }
 
 impl WindowGlyphCache {
     fn new() -> Self {
         Self {
             entries: FxHashMap::default(),
+            sweep: 0,
+            sweeping: false,
+            sweep_wanted: false,
+            added_bytes: 0,
+            swept_svgs: Default::default(),
         }
     }
 
     fn clear(&mut self) {
         self.entries.clear();
+    }
+
+    fn sweep_due(&self) -> bool {
+        self.sweep_wanted || self.added_bytes > GLYPH_SWEEP_BYTES
+    }
+
+    fn begin_sweep(&mut self) {
+        self.sweep = self.sweep.wrapping_add(1);
+        self.sweeping = true;
+        self.sweep_wanted = false;
+        self.swept_svgs.clear();
+    }
+
+    /// After a frame painted without cached views: only what it used stays.
+    fn end_sweep(&mut self, text_system: &WindowTextSystem, sprite_atlas: &dyn PlatformAtlas) {
+        if !mem::take(&mut self.sweeping) {
+            return;
+        }
+        self.added_bytes = 0;
+        let sweep = self.sweep;
+        self.entries.retain(|_, glyph| glyph.seen == sweep);
+        let svgs = mem::take(&mut self.swept_svgs);
+        let entries = &self.entries;
+        sprite_atlas.remove_where(&mut |key| match key {
+            AtlasKey::Glyph(params) => !entries.contains_key(params),
+            AtlasKey::Svg(params) => !svgs.contains(params),
+            AtlasKey::Image(_) => false,
+        });
+        // The entries kept are exactly the tiles kept.
+        sprite_atlas.take_glyphs_invalidated();
+        text_system.retain_raster_bounds(|params| entries.contains_key(params));
+    }
+
+    fn note_svg(&mut self, params: &RenderSvgParams) {
+        if self.sweeping {
+            self.swept_svgs.insert(params.clone());
+        }
     }
 
     fn resolve_glyph(
@@ -1480,7 +1537,8 @@ impl WindowGlyphCache {
         text_system: &WindowTextSystem,
         sprite_atlas: &Arc<dyn PlatformAtlas>,
     ) -> Result<(Bounds<DevicePixels>, Option<AtlasTile>)> {
-        if let Some(&entry) = self.entries.get(&params) {
+        if let Some(entry) = self.entries.get_mut(&params) {
+            entry.seen = self.sweep;
             return Ok((entry.raster_bounds, entry.tile));
         }
 
@@ -1498,14 +1556,24 @@ impl WindowGlyphCache {
             Some(tile)
         };
 
-        if self.entries.len() >= MAX_GLYPH_CACHE_ENTRIES {
+        // A sweep keeps what it saw by these entries, so not during one.
+        if self.entries.len() >= MAX_GLYPH_CACHE_ENTRIES && !self.sweeping {
             self.entries.clear();
+        }
+        if let Some(tile) = &tile {
+            let pixels = tile.bounds.size.width.0.max(0) as usize
+                * tile.bounds.size.height.0.max(0) as usize;
+            self.added_bytes += match tile.texture_id.kind {
+                crate::AtlasTextureKind::Monochrome => pixels,
+                _ => pixels * 4,
+            };
         }
         self.entries.insert(
             params,
             CachedGlyph {
                 raster_bounds,
                 tile,
+                seen: self.sweep,
             },
         );
         Ok((raster_bounds, tile))
@@ -3037,6 +3105,15 @@ impl Window {
         }
     }
 
+    /// Reze: paint the next frame whole and drop the glyphs it does not use
+    /// from the atlas, after something that drew many sizes (a zoom).
+    pub fn trim_glyphs(&mut self) {
+        if self.glyph_cache.added_bytes > 0 {
+            self.glyph_cache.sweep_wanted = true;
+            self.refresh();
+        }
+    }
+
     /// Close this window.
     pub fn remove_window(&mut self) {
         self.removed = true;
@@ -4241,6 +4318,10 @@ impl Window {
             } else if self.sprite_atlas.take_glyphs_invalidated() {
                 self.glyph_cache.clear();
             }
+            if self.glyph_cache.sweep_due() {
+                self.refreshing = true;
+                self.glyph_cache.begin_sweep();
+            }
             self.draw_roots(cx);
             #[cfg(feature = "profiler")]
             {
@@ -4296,6 +4377,8 @@ impl Window {
         self.scene_animation_interval
             .set(self.rendered_frame.scene.animation_frame_interval());
         self.next_frame.clear();
+        self.glyph_cache
+            .end_sweep(&self.text_system, self.sprite_atlas.as_ref());
         self.image_atlas_cache.finish_frame(
             self.sprite_atlas.as_ref(),
             &self.rendered_frame.painted_images,
@@ -5898,6 +5981,7 @@ impl Window {
         else {
             return Ok(());
         };
+        self.glyph_cache.note_svg(&params);
         let content_mask = self.snapped_content_mask();
         let svg_bounds = Bounds {
             origin: bounds.center()

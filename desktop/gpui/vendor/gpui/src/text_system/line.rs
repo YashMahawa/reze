@@ -46,7 +46,9 @@ pub struct ShapedLine {
     pub(crate) layout: Arc<LineLayout>,
     /// The text that was shaped for this line.
     pub text: SharedString,
-    pub(crate) decoration_runs: SmallVec<[DecorationRun; 32]>,
+    // Reze: one inline, not 32 (3 KB). Reze keeps a shaped line per word, nearly
+    // all with a single run.
+    pub(crate) decoration_runs: SmallVec<[DecorationRun; 1]>,
 }
 
 impl ShapedLine {
