@@ -8,12 +8,31 @@ pub fn svg(language: &str, source: &str, look: &Look) -> Option<String> {
         return Some(svg);
     }
     Some(match look.mode {
+        // As GTK: Mermaid is already drawn in the theme's colours. Only a
+        // diagram that picks its own fills needs its labels checked.
+        Mode::Auto if !colours_itself(source) => svg,
         Mode::Auto => crate::svg_theme::adapt(&svg, look.paper, look.ink, false)
             .and_then(|adapted| replace_labels(&svg, &adapted))
             .unwrap_or(svg),
         Mode::Monochrome => themed(&svg, look),
         _ => svg,
     })
+}
+
+/// Whether the diagram's source sets colours of its own.
+fn colours_itself(source: &str) -> bool {
+    source
+        .split(['\n', ';'])
+        .any(|line| ["style ", "classDef ", "%%{"].iter().any(|word| line.trim_start().starts_with(word)))
+}
+
+#[test]
+fn a_plain_mermaid_diagram_keeps_the_themes_label_colour() {
+    let look = Look::new([27, 18, 18], [255, 181, 175], true);
+    let source = "flowchart LR\n A[Start] --> B[Finish]";
+    assert_eq!(svg("mermaid", source, &look), crate::visual_core::svg("mermaid", source, &look));
+    assert!(colours_itself("flowchart LR; style A fill:#fff"));
+    assert!(!colours_itself("flowchart LR\n A[styled] --> B"));
 }
 
 /// Mermaid already styles its paths and markers for the current page.
