@@ -1588,8 +1588,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         muted: palette.muted,
         dot: Palette::alpha(palette.outline, 0.5),
         on_primary: palette.on_primary,
-        tonal: palette.secondary_container,
-        on_tonal: palette.on_secondary_container,
+        // Previous is filled like Next whenever it can be pressed.
+        tonal: palette.primary,
+        on_tonal: palette.on_primary,
         disabled: palette.text,
         dots: presenting,
         em,

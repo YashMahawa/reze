@@ -72,7 +72,13 @@ impl Workspace {
             let place = view.path.as_ref().map_or_else(|| view.title(), |path| path.display().to_string());
             let tip = SharedString::from(tab_tip(&place, conflicted));
             let menu = tab.clone();
-            let drag = DraggedTab { view: tab.clone(), title: SharedString::from(title.clone()), ink: p.on_secondary_container, fill: p.secondary_container, home: None, grab: 0.0 };
+            // A light theme's container colour all but vanishes into its bar.
+            let (pill, pill_ink) = if p.surface.l > 0.5 {
+                (p.surface.blend(Palette::alpha(p.primary, 0.3)), p.text)
+            } else {
+                (p.secondary_container, p.on_secondary_container)
+            };
+            let drag = DraggedTab { view: tab.clone(), title: SharedString::from(title.clone()), ink: pill_ink, fill: pill, home: None, grab: 0.0 };
             let weak = cx.entity().downgrade();
             strip = strip.child(
                 div()
@@ -92,7 +98,7 @@ impl Workspace {
                     .min_w(px(180.0))
                     .justify_between()
                     .rounded_full()
-                    .when(active, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
+                    .when(active, |d| d.bg(pill).text_color(pill_ink))
                     .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                     .cursor_pointer()
                     .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into())
@@ -129,7 +135,7 @@ impl Workspace {
                             .justify_center()
                             .rounded_full()
                             .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
-                            .child(svg().path("icons/X.svg").size(px(16.0)).text_color(if active { p.on_secondary_container } else { p.text }))
+                            .child(svg().path("icons/X.svg").size(px(16.0)).text_color(if active { pill_ink } else { p.text }))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 this.close_tab(index, window, cx)

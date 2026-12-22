@@ -1068,7 +1068,8 @@ fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> St
     let prev = shape(back.into(), nav.on_tonal);
     let next = shape(on.into(), nav.on_primary);
     let height = STEP_HEIGHT * k;
-    let wide = if nav.dots { height } else { height * STEP_WIDE };
+    // One button shape in the page and presented.
+    let wide = height * STEP_WIDE;
     // Previous and Next are one size, with the counter centred between them.
     let room = (width - 2.0 * wide - 24.0 * k).max(0.0);
     let (prev_rect, next_rect) = if rtl {
