@@ -58,7 +58,7 @@ impl Workspace {
             let place = view.path.as_ref().map_or_else(|| view.title(), |path| path.display().to_string());
             let tip = SharedString::from(tab_tip(&place, conflicted));
             let menu = tab.clone();
-            let drag = DraggedTab { view: tab.clone(), title: SharedString::from(title.clone()), ink: p.on_secondary_container, fill: p.secondary_container };
+            let drag = DraggedTab { view: tab.clone(), title: SharedString::from(title.clone()), ink: p.on_secondary_container, fill: p.secondary_container, home: None };
             let weak = cx.entity().downgrade();
             strip = strip.child(
                 div()
@@ -80,9 +80,10 @@ impl Workspace {
                     .cursor_pointer()
                     .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into())
                     .key_focus_keeping(p.primary)
-                    .on_drag(drag, move |drag, _, _, cx| {
+                    .on_drag(drag, move |drag, _, window, cx| {
                         let _ = weak.update(cx, |this, _| this.dragging = (!this.modal_open()).then(|| drag.view.clone()));
-                        cx.new(|_| drag.clone())
+                        let home = Some(window.window_handle().window_id());
+                        cx.new(|_| DraggedTab { home, ..drag.clone() })
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.activate(index, window, cx)))
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx)))

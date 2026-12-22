@@ -122,13 +122,25 @@ impl Palette {
     fn soften(&mut self, value: &Value) {
         let custom = value["theme"]["variants"].is_object();
         if theme::accent(value) == "red" && !custom {
-            self.surface = color(0xfbf8f5);
-            self.surface_low = color(0xf4efeb);
-            self.surface_high = color(0xece4df);
-            self.outline = color(0xddd0ca);
-            self.code_bg = color(0xf3eeea);
-            self.code_border = color(0xe5dad4);
-            self.secondary_container = color(0xf6dcd6);
+            // Warm cream rather than pink or white.
+            self.surface = color(0xf5ece3);
+            self.surface_low = color(0xeee2d8);
+            self.surface_high = color(0xe6d6ca);
+            self.outline = color(0xd3c1b6);
+            self.code_bg = color(0xece1d8);
+            self.code_border = color(0xdccbc0);
+            self.secondary_container = color(0xf3d3cb);
+            self.selection = Self::alpha(self.primary, selection_alpha(self.surface, self.primary, self.text));
+        } else if !custom && self.surface.l > 0.94 {
+            // A near-white paper takes its theme's colour: the page a clear
+            // tint, the bars and cards a step deeper.
+            let (paper, deep, ink) = (self.surface, self.surface_high, self.text);
+            let shade = |under: Hsla, tint: f32, dim: f32| under.blend(Self::alpha(deep, tint)).blend(Self::alpha(ink, dim));
+            self.surface = shade(paper, 0.45, 0.025);
+            self.surface_low = shade(self.surface_low, 0.6, 0.03);
+            self.surface_high = shade(deep, 0.0, 0.05);
+            self.code_bg = shade(paper, 0.75, 0.025);
+            self.code_border = shade(deep, 0.0, 0.09);
             self.selection = Self::alpha(self.primary, selection_alpha(self.surface, self.primary, self.text));
         }
         for ink in [&mut self.text, &mut self.heading, &mut self.code_text] {

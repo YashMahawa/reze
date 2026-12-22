@@ -20,7 +20,7 @@ impl AssetSource for Assets {
 
 #[test]
 fn bundled_icons_paint_at_multiple_pixel_densities() {
-    for required in ["Minus", "Plus", "Export", "SidebarClosed", "GearSix", "X", "File", "MagnifyingGlass", "More"] {
+    for required in ["Minus", "Plus", "Export", "SidebarClosed", "GearSix", "X", "File", "MagnifyingGlass", "More", "ArrowBack", "ArrowForward", "CaretDown", "ContentCopy"] {
         assert!(Assets.load(&format!("icons/{required}.svg")).unwrap().is_some(), "{required}");
     }
     for &(name, bytes) in ICONS {

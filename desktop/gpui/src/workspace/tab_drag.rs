@@ -27,11 +27,16 @@ pub(super) struct DraggedTab {
     pub(super) title: SharedString,
     pub(super) ink: Hsla,
     pub(super) fill: Hsla,
+    /// The window it is dragged from: GPUI would draw it in every window,
+    /// and leave a stale copy in the others.
+    pub(super) home: Option<gpui::WindowId>,
 }
 
 impl Render for DraggedTab {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let elsewhere = self.home.is_some_and(|home| home != window.window_handle().window_id());
         div()
+            .when(elsewhere, |d| d.invisible())
             .flex()
             .items_center()
             .h(px(44.0))
