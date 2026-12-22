@@ -96,8 +96,11 @@ jobs:
             -e CARGO_TARGET_DIR=/target -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
             reze-gpui-builder sh -ec '
               sh packaging/linux/gpui/build.sh /tmp/bin
-              for kind in tarball deb appimage rpm-spec pkgbuild flatpak; do
+              for kind in tarball deb appimage; do
                 python3 packaging/linux/package.py "$kind" --out dist/linux --app /tmp/bin/reze
+              done
+              for kind in rpm-spec pkgbuild flatpak; do
+                python3 packaging/linux/package.py "$kind" --out dist/linux
               done'
           sudo chown -R "$USER" dist .cache
           mkdir appimage && mv dist/linux/*.AppImage appimage/

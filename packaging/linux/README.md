@@ -151,8 +151,11 @@ In the builder image, from the repository root:
 docker build -t reze-gpui-builder packaging/linux/gpui
 docker run --rm -v "$PWD:/src" -w /src reze-gpui-builder sh -ec '
   sh packaging/linux/gpui/build.sh /tmp/bin
-  for kind in tarball deb appimage rpm-spec pkgbuild flatpak; do
+  for kind in tarball deb appimage; do
     python3 packaging/linux/package.py $kind --out dist/linux --app /tmp/bin/reze
+  done
+  for kind in rpm-spec pkgbuild flatpak; do
+    python3 packaging/linux/package.py $kind --out dist/linux
   done'
 ```
 
