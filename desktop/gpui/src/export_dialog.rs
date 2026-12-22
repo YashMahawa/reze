@@ -220,7 +220,7 @@ impl ExportDialog {
     /// A switch in its row; what it does is told on hover.
     fn switch(&self, id: &'static str, title: &'static str, about: &'static str, on: bool, set: impl Fn(&mut Self, bool) + 'static, cx: &mut Context<Self>) -> gpui::Div {
         let weak = cx.entity().downgrade();
-        let control = gpui_material_components::Switch::new(id, title, on).on_change(move |next, _, cx| {
+        let control = gpui_material_components::Switch::new(id, title, on).show_label(false).on_change(move |next, _, cx| {
             let _ = weak.update(cx, |this, cx| {
                 set(this, next);
                 cx.notify();

@@ -41,7 +41,10 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
     let page = workspace.settings_page();
     let compact = window.viewport_size().width < crate::theme::ui(900.0);
     let mut nav = div().id("settings-nav").overflow_y_scroll()
-        .w(if compact { px(72.0) } else { crate::theme::ui(272.0) }).flex_none().h_full().flex().flex_col().gap(px(2.0)).p(px(if compact { 10.0 } else { 14.0 })).bg(p.surface_low);
+        .w(if compact { px(72.0) } else { crate::theme::ui(272.0) }).flex_none().h_full().flex().flex_col().gap(px(2.0)).p(px(if compact { 10.0 } else { 14.0 })).bg(p.surface_low)
+        // The dialog clips squarely, so the pane rounds its own corners.
+        .when(!crate::i18n::rtl(), |d| d.rounded_l(px(27.0)))
+        .when(crate::i18n::rtl(), |d| d.rounded_r(px(27.0)));
     if !compact {
         nav = nav.child(div().flex_none().px(px(14.0)).pt(px(4.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child(crate::i18n::tr("Settings")));
     }
