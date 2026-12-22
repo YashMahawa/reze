@@ -511,7 +511,9 @@ internal class NativeLiveEditor(
                     else want(Indent(0, (18 * density).toInt(), look, bar = true), item.start, item.end)
                 "calloutEdge" -> Unit
                 "headingRule" -> Unit
-                "blank" -> want(Blank(), item.start, item.end)
+                // Read puts no gap between list items, nor extra under the front matter card.
+                "blank" -> if (!onCaretLine(item.start, item.start) && (betweenItems(source, item.start) || afterProperties(layout, source, item.start)))
+                    want(Hidden(fold = true, extra = leading), item.start, item.end) else want(Blank(), item.start, item.end)
                 "rule" -> if (!onCaretLine(item.start, item.end)) { want(Rule(look), item.start, item.end); drawnRanges += item.start until item.end }
                 "callout", "quoteCard" -> Unit
                 "properties" -> {
@@ -632,7 +634,7 @@ internal class NativeLiveEditor(
             if (onCaretLine(start, end) || viewed(start) || inFence(start)) return@forEach
             want(Hidden(), start + 1, start + 2)
             if (end < source.length && source[end] == ':' && (start == 0 || source[start - 1] == '\n')) want(Hidden(), end, end + 1)
-            else want(Faint(look.accent), start, end)
+            else want(Faint(look.accent, underline = true), start, end)
         }
         layout.markers.forEach { item ->
             if (sourceMode) { if (valid(item.start, item.end)) want(Faint(sourceInk(look.dark).marker), item.start, item.end) }
@@ -927,6 +929,8 @@ internal class NativeLiveEditor(
             val start = content.getSpanStart(span); val end = content.getSpanEnd(span)
             val first = layout.getLineForOffset(start); val last = layout.getLineForOffset(end)
             for (line in first..last) {
+                // Folded away under a card or picture: nothing to tint.
+                if (layout.getLineBottom(line) - layout.getLineTop(line) < textSize / 2) continue
                 val from = if (line == first) layout.getPrimaryHorizontal(start) else layout.getLineLeft(line)
                 val to = if (line == last) layout.getPrimaryHorizontal(end) else layout.getLineRight(line)
                 val baseline = totalPaddingTop + layout.getLineBaseline(line)
@@ -1336,6 +1340,21 @@ internal class NativeLiveEditor(
         return true
     }
 
+    /** Whether the blank line at [at] parts two list items. */
+    private fun betweenItems(source: String, at: Int): Boolean {
+        var before = at - 1
+        while (before >= 0 && source[before].isWhitespace()) before--
+        var after = at
+        while (after < source.length && source[after].isWhitespace()) after++
+        if (before < 0 || after >= source.length) return false
+        return LIST_ITEM.matchesAt(source, source.lastIndexOf('\n', before) + 1) && LIST_ITEM.matchesAt(source, source.lastIndexOf('\n', after) + 1)
+    }
+
+    private fun afterProperties(layout: Parsed, source: String, at: Int): Boolean {
+        val end = layout.styles.firstOrNull { it.kind == "properties" }?.end ?: return false
+        return at >= end && end <= source.length && source.substring(end, at.coerceAtMost(source.length)).isBlank()
+    }
+
     private fun foldAtTap(x: Float, y: Float): Boolean {
         val layout = layout ?: return false
         if (foldable.isEmpty()) return false
@@ -1668,9 +1687,9 @@ internal class NativeLiveEditor(
         }
     }
 
-    private class Faint(val color: Int) : android.text.style.CharacterStyle(), LiveMark {
-        override val key = "f$color"
-        override fun updateDrawState(paint: TextPaint) { paint.color = color }
+    private class Faint(val color: Int, val underline: Boolean = false) : android.text.style.CharacterStyle(), LiveMark {
+        override val key = "f$color$underline"
+        override fun updateDrawState(paint: TextPaint) { paint.color = color; if (underline) paint.isUnderlineText = true }
     }
 
     /**
@@ -1959,6 +1978,7 @@ internal class NativeLiveEditor(
         const val CLUSTER_GAP = 400
         /** Span changes applied per frame while a scroll styles a new stretch. */
         const val SCROLL_CHUNK = 60
+        private val LIST_ITEM = Regex("[ \\t]*(?:[-+*]|\\d+[.)])[ \\t]")
         private val FOOTNOTE = Regex("\\[\\^[^\\]\\s]+\\]")
         /** Characters beyond the screen within which a card gets its view. */
         const val DECK_AHEAD = 1_500
