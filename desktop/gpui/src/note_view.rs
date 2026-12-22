@@ -1167,6 +1167,10 @@ impl NoteView {
         if menu.kind == PaneKind::Reader {
             note.push(("ctx-live".into(), tr("Edit in Live").into(), false, Some(Box::new(|_, window, cx| window.dispatch_action(Box::new(crate::actions::ModeLive), cx)))));
         }
+        // Unsaved edits are kept as a recovered copy first.
+        if self.path.is_some() {
+            note.push(("ctx-reload".into(), tr("Reload from disk").into(), false, Some(Box::new(|view, _, cx| view.reload_from_disk(cx)))));
+        }
         sections.push(note);
         if menu.tools {
             sections.retain(|rows| rows.iter().any(|(id, ..)| id.to_string().starts_with("ctx-table")));
