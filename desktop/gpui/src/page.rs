@@ -1696,11 +1696,18 @@ impl PageLayout {
 
     /// Rectangles (page coordinates) covering `range`.
     pub fn range_rects(&self, page: &Page, range: Range<usize>) -> Vec<(f32, f32, f32, f32)> {
+        self.range_rects_in(page, range, 0..self.items.len())
+    }
+
+    /// The same, looking only at `items`: painting passes those on screen,
+    /// so a mark costs no more in a long note.
+    pub fn range_rects_in(&self, page: &Page, range: Range<usize>, items: Range<usize>) -> Vec<(f32, f32, f32, f32)> {
         let mut out = Vec::new();
         if range.is_empty() {
             return out;
         }
-        for (index, placed) in self.items.iter().enumerate() {
+        for index in items {
+            let placed = &self.items[index];
             let item = &page.items[index];
             if item.source.end < range.start || item.source.start > range.end {
                 continue;
