@@ -4911,13 +4911,16 @@ impl Element for PageElement {
             if preview.is_none() || current.is_none_or(|key| key.revision != view.revision) {
                 if let Some(seen) = view.prepare(kind, column, window, _cx) { view.watch_pictures(seen, _cx); }
             }
-            if view.presenter_owner.is_some() && view.fit_presenter && view.stage.0 && preview.is_none() {
+            // Shrunk to fit before anything is painted, so the slide is
+            // seen at one size only.
+            while view.presenter_owner.is_some() && view.fit_presenter && view.stage.0 && preview.is_none() {
                 let room = f32::from(bounds.size.height) - 2.0 * TOP_PAD;
                 let fitted = decks::fit(view.zoom, view.reader.layout.height - view.reader.layout.stretch, room);
-                if fitted < view.zoom {
-                    view.zoom = fitted;
-                    window.request_animation_frame();
+                if fitted >= view.zoom {
+                    break;
                 }
+                view.zoom = fitted;
+                if let Some(seen) = view.prepare(kind, column, window, _cx) { view.watch_pictures(seen, _cx); }
             }
             if view.presenter_owner.is_some() && preview.is_none() {
                 let room = (f32::from(bounds.size.height) - 2.0 * TOP_PAD) / magnify(view.zoom);
