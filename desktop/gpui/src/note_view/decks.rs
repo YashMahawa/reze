@@ -343,9 +343,12 @@ impl Slide {
             if shift.abs() >= width { continue; }
             let Some(step) = measured.steps.get(number) else { continue };
             // Measured pages hold their deck as number 0.
-            let Some((_, from, _)) = stage(&step.page, &step.layout, 0) else { continue };
-            window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
-                crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(top - from)), bounds, window, cx, wide, |_| None);
+            let Some((_, from, rule)) = stage(&step.page, &step.layout, 0) else { continue };
+            // Only the step itself: a shorter one's own controls lie above
+            // the deck's, and would ride across the card with it.
+            let shown = Bounds::new(bounds.origin, size(bounds.size.width, px((rule - from).min(bottom - top))));
+            window.with_content_mask(Some(gpui::ContentMask { bounds: shown }), |window| {
+                crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(top - from)), shown, window, cx, wide, |_| None);
             });
         }
     }
