@@ -5860,7 +5860,11 @@ impl Window {
             return false;
         }
 
-        if self.platform_window.background_appearance() != WindowBackgroundAppearance::Opaque {
+        // Reze's text lies on nearly opaque paper, which keeps ClearType
+        // legible over Windows' backdrop.
+        if !cfg!(target_os = "windows")
+            && self.platform_window.background_appearance() != WindowBackgroundAppearance::Opaque
+        {
             return false;
         }
 

@@ -151,7 +151,7 @@ impl Workspace {
         if moving {
             window.request_animation_frame();
         }
-        div().ui_row().items_center().gap(px(8.0)).h(px(48.0)).flex_none().px(px(18.0)).bg(p.surface)
+        div().ui_row().items_center().gap(px(8.0)).h(px(48.0)).flex_none().px(px(18.0)).bg(crate::glass::chrome(p.surface, p.dark))
             .when(incoming.is_some(), |d| d.bg(p.secondary_container.opacity(0.45)))
             .on_drop(cx.listener(|this, drag: &DraggedTab, window, cx| this.drop_tab(drag, window, cx)))
             .child(strip)

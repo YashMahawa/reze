@@ -20,6 +20,36 @@ pub(crate) fn panel_alpha(dark: bool) -> f32 {
     if dark { 0.93 } else { 0.92 }
 }
 
+/// The bars around the page on Windows, over the system's acrylic: enough
+/// tint that labels keep their contrast on any wallpaper. Elsewhere the
+/// compositor decides, as with GTK.
+pub(crate) fn chrome(surface: Hsla, dark: bool) -> Hsla {
+    if cfg!(windows) { Hsla { a: surface.a * if dark { 0.84 } else { 0.8 }, ..surface } } else { surface }
+}
+
+#[test]
+fn only_windows_bars_let_the_backdrop_through() {
+    assert_eq!(chrome(gpui::white(), false).a < 1.0, cfg!(windows));
+    assert!(chrome(gpui::white(), true).a >= 0.8);
+}
+
+/// Keep Windows' acrylic light or dark with the theme shown, which need not
+/// be the system's.
+#[cfg(windows)]
+pub(crate) fn follow_scheme(dark: bool, window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(window: isize, attribute: u32, value: *const std::ffi::c_void, size: u32) -> i32;
+    }
+    const USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    let on = i32::from(dark);
+    if let Ok(RawWindowHandle::Win32(handle)) = HasWindowHandle::window_handle(window).map(|handle| handle.as_raw()) {
+        // SAFETY: the window's own handle, and one BOOL read before returning.
+        unsafe { DwmSetWindowAttribute(handle.hwnd.get(), USE_IMMERSIVE_DARK_MODE, (&raw const on).cast(), 4) };
+    }
+}
+
 /// `child` on a frosted surface at its own bounds. The child paints no
 /// background or shadow of its own: the shadow has to go under the blur.
 pub(crate) struct Frosted {

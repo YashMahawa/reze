@@ -11,6 +11,10 @@ use windows::{
             Controls::*,
             HiDpi::*,
             Input::{Ime::*, KeyboardAndMouse::*},
+            Shell::{
+                ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA,
+                SHAppBarMessage,
+            },
             WindowsAndMessaging::*,
         },
     },
@@ -21,6 +25,43 @@ use windows::{
 use crate::graphics::GraphicsSession;
 use crate::*;
 use gpui::*;
+
+/// An auto-hidden taskbar only slides in over a maximized window that leaves
+/// it a pixel at its edge.
+unsafe fn leave_auto_hide_taskbar(handle: HWND, client: &mut RECT) {
+    unsafe {
+        let monitor = MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return;
+        }
+        let hidden = |edge: u32| {
+            let mut data = APPBARDATA {
+                cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                uEdge: edge,
+                rc: info.rcMonitor,
+                ..Default::default()
+            };
+            SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut data) != 0
+        };
+        let screen = info.rcMonitor;
+        if client.bottom >= screen.bottom && hidden(ABE_BOTTOM) {
+            client.bottom = screen.bottom - 1;
+        }
+        if client.top <= screen.top && hidden(ABE_TOP) {
+            client.top = screen.top + 1;
+        }
+        if client.left <= screen.left && hidden(ABE_LEFT) {
+            client.left = screen.left + 1;
+        }
+        if client.right >= screen.right && hidden(ABE_RIGHT) {
+            client.right = screen.right - 1;
+        }
+    }
+}
 
 pub(crate) const WM_GPUI_CURSOR_STYLE_CHANGED: u32 = WM_USER + 1;
 pub(crate) const WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD: u32 = WM_GPUI_CURSOR_STYLE_CHANGED + 1;
@@ -823,6 +864,7 @@ impl WindowsWindowInner {
             if self.state.is_maximized() {
                 let dpi = GetDpiForWindow(handle);
                 (*params).rgrc[0].top += get_frame_thicknessx(dpi);
+                leave_auto_hide_taskbar(handle, &mut (*params).rgrc[0]);
             }
             Some(result.0 as isize)
         }
@@ -1289,7 +1331,8 @@ impl WindowsWindowInner {
 
                     callback();
                     self.state.callbacks.appearance_changed.set(Some(callback));
-                    configure_dwm_dark_mode(handle, new_appearance);
+                    // The app keeps the frame in its own theme's light or
+                    // dark, which need not be the system's.
                 }
             }
         }

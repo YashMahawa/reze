@@ -71,6 +71,8 @@ pub fn init(palette: &Palette, cx: &mut App) {
 
 /// Give `window`'s controls `palette` (its scheme can differ from another window's).
 pub fn apply(palette: &Palette, window: &mut Window, cx: &mut App) {
+    #[cfg(windows)]
+    crate::glass::follow_scheme(palette.dark, window);
     gpui_material_foundation::set_window_material_theme(Some(theme(palette)), window, cx);
 }
 

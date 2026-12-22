@@ -948,7 +948,16 @@ impl PlatformWindow for WindowsWindow {
                 set_window_composition_attribute(hwnd, build_number, None, 2);
             }
             WindowBackgroundAppearance::Blurred => {
-                set_window_composition_attribute(hwnd, build_number, Some((0, 0, 0, 0)), 4);
+                if build_number >= 22621 {
+                    // DWMSBT_TRANSIENTWINDOW => Acrylic. Unlike the accent
+                    // policy it keeps up with a dragged window, and turns
+                    // solid with "Transparency effects" off or on battery saver.
+                    dwm_set_window_composition_attribute(hwnd, build_number, 3);
+                } else {
+                    // ACCENT_ENABLE_BLURBEHIND: the acrylic accent (4) makes
+                    // moving a window lag on Windows 10.
+                    set_window_composition_attribute(hwnd, build_number, None, 3);
+                }
             }
             WindowBackgroundAppearance::MicaBackdrop => {
                 // DWMSBT_MAINWINDOW => MicaBase

@@ -84,6 +84,8 @@ gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
 # Vendored so an idle window does not wake at every refresh of the screen.
 gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+# Vendored to draw `Primitive::Backdrop`, as the wgpu and Metal renderers do.
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
 
 [profile.dev]
 debug = 0

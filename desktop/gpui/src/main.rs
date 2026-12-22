@@ -177,19 +177,51 @@ fn command_line_paths_are_kept_absolute() {
 }
 
 /// GTK's surfaces are a hair under opaque (see `palette::window_paper`),
-/// so the compositor blurs the desktop behind the window.
+/// so the compositor blurs the desktop behind the window; on Windows that is
+/// its own acrylic, which "Transparency effects" in Settings turns off.
 fn window_background() -> gpui::WindowBackgroundAppearance {
-    if cfg!(target_os = "linux") {
+    if cfg!(any(target_os = "linux", windows)) {
         gpui::WindowBackgroundAppearance::Blurred
     } else {
         gpui::WindowBackgroundAppearance::Opaque
     }
 }
 
+/// GTK's window, 1440 × 920, centred. On Windows a screen without room for
+/// it (a 1080p laptop at 125 % has 1536 × 816 above the taskbar) opens it
+/// maximized, and restoring gives a window with the desktop around it.
+fn window_bounds(cx: &App) -> WindowBounds {
+    let wanted = size(px(1440.0), px(920.0));
+    let work = cx.primary_display().map(|display| display.visible_bounds()).filter(|_| cfg!(windows));
+    match work {
+        Some(work) if !fits_with_margin(wanted, work.size) => {
+            let restored = size(wanted.width.min(work.size.width * 0.86), wanted.height.min(work.size.height * 0.86));
+            WindowBounds::Maximized(Bounds::centered_at(work.center(), restored))
+        }
+        _ => WindowBounds::Windowed(Bounds::centered(None, wanted, cx)),
+    }
+}
+
+fn fits_with_margin(wanted: gpui::Size<gpui::Pixels>, work: gpui::Size<gpui::Pixels>) -> bool {
+    wanted.width <= work.width * 0.96 && wanted.height <= work.height * 0.96
+}
+
+#[test]
+fn laptop_screens_open_maximized() {
+    let fits = |width: f32, height: f32| fits_with_margin(size(px(1440.0), px(920.0)), size(px(width), px(height)));
+    // The work area above a 48 px taskbar: 1080p at 100, 125 and 150 %,
+    // then 1440p and 2160p at 150 %.
+    assert!(fits(1920.0, 1032.0));
+    assert!(!fits(1536.0, 816.0));
+    assert!(!fits(1280.0, 672.0));
+    assert!(!fits(1706.0, 912.0));
+    assert!(fits(2560.0, 1392.0));
+}
+
 pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate::session::Window, cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
+    let bounds = window_bounds(cx);
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_bounds: Some(bounds),
         titlebar: Some(TitlebarOptions {
             title: Some("Reze".into()),
             appears_transparent: true,
