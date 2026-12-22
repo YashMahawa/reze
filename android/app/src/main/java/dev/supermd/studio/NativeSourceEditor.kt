@@ -736,6 +736,10 @@ internal open class NativeSourceEditor(
             // that space. Scrolling by the change keeps the text where it was.
             val moved = top - paddingTop
             setPaddingRelative(start, top, end, gutter)
+            // A scrolled TextView clips its text at the padding, which cut lines
+            // in half above the edges; a shadow's radius widens that clip, and a
+            // clear one draws nothing. Read draws to the edges too.
+            setShadowLayer(maxOf(top, gutter, 1).toFloat(), 0f, 0f, android.graphics.Color.TRANSPARENT)
             if (scrollY > 0 && moved != 0) scrollTo(scrollX, (scrollY + moved).coerceAtLeast(0))
         }
         // The text is compared once per note version, not on every update.

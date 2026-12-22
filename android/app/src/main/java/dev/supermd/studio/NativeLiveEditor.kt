@@ -554,7 +554,7 @@ internal class NativeLiveEditor(
                         if (checked && lineEnd > task + 4) want(Faint(look.faint), task + 4, lineEnd)
                     }
                 }
-                "quote" -> if (inCard(item.start)) want(Indent(0, (CARD_INSET * density).toInt(), look, end = room), item.start, item.end)
+                "quote" -> if (inCard(item.start)) want(Indent(0, (CALLOUT_INSET * density).toInt(), look, end = room), item.start, item.end)
                     else want(Indent(0, (18 * density).toInt(), look, bar = true), item.start, item.end)
                 "calloutEdge" -> Unit
                 "headingRule" -> Unit
@@ -687,7 +687,11 @@ internal class NativeLiveEditor(
             if (sourceMode || item.kind != "calloutTitle" || !valid(item.start, item.end)) return@forEach
             val lineStart = source.lastIndexOf('\n', item.start) + 1
             val lineEnd = source.indexOf('\n', item.start).let { if (it < 0) source.length else it }
-            want(CardPad(0, (textSize * 0.4f).toInt()), lineStart, lineEnd)
+            want(CardPad(0, (textSize * 0.49f).toInt()), lineStart, lineEnd)
+            // As Read, a long title hangs beside the icon, clear of the fold chevron.
+            val card = cards.firstOrNull { item.start in it }
+            if (card != null && card.first !in plain) want(Indent(0, 0, look, rest = calloutHang(),
+                end = if (card.first in foldable) (textSize * 1.3f).toInt() else 0), lineStart, lineEnd)
         }
         // `[^1]` reads as `[1]`, a reference in the link colour.
         if (!sourceMode) FOOTNOTE.findAll(source.substring(region.first, region.last.coerceAtMost(source.length))).forEach { match ->
@@ -704,7 +708,17 @@ internal class NativeLiveEditor(
                 // A callout's `[!NOTE]` shows as its icon, as in Read and on GTK.
                 val close = if (source.startsWith("[!", item.start)) source.indexOf(']', item.start) else -1
                 if (close in item.start until item.end)
-                    want(CalloutIcon(calloutLook(item.start).accent, source.substring(item.start + 2, close).lowercase()), item.start, item.end)
+                {
+                    val kind = source.substring(item.start + 2, close).lowercase()
+                    var after = close + 1
+                    if (after < source.length && (source[after] == '-' || source[after] == '+')) after++
+                    val lineEnd = source.indexOf('\n', after).let { if (it < 0) source.length else it }
+                    // With no title of its own, the kind names the card, as in Read.
+                    val name = if (source.substring(after, lineEnd).isBlank()) kind.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) } else null
+                    var end = maxOf(item.end, after)
+                    if (end < source.length && source[end] == ' ') end++
+                    want(CalloutIcon(calloutLook(item.start).accent, kind, name, calloutHang(), ::wrapDrop), item.start, end)
+                }
                 else {
                     want(Hidden(), item.start, item.end)
                     // `- [ ] `: the box is drawn over its brackets, as GTK and Read show it;
@@ -956,7 +970,7 @@ internal class NativeLiveEditor(
             foldable[card.first]?.let { open ->
                 // Read's chevron at the title's right, turned over when open.
                 val line = layout.getLineForOffset(card.first)
-                val cy = totalPaddingTop + layout.getLineBaseline(line) - textSize * 0.35f
+                val cy = totalPaddingTop + layout.getLineBaseline(line) - textSize * 0.35f + wrapDrop(card.first)
                 val cx = right - 24 * density
                 val size = 5 * density
                 val turn = if (open) -1 else 1
@@ -973,6 +987,18 @@ internal class NativeLiveEditor(
             if (bottom - top > 2 * inset) canvas.drawRoundRect(left, top + inset, left + 4 * density, bottom - inset, 2 * density, 2 * density, cardPaint)
         }
         cardPaint.color = previous
+    }
+
+    /** Where a callout title's text starts past its card's inset: the icon and 8 dp, as Read. */
+    private fun calloutHang(): Int = (textSize * 1.15f + 8 * resources.displayMetrics.density).toInt()
+
+    /** How far the middle of the paragraph at [at] lies under its first line's. */
+    private fun wrapDrop(at: Int): Float {
+        val layout = layout ?: return 0f
+        val content = text ?: return 0f
+        if (at < 0 || at >= content.length) return 0f
+        val end = content.indexOf('\n', at).let { if (it < 0) content.length else it }
+        return (layout.getLineBaseline(layout.getLineForOffset(end)) - layout.getLineBaseline(layout.getLineForOffset(at))) / 2f
     }
 
     private val codeMetrics = Paint.FontMetrics()
@@ -1945,21 +1971,24 @@ internal class NativeLiveEditor(
     }
 
     /** A callout's kind marker, drawn as Read's icon for its type (bulb, triangle…). */
-    private class CalloutIcon(val color: Int, val kind: String) : ReplacementSpan(), LiveMark {
-        override val key = "ci$color$kind"
+    private class CalloutIcon(val color: Int, val kind: String, val name: String?, val width: Int,
+                              val drop: (Int) -> Float) : ReplacementSpan(), LiveMark {
+        override val key = "ci$color$kind$name$width"
         override fun getSize(p: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
-            (p.textSize * 1.45f).toInt()
+            width + (name?.let { p.measureText(it).toInt() + 2 } ?: 0)
         override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, p: Paint) {
-            val previous = p.color; val style = p.style
-            val side = p.textSize * 1.1f
-            val cy = y - p.textSize * 0.36f
+            val previous = p.color; val style = p.style; val bold = p.isFakeBoldText
+            val side = p.textSize * 1.15f
+            // Centred on the title, however many lines it takes.
+            val cy = y - p.textSize * 0.36f + drop((text as? Spanned)?.getSpanStart(this) ?: start)
             p.color = color; p.style = Paint.Style.FILL
+            name?.let { p.isFakeBoldText = true; c.drawText(it, x + width, y.toFloat(), p) }
             c.save()
             c.translate(x, cy - side / 2f)
             c.scale(side / 24f, side / 24f)
             c.drawPath(calloutIconPath(kind), p)
             c.restore()
-            p.color = previous; p.style = style
+            p.color = previous; p.style = style; p.isFakeBoldText = bold
         }
     }
 
@@ -2110,6 +2139,8 @@ internal class NativeLiveEditor(
         /** Read's padding between a card's text and its right edge (dp). */
         const val CARD_ROOM = 16f
         const val CARD_INSET = 14f
+        /** Read's inset for a callout's or quote's text (dp). */
+        const val CALLOUT_INSET = 20f
         /** Fences Read draws as a bare picture, with no card around it. */
         private val CARDLESS_FENCES = setOf("mermaid", "svg", "smd-tree", "smd-diagram")
         /** Read's callout padding (12 dp above the title, 14 dp plus 0.3 em below). */
