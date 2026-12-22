@@ -15,7 +15,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime};
 
 use gpui::prelude::*;
-use gpui::{div, px, svg, AnyElement, ClickEvent, Context, Entity, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, ScrollHandle, SharedString, StyledText, Task, UnderlineStyle, Window};
+use gpui::{div, px, AnyElement, ClickEvent, Context, Entity, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, SharedString, StyledText, Task, UnderlineStyle, Window, uniform_list, ScrollStrategy, UniformListScrollHandle};
 
 use super::{SidebarTab, Workspace};
 use crate::a11y::Named;
@@ -54,7 +54,7 @@ pub(super) struct FolderState {
     /// The folder and note last revealed, so a folder closed by hand stays
     /// closed.
     revealed: Option<(PathBuf, Option<PathBuf>)>,
-    scroll: ScrollHandle,
+    scroll: UniformListScrollHandle,
     watch: Option<Task<()>>,
 }
 
@@ -311,20 +311,16 @@ impl Workspace {
     }
 }
 
-/// GTK's plain button beside the folder name: a filled 34 px square.
-/// `flip` turns the icon upside down (GTK's `reverse-icon`).
-fn square_button(
+/// A 36 px round button beside the folder's name.
+fn header_button(
     id: &'static str,
     name: &'static str,
     label: &'static str,
     p: &Palette,
     enabled: bool,
-    flip: bool,
     on: impl Fn(&mut Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
-    let (hover, ring) = (Palette::alpha(p.text, 0.12), p.primary);
-    let image = crate::chrome::icon(name, 16.0).text_color(p.text);
-    let image = if flip { image.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI))) } else { image };
+    let (hover, ring) = (Palette::alpha(p.text, 0.08), p.primary);
     div()
         .id(id)
         .named(gpui::Role::Button, label)
@@ -332,12 +328,11 @@ fn square_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(34.0))
-        .rounded(px(10.0))
-        .bg(p.surface_high)
-        .child(image)
+        .size(px(36.0))
+        .rounded_full()
+        .child(crate::chrome::icon(name, 22.0).text_color(p.text))
         .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into())).into())
-        .when(!enabled, |d| d.opacity(0.5))
+        .when(!enabled, |d| d.opacity(0.4))
         .when(enabled, |d| {
             d.cursor_pointer()
                 .hover(move |s| s.bg(hover))
@@ -471,7 +466,6 @@ impl Workspace {
         let parent = self.folder.as_deref().filter(|folder| self.root.as_deref() != Some(*folder)).and_then(Path::parent).map(Path::to_path_buf);
         let can_go_up = parent.is_some();
         let reveal = self.reveal_active(current.as_deref(), cx);
-        let width = f32::from(self.pane_width()) - 24.0;
         let scan = self.files.scan.clone();
         let mut shown = Vec::new();
         if let Some(scan) = &scan {
@@ -479,113 +473,58 @@ impl Workspace {
         }
         if reveal {
             if let Some(index) = shown.iter().position(|row| current.as_deref() == Some(row.node.path.as_path())) {
-                self.files.scroll.scroll_to_item(index);
+                self.files.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
             }
         }
         let empty = scan.is_some() && shown.is_empty() && !query.trim().is_empty();
         let error = scan.as_ref().and_then(|scan| scan.error.clone());
-        let tree: Vec<AnyElement> = shown
-            .into_iter()
-            .map(|Shown { node, depth, open, letters }| {
-                let is_dir = node.dir;
-                let selected = current.as_deref() == Some(node.path.as_path());
-                let path = node.path.clone();
-                let entry = node.path.clone();
-                let name = SharedString::from(node.name.clone());
-                let size = crate::theme::ui(16.0);
-                let indent = 8.0 + 20.0 * depth as f32;
-                let cut = super::outline::truncated(window, &name, size, if selected { 650.0 } else { 400.0 }, width - indent - 12.0 - 14.0 - 18.0 - 20.0);
-                let bold = HighlightStyle { font_weight: Some(FontWeight(800.0)), underline: Some(UnderlineStyle { thickness: px(1.0), ..Default::default() }), ..Default::default() };
-                let label = StyledText::new(name.clone()).with_highlights(marked(&name, &letters).into_iter().map(|range| (range, bold)));
-                div()
-                    .id(SharedString::from(format!("row-{}", node.path.display())))
-                    .named(gpui::Role::TreeItem, name.clone())
-                    .aria_level(depth + 1)
-                    .aria_selected(selected)
-                    .when(is_dir, |d| d.aria_expanded(open))
-                    .ui_row()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(10.0))
-                    .h(px(46.0))
-                    .ui_padding(px(indent), px(12.0))
-                    .rounded_full()
-                    .cursor_pointer()
-                    .text_size(size)
-                    .when(selected, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container).font_weight(FontWeight(650.0)))
-                    .when(!selected, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
-                    .when(is_dir, |d| d.child(crate::motion::chevron(&node.path, !open, p.muted)))
-                    .when(!is_dir, |d| d.child(div().flex_none().w(px(14.0))))
-                    .child(svg().path(if is_dir { "icons/FolderOpen.svg" } else { "icons/File.svg" }).flex_none().size(px(18.0)).text_color(if selected { p.on_secondary_container } else { p.tertiary }))
-                    .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
-                    .when(cut, |d| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(name.clone())).into()))
-                    .key_focus_keeping(p.primary)
-                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.entry_menu(Some((entry.clone(), is_dir)), event.position, window, cx);
-                    }))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        if is_dir {
-                            crate::motion::turned(&path);
-                            set_expanded(&path, !is_expanded(&path), cx);
-                            cx.notify();
-                        } else {
-                            this.open_listed(&path, window, cx);
-                        }
-                    }))
-                    .into_any_element()
-            })
-            .collect();
-        div()
+        // Only the rows on screen are built, so what they need is kept by
+        // value for the list to ask for.
+        let listed: Rc<Vec<Listed>> = Rc::new(
+            shown
+                .into_iter()
+                .map(|Shown { node, depth, open, letters }| Listed { path: node.path.clone(), name: node.name.clone().into(), dir: node.dir, depth, open, letters })
+                .collect(),
+        );
+        let count = listed.len();
+        let tree = uniform_list(
+            "tree-rows",
+            count,
+            cx.processor(move |this: &mut Self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>| {
+                range.filter_map(|at| listed.get(at)).map(|row| this.tree_row(row, current.as_deref(), window, cx)).collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.files.scroll)
+        .size_full();
+        let actions = div()
+            .ui_row()
+            .gap(px(2.0))
+            .child(header_button("parent-folder", "ArrowUp", crate::i18n::tr("Parent folder"), &p, can_go_up, crate::chrome::act(cx, move |this, _, cx| {
+                if let Some(parent) = parent.clone() {
+                    this.browse_folder(parent, cx);
+                }
+            })))
+            .child(header_button("collapse-folders", "CollapseAll", crate::i18n::tr("Collapse all folders"), &p, true, crate::chrome::act(cx, |this, _, cx| this.collapse_folders(cx))))
+            .into_any_element();
+        let body = div()
             .size_full()
             .flex()
             .flex_col()
             .gap(px(10.0))
             .child(
                 div()
-                    .ui_row()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(square_button("parent-folder", "CaretDown", crate::i18n::tr("Parent folder"), &p, can_go_up, true, crate::chrome::act(cx, move |this, _, cx| {
-                        if let Some(parent) = parent.clone() {
-                            this.browse_folder(parent, cx);
-                        }
-                    })))
-                    .child(div().flex_1().px(px(6.0)).min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(crate::theme::ui(19.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(folder_name))
-                    .child(square_button("collapse-folders", "Contents", crate::i18n::tr("Collapse all folders"), &p, true, false, crate::chrome::act(cx, |this, _, cx| this.collapse_folders(cx)))),
-            )
-            .child(
-                div()
-                    .ui_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .h(px(48.0))
-                    .px(px(14.0))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(p.outline)
-                    .relative()
-                    .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.muted))
-                    .child(self.filter.clone())
-                    .child(crate::focus_ring::field(&self.filter, 24.0, cx)),
-            )
-            .child(
-                div()
-                    .id("search-notes")
-                    .named(gpui::Role::Button, crate::i18n::tr("Search across notes"))
+                    .flex_none()
                     .ui_row()
                     .items_center()
                     .gap(px(10.0))
                     .h(px(44.0))
-                    .px(px(18.0))
+                    .px(px(14.0))
                     .rounded_full()
-                    .bg(p.secondary_container)
-                    .text_color(p.on_secondary_container)
-                    .cursor_pointer()
-                    .child(svg().path("icons/FolderSearch.svg").size(px(18.0)).text_color(p.on_secondary_container))
-                    .child(crate::i18n::tr("Search across notes"))
-                    .key_focus(p.primary)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_search(window, cx))),
+                    .bg(p.surface_low)
+                    .relative()
+                    .child(crate::chrome::icon("MagnifyingGlass", 22.0).flex_none().text_color(p.muted))
+                    .child(self.filter.clone())
+                    .child(crate::focus_ring::field(&self.filter, 22.0, cx)),
             )
             .children(error.map(|error| div().px(px(6.0)).text_color(p.muted).child(error)))
             .when(empty, |d| d.child(div().px(px(6.0)).text_color(p.muted).child(crate::i18n::tr("No names here match. Search across notes looks inside every note."))))
@@ -593,19 +532,92 @@ impl Workspace {
                 div()
                     .id("tree")
                     .named(gpui::Role::Tree, crate::i18n::tr("Your files"))
-                    .track_scroll(&self.files.scroll)
                     .flex_1()
                     .min_h(px(0.0))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
                     // Empty space stands for the shown folder itself.
                     .on_mouse_down(MouseButton::Right, cx.listener(|this, event: &MouseDownEvent, window, cx| this.entry_menu(None, event.position, window, cx)))
-                    .children(tree),
+                    .child(tree),
             )
-            .into_any_element()
+            .into_any_element();
+        let _ = window;
+        self.titled_list(folder_name, Some(actions), body, &p)
     }
+
+    fn tree_row(&mut self, row: &Listed, current: Option<&Path>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette.clone();
+        let Listed { path, name, dir: is_dir, depth, open, letters } = row;
+        let (is_dir, open, depth) = (*is_dir, *open, *depth);
+        let selected = current == Some(path.as_path());
+        let clicked = path.clone();
+        let entry = path.clone();
+        let name = name.clone();
+        let size = crate::theme::ui(16.0);
+        let indent = 8.0 + 20.0 * depth as f32;
+        let width = f32::from(self.list_width()) - 16.0;
+        let cut = super::outline::truncated(window, &name, size, if selected { 600.0 } else { 400.0 }, width - indent - 6.0 - 20.0 - 16.0 - 18.0);
+        let bold = HighlightStyle { font_weight: Some(FontWeight(800.0)), underline: Some(UnderlineStyle { thickness: px(1.0), ..Default::default() }), ..Default::default() };
+        let label = StyledText::new(name.clone()).with_highlights(marked(&name, letters).into_iter().map(|range| (range, bold)));
+        let icon = match (is_dir, open) {
+            (true, true) => "FolderOpen",
+            (true, false) => "Folder",
+            _ => "File",
+        };
+        let tip = name.clone();
+        let line = div()
+            .id(SharedString::from(format!("row-{}", path.display())))
+            .named(gpui::Role::TreeItem, name.clone())
+            .aria_level(depth + 1)
+            .aria_selected(selected)
+            .when(is_dir, |d| d.aria_expanded(open))
+            .relative()
+            .ui_row()
+            .items_center()
+            .gap(px(9.0))
+            .h(px(36.0))
+            .ui_padding(px(indent), px(6.0))
+            .rounded(px(12.0))
+            .cursor_pointer()
+            .text_size(size)
+            .text_color(p.text)
+            .when(selected, |d| d.bg(p.surface_high).font_weight(FontWeight(600.0)))
+            .when(selected, |d| {
+                d.child(div().absolute().top(px(9.0)).bottom(px(9.0)).w(px(3.0)).rounded(px(3.0)).bg(p.primary).when(crate::i18n::rtl(), |d| d.right_0()).when(!crate::i18n::rtl(), |d| d.left_0()))
+            })
+            .when(!selected, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+            .child(crate::chrome::icon(icon, 20.0).flex_none().text_color(if is_dir || selected { p.primary } else { p.muted }))
+            .child(div().flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+            .when(is_dir, |d| d.child(crate::motion::chevron(path, !open, p.muted)))
+            .when(cut, |d| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into()))
+            .key_focus_keeping(p.primary)
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                this.entry_menu(Some((entry.clone(), is_dir)), event.position, window, cx);
+            }))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                if is_dir {
+                    crate::motion::turned(&clicked);
+                    if !is_expanded(&clicked) {
+                        crate::motion::opened(&clicked);
+                    }
+                    set_expanded(&clicked, !is_expanded(&clicked), cx);
+                    cx.notify();
+                } else {
+                    this.open_listed(&clicked, window, cx);
+                }
+            }));
+        // Every row takes the same pitch, a pixel between grounds.
+        crate::motion::arriving(path, div().w_full().h(px(37.0)).pb(px(1.0)).child(line))
+    }
+}
+
+/// One shown row of the tree.
+struct Listed {
+    path: PathBuf,
+    name: SharedString,
+    dir: bool,
+    depth: usize,
+    open: bool,
+    letters: Vec<usize>,
 }
 
 #[cfg(test)]

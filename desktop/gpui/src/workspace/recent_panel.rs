@@ -13,7 +13,7 @@ use super::Workspace;
 use crate::i18n::UiLayout;
 use crate::palette::Palette;
 
-/// A row's pitch in GTK; the list shows six whole ones.
+/// A row's pitch in GTK.
 const ROW: f32 = 40.0;
 
 /// The row's text, and where its quieter folder part lies.
@@ -47,70 +47,64 @@ impl Workspace {
         use crate::i18n::tr;
         let (open, pin, remove) = (note.clone(), note.clone(), note);
         let items = vec![
-            Item::new("recent-open", tr("Open note"), move |this, window, cx| this.open_within(&open, window, cx)),
+            Item::new("recent-open", tr("Open note"), move |this, window, cx| this.open_within(&open, window, cx)).icon("File"),
             Item::new("recent-pin-item", if pinned { tr("Unpin note") } else { tr("Pin note") }, move |this, _, cx| {
                 crate::recent::toggle_pin(&pin);
                 this.recent_changed(cx);
-            }),
+            })
+            .icon("PushPin"),
             Item::new("recent-remove-item", tr("Remove from recent"), move |this, _, cx| {
                 crate::recent::forget(&remove);
                 this.recent_changed(cx);
             })
+            .icon("X")
             .section(),
             Item::new("recent-clear-item", tr("Clear recent notes"), |this, _, cx| {
                 crate::recent::clear();
                 this.recent_changed(cx);
-            }),
+            })
+            .icon("History"),
         ];
         self.open_menu(at, items, window, cx);
     }
 
-    /// The panel, or nothing while the list is empty.
-    pub(super) fn recent_panel(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The Recent place of the side pane.
+    pub(super) fn recent_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
         use crate::i18n::tr;
         let changes = crate::recent::changes();
         if self.recent.read_at != Some(changes) {
             self.recent.notes = crate::recent::entries();
             self.recent.read_at = Some(changes);
         }
-        if self.recent.notes.is_empty() {
-            return None;
-        }
         let p = self.palette.clone();
         let clearable = self.recent.notes.iter().any(|(_, pinned)| !pinned);
         let tooltip = |text: SharedString| {
             move |_: &mut Window, cx: &mut gpui::App| -> gpui::AnyView { cx.new(|_| crate::tooltip::Tooltip(text.clone())).into() }
         };
-        let header = div()
-            .ui_row()
-            .items_center()
-            .gap(px(6.0))
-            .child(div().flex_1().ui_padding(px(6.0), px(0.0)).font_weight(FontWeight(660.0)).text_color(p.text).child(tr("Recent notes")))
-            // Only unpinned notes clear; with none left the button goes.
-            .when(clearable, |d| {
-                d.child(
-                    div()
-                        .id("recent-clear")
-                        .h(px(28.0))
-                        .px(px(10.0))
-                        .ui_row()
-                        .items_center()
-                        .rounded(px(10.0))
-                        .cursor_pointer()
-                        .text_size(crate::theme::ui(15.0))
-                        .font_weight(FontWeight(600.0))
-                        .text_color(Palette::alpha(p.text, 0.72))
-                        .hover(|s| s.bg(p.surface_high))
-                        .tab_index(0)
-                        .focus_visible(|s| s.bg(p.surface_high))
-                        .tooltip(tooltip(tr("Clear recent notes (pinned notes stay)").into()))
-                        .child(tr("Clear"))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            crate::recent::clear();
-                            this.recent_changed(cx);
-                        })),
-                )
-            });
+        // Only unpinned notes clear; with none left the button goes.
+        let clear = clearable.then(|| {
+            div()
+                .id("recent-clear")
+                .h(px(36.0))
+                .px(px(12.0))
+                .ui_row()
+                .items_center()
+                .rounded_full()
+                .cursor_pointer()
+                .text_size(crate::theme::ui(15.0))
+                .font_weight(FontWeight(600.0))
+                .text_color(p.muted)
+                .hover(|s| s.bg(p.surface_high))
+                .tab_index(0)
+                .focus_visible(|s| s.bg(p.surface_high))
+                .tooltip(tooltip(tr("Clear recent notes (pinned notes stay)").into()))
+                .child(tr("Clear"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    crate::recent::clear();
+                    this.recent_changed(cx);
+                }))
+                .into_any_element()
+        });
         let rows: Vec<_> = self
             .recent
             .notes
@@ -136,7 +130,7 @@ impl Workspace {
                         .tab_index(0)
                         .focus_visible(|s| s.visible().bg(p.surface_high))
                         .tooltip(tooltip(label))
-                        .child(svg().path(icon).size(px(16.0)).text_color(ink))
+                        .child(crate::motion::pressable(format!("{id}-{index}"), svg().path(icon).size(px(16.0)).text_color(ink), 0.0))
                 };
                 div()
                     .id(("recent-row", index))
@@ -178,6 +172,7 @@ impl Workspace {
                     .child(
                         action("recent-pin", "icons/PushPin.svg", pinned, if pinned { p.primary } else { p.text }, if pinned { tr("Unpin note") } else { tr("Pin note") }.into())
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                crate::motion::pressed(format!("recent-pin-{index}"));
                                 crate::recent::toggle_pin(&pin);
                                 this.recent_changed(cx);
                             })),
@@ -190,19 +185,8 @@ impl Workspace {
                     )
             })
             .collect();
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .gap(px(4.0))
-                .pt(px(10.0))
-                .border_t_1()
-                .border_color(Palette::alpha(p.outline, 0.6))
-                .child(header)
-                .child(div().id("recent-list").flex().flex_col().max_h(px(ROW * 6.0)).overflow_y_scroll().children(rows))
-                .into_any_element(),
-        )
+        let list = div().id("recent-list").size_full().flex().flex_col().overflow_y_scroll().children(rows).into_any_element();
+        self.titled_list(tr("Recent"), clear, list, &p)
     }
 }
 

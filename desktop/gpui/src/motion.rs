@@ -115,7 +115,7 @@ pub fn chevron(key: impl std::hash::Hash, closed: bool, color: gpui::Hsla) -> gp
     let rtl = crate::i18n::rtl();
     let turn = |angle: f32| gpui::Transformation::rotate(gpui::radians(angle));
     let to = chevron_angle(closed, rtl);
-    let icon = gpui::svg().path("icons/CaretDown.svg").flex_none().size(gpui::px(14.0)).text_color(color);
+    let icon = gpui::svg().path("icons/CaretDown.svg").flex_none().size(gpui::px(16.0)).text_color(color);
     let recent = TURNED
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
@@ -126,6 +126,70 @@ pub fn chevron(key: impl std::hash::Hash, closed: bool, color: gpui::Hsla) -> gp
     let from = chevron_angle(!closed, rtl);
     icon.with_animation(("chevron", key.wrapping_mul(2) + u64::from(closed)), Animation::new(std::time::Duration::from_millis(160)).with_easing(emphasized), move |icon, delta| {
         icon.with_transformation(turn(from + (to - from) * delta))
+    })
+    .into_any_element()
+}
+
+/// The folder just opened and the icon just pressed, with a count so each
+/// plays once. Nothing here runs a timer: an animation asks for frames only
+/// while it plays.
+static OPENED: std::sync::Mutex<Option<(std::path::PathBuf, std::time::Instant, u64)>> = std::sync::Mutex::new(None);
+static PRESSED: std::sync::Mutex<Option<(gpui::SharedString, std::time::Instant, u64)>> = std::sync::Mutex::new(None);
+static PLAYS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn play() -> (std::time::Instant, u64) {
+    (std::time::Instant::now(), PLAYS.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
+/// `folder` is about to open: its rows arrive.
+pub fn opened(folder: &std::path::Path) {
+    let (at, count) = play();
+    *OPENED.lock().unwrap_or_else(|poison| poison.into_inner()) = Some((folder.to_path_buf(), at, count));
+}
+
+/// A row that just appeared under an opened folder fades in, dropping 6 px.
+pub fn arriving(path: &std::path::Path, row: gpui::Div) -> gpui::AnyElement {
+    use gpui::{Animation, AnimationExt, IntoElement, Styled};
+    let play = OPENED
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .as_ref()
+        .filter(|(folder, at, _)| path != folder && path.starts_with(folder) && at.elapsed().as_millis() < 250)
+        .map(|(_, _, count)| *count);
+    let Some(count) = play.filter(|_| crate::theme::expressive()) else {
+        return row.into_any_element();
+    };
+    let id = gpui::ElementId::Name(format!("arrive-{count}-{}", path.display()).into());
+    row.relative()
+        .with_animation(id, Animation::new(std::time::Duration::from_millis(120)).with_easing(emphasized_decelerate), |row, delta| {
+            row.opacity(delta).top(gpui::px(-6.0 * (1.0 - delta)))
+        })
+        .into_any_element()
+}
+
+/// The button of `key` was just pressed.
+pub fn pressed(key: impl Into<gpui::SharedString>) {
+    let (at, count) = play();
+    *PRESSED.lock().unwrap_or_else(|poison| poison.into_inner()) = Some((key.into(), at, count));
+}
+
+/// Its icon springs back from 0.9, turning a little if `turn` says so.
+pub fn pressable(key: impl Into<gpui::SharedString>, icon: gpui::Svg, turn: f32) -> gpui::AnyElement {
+    use gpui::{Animation, AnimationExt, IntoElement};
+    let key = key.into();
+    let play = PRESSED
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .as_ref()
+        .filter(|(last, at, _)| *last == key && at.elapsed().as_millis() < 250)
+        .map(|(_, _, count)| *count);
+    let Some(count) = play.filter(|_| crate::theme::expressive()) else {
+        return icon.into_any_element();
+    };
+    icon.with_animation(gpui::ElementId::Name(format!("press-{count}").into()), Animation::new(std::time::Duration::from_millis(200)), move |icon, delta| {
+        let left = 1.0 - spring(delta);
+        let size = 1.0 - 0.1 * left;
+        icon.with_transformation(gpui::Transformation::scale(gpui::size(size, size)).with_rotation(gpui::radians(-turn * left)))
     })
     .into_any_element()
 }

@@ -156,6 +156,11 @@ impl Palette {
     }
 
     /// `color` at `alpha`.
+    /// Between the low and high containers: sheets and settings rows.
+    pub fn surface_mid(&self) -> Hsla {
+        self.surface_low.blend(Self::alpha(self.surface_high, 0.5))
+    }
+
     pub fn alpha(color: Hsla, alpha: f32) -> Hsla {
         Hsla { a: alpha, ..color }
     }

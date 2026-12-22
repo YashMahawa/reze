@@ -10,7 +10,7 @@ use crate::i18n::UiLayout;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{div, px, svg, Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Window};
+use gpui::{div, px, Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Window};
 use serde_json::{json, Value};
 
 use crate::motion;
@@ -18,6 +18,9 @@ use crate::palette::Palette;
 use crate::workspace::Workspace;
 
 pub const ABOUT: usize = 10;
+
+/// The pages as listed, by their number in `PAGES`.
+const GROUPS: [(&str, &[usize]); 3] = [("Notes", &[0, 1, 2, 3, 4]), ("Tools", &[5, 8, 9]), ("App", &[6, 7, 10])];
 
 const PAGES: [(&str, &str); 11] = [
     ("Appearance", "Palette"),
@@ -38,47 +41,55 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
     let page = workspace.settings_page();
     let compact = window.viewport_size().width < crate::theme::ui(900.0);
     let mut nav = div().id("settings-nav").overflow_y_scroll()
-        .w(if compact { px(68.0) } else { crate::theme::ui(260.0) }).flex_none().h_full().flex().flex_col().gap(px(4.0)).p(px(if compact { 8.0 } else { 18.0 })).ui_divider().border_color(Palette::alpha(p.outline, 0.6));
+        .w(if compact { px(72.0) } else { crate::theme::ui(272.0) }).flex_none().h_full().flex().flex_col().gap(px(2.0)).p(px(if compact { 10.0 } else { 14.0 })).bg(p.surface_low);
     if !compact {
-        nav = nav.child(div().px(px(12.0)).pt(px(14.0)).pb(px(18.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child(crate::i18n::tr("Settings")));
+        nav = nav.child(div().flex_none().px(px(14.0)).pt(px(4.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child(crate::i18n::tr("Settings")));
     }
-    for (index, (label, icon)) in PAGES.iter().enumerate() {
-        let on = index == page;
-        let title = crate::i18n::tr(label);
-        nav = nav.child(
-            div()
-                .id(("settings-page", index)).flex_none()
-                .named(gpui::Role::Tab, title)
-                .aria_selected(on)
-                .when(compact, |d| d.justify_center().tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(title.into())).into()))
-                .h(px(48.0))
-                .px(px(16.0))
-                .ui_row()
-                .items_center()
-                .gap(px(14.0))
-                .rounded_full()
-                .cursor_pointer()
-                .when(on, |d| d.bg(p.primary_container).text_color(p.on_primary_container))
-                .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
-                .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(20.0)).text_color(if on { p.on_primary_container } else { p.text }))
-                .when(!compact, |d| d.child(title))
-                .key_focus(p.primary)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings_page(index, cx))),
-        );
+    for (group, pages) in GROUPS {
+        if !compact {
+            nav = nav.child(div().flex_none().px(px(16.0)).pt(px(10.0)).pb(px(3.0)).text_size(crate::theme::ui(14.5)).font_weight(FontWeight(700.0)).text_color(p.muted).child(crate::i18n::tr(group)));
+        }
+        for &index in pages {
+            let (label, icon) = PAGES[index];
+            let on = index == page;
+            let title = crate::i18n::tr(label);
+            nav = nav.child(
+                div()
+                    .id(("settings-page", index)).flex_none()
+                    .named(gpui::Role::Tab, title)
+                    .aria_selected(on)
+                    .when(compact, |d| d.justify_center().tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(title.into())).into()))
+                    .h(px(48.0))
+                    .px(px(16.0))
+                    .ui_row()
+                    .items_center()
+                    .gap(px(14.0))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_size(crate::theme::ui(16.5))
+                    .font_weight(FontWeight(if on { 700.0 } else { 500.0 }))
+                    .when(on, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
+                    .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                    .child(crate::chrome::icon(icon, 24.0).flex_none().text_color(if on { p.on_secondary_container } else { p.muted }))
+                    .when(!compact, |d| d.child(div().min_w(px(0.0)).truncate().child(title)))
+                    .key_focus(p.primary)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings_page(index, cx))),
+            );
+        }
     }
     let content = match page {
         0 => appearance(&p, workspace, cx),
         1 => reading(&p, workspace, window, cx),
-        2 => writing(&p, cx),
-        3 => language(&p, cx),
-        4 => accessibility(&p, cx),
+        2 => writing(&p, workspace, cx),
+        3 => language(&p, workspace, cx),
+        4 => accessibility(&p, workspace, cx),
         5 => python(&p, workspace, cx),
         6 => updates(&p, workspace, cx),
         7 => storage(&p, workspace, cx),
         8 => agents(&p, workspace, cx),
         9 => shortcuts(&p, workspace, cx),
         10 => about(&p),
-        _ => section(&p, PAGES[page].0, crate::i18n::tr("This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply."), Vec::new()),
+        _ => section(&p, crate::i18n::tr("This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply."), Vec::new()),
     };
     let motion = crate::theme::expressive();
     let content = if motion {
@@ -94,8 +105,8 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         .id("settings")
         .dialog(crate::i18n::tr("Settings"))
         .when(crate::i18n::rtl(), |d| d.text_right())
-        .w(px(1060.0))
-        .h(px(740.0))
+        .w(px(1062.0))
+        .h(px(742.0))
         .max_w(gpui::relative(0.94))
         .max_h(gpui::relative(0.92))
         .ui_row()
@@ -121,9 +132,12 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                     div().id(("settings-scroll", page))
                         .w_full().flex_1().min_h(px(0.0)).overflow_y_scroll().overflow_x_hidden()
                         .when(compact, |d| d.px(px(18.0)).pt(px(8.0)))
-                        .when(!compact, |d| d.ui_padding(px(52.0), px(68.0)).pt(px(40.0)))
-                        .pb(px(40.0))
-                        .child(div().w_full().min_w(px(0.0)).child(content)),
+                        .when(!compact, |d| d.px(px(40.0)).pt(px(26.0)))
+                        .pb(px(24.0))
+                        .flex().flex_col().gap(px(9.0))
+                        // One title, the same size on every page; clear of Close.
+                        .child(div().flex_none().ui_padding(px(0.0), px(56.0)).text_size(crate::theme::ui(26.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr(PAGES[page].0)))
+                        .child(div().flex_none().w_full().min_w(px(0.0)).child(content)),
                 )
                 .child(div().absolute().top(px(if compact { 8.0 } else { 16.0 })).ui_end(px(16.0)).child(close)),
         );
@@ -149,15 +163,83 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
     crate::glass::frosted(scrimmed, 0.0, gpui::hsla(0.0, 0.0, 0.0, 0.32), 1.0).into_any_element()
 }
 
-fn section(p: &Palette, title: &str, intro: &str, cards: Vec<AnyElement>) -> AnyElement {
+fn section(p: &Palette, intro: &str, cards: Vec<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap(px(12.0))
-        .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(title.to_owned()))
-        .child(div().w_full().min_w(px(0.0)).text_color(p.muted).pb(px(12.0)).child(intro.to_owned()))
+        .gap(px(9.0))
+        .child(div().w_full().min_w(px(0.0)).text_color(p.muted).pb(px(6.0)).child(intro.to_owned()))
         .children(cards)
         .into_any_element()
+}
+
+/// A section's name over its cards.
+fn heading(p: &Palette, text: &'static str) -> Div {
+    div().pt(px(8.0)).px(px(6.0)).text_size(crate::theme::ui(18.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(text)
+}
+
+/// Settings rows as one segmented stack: round at its ends, 3 px apart.
+struct Rows {
+    palette: Palette,
+    rows: Vec<AnyElement>,
+}
+
+impl Rows {
+    fn new(p: &Palette) -> Self {
+        Self { palette: p.clone(), rows: Vec::new() }
+    }
+
+    fn child(mut self, row: impl IntoElement) -> Self {
+        self.rows.push(row.into_any_element());
+        self
+    }
+
+    fn done(self) -> Div {
+        let count = self.rows.len();
+        let palette = self.palette;
+        div().w_full().flex().flex_col().gap(px(3.0)).children(self.rows.into_iter().enumerate().map(|(index, row)| {
+            let row = div().w_full().min_h(px(66.0)).flex().flex_col().justify_center().child(row);
+            crate::export_dialog::carded(row, index, count, 18.0, &palette).bg(palette.surface_mid())
+        }))
+    }
+}
+
+/// A choice from a list: its name, and the value in a pill that opens it.
+#[allow(clippy::too_many_arguments)]
+fn choice(
+    p: &Palette,
+    workspace: &Workspace,
+    id: &'static str,
+    title: &'static str,
+    options: Vec<(SharedString, SharedString)>,
+    chosen: impl Into<SharedString>,
+    pick: impl Fn(&mut Workspace, SharedString, &mut Window, &mut Context<Workspace>) + 'static,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    let weak = cx.entity().downgrade();
+    let toggle: crate::dropdown::Toggle = std::rc::Rc::new(move |open, _, cx| {
+        let _ = weak.update(cx, |this, cx| {
+            this.open_choice = open.then_some(id);
+            cx.notify();
+        });
+    });
+    let weak = cx.entity().downgrade();
+    let pick: crate::dropdown::Pick = std::rc::Rc::new(move |value, window, cx| {
+        let _ = weak.update(cx, |this, cx| {
+            pick(this, value, window, cx);
+            cx.notify();
+        });
+    });
+    let pill = crate::dropdown::Dropdown { id, title: title.into(), options: std::rc::Rc::new(options), chosen: chosen.into(), open: workspace.open_choice == Some(id), scroll: &workspace.choice_scroll, height: 40.0 }
+        .element(p, toggle, pick);
+    div()
+        .ui_row()
+        .items_center()
+        .gap(px(14.0))
+        .px(px(18.0))
+        .py(px(8.0))
+        .child(div().flex_1().min_w(px(0.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(600.0)).child(title))
+        .child(pill)
 }
 
 /// A helper line inside a card, under its control (GTK's `settings::note`).
@@ -183,17 +265,18 @@ macro_rules! in_card {
         }
     )*};
 }
-in_card!(SwitchTile, ChoiceTile, SliderTile);
+in_card!(SwitchTile, SliderTile);
 
 fn card(p: &Palette, title: &str, body: impl IntoElement) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .gap(px(12.0))
-        .p(px(20.0))
-        .rounded(px(22.0))
-        .bg(p.surface_low)
-        .child(div().font_weight(FontWeight(600.0)).child(title.to_owned()))
+        .px(px(18.0))
+        .py(px(14.0))
+        .rounded(px(18.0))
+        .bg(p.surface_mid())
+        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(600.0)).child(title.to_owned()))
         .child(body)
         .into_any_element()
 }
@@ -206,34 +289,60 @@ fn save(key: &str, value: Value, cx: &mut Context<Workspace>, window_refresh: bo
     }
 }
 
-fn segmented(p: &Palette, id: &'static str, options: &[(&'static str, &'static str)], chosen: &str, key: &'static str, cx: &mut Context<Workspace>) -> AnyElement {
-    let mut row = div().ui_row().flex_wrap().gap(px(4.0));
-    for (index, (value, label)) in options.iter().enumerate() {
-        let on = *value == chosen;
-        let value = *value;
+/// A connected group of exclusive choices: (words, whether chosen).
+fn connected_choice(
+    p: &Palette,
+    group: crate::connected::State,
+    id: &'static str,
+    options: Vec<(&'static str, bool)>,
+    pick: impl Fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>) + 'static,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let pick = std::rc::Rc::new(pick);
+    let chosen = options.iter().position(|(_, on)| *on);
+    let mut row = div().w_full().ui_row().gap(px(crate::connected::GAP)).child(crate::connected::ground(
+        &group,
+        (0..options.len()).collect(),
+        chosen.unwrap_or(usize::MAX),
+        p.surface_high,
+        p.primary,
+    ));
+    for (index, (label, on)) in options.into_iter().enumerate() {
+        let pick = pick.clone();
         row = row.child(
             div()
                 .id((id, index))
-                .named(gpui::Role::RadioButton, crate::i18n::tr(label))
+                .named(gpui::Role::RadioButton, label)
                 .aria_toggled(gpui::Toggled::from(on))
-                .flex_none().flex_grow(1.0).px(px(12.0)).whitespace_nowrap()
-                .min_h(crate::theme::ui(44.0))
+                .flex_1()
+                .min_w(px(0.0))
+                .px(px(8.0))
+                .h(crate::theme::ui(44.0))
                 .ui_row()
                 .items_center()
                 .justify_center()
+                .relative()
                 .rounded_full()
                 .cursor_pointer()
-                .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
-                .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)).hover(|s| s.bg(Palette::alpha(p.text, 0.1))))
-                .child(crate::i18n::tr(label))
+                .font_weight(FontWeight(600.0))
+                .when(on, |d| d.text_color(p.on_primary))
+                .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.07))))
+                .child(crate::connected::place(&group, index))
+                .child(div().min_w(px(0.0)).truncate().child(label))
                 .key_focus(p.primary)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    save(key, json!(value), cx, true);
-                    this.settings_changed(window, cx);
-                })),
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| pick(this, index, window, cx))),
         );
     }
     row.into_any_element()
+}
+
+fn segmented(p: &Palette, workspace: &mut Workspace, id: &'static str, options: &'static [(&'static str, &'static str)], chosen: &str, key: &'static str, cx: &mut Context<Workspace>) -> AnyElement {
+    let shown = options.iter().map(|(value, label)| (crate::i18n::tr(label), *value == chosen)).collect();
+    let group = workspace.group(id);
+    connected_choice(p, group, id, shown, move |this, index, window, cx| {
+        save(key, json!(options[index].0), cx, true);
+        this.settings_changed(window, cx);
+    }, cx)
 }
 
 fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
@@ -243,8 +352,8 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
     let custom_seed = crate::seed::seed_of(&accent);
     // A theme document chooses its own colours, as GTK greys the swatches.
     let themed = value["theme"]["variants"].is_object();
-    let schemes = segmented(p, "scheme", &crate::theme::SCHEMES, &scheme, "scheme", cx);
-    let fullscreen = segmented(p, "fullscreen-scheme", &crate::theme::SCHEMES, crate::theme::study_choice(&value), "fullscreen", cx);
+    let schemes = segmented(p, workspace, "scheme", &crate::theme::SCHEMES, &scheme, "scheme", cx);
+    let fullscreen = segmented(p, workspace, "fullscreen-scheme", &crate::theme::SCHEMES, crate::theme::study_choice(&value), "fullscreen", cx);
     let mut swatches = div().ui_row().flex_wrap().gap(px(8.0)).when(themed, |d| d.opacity(0.42));
     for (index, (id, label)) in crate::theme::ACCENTS.iter().enumerate() {
         let on = if *id == "custom" { custom_seed.is_some() } else { *id == accent };
@@ -291,11 +400,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
     let caption = crate::theme_controls::caption(&accent);
     let picker = custom_seed.filter(|_| !themed).map(|seed| workspace.seed_picker(seed, cx));
     let weak = cx.entity().downgrade();
-    let motion_tile = div()
-        .w_full()
-        .rounded(px(22.0))
-        .overflow_hidden()
-        .bg(p.surface_low)
+    let motion_tile = Rows::new(p)
         .child(
             gpui_material_components::SwitchTile::new("appearance-motion", crate::i18n::tr("Expressive motion"), crate::theme::motion_setting()).in_card()
                 .supporting(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))
@@ -304,6 +409,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
                     let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
                 }),
         )
+        .done()
         .into_any_element();
     let colors = div()
         .flex()
@@ -315,31 +421,31 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
             "Each color tints the whole app, paper included. System follows your desktop accent; multicolor palettes add a quiet background pattern.",
         )));
+    let custom = custom_theme(p, workspace, &value, cx);
+    let media = media_card(p, workspace, cx);
     section(
         p,
-        crate::i18n::tr("Appearance"),
         crate::i18n::tr("System follows your desktop colors. Fullscreen can have a different theme."),
         vec![
             card(p, crate::i18n::tr("Workspace theme"), schemes),
             card(p, crate::i18n::tr("Fullscreen theme"), fullscreen),
             card(p, crate::i18n::tr("Theme color"), colors),
             motion_tile,
-            custom_theme(p, &value, cx),
-            media_card(p, cx),
+            custom,
+            media,
         ],
     )
 }
 
 /// GTK's Custom theme: a preset or an imported theme document, which wins
 /// over the theme colour, and the files to make one.
-fn custom_theme(p: &Palette, value: &serde_json::Value, cx: &mut Context<Workspace>) -> AnyElement {
-    use gpui_material_components::{ChoiceOption, ChoiceTile};
+fn custom_theme(p: &Palette, workspace: &Workspace, value: &serde_json::Value, cx: &mut Context<Workspace>) -> AnyElement {
     let presets = crate::theme_controls::presets();
     let theme = &value["theme"];
     let active = theme.is_object() && theme["variants"].is_object();
-    let mut options = vec![ChoiceOption::new("builtin", crate::i18n::tr("Built-in appearance"))];
+    let mut options: Vec<(SharedString, SharedString)> = vec![("builtin".into(), crate::i18n::tr("Built-in appearance").into())];
     for (index, preset) in presets.iter().enumerate() {
-        options.push(ChoiceOption::new(SharedString::from(format!("preset-{index}")), crate::theme_controls::name(preset).to_owned()));
+        options.push((format!("preset-{index}").into(), crate::theme_controls::name(preset).to_owned().into()));
     }
     let chosen = if !active {
         "builtin".to_owned()
@@ -347,19 +453,18 @@ fn custom_theme(p: &Palette, value: &serde_json::Value, cx: &mut Context<Workspa
         format!("preset-{index}")
     } else {
         // An imported theme shows as its own choice, as GTK's show_custom.
-        options.push(ChoiceOption::new("imported", crate::theme_controls::name(theme).to_owned()));
+        options.push(("imported".into(), crate::theme_controls::name(theme).to_owned().into()));
         "imported".to_owned()
     };
-    let weak = cx.entity().downgrade();
-    let tile = ChoiceTile::new("theme-preset", crate::i18n::tr("Theme preset"), options, SharedString::from(chosen)).in_card().on_select(move |id, window, cx| {
+    let tile = choice(p, workspace, "theme-preset", crate::i18n::tr("Theme preset"), options, chosen, move |this, id, window, cx| {
         let next = match id.as_ref() {
             "builtin" => serde_json::Value::Null,
             "imported" => return,
             other => other.strip_prefix("preset-").and_then(|n| n.parse::<usize>().ok()).and_then(|n| presets.get(n)).cloned().unwrap_or_default(),
         };
         let _ = crate::theme::save("theme", next);
-        let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
-    });
+        this.settings_changed(window, cx);
+    }, cx);
     let active_name = if active { crate::theme_controls::name(theme).to_owned() } else { crate::i18n::tr("Built-in appearance").to_owned() };
     let actions = div()
         .ui_row()
@@ -373,26 +478,21 @@ fn custom_theme(p: &Palette, value: &serde_json::Value, cx: &mut Context<Workspa
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .child(div().pt(px(8.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Custom theme")))
+        .child(heading(p, crate::i18n::tr("Custom theme")))
         .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .rounded(px(22.0))
-                .overflow_hidden()
-                .bg(p.surface_low)
+            Rows::new(p)
                 .child(tile)
                 .child(
                     div()
-                        .px(px(20.0))
+                        .px(px(18.0))
                         .py(px(14.0))
                         .ui_row()
                         .justify_between()
                         .gap(px(12.0))
-                        .child(div().child(crate::i18n::tr("Active theme")))
+                        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(600.0)).child(crate::i18n::tr("Active theme")))
                         .child(div().text_color(p.muted).child(active_name)),
-                ),
+                )
+                .done(),
         )
         .child(actions)
         .into_any_element()
@@ -400,35 +500,26 @@ fn custom_theme(p: &Palette, value: &serde_json::Value, cx: &mut Context<Workspa
 
 /// GTK's Images & diagrams: how pictures and diagrams meet the theme, as
 /// two Material choice tiles kept in the same settings as GTK.
-fn media_card(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
-    use gpui_material_components::{ChoiceOption, ChoiceTile};
+fn media_card(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     use crate::media::Mode;
-    let tile = |vector: bool, title: &'static str, cx: &mut Context<Workspace>| {
-        let weak = cx.entity().downgrade();
-        let options = Mode::CHOICES.iter().map(|(label, id)| ChoiceOption::new(*id, crate::i18n::tr(label)));
-        ChoiceTile::new(if vector { "media-diagrams" } else { "media-images" }, title, options, crate::media::mode(vector).id()).in_card()
-            .on_select(move |id, window, cx| {
-                crate::media::set_mode(vector, Mode::read(&id));
-                let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
-            })
-            .into_any_element()
+    let tile = |vector: bool, id: &'static str, title: &'static str, cx: &mut Context<Workspace>| {
+        let options = Mode::CHOICES.iter().map(|(label, id)| (SharedString::from(*id), SharedString::from(crate::i18n::tr(label)))).collect();
+        choice(p, workspace, id, title, options, crate::media::mode(vector).id().to_owned(), move |this, id, window, cx| {
+            crate::media::set_mode(vector, Mode::read(&id));
+            this.settings_changed(window, cx);
+        }, cx)
     };
-    let tiles = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .rounded(px(22.0))
-        .overflow_hidden()
-        .bg(p.surface_low)
-        .child(tile(false, crate::i18n::tr("Image appearance"), cx))
-        .child(tile(true, crate::i18n::tr("Diagram appearance"), cx));
+    let tiles = Rows::new(p)
+        .child(tile(false, "media-images", crate::i18n::tr("Image appearance"), cx))
+        .child(tile(true, "media-diagrams", crate::i18n::tr("Diagram appearance"), cx))
+        .done();
     div()
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(10.0))
-        .child(div().pt(px(8.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Images & diagrams")))
-        .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(
+        .gap(px(9.0))
+        .child(heading(p, crate::i18n::tr("Images & diagrams")))
+        .child(div().px(px(6.0)).text_size(crate::theme::ui(15.0)).text_color(p.muted).child(
             crate::i18n::tr("Auto adapts neutral ink and paper, preserving readable colours. Theme monochrome recolours the whole image. Separation keeps original colours and adds a readable backing. Original files and PDF exports are unchanged."),
         ))
         .child(tiles)
@@ -497,7 +588,6 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
     }
     section(
         p,
-        crate::i18n::tr("Updates"),
         &if own {
             crate::i18n::tr("This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.").to_owned()
         } else {
@@ -622,7 +712,7 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
         if !complete {
             cards.push(div().text_color(p.muted).child(crate::i18n::tr("Some folders could not be measured fully.")).into_any_element());
         }
-        let mut list = div().w_full().flex().flex_col().rounded(px(22.0)).bg(p.surface_low).p(px(8.0));
+        let mut list = div().w_full().flex().flex_col().rounded(px(18.0)).bg(p.surface_low).p(px(8.0));
         for (label, class, bytes, files) in rows {
             let count = if *files == 1 { crate::i18n::tr("1 file").to_owned() } else { crate::i18n::trf("{count} files", &[("count", &files.to_string())]) };
             list = list.child(
@@ -642,45 +732,38 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
         }
         cards.push(list.into_any_element());
     }
-    section(p, crate::i18n::tr("App storage"), crate::i18n::tr("What Reze keeps on this computer."), cards)
+    section(p, crate::i18n::tr("What Reze keeps on this computer."), cards)
 }
 
 /// GTK's Language page: the interface language (after a restart) and the
 /// spell-check dictionaries, kept with GTK's (or the AppKit app's) keys.
-fn language(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
-    use gpui_material_components::{ChoiceOption, ChoiceTile, SwitchTile};
+fn language(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    use gpui_material_components::SwitchTile;
     use crate::i18n::tr;
     let weak = cx.entity().downgrade();
     let system = crate::i18n::system_language();
-    let mut options = vec![ChoiceOption::new("system", format!("{} ({})", tr("System"), crate::i18n::native(system)))];
-    options.extend(crate::i18n::LANGUAGES.iter().map(|(code, native, _)| ChoiceOption::new(*code, *native)));
+    let mut options: Vec<(SharedString, SharedString)> = vec![("system".into(), format!("{} ({})", tr("System"), crate::i18n::native(system)).into())];
+    options.extend(crate::i18n::LANGUAGES.iter().map(|(code, native, _)| (SharedString::from(*code), SharedString::from(*native))));
     let chosen = crate::i18n::chosen();
-    let interface = ChoiceTile::new("ui-language", tr("Interface language"), options, chosen.clone()).in_card().on_select({
-        let weak = weak.clone();
-        move |code, _, cx| {
-            crate::i18n::choose(&code);
-            let _ = weak.update(cx, |_, cx| cx.notify());
-        }
-    });
+    let interface = choice(p, workspace, "ui-language", tr("Interface language"), options, chosen.clone(), |_, code, _, _| crate::i18n::choose(&code), cx);
     let restart = (crate::i18n::resolve(&chosen) != crate::i18n::current())
-        .then(|| div().id("language-restart").named(gpui::Role::Status, tr("Restart Reze to apply.")).live().px(px(16.0)).pb(px(12.0)).font_weight(FontWeight(600.0)).child(tr("Restart Reze to apply.")));
-    let interface_card = div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(interface).children(restart);
+        .then(|| div().id("language-restart").named(gpui::Role::Status, tr("Restart Reze to apply.")).live().px(px(18.0)).py(px(12.0)).font_weight(FontWeight(600.0)).child(tr("Restart Reze to apply.")));
+    let mut interface_card = Rows::new(p).child(interface);
+    if let Some(restart) = restart {
+        interface_card = interface_card.child(restart);
+    }
     let installed = crate::spell::installed();
     let picked = crate::spell::effective();
-    let mut dictionaries = div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low);
+    let mut dictionaries = Rows::new(p);
     if installed.is_empty() {
         dictionaries = dictionaries.child(div().p(px(16.0)).text_color(p.muted).child(tr("No dictionaries are installed.")));
     } else if cfg!(target_os = "macos") {
-        let mut options = vec![ChoiceOption::new("", tr("Automatic"))];
-        options.extend(installed.iter().map(|tag| ChoiceOption::new(tag.clone(), crate::spell::dictionary_name(tag))));
+        let mut options: Vec<(SharedString, SharedString)> = vec![("".into(), tr("Automatic").into())];
+        options.extend(installed.iter().map(|tag| (SharedString::from(tag.clone()), SharedString::from(crate::spell::dictionary_name(tag)))));
         let current = picked.first().cloned().unwrap_or_default();
-        dictionaries = dictionaries.child(ChoiceTile::new("spell-language", tr("Spell-check dictionaries"), options, current).in_card().on_select({
-            let weak = weak.clone();
-            move |tag, _, cx| {
-                crate::spell::set_chosen(&[tag.to_string()].into_iter().filter(|tag| !tag.is_empty()).collect::<Vec<_>>());
-                let _ = weak.update(cx, |_, cx| cx.notify());
-            }
-        }));
+        dictionaries = dictionaries.child(choice(p, workspace, "spell-language", tr("Spell-check dictionaries"), options, current, |_, tag, _, _| {
+            crate::spell::set_chosen(&[tag.to_string()].into_iter().filter(|tag| !tag.is_empty()).collect::<Vec<_>>());
+        }, cx));
     } else {
         for (index, tag) in installed.iter().enumerate() {
             let on = picked.iter().any(|known| known.eq_ignore_ascii_case(tag));
@@ -701,54 +784,31 @@ fn language(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             );
         }
     }
-    let heading = |text: &'static str| div().pt(px(14.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(tr(text));
+    let about = |text: &'static str| div().px(px(6.0)).text_color(p.muted).child(text);
     div()
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(10.0))
-        .child(heading("Language"))
-        .child(interface_card)
-        .child(div().text_color(p.muted).child(tr("Notes can be written in any language and script. Right-to-left paragraphs (Arabic, Hebrew, Urdu) align on their own.")))
-        .child(heading("Spell-check dictionaries"))
-        .child(dictionaries)
-        .child(div().text_color(p.muted).child(tr("Words are checked against every chosen dictionary that covers their script. Add hunspell or aspell dictionaries for more languages. A note’s lang property (for example lang: de) overrides this choice.")))
+        .gap(px(9.0))
+        .child(interface_card.done())
+        .child(about(tr("Notes can be written in any language and script. Right-to-left paragraphs (Arabic, Hebrew, Urdu) align on their own.")))
+        .child(heading(p, tr("Spell-check dictionaries")))
+        .child(dictionaries.done())
+        .child(about(tr("Words are checked against every chosen dictionary that covers their script. Add hunspell or aspell dictionaries for more languages. A note’s lang property (for example lang: de) overrides this choice.")))
         .into_any_element()
 }
 
 /// GTK's Accessibility page: interface text size, strong focus rings and
 /// reduce motion, kept in the same settings as GTK.
-fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+fn accessibility(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     use gpui_material_components::SwitchTile;
     let current = crate::theme::interface_scale();
-    let mut sizes = div().ui_row().flex_wrap().gap(px(6.0));
-    for (index, (scale, label)) in crate::theme::TEXT_SCALES.iter().enumerate() {
-        let on = (scale - current).abs() < 0.01;
-        let scale = *scale;
-        sizes = sizes.child(
-            div()
-                .id(("text-scale", index))
-                .named(gpui::Role::RadioButton, crate::i18n::tr(label))
-                .aria_toggled(gpui::Toggled::from(on))
-                .flex_none().flex_grow(1.0)
-                .when(current >= 1.25, |d| d.min_w(gpui::relative(0.46)))
-                .px(px(16.0)).whitespace_nowrap()
-                .min_h(crate::theme::ui(44.0))
-                .ui_row()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .cursor_pointer()
-                .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
-                .when(!on, |d| d.bg(Palette::alpha(p.text, 0.06)).hover(|s| s.bg(Palette::alpha(p.text, 0.1))))
-                .child(crate::i18n::tr(label))
-                .key_focus(p.primary)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    let _ = crate::theme::set_interface_scale(scale);
-                    this.settings_changed(window, cx);
-                })),
-        );
-    }
+    let shown = crate::theme::TEXT_SCALES.iter().map(|(scale, label)| (crate::i18n::tr(label), (scale - current).abs() < 0.01)).collect();
+    let group = workspace.group("text-scale");
+    let sizes = connected_choice(p, group, "text-scale", shown, |this, index, window, cx| {
+        let _ = crate::theme::set_interface_scale(crate::theme::TEXT_SCALES[index].0);
+        this.settings_changed(window, cx);
+    }, cx);
     let size_card = card(
         p,
         crate::i18n::tr("Interface text size"),
@@ -772,11 +832,10 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             let _ = crate::theme::set_expressive(!next);
             let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
         });
-    let switches = div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(focus).child(reduce);
+    let switches = Rows::new(p).child(focus).child(reduce).done();
     let shortcut = if cfg!(target_os = "macos") { "⌘," } else { "Ctrl+," };
     section(
         p,
-        crate::i18n::tr("Accessibility"),
         crate::i18n::tr("Larger interface text, clearer focus and calmer motion."),
         vec![
             size_card,
@@ -793,21 +852,23 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
 
 /// GTK's Writing page: the switches this app acts on, as Material switch
 /// tiles, kept in the same settings as the GTK app.
-fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
-    use gpui_material_components::{ChoiceOption, ChoiceTile};
-    let weak = cx.entity().downgrade();
-    let startup = ChoiceTile::new(
+fn writing(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    let startup = choice(
+        p,
+        workspace,
         "writing-startup",
         crate::i18n::tr("On startup"),
         vec![
-            ChoiceOption::new("restore", crate::i18n::tr("Restore previous tabs")),
-            ChoiceOption::new("new", crate::i18n::tr("Open a new blank note")),
+            ("restore".into(), crate::i18n::tr("Restore previous tabs").into()),
+            ("new".into(), crate::i18n::tr("Open a new blank note").into()),
         ],
         crate::settings::startup(),
-    ).in_card().on_select(move |choice, window, cx| {
-        let _ = crate::theme::save("startup", json!(choice.as_ref()));
-        let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
-    });
+        |this, choice, window, cx| {
+            let _ = crate::theme::save("startup", json!(choice.as_ref()));
+            this.settings_changed(window, cx);
+        },
+        cx,
+    );
     use gpui_material_components::SwitchTile;
     let tile = |id: &'static str, key: &'static str, title: &'static str, about: &'static str, on: bool, cx: &mut Context<Workspace>| {
         let weak = cx.entity().downgrade();
@@ -819,13 +880,7 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             })
             .into_any_element()
     };
-    let list = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .rounded(px(22.0))
-        .overflow_hidden()
-        .bg(p.surface_low)
+    let list = Rows::new(p)
         .child(tile(
             "writing-autosave",
             "autosave",
@@ -850,13 +905,7 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             crate::settings::typewriter(),
             cx,
         ));
-    let assistance = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .rounded(px(22.0))
-        .overflow_hidden()
-        .bg(p.surface_low)
+    let assistance = Rows::new(p)
         .child(tile(
             "writing-autofix",
             "latexAutofix",
@@ -933,10 +982,9 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(10.0))
-        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Writing")))
-        .child(list)
-        .child(startup)
+        .gap(px(9.0))
+        .child(list.done())
+        .child(Rows::new(p).child(startup).done())
         .child(div().px(px(4.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
             "Unsaved drafts are recovered in either mode. Welcome is shown only on first use.",
         )))
@@ -944,8 +992,8 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .child(div().px(px(4.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
             "New notes stay recoverable until you choose a file. Empty untitled notes are discarded.",
         )))
-        .child(div().pt(px(18.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(crate::i18n::tr("Writing assistance")))
-        .child(assistance)
+        .child(heading(p, crate::i18n::tr("Writing assistance")))
+        .child(assistance.done())
         .child(div().pt(px(6.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(
             crate::i18n::tr("Review LaTeX repairs (the wrench button in the toolbar) lists every suggested fix in the open note before anything changes."),
         ))
@@ -963,7 +1011,7 @@ fn new_note_location(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .height(px(44.0))
         .variant(ButtonVariant::FilledTonal)
         .colors(ButtonColors { container: Some(p.secondary_container), content: Some(p.on_secondary_container), ..Default::default() })
-        .leading_icon(svg().path("icons/FolderOpen.svg").size(px(20.0)).text_color(p.on_secondary_container))
+        .leading_icon(crate::chrome::icon("FolderOpen", 20.0).text_color(p.on_secondary_container))
         .on_activate(crate::chrome::act(cx, |this, window, cx| this.choose_new_note_location(window, cx)));
     card(p, crate::i18n::tr("New note location"), button)
 }
@@ -995,9 +1043,9 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
         .w_full()
         .flex()
         .flex_col()
-        .rounded(px(22.0))
+        .rounded(px(18.0))
         .overflow_hidden()
-        .bg(p.surface_low)
+        .bg(p.surface_mid())
         .child(family)
         .child(
             div()
@@ -1009,9 +1057,9 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
         .child(note(p, crate::i18n::tr("TTF and OTF fonts stay private to the app and also appear in PDF export and sharing.")))
         .into_any_element();
     let adjustment = |_: &'static str, control: AnyElement| {
-        div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(control).into_any_element()
+        div().w_full().rounded(px(18.0)).overflow_hidden().bg(p.surface_low).child(control).into_any_element()
     };
-    let lock_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(lock).into_any_element();
+    let lock_card = div().w_full().rounded(px(18.0)).overflow_hidden().bg(p.surface_low).child(lock).into_any_element();
     // GTK's Reading opt-in (`zoom::controls`), off by default: a wide
     // equation scrolls sideways unless chosen.
     let weak = cx.entity().downgrade();
@@ -1021,7 +1069,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
             crate::settings::set_flag(crate::read::BREAK_EQUATIONS, next);
             let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
         });
-    let breaks_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(breaks).into_any_element();
+    let breaks_card = div().w_full().rounded(px(18.0)).overflow_hidden().bg(p.surface_low).child(breaks).into_any_element();
     // GTK's other Reading opt-in (`zoom::controls`, `ZoomOutReflow`).
     let weak = cx.entity().downgrade();
     let refit = gpui_material_components::SwitchTile::new("zoom-out-reflow", crate::i18n::tr("Re-fit the page when zoomed out"), crate::zoom::refits()).in_card()
@@ -1030,19 +1078,18 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
             crate::settings::set_flag(crate::zoom::REFIT, next);
             let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
         });
-    let refit_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(refit).into_any_element();
+    let refit_card = div().w_full().rounded(px(18.0)).overflow_hidden().bg(p.surface_low).child(refit).into_any_element();
     section(
         p,
-        crate::i18n::tr("Reading"),
         crate::i18n::tr("How notes read in every mode."),
         vec![
             font_card,
             adjustment("Text size", size_row),
             div()
                 .w_full()
-                .rounded(px(22.0))
+                .rounded(px(18.0))
                 .overflow_hidden()
-                .bg(p.surface_low)
+                .bg(p.surface_mid())
                 .child(width_row)
                 .child(note(p, crate::i18n::tr("Adapts to this window and fullscreen, without a fixed pixel limit.")))
                 .into_any_element(),
@@ -1062,7 +1109,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
     let recording = workspace.recording.as_ref().map(|(id, _)| *id);
     let note = workspace.shortcut_note.clone();
     let total = reze_services::shortcuts::SHORTCUTS.len();
-    let mut list = div().w_full().flex().flex_col().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).p(px(8.0));
+    let mut list = div().w_full().flex().flex_col().rounded(px(18.0)).overflow_hidden().bg(p.surface_low).p(px(8.0));
     for (index, shortcut) in reze_services::shortcuts::SHORTCUTS.iter().enumerate() {
         let id = shortcut.id;
         let on = recording == Some(id);
@@ -1128,7 +1175,6 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
     let cards = vec![list.into_any_element(), div().pt(px(8.0)).ui_row().child(reset).into_any_element()];
     section(
         p,
-        crate::i18n::tr("Keyboard shortcuts"),
         if cfg!(target_os = "macos") {
             crate::i18n::tr("Select a shortcut, then press the combination you want. ⌘, ⌥ and function keys are supported. Delete disables a shortcut.")
         } else {
@@ -1151,7 +1197,6 @@ fn about(p: &Palette) -> AnyElement {
         .child(div().pt(px(4.0)).ui_row().child(report));
     section(
         p,
-        crate::i18n::tr("About"),
         concat!("Reze ", env!("CARGO_PKG_VERSION"), " (GPUI experimental build)"),
         vec![card(p, crate::i18n::tr("One app, every desktop"), body)],
     )

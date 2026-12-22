@@ -287,7 +287,7 @@ impl AgentsPage {
     }
 
     fn card(&self) -> gpui::Div {
-        div().w_full().flex().flex_col().gap(px(14.0)).p(px(18.0)).rounded(px(22.0)).bg(self.palette.surface_low)
+        div().w_full().flex().flex_col().gap(px(14.0)).p(px(18.0)).rounded(px(18.0)).bg(self.palette.surface_mid())
     }
 
     fn row(&self) -> gpui::Div {
@@ -596,7 +596,7 @@ impl Render for AgentsPage {
             self.token_blur = Some(cx.on_blur(&focus, window, |page, _, cx| page.save_tunnel_token(cx)));
         }
         let p = self.palette.clone();
-        let mut tabs = div().ui_row().gap(px(4.0)).p(px(4.0)).rounded_full().bg(p.surface_low);
+        let mut tabs = div().ui_row().gap(px(4.0)).p(px(4.0)).rounded_full().bg(p.surface_mid());
         for (kind, label) in [(TabKind::Local, tr("Local MCP")), (TabKind::Cloud, tr("Cloud MCP"))] {
             let on = kind == self.tab;
             tabs = tabs.child(
@@ -627,7 +627,6 @@ impl Render for AgentsPage {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(tr("AI agents")))
             .child(div().text_color(p.muted).child(tr("Let AI agents read and edit the notes open in Reze through its MCP server: on this computer, or from the web through your own Cloudflare tunnel.")))
             .children(self.message.clone().map(|message| div().px(px(14.0)).py(px(10.0)).rounded(px(14.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(message)))
             .child(tabs)

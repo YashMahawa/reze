@@ -108,7 +108,7 @@ fn row_of(rows: &[Row], index: usize) -> Option<usize> {
 /// Whether `text` in the chrome's font is wider than `available` px, for a
 /// tooltip only where a row cuts it short (GTK's `tip_when_truncated`).
 pub(super) fn truncated(window: &Window, text: &str, size: Pixels, weight: f32, available: f32) -> bool {
-    let mut font = gpui::font(crate::fonts::SANS);
+    let mut font = crate::fonts::interface();
     font.weight = FontWeight(weight);
     let run = gpui::TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
     f32::from(window.text_system().shape_line(SharedString::from(text.to_owned()), size, &[run], None).width) > available
@@ -151,7 +151,7 @@ impl Workspace {
             }
         }
         // The pane less its padding, the chevron and the pill's end.
-        let width = f32::from(self.pane_width()) - 24.0 - 10.0 - 34.0 - 10.0;
+        let width = f32::from(self.list_width()) - 16.0 - 10.0 - 34.0 - 10.0;
         let list: Vec<_> = shown
             .into_iter()
             .enumerate()

@@ -102,7 +102,7 @@ pub fn icon(title: &str, ink: gpui::Hsla, fill: gpui::Hsla, scale: f32) -> Optio
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}"><rect width="{WIDTH}" height="{HEIGHT}" rx="20" fill="{}"/><text x="18" y="25" font-size="14" font-family="{}" fill="{}">{label}</text></svg>"#,
         hex(fill),
-        crate::fonts::SANS,
+        "Manrope, Noto Sans",
         hex(ink),
     );
     let (fonts, _) = crate::render_cache::svg_fonts();

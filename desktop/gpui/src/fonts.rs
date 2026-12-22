@@ -9,6 +9,13 @@ pub const MONO: &str = "JetBrains Mono";
 pub const SANS: &str = "Noto Sans";
 pub const EMOJI: &str = "Noto Emoji";
 
+/// The interface's face: Manrope, with Noto Sans for the scripts it lacks.
+pub fn interface() -> gpui::Font {
+    let mut font = gpui::font(READING);
+    font.fallbacks = Some(gpui::FontFallbacks::from_fonts(vec![SANS.into(), EMOJI.into()]));
+    font
+}
+
 pub static FONTS: [&[u8]; 18] = [
     // Static weights of the variable Manrope and JetBrains Mono (see
     // `examples/static_fonts.rs`): GPUI on Linux draws a variable font at its

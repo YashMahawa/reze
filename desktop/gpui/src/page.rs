@@ -1140,7 +1140,7 @@ fn estimate_paragraph(paragraph: &Paragraph, width: f32) -> f32 {
 /// The pill's label shaped, as `layout_step_head` shapes it (for the room
 /// a title keeps free).
 pub fn step_head_label(label: SharedString, size: f32, color: Hsla, window: &mut Window) -> gpui::ShapedLine {
-    let font = gpui::Font { family: crate::fonts::SANS.into(), features: Default::default(), fallbacks: None, weight: gpui::FontWeight(650.0), style: gpui::FontStyle::Normal };
+    let font = gpui::Font { family: crate::fonts::READING.into(), features: Default::default(), fallbacks: None, weight: gpui::FontWeight(650.0), style: gpui::FontStyle::Normal };
     let run = gpui::TextRun { len: label.len(), font, color, background_color: None, underline: None, strikethrough: None };
     window.text_system().shape_line(label, px(size), &[run], None)
 }
@@ -1165,7 +1165,7 @@ fn layout_code_head(head: &CodeHead, width: f32, k: f32, window: &mut Window) ->
         window.text_system().shape_line(text, px(fs), &[run], None)
     };
     let language = shape(head.language.clone(), crate::fonts::MONO, 700.0, head.accent);
-    let lines = shape(head.lines.clone(), crate::fonts::SANS, 500.0, head.muted);
+    let lines = shape(head.lines.clone(), crate::fonts::READING, 500.0, head.muted);
     let mid = height / 2.0;
     let start = 0.3 * head.em + 0.15 * fs;
     let well_d = 1.75 * fs;
@@ -1185,7 +1185,7 @@ fn layout_code_head(head: &CodeHead, width: f32, k: f32, window: &mut Window) ->
 fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> StepNavPlaced {
     let text_system = window.text_system();
     let font = gpui::Font {
-        family: crate::fonts::SANS.into(),
+        family: crate::fonts::READING.into(),
         features: Default::default(),
         fallbacks: None,
         weight: gpui::FontWeight(650.0),

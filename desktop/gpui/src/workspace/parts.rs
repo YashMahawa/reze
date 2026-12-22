@@ -1,0 +1,187 @@
+//! The bars and the side pane as cached views of their own, so a frame that
+//! only scrolls or edits the note reuses them instead of building them again.
+//!
+//! GPUI redraws a cached view only when it is told it changed. Two things
+//! tell these: every `notify` of the workspace (`observe_self`), and a note
+//! changing something they show (`Seen`).
+
+use std::path::PathBuf;
+
+use gpui::prelude::*;
+use gpui::{div, AnyElement, AnyView, Context, Entity, EntityId, StyleRefinement, WeakEntity, Window};
+
+use super::{SidebarTab, Workspace};
+use crate::note_view::Mode;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Part {
+    Bars,
+    Sidebar,
+}
+
+pub(super) struct PartView {
+    workspace: WeakEntity<Workspace>,
+    part: Part,
+    /// How often it has been built, for the tests.
+    pub renders: usize,
+}
+
+impl Render for PartView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
+        let part = self.part;
+        self.workspace
+            .update(cx, |workspace, cx| -> AnyElement {
+                match part {
+                    Part::Bars => workspace.top_bars(window, cx),
+                    Part::Sidebar => workspace.sidebar(window, cx),
+                }
+            })
+            .unwrap_or_else(|_| div().into_any_element())
+    }
+}
+
+/// What the bars and the side pane show of the notes.
+#[derive(Default, PartialEq)]
+pub(super) struct Seen {
+    /// Each tab's title, whether it is unsaved or conflicted, and its file.
+    tabs: Vec<(EntityId, String, bool, bool, Option<PathBuf>)>,
+    active: usize,
+    mode: Option<Mode>,
+    /// The zoom, in the steps the percentage can show.
+    zoom: i32,
+    /// The text the Contents list was read from, while it shows.
+    revision: Option<u64>,
+    recent: u64,
+}
+
+pub(super) struct Parts {
+    pub bars: Entity<PartView>,
+    pub sidebar: Entity<PartView>,
+    seen: Seen,
+}
+
+impl Parts {
+    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+        let workspace = cx.entity().downgrade();
+        let part = |part, cx: &mut Context<Workspace>| {
+            let workspace = workspace.clone();
+            cx.new(|_| PartView { workspace, part, renders: 0 })
+        };
+        cx.observe_self(|this, cx| this.refresh_parts(cx)).detach();
+        Self { bars: part(Part::Bars, cx), sidebar: part(Part::Sidebar, cx), seen: Seen::default() }
+    }
+
+    pub(super) fn view(part: &Entity<PartView>, style: StyleRefinement) -> AnyElement {
+        AnyView::from(part.clone()).cached(style).into_any_element()
+    }
+}
+
+impl Workspace {
+    fn seen(&self, cx: &Context<Self>) -> Seen {
+        let current = self.current().map(|view| view.read(cx));
+        Seen {
+            tabs: self
+                .tabs
+                .iter()
+                .map(|tab| {
+                    let view = tab.read(cx);
+                    (tab.entity_id(), view.title(), view.dirty(), view.conflict.is_some(), view.path.clone())
+                })
+                .collect(),
+            active: self.active,
+            mode: current.map(|view| view.mode),
+            zoom: current.map_or(0, |view| (view.shown_zoom() * 1000.0).round() as i32),
+            revision: current.filter(|_| self.sidebar && self.sidebar_tab == SidebarTab::Contents).map(|view| view.revision()),
+            recent: crate::recent::changes(),
+        }
+    }
+
+    fn refresh_parts(&mut self, cx: &mut Context<Self>) {
+        self.parts.seen = self.seen(cx);
+        for part in [&self.parts.bars, &self.parts.sidebar] {
+            part.update(cx, |_, cx| cx.notify());
+        }
+    }
+
+    /// A note changed: redraw the bars and the pane only if they show it.
+    pub(super) fn follow_parts(&mut self, cx: &mut Context<Self>) {
+        if self.seen(cx) != self.parts.seen {
+            self.refresh_parts(cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{TestAppContext, VisualTestContext};
+
+    /// How often the bars and the side pane have been built.
+    fn built(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usize, usize) {
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let parts = &workspace.read(cx).parts;
+            (parts.bars.read(cx).renders, parts.sidebar.read(cx).renders)
+        })
+    }
+
+    #[gpui::test]
+    fn each_input_refreshes_the_bars_and_the_side_pane(cx: &mut TestAppContext) {
+        let config = tempfile::tempdir().unwrap();
+        std::env::set_var("REZE_CONFIG_DIR", config.path());
+        std::fs::write(config.path().join("native-gtk-theme.json"), r#"{"updateAutomatically":false}"#).unwrap();
+        // An unsaved note with no folder: nothing is watched on a real
+        // thread, which the test scheduler forbids.
+        cx.update(|cx| {
+            let palette = crate::palette::Palette::resolve(&crate::theme::load(), true);
+            crate::material::init(&palette, cx);
+        });
+        let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(Vec::new(), None, Default::default(), window, cx));
+        cx.update(|window, cx| {
+            workspace.update(cx, |this, cx| {
+                this.sidebar = true;
+                cx.notify();
+            });
+            window.refresh();
+        });
+        let mut before = built(&workspace, cx);
+        assert!(before.0 > 0 && before.1 > 0, "{before:?}");
+
+        // Nothing changed: a note repainting leaves both parts as built.
+        let view = cx.update(|_, cx| workspace.read(cx).current().cloned().unwrap());
+        view.update(cx, |_, cx| cx.notify());
+        assert_eq!(built(&workspace, cx), before);
+
+        let mut refreshed = |what: &str, cx: &mut VisualTestContext| {
+            let now = built(&workspace, cx);
+            assert!(now.0 > before.0 && now.1 > before.1, "{what}: {before:?} {now:?}");
+            before = now;
+        };
+        // The text: the tab turns unsaved.
+        view.update(cx, |view, cx| view.edit(0..0, "x", None, "type", cx));
+        refreshed("edit", cx);
+        cx.update(|window, cx| workspace.update(cx, |this, cx| this.set_mode(Mode::Source, window, cx)));
+        refreshed("mode", cx);
+        view.update(cx, |view, cx| view.slider_zoom(1.5, true, cx));
+        refreshed("zoom", cx);
+        cx.update(|window, cx| workspace.update(cx, |this, cx| this.new_note(window, cx)));
+        refreshed("new tab", cx);
+        cx.update(|window, cx| workspace.update(cx, |this, cx| this.activate(0, window, cx)));
+        refreshed("tab switch", cx);
+        cx.update(|_, cx| {
+            workspace.update(cx, |this, cx| {
+                this.sidebar_tab = SidebarTab::Contents;
+                cx.notify();
+            })
+        });
+        refreshed("side tab", cx);
+        // With Contents showing, a new heading alone redraws the list, though
+        // the tab's title and marks stay as they are.
+        view.update(cx, |view, cx| view.edit(0..0, "# Second\n\n", None, "type", cx));
+        refreshed("heading", cx);
+        cx.update(|window, cx| workspace.update(cx, |this, cx| this.close_tab(1, window, cx)));
+        refreshed("close tab", cx);
+        std::env::remove_var("REZE_CONFIG_DIR");
+    }
+}

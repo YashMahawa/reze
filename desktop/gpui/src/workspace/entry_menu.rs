@@ -38,7 +38,50 @@ fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)
 }
 
+/// The rail's New and the list's menu: a note or a folder made in `parent`.
+fn create_items(parent: PathBuf, inside: bool, at: Point<Pixels>) -> [Item; 2] {
+    let into = parent.clone();
+    let note = Item::new("entry-new-note", if inside { tr("New note in this folder…") } else { tr("New note…") }, move |this, window, cx| {
+        let into = into.clone();
+        let initial = format!("{}.md", tr("Untitled"));
+        this.ask_name(at, tr("New note"), &initial, tr("Create"), move |this, name, window, cx| {
+            let note = into.join(note_name(name));
+            match new_note(&note) {
+                Ok(()) => {
+                    this.show_in_tree(&note, cx);
+                    this.open_listed(&note, window, cx);
+                }
+                Err(error) => this.notify_text(crate::i18n::trf("Could not create the note: {error}", &[("error", &error.to_string())]), window, cx),
+            }
+        }, window, cx);
+    })
+    .icon("NewNote");
+    let folder = Item::new("entry-new-folder", if inside { tr("New folder inside…") } else { tr("New folder…") }, move |this, window, cx| {
+        let into = parent.clone();
+        this.ask_name(at, tr("New folder"), tr("New folder"), tr("Create"), move |this, name, window, cx| {
+            let folder = into.join(name);
+            match std::fs::create_dir(&folder) {
+                Ok(()) => this.show_in_tree(&folder, cx),
+                Err(error) => this.notify_text(crate::i18n::trf("Could not create the folder: {error}", &[("error", &error.to_string())]), window, cx),
+            }
+        }, window, cx);
+    })
+    .icon("NewFolder");
+    [note, folder]
+}
+
 impl Workspace {
+    /// The rail's New: an untitled note, or one made in the folder.
+    pub(super) fn new_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut items = vec![Item::new("rail-new-note", tr("New note"), |this, window, cx| this.new_note(window, cx)).icon("Plus")];
+        if let Some(folder) = self.folder.clone() {
+            let [note, folder] = create_items(folder, false, at);
+            items.push(note.section());
+            items.push(folder);
+        }
+        self.open_menu(at, items, window, cx);
+    }
+
     /// Whether a tab of any window holds `entry`, or a note inside it.
     fn entry_is_open(&self, entry: &Path, cx: &Context<Self>) -> bool {
         let here = cx.entity_id();
@@ -65,36 +108,12 @@ impl Workspace {
                 } else {
                     this.open_listed(&target, window, cx);
                 }
-            }));
+            }).icon(if is_folder { "FolderOpen" } else { "File" }));
         }
         let inside = on_entry && is_folder;
-        let into = parent.clone();
-        let first = Item::new("entry-new-note", if inside { tr("New note in this folder…") } else { tr("New note…") }, move |this, window, cx| {
-            let into = into.clone();
-            let initial = format!("{}.md", tr("Untitled"));
-            this.ask_name(at, tr("New note"), &initial, tr("Create"), move |this, name, window, cx| {
-                let note = into.join(note_name(name));
-                match new_note(&note) {
-                    Ok(()) => {
-                        this.show_in_tree(&note, cx);
-                        this.open_listed(&note, window, cx);
-                    }
-                    Err(error) => this.notify_text(crate::i18n::trf("Could not create the note: {error}", &[("error", &error.to_string())]), window, cx),
-                }
-            }, window, cx);
-        });
+        let [first, folder_item] = create_items(parent, inside, at);
         items.push(if on_entry { first.section() } else { first });
-        let into = parent;
-        items.push(Item::new("entry-new-folder", if inside { tr("New folder inside…") } else { tr("New folder…") }, move |this, window, cx| {
-            let into = into.clone();
-            this.ask_name(at, tr("New folder"), tr("New folder"), tr("Create"), move |this, name, window, cx| {
-                let folder = into.join(name);
-                match std::fs::create_dir(&folder) {
-                    Ok(()) => this.show_in_tree(&folder, cx),
-                    Err(error) => this.notify_text(crate::i18n::trf("Could not create the folder: {error}", &[("error", &error.to_string())]), window, cx),
-                }
-            }, window, cx);
-        }));
+        items.push(folder_item);
         if on_entry {
             let target = path.clone();
             items.push(
@@ -114,16 +133,17 @@ impl Workspace {
                         }
                     }, window, cx);
                 })
+                .icon("Rename")
                 .section(),
             );
         }
         let target = path.clone();
-        let reveal = Item::new("entry-reveal", tr("Show in Files"), move |_, _, cx| cx.reveal_path(&target));
+        let reveal = Item::new("entry-reveal", tr("Show in Files"), move |_, _, cx| cx.reveal_path(&target)).icon("OpenLink");
         items.push(if on_entry { reveal } else { reveal.section() });
         items.push(Item::new("entry-copy-path", tr("Copy path"), move |this, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
             this.notify_text(tr("Path copied."), window, cx);
-        }));
+        }).icon("ContentCopy"));
         self.open_menu(at, items, window, cx);
     }
 

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    div, px, svg, Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable,
+    div, px, AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable,
     FontWeight, Hsla, MouseButton, PathPromptOptions, SharedString, Subscription, Window, WindowAppearance,
 };
 
@@ -24,14 +24,16 @@ use crate::note_view::{Mode, NoteEvent, NoteView};
 use crate::palette::Palette;
 use crate::text_field::{FieldEvent, TextField};
 
+mod bars;
 mod entry_menu;
 mod folder_tree;
-mod mode_pill;
 mod outline;
+mod parts;
 mod placement;
 mod popup;
 mod recent_panel;
 mod resize;
+mod sidebar;
 mod tab_drag;
 mod tab_strip;
 
@@ -47,6 +49,7 @@ enum Closing {
 enum SidebarTab {
     Folder,
     Contents,
+    Recent,
 }
 
 pub struct Workspace {
@@ -55,6 +58,8 @@ pub struct Workspace {
     sidebar: bool,
     sidebar_slide: Option<(std::time::Instant, f32)>,
     sidebar_tab: SidebarTab,
+    /// The side list last drawn and how many times it has changed.
+    side_shown: (SidebarTab, u32),
     sidebar_width: f32,
     /// The pane's edge is being dragged; kept when let go.
     resizing: bool,
@@ -147,6 +152,11 @@ pub struct Workspace {
     pub storage_message: Option<SharedString>,
     /// Settings › AI agents, made when the page first opens.
     pub agents_page: Option<Entity<crate::agents_page::AgentsPage>>,
+    /// The settings choice whose list is open, and that list's scroll.
+    pub open_choice: Option<&'static str>,
+    pub choice_scroll: gpui::UniformListScrollHandle,
+    /// Each settings button group's sliding pill.
+    groups: std::collections::HashMap<&'static str, crate::connected::State>,
     /// Settings › Python, made when the page first opens.
     pub python_page: Option<Entity<crate::python_page::PythonPage>>,
     /// Settings › Appearance's custom colour picker, while Custom is chosen.
@@ -168,7 +178,11 @@ pub struct Workspace {
     study_hide: Option<gpui::Task<()>>,
     /// The study bar's own node, to tell when a control on it has focus.
     study_focus: FocusHandle,
-    mode_pill: std::rc::Rc<std::cell::RefCell<mode_pill::ModePill>>,
+    mode_group: crate::connected::State,
+    /// The bars and side pane as cached views.
+    parts: parts::Parts,
+    /// How far the side pane has slid in, this frame.
+    slide: f32,
     /// Settings sliders (Reading): key, state, the value last saved from or
     /// shown on it, and its subscription. Made when the page first opens.
     pub setting_sliders: Vec<(&'static str, Entity<gpui_material_components::SliderState>, f64, Subscription)>,
@@ -245,6 +259,7 @@ impl Workspace {
             sidebar: false,
             sidebar_slide: None,
                     sidebar_tab: SidebarTab::Folder,
+                    side_shown: (SidebarTab::Folder, 0),
             sidebar_width: resize::saved_width(),
             resizing: false,
             popup: None,
@@ -287,6 +302,9 @@ impl Workspace {
             storage_measuring: false,
             storage_rows: None,
             storage_message: None,
+            open_choice: None,
+            choice_scroll: Default::default(),
+            groups: Default::default(),
             python_page: None,
             agents_page: None,
             seed_picker: None,
@@ -299,7 +317,9 @@ impl Workspace {
             study_hover: false,
             study_hide: None,
             study_focus: cx.focus_handle(),
-            mode_pill: Default::default(),
+            mode_group: Default::default(),
+            parts: parts::Parts::new(cx),
+            slide: 0.0,
             setting_sliders: Vec::new(),
             more_anchor: Default::default(),
             repair: None,
@@ -371,12 +391,16 @@ impl Workspace {
             });
         }
         self.zoom_field.update(cx, |field, cx| {
-            field.set_colors(p.on_secondary_container, Palette::alpha(p.on_secondary_container, 0.6), p.primary);
+            field.set_colors(p.text, p.muted, p.primary);
             cx.notify();
         });
     }
 
     // ---- Tabs ---------------------------------------------------------------
+
+    pub fn group(&mut self, id: &'static str) -> crate::connected::State {
+        self.groups.entry(id).or_default().clone()
+    }
 
     fn current(&self) -> Option<&Entity<NoteView>> {
         self.tabs.get(self.active)
@@ -386,7 +410,12 @@ impl Workspace {
         let root = self.root.clone();
         view.update(cx, |view, _| view.workspace_root = root);
         let subscription = cx.subscribe_in(&view, window, |this, view, event: &NoteEvent, window, cx| match event {
-            NoteEvent::Edited | NoteEvent::Saved => {
+            // Typing redraws the bars only when it changes what they show.
+            NoteEvent::Edited => {
+                this.persist(cx);
+                this.follow_parts(cx);
+            }
+            NoteEvent::Saved => {
                 this.persist(cx);
                 cx.notify();
             }
@@ -418,6 +447,7 @@ impl Workspace {
             this.follow_section(&view, cx);
             this.follow_conflict(&view, cx);
             this.track_place(&view, cx);
+            this.follow_parts(cx);
         });
         self.tab_subscriptions.insert(view.entity_id(), [subscription, watch]);
         self.record_place(cx);
@@ -1378,204 +1408,6 @@ impl Workspace {
 
     // ---- Drawing ----------------------------------------------------------------
 
-    fn header(&mut self, sidebar_shown: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette.clone();
-        let mac = cfg!(target_os = "macos");
-        let layout = HeaderLayout::for_width(window.viewport_size().width.into(), crate::theme::text_scale() as f32);
-        let left = div()
-            .ui_row()
-            .items_center()
-            .gap(px(6.0))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                crate::chrome::icon_button_with(
-                    "sidebar",
-                    crate::i18n::tr("Workspace folders"),
-                    &p,
-                    crate::sidebar_icon::element(sidebar_shown, p.text),
-                    crate::chrome::act(cx, |this, _, cx| {
-                        this.set_sidebar(!this.sidebar);
-                        cx.notify();
-                    }),
-                ),
-            )
-            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("open-folder", "FolderOpen", crate::i18n::tr("Open folder"), &p, crate::chrome::act(cx, |this, window, cx| this.open_folder_dialog(window, cx)))))
-            .when(!layout.tiny, |d| d.when(!layout.icons, |d| d.child(crate::chrome::labeled_button("open-note", "File", crate::i18n::tr("Open note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx)))))
-            .when(layout.icons, |d| d.child(crate::chrome::icon_button("open-note", "File", crate::i18n::tr("Open note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_dialog(window, cx))))))
-            .when(!layout.tiny, |d| d.child(crate::chrome::icon_button("save", "FloppyDisk", crate::i18n::tr("Save note"), &p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx)))))
-            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("undo", "Undo", crate::i18n::tr("Undo"), &p, crate::chrome::act(cx, |this, _, cx| this.undo(cx)))))
-            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("redo", "Redo", crate::i18n::tr("Redo"), &p, crate::chrome::act(cx, |this, _, cx| this.redo(cx)))));
-        let right = div()
-            .ui_row()
-            .items_center()
-            .gap(px(6.0))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .when(!layout.tiny, |d| d.child(crate::chrome::icon_button("find", "MagnifyingGlass", crate::i18n::tr("Find in note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_find(false, window, cx)))))
-            .when(!layout.compact, |d| {
-                let label = if self.repairable { "Fix LaTeX" } else { crate::repair_panel::NOTHING_TO_FIX };
-                d.child(crate::chrome::icon_button_enabled("repair", "Wrench", crate::i18n::tr(label), &p, self.repairable, crate::chrome::act(cx, |this, window, cx| this.open_repairs(window, cx))))
-            })
-            .when(!layout.compact, |d| d.child(crate::chrome::icon_button("share", "ShareNetwork", crate::i18n::tr("Share note"), &p, crate::chrome::act(cx, |this, window, cx| this.open_export(true, window, cx)))))
-            .child(self.more_button(&p, layout, cx))
-            .when(!layout.icons, |d| d.child(crate::chrome::filled_button("export", "Export", crate::i18n::tr("Export"), &p, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx)))))
-            .when(layout.icons, |d| d.child(crate::chrome::round_button("export", "Export", crate::i18n::tr("Export"), &p, true, crate::chrome::act(cx, |this, window, cx| this.export_pdf(window, cx)))))
-            .when(!layout.tiny, |d| d.child(crate::chrome::icon_button("settings", "GearSix", crate::i18n::tr("Settings"), &p, crate::chrome::act(cx, |this, _, cx| {
-                this.settings_open = true;
-                cx.notify();
-            }))))
-            .when(!mac, |d| {
-                let listed = cx.button_layout().map(|layout| {
-                    let has = |wanted: gpui::WindowButton| layout.left.iter().chain(layout.right.iter()).flatten().any(|button| *button == wanted);
-                    (has(gpui::WindowButton::Minimize), has(gpui::WindowButton::Maximize))
-                });
-                let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-                let (minimize, maximize) = crate::chrome::caption_buttons(listed, &desktop);
-                let supported = window.window_controls();
-                let (icon, label) = if window.is_maximized() {
-                    ("Restore", crate::i18n::tr("Restore window"))
-                } else {
-                    ("Maximize", crate::i18n::tr("Maximize"))
-                };
-                d.when(minimize && supported.minimize, |d| d.child(crate::chrome::icon_button("minimize", "Minimize", crate::i18n::tr("Minimize"), &p, |window: &mut Window, _: &mut App| window.minimize_window())))
-                    .when(maximize && supported.maximize, |d| d.child(crate::chrome::icon_button("maximize", icon, label, &p, |window: &mut Window, _: &mut App| crate::chrome::toggle_maximized(window))))
-                    .child(crate::chrome::icon_button("close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, window, cx| this.close_window(window, cx))))
-            });
-        // Only empty space between button groups moves or zooms the window.
-        let drag_space = div()
-            .id("header-drag")
-            .flex_1()
-            .min_w(px(8.0))
-            .h_full()
-            // GTK passes its header an empty caption: no note name here.
-            // Windows moves, maximizes and snaps a caption area itself.
-            .when(cfg!(windows), |d| d.window_control_area(gpui::WindowControlArea::Drag))
-            .when(!cfg!(windows), |d| {
-                d.on_mouse_down(MouseButton::Left, |event, window, _| {
-                    if event.click_count == 2 {
-                        window.zoom_window();
-                    } else {
-                        window.start_window_move();
-                    }
-                })
-            });
-        let dense = crate::chrome::dense(window.viewport_size().height.into());
-        div()
-            .id("header")
-            .ui_row()
-            .items_center()
-            .justify_between()
-            // GTK's `.window-header`: 14 px above the buttons, 8 below.
-            .h(px(if dense { 56.0 } else { 68.0 }))
-            .pt(px(if dense { 5.0 } else { 14.0 }))
-            .pb(px(if dense { 3.0 } else { 8.0 }))
-            .px(px(14.0)).when(mac, |d| d.pl(px(90.0)))
-            .bg(crate::glass::chrome(p.surface_low, p.dark))
-            .when_some(p.artwork.toolbar.as_ref(), |d, layer| d.child(layer.backdrop(p.surface_low)))
-            .child(left)
-            .child(drag_space)
-            .child(right)
-            .into_any_element()
-    }
-
-    fn mode_bar(&mut self, width: f32, dense: bool, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette.clone();
-        let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
-        let scale = crate::theme::text_scale() as f32;
-        let compact = width < 930.0 * scale;
-        let stacked = width < 600.0 * scale;
-        let allow_split = Mode::split_fits(width, scale);
-        let shown_mode = mode.visible(allow_split);
-        let mut modes = div().id("mode-strip").role(gpui::Role::RadioGroup).min_w(px(0.0)).overflow_x_scroll().ui_row().items_center().gap(px(4.0)).pl(px(4.0));
-        if let Some(active) = Mode::ALL.into_iter().position(|each| each == shown_mode) {
-            modes = modes.child(mode_pill::pill(&self.mode_pill, active, p.primary));
-        }
-        for (index, each) in Mode::ALL.into_iter().filter(|each| allow_split || *each != Mode::Split).enumerate() {
-            let active = each == shown_mode;
-            let pill = div()
-                .id(("mode", index)).flex_none().whitespace_nowrap()
-                .named(gpui::Role::RadioButton, crate::i18n::tr(each.label()))
-                .aria_toggled(gpui::Toggled::from(active))
-                .h(px(36.0))
-                .px(px(if compact { 10.0 } else { 16.0 }))
-                .ui_row()
-                .items_center()
-                .rounded_full()
-                .text_size(crate::theme::ui(15.0))
-                .cursor_pointer()
-                // The fill is the sliding pill underneath.
-                .relative()
-                .child(mode_pill::place(&self.mode_pill, Mode::ALL.into_iter().position(|mode| mode == each).unwrap_or(0)))
-                .when(active, |d| d.text_color(p.on_primary).font_weight(FontWeight(600.0)))
-                .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
-                .child(crate::i18n::tr(each.label()))
-                .key_focus_keeping(p.primary)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_mode(each, window, cx)));
-            modes = modes.child(pill);
-        }
-        let locked = crate::reading::centered();
-        let zoom_bar = div().flex_none()
-            .ui_row()
-            .items_center()
-            .gap(px(5.0))
-            // GTK: the slider only from 1000 px wide, and no step buttons.
-            // GTK's 140 px track and 6×32 handle. The component pads its
-            // track 8 px a side, so its box is that much wider.
-            .when(width >= 1000.0 * scale, |d| d.child(div().w(px(140.0)).mr(px(4.0)).child(div().w(px(156.0)).ml(px(-8.0)).child(
-                gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider)
-                    .show_stop_indicators(false)
-                    .track_style(gpui_material_components::SliderTrackStyle { thickness: Some(px(18.0)), outer_radius: Some(px(9.0)), ..Default::default() })
-                    .single_thumb_style(gpui_material_components::SliderThumbStyle { size: Some(gpui::size(px(6.0), px(32.0))), pressed_width: Some(px(4.0)), ..Default::default() }),
-            ))))
-            .child(
-                // GTK's editable percentage: type 40–300 and press Enter
-                // (or leave the field); a double-click resets to 100 %.
-                div()
-                    .id("zoom-percent")
-                    .named(gpui::Role::Group, crate::i18n::tr("Zoom percentage"))
-                    .h(px(38.0))
-                    // Keep the slider stationary when the percentage changes digits.
-                    .w(crate::theme::ui(92.0))
-                    .px(px(8.0))
-                    .ui_row()
-                    .items_center()
-                    .relative()
-                    .rounded(px(12.0))
-                    .bg(p.secondary_container)
-                    .text_color(p.on_secondary_container)
-                    .hover(|s| s.opacity(0.9))
-                    .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr("Zoom percentage").into())).into())
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                        if event.click_count >= 2 {
-                            this.zoom_reset(window, cx);
-                        }
-                    }))
-                    .child(self.zoom_field.clone())
-                    .child(crate::focus_ring::field(&self.zoom_field, 12.0, cx)),
-            )
-            .child(filled_circle(&p, true, crate::chrome::icon_button("fullscreen", "Fullscreen", crate::i18n::tr("Study fullscreen (F11)"), &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen())))
-            .when(width >= 900.0 * scale, |d| d.child(filled_circle(&p, locked, crate::chrome::icon_button(
-                "center-lock", if locked { "Lock" } else { "LockOpen" },
-                crate::i18n::tr(if locked { "Centre locked · click to allow horizontal movement" } else { "Lock document to centre" }),
-                &p, crate::chrome::act(cx, move |this, window, cx| {
-                    let _ = crate::theme::save("centerLock", serde_json::json!(!locked));
-                    this.settings_changed(window, cx);
-                }),
-            ))));
-        div()
-            .ui_row()
-            .items_center()
-            .justify_between()
-            .h(px(if stacked { 100.0 } else if dense { 54.0 } else { 68.0 })).flex_none()
-            .when(stacked, |d| d.flex_col().py(px(6.0)))
-            .px(px(12.0))
-            .bg(crate::glass::chrome(Palette::alpha(p.surface_low, 1.0), p.dark))
-            .border_b_1()
-            .border_color(Palette::alpha(p.outline, 0.5))
-            .child(modes)
-            .child(zoom_bar)
-            .into_any_element()
-    }
-
     fn zoom_field_event(&mut self, _: &Entity<TextField>, event: &FieldEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             FieldEvent::Submit { .. } => self.commit_zoom_field(window, cx),
@@ -1663,93 +1495,15 @@ impl Workspace {
         from + (destination - from) * motion::emphasized(progress)
     }
 
-    fn sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette.clone();
-        let tab = self.sidebar_tab;
-        let chip = |id: &'static str, label: &'static str, on: bool| {
-            div()
-                .id(id)
-                .h(px(42.0))
-                .px(px(20.0))
-                .ui_row()
-                .items_center()
-                .rounded_full()
-                .cursor_pointer()
-                .when(on, |d| d.bg(p.primary).text_color(p.on_primary))
-                .when(!on, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
-                .key_focus_keeping(p.primary)
-                .named(gpui::Role::Tab, label)
-                .aria_selected(on)
-                .child(label)
-        };
-        let chips = div()
-            .ui_row()
-            .gap(px(6.0))
-            .child(chip("chip-folder", crate::i18n::tr("Folder"), tab == SidebarTab::Folder).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.sidebar_tab = SidebarTab::Folder;
-                cx.notify();
-            })))
-            .child(chip("chip-contents", crate::i18n::tr("Contents"), tab == SidebarTab::Contents).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.sidebar_tab = SidebarTab::Contents;
-                cx.notify();
-            })));
-        let body = match tab {
-            SidebarTab::Folder => self.folder_list(window, cx),
-            SidebarTab::Contents => self.contents_list(window, cx),
-        };
-        let recent = self.recent_panel(cx);
-        div()
-            .relative()
-            .w(self.pane_width())
-            .when(crate::i18n::rtl(), |d| d.text_right())
-            .h_full()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .bg(p.surface)
-            .when_some(p.artwork.sidebar.as_ref(), |d, layer| d.child(layer.backdrop(p.surface)))
-            .ui_divider()
-            .border_color(Palette::alpha(p.outline, 0.6))
-            .px(px(12.0))
-            .pt(px(18.0))
-            .pb(px(12.0))
-            .gap(px(12.0))
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(21.0)).font_weight(FontWeight(750.0)).text_color(p.text).child(crate::i18n::tr("Your files")))
-            .child(chips)
-            .child(div().flex_1().min_h(px(0.0)).child(body))
-            .children(recent)
-            .child(
-                div()
-                    .id("new-window")
-                    .named(gpui::Role::Button, crate::i18n::tr("New window"))
-                    .h(px(44.0))
-                    .ui_row()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(p.secondary_container)
-                    .text_color(p.on_secondary_container)
-                    .cursor_pointer()
-                    .hover(|s| s.opacity(0.9))
-                    .child(crate::i18n::tr("New window"))
-                    .key_focus(p.primary)
-                    .on_click(|_, _, cx| cx.dispatch_action(&NewWindow)),
-            )
-            .child(self.resize_handle())
-            .into_any_element()
-    }
-
     fn find_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let status = self.current().map(|view| view.read(cx).find_status()).unwrap_or_default();
         let loose = self.current().is_some_and(|view| view.read(cx).find_loose());
         let options = self.find_options;
-        // `.find-bar button.find-option`: 44 px circles on the page's
-        // surface, the accent while on.
+        // Plain until on: only an option that is on has a ground.
         let option = |id: &'static str, icon: &'static str, label: &'static str, on: bool| {
-            let fill = if on { p.primary } else { p.surface };
-            let hover = if on { p.primary } else { p.surface.blend(Palette::alpha(p.text, 0.1)) };
-            let ink = if on { p.on_primary } else { p.text };
+            let ink = if on { p.on_secondary_container } else { p.text };
+            let hover = Palette::alpha(p.text, 0.1);
             div()
                 .id(id)
                 .named(gpui::Role::Button, label)
@@ -1760,13 +1514,13 @@ impl Workspace {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .bg(fill)
-                .hover(move |s| s.bg(hover))
-                .child(crate::chrome::icon(icon, 20.0).text_color(ink))
+                .when(on, |d| d.bg(p.secondary_container))
+                .when(!on, |d| d.hover(move |s| s.bg(hover)))
+                .child(crate::chrome::icon(icon, 24.0).text_color(ink))
                 .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into())).into())
                 .key_focus(p.primary)
         };
-        // The Replace pills (`.find-option.find-text`).
+        // The Replace pills.
         let pill = |id: &'static str, label: &'static str| {
             let hover = p.surface.blend(Palette::alpha(p.text, 0.1));
             div()
@@ -1784,26 +1538,24 @@ impl Workspace {
                 .child(label)
                 .key_focus(p.primary)
         };
-        let field_box = |child: Entity<TextField>| div().ui_row().items_center().flex_1().min_w(px(0.0)).h(px(44.0)).px(px(14.0)).rounded(px(14.0)).bg(p.surface).border_1().border_color(p.outline).relative().child(child);
         let tr = crate::i18n::tr;
         let mut bar = div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
-            .p(px(14.0))
-            .rounded(px(24.0))
+            .rounded(px(31.0))
             .bg(p.surface_high)
-            .border_1()
-            .border_color(p.outline)
             .shadow(Palette::drop_shadow(6.0, 24.0, 0.34))
             .text_color(p.text)
-            .text_size(crate::theme::ui(16.0))
+            .text_size(crate::theme::ui(17.0))
             .child(
                 div()
+                    .h(px(62.0))
                     .ui_row()
                     .items_center()
-                    .gap(px(7.0))
-                    .child(field_box(self.find.clone()).child(crate::focus_ring::entry(&self.find, 14.0, cx)))
+                    .gap(px(2.0))
+                    .ui_padding(px(18.0), px(9.0))
+                    .child(crate::chrome::icon("MagnifyingGlass", 24.0).flex_none().text_color(p.muted))
+                    .child(div().flex_1().min_w(px(0.0)).h(px(44.0)).mx(px(10.0)).ui_row().items_center().relative().child(self.find.clone()).child(crate::focus_ring::entry(&self.find, 14.0, cx)))
                     .child(find_status_chip(status, loose, &p))
                     .child(option("find-prev", "FindPrevious", tr("Previous match (Shift+Enter)"), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if !this.flush_find(cx) {
@@ -1819,6 +1571,7 @@ impl Workspace {
                             }
                         }
                     })))
+                    .child(div().flex_none().w(px(1.0)).h(px(22.0)).mx(px(8.0)).bg(p.outline))
                     .child(option("case", "MatchCase", tr("Match case"), options.case).aria_toggled(gpui::Toggled::from(options.case)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_option(0, cx))))
                     // Whole word and regular expression show only while on
                     // (Alt+W, Alt+R), as GTK's.
@@ -1839,10 +1592,12 @@ impl Workspace {
         if self.replace_open && markdown {
             bar = bar.child(
                 div()
+                    .h(px(54.0))
                     .ui_row()
-                    .items_center()
+                    .items_start()
                     .gap(px(7.0))
-                    .child(field_box(self.replace.clone()).child(crate::focus_ring::entry(&self.replace, 14.0, cx)))
+                    .px(px(9.0))
+                    .child(div().ui_row().items_center().flex_1().min_w(px(0.0)).h(px(44.0)).px(px(18.0)).rounded_full().bg(p.surface).relative().child(self.replace.clone()).child(crate::focus_ring::entry(&self.replace, 22.0, cx)))
                     .child(pill("replace-one", tr("Replace")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         let with = this.replace.read(cx).text.clone();
                         this.flush_find(cx);
@@ -1862,19 +1617,6 @@ impl Workspace {
         // GTK shows the card at once: no entrance.
         bar.into_any_element()
     }
-}
-
-/// GTK's tonal `icon-button` in the mode bar: a filled, outlined circle
-/// behind the button while `filled`.
-fn filled_circle(p: &Palette, filled: bool, button: impl IntoElement) -> gpui::Div {
-    div()
-        .flex_none()
-        .size(px(44.0))
-        .relative()
-        .rounded_full()
-        .when(filled, |d| d.bg(p.surface_high))
-        .child(button)
-        .when(filled, |d| d.child(div().absolute().inset_0().rounded_full().border_1().border_color(p.outline)))
 }
 
 fn dirs_home() -> Option<PathBuf> {
@@ -1965,14 +1707,10 @@ impl Focusable for Workspace {
 const STUDY_BAR: f32 = 56.0;
 const FIND_GAP: f32 = 12.0;
 
-/// The find card's natural width, as GTK's: a 40-character entry, the
-/// status and its round buttons (`toggles`: whole word and regex, shown
-/// only while on) 7 px apart, inside 14 px padding and a 1 px border.
+/// The find pill's width, wider by each option shown only while on (whole
+/// word and regular expression).
 fn find_bar_width(toggles: usize) -> f32 {
-    const ENTRY: f32 = 390.0;
-    const STATUS: f32 = 70.0;
-    let buttons = (5 + toggles) as f32;
-    2.0 * (14.0 + 1.0) + ENTRY + 7.0 + STATUS + buttons * (7.0 + 44.0)
+    760.0 + toggles as f32 * 46.0
 }
 
 /// The Find bar's top edge, below the study bar's visible part when the
@@ -1982,11 +1720,9 @@ fn find_top(study: Option<f32>) -> f32 {
 }
 const STUDY_SLIDE_MS: f32 = 220.0;
 
-/// The find bar's height: 14 px padding and a 1 px border around a row of
-/// 44 px controls, and the replace row 8 px under it when shown.
+/// The find bar's height: a 62 px pill, and the replace row under it.
 fn find_bar_height(replace_row: bool) -> f32 {
-    let rows = if replace_row { 44.0 + 8.0 + 44.0 } else { 44.0 };
-    rows + 2.0 * 14.0 + 2.0
+    if replace_row { 62.0 + 54.0 } else { 62.0 }
 }
 
 /// The note's top inset while the find bar is open: the bar's top, its
@@ -2044,9 +1780,12 @@ impl Render for Workspace {
         let slide = self.slide_position(std::time::Instant::now());
         if self.sidebar_slide.is_some() { window.request_animation_frame(); }
         let study = self.study;
-        let header = (!study).then(|| self.header(slide, window, cx));
-        let tabs = (!study).then(|| self.tab_strip(window, cx));
-        let modes = (!study).then(|| self.mode_bar(window.viewport_size().width.into(), crate::chrome::dense(window.viewport_size().height.into()), cx));
+        self.slide = slide;
+        let bars = (!study).then(|| {
+            let mut style = gpui::StyleRefinement::default().w_full().flex_none();
+            style.size.height = Some(px(bars::WINDOW_BAR + bars::TOOL_BAR).into());
+            parts::Parts::view(&self.parts.bars, style)
+        });
         let study_bar = study.then(|| self.study_bar(window, cx));
         // In study full screen the sidebar only ever overlays the page.
         let docked = !study && self.sidebar && window.viewport_size().width >= px(800.0);
@@ -2055,7 +1794,7 @@ impl Render for Workspace {
             div().id("sidebar-drawer").occlude().absolute().top_0().bottom_0()
                 .when(crate::i18n::rtl(), |d| d.right(offset))
                 .when(!crate::i18n::rtl(), |d| d.left(offset))
-                .w(self.pane_width()).child(self.sidebar(window, cx))
+                .w(self.pane_width()).child(parts::Parts::view(&self.parts.sidebar, gpui::StyleRefinement::default().size_full()))
         });
         let note = self.current().cloned();
         // Strong focus rings: the note, when the keyboard is in use (GTK's
@@ -2126,7 +1865,7 @@ impl Render for Workspace {
             // The bars are glass on Windows: only the page row has a ground.
             .when(!cfg!(windows), |d| d.bg(Palette::window_paper(p.surface)))
             .text_color(p.text)
-            .font_family(crate::fonts::SANS)
+            .font(crate::fonts::interface())
             .text_size(crate::theme::ui(16.0))
             .on_action(cx.listener(|this, _: &NewNote, window, cx| this.new_note(window, cx)))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
@@ -2291,9 +2030,7 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &FocusNext, window, cx| this.move_focus(true, window, cx)))
             .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| this.move_focus(false, window, cx)))
-            .children(header)
-            .children(tabs)
-            .children(modes)
+            .children(bars)
             .child(
                 div()
                     .ui_row()
@@ -2725,7 +2462,7 @@ impl Workspace {
     }
 
     /// The More button, noting where it is for the menu under it.
-    fn more_button(&self, p: &Palette, layout: HeaderLayout, cx: &mut Context<Self>) -> impl IntoElement {
+    fn more_button(&self, p: &Palette, layout: bars::BarLayout, cx: &mut Context<Self>) -> impl IntoElement {
         let slot = self.more_anchor.clone();
         div()
             .on_children_prepainted(move |bounds, _, _| {
@@ -2738,7 +2475,7 @@ impl Workspace {
 
     /// GTK's note menu: what the narrow header dropped, insert, reopen a
     /// closed tab, save as, the quick switcher, then the note's counts.
-    fn open_more(&mut self, layout: HeaderLayout, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_more(&mut self, layout: bars::BarLayout, window: &mut Window, cx: &mut Context<Self>) {
         use crate::actions::keys;
         use self::popup::Item;
         let tr = crate::i18n::tr;
@@ -2750,19 +2487,30 @@ impl Workspace {
         let counts = crate::i18n::trf("{words} words · {characters} characters · {minutes} min read",
             &[("words", &words.to_string()), ("characters", &characters.to_string()), ("minutes", &words.div_ceil(200).to_string())]);
         let mut items = Vec::new();
-        if layout.compact {
+        if !layout.open {
             items.push(Item::new("more-open-folder", tr("Open folder"), |this, window, cx| this.open_folder_dialog(window, cx)).icon("FolderOpen"));
-        }
-        if layout.tiny {
             items.push(Item::new("more-open-note", tr("Open note"), |this, window, cx| this.open_dialog(window, cx)).icon("File"));
+        }
+        if !layout.save {
             items.push(Item::new("more-save", tr("Save note"), |this, window, cx| this.save(window, cx)).icon("FloppyDisk"));
+        }
+        if !layout.find {
             items.push(Item::new("more-find", tr("Find in note"), |this, window, cx| this.open_find(false, window, cx)).icon("MagnifyingGlass"));
         }
-        if layout.compact {
+        if !layout.history {
             items.push(Item::new("more-undo", tr("Undo"), |this, _, cx| this.undo(cx)).icon("Undo"));
             items.push(Item::new("more-redo", tr("Redo"), |this, _, cx| this.redo(cx)).icon("Redo"));
         }
-        if layout.tiny {
+        if !layout.fullscreen {
+            items.push(Item::new("more-fullscreen", tr("Study fullscreen (F11)"), |_, window, _| window.toggle_fullscreen()).icon("Fullscreen"));
+        }
+        if !layout.lock {
+            items.push(Item::new("more-lock", tr("Lock document to centre"), |this, window, cx| {
+                let _ = crate::theme::save("centerLock", serde_json::json!(!crate::reading::centered()));
+                this.settings_changed(window, cx);
+            }).icon("Lock"));
+        }
+        if !layout.open {
             items.push(Item::new("more-settings", tr("Settings"), |this, _, cx| {
                 this.settings_open = true;
                 cx.notify();
@@ -2775,8 +2523,8 @@ impl Workspace {
             }
         }).icon("Undo").keys(keys("reopen_tab")).disabled(!crate::closed_tabs::any()));
         items.push(Item::new("more-save-as", tr("Save as"), |this, window, cx| this.save_as(window, cx)).icon("FloppyDisk").keys(keys("save_as")));
-        items.push(Item::new("more-switcher", tr("Quick switcher"), |this, window, cx| this.open_switcher(window, cx)).icon("File").keys(keys("quick_switcher")));
-        if layout.compact {
+        items.push(Item::new("more-switcher", tr("Quick switcher"), |this, window, cx| this.open_switcher(window, cx)).icon("MagnifyingGlass").keys(keys("quick_switcher")));
+        if !layout.actions {
             items.push(Item::new("more-repair", tr("Fix LaTeX"), |this, window, cx| this.open_repairs(window, cx)).icon("Wrench"));
             items.push(Item::new("more-share", tr("Share note"), |this, window, cx| this.open_export(true, window, cx)).icon("ShareNetwork"));
         }
@@ -3375,17 +3123,6 @@ pub fn quit(cx: &mut App) {
     cx.quit();
 }
 
-/// Compact headers move secondary actions into More. Reserve room for
-/// three window controls and a drag region even at the 360px minimum.
-#[derive(Clone, Copy)]
-struct HeaderLayout { tiny: bool, compact: bool, icons: bool }
-
-impl HeaderLayout {
-    fn for_width(width: f32, scale: f32) -> Self {
-        Self { tiny: width < 560.0, compact: width < 820.0, icons: width < 820.0 + 280.0 * scale }
-    }
-}
-
 #[test]
 fn closing_asks_only_about_words_that_would_be_lost() {
     // Clean notes close as they are.
@@ -3429,7 +3166,7 @@ fn late_links_are_dropped() {
 /// a cooler pill that matches their wash, with GTK's tooltip
 /// (`.find-status.loose`).
 fn find_status_chip(status: String, loose: bool, p: &Palette) -> AnyElement {
-    let chip = div().id("find-status").named(gpui::Role::Status, status.clone()).live().flex_none().min_w(px(70.0)).px(px(5.0)).text_color(p.muted)
+    let chip = div().id("find-status").named(gpui::Role::Status, status.clone()).live().flex_none().mx(px(8.0)).text_color(p.muted).font_weight(gpui::FontWeight(600.0))
         .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))).child(status);
     if !loose {
         return chip.into_any_element();
@@ -3449,16 +3186,16 @@ fn find_status_chip(status: String, loose: bool, p: &Palette) -> AnyElement {
 
 #[test]
 fn the_find_bar_covers_its_height() {
-    assert_eq!(find_inset(find_top(None), false), 12.0 + 74.0 + 8.0);
-    assert_eq!(find_inset(find_top(None), true), 12.0 + 126.0 + 8.0);
+    assert_eq!(find_inset(find_top(None), false), 12.0 + 62.0 + 8.0);
+    assert_eq!(find_inset(find_top(None), true), 12.0 + 116.0 + 8.0);
     // It follows the study bar sliding in.
-    assert_eq!(find_inset(find_top(Some(1.0)), false), 12.0 + 56.0 + 74.0 + 8.0);
+    assert_eq!(find_inset(find_top(Some(1.0)), false), 12.0 + 56.0 + 62.0 + 8.0);
 }
 
 #[test]
 fn the_find_card_grows_with_the_toggles_that_are_on() {
-    assert_eq!(find_bar_width(0), 752.0);
-    assert_eq!(find_bar_width(2), 854.0);
+    assert_eq!(find_bar_width(0), 760.0);
+    assert_eq!(find_bar_width(2), 852.0);
 }
 
 #[test]
@@ -3469,12 +3206,3 @@ fn find_bar_clears_the_study_bar() {
     assert_eq!(find_top(Some(1.0)), 12.0 + 56.0);
 }
 
-#[test]
-fn header_fits_without_shrinking_touch_targets() {
-    for width in [360, 559, 560, 634, 819, 820, 1099] {
-        let layout = HeaderLayout::for_width(width as f32, 1.0);
-        let buttons = if layout.tiny { 6 } else if layout.compact { 10 } else { 15 };
-        assert!(layout.icons && buttons * 50 + 28 <= width);
-    }
-    assert!(!HeaderLayout::for_width(1440.0, 1.0).icons);
-}

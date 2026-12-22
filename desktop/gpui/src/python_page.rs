@@ -756,7 +756,7 @@ impl PythonPage {
 }
 
 fn panel(p: &Palette) -> gpui::Div {
-    div().w_full().flex().flex_col().gap(px(4.0)).rounded(px(22.0)).overflow_hidden().bg(p.surface_low).p(px(10.0))
+    div().w_full().flex().flex_col().gap(px(4.0)).rounded(px(18.0)).overflow_hidden().bg(p.surface_mid()).p(px(10.0))
 }
 
 fn heading(p: &Palette, text: &str) -> impl IntoElement {
@@ -846,7 +846,6 @@ impl Render for PythonPage {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(heading(&p, crate::i18n::tr("Python")))
             .child(div().text_color(p.muted).child(crate::i18n::tr("Run Python code blocks in your notes. Reze uses a Python you already have, or installs one only if you ask.")))
             .child(heading(&p, crate::i18n::tr("Python to use")))
             .when(!none_found, |d| d.child(list))

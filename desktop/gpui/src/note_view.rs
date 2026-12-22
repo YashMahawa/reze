@@ -441,6 +441,8 @@ pub struct NoteView {
     _proofread: Option<Task<()>>,
     /// The right-click menu, while open (GTK's context_menu).
     pub ctx_menu: Option<ContextMenu>,
+    /// The menu just closed, while it fades out.
+    ctx_leaving: Option<ContextMenu>,
     /// The `/` insert and `[[` note-link menus at the caret
     /// (`slash_menu.rs`, `wikilink_menu.rs`).
     pub caret_menus: crate::slash_menu::CaretMenus,
@@ -540,14 +542,19 @@ fn replaced_status(count: usize) -> String {
     crate::i18n::trf("Replaced {count}", &[("count", &count.to_string())])
 }
 
+/// "2 of 7".
+fn position(current: usize, total: usize) -> String {
+    crate::i18n::trf("{current} of {total}", &[("current", &current.to_string()), ("total", &total.to_string())])
+}
+
 fn find_count(count: usize, current: Option<usize>, loose: bool) -> String {
     match (count, current) {
         (0, _) => crate::i18n::tr("No results").into(),
         (count, Some(index)) if loose => {
-            let position = format!("{} / {count}", index + 1);
+            let position = position(index + 1, count);
             crate::i18n::trf("No exact match · close {position}", &[("position", position.as_str())])
         }
-        (count, Some(index)) => format!("{} / {count}", index + 1),
+        (count, Some(index)) => position(index + 1, count),
         (count, None) => format!("{count} found"),
     }
 }
@@ -634,6 +641,7 @@ impl NoteView {
             proofread_for: None,
             _proofread: None,
             ctx_menu: None,
+            ctx_leaving: None,
             caret_menus: Default::default(),
             link_hover: Default::default(),
             hover_copy: None,
@@ -1037,7 +1045,7 @@ impl NoteView {
             smd_document::copyable_at(&self.text, characters as i32)
         });
         self.link_hover.hide(Instant::now());
-        self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling, selection, link, picture, table, tools: false, block, steps: None });
+        self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling, selection, link, picture, table, tools: false, block, steps: None, serial: crate::menu::serial() });
         cx.notify();
     }
 
@@ -1062,11 +1070,28 @@ impl NoteView {
 
     /// Escape closes the right-click menu first; whether it was open.
     pub fn close_menu(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.ctx_menu.take().is_some();
-        if open {
-            cx.notify();
+        let Some(menu) = self.ctx_menu.take() else { return false };
+        self.leave_menu(menu, cx);
+        true
+    }
+
+    /// Let the closed menu fade out.
+    fn leave_menu(&mut self, menu: ContextMenu, cx: &mut Context<Self>) {
+        if crate::theme::expressive() {
+            let serial = menu.serial;
+            self.ctx_leaving = Some(menu);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(crate::menu::OUT_MS)).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.ctx_leaving.as_ref().is_some_and(|menu| menu.serial == serial) {
+                        this.ctx_leaving = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
         }
-        open
+        cx.notify();
     }
 
     fn spell_choice(&mut self, guess: Option<String>, cx: &mut Context<Self>) {
@@ -1157,7 +1182,9 @@ impl NoteView {
     }
 
     fn context_menu_view(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let menu = self.ctx_menu.as_ref()?;
+        let leaving = self.ctx_menu.is_none();
+        let menu = self.ctx_menu.as_ref().or(self.ctx_leaving.as_ref())?;
+        let serial = menu.serial;
         let p = self.palette.clone();
         let editable = menu.kind == PaneKind::Editor && self.editable();
         let tr = crate::i18n::tr;
@@ -1287,78 +1314,50 @@ impl NoteView {
             sections.retain(|rows| rows.iter().any(|(id, ..)| id.to_string().starts_with("ctx-table") || id.to_string().starts_with("ctx-step")));
         }
 
-        let mut list = gpui::div()
-            .id("note-context-menu")
-            .role(gpui::Role::Menu)
-            .occlude()
-            .min_w(px(232.0))
-            .max_h(px(560.0))
-            .overflow_y_scroll()
-            .p(px(8.0))
-            .flex()
-            .flex_col()
-            .rounded(px(19.0))
-            .border_1()
-            .border_color(p.outline)
-            .text_size(crate::theme::ui(15.0))
-            .text_color(p.text);
-        let count = sections.len();
-        for (index, rows) in sections.into_iter().enumerate() {
+        let mut groups: Vec<Vec<gpui::AnyElement>> = Vec::new();
+        for rows in sections {
+            let mut group = Vec::new();
             for (id, label, strong, run) in rows {
-                let enabled = run.is_some();
-                let id_name = id.clone();
-                let mut row = gpui::div()
-                    .id(id)
-                    .named(gpui::Role::MenuItem, label.clone())
-                    .h(px(40.0))
-                    .px(px(14.0))
-                    .ui_row()
-                    .items_center()
-                    .rounded(px(12.0))
-                    .when(strong, |d| d.font_weight(gpui::FontWeight(600.0)))
-                    .when(!enabled, |d| d.text_color(Palette::alpha(p.text, 0.4)))
-                    .when(enabled, |d| d.cursor_pointer().hover({
-                        let hover = p.surface_high;
-                        move |s| s.bg(hover)
-                    }))
-                    .gap(px(24.0))
-                    .justify_between()
-                    .child(label);
-                // The keys GTK's popover shows beside its window actions.
-                let keys = menu_shortcut(&id_name).map(crate::actions::keys).unwrap_or_default();
-                if !keys.is_empty() {
-                    row = row.child(gpui::div().flex_none().text_color(p.muted).child(keys));
-                }
-                if let Some(run) = run {
-                    row = row.on_click(cx.listener(move |view, _: &gpui::ClickEvent, window, cx| {
-                        view.ctx_menu = None;
-                        run(view, window, cx);
-                        cx.notify();
-                    }));
-                }
-                list = list.child(row);
+                // The keys beside its window actions, and the system's own.
+                let keys = menu_shortcut(&id).map(crate::actions::keys).filter(|keys| !keys.is_empty()).or_else(|| fixed_keys(&id));
+                let row = crate::menu::row(id.clone(), label.clone().into(), menu_icon(&id), keys, run.is_some(), &p)
+                    .named(gpui::Role::MenuItem, label)
+                    .when(strong, |d| d.font_weight(gpui::FontWeight(700.0)));
+                group.push(match run {
+                    Some(run) => row
+                        .on_click(cx.listener(move |view, _: &gpui::ClickEvent, window, cx| {
+                            // Nothing more from a menu already leaving.
+                            let Some(menu) = view.ctx_menu.take() else { return };
+                            // A spelling row reads the menu it was on.
+                            view.ctx_menu = Some(menu);
+                            run(view, window, cx);
+                            view.close_menu(cx);
+                        }))
+                        .into_any_element(),
+                    None => row.into_any_element(),
+                });
             }
-            if index + 1 < count {
-                list = list.child(gpui::div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(Palette::alpha(p.outline, 0.7)));
+            if !group.is_empty() {
+                groups.push(group);
             }
         }
+        let list = crate::menu::stack(groups, &p)
+            .id("note-context-menu")
+            .role(gpui::Role::Menu)
+            .min_w(px(260.0))
+            .max_h(px(620.0))
+            .overflow_y_scroll()
+            .when(!leaving, |d| {
+                d.occlude().on_mouse_down_out(cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                    view.close_menu(cx);
+                }))
+            });
         Some(
             gpui::deferred(
                 gpui::anchored()
                     .position(menu.at)
                     .snap_to_window_with_margin(px(8.0))
-                    .child(
-                        crate::glass::frosted(
-                            list.on_mouse_down_out(cx.listener(|view, _: &MouseDownEvent, _, cx| {
-                                view.ctx_menu = None;
-                                cx.notify();
-                            })),
-                            19.0,
-                            p.glass_low(),
-                            crate::glass::menu_alpha(p.dark),
-                        )
-                        .shadow(Palette::drop_shadow(10.0, 30.0, 0.38)),
-                    ),
+                    .child(crate::menu::moving(list, serial, leaving)),
             )
             .with_priority(2)
             .into_any_element(),
@@ -2844,7 +2843,7 @@ impl NoteView {
                 if at.x >= x && at.x <= x + side && at.y >= y && at.y <= y + side {
                     // GTK's menu button: Copy as Markdown, Copy as image.
                     let table = Some((index, table.markdown.clone(), table.html.clone()));
-                    self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling: None, selection: String::new(), link: None, picture: None, table, tools: true, block: None, steps: None });
+                    self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling: None, selection: String::new(), link: None, picture: None, table, tools: true, block: None, steps: None, serial: crate::menu::serial() });
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -2898,7 +2897,7 @@ impl NoteView {
                     crate::page::ItemKind::StepNav(nav) if nav.deck == deck => Some((deck, nav.current, nav.names.clone())),
                     _ => None,
                 });
-                self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling: None, selection: String::new(), link: None, picture: None, table: None, tools: true, block: None, steps: listed });
+                self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling: None, selection: String::new(), link: None, picture: None, table: None, tools: true, block: None, steps: listed, serial: crate::menu::serial() });
                 cx.stop_propagation();
                 cx.notify();
                 return;
@@ -5394,6 +5393,55 @@ fn menu_shortcut(row: &str) -> Option<&'static str> {
     }
 }
 
+/// The keys every app has for the clipboard and undo.
+fn fixed_keys(row: &str) -> Option<String> {
+    let letter = match row {
+        "ctx-undo" => "Z",
+        "ctx-cut" => "X",
+        "ctx-copy" => "C",
+        "ctx-paste" => "V",
+        "ctx-select-all" => "A",
+        _ => return None,
+    };
+    Some(format!("{}{letter}", if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" }))
+}
+
+fn menu_icon(row: &str) -> Option<&'static str> {
+    Some(match row {
+        "ctx-spell-learn" => "Dictionary",
+        "ctx-table" => "Table",
+        "ctx-table-image" | "ctx-latex-image" | "ctx-insert" => "Image",
+        "ctx-code" => "ContentCopy",
+        "ctx-latex" => "MathOperations",
+        "ctx-open-link" => "OpenLink",
+        "ctx-copy-link" => "Link",
+        "ctx-undo" => "Undo",
+        "ctx-redo" => "Redo",
+        "ctx-cut" => "ContentCut",
+        "ctx-copy" => "ContentCopy",
+        "ctx-paste" => "ContentPaste",
+        "ctx-paste-plain" => "PastePlain",
+        "ctx-select-all" => "SelectAll",
+        "ctx-google" => "Search",
+        "ctx-chatgpt" => "Chat",
+        "ctx-find" => "MagnifyingGlass",
+        "ctx-live" => "EditNote",
+        "ctx-reload" => "ArrowClockwise",
+        _ if row.starts_with("ctx-spell-none") => return None,
+        _ if row.starts_with("ctx-spell-") => "Spell",
+        _ if row.starts_with("ctx-step-") => "Step",
+        _ if row.starts_with("ctx-copy-") => "ContentCopy",
+        _ => return None,
+    })
+}
+
+#[test]
+fn every_menu_row_has_an_icon() {
+    for row in ["ctx-copy", "ctx-reload", "ctx-spell-0", "ctx-step-3", "ctx-copy-Png", "ctx-chatgpt"] {
+        assert!(menu_icon(row).is_some(), "{row}");
+    }
+}
+
 #[test]
 fn menu_rows_name_real_shortcuts_as_gtk_hints_them() {
     let known = |id: &str| reze_services::shortcuts::SHORTCUTS.iter().any(|shortcut| shortcut.id == id);
@@ -5763,6 +5811,7 @@ pub struct ContextMenu {
     block: Option<smd_document::Copyable>,
     /// A deck's steps, listed from its counter: (deck, shown, names).
     steps: Option<(usize, usize, Vec<SharedString>)>,
+    serial: u64,
 }
 
 /// A query for a web address (RFC 3986 unreserved characters kept).
@@ -5814,8 +5863,8 @@ fn check_note_file(path: &Path) -> anyhow::Result<()> {
 
 #[test]
 fn find_count_says_when_matches_are_only_close() {
-    assert_eq!(find_count(7, Some(1), false), "2 / 7");
-    assert_eq!(find_count(2, Some(0), true), "No exact match · close 1 / 2");
+    assert_eq!(find_count(7, Some(1), false), "2 of 7");
+    assert_eq!(find_count(2, Some(0), true), "No exact match · close 1 of 2");
     assert_eq!(find_count(3, None, false), "3 found");
     assert_eq!(find_count(0, None, true), "No results");
     assert_eq!(replaced_status(3), "Replaced 3");

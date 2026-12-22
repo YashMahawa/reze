@@ -147,6 +147,8 @@ raw-window-handle = "0.6"
 embed-resource = "3"
 
 [dev-dependencies]
+# The cached bars and side pane are tested in a real (headless) window.
+gpui = { version = "0.3.0", features = ["test-support"] }
 # Offline font preparation only. The app embeds the checked-in weights.
 sigilbuzz = "0.24"
 sigilbuzz-subset = "0.14"

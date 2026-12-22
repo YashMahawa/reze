@@ -5,7 +5,7 @@
 
 use gpui::{px, svg, App, Context, IntoElement, SharedString, Styled, Window};
 use gpui_material_components::{
-    button_composition::ButtonPart, ButtonColors, ButtonVariant, MaterialElementExt,
+    button_composition::ButtonPart, ButtonColors, ButtonVariant,
 };
 
 use crate::palette::Palette;
@@ -51,12 +51,6 @@ fn caption_buttons_follow_the_desktop() {
     assert_eq!(caption_buttons(None, "ubuntu:Hyprland"), (false, false));
 }
 
-/// Whether the bars above the note give up their spare height: on Windows,
-/// where a laptop at 125 to 200 % leaves few logical pixels under them.
-pub fn dense(height: f32) -> bool {
-    cfg!(windows) && height < 900.0
-}
-
 /// The maximize button. GPUI's `zoom` on Windows only ever maximizes, so
 /// restoring is asked of Windows directly.
 pub fn toggle_maximized(window: &mut Window) {
@@ -75,6 +69,34 @@ pub fn toggle_maximized(window: &mut Window) {
         return;
     }
     window.zoom_window();
+}
+
+/// The keys a button's action is on, by its id.
+fn action_keys(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "open-note" => "open",
+        "save" => "save",
+        "find" => "find",
+        "settings" => "settings",
+        "new-tab" => "new_note",
+        "redo" => "redo",
+        "fullscreen" => "fullscreen",
+        _ => return None,
+    })
+}
+
+/// `button` with its tip: the label, and its keys if it has any.
+pub fn tipped(id: &'static str, label: &'static str, button: impl IntoElement) -> impl IntoElement {
+    use gpui::prelude::*;
+    let text: SharedString = match action_keys(id).map(crate::actions::keys).filter(|keys| !keys.is_empty() && keys != "Disabled") {
+        Some(keys) if !label.ends_with(')') => format!("{label} ({keys})").into(),
+        _ => label.into(),
+    };
+    gpui::div()
+        .id(SharedString::from(format!("{id}-tip")))
+        .flex_none()
+        .child(button)
+        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(text.clone())).into())
 }
 
 /// A transparent round icon button, as in the GTK header bar.
@@ -98,14 +120,17 @@ pub fn icon_button_enabled(
     on: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let ink = if enabled { p.text } else { Palette::alpha(p.text, 0.38) };
-    ButtonPart::new(id, label, px(44.0))
+    let button = ButtonPart::new(id, label, px(44.0))
         .height(px(44.0))
         .variant(ButtonVariant::Text)
         .colors(ButtonColors { content: Some(p.text), ..Default::default() })
-        .icon(icon(name, 22.0).text_color(ink))
+        .icon(crate::motion::pressable(id, icon(name, 24.0).text_color(ink), if name == "GearSix" { 0.8 } else { 0.0 }))
         .disabled(!enabled)
-        .on_activate(on)
-        .tooltip(SharedString::from(format!("{id}-tip")), label)
+        .on_activate(move |window, cx| {
+            crate::motion::pressed(id);
+            on(window, cx);
+        });
+    tipped(id, label, button)
 }
 
 /// A transparent round icon button with a custom vector icon (used by the animated sidebar toggle).
@@ -116,17 +141,17 @@ pub fn icon_button_with(
     icon: impl IntoElement,
     on: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    ButtonPart::new(id, label, px(44.0))
+    let button = ButtonPart::new(id, label, px(44.0))
         .height(px(44.0))
         .variant(ButtonVariant::Text)
         .colors(ButtonColors { content: Some(p.text), ..Default::default() })
         .icon(icon)
-        .on_activate(on)
-        .tooltip(SharedString::from(format!("{id}-tip")), label)
+        .on_activate(on);
+    tipped(id, label, button)
 }
 
-/// The sidebar toggle: a filled circle that turns primary while the sidebar is open.
-pub fn round_button(
+/// An icon button with a tonal circle behind it while `on`.
+pub fn toggle_button(
     id: &'static str,
     name: &'static str,
     label: &'static str,
@@ -134,14 +159,14 @@ pub fn round_button(
     on_state: bool,
     on: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let (bg, fg) = if on_state { (p.primary, p.on_primary) } else { (p.secondary_container, p.on_secondary_container) };
-    ButtonPart::new(id, label, px(48.0))
-        .height(px(48.0))
-        .variant(ButtonVariant::Filled)
-        .colors(ButtonColors { container: Some(bg), content: Some(fg), ..Default::default() })
-        .icon(icon(name, 22.0).text_color(fg))
-        .on_activate(on)
-        .tooltip(SharedString::from(format!("{id}-tip")), label)
+    let ink = if on_state { p.on_secondary_container } else { p.text };
+    let button = ButtonPart::new(id, label, px(44.0))
+        .height(px(44.0))
+        .variant(if on_state { ButtonVariant::Filled } else { ButtonVariant::Text })
+        .colors(ButtonColors { container: on_state.then_some(p.secondary_container), content: Some(ink), ..Default::default() })
+        .icon(icon(name, 24.0).text_color(ink))
+        .on_activate(on);
+    tipped(id, label, button)
 }
 
 /// An icon with a label beside it ("Open note").
@@ -156,7 +181,7 @@ pub fn labeled_button(
         .height(px(44.0))
         .variant(ButtonVariant::Text)
         .colors(ButtonColors { content: Some(p.text), ..Default::default() })
-        .leading_icon(icon(name, 22.0).text_color(p.text))
+        .leading_icon(icon(name, 24.0).text_color(p.text))
         .on_activate(on)
 }
 
@@ -195,5 +220,21 @@ pub fn filled_button(
         .variant(ButtonVariant::Filled)
         .colors(ButtonColors { container: Some(p.primary), content: Some(p.on_primary), ..Default::default() })
         .leading_icon(icon(name, 20.0).text_color(p.on_primary))
+        .on_activate(on)
+}
+
+/// The muted pill with an icon (the toolbar's Export).
+pub fn tonal_button(
+    id: &'static str,
+    name: &'static str,
+    label: &'static str,
+    p: &Palette,
+    on: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    ButtonPart::intrinsic(id, label)
+        .height(px(46.0))
+        .variant(ButtonVariant::Filled)
+        .colors(ButtonColors { container: Some(p.secondary_container), content: Some(p.on_secondary_container), ..Default::default() })
+        .leading_icon(icon(name, 22.0).text_color(p.on_secondary_container))
         .on_activate(on)
 }

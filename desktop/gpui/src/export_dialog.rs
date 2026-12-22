@@ -9,11 +9,10 @@ use crate::i18n::UiLayout;
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, svg, Animation, AnimationExt, App, ClickEvent, Context, Entity, EventEmitter, FontWeight,
-    IntoElement, MouseButton, SharedString, Subscription, Window,
+    div, prelude::*, px, Animation, AnimationExt, App, ClickEvent, Context, Entity, EventEmitter, FontWeight,
+    IntoElement, MouseButton, SharedString, Subscription, UniformListScrollHandle, Window,
 };
-use crate::settings_panel::InCard;
-use gpui_material_components::{ChoiceOption, ChoiceTile, SliderEvent, Slider, SliderState, SliderValue, SwitchTile};
+use gpui_material_components::{SliderEvent, Slider, SliderState, SliderValue};
 use serde_json::{json, Value};
 
 use crate::export::{Format, PAPER};
@@ -43,6 +42,10 @@ pub struct ExportDialog {
     page_numbers: bool,
     themed: bool,
     palette: Palette,
+    /// The pill whose list is open.
+    open: Option<&'static str>,
+    scroll: UniformListScrollHandle,
+    group: crate::connected::State,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -80,6 +83,9 @@ impl ExportDialog {
             page_numbers: saved["pageNumbers"].as_bool().unwrap_or(true),
             themed: saved["themed"].as_bool().unwrap_or(false),
             palette,
+            open: None,
+            scroll: Default::default(),
+            group: Default::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -113,28 +119,31 @@ impl ExportDialog {
             Format::Pdf => ("PDF", "File"),
             Format::Portable => (crate::i18n::tr("Portable"), "ShareNetwork"),
             Format::Markdown => ("Markdown", "File"),
-            Format::Zip => ("ZIP", "Folder"),
+            Format::Zip => ("ZIP", "FloppyDisk"),
         };
+        let ink = if on { p.on_primary } else { p.text };
         let hover = Palette::alpha(p.text, 0.07);
         div()
             .id(("export-format", index))
             .named(gpui::Role::RadioButton, label)
             .aria_toggled(gpui::Toggled::from(on))
             .flex_1()
-            .h(px(44.0))
+            .min_w(px(0.0))
+            .h(px(46.0))
             .ui_row()
             .items_center()
             .justify_center()
             .gap(px(8.0))
             .rounded_full()
-            .text_color(if on { p.on_primary } else { p.muted })
-            .text_size(crate::theme::ui(15.0))
+            .relative()
+            .text_color(ink)
+            .text_size(crate::theme::ui(16.0))
             .font_weight(FontWeight(600.0))
             .cursor_pointer()
-            .when(on, |d| d.bg(p.primary))
             .when(!on, |d| d.hover(move |s| s.bg(hover)))
-            .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(16.0)).text_color(if on { p.on_primary } else { p.muted }))
-            .child(label)
+            .child(crate::connected::place(&self.group, index))
+            .child(crate::chrome::icon(icon, 20.0).flex_none().text_color(ink))
+            .child(div().min_w(px(0.0)).truncate().child(label))
             .key_focus(p.primary)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.format = format;
@@ -142,18 +151,97 @@ impl ExportDialog {
             }))
     }
 
-    fn card(&self, title: &'static str, rows: Vec<gpui::AnyElement>) -> impl IntoElement {
+    fn section(&self, title: &'static str, rows: Vec<gpui::Div>) -> gpui::Div {
+        let count = rows.len();
         div()
             .flex()
             .flex_col()
             .flex_none()
-            .rounded(px(24.0))
-            .overflow_hidden()
-            .pb(px(10.0))
-            .bg(Palette::alpha(self.palette.text, 0.045))
-            .child(div().px(px(18.0)).pt(px(14.0)).pb(px(4.0)).text_size(crate::theme::ui(15.0)).font_weight(FontWeight(700.0)).text_color(self.palette.primary).child(title))
-            .children(rows)
+            .gap(px(3.0))
+            .child(
+                div()
+                    .px(px(6.0))
+                    .pt(px(4.0))
+                    .pb(px(4.0))
+                    .text_size(crate::theme::ui(16.0))
+                    .font_weight(FontWeight(700.0))
+                    .text_color(self.palette.primary)
+                    .child(title),
+            )
+            .children(rows.into_iter().enumerate().map(|(index, row)| crate::export_dialog::carded(row, index, count, 16.0, &self.palette)))
     }
+
+    fn row(title: &'static str) -> gpui::Div {
+        div()
+            .flex_none()
+            .ui_row()
+            .items_center()
+            .gap(px(14.0))
+            .min_h(px(52.0))
+            .ui_padding(px(18.0), px(16.0))
+            .text_size(crate::theme::ui(16.5))
+            .font_weight(FontWeight(600.0))
+            .child(div().flex_1().min_w(px(0.0)).child(title))
+    }
+
+    fn dropdown(&self, id: &'static str, title: &'static str, options: Vec<(SharedString, SharedString)>, chosen: &str, pick: impl Fn(&mut Self, SharedString) + 'static, cx: &mut Context<Self>) -> gpui::Div {
+        let weak = cx.entity().downgrade();
+        let toggle: crate::dropdown::Toggle = std::rc::Rc::new(move |open, _, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                this.open = open.then_some(id);
+                cx.notify();
+            });
+        });
+        let weak = cx.entity().downgrade();
+        let pick: crate::dropdown::Pick = std::rc::Rc::new(move |value, _, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                pick(this, value);
+                cx.notify();
+            });
+        });
+        let pill = crate::dropdown::Dropdown { id, title: title.into(), options: std::rc::Rc::new(options), chosen: chosen.to_owned().into(), open: self.open == Some(id), scroll: &self.scroll, height: 38.0 }
+            .element(&self.palette, toggle, pick);
+        Self::row(title).child(pill)
+    }
+
+    fn slider(&self, number: &Number, cx: &App) -> gpui::Div {
+        let (suffix, digits) = (number.suffix, number.digits);
+        let value = Self::value(number, cx);
+        Self::row(number.title)
+            // The component pads its track 8 px a side.
+            .child(div().flex_none().w(px(240.0)).child(div().w(px(256.0)).ml(px(-8.0)).child(
+                Slider::new(SharedString::from(format!("export-{}", number.key)), number.title, &number.state)
+                    .show_stop_indicators(false)
+                    .format_value(move |value| SharedString::from(format!("{value:.digits$}{suffix}"))),
+            )))
+            .child(div().flex_none().w(crate::theme::ui(64.0)).text_right().text_size(crate::theme::ui(16.0)).child(SharedString::from(format!("{value:.digits$}{suffix}"))))
+    }
+
+    /// A switch in its row; what it does is told on hover.
+    fn switch(&self, id: &'static str, title: &'static str, about: &'static str, on: bool, set: impl Fn(&mut Self, bool) + 'static, cx: &mut Context<Self>) -> gpui::Div {
+        let weak = cx.entity().downgrade();
+        let control = gpui_material_components::Switch::new(id, title, on).on_change(move |next, _, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                set(this, next);
+                cx.notify();
+            });
+        });
+        Self::row(title).child(
+            div()
+                .id((id, 9usize))
+                .flex_none()
+                .child(control)
+                .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(about.into())).into()),
+        )
+    }
+}
+
+/// Row `index` of `count` in a card stack: round at the stack's ends, tight
+/// between.
+pub(crate) fn carded(row: gpui::Div, index: usize, count: usize, outer: f32, p: &Palette) -> gpui::Div {
+    let top = px(if index == 0 { outer } else { 5.0 });
+    let bottom = px(if index + 1 == count { outer } else { 5.0 });
+    row.bg(p.surface_high).rounded_t(top).rounded_b(bottom)
 }
 
 // The shell of GTK's `chrome::dialog`, shared by every centred dialog.
@@ -235,102 +323,57 @@ impl Render for ExportDialog {
         let p = self.palette.clone();
         let viewport = window.viewport_size();
         let width = dialog_width(640.0, viewport.width.into());
-        let options_height = (f32::from(viewport.height) - 300.0).clamp(220.0, 560.0);
+        let options_height = (f32::from(viewport.height) - 250.0).clamp(200.0, 620.0);
         let (hint, action) = match self.format {
             Format::Portable => (crate::i18n::tr("Editable Markdown and its images in one .reze file."), if self.sharing { crate::i18n::tr("Prepare share copy") } else { crate::i18n::tr("Export Reze…") }),
             Format::Markdown => (crate::i18n::tr("Editable Markdown with an accompanying assets folder."), crate::i18n::tr("Export Markdown…")),
             Format::Zip => (crate::i18n::tr("Markdown, images and SVG diagrams in one archive."), crate::i18n::tr("Export ZIP…")),
             Format::Pdf => (crate::i18n::tr("A print-ready PDF with vector maths and diagrams."), crate::i18n::tr("Export PDF…")),
         };
-        let mut formats = div().ui_row().gap(px(4.0)).p(px(4.0)).rounded_full().bg(Palette::alpha(p.text, 0.06));
+        let chosen = Format::ALL.iter().position(|format| *format == self.format).unwrap_or(0);
+        let mut formats = div()
+            .flex_none()
+            .ui_row()
+            .gap(px(crate::connected::GAP))
+            .child(crate::connected::ground(&self.group, (0..Format::ALL.len()).collect(), chosen, p.surface_high, p.primary));
         for (index, format) in Format::ALL.into_iter().enumerate() {
             formats = formats.child(self.format_button(index, format, cx));
         }
         let pdf = (self.format == Format::Pdf).then(|| {
-            let weak = cx.entity().downgrade();
-            let paper = ChoiceTile::new("export-paper", crate::i18n::tr("Page size"), PAPER.iter().map(|(key, name)| ChoiceOption::new(*key, crate::i18n::tr(name))), self.paper.clone()).in_card()
-                .on_select(move |key, _, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.paper = key.to_string();
-                        cx.notify();
-                    });
-                })
-                .into_any_element();
-            let weak = cx.entity().downgrade();
-            let font = ChoiceTile::new("export-font", crate::i18n::tr("Document font"),
-                self.fonts.iter().map(|name| ChoiceOption::new(name.clone(), name.clone())), self.family.clone()).in_card()
-                .on_select(move |name, _, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.family = name.to_string();
-                        cx.notify();
-                    });
-                })
-                .into_any_element();
-            let slider = |number: &Number, cx: &App| {
-                let (suffix, digits) = (number.suffix, number.digits);
-                let value = Self::value(number, cx);
-                // GTK's `.export-value`: the number in a pill beside the name.
-                let pill = div()
-                    .px(px(10.0))
-                    .py(px(3.0))
-                    .rounded_full()
-                    .bg(self.palette.tertiary_container)
-                    .text_color(self.palette.on_tertiary_container)
-                    .text_size(crate::theme::ui(15.0))
-                    .font_weight(FontWeight(650.0))
-                    .child(SharedString::from(format!("{value:.digits$}{suffix}")));
-                div()
-                    .px(px(18.0))
-                    .py(px(4.0))
-                    .flex()
-                    .flex_col()
-                    .child(div().ui_row().items_center().justify_between().child(number.title).child(pill))
-                    .child(
-                        Slider::new(SharedString::from(format!("export-{}", number.key)), number.title, &number.state)
-                            .format_value(move |value| SharedString::from(format!("{value:.digits$}{suffix}"))),
-                    )
-                    .into_any_element()
-            };
-            let weak = cx.entity().downgrade();
-            let numbers_on = SwitchTile::new("export-page-numbers", crate::i18n::tr("Page numbers"), self.page_numbers).in_card()
-                .supporting(crate::i18n::tr("Centred in the footer of every page."))
-                .on_change(move |on, _, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.page_numbers = on;
-                        cx.notify();
-                    });
-                })
-                .into_any_element();
-            let weak = cx.entity().downgrade();
-            let themed = SwitchTile::new("export-themed", crate::i18n::tr("Light Material theme"), self.themed).in_card()
-                .supporting(crate::i18n::tr("Page, code and callouts tinted with the theme accent instead of plain white."))
-                .on_change(move |on, _, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.themed = on;
-                        cx.notify();
-                    });
-                })
-                .into_any_element();
+            let papers = PAPER.iter().map(|(key, name)| (SharedString::from(*key), SharedString::from(crate::i18n::tr(name)))).collect();
+            let paper = self.dropdown("export-paper", crate::i18n::tr("Page size"), papers, &self.paper, |this, key| this.paper = key.to_string(), cx);
+            let fonts = self.fonts.iter().map(|name| (SharedString::from(name.clone()), SharedString::from(name.clone()))).collect();
+            let font = self.dropdown("export-font", crate::i18n::tr("Document font"), fonts, &self.family, |this, name| this.family = name.to_string(), cx);
+            let numbers_on = self.switch("export-page-numbers", crate::i18n::tr("Page numbers"), crate::i18n::tr("Centred in the footer of every page."), self.page_numbers, |this, on| this.page_numbers = on, cx);
+            let themed = self.switch("export-themed", crate::i18n::tr("Light Material theme"), crate::i18n::tr("Page, code and callouts tinted with the theme accent instead of plain white."), self.themed, |this, on| this.themed = on, cx);
             div()
                 .id("export-options")
                 .flex()
                 .flex_col()
-                .gap(px(12.0))
+                .gap(px(9.0))
                 .max_h(px(options_height))
                 .overflow_y_scroll()
-                .child(self.card(crate::i18n::tr("Page"), vec![paper, slider(&self.numbers[0], cx)]))
-                .child(self.card(crate::i18n::tr("Text"), vec![font, slider(&self.numbers[1], cx), slider(&self.numbers[2], cx), slider(&self.numbers[3], cx)]))
-                .child(self.card(crate::i18n::tr("Extras"), vec![numbers_on, themed]))
+                .child(self.section(crate::i18n::tr("Page"), vec![paper, self.slider(&self.numbers[0], cx)]))
+                .child(self.section(crate::i18n::tr("Text"), vec![font, self.slider(&self.numbers[1], cx), self.slider(&self.numbers[2], cx), self.slider(&self.numbers[3], cx)]))
+                .child(self.section(crate::i18n::tr("Extras"), vec![numbers_on, themed]))
         });
         let title = if self.sharing { crate::i18n::tr("Share note") } else { crate::i18n::tr("Export note") };
         let close = crate::chrome::icon_button("export-close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |_, _, cx| cx.emit(ExportEvent::Dismissed)));
         let body = div()
             .flex()
             .flex_col()
-            .gap(px(14.0))
-            .px(px(22.0))
-            .pt(px(4.0))
-            .pb(px(20.0))
+            .gap(px(9.0))
+            .px(px(24.0))
+            .pt(px(16.0))
+            .pb(px(18.0))
+            .child(
+                div()
+                    .ui_row()
+                    .items_center()
+                    .h(px(40.0))
+                    .child(div().flex_1().min_w(px(0.0)).truncate().text_size(crate::theme::ui(23.0)).font_weight(FontWeight(700.0)).child(title))
+                    .child(close),
+            )
             .child(formats)
             .child(div().px(px(6.0)).text_size(crate::theme::ui(16.0)).text_color(p.muted).child(hint))
             .children(pdf)
@@ -340,7 +383,7 @@ impl Render for ExportDialog {
                     .justify_end()
                     .gap(px(8.0))
                     .mt(px(4.0))
-                    .text_size(crate::theme::ui(15.0))
+                    .text_size(crate::theme::ui(16.5))
                     .child(
                         div()
                             .id("export-cancel")
@@ -350,7 +393,7 @@ impl Render for ExportDialog {
                             .ui_row()
                             .items_center()
                             .rounded_full()
-                            .font_weight(FontWeight(500.0))
+                            .font_weight(FontWeight(700.0))
                             .cursor_pointer()
                             .hover({
                                 let hover = Palette::alpha(p.text, 0.08);
@@ -364,7 +407,7 @@ impl Render for ExportDialog {
                         div()
                             .id("export-go")
                             .h(px(48.0))
-                            .px(px(28.0))
+                            .px(px(25.0))
                             .ui_row()
                             .items_center()
                             .rounded_full()
@@ -385,7 +428,6 @@ impl Render for ExportDialog {
             .id("export-dialog")
             .dialog(title)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(heading(title, close))
             .child(body);
         let scrimmed = div()
             .id("export-scrim")
@@ -396,7 +438,7 @@ impl Render for ExportDialog {
             .justify_center()
             .items_center()
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(ExportEvent::Dismissed)))
-            .child(frost_sheet(enter(card, "export-in"), &p));
+            .child(crate::glass::frosted(enter(card, "export-in"), 27.0, p.surface_mid(), crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(16.0, 45.0, 0.42)));
         crate::glass::frosted(scrimmed, 0.0, scrim(&p), 1.0)
     }
 }

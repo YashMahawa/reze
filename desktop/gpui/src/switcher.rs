@@ -73,7 +73,7 @@ impl QuickSwitcher {
         let field = cx.new(|cx| {
             let mut field = TextField::new(crate::i18n::tr("Go to note… (> for commands)"), cx);
             field.set_colors(palette.text, palette.muted, palette.primary);
-            field.size = 17.0;
+            field.size = 17.5;
             field
         });
         let subscription = cx.subscribe_in(&field, window, Self::field_event);
@@ -223,82 +223,74 @@ fn marked_name(name: &str, letters: &[usize], p: &Palette) -> impl IntoElement {
         run.push(letter);
     }
     row = flush(row, &mut run, bold);
-    row.text_color(p.text).text_size(crate::theme::ui(16.0))
+    row.text_color(p.text).text_size(crate::theme::ui(16.5))
 }
 
 impl Render for QuickSwitcher {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette.clone();
-        let status = self.status(cx);
-        let mut list = div().id("switcher-list").role(gpui::Role::ListBox).track_scroll(&self.scroll).flex().flex_col().max_h(px(380.0)).overflow_y_scroll();
+        // Said only when the list has nothing to show for itself.
+        let status = self.shown.is_empty().then(|| self.status(cx));
+        // Ten rows, or what a short window leaves.
+        let room = (f32::from(window.viewport_size().height) - 260.0).clamp(132.0, 10.0 * 44.0);
+        let mut list = div().id("switcher-list").role(gpui::Role::ListBox).track_scroll(&self.scroll).flex().flex_col().gap(px(1.0)).max_h(px(room)).overflow_y_scroll();
         for (row, (index, letters)) in self.shown.iter().enumerate() {
             let Some(item) = self.items.get(*index) else { continue };
             let selected = row == self.selected;
-            let (icon, under, badge) = if item.action.is_some() {
-                ("Keyboard", item.hint.clone(), "")
-            } else {
-                let under = if item.parent.is_empty() { crate::i18n::tr("Workspace folder").to_owned() } else { item.parent.clone() };
-                let badge = if item.active {
+            let note = item.action.is_none();
+            let (icon, name, folder, trailing) = if note {
+                let trailing = if item.active {
                     crate::i18n::tr("Current")
                 } else if item.open {
                     crate::i18n::tr("Open")
-                } else if item.recent.is_some() {
-                    crate::i18n::tr("Recent")
                 } else {
                     ""
                 };
-                ("File", under, badge)
+                ("File", item.name.strip_suffix(".md").unwrap_or(&item.name), item.parent.clone(), trailing.to_owned())
+            } else {
+                ("Keyboard", item.name.as_str(), String::new(), item.hint.clone())
             };
+            let ink = if selected { p.on_secondary_container } else { p.muted };
             let entry = div()
                 .id(("switcher-row", row))
                 .named(gpui::Role::ListBoxOption, item.name.clone())
-                .aria_description(under.clone())
+                .aria_description(if note { folder.clone() } else { trailing.clone() })
                 .aria_selected(selected)
+                .flex_none()
                 .ui_row()
                 .items_center()
                 .gap(px(12.0))
-                .px(px(14.0))
-                .py(px(9.0))
-                .rounded(px(18.0))
+                .h(px(43.0))
+                .px(px(16.0))
+                .rounded(px(if selected { 21.0 } else { 12.0 }))
                 .cursor_pointer()
-                .when(selected, |d| d.bg(p.secondary_container))
-                .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
-                .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(20.0)).flex_none().text_color(if selected { p.on_secondary_container } else { p.muted }))
+                .when(selected, |d| d.bg(p.secondary_container).font_weight(FontWeight(600.0)))
+                .when(!selected, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                .child(svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(22.0)).flex_none().text_color(ink))
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
+                        .ui_row()
+                        .items_center()
                         .flex_1()
                         .min_w(px(0.0))
-                        .gap(px(2.0))
-                        .child(marked_name(&item.name, letters, &p))
-                        .when(!under.is_empty(), |d| {
-                            d.child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(under))
+                        .gap(px(12.0))
+                        .child(marked_name(name, letters, &p))
+                        .when(!folder.is_empty(), |d| {
+                            d.child(div().min_w(px(0.0)).text_size(crate::theme::ui(15.0)).font_weight(FontWeight::NORMAL).text_color(p.muted).truncate().child(folder.clone()))
                         }),
                 )
-                .when(!badge.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .flex_none()
-                            .px(px(10.0))
-                            .py(px(3.0))
-                            .rounded_full()
-                            .bg(p.primary_container)
-                            .text_color(p.on_primary_container)
-                            .text_size(crate::theme::ui(12.0))
-                            .font_weight(FontWeight(650.0))
-                            .child(badge),
-                    )
+                .when(!trailing.is_empty(), |d| {
+                    d.child(div().flex_none().text_size(crate::theme::ui(15.0)).font_weight(FontWeight(600.0)).text_color(ink).child(trailing.clone()))
                 })
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(row, cx)));
             // A note's full path on hover, as GTK.
-            let entry = entry.when(item.action.is_none(), |entry| {
+            let entry = entry.when(note, |entry| {
                 let path = SharedString::from(item.path.display().to_string());
                 entry.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(path.clone())).into())
             });
             list = list.child(entry);
         }
-        let hint = format!("↑↓ choose · Enter opens · {} searches inside notes", search_keys());
+        let hint = format!("↑↓ choose, Enter opens, {} searches inside notes", search_keys());
         let card = div()
             .id("quick-switcher")
             .dialog(crate::i18n::tr("Quick switcher"))
@@ -307,7 +299,9 @@ impl Render for QuickSwitcher {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .p(px(18.0))
+            .pt(px(16.0))
+            .px(px(14.0))
+            .pb(px(14.0))
             .rounded(px(28.0))
             .border_1()
             .border_color(p.outline)
@@ -316,27 +310,26 @@ impl Render for QuickSwitcher {
                 div()
                     .ui_row()
                     .items_center()
-                    .gap(px(10.0))
-                    .h(px(52.0))
-                    .px(px(16.0))
+                    .gap(px(12.0))
+                    .flex_none()
+                    .h(px(54.0))
+                    .px(px(18.0))
                     .rounded_full()
                     .bg(p.surface)
-                    .border_1()
-                    .border_color(p.primary)
                     .relative()
-                    .child(svg().path("icons/MagnifyingGlass.svg").size(px(20.0)).text_color(p.muted))
+                    .child(svg().path("icons/MagnifyingGlass.svg").size(px(24.0)).text_color(p.muted))
                     .child(div().flex_1().child(self.field.clone()))
                     .child(crate::focus_ring::field(&self.field, 26.0, cx)),
             )
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(p.muted).child(status))
+            .children(status.map(|status| div().px(px(8.0)).text_size(crate::theme::ui(15.0)).text_color(p.muted).child(status)))
             .child(list)
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(12.0)).text_color(p.muted).child(hint))
+            .child(div().px(px(8.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(hint))
             .with_animation(
                 "switcher-in",
                 Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
                 |el, delta| el.opacity(delta).mt(px(-18.0 * (1.0 - delta))),
             );
-        let card = crate::glass::frosted(card, 28.0, p.surface_high, crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(10.0, 30.0, 0.3));
+        let card = crate::glass::frosted(card, 28.0, p.surface_mid(), crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(10.0, 30.0, 0.3));
         let scrimmed = div()
             .id("switcher-scrim")
             .occlude()

@@ -14,10 +14,12 @@ mod app_dirs;
 mod app_pages;
 mod chrome;
 mod clipboard;
+mod connected;
 mod focus_ring;
 mod cloudflared;
 mod crisp;
 mod drag_ghost;
+mod dropdown;
 mod mac_color;
 mod assets;
 mod bidi;
@@ -44,6 +46,7 @@ mod mcp;
 mod media;
 mod memory;
 mod migrate08;
+mod menu;
 mod menus;
 mod motion;
 #[cfg(target_os = "macos")]
@@ -225,7 +228,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
         titlebar: Some(TitlebarOptions {
             title: Some("Reze".into()),
             appears_transparent: true,
-            traffic_light_position: Some(gpui::point(px(22.0), px(30.0))),
+            traffic_light_position: Some(gpui::point(px(20.0), px(22.0))),
         }),
         window_decorations: Some(WindowDecorations::Client),
         window_background: window_background(),

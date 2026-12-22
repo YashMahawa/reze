@@ -4,14 +4,15 @@
 use gpui::prelude::*;
 use gpui::{div, px, Context, DragMoveEvent, Pixels, Stateful, Window};
 
+use super::sidebar::RAIL;
 use super::Workspace;
 use crate::palette::Palette;
 
 const MIN: f32 = 220.0;
 const MAX: f32 = 560.0;
-/// GTK's natural width. A saved width is only ever written by a drag, so it
+/// The list beside the rail. A saved width is only ever written by a drag, so it
 /// is the person's own choice and is kept.
-const DEFAULT: f32 = 264.0;
+const DEFAULT: f32 = 268.0;
 const KEY: &str = "sidebarWidth";
 
 /// The drag's payload: the edge is being pulled.
@@ -23,7 +24,7 @@ fn clamp(width: f32) -> f32 {
 
 /// The width a pointer at `x` asks for, in a window `window` wide.
 fn width_at(x: f32, window: f32, rtl: bool) -> f32 {
-    clamp(if rtl { window - x } else { x })
+    clamp(if rtl { window - x } else { x } - RAIL)
 }
 
 fn width_from(saved: Option<f64>) -> f32 {
@@ -73,9 +74,14 @@ impl Workspace {
             .on_drag(ResizeEdge, |_, _, _, cx| cx.new(|_| gpui::Empty))
     }
 
-    /// The pane's width now.
-    pub(super) fn pane_width(&self) -> Pixels {
+    /// The list's width now.
+    pub(super) fn list_width(&self) -> Pixels {
         px(self.sidebar_width)
+    }
+
+    /// The whole pane's: the rail and the list.
+    pub(super) fn pane_width(&self) -> Pixels {
+        px(RAIL + self.sidebar_width)
     }
 }
 
@@ -85,15 +91,15 @@ mod tests {
 
     #[test]
     fn an_undragged_pane_is_gtks_width_and_a_dragged_one_is_kept() {
-        assert_eq!(width_from(None), 264.0);
+        assert_eq!(width_from(None), 268.0);
         assert_eq!(width_from(Some(320.0)), 320.0);
     }
 
     #[test]
     fn the_edge_stays_between_gtks_limits() {
         assert_eq!(width_at(100.0, 1000.0, false), 220.0);
-        assert_eq!(width_at(301.4, 1000.0, false), 301.0);
+        assert_eq!(width_at(381.4, 1000.0, false), 301.0);
         assert_eq!(width_at(900.0, 1000.0, false), 560.0);
-        assert_eq!(width_at(700.0, 1000.0, true), 300.0);
+        assert_eq!(width_at(620.0, 1000.0, true), 300.0);
     }
 }

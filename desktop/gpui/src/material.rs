@@ -40,6 +40,8 @@ pub fn theme(palette: &Palette) -> MaterialTheme {
         (ColorRole::SurfaceContainer, palette.surface_low),
         (ColorRole::SurfaceContainerHigh, palette.surface_high),
         (ColorRole::SurfaceContainerHighest, palette.surface_high),
+        (ColorRole::InverseSurface, palette.text),
+        (ColorRole::InverseOnSurface, palette.surface_high),
     ] {
         colors.set_color(role, argb(color));
     }
@@ -64,8 +66,13 @@ pub fn theme(palette: &Palette) -> MaterialTheme {
     theme
 }
 
+fn tooltips(palette: &Palette, cx: &mut App) {
+    cx.set_global(crate::tooltip::Colors { ground: palette.text, ink: palette.surface_high });
+}
+
 /// Install Reze's theme before the first window opens.
 pub fn init(palette: &Palette, cx: &mut App) {
+    tooltips(palette, cx);
     gpui_material_foundation::MaterialRoot::init(theme(palette), cx);
 }
 
@@ -73,6 +80,7 @@ pub fn init(palette: &Palette, cx: &mut App) {
 pub fn apply(palette: &Palette, window: &mut Window, cx: &mut App) {
     #[cfg(windows)]
     crate::glass::follow_scheme(palette.dark, window);
+    tooltips(palette, cx);
     gpui_material_foundation::set_window_material_theme(Some(theme(palette)), window, cx);
 }
 

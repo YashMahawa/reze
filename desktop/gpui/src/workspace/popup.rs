@@ -70,6 +70,9 @@ pub(super) struct Popup {
     body: Body,
     focus: FocusHandle,
     prior: Option<FocusHandle>,
+    serial: u64,
+    /// Closed, and only fading out: it takes no more input.
+    leaving: bool,
 }
 
 enum Body {
@@ -160,20 +163,38 @@ impl Workspace {
 
     fn open_popup(&mut self, at: Point<Pixels>, centred: bool, body: Body, window: &mut Window, cx: &mut Context<Self>) {
         // A popup replacing another keeps the first one's way back.
-        let prior = match self.popup.take() {
+        let prior = match self.popup.take().filter(|old| !old.leaving) {
             Some(old) => old.prior,
             None => window.focused(cx),
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.popup = Some(Popup { at, centred, body, focus, prior });
+        self.popup = Some(Popup { at, centred, body, focus, prior, serial: crate::menu::serial(), leaving: false });
         cx.notify();
     }
 
-    /// True when there was a popup to close.
+    /// True when there was a popup to close. It fades out after its focus
+    /// has gone back.
     pub(super) fn close_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(popup) = self.popup.take() else { return false };
-        match popup.prior {
+        let Some(popup) = self.popup.as_mut().filter(|popup| !popup.leaving) else { return false };
+        popup.leaving = true;
+        let serial = popup.serial;
+        let prior = popup.prior.take();
+        if crate::theme::expressive() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(crate::menu::OUT_MS)).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.popup.as_ref().is_some_and(|popup| popup.serial == serial) {
+                        this.popup = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        } else {
+            self.popup = None;
+        }
+        match prior {
             Some(prior) => window.focus(&prior, cx),
             None => self.focus_note(window, cx),
         }
@@ -181,65 +202,48 @@ impl Workspace {
         true
     }
 
-    /// One menu row: GTK's `popover.menu modelbutton`, or the taller
-    /// `.menu-row` of the note menu with its icon and keys.
-    fn menu_row(item: &Item, p: &Palette, note: bool, cx: &mut Context<Self>) -> gpui::Div {
-        let run = item.run.clone();
-        let hover = p.surface_high;
-        let row = div()
-            .id(item.id)
-            .ui_row()
-            .items_center()
-            .gap(px(12.0))
-            .h(px(if note { 44.0 } else { 40.0 }))
-            .px(px(14.0))
-            .rounded(px(if note { 14.0 } else { 12.0 }))
-            .whitespace_nowrap()
-            .when(note, |d| d.text_size(crate::theme::ui(16.0)).font_weight(FontWeight(500.0)))
-            .when_some(item.icon, |d, name| d.child(crate::chrome::icon(name, 20.0).text_color(if item.disabled { Palette::alpha(p.text, 0.4) } else { p.text })))
-            .child(div().flex_1().child(item.label.clone()))
-            .when_some(item.keys.clone(), |d, keys| d.child(div().flex_none().text_size(crate::theme::ui(15.0)).text_color(p.muted).child(keys)));
-        let row = if item.disabled {
-            row.text_color(Palette::alpha(p.text, 0.4)).into_any_element()
-        } else {
-            row.cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .key_focus(p.primary)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.close_popup(window, cx);
-                    run(this, window, cx);
-                }))
-                .into_any_element()
-        };
-        div()
-            .flex()
-            .flex_col()
-            .when(item.section, |d| d.child(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(Palette::alpha(p.outline, 0.7))))
-            .child(row)
+    /// The rows as cards, one per section.
+    fn menu_cards(items: &[Item], p: &Palette, cx: &mut Context<Self>) -> Vec<Vec<AnyElement>> {
+        let mut groups: Vec<Vec<AnyElement>> = Vec::new();
+        for item in items {
+            if item.section || groups.is_empty() {
+                groups.push(Vec::new());
+            }
+            let run = item.run.clone();
+            let row = crate::menu::row(item.id, item.label.clone(), item.icon, item.keys.clone(), !item.disabled, p);
+            let row = if item.disabled {
+                row.into_any_element()
+            } else {
+                row.key_focus(p.primary)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        if this.close_popup(window, cx) {
+                            run(this, window, cx);
+                        }
+                    }))
+                    .into_any_element()
+            };
+            if let Some(group) = groups.last_mut() {
+                group.push(row);
+            }
+        }
+        groups
     }
 
     pub(super) fn popup_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.palette.clone();
         let popup = self.popup.as_ref()?;
-        let panel = div()
-            .id("popup")
-            .track_focus(&popup.focus)
-            .occlude()
-            .flex()
-            .flex_col()
-            .p(px(8.0))
-            .min_w(px(210.0))
-            .rounded(px(19.0))
-            .border_1()
-            .border_color(p.outline)
-            .text_color(p.text)
-            .text_size(crate::theme::ui(15.0))
-            // A press inside is not a press outside.
-            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-            })
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
+        let (at, centred, serial, leaving) = (popup.at, popup.centred, popup.serial, popup.leaving);
+        // A press inside is not a press outside.
+        let guard = |panel: gpui::Stateful<gpui::Div>| {
+            panel
+                .track_focus(&popup.focus)
+                .when(!leaving, |d| d.occlude())
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        };
         let panel = match &popup.body {
             Body::Name { title, confirm, field, invalid, .. } => {
                 let button = |id: &'static str, label: SharedString, filled: bool| {
@@ -257,10 +261,16 @@ impl Workspace {
                         .child(label)
                         .key_focus(p.primary)
                 };
-                panel
+                let panel = guard(div().id("popup"))
+                    .flex()
+                    .flex_col()
                     .p(px(16.0))
                     .gap(px(10.0))
                     .rounded(px(24.0))
+                    .border_1()
+                    .border_color(p.outline)
+                    .text_color(p.text)
+                    .text_size(crate::theme::ui(15.0))
                     .w(px(300.0))
                     .child(div().font_weight(FontWeight(650.0)).child(title.clone()))
                     .child(
@@ -284,51 +294,42 @@ impl Workspace {
                                 this.close_popup(window, cx);
                             })))
                             .child(button("name-confirm", confirm.clone(), true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.submit_name(window, cx)))),
-                    )
+                    );
+                crate::menu::moving(
+                    div().child(crate::glass::frosted(panel, 24.0, p.glass_high(), crate::glass::menu_alpha(p.dark)).shadow(Palette::drop_shadow(10.0, 30.0, 0.38))),
+                    serial,
+                    leaving,
+                )
             }
-            Body::Menu(items) => panel.children(items.iter().map(|item| Self::menu_row(item, &p, false, cx))),
-            Body::Note(items, counts) => panel
-                // As GTK's popover: this wide, or wider for its longest row.
-                .min_w(px(268.0))
-                .rounded(px(23.0))
-                .gap(px(2.0))
-                .children(items.iter().map(|item| Self::menu_row(item, &p, true, cx)))
-                .child(
-                    div()
-                        .mt(px(4.0))
-                        .px(px(12.0))
-                        .pt(px(10.0))
-                        .pb(px(4.0))
-                        .border_t_1()
-                        .border_color(p.outline)
-                        .text_size(crate::theme::ui(15.0))
-                        .text_color(p.muted)
-                        .child(counts.clone()),
-                ),
+            Body::Menu(items) => {
+                let cards = crate::menu::stack(Self::menu_cards(items, &p, cx), &p);
+                crate::menu::moving(guard(cards.id("popup")).min_w(px(260.0)), serial, leaving)
+            }
+            Body::Note(items, counts) => {
+                let mut groups = Self::menu_cards(items, &p, cx);
+                groups.push(vec![crate::menu::row("menu-counts", counts.clone(), Some("Info"), None, true, &p).cursor_default().into_any_element()]);
+                crate::menu::moving(guard(crate::menu::stack(groups, &p).id("popup")).min_w(px(352.0)), serial, leaving)
+            }
         };
-        let (radius, tint) = match &popup.body {
-            Body::Name { .. } => (24.0, p.glass_high()),
-            Body::Note(..) => (23.0, p.glass_low()),
-            Body::Menu(_) => (19.0, p.glass_low()),
-        };
-        let panel = crate::glass::frosted(panel, radius, tint, crate::glass::menu_alpha(p.dark)).shadow(Palette::drop_shadow(10.0, 30.0, 0.38));
         Some(
             div()
                 .id("popup-backdrop")
                 .absolute()
                 .inset_0()
-                .occlude()
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                    window.prevent_default();
-                    this.close_popup(window, cx);
-                }))
-                .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| {
-                    this.close_popup(window, cx);
-                }))
+                .when(!leaving, |d| {
+                    d.occlude()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                            window.prevent_default();
+                            this.close_popup(window, cx);
+                        }))
+                        .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| {
+                            this.close_popup(window, cx);
+                        }))
+                })
                 .child(
                     anchored()
-                        .anchor(if popup.centred { Anchor::TopCenter } else { Anchor::TopLeft })
-                        .position(popup.at)
+                        .anchor(if centred { Anchor::TopCenter } else { Anchor::TopLeft })
+                        .position(at)
                         .snap_to_window_with_margin(px(8.0))
                         .child(panel),
                 )

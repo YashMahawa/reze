@@ -44,7 +44,7 @@ impl Workspace {
                 self.tab_scroll.scroll_to_item(self.active);
             }
         }
-        let mut strip = div().id("tabs").named(gpui::Role::TabList, tr("Open notes")).ui_row().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll().track_scroll(&self.tab_scroll);
+        let mut strip = div().id("tabs").named(gpui::Role::TabList, tr("Open notes")).ui_row().min_w(px(0.0)).items_center().gap(px(4.0)).h_full().overflow_x_scroll().track_scroll(&self.tab_scroll);
         // Glide every tab towards its place; an arriving one opens a space.
         let elapsed = self.tab_motion.frame.elapsed().as_secs_f32().min(0.05);
         self.tab_motion.frame = std::time::Instant::now();
@@ -92,14 +92,14 @@ impl Workspace {
                     .aria_selected(active)
                     .ui_row()
                     .items_center()
-                    .gap(px(10.0))
+                    .gap(px(8.0))
                     .h(px(44.0))
-                    .ui_padding(px(28.0), px(12.0))
-                    .min_w(px(180.0))
+                    .ui_padding(px(20.0), px(9.0))
+                    .min_w(px(96.0))
                     .justify_between()
                     .rounded_full()
                     .when(active, |d| d.bg(pill).text_color(pill_ink))
-                    .when(!active, |d| d.text_color(p.text).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                    .when(!active, |d| d.text_color(p.muted).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                     .cursor_pointer()
                     .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into())
                     .key_focus_keeping(p.primary)
@@ -119,7 +119,7 @@ impl Workspace {
                         cx.stop_propagation();
                         this.tab_menu(menu.clone(), event.position, window, cx);
                     }))
-                    .child(div().min_w(px(0.0)).truncate().text_size(crate::theme::ui(16.0)).child(title))
+                    .child(div().min_w(px(0.0)).truncate().text_size(crate::theme::ui(16.0)).when(active, |d| d.font_weight(gpui::FontWeight(600.0))).child(title))
                     // The active tab shows the banner instead of the dot.
                     .when(conflicted && !active, |d| {
                         let red = gpui::Hsla::from(gpui::rgb(0xd0473c));
@@ -135,7 +135,7 @@ impl Workspace {
                             .justify_center()
                             .rounded_full()
                             .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
-                            .child(svg().path("icons/X.svg").size(px(16.0)).text_color(if active { pill_ink } else { p.text }))
+                            .child(svg().path("icons/X.svg").size(px(18.0)).text_color(if active { pill_ink } else { p.muted }))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 this.close_tab(index, window, cx)
@@ -151,7 +151,9 @@ impl Workspace {
         if moving {
             window.request_animation_frame();
         }
-        div().ui_row().items_center().gap(px(8.0)).h(px(48.0)).flex_none().px(px(18.0)).bg(crate::glass::chrome(p.surface, p.dark))
+        div().ui_row().items_center().gap(px(4.0)).h_full().min_w(px(0.0))
+            .rounded_full()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(incoming.is_some(), |d| d.bg(p.secondary_container.opacity(0.45)))
             .on_drop(cx.listener(|this, drag: &DraggedTab, window, cx| this.drop_tab(drag, window, cx)))
             .child(strip)
@@ -162,7 +164,8 @@ impl Workspace {
     fn tab_menu(&mut self, view: Entity<NoteView>, at: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let item = Item::new("tab-detach", tr("Move to new window"), move |this, window, cx| {
             this.detach_tab(view.clone(), window, cx);
-        });
+        })
+        .icon("NewWindow");
         self.open_menu_below(at, vec![item], window, cx);
     }
 }
