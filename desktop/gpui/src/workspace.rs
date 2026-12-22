@@ -188,6 +188,7 @@ pub struct Workspace {
     dragging: Option<Entity<NoteView>>,
     /// Where a tab dragged from another window would land in this strip.
     incoming: Option<usize>,
+    tab_motion: tab_drag::TabMotion,
     tab_scroll: gpui::ScrollHandle,
     /// The tab last scrolled into view, so scrolling away by hand holds.
     revealed_tab: Option<gpui::EntityId>,
@@ -325,6 +326,7 @@ impl Workspace {
             conflicted: HashSet::new(),
             dragging: None,
             incoming: None,
+            tab_motion: Default::default(),
             tab_scroll: Default::default(),
             revealed_tab: None,
         };
@@ -2036,7 +2038,7 @@ impl Render for Workspace {
         if self.sidebar_slide.is_some() { window.request_animation_frame(); }
         let study = self.study;
         let header = (!study).then(|| self.header(slide, window, cx));
-        let tabs = (!study).then(|| self.tab_strip(cx));
+        let tabs = (!study).then(|| self.tab_strip(window, cx));
         let modes = (!study).then(|| self.mode_bar(window.viewport_size().width.into(), cx));
         let study_bar = study.then(|| self.study_bar(window, cx));
         // In study full screen the sidebar only ever overlays the page.

@@ -10,9 +10,12 @@
 //! positions) by which window the pointer enters once it is free.
 
 use std::cell::RefCell;
+use std::time::Instant;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui::prelude::*;
+use gpui::EntityId;
 use gpui::{div, px, AnyWindowHandle, App, Bounds, Context, Entity, Hsla, Pixels, Point, SharedString, WeakEntity, Window};
 
 use super::placement::{self, Placement};
@@ -30,6 +33,8 @@ pub(super) struct DraggedTab {
     /// The window it is dragged from: GPUI would draw it in every window,
     /// and leave a stale copy in the others.
     pub(super) home: Option<gpui::WindowId>,
+    /// Where in the tab the pointer took hold of it.
+    pub(super) grab: f32,
 }
 
 impl Render for DraggedTab {
@@ -69,19 +74,117 @@ fn index_at(x: f32, middles: &[f32], rtl: bool) -> usize {
     middles.iter().position(|middle| if rtl { x > *middle } else { x < *middle }).unwrap_or(middles.len())
 }
 
-/// Where the tab at `from` lands when dropped before index `before`.
-fn landing(from: usize, before: usize) -> usize {
-    before - usize::from(from < before)
+/// The space between two tabs, and what a tab arriving from elsewhere opens.
+const GAP: f32 = 8.0;
+pub(super) const ARRIVAL: f32 = 180.0 + GAP;
+
+/// Where the held tab, spanning `left..right`, belongs among `slots` (start
+/// and width in reading order). A neighbour gives way once the held tab's
+/// edge passes its middle, so a swap never undoes itself.
+fn reordered(from: usize, left: f32, right: f32, slots: &[(f32, f32)]) -> usize {
+    let middle = |i: usize| slots[i].0 + slots[i].1 / 2.0;
+    let mut to = from;
+    while to + 1 < slots.len() && right > middle(to + 1) {
+        to += 1;
+    }
+    if to == from {
+        while to > 0 && left < middle(to - 1) {
+            to -= 1;
+        }
+    }
+    to
+}
+
+/// How the strip's tabs glide to their places.
+pub(super) struct TabMotion {
+    /// How far from its place each tab is still drawn.
+    pub(super) shift: HashMap<EntityId, f32>,
+    /// The order the strip was last laid out in.
+    pub(super) drawn: Vec<EntityId>,
+    pub(super) frame: Instant,
+    grab: f32,
+}
+
+impl TabMotion {
+    pub(super) fn hold(&mut self, grab: f32) {
+        self.grab = grab;
+        self.frame = Instant::now();
+    }
+}
+
+impl Default for TabMotion {
+    fn default() -> Self {
+        Self { shift: HashMap::new(), drawn: Vec::new(), frame: Instant::now(), grab: 0.0 }
+    }
 }
 
 impl Workspace {
-    fn tab_index_at(&self, x: f32) -> usize {
-        let scrolled = f32::from(self.tab_scroll.offset().x);
-        let middles: Vec<f32> = (0..self.tabs.len())
-            .filter_map(|index| self.tab_scroll.bounds_for_item(index))
-            .map(|tab| f32::from(tab.origin.x) + f32::from(tab.size.width) / 2.0 + scrolled)
+    /// Each tab's place in reading order (mirrored right-to-left, so it
+    /// always grows along the strip), whatever it is drawn at just now.
+    fn tab_slots(&self) -> Vec<(f32, f32)> {
+        let widths: HashMap<EntityId, f32> = self
+            .tab_motion
+            .drawn
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| Some((*id, f32::from(self.tab_scroll.bounds_for_item(i)?.size.width))))
             .collect();
-        index_at(x, &middles, crate::i18n::rtl())
+        let Some(first) = self.tab_scroll.bounds_for_item(0) else { return Vec::new() };
+        let shift = self.tab_motion.drawn.first().and_then(|id| self.tab_motion.shift.get(id)).copied().unwrap_or(0.0);
+        let x = f32::from(first.origin.x) - shift + f32::from(self.tab_scroll.offset().x);
+        let mut start = if crate::i18n::rtl() { -(x + f32::from(first.size.width)) } else { x };
+        self.tabs
+            .iter()
+            .map(|tab| {
+                let width = widths.get(&tab.entity_id()).copied().unwrap_or(180.0);
+                let slot = (start, width);
+                start += width + GAP;
+                slot
+            })
+            .collect()
+    }
+
+    fn tab_index_at(&self, x: f32) -> usize {
+        let middles: Vec<f32> = self.tab_slots().iter().map(|(start, width)| start + width / 2.0).collect();
+        index_at(if crate::i18n::rtl() { -x } else { x }, &middles, false)
+    }
+
+    /// The held tab's edges, along the strip, with the pointer at `x`.
+    fn held_edges(&self, x: f32, width: f32) -> (f32, f32) {
+        let left = x - self.tab_motion.grab;
+        if crate::i18n::rtl() { (-(left + width), -left) } else { (left, left + width) }
+    }
+
+    /// Move the held tab to where the pointer has it; those it passes glide
+    /// into the room it leaves.
+    fn follow_tab(&mut self, view: &Entity<NoteView>, x: f32, cx: &mut Context<Self>) {
+        let Some(from) = self.tabs.iter().position(|tab| tab == view) else { return };
+        let before = self.tab_slots();
+        let Some(&(_, width)) = before.get(from) else { return };
+        let (left, right) = self.held_edges(x, width);
+        let to = reordered(from, left, right, &before);
+        if to == from {
+            return;
+        }
+        let ids: Vec<EntityId> = self.tabs.iter().map(Entity::entity_id).collect();
+        self.move_tab(from, to, cx);
+        let sign = if crate::i18n::rtl() { -1.0 } else { 1.0 };
+        for (tab, (start, _)) in self.tabs.iter().zip(self.tab_slots()) {
+            let id = tab.entity_id();
+            if id == view.entity_id() {
+                self.tab_motion.shift.remove(&id);
+            } else if let Some(old) = ids.iter().position(|known| *known == id) {
+                *self.tab_motion.shift.entry(id).or_insert(0.0) += (before[old].0 - start) * sign;
+            }
+        }
+    }
+
+    /// The held tab is let go here: it settles from the pointer to its place.
+    fn settle_tab(&mut self, view: &Entity<NoteView>, x: f32) {
+        let slots = self.tab_slots();
+        let Some(&(start, width)) = self.tabs.iter().position(|tab| tab == view).and_then(|i| slots.get(i)) else { return };
+        let away = self.held_edges(x, width).0 - start;
+        self.tab_motion.shift.insert(view.entity_id(), if crate::i18n::rtl() { -away } else { away });
     }
 
     /// The pointer moves with this window's tab held: reorder under it in
@@ -93,11 +196,8 @@ impl Workspace {
         let at = event.event.position;
         if (Bounds { origin: Point::default(), size: window.viewport_size() }).contains(&at) {
             self.end_drag_hints(cx);
-            if self.tab_scroll.bounds().contains(&at) && !self.modal_open() {
-                let before = self.tab_index_at(f32::from(at.x));
-                if let Some(from) = self.tabs.iter().position(|tab| *tab == view) {
-                    self.move_tab(from, landing(from, before).min(self.tabs.len() - 1), cx);
-                }
+            if at.y <= self.tab_scroll.bounds().bottom() + px(40.0) && !self.modal_open() {
+                self.follow_tab(&view, f32::from(at.x), cx);
             }
             return;
         }
@@ -128,9 +228,13 @@ impl Workspace {
         if self.modal_open() {
             return;
         }
-        let before = self.tab_index_at(f32::from(window.mouse_position().x));
-        let Some(from) = self.tabs.iter().position(|tab| *tab == drag.view) else { return };
-        self.move_tab(from, landing(from, before).min(self.tabs.len() - 1), cx);
+        cx.notify();
+        if !self.tabs.contains(&drag.view) {
+            return;
+        }
+        let x = f32::from(window.mouse_position().x);
+        self.follow_tab(&drag.view, x, cx);
+        self.settle_tab(&drag.view, x);
     }
 
     /// Move a tab along the strip; the shown note stays shown.
@@ -158,7 +262,9 @@ impl Workspace {
         if std::env::var_os("REZE_DEBUG_TABS").is_some() {
             eprintln!("reze: tab released at {at:?}, inside {inside}, by the strip {home}, {} tabs", self.tabs.len());
         }
+        cx.notify();
         if home || !self.movable(&view) {
+            self.settle_tab(&view, f32::from(at.x));
             return;
         }
         if inside {
@@ -235,6 +341,8 @@ impl Workspace {
         view.update(cx, |view, cx| view.set_palette(palette, cx));
         // A moved tab keeps its own scroll: don't jump to the saved place.
         self.placed.insert(view.entity_id());
+        // The others already stand clear of it.
+        self.tab_motion.shift.clear();
         self.add_tab(view, window, cx);
         let last = self.tabs.len() - 1;
         self.move_tab(last, before.min(last), cx);
@@ -343,9 +451,17 @@ mod tests {
         assert_eq!(index_at(60.0, &[50.0, 150.0], false), 1);
         assert_eq!(index_at(200.0, &[50.0, 150.0], false), 2);
         assert_eq!(index_at(200.0, &[150.0, 50.0], true), 0);
-        assert_eq!(landing(0, 2), 1);
-        assert_eq!(landing(2, 0), 0);
-        assert_eq!(landing(1, 1), 1);
-        assert_eq!(landing(1, 2), 1);
+    }
+
+    #[test]
+    fn a_neighbour_gives_way_once_and_stays() {
+        // A wide tab passing a narrow one.
+        let slots = [(0.0, 290.0), (298.0, 180.0)];
+        assert_eq!(reordered(0, 97.0, 387.0, &slots), 0);
+        assert_eq!(reordered(0, 99.0, 389.0, &slots), 1);
+        // The same place, after the swap.
+        let swapped = [(0.0, 180.0), (188.0, 290.0)];
+        assert_eq!(reordered(1, 99.0, 389.0, &swapped), 1);
+        assert_eq!(reordered(1, 89.0, 379.0, &swapped), 0);
     }
 }
