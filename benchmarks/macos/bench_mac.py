@@ -94,6 +94,10 @@ def run(app, note, display_x):
     return result
 
 display_x = int(sys.argv[1])
+saved = B / "results" / time.strftime("%Y-%m-%d-%H%M-macos-vs-obsidian.json")
+saved.parent.mkdir(exist_ok=True)
+everything = {"machine": subprocess.run(["sysctl", "-n", "hw.model", "machdep.cpu.brand_string", "hw.memsize"],
+              capture_output=True, text=True).stdout.split("\n"), "runs": []}
 for note in ("small.md", "large.md"):
     for app in ("reze", "obsidian"):
         run(app, note, display_x)  # warm-up
@@ -102,5 +106,7 @@ for note in ("small.md", "large.md"):
         for app in (("reze", "obsidian") if i % 2 == 0 else ("obsidian", "reze")):
             rows[app].append(run(app, note, display_x))
             print(note, app, rows[app][-1], flush=True)
+            everything["runs"].append({"note": note, "app": app, **rows[app][-1]})
+            saved.write_text(json.dumps(everything, indent=1))
     for app, r in rows.items():
         print("MEDIAN", note, app, {k: statistics.median(x[k] for x in r) for k in ("window_s", "footprint_mb", "idle_cpu_pct", "wakeups_s")})

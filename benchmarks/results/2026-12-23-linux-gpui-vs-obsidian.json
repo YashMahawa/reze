@@ -1,0 +1,386 @@
+{
+ "system": {
+  "cpu": "13th Gen Intel(R) Core(TM) i3-1315U",
+  "cores": 8,
+  "ram_gb": 15.3,
+  "gpu": "0000:00:02.0 VGA compatible controller: Intel Corporation Raptor Lake-P [UHD Graphics] (rev 04)",
+  "distro": "Arch Linux",
+  "kernel": "7.4.0-rc7-1-mainline",
+  "compositor": "sway (headless wlroots, gles2 renderer, 1920x1080@60, scale 1)",
+  "power_profile": "performance",
+  "on_ac": "1"
+ },
+ "versions": {
+  "supermd": "0.9.0-beta.1 GPUI, CI build of 4a3f860c",
+  "obsidian": "1.15.1"
+ },
+ "settings": {
+  "runs": 2,
+  "obsidian_mode": "preview",
+  "idle_s": 10.0,
+  "scroll_s": 5.0,
+  "settle_s": 3.0,
+  "scroll_hz": 10,
+  "change_frac": 0.002,
+  "paint_frac": 0.01
+ },
+ "started": "2026-12-23T00:37:28+0530",
+ "results": {
+  "small": {
+   "supermd": {
+    "median": {
+     "load1_end": 1.73291015625,
+     "window_ms": 173.5,
+     "first_paint_ms": 213.5,
+     "ready_ms": 244.0,
+     "capture_frames": 78.0,
+     "capture_interval_ms": 42.5,
+     "idle_cpu_pct": 0.0,
+     "idle_wakeups_s": 0.25,
+     "rss_mb": 105.5,
+     "pss_mb": 81.1,
+     "scroll_cpu_pct": 1.4,
+     "scroll_notches": 50.0,
+     "scroll_changed_frac": 0.0,
+     "rss_after_scroll_mb": 105.55000000000001,
+     "pss_after_scroll_mb": 81.2,
+     "session_helpers_rss_mb": 167.5
+    },
+    "runs": [
+     {
+      "started_at": "00:38:17",
+      "finished_at": "00:38:42",
+      "load1_end": 1.94775390625,
+      "window_ms": 158,
+      "first_paint_ms": 238,
+      "ready_ms": 238,
+      "capture_frames": 72,
+      "capture_interval_ms": 46,
+      "idle_cpu_pct": 0.0,
+      "idle_wakeups_s": 0.0,
+      "rss_mb": 106.1,
+      "pss_mb": 81.4,
+      "scroll_cpu_pct": 1.4,
+      "scroll_notches": 50,
+      "scroll_changed_frac": 0.0,
+      "rss_after_scroll_mb": 106.2,
+      "pss_after_scroll_mb": 81.5,
+      "session_helpers_rss_mb": 167.4,
+      "processes": [
+       "reze"
+      ]
+     },
+     {
+      "started_at": "00:39:32",
+      "finished_at": "00:39:57",
+      "load1_end": 1.51806640625,
+      "window_ms": 189,
+      "first_paint_ms": 189,
+      "ready_ms": 250,
+      "capture_frames": 84,
+      "capture_interval_ms": 39,
+      "idle_cpu_pct": 0.0,
+      "idle_wakeups_s": 0.5,
+      "rss_mb": 104.9,
+      "pss_mb": 80.8,
+      "scroll_cpu_pct": 1.4,
+      "scroll_notches": 50,
+      "scroll_changed_frac": 0.0,
+      "rss_after_scroll_mb": 104.9,
+      "pss_after_scroll_mb": 80.9,
+      "session_helpers_rss_mb": 167.6,
+      "processes": [
+       "reze"
+      ]
+     }
+    ]
+   },
+   "obsidian": {
+    "median": {
+     "load1_end": 1.72216796875,
+     "window_ms": 537.0,
+     "first_paint_ms": 651.5,
+     "ready_ms": 998.5,
+     "capture_frames": 94.5,
+     "capture_interval_ms": 42.5,
+     "idle_cpu_pct": 0.0,
+     "idle_wakeups_s": 1.15,
+     "rss_mb": 844.15,
+     "pss_mb": 389.8,
+     "scroll_cpu_pct": 1.4,
+     "scroll_notches": 50.0,
+     "scroll_changed_frac": 0.0,
+     "rss_after_scroll_mb": 845.0999999999999,
+     "pss_after_scroll_mb": 390.3,
+     "session_helpers_rss_mb": 166.8
+    },
+    "runs": [
+     {
+      "started_at": "00:38:42",
+      "finished_at": "00:39:07",
+      "load1_end": 1.76123046875,
+      "window_ms": 552,
+      "first_paint_ms": 634,
+      "ready_ms": 1051,
+      "capture_frames": 95,
+      "capture_interval_ms": 43,
+      "idle_cpu_pct": 0.0,
+      "idle_wakeups_s": 1.2,
+      "rss_mb": 842.9,
+      "pss_mb": 390.6,
+      "scroll_cpu_pct": 1.4,
+      "scroll_notches": 50,
+      "scroll_changed_frac": 0.0,
+      "rss_after_scroll_mb": 843.8,
+      "pss_after_scroll_mb": 391.1,
+      "session_helpers_rss_mb": 167.0,
+      "processes": [
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian"
+      ]
+     },
+     {
+      "started_at": "00:39:07",
+      "finished_at": "00:39:32",
+      "load1_end": 1.68310546875,
+      "window_ms": 522,
+      "first_paint_ms": 669,
+      "ready_ms": 946,
+      "capture_frames": 94,
+      "capture_interval_ms": 42,
+      "idle_cpu_pct": 0.0,
+      "idle_wakeups_s": 1.1,
+      "rss_mb": 845.4,
+      "pss_mb": 389.0,
+      "scroll_cpu_pct": 1.4,
+      "scroll_notches": 50,
+      "scroll_changed_frac": 0.0,
+      "rss_after_scroll_mb": 846.4,
+      "pss_after_scroll_mb": 389.5,
+      "session_helpers_rss_mb": 166.6,
+      "processes": [
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian"
+      ]
+     }
+    ]
+   }
+  },
+  "large": {
+   "supermd": {
+    "median": {
+     "load1_end": 1.8564453125,
+     "window_ms": 518.5,
+     "first_paint_ms": 768.5,
+     "ready_ms": 965.0,
+     "capture_frames": 92.0,
+     "capture_interval_ms": 43.5,
+     "idle_cpu_pct": 0.0,
+     "idle_wakeups_s": 0.5,
+     "rss_mb": 180.25,
+     "pss_mb": 156.0,
+     "scroll_cpu_pct": 1.9,
+     "scroll_notches": 50.0,
+     "scroll_changed_frac": 0.1735,
+     "rss_after_scroll_mb": 185.15,
+     "pss_after_scroll_mb": 160.9,
+     "session_helpers_rss_mb": 167.2
+    },
+    "runs": [
+     {
+      "started_at": "00:40:48",
+      "finished_at": "00:41:13",
+      "load1_end": 2.09716796875,
+      "window_ms": 471,
+      "first_paint_ms": 749,
+      "ready_ms": 936,
+      "capture_frames": 92,
+      "capture_interval_ms": 43,
+      "idle_cpu_pct": 0.0,
+      "idle_wakeups_s": 0.5,
+      "rss_mb": 179.1,
+      "pss_mb": 155.1,
+      "scroll_cpu_pct": 2.0,
+      "scroll_notches": 50,
+      "scroll_changed_frac": 0.154,
+      "rss_after_scroll_mb": 184.0,
+      "pss_after_scroll_mb": 160.0,
+      "session_helpers_rss_mb": 167.2,
+      "processes": [
+       "reze"
+      ]
+     },
+     {
+      "started_at": "00:42:04",
+      "finished_at": "00:42:29",
+      "load1_end": 1.61572265625,
+      "window_ms": 566,
+      "first_paint_ms": 788,
+      "ready_ms": 994,
+      "capture_frames": 92,
+      "capture_interval_ms": 44,
+      "idle_cpu_pct": 0.0,
+      "idle_wakeups_s": 0.5,
+      "rss_mb": 181.4,
+      "pss_mb": 156.9,
+      "scroll_cpu_pct": 1.8,
+      "scroll_notches": 50,
+      "scroll_changed_frac": 0.193,
+      "rss_after_scroll_mb": 186.3,
+      "pss_after_scroll_mb": 161.8,
+      "session_helpers_rss_mb": 167.2,
+      "processes": [
+       "reze"
+      ]
+     }
+    ]
+   },
+   "obsidian": {
+    "median": {
+     "load1_end": 1.876220703125,
+     "window_ms": 501.5,
+     "first_paint_ms": 643.0,
+     "ready_ms": 1196.5,
+     "capture_frames": 82.0,
+     "capture_interval_ms": 51.5,
+     "idle_cpu_pct": 0.0,
+     "idle_wakeups_s": 3.9,
+     "rss_mb": 1181.5,
+     "pss_mb": 721.8,
+     "scroll_cpu_pct": 45.7,
+     "scroll_notches": 50.0,
+     "scroll_changed_frac": 0.0745,
+     "rss_after_scroll_mb": 1189.35,
+     "pss_after_scroll_mb": 726.8499999999999,
+     "session_helpers_rss_mb": 167.25
+    },
+    "runs": [
+     {
+      "started_at": "00:41:13",
+      "finished_at": "00:41:38",
+      "load1_end": 2.14501953125,
+      "window_ms": 502,
+      "first_paint_ms": 652,
+      "ready_ms": 1243,
+      "capture_frames": 82,
+      "capture_interval_ms": 52,
+      "idle_cpu_pct": 0.0,
+      "idle_wakeups_s": 4.1,
+      "rss_mb": 1189.0,
+      "pss_mb": 731.7,
+      "scroll_cpu_pct": 46.5,
+      "scroll_notches": 50,
+      "scroll_changed_frac": 0.074,
+      "rss_after_scroll_mb": 1196.1,
+      "pss_after_scroll_mb": 736.4,
+      "session_helpers_rss_mb": 167.3,
+      "processes": [
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian"
+      ]
+     },
+     {
+      "started_at": "00:41:38",
+      "finished_at": "00:42:04",
+      "load1_end": 1.607421875,
+      "window_ms": 501,
+      "first_paint_ms": 634,
+      "ready_ms": 1150,
+      "capture_frames": 82,
+      "capture_interval_ms": 51,
+      "idle_cpu_pct": 0.0,
+      "idle_wakeups_s": 3.7,
+      "rss_mb": 1174.0,
+      "pss_mb": 711.9,
+      "scroll_cpu_pct": 44.9,
+      "scroll_notches": 50,
+      "scroll_changed_frac": 0.075,
+      "rss_after_scroll_mb": 1182.6,
+      "pss_after_scroll_mb": 717.3,
+      "session_helpers_rss_mb": 167.2,
+      "processes": [
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian",
+       "obsidian"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "finished": "2026-12-23T00:42:29+0530",
+ "gpu_samples_in_run_order_including_warmups": {
+  "small": [
+   {
+    "pss_mb": 79,
+    "gpu_mb": 88
+   },
+   {
+    "pss_mb": 387,
+    "gpu_mb": 139
+   },
+   {
+    "pss_mb": 81,
+    "gpu_mb": 88
+   },
+   {
+    "pss_mb": 391,
+    "gpu_mb": 139
+   },
+   {
+    "pss_mb": 389,
+    "gpu_mb": 149
+   },
+   {
+    "pss_mb": 81,
+    "gpu_mb": 88
+   }
+  ],
+  "large": [
+   {
+    "pss_mb": 162,
+    "gpu_mb": 90
+   },
+   {
+    "pss_mb": 707,
+    "gpu_mb": 140
+   },
+   {
+    "pss_mb": 155,
+    "gpu_mb": 98
+   },
+   {
+    "pss_mb": 732,
+    "gpu_mb": 140
+   },
+   {
+    "pss_mb": 712,
+    "gpu_mb": 136
+   },
+   {
+    "pss_mb": 157,
+    "gpu_mb": 98
+   }
+  ]
+ },
+ "notes": "Shortened pass: 2 runs, small and large. The first script to use real wheel steps."
+}

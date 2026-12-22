@@ -1,0 +1,95 @@
+{
+ "device": "vivo V2240, 1080x2400 at 90 Hz, on USB power",
+ "versions": {
+  "reze": "0.9.0-beta.1 release build of 7bac18bd",
+  "obsidian": "1.15.1"
+ },
+ "note": "large.md, reading view; cold start, 24 swipes",
+ "script": "android/bench_android.py",
+ "runs": [
+  {
+   "app": "reze",
+   "first_frame_ms": 1182,
+   "content_s": 1.56,
+   "processes": 1,
+   "pss_mb": 160,
+   "idle_cpu_pct": 0.0,
+   "scroll_cpu_pct": 61.7,
+   "janky_pct": 0.67,
+   "frame_p90_ms": 11,
+   "frame_p99_ms": 15,
+   "frames": 1928,
+   "pss_after_scroll_mb": 156
+  },
+  {
+   "app": "obsidian",
+   "first_frame_ms": 2945,
+   "content_s": 4.17,
+   "processes": 2,
+   "pss_mb": 439,
+   "idle_cpu_pct": 1.9,
+   "scroll_cpu_pct": 189.0,
+   "janky_pct": 1.7,
+   "frame_p90_ms": 19,
+   "frame_p99_ms": 25,
+   "frames": 1938,
+   "pss_after_scroll_mb": 573
+  },
+  {
+   "app": "obsidian",
+   "first_frame_ms": 2408,
+   "content_s": 3.06,
+   "processes": 2,
+   "pss_mb": 441,
+   "idle_cpu_pct": 2.4,
+   "scroll_cpu_pct": 192.2,
+   "janky_pct": 1.87,
+   "frame_p90_ms": 19,
+   "frame_p99_ms": 24,
+   "frames": 1926,
+   "pss_after_scroll_mb": 489
+  },
+  {
+   "app": "reze",
+   "first_frame_ms": 813,
+   "content_s": 0.99,
+   "processes": 1,
+   "pss_mb": 161,
+   "idle_cpu_pct": 0.0,
+   "scroll_cpu_pct": 62.1,
+   "janky_pct": 0.46,
+   "frame_p90_ms": 11,
+   "frame_p99_ms": 15,
+   "frames": 1939,
+   "pss_after_scroll_mb": 152
+  },
+  {
+   "app": "reze",
+   "first_frame_ms": 863,
+   "content_s": 0.98,
+   "processes": 1,
+   "pss_mb": 165,
+   "idle_cpu_pct": 0.0,
+   "scroll_cpu_pct": 61.6,
+   "janky_pct": 0.46,
+   "frame_p90_ms": 12,
+   "frame_p99_ms": 16,
+   "frames": 1941,
+   "pss_after_scroll_mb": 162
+  },
+  {
+   "app": "obsidian",
+   "first_frame_ms": 2361,
+   "content_s": 2.89,
+   "processes": 2,
+   "pss_mb": 458,
+   "idle_cpu_pct": 2.2,
+   "scroll_cpu_pct": 191.9,
+   "janky_pct": 1.81,
+   "frame_p90_ms": 18,
+   "frame_p99_ms": 25,
+   "frames": 1934,
+   "pss_after_scroll_mb": 524
+  }
+ ]
+}

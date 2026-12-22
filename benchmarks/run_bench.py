@@ -15,6 +15,7 @@ What one run measures (see benchmarks/README.md for the full method):
                     "visually complete" with the note rendered
   idle_cpu_pct      CPU time of all app processes over IDLE_S, idle, note open
   idle_wakeups_s    context switches per second of all app threads over IDLE_S
+  gpu_mb            resident graphics buffers (DRM fdinfo), not part of PSS
   rss_mb, pss_mb    summed from /proc/PID/smaps_rollup over every app process
                     (Electron helpers included), after the idle window
   scroll_cpu_pct    CPU time of all app processes while the mouse wheel
@@ -526,6 +527,7 @@ def run_once(app: App, note: Path, shots: Path | None) -> dict:
         "idle_wakeups_s": round(switches_between(s0, s1) / (w1 - w0), 1),
         "rss_mb": round(rss, 1),
         "pss_mb": round(pss, 1),
+        "gpu_mb": round(gpu_mb(pids), 1),
         "scroll_cpu_pct": round(100 * (c3 - c2) / CLK_TCK / (w3 - w2), 1),
         "scroll_notches": notches,
         "scroll_changed_frac": round(moved, 3),

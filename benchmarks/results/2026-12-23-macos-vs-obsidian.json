@@ -1,0 +1,77 @@
+{
+ "machine": "Mac mini, Apple M6, 12 cores, 24 GB; 1920x1080 virtual monitor",
+ "versions": {
+  "reze": "0.9.0-beta.1 GPUI release build of c01c4868",
+  "obsidian": "1.15.1"
+ },
+ "script": "macos/bench_mac.py",
+ "medians_of_3_runs": [
+  {
+   "note": "small.md",
+   "app": "reze",
+   "window_s": 0.28,
+   "footprint_mb": 50,
+   "idle_cpu_pct": 0.04,
+   "wakeups_s": 1.4
+  },
+  {
+   "note": "small.md",
+   "app": "obsidian",
+   "window_s": 0.46,
+   "footprint_mb": 195,
+   "idle_cpu_pct": 0.11,
+   "wakeups_s": 1.7
+  },
+  {
+   "note": "large.md",
+   "app": "reze",
+   "window_s": 0.36,
+   "footprint_mb": 121,
+   "idle_cpu_pct": 0.04,
+   "wakeups_s": 1.3
+  },
+  {
+   "note": "large.md",
+   "app": "obsidian",
+   "window_s": 0.45,
+   "footprint_mb": 521,
+   "idle_cpu_pct": 0.1,
+   "wakeups_s": 1.7
+  }
+ ],
+ "earlier_single_run": [
+  {
+   "note": "small.md",
+   "app": "reze",
+   "window_s": 0.46,
+   "footprint_mb": 57,
+   "idle_cpu_pct": 0.04,
+   "wakeups_s": 1.1
+  },
+  {
+   "note": "small.md",
+   "app": "obsidian",
+   "window_s": 0.37,
+   "footprint_mb": 195,
+   "idle_cpu_pct": 0.11,
+   "wakeups_s": 1.6
+  },
+  {
+   "note": "large.md",
+   "app": "reze",
+   "window_s": 0.36,
+   "footprint_mb": 120,
+   "idle_cpu_pct": 0.04,
+   "wakeups_s": 1.4
+  },
+  {
+   "note": "large.md",
+   "app": "obsidian",
+   "window_s": 0.46,
+   "footprint_mb": 517,
+   "idle_cpu_pct": 0.11,
+   "wakeups_s": 1.7
+  }
+ ],
+ "note_on_window_s": "time until the window appears, not until the note is drawn"
+}

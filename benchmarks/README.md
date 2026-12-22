@@ -256,3 +256,9 @@ measure the current apps.
 - **Android**: `android/bench_android.py` (Reze against Obsidian: cold start,
   memory, scroll CPU and frames) and `android/measure.sh` (Reze in each mode).
 - **Windows**: `windows/` (added with the first Windows run).
+
+## Saved results
+
+`results/` holds one file per run: date, platform, machine and build inside.
+The macOS, Android and Linux scripts write their own; add new files, never
+overwrite old ones. Windows will follow with its first run.

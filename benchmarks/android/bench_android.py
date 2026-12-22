@@ -5,6 +5,7 @@ Before running, open the same note in both apps, in their reading view, so each
 restores it on launch. Usage: ANDROID_SERIAL=... python3 bench_android.py [runs]
 Obsidian's page lives in a separate WebView process, which is counted here."""
 import json, os, re, statistics, subprocess, sys, tempfile, time
+from pathlib import Path
 
 SERIAL = os.environ["ANDROID_SERIAL"]
 APPS = {"reze": "dev.agichaos.reze", "obsidian": "md.obsidian"}
@@ -90,10 +91,12 @@ def run(name, work):
 
 with tempfile.TemporaryDirectory() as work:
     rows = {name: [] for name in APPS}
+    saved = Path(__file__).resolve().parents[1] / "results" / time.strftime("%Y-%m-%d-%H%M-android-vs-obsidian.json")
     for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 3):
         for name in (list(APPS) if i % 2 == 0 else list(APPS)[::-1]):
             rows[name].append(run(name, work))
             print(name, json.dumps(rows[name][-1]), flush=True)
+            saved.write_text(json.dumps({"device": sh("getprop ro.product.model").strip(), "runs": rows}, indent=1))
     for name, r in rows.items():
         print("MEDIAN", name, json.dumps({k: statistics.median(x[k] for x in r if x[k] is not None) for k in r[0]}))
     sh("input keyevent HOME")
