@@ -138,7 +138,9 @@ pub struct StepNav {
 /// GTK's `PICTURE_HEIGHT`: a card's pictures stop at 360px at 18px text.
 pub fn step_picture_height(em: f32) -> f32 {
     // Nor taller than fits a card on this screen beside the step's title.
-    (360.0 * em / 18.0).min(crate::style::screen_height() * 0.36)
+    // In ems, so it magnifies with the text under zoom.
+    let screen = crate::style::screen_height();
+    em * (360.0_f32 / 18.0).min(screen * 0.36 / crate::style::body_size(screen))
 }
 
 /// GTK's `INLINE_BESIDE`: a card puts a picture beside its text from here.
