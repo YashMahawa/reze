@@ -70,13 +70,15 @@ struct Part {
 pub struct LiveCache {
     /// What the parts were built with besides the text and the caret.
     settings: Option<(Flavor, u64)>,
+    /// `Context::landed` at the last build.
+    landed: u64,
     parts: Vec<Part>,
     min_part: usize,
 }
 
 impl Default for LiveCache {
     fn default() -> Self {
-        Self { settings: None, parts: Vec::new(), min_part: MIN_PART }
+        Self { settings: None, landed: 0, parts: Vec::new(), min_part: MIN_PART }
     }
 }
 
@@ -125,6 +127,8 @@ impl LiveCache {
             }
         };
 
+        // Something drawn arrived: the parts waiting for it are built again.
+        let landed = std::mem::replace(&mut self.landed, cx.landed) != cx.landed;
         let starts = part_starts(text, self.min_part);
         let mut page = Page { zoom: cx.zoom, ..Page::default() };
         // An edit leaves nearly as many items as there were.
@@ -173,6 +177,7 @@ impl LiveCache {
                     && part.active == part_active
                     && part.reveal == part_reveal
                     && part.folded == part_folded
+                    && !(part.waiting && landed)
                     && (part.decks.1 == 0 || part.decks.0 == decks)
                     && (part.code.1.is_empty() || part.code.0 == cx.code.len())
                     && part.images.iter().all(|(target, before, _)| cx.image_uses.get(target).copied().unwrap_or(0) == *before)

@@ -105,6 +105,8 @@ pub struct Context<'a> {
     pub assets: Option<&'a std::collections::BTreeMap<String, String>>,
     /// Pictures still being drawn: the page is built again when they land.
     pub waiting: bool,
+    /// Drawings landed so far (`render_cache::landed`).
+    pub landed: u64,
     pub jobs: Vec<Job>,
     /// Leave each item's jobs on it (`page::Item::jobs`) for the pane to
     /// submit as the item comes near the screen.
@@ -304,6 +306,7 @@ impl<'a> Context<'a> {
             folder,
             assets: None,
             waiting: false,
+            landed: 0,
             jobs: Vec::new(),
             defer: false,
             preloads: Vec::new(),
