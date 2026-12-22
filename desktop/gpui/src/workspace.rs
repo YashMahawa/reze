@@ -3362,7 +3362,6 @@ pub fn quit(cx: &mut App) {
             return;
         }
     }
-    crate::updater::relaunch_if_asked();
     cx.quit();
 }
 

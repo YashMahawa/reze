@@ -24,15 +24,17 @@ runnable "$tool" "$work/appimagetool.run"
 head -c "$("$work/appimagetool.run" --appimage-offset)" "$tool" > "$work/runtime"
 app="$work/Reze.AppDir"
 install -Dm755 "$binary" "$app/usr/bin/reze"
-install -m644 desktop/brand/icon-source.png "$app/reze-gpui.png"
-ln -s reze-gpui.png "$app/.DirIcon"
+# A packaged copy takes the released app's desktop id (`app_pages`).
+echo appimage > "$app/usr/bin/install-kind"
+install -m644 desktop/brand/icon-source.png "$app/dev.agichaos.Reze.png"
+ln -s dev.agichaos.Reze.png "$app/.DirIcon"
 ln -s usr/bin/reze "$app/AppRun"
-cat > "$app/reze-gpui.desktop" <<'DESKTOP'
+cat > "$app/dev.agichaos.Reze.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=Reze GPUI
+Name=Reze
 Exec=reze %F
-Icon=reze-gpui
+Icon=dev.agichaos.Reze
 Terminal=false
 Categories=Office;
 DESKTOP

@@ -1,6 +1,6 @@
 [package]
 name = "reze-gpui"
-version = "0.8.0-beta.3"
+version = "0.9.0-beta.1"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -15,6 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 futures = "0.3"
+# Verifies an update's Ed25519 signature.
+ring = "0.17"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 gpui = "0.3.0"
@@ -67,8 +69,6 @@ objc2-app-kit = "0.3"
 [target.'cfg(target_os = "linux")'.dependencies]
 wl-clipboard-rs = "0.9.5"
 gpui_platform_linux = "0.3.0"
-# Verifies the AppImage update's Ed25519 signature.
-ring = "0.17"
 
 
 # Vendored for `Primitive::Backdrop` (backdrop blur), which gpui 0.3.0 lacks.

@@ -33,6 +33,11 @@ pub fn get(url: &str, limit: u64, seconds: u64, accept: &str) -> Option<Vec<u8>>
     bounded(response, limit)
 }
 
+/// The shared HTTPS-only client, for a caller that sets its own headers.
+pub fn client() -> Option<&'static Client> {
+    CLIENT.as_ref().ok()
+}
+
 /// Why `open` got no body: no answer at all, or the server's HTTP status.
 pub enum Failure {
     Offline(String),

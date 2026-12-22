@@ -33,6 +33,7 @@ mod gif;
 mod gtk_ini;
 mod i18n;
 mod keymap;
+mod launcher;
 mod links;
 mod incremental;
 mod live;
@@ -40,6 +41,7 @@ mod material;
 mod mcp;
 mod media;
 mod memory;
+mod migrate08;
 mod menus;
 mod motion;
 mod note_view;
@@ -216,8 +218,29 @@ fn main() {
     app_dirs::migrate();
     // Before any thread starts (GTK's main does the same first).
     memory::tune_allocator();
+    // Commands the 0.8 packages' `reze` had, which its updater, `install.sh`
+    // and agent configurations still run: they must not open a window.
+    match std::env::args_os().nth(1).as_deref().and_then(|arg| arg.to_str()) {
+        Some("--version" | "-V") => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        Some("desktop-integration") => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            std::process::exit(launcher::command(&args));
+        }
+        _ => {}
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("agent")) {
         match std::env::args_os().nth(2).as_deref().and_then(|s| s.to_str()) {
+            // 0.8's GTK app registered `agent mcp --live-sessions-dir …`.
+            Some("mcp") if std::env::args_os().any(|arg| arg == "--live-sessions-dir") => {
+                if let Err(error) = mcp::run() {
+                    eprintln!("Reze MCP: {error}");
+                    std::process::exit(1);
+                }
+                return;
+            }
             Some("mcp") => {
                 if let Err(error) = mcp::tunnel() {
                     eprintln!("Reze Cloud MCP: {error}");
@@ -242,6 +265,8 @@ fn main() {
     memory::skip_software_vulkan();
     env_logger::Builder::from_env(env_logger::Env::default().filter_or("REZE_LOG", "warn")).init();
     let (notes, folder) = arguments(std::env::args_os().skip(1));
+    // Before anything reads settings or the session.
+    migrate08::run();
     i18n::init();
     crate::reading::apply(&crate::theme::load());
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
@@ -262,6 +287,7 @@ fn main() {
         let system_dark = workspace::is_dark(cx.window_appearance());
         material::init(&palette::Palette::resolve(&crate::theme::load(), system_dark), cx);
         actions::bind(cx);
+        cx.background_executor().spawn(async { launcher::integrate() }).detach();
         // Skill copies installed into agents follow this version (GTK).
         cx.background_executor().spawn(async { agent_clients::sync_installed_skills() }).detach();
         menus::set(cx);

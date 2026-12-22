@@ -56,6 +56,7 @@ pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
 
 /// Check `staged` against its signed digest `expected` and atomically put
 /// it in place of `target`, keeping the old one as `target.previous`.
+#[cfg(unix)]
 pub(crate) fn replace_appimage(staged: &Path, target: &Path, expected: &str) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     let actual = sha256_file(staged).map_err(|error| error.to_string())?;

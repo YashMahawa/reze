@@ -301,6 +301,15 @@ fn packaged_copies_take_the_desktop_entry_id() {
     assert_eq!(id_for(false), "dev.agichaos.RezePreview");
 }
 
+/// The AppImage this process runs from, when it is one.
+#[cfg(target_os = "linux")]
+pub fn appimage() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let image = PathBuf::from(std::env::var_os("APPIMAGE")?);
+    let dir = std::env::var_os("APPDIR").filter(|dir| !dir.is_empty())?;
+    (exe.starts_with(PathBuf::from(dir)) && image.is_file()).then_some(image)
+}
+
 #[cfg(not(target_os = "linux"))]
 pub fn installation() -> Installation {
     Installation::default()
@@ -309,8 +318,7 @@ pub fn installation() -> Installation {
 #[cfg(target_os = "linux")]
 pub fn installation() -> Installation {
     let exe = std::env::current_exe().unwrap_or_default();
-    let image = std::env::var_os("APPDIR").is_some_and(|dir| !dir.is_empty() && exe.starts_with(PathBuf::from(dir)))
-        && std::env::var_os("APPIMAGE").is_some_and(|path| PathBuf::from(path).is_file());
+    let image = appimage().is_some();
     let marker = install_marker(&exe).and_then(|marker| std::fs::read_to_string(marker).ok());
     let command = if image {
         None

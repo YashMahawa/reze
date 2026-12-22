@@ -459,7 +459,7 @@ fn python(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -
 }
 
 /// GTK's Updates page: the version, a check of the latest published
-/// release, and its page. An AppImage also downloads and installs it.
+/// release, and its page. A copy that can also downloads and installs it.
 fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let (own, stage) = {
         let updater = workspace.updater.read(cx);
@@ -480,11 +480,6 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
         .flex()
         .flex_col()
         .gap(px(12.0))
-        .child(
-            div()
-                .text_color(p.muted)
-                .child(crate::i18n::tr("This is an experimental GPUI build from the GPUI-experimental branch. Release builds come from the release page.")),
-        )
         .child(div().ui_row().flex_wrap().gap(px(8.0)).child(check).child(open));
     if workspace.installation.duplicate {
         body = body.child(crate::i18n::tr("Reze is installed twice: by your package manager and as an AppImage in your home folder. The copy in your home folder runs instead of the package."));
@@ -504,7 +499,7 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
         p,
         crate::i18n::tr("Updates"),
         &if own {
-            crate::i18n::tr("This AppImage updates itself: Reze downloads the new version, checks its signature and replaces this file.").to_owned()
+            crate::i18n::tr("This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.").to_owned()
         } else {
             crate::i18n::trf("Reze {version} (GPUI). Checking asks GitHub for the latest published release; nothing is downloaded or installed.", &[("version", env!("CARGO_PKG_VERSION"))])
         },
@@ -512,8 +507,8 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
     )
 }
 
-/// The AppImage's part of the Updates page: the switch, where the
-/// update stands, and the button for the next step.
+/// A self-updating copy's part of the Updates page: the switch, where the
+/// update stands, how far a download is, and the button for the next step.
 fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, stage: crate::updater::Stage) -> AnyElement {
     use crate::updater::Stage;
     use gpui_material_components::SwitchTile;
@@ -524,6 +519,7 @@ fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, sta
         Stage::NoBuild(latest) => Some(crate::i18n::trf("Reze {latest} has no update for this build yet.", &[("latest", latest)])),
         Stage::Available(latest) => Some(crate::i18n::trf("Reze {latest} is available.", &[("latest", latest)])),
         Stage::Downloading(latest, percent) => Some(format!("{} {percent}%", crate::i18n::trf("Downloading Reze {latest}…", &[("latest", latest)]))),
+        Stage::Paused(latest, percent) => Some(format!("{} {percent}%", crate::i18n::trf("Download of Reze {latest} paused.", &[("latest", latest)]))),
         Stage::Downloaded(latest) => Some(crate::i18n::trf("Reze {latest} is downloaded. Restart to install it.", &[("latest", latest)])),
         Stage::Failed(reason) => Some(reason.clone()),
     };
@@ -538,7 +534,19 @@ fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, sta
                 .on_change(move |on, _, cx| toggle.update(cx, |updater, cx| updater.set_auto_update(on, cx))),
         )
         .children(message.map(|message| div().child(message)));
-    if matches!(stage, Stage::Available(_)) {
+    if let Stage::Downloading(_, percent) | Stage::Paused(_, percent) = &stage {
+        column = column.child(
+            gpui_material_components::LinearProgress::new("updates-progress", crate::i18n::tr("Download progress"))
+                .value(f32::from(*percent) / 100.0),
+        );
+        let paused = matches!(stage, Stage::Paused(..));
+        let updater = updater.clone();
+        let label = if paused { crate::i18n::tr("Resume download") } else { crate::i18n::tr("Pause download") };
+        let button = crate::chrome::filled_button("updates-pause", if paused { "Play" } else { "Pause" }, label, p, move |_, cx| {
+            updater.update(cx, |updater, cx| if paused { updater.resume(cx) } else { updater.pause() });
+        });
+        column = column.child(div().ui_row().child(button));
+    } else if matches!(stage, Stage::Available(_)) {
         let updater = updater.clone();
         let button = crate::chrome::filled_button("updates-download", "ArrowClockwise", crate::i18n::tr("Download update"), p, move |_, cx| {
             updater.update(cx, |updater, cx| updater.download(cx));
