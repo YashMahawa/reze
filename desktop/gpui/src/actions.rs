@@ -23,7 +23,7 @@ actions!(
         QuickSwitcher, SearchFolder, CloseTab, NextTab, PreviousTab, MoveTabLeft, MoveTabRight, ReopenTab, Tab1, Tab2,
         Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, CloseWindow, Settings, Fullscreen, TypewriterScroll, ModeLive,
         ModeSource, ModeRead, ModeSplit, ToggleSidebar, ExportPdf, Quit, About, ReviewRepairs, DetachTab,
-        InsertMedia, ShareNote, ToggleTheme
+        InsertMedia, ShareNote, ToggleTheme, HideApp, MinimizeWindow
     ]
 );
 
@@ -117,6 +117,24 @@ pub fn key<A: gpui::Action>(cx: &App, keys: &str, action: A, context: Option<&st
     KeyBinding::load(&keys, Box::new(action), predicate, false, None, cx).expect("a valid key binding")
 }
 
+/// The keys a Mac expects, besides the shared table's: Chrome's for tabs, Option-Command-F to replace, Command-G to search on.
+fn mac_keys(cx: &App) -> Vec<KeyBinding> {
+    vec![
+        key(cx, "ctrl-tab", NextTab, None),
+        key(cx, "ctrl-shift-tab", PreviousTab, None),
+        key(cx, "cmd-}", NextTab, None),
+        key(cx, "cmd-{", PreviousTab, None),
+        key(cx, "cmd-alt-right", NextTab, None),
+        key(cx, "cmd-alt-left", PreviousTab, None),
+        key(cx, "cmd-alt-f", Replace, None),
+        key(cx, "cmd-g", FindNext, None),
+        key(cx, "cmd-shift-g", FindPrevious, None),
+        key(cx, "ctrl-cmd-f", Fullscreen, None),
+        key(cx, "cmd-h", HideApp, None),
+        key(cx, "cmd-m", MinimizeWindow, None),
+    ]
+}
+
 pub fn bind(cx: &mut App) {
     let table = crate::keymap::current();
     let mut keys = Vec::new();
@@ -124,6 +142,10 @@ pub fn bind(cx: &mut App) {
         for combo in table.combos(shortcut.id) {
             if let Some(action) = app_action(shortcut.id) {
                 let keys_text = keystroke(&combo).replace("secondary", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" });
+                // ⌘H, ⌘Tab and ⇧⌘Tab belong to macOS; see `mac_keys`.
+                if cfg!(target_os = "macos") && matches!(keys_text.as_str(), "cmd-h" | "cmd-tab" | "cmd-shift-tab") {
+                    continue;
+                }
                 keys.push(KeyBinding::load(&keys_text, action, None, false, None, cx).ok());
                 if let (Some(twin), Some(action)) = (crate::keymap::keypad_twin(&combo), app_action(shortcut.id)) {
                     let keys_text = keystroke(&twin).replace("secondary", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" });
@@ -133,6 +155,15 @@ pub fn bind(cx: &mut App) {
         }
     }
     cx.bind_keys(keys.into_iter().flatten());
+    if cfg!(target_os = "macos") {
+        cx.bind_keys(mac_keys(cx));
+        cx.on_action(|_: &HideApp, cx| cx.hide());
+        cx.on_action(|_: &MinimizeWindow, cx| {
+            if let Some(window) = cx.active_window() {
+                let _ = window.update(cx, |_, window, _| window.minimize_window());
+            }
+        });
+    }
     let editor = Some("Editor");
     let bindings = [
         key(cx, "left", Left, editor),
@@ -234,6 +265,17 @@ pub fn keys(id: &str) -> String {
     let table = crate::keymap::current();
     let Some(combo) = table.combos(id).into_iter().next() else { return String::new() };
     if cfg!(target_os = "macos") {
+        // The shared defaults macOS takes for itself, shown as bound here.
+        let mac = match (id, combo.label().as_str()) {
+            ("replace", "Ctrl+H") => Some("⌥⌘F"),
+            ("next_tab", "Ctrl+Tab") => Some("⌃Tab"),
+            ("previous_tab", "Ctrl+Shift+Tab") => Some("⌃⇧Tab"),
+            ("fullscreen", "F11") => Some("⌃⌘F"),
+            _ => None,
+        };
+        if let Some(mac) = mac {
+            return mac.into();
+        }
         let mut text = String::new();
         if combo.alt {
             text.push('⌥');
