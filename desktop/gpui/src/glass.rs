@@ -49,14 +49,6 @@ impl Frosted {
     }
 }
 
-impl IntoElement for Frosted {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Frosted {
     type RequestLayoutState = ();
     type PrepaintState = ();
