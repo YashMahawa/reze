@@ -793,5 +793,12 @@
  "Download progress": "다운로드 진행률",
  "Resume download": "다운로드 재개",
  "Pause download": "다운로드 일시 중지",
- "Download of Reze {latest} paused.": "Reze {latest} 다운로드가 일시 중지되었습니다."
+ "Download of Reze {latest} paused.": "Reze {latest} 다운로드가 일시 중지되었습니다.",
+ "Files": "파일",
+ "Search": "검색",
+ "Window": "창",
+ "Notes": "노트",
+ "Tools": "도구",
+ "App": "앱",
+ "{current} of {total}": "{total}개 중 {current}"
 }

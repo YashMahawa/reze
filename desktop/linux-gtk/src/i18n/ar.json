@@ -793,5 +793,12 @@
  "Download progress": "تقدّم التنزيل",
  "Resume download": "استئناف التنزيل",
  "Pause download": "إيقاف التنزيل مؤقتًا",
- "Download of Reze {latest} paused.": "تنزيل Reze {latest} متوقف مؤقتًا."
+ "Download of Reze {latest} paused.": "تنزيل Reze {latest} متوقف مؤقتًا.",
+ "Files": "الملفات",
+ "Search": "بحث",
+ "Window": "نافذة",
+ "Notes": "الملاحظات",
+ "Tools": "الأدوات",
+ "App": "التطبيق",
+ "{current} of {total}": "{current} من {total}"
 }

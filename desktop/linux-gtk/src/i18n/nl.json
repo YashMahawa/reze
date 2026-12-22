@@ -793,5 +793,12 @@
  "Download progress": "Downloadvoortgang",
  "Resume download": "Download hervatten",
  "Pause download": "Download pauzeren",
- "Download of Reze {latest} paused.": "Download van Reze {latest} gepauzeerd."
+ "Download of Reze {latest} paused.": "Download van Reze {latest} gepauzeerd.",
+ "Files": "Bestanden",
+ "Search": "Zoeken",
+ "Window": "Venster",
+ "Notes": "Notities",
+ "Tools": "Hulpmiddelen",
+ "App": "App",
+ "{current} of {total}": "{current} van {total}"
 }

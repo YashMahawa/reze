@@ -793,5 +793,12 @@
  "Download progress": "Progresso do download",
  "Resume download": "Retomar download",
  "Pause download": "Pausar download",
- "Download of Reze {latest} paused.": "Download do Reze {latest} pausado."
+ "Download of Reze {latest} paused.": "Download do Reze {latest} pausado.",
+ "Files": "Arquivos",
+ "Search": "Buscar",
+ "Window": "Janela",
+ "Notes": "Notas",
+ "Tools": "Ferramentas",
+ "App": "Aplicativo",
+ "{current} of {total}": "{current} de {total}"
 }

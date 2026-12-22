@@ -793,5 +793,12 @@
  "Download progress": "Kemajuan unduhan",
  "Resume download": "Lanjutkan unduhan",
  "Pause download": "Jeda unduhan",
- "Download of Reze {latest} paused.": "Unduhan Reze {latest} dijeda."
+ "Download of Reze {latest} paused.": "Unduhan Reze {latest} dijeda.",
+ "Files": "Berkas",
+ "Search": "Cari",
+ "Window": "Jendela",
+ "Notes": "Catatan",
+ "Tools": "Alat",
+ "App": "Aplikasi",
+ "{current} of {total}": "{current} dari {total}"
 }

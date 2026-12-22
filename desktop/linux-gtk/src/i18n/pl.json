@@ -793,5 +793,12 @@
  "Download progress": "Postęp pobierania",
  "Resume download": "Wznów pobieranie",
  "Pause download": "Wstrzymaj pobieranie",
- "Download of Reze {latest} paused.": "Pobieranie Reze {latest} wstrzymane."
+ "Download of Reze {latest} paused.": "Pobieranie Reze {latest} wstrzymane.",
+ "Files": "Pliki",
+ "Search": "Szukaj",
+ "Window": "Okno",
+ "Notes": "Notatki",
+ "Tools": "Narzędzia",
+ "App": "Aplikacja",
+ "{current} of {total}": "{current} z {total}"
 }

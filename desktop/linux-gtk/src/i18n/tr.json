@@ -793,5 +793,12 @@
  "Download progress": "İndirme ilerlemesi",
  "Resume download": "İndirmeyi sürdür",
  "Pause download": "İndirmeyi duraklat",
- "Download of Reze {latest} paused.": "Reze {latest} indirmesi duraklatıldı."
+ "Download of Reze {latest} paused.": "Reze {latest} indirmesi duraklatıldı.",
+ "Files": "Dosyalar",
+ "Search": "Ara",
+ "Window": "Pencere",
+ "Notes": "Notlar",
+ "Tools": "Araçlar",
+ "App": "Uygulama",
+ "{current} of {total}": "{current} / {total}"
 }

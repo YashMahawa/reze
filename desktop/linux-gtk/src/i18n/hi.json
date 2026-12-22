@@ -793,5 +793,12 @@
  "Download progress": "डाउनलोड की प्रगति",
  "Resume download": "डाउनलोड फिर शुरू करें",
  "Pause download": "डाउनलोड रोकें",
- "Download of Reze {latest} paused.": "Reze {latest} का डाउनलोड रुका हुआ है।"
+ "Download of Reze {latest} paused.": "Reze {latest} का डाउनलोड रुका हुआ है।",
+ "Files": "फ़ाइलें",
+ "Search": "खोजें",
+ "Window": "विंडो",
+ "Notes": "नोट",
+ "Tools": "टूल",
+ "App": "ऐप",
+ "{current} of {total}": "{total} में से {current}"
 }

@@ -793,5 +793,12 @@
  "Download progress": "ডাউনলোডের অগ্রগতি",
  "Resume download": "ডাউনলোড আবার শুরু করুন",
  "Pause download": "ডাউনলোড থামান",
- "Download of Reze {latest} paused.": "Reze {latest} ডাউনলোড থামানো আছে।"
+ "Download of Reze {latest} paused.": "Reze {latest} ডাউনলোড থামানো আছে।",
+ "Files": "ফাইল",
+ "Search": "খুঁজুন",
+ "Window": "উইন্ডো",
+ "Notes": "নোট",
+ "Tools": "টুল",
+ "App": "অ্যাপ",
+ "{current} of {total}": "{total}টির মধ্যে {current}"
 }

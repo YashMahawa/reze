@@ -793,5 +793,12 @@
  "Download progress": "Tiến trình tải xuống",
  "Resume download": "Tiếp tục tải",
  "Pause download": "Tạm dừng tải",
- "Download of Reze {latest} paused.": "Đã tạm dừng tải Reze {latest}."
+ "Download of Reze {latest} paused.": "Đã tạm dừng tải Reze {latest}.",
+ "Files": "Tệp",
+ "Search": "Tìm",
+ "Window": "Cửa sổ",
+ "Notes": "Ghi chú",
+ "Tools": "Công cụ",
+ "App": "Ứng dụng",
+ "{current} of {total}": "{current} trên {total}"
 }

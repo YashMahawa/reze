@@ -793,5 +793,12 @@
  "Download progress": "Progression du téléchargement",
  "Resume download": "Reprendre le téléchargement",
  "Pause download": "Suspendre le téléchargement",
- "Download of Reze {latest} paused.": "Téléchargement de Reze {latest} en pause."
+ "Download of Reze {latest} paused.": "Téléchargement de Reze {latest} en pause.",
+ "Files": "Fichiers",
+ "Search": "Rechercher",
+ "Window": "Fenêtre",
+ "Notes": "Notes",
+ "Tools": "Outils",
+ "App": "Application",
+ "{current} of {total}": "{current} sur {total}"
 }

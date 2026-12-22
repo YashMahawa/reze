@@ -793,5 +793,12 @@
  "Download progress": "下載進度",
  "Resume download": "繼續下載",
  "Pause download": "暫停下載",
- "Download of Reze {latest} paused.": "Reze {latest} 下載已暫停。"
+ "Download of Reze {latest} paused.": "Reze {latest} 下載已暫停。",
+ "Files": "檔案",
+ "Search": "搜尋",
+ "Window": "視窗",
+ "Notes": "筆記",
+ "Tools": "工具",
+ "App": "應用程式",
+ "{current} of {total}": "{current}/{total}"
 }

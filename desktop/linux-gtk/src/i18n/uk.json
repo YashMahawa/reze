@@ -793,5 +793,12 @@
  "Download progress": "Перебіг завантаження",
  "Resume download": "Продовжити завантаження",
  "Pause download": "Призупинити завантаження",
- "Download of Reze {latest} paused.": "Завантаження Reze {latest} призупинено."
+ "Download of Reze {latest} paused.": "Завантаження Reze {latest} призупинено.",
+ "Files": "Файли",
+ "Search": "Пошук",
+ "Window": "Вікно",
+ "Notes": "Нотатки",
+ "Tools": "Інструменти",
+ "App": "Застосунок",
+ "{current} of {total}": "{current} з {total}"
 }
