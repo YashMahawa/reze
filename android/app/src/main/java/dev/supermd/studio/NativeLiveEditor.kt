@@ -213,6 +213,13 @@ internal class NativeLiveEditor(
         if (ready && !sourceMode && !editPending) restyle()
     }
 
+    private var found: IntRange? = null
+    override fun onFound(match: IntRange?) {
+        if (sourceMode || match == found) return
+        found = match
+        if (ready) restyle(force = true)
+    }
+
     override fun onArmedChanged() { if (ready && !sourceMode && !editPending) restyle() }
 
     override val anchorReady: Boolean get() = super.anchorReady && pending == null && incoming == null && parsed != null
@@ -292,7 +299,10 @@ internal class NativeLiveEditor(
         val near = { start: Int, end: Int -> end > window.first && start < window.last && end <= source.length }
         val valid = { start: Int, end: Int -> end > region.first && start < region.last && end <= source.length }
         // Without a caret nothing is revealed: the page reads as Read does.
-        val onCaretLine = { start: Int, end: Int -> sourceMode || (armed && end >= line.first && start <= line.second) }
+        // A find match opens what hides it, as the caret does.
+        val match = found
+        val onCaretLine = { start: Int, end: Int -> sourceMode || (armed && end >= line.first && start <= line.second) ||
+            (match != null && end > match.first && start <= match.last) }
         val wanted = HashMap<String, Triple<Any, Int, Int>>()
         fun want(span: LiveMark, start: Int, end: Int) { wanted[span.key + "@$start:$end"] = Triple(span, start, end) }
         val density = resources.displayMetrics.density

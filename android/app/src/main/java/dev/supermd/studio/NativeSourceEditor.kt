@@ -984,6 +984,9 @@ internal open class NativeSourceEditor(
         return true
     }
 
+    /** The find bar's shown match (null: none), for Live to open whatever hides it. */
+    protected open fun onFound(match: IntRange?) = Unit
+
     private val findMark = android.text.style.BackgroundColorSpan(0x99F6C945.toInt())
     private var findAt = -1
     private var findLength = 0
@@ -998,7 +1001,7 @@ internal open class NativeSourceEditor(
         releaseAnchor()
         source.removeSpan(findMark)
         val ranges = findMatches(source, findPattern(query))
-        if (ranges.isEmpty()) { findAt = -1; findLength = 0; return 0 to 0 }
+        if (ranges.isEmpty()) { findAt = -1; findLength = 0; onFound(null); return 0 to 0 }
         val all = ranges.map { it.first }
         val from = if (findAt >= 0) findAt else scrollY.let { y -> layout?.let { it.getLineStart(it.getLineForVertical(y)) } ?: 0 }
         val index = when {
@@ -1008,6 +1011,7 @@ internal open class NativeSourceEditor(
         }
         findAt = all[index]
         findLength = ranges[index].last + 1 - findAt
+        onFound(findAt until findAt + findLength)
         source.setSpan(findMark, findAt, findAt + findLength, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         layout?.let { l ->
             val line = l.getLineForOffset(findAt)
@@ -1020,6 +1024,7 @@ internal open class NativeSourceEditor(
     /** Clears the find bar's mark, leaving the caret at the last match. */
     fun endFind(query: String) {
         text?.removeSpan(findMark)
+        onFound(null)
         // A caret after the match, not a selected range: a selection left
         // behind showed as a faded accent-tinted box (pink with rose or
         // System accents), most visibly at the top of fullscreen.
