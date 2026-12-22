@@ -463,7 +463,7 @@ internal fun NativeDocumentRead(
     val ticks = onToggleTask != null
     val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance, ticks) {
         ReadContext(size, lineHeight, dark, palette.onSurface, palette.primary, { openLink(it) }, openAsset, runPython, openViewer, peekLink, presentSteps, motion,
-            query.trim(), Color(0xFFF6C945).copy(alpha = if (dark) .45f else .6f), imageAppearance, svgAppearance, palette.surface,
+            query.trim(), Color(0xFFF6C945).copy(alpha = if (dark) .4f else .6f), imageAppearance, svgAppearance, palette.surface,
             toggleDetails = { number -> toggledDetails = if (number in toggledDetails) toggledDetails - number else toggledDetails + number },
             toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null)
     }
@@ -1872,6 +1872,8 @@ internal fun adaptPicture(source: android.graphics.Bitmap, mode: String, dark: B
     val w = source.width; val h = source.height
     val pixels = IntArray(w * h)
     source.getPixels(pixels, 0, w, 0, 0, w, h)
+    // Auto leaves photos and screenshots as they are (GTK's diagram check).
+    if (mode == "auto" && !diagramLike(pixels, w, h)) return source
     val pr = paper shr 16 and 255; val pg = paper shr 8 and 255; val pb = paper and 255
     val ir = ink shr 16 and 255; val ig = ink shr 8 and 255; val ib = ink and 255
     for (i in pixels.indices) {

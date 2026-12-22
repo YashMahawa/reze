@@ -1557,7 +1557,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 editor.repairPastes = state.latexAutofix
                                 // An accent tint that keeps text, maths and code readable under a selection.
                                 editor.highlightColor = palette.primary.copy(alpha = if (dark) .34f else .26f).toArgb()
-                                editor.look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.copy(alpha = .75f).toArgb(), palette.primary.toArgb(),
+                                editor.look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.copy(alpha = .85f).toArgb(), palette.primary.toArgb(),
                                     palette.surfaceContainerHigh.toArgb(), palette.primaryContainer.copy(alpha = .45f).toArgb(), dark,
                                     palette.surface.toArgb())
                                 editor.bind(state.active.content, palette.onSurface.toArgb(),
