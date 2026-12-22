@@ -705,6 +705,9 @@ struct Builder<'c, 'p> {
     decks: usize,
     /// The Markdown the blocks being built were parsed from.
     markdown: std::rc::Rc<str>,
+    /// The tables of one of those texts, found on its first table: parsing
+    /// the note again for each table made a build quadratic.
+    tables: Option<(std::rc::Rc<str>, Vec<std::ops::Range<usize>>)>,
     /// Building a deck for Live, which can edit it.
     live: bool,
 }
@@ -775,7 +778,7 @@ fn read_reuses_blocks_only_for_the_current_revision() {
 
 pub fn build_blocks(markdown: &str, blocks: &[Block], cx: &mut Context) -> Page {
     let page = Page { zoom: cx.zoom, ..Page::default() };
-    let mut builder = Builder { cx, page, list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0, markdown: markdown.into(), live: false };
+    let mut builder = Builder { cx, page, list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0, markdown: markdown.into(), tables: None, live: false };
     if let Some(properties) = crate::properties::parse(markdown) {
         properties_card(&mut builder, &properties);
     }
@@ -1482,7 +1485,7 @@ pub fn live_deck(cx: &mut Context, deck: &smd_document::StepDeck, number: usize)
     let page = Page { zoom: cx.zoom, ..Page::default() };
     let mut builder = Builder {
         cx, page, list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None,
-        details_seen: 0, callouts_seen: 0, decks: number, markdown: "".into(), live: true,
+        details_seen: 0, callouts_seen: 0, decks: number, markdown: "".into(), tables: None, live: true,
     };
     step_deck(&mut builder, deck);
     builder.page
@@ -1779,7 +1782,12 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     // Copy gives the table as written (GTK's `set_source`), alignment
     // colons and escapes kept; rebuilt from the cells only without one.
     let markdown = rows.first().and_then(|row| row.source_start)
-        .and_then(|at| smd_document::table_source(&builder.markdown, at))
+        .and_then(|at| {
+            if !builder.tables.as_ref().is_some_and(|(of, _)| std::rc::Rc::ptr_eq(of, &builder.markdown)) {
+                builder.tables = Some((builder.markdown.clone(), smd_document::table_ranges(&builder.markdown)));
+            }
+            smd_document::table_source_in(&builder.markdown, &builder.tables.as_ref()?.1, at)
+        })
         .unwrap_or_else(|| table_markdown(rows));
     let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.8), header_fill: palette.surface_high, body_fill: palette.surface_low, scale: builder.cx.zoom, markdown: markdown.into(), html: table_html(rows).into() };
     for row in rows {

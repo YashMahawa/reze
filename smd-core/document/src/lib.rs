@@ -866,9 +866,21 @@ pub fn copyable_at(source: &str, character: i32) -> Option<Copyable> {
 /// inline marks untouched. A table inside a quote or callout loses only
 /// its `>` markers. For copying a table as Markdown.
 pub fn table_source(source: &str, at: usize) -> Option<String> {
-    let range = Prepared::new(source).events().find_map(|(event, range)| {
-        matches!(event, Event::Start(Tag::Table(_))).then_some(range).filter(|range| range.contains(&at))
-    })?;
+    table_source_in(source, &table_ranges(source), at)
+}
+
+/// Every table's byte range in `source`, in order. A caller copying many
+/// tables of one note parses it once with this.
+pub fn table_ranges(source: &str) -> Vec<std::ops::Range<usize>> {
+    Prepared::new(source)
+        .events()
+        .filter_map(|(event, range)| matches!(event, Event::Start(Tag::Table(_))).then_some(range))
+        .collect()
+}
+
+/// [`table_source`] with the note's [`table_ranges`] already found.
+pub fn table_source_in(source: &str, ranges: &[std::ops::Range<usize>], at: usize) -> Option<String> {
+    let range = ranges.iter().find(|range| range.contains(&at))?.clone();
     let text = source.get(range)?.trim_end_matches(['\r', '\n']);
     let lines: Vec<&str> = text
         .split('\n')
