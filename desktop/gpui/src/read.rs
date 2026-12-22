@@ -437,9 +437,28 @@ impl<'a> Context<'a> {
                 (render_cache::FileKey { path, stamp }, None)
             }
         };
+        let svg = key.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
+        let palette = self.palette;
+        let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
+        // Shown at most the column's width (any width full screen, or
+        // before the column is known).
+        let (column, zoom, scale) = (self.column, self.zoom, self.scale);
+        let whole = column <= 0.0 || self.presenting.is_some();
+        let widest = |(w, h): (f32, f32)| {
+            if whole {
+                return f32::INFINITY;
+            }
+            let density = if w > 1600.0 { 2.0 } else { 1.0 };
+            (capped((w / density, h / density)).0 * zoom).min(column * zoom.max(1.0)) * scale
+        };
+        // One this or another page shows already needs no bytes.
+        let known = if svg || embedded.is_some() { None } else { crate::pictures::shown_file(&key.path, key.stamp, look, widest) };
+        if let Some(image) = known {
+            return Some(self.bitmap(image, &key, true));
+        }
         match render_cache::lookup_file(&key) {
             Got::Ready(bytes) => {
-                if key.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg")) {
+                if svg {
                     let shown = self.figure("svg", std::str::from_utf8(&bytes).ok()?, 1024.0);
                     // The viewer saves the file itself (GTK's `save_copy`)
                     // and names it, as a bitmap picture's.
@@ -451,26 +470,9 @@ impl<'a> Context<'a> {
                     }
                     return shown;
                 }
-                let palette = self.palette;
-                let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
-                // Shown at most the column's width (any width full screen,
-                // or before the column is known).
-                let (column, zoom, scale) = (self.column, self.zoom, self.scale);
-                let whole = column <= 0.0 || self.presenting.is_some();
-                let image = crate::pictures::file(&bytes, look, |(w, h)| {
-                    if whole {
-                        return f32::INFINITY;
-                    }
-                    let density = if w > 1600.0 { 2.0 } else { 1.0 };
-                    (capped((w / density, h / density)).0 * zoom).min(column * zoom.max(1.0)) * scale
-                })?;
-                let (w, h) = crate::pictures::pixel_size(&image);
-                let name = key.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Picture").to_owned());
-                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: embedded.is_none().then(|| key.path.clone()), target: None }));
-                // Pictures are drawn at their own size in points (2× ones halve).
-                let density = if w > 1600.0 { 2.0 } else { 1.0 };
-                let (w, h) = capped((w / density, h / density));
-                Some((BoxContent::Image(Some(image)), (w * self.zoom, h * self.zoom)))
+                let on_disk = embedded.is_none().then_some((key.path.as_path(), key.stamp));
+                let image = crate::pictures::file(&bytes, on_disk, look, widest)?;
+                Some(self.bitmap(image, &key, embedded.is_none()))
             }
             Got::Failed => None,
             Got::Missing => {
@@ -482,6 +484,17 @@ impl<'a> Context<'a> {
                 Some((BoxContent::Empty, (320.0 * self.zoom, 180.0 * self.zoom)))
             }
         }
+    }
+
+    /// A bitmap picture as the page places it, and what the viewer opens.
+    fn bitmap(&mut self, image: std::sync::Arc<gpui::RenderImage>, key: &render_cache::FileKey, on_disk: bool) -> (BoxContent, (f32, f32)) {
+        let (w, h) = crate::pictures::pixel_size(&image);
+        let name = key.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Picture").to_owned());
+        self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: on_disk.then(|| key.path.clone()), target: None }));
+        // Pictures are drawn at their own size in points (2× ones halve).
+        let density = if w > 1600.0 { 2.0 } else { 1.0 };
+        let (w, h) = capped((w / density, h / density));
+        (BoxContent::Image(Some(image)), (w * self.zoom, h * self.zoom))
     }
 
     /// A fenced figure (SVG, Mermaid, chart): its image and size at `width`.
@@ -517,7 +530,7 @@ impl<'a> Context<'a> {
                 let (w, h) = (w * f64::from(self.zoom), h * f64::from(self.zoom));
                 let raster = render_cache::RasterKey::new(svg.id, pixels, 1.0);
                 match render_cache::lookup_raster(&raster) {
-                    Got::Ready(png) => Some((BoxContent::Image(crate::pictures::png_with(&png, pass)), (w as f32, h as f32))),
+                    Got::Ready(png) => Some((BoxContent::Image(crate::pictures::figure(&png, pass)), (w as f32, h as f32))),
                     Got::Failed => None,
                     Got::Missing => {
                         self.waiting = true;

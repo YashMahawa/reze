@@ -803,6 +803,7 @@ impl Page {
         let k = self.k();
         let mut old: Vec<Option<PlacedItem>> = old.into_iter().map(Some).collect();
         let mut out = PageLayout { width, ..Default::default() };
+        out.items.reserve_exact(self.items.len());
         let mut y = 0.0f32;
         let mut previous_below = 0.0f32;
         let mut previous_card: Option<usize> = None;
@@ -1678,6 +1679,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     let base = |window: &mut Window| match (frame, content) {
                         (Some(_), BoxContent::Image(Some(image))) => {
                             let (image, frame) = crate::gif::shown(image);
+                            let image = crate::stand_in::shown(&image);
                             let _ = window.paint_image(bounds, bounds, gpui::Corners::all(radius), image, frame, false);
                         }
                         (_, content) => richtext::paint_box(content, bounds, window),

@@ -14,7 +14,6 @@ use crate::render_cache::{FormulaKey, Png};
 thread_local! {
     static DECODED: RefCell<HashMap<(usize, Option<crate::media::Look>), (Weak<Png>, Weak<RenderImage>)>> = RefCell::new(HashMap::new());
     static FILES: RefCell<HashMap<(usize, crate::media::Look), (Weak<Vec<u8>>, Option<Weak<RenderImage>>)>> = RefCell::new(HashMap::new());
-    static SHRUNK: RefCell<HashMap<gpui::ImageId, Shrunk>> = RefCell::default();
     static ICONS: RefCell<HashMap<(usize, [u8; 3], u32), Option<Arc<RenderImage>>>> = RefCell::new(HashMap::new());
 }
 
@@ -32,12 +31,17 @@ pub fn decode(bytes: &[u8]) -> Option<Arc<RenderImage>> {
 
 /// `decode`, through GTK's appearance pass when a look is given.
 fn decode_with(bytes: &[u8], look: Option<&crate::media::Look>) -> Option<Arc<RenderImage>> {
+    rgba(bytes, look).map(frame)
+}
+
+/// The pixels of `decode_with`, still RGBA.
+pub(crate) fn rgba(bytes: &[u8], look: Option<&crate::media::Look>) -> Option<image::RgbaImage> {
     let mut rgba = image::load_from_memory(bytes).ok()?.into_rgba8();
     if let Some(look) = look {
         let (w, h) = (rgba.width() as usize, rgba.height() as usize);
         crate::media::apply(look, &mut rgba, w, h);
     }
-    Some(frame(rgba))
+    Some(rgba)
 }
 
 /// A render-cache PNG as a GPUI image (decoded once while it lives).
@@ -155,14 +159,6 @@ pub fn png_with(png: &Arc<Png>, look: Option<crate::media::Look>) -> Option<Arc<
     })
 }
 
-/// A picture decoded smaller than its file: what to draw it again from.
-struct Shrunk {
-    image: Weak<RenderImage>,
-    size: (f32, f32),
-    bytes: Weak<Vec<u8>>,
-    look: crate::media::Look,
-}
-
 /// Widths a shrunk picture is decoded at, so a zoom drag decodes it a few
 /// times, not at every step.
 const STEP: u32 = 256;
@@ -187,13 +183,36 @@ fn pictures_are_decoded_no_wider_than_shown() {
 /// The picture with every pixel of its file, for the viewer, the clipboard
 /// and exports.
 pub fn full(image: &Arc<RenderImage>) -> Arc<RenderImage> {
-    SHRUNK
-        .with(|shrunk| {
-            let shrunk = shrunk.borrow();
-            let entry = shrunk.get(&image.id)?;
-            decode_with(&entry.bytes.upgrade()?, Some(&entry.look))
-        })
-        .unwrap_or_else(|| image.clone())
+    crate::stand_in::full(image).unwrap_or_else(|| image.clone())
+}
+
+/// Whether a picture this large waits to be decoded until it is near the view.
+fn stands_in(size: (u32, u32)) -> bool {
+    u64::from(size.0) * u64::from(size.1) > crate::stand_in::SMALL
+}
+
+/// A picture's pixel size, from its header.
+fn header_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+/// A drawn figure's PNG in its look: a large one decoded near the view.
+pub fn figure(source: &Arc<Png>, look: Option<crate::media::Look>) -> Option<Arc<RenderImage>> {
+    let look = look.filter(crate::media::Look::touches);
+    match header_size(&source.png).filter(|size| stands_in(*size)) {
+        Some(size) => crate::stand_in::stand(crate::stand_in::Origin::Drawn(source.clone()), size, look, |_| None),
+        None => png_with(source, look),
+    }
+}
+
+/// How GTK shows a bitmap picture on this page.
+fn bitmap_look(figure: crate::visual::Look) -> crate::media::Look {
+    crate::media::Look::new(figure.with_mode(crate::media::mode(false)), false)
+}
+
+/// The picture at `path` when a page already shows it, without its bytes.
+pub fn shown_file(path: &std::path::Path, stamp: crate::render_cache::Stamp, figure: crate::visual::Look, shown: impl Fn((f32, f32)) -> f32) -> Option<Arc<RenderImage>> {
+    crate::stand_in::of_file(path, stamp, Some(bitmap_look(figure)), |size| shrunk_width(size.0 as u32, shown(size)))
 }
 
 /// A picture file's bytes as a GPUI image (decoded once while they live),
@@ -202,8 +221,9 @@ pub fn full(image: &Arc<RenderImage>) -> Arc<RenderImage> {
 ///
 /// `shown` gives, from the file's pixel size, the widest the page shows it in
 /// device pixels: a much larger bitmap is decoded down to that (GIFs, whose
-/// frames stay whole, excepted). `pixel_size` still answers the file's.
-pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look, shown: impl Fn((f32, f32)) -> f32) -> Option<Arc<RenderImage>> {
+/// frames stay whole, excepted), once it is near the view (`stand_in`).
+/// `pixel_size` still answers the file's. `on_disk` is the file they are of.
+pub fn file(bytes: &Arc<Vec<u8>>, on_disk: Option<(&std::path::Path, crate::render_cache::Stamp)>, figure: crate::visual::Look, shown: impl Fn((f32, f32)) -> f32) -> Option<Arc<RenderImage>> {
     let vector = image::guess_format(bytes).is_err() && std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg"));
     // GTK leaves GIFs out of the appearance pass (`Image::texture`): their
     // frames animate as drawn, and the still must match them.
@@ -217,15 +237,18 @@ pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look, shown: impl Fn((f
             if weak.upgrade().is_some_and(|alive| Arc::ptr_eq(&alive, bytes)) {
                 match image {
                     None => return None,
-                    // Kept while it is as sharp as the page now shows it.
-                    Some(weak) => if let Some(image) = weak.upgrade() {
-                        let source = pixel_size(&image);
-                        let have = image.size(0).width.0 as u32;
-                        if shrunk_width(source.0 as u32, shown(source)).map_or(have >= source.0 as u32, |need| have >= need) {
-                            return Some(image);
-                        }
-                    },
+                    Some(weak) => if let Some(image) = weak.upgrade() { return Some(image); },
                 }
+            }
+        }
+        if !vector && !gif {
+            if let Some(size) = header_size(bytes).filter(|size| stands_in(*size)) {
+                use crate::stand_in::Origin;
+                let origin = match on_disk {
+                    Some((path, stamp)) => Origin::File(path.to_path_buf(), stamp),
+                    None => Origin::Bytes(bytes.clone()),
+                };
+                return crate::stand_in::stand(origin, size, Some(look), |size| shrunk_width(size.0 as u32, shown(size)));
             }
         }
         let image = if vector {
@@ -235,21 +258,8 @@ pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look, shown: impl Fn((f
                 let png = crate::render_cache::svg_png(&text, (w, h), 2.0)?;
                 decode_with(&png.png, Some(&look))
             })()
-        } else if gif {
-            decode_with(bytes, Some(&look))
         } else {
-            (|| {
-                let mut rgba = image::load_from_memory(bytes).ok()?.into_rgba8();
-                let (w, h) = (rgba.width(), rgba.height());
-                crate::media::apply(&look, &mut rgba, w as usize, h as usize);
-                let Some(width) = shrunk_width(w, shown((w as f32, h as f32))) else { return Some(frame(rgba)) };
-                let height = (u64::from(h) * u64::from(width) / u64::from(w)).max(1) as u32;
-                let small = frame(image::imageops::thumbnail(&rgba, width, height));
-                SHRUNK.with(|shrunk| {
-                    shrunk.borrow_mut().insert(small.id, Shrunk { image: Arc::downgrade(&small), size: (w as f32, h as f32), bytes: Arc::downgrade(bytes), look })
-                });
-                Some(small)
-            })()
+            decode_with(bytes, Some(&look))
         };
         if gif {
             if let Some(image) = &image {
@@ -271,7 +281,7 @@ pub fn prune() {
     FILES.with(|cache| {
         cache.borrow_mut().retain(|_, (source, pixels)| source.strong_count() > 0 && pixels.as_ref().is_some_and(|p| p.strong_count() > 0))
     });
-    SHRUNK.with(|shrunk| shrunk.borrow_mut().retain(|_, entry| entry.image.strong_count() > 0));
+    crate::stand_in::sweep();
     FORMULAS.with(|cache| cache.borrow_mut().prune());
     crate::gif::prune();
 }
@@ -343,7 +353,7 @@ pub fn schedule_sweep(cx: &gpui::App) {
 
 /// The pixel size of a decoded image.
 pub fn pixel_size(image: &RenderImage) -> (f32, f32) {
-    if let Some(size) = SHRUNK.with(|shrunk| shrunk.borrow().get(&image.id).map(|entry| entry.size)) {
+    if let Some(size) = crate::stand_in::size(image) {
         return size;
     }
     let size = image.size(0);

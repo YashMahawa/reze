@@ -197,6 +197,19 @@ impl Pane {
         let visible = self.layout.visible_items(self.scroll - TOP_PAD, self.scroll + height);
         let overscan = (height * 0.5).max(160.0);
         let keep = self.layout.visible_items(self.scroll - TOP_PAD - overscan, self.scroll + height + overscan);
+        // Pictures about to scroll in are decoded ahead.
+        let ahead = self.layout.visible_items(self.scroll - TOP_PAD - height, self.scroll + 2.0 * height);
+        for item in self.page.items.get(ahead).unwrap_or_default() {
+            match &item.kind {
+                ItemKind::Figure { content: BoxContent::Image(Some(image)), .. } => crate::stand_in::near(image),
+                ItemKind::Text(paragraphs) => for piece in paragraphs.iter().flat_map(|paragraph| &paragraph.pieces) {
+                    if let crate::richtext::Piece::Box { content: BoxContent::Image(Some(image)), .. } = piece {
+                        crate::stand_in::near(image);
+                    }
+                },
+                _ => {}
+            }
+        }
         for index in visible.clone() {
             let item = &self.page.items[index];
             let placed = &self.layout.items[index].placed;
@@ -894,6 +907,7 @@ impl NoteView {
         self.reversed = false;
         // The pane this mode hides goes after a while (GTK: unmap).
         self.schedule_release(cx);
+        crate::memory::trim_soon();
         if let Some(place) = place {
             self.reveal_place(place, cx);
         }
@@ -2344,7 +2358,17 @@ impl NoteView {
         cx.refresh_windows();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(Duration::from_millis(700)).await;
-            cx.update(|_| crate::zoom::save_if_still(change));
+            cx.update(|cx| {
+                crate::zoom::save_if_still(change);
+                // The sizes the zoom passed through: glyphs on the GPU,
+                // pictures and layouts in the heap.
+                if crate::zoom::last_change().1 == change {
+                    if let Some(handle) = cx.windows().into_iter().find(|handle| handle.window_id() == window) {
+                        let _ = handle.update(cx, |_, window, _| window.trim_glyphs());
+                    }
+                    crate::memory::trim_soon();
+                }
+            });
         })
         .detach();
     }
@@ -5053,6 +5077,7 @@ impl Element for PageElement {
             }
             // GIFs painted above advance on one timer while they show.
             crate::gif::pump(window, cx);
+            crate::stand_in::pump(kind as u8, window, cx);
             // Read's shown match: its table cell (and picture) marked.
             if kind == PaneKind::Reader && view.visible_mode() == Mode::Read && pane.preview.is_none() {
                 if let Some(find) = &view.find {

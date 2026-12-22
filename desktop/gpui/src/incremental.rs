@@ -127,7 +127,10 @@ impl LiveCache {
 
         let starts = part_starts(text, self.min_part);
         let mut page = Page { zoom: cx.zoom, ..Page::default() };
-        let mut reuse: Vec<Reuse> = Vec::new();
+        // An edit leaves nearly as many items as there were.
+        page.items.reserve_exact(old_items.len() + old_items.len() / 16);
+        page.cards.reserve_exact(old_cards.len());
+        let mut reuse: Vec<Reuse> = Vec::with_capacity(old_items.len() + old_items.len() / 16);
         let mut parts: Vec<Part> = Vec::with_capacity(starts.len());
         let mut decks = 0usize;
         let mut waiting = cx.waiting;

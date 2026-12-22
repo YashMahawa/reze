@@ -494,6 +494,8 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
     let mut pending: Vec<Atom> = Vec::new();
     let mut pending_width = 0.0f32;
     let flush_line = |current: &mut Vec<Fragment>, lines: &mut Vec<Line>| {
+        // Kept as long as the page: at the length it has.
+        current.shrink_to_fit();
         lines.push(Line { y: 0.0, height: 0.0, baseline: 0.0, fragments: std::mem::take(current), source: 0..0, align_shift: 0.0 });
     };
     let limit = width.max(1.0);
@@ -951,6 +953,7 @@ pub fn paint_box(content: &BoxContent, bounds: Bounds<Pixels>, window: &mut Wind
         BoxContent::Image(Some(image)) => {
             // A GIF paints its current frame (and keeps animating).
             let (image, frame) = crate::gif::shown(image);
+            let image = crate::stand_in::shown(&image);
             let pixels = image.size(frame);
             let at = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
             let shown = (f32::from(bounds.size.width), f32::from(bounds.size.height));

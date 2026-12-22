@@ -115,7 +115,7 @@ thread_local! {
     static LAST: std::cell::Cell<Option<(f32, u64)>> = const { std::cell::Cell::new(None) };
 }
 
-fn last_change() -> (f32, u64) {
+pub fn last_change() -> (f32, u64) {
     LAST.with(|slot| {
         slot.get().unwrap_or_else(|| {
             // Tests never read the writer's own settings.

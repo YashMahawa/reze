@@ -86,6 +86,11 @@ pub fn tune_allocator() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
+        // Decoded pictures and other large blocks go straight back to the
+        // system when freed. glibc's own limit starts here too, but grows to
+        // 32 MB with the first large block freed, and then a zoom's pictures
+        // leave holes in the heap that no trim reaches.
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 512 * 1024);
     }
 }
 

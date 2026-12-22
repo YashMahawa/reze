@@ -73,6 +73,7 @@ mod sidebar_icon;
 mod snapshot;
 mod source_chrome;
 mod split_sync;
+mod stand_in;
 mod spell;
 mod style;
 mod switcher;
