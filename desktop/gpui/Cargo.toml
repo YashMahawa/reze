@@ -82,6 +82,8 @@ gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
 # Vendored for dragging a tab between windows on Wayland (`tab_drag`).
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
+# Vendored so an idle window does not wake at every refresh of the screen.
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 
 [profile.dev]
 debug = 0
