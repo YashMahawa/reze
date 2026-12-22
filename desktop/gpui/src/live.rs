@@ -326,9 +326,9 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         let fence = overlaps_line(&fences, &line);
         // A rule line shows as a rule away from the caret.
         if flavor == Flavor::Live && !is_active && rules.iter().any(|r| r.start == line.start) {
-            let mut item = Item::new(ItemKind::Rule { color: palette.outline }, line.clone());
-            item.above = 0.6 * em;
-            item.below = 0.6 * em;
+            let mut item = Item::new(ItemKind::Rule { color: Palette::alpha(palette.text, 0.72) }, line.clone());
+            item.above = 1.25 * em;
+            item.below = 0.1 * em;
             page.items.push(item);
             continue;
         }

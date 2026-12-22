@@ -815,7 +815,7 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
             }
             BlockKind::Rule => {
                 let source = builder.push_text("\u{2014}\n");
-                let color = builder.cx.palette.outline;
+                let color = Palette::alpha(builder.cx.palette.text, 0.72);
                 builder.item(ItemKind::Rule { color }, source, 0.9 * em, 0.9 * em, 0.0);
             }
             BlockKind::Code => code_block(builder, block),
