@@ -35,7 +35,44 @@ internal open class NativeSourceEditor(
 ) : EditText(context) {
     private var updating = false
 
+    /**
+     * No caret until the person asks for one: a note opens, and a mode is
+     * switched into, as something to read. A tap arms it; leaving the editor
+     * disarms it. Unarmed, no caret is drawn, keys do nothing and nothing
+     * scrolls back to a remembered position.
+     */
+    var armed = false
+        private set
+
+    fun arm() {
+        if (armed) return
+        armed = true
+        isFocusableInTouchMode = true
+        isCursorVisible = true
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.restartInput(this)
+        onArmedChanged()
+    }
+
+    private fun disarm() {
+        if (!armed) return
+        armed = false
+        isCursorVisible = false
+        onArmedChanged()
+        // After the focus change now running, which must not be re-entered.
+        post { if (!armed) isFocusableInTouchMode = false }
+    }
+
+    protected open fun onArmedChanged() = Unit
+
+    override fun onCheckIsTextEditor(): Boolean = armed
+    override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? =
+        if (armed) super.onCreateInputConnection(outAttrs) else null
+
+    override fun performLongClick(): Boolean { arm(); return super.performLongClick() }
+
     init {
+        isFocusableInTouchMode = false
+        isCursorVisible = false
         background = null
         gravity = Gravity.TOP or Gravity.START
         setHorizontallyScrolling(false)
@@ -110,9 +147,9 @@ internal open class NativeSourceEditor(
     }
 
     override fun bringPointIntoView(offset: Int): Boolean =
-        !lifting && (centreCaret(offset) || super.bringPointIntoView(offset))
+        armed && !lifting && (centreCaret(offset) || super.bringPointIntoView(offset))
     override fun bringPointIntoView(offset: Int, requestRectWithoutFocus: Boolean): Boolean =
-        !lifting && (centreCaret(offset) || super.bringPointIntoView(offset, requestRectWithoutFocus))
+        armed && !lifting && (centreCaret(offset) || super.bringPointIntoView(offset, requestRectWithoutFocus))
 
     /**
      * Set while the toolbar hiding or returning resizes this view. A resized
@@ -120,7 +157,10 @@ internal open class NativeSourceEditor(
      * reader who had scrolled away from the caret back to it.
      */
     private var lifting = false
-    override fun onPreDraw(): Boolean = super.onPreDraw().also { lifting = false }
+    override fun onPreDraw(): Boolean {
+        holdAnchor()
+        return super.onPreDraw().also { lifting = false }
+    }
 
     /** Settings › Writing › Grammar check: the desktop's offline hints, as the system's grammar underline. */
     private val grammarMarks = ArrayList<Pair<android.text.style.SuggestionSpan, GrammarCheck.Issue>>()
@@ -277,6 +317,7 @@ internal open class NativeSourceEditor(
             android.view.MotionEvent.ACTION_DOWN -> {
                 stoppedGlide = !flinger.isFinished
                 stopGlide()
+                releaseAnchor()
                 velocity?.recycle()
                 velocity = android.view.VelocityTracker.obtain()
                 scrollAtDown = scrollY
@@ -322,6 +363,8 @@ internal open class NativeSourceEditor(
                     cancel.recycle()
                     return true
                 }
+                // Before TextView handles the tap, so it places the caret and opens the keyboard.
+                if (tap) arm()
             }
             android.view.MotionEvent.ACTION_CANCEL -> { removeCallbacks(peek); peeked = false }
         }
@@ -423,12 +466,15 @@ internal open class NativeSourceEditor(
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         // Shortcuts (save, export, switch mode) act on the note: publish first.
         if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) flushEdit()
+        // Without a caret there is nowhere to type or move from.
+        else if (!armed && (event.unicodeChar != 0 || event.keyCode in CARET_KEYS)) return true
         return super.dispatchKeyEvent(event)
     }
 
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         if (!focused) flushEdit()
         super.onFocusChanged(focused, direction, previouslyFocusedRect)
+        if (!focused) disarm()
     }
 
     override fun onDetachedFromWindow() {
@@ -662,14 +708,42 @@ internal open class NativeSourceEditor(
         // scrolls fight, so a tap jumped the page.
         val reflowed = changed && right - left != laidOutWidth
         laidOutWidth = right - left
-        val anchor = initialReadingOffset ?: visibleRange()?.first?.takeIf { reflowed }
+        val kept = if (reflowed && initialReadingOffset == null) topOffset().takeIf { scrollY > 0 } else null
         super.onLayout(changed, left, top, right, bottom)
-        if (anchor != null && anchor <= (text?.length ?: 0)) {
-            initialReadingOffset = null
-            scrollToSource(anchor, paddingTop)
-            onReadingOffsetChanged?.invoke(anchor)
-        }
+        if (kept != null && kept <= (text?.length ?: 0)) scrollToSource(kept, paddingTop)
     }
+
+    /**
+     * A place to open at ([initialReadingOffset]) is held while the text
+     * arrives and is styled, since pictures and headings change the heights
+     * above it; the first touch, jump or a moment's quiet lets it go.
+     */
+    private var anchorUntil = 0L
+    protected open val anchorReady: Boolean get() = loading == null
+
+    private fun holdAnchor() {
+        val anchor = initialReadingOffset ?: return
+        if (layout == null || height == 0 || !anchorReady || anchor > (text?.length ?: 0)) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (anchorUntil == 0L) {
+            anchorUntil = now + ANCHOR_HOLD_MS
+            postDelayed({ releaseAnchor() }, ANCHOR_HOLD_MS)
+        }
+        if (anchor == 0) scrollTo(0, 0) else scrollToSource(anchor, paddingTop)
+    }
+
+    private fun releaseAnchor() {
+        if (anchorUntil != 0L) initialReadingOffset = null
+        anchorUntil = 0L
+    }
+
+    /** The y (layout coordinates) where [offset]'s text is drawn. */
+    protected open fun yOf(layout: android.text.Layout, offset: Int): Int = layout.getLineTop(layout.getLineForOffset(offset))
+
+    /** The source offset at the top of the page. */
+    protected open fun offsetAtY(layout: android.text.Layout, y: Int): Int = layout.getLineStart(layout.getLineForVertical(y))
+
+    fun topOffset(): Int? = layout?.let { if (scrollY <= 0) 0 else offsetAtY(it, scrollY) }
 
     /** The scrollbar's feed: scroll position, content height and visible height. */
     var onScrollMetrics: ((Int, Int, Int) -> Unit)? = null
@@ -677,6 +751,7 @@ internal open class NativeSourceEditor(
     /** Scrolls to [fraction] of the note (0 top, 1 end), for the scrollbar's drag. */
     fun scrollToFraction(fraction: Float) {
         stopGlide()
+        releaseAnchor()
         val range = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
         scrollTo(0, (fraction.coerceIn(0f, 1f) * range).toInt())
     }
@@ -689,7 +764,7 @@ internal open class NativeSourceEditor(
     override fun onScrollChanged(horizontal: Int, vertical: Int, oldHorizontal: Int, oldVertical: Int) {
         super.onScrollChanged(horizontal, vertical, oldHorizontal, oldVertical)
         reportScroll()
-        if (initialReadingOffset == null && !followingReader) visibleRange()?.first?.let { onReadingOffsetChanged?.invoke(it) }
+        if (initialReadingOffset == null && !followingReader) topOffset()?.let { onReadingOffsetChanged?.invoke(it) }
     }
 
     fun followReadingOffset(offset: Int) {
@@ -709,6 +784,7 @@ internal open class NativeSourceEditor(
     fun jumpTo(offset: Int, top: Int = paddingTop) {
         val editable = text ?: return
         val at = offset.coerceIn(0, editable.length)
+        releaseAnchor()
         setSelection(at)
         scrollToSource(at, top)
     }
@@ -716,9 +792,8 @@ internal open class NativeSourceEditor(
     private fun scrollToSource(offset: Int, top: Int) {
         stopGlide()
         val layout = layout ?: return
-        val line = layout.getLineForOffset(offset)
         val bottom = maxOf(0, layout.height + paddingTop + paddingBottom - height)
-        scrollTo(0, (layout.getLineTop(line) + paddingTop - top).coerceIn(0, bottom))
+        scrollTo(0, (yOf(layout, offset) + paddingTop - top).coerceIn(0, bottom))
     }
 
     /** Called after the person changes the text (not after [bindText]). */
@@ -747,7 +822,7 @@ internal open class NativeSourceEditor(
         // An undo or redo step is reported at once, as its own history entry.
         flushEdit()
         setSelection((start + change.text.length).coerceAtMost(editable.length))
-        bringPointIntoView(selectionStart)
+        if (armed) bringPointIntoView(selectionStart) else scrollToSource(selectionStart, paddingTop)
     }
 
     /** The text being loaded in pieces, until it is all in the editor. */
@@ -851,6 +926,7 @@ internal open class NativeSourceEditor(
         fun toggle(marker: String) = apply(MarkdownEditing.toggle(window, start - windowStart, end - windowStart, marker)?.let {
             TextEdit(it.start + windowStart, it.end + windowStart, it.text, it.selectStart + windowStart, it.selectEnd + windowStart)
         })
+        arm()
         requestFocus()
         when (action) {
             "bold" -> toggle("**")
@@ -886,6 +962,7 @@ internal open class NativeSourceEditor(
             val after = maxOf(0, selectionStart, selectionEnd)
             all.firstOrNull { it.first >= after } ?: all.first()
         }
+        arm()
         requestFocus()
         setSelection(match.first, match.last + 1)
         return true
@@ -902,6 +979,7 @@ internal open class NativeSourceEditor(
      */
     fun findInBar(query: String, direction: Int): Pair<Int, Int> {
         val source = text ?: return 0 to 0
+        releaseAnchor()
         source.removeSpan(findMark)
         val ranges = findMatches(source, findPattern(query))
         if (ranges.isEmpty()) { findAt = -1; findLength = 0; return 0 to 0 }
@@ -1052,6 +1130,13 @@ internal fun NativeSourceFindDialog(
 
 /** How long an edit waits before it reaches the note (see NativeSourceEditor.schedulePublish). */
 private const val PUBLISH_DELAY_MS = 48L
+/** How long an opened-at place is held while the note settles. */
+private const val ANCHOR_HOLD_MS = 1_500L
+/** Keys that move or edit at the caret without producing a character. */
+private val CARET_KEYS = setOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+    android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_MOVE_HOME,
+    android.view.KeyEvent.KEYCODE_MOVE_END, android.view.KeyEvent.KEYCODE_PAGE_UP, android.view.KeyEvent.KEYCODE_PAGE_DOWN,
+    android.view.KeyEvent.KEYCODE_DEL, android.view.KeyEvent.KEYCODE_FORWARD_DEL, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_TAB)
 /** Characters laid out at once when a long note is set, then per frame. */
 private const val LOAD_FIRST = 24_000
 private const val LOAD_SLICE = 12_000

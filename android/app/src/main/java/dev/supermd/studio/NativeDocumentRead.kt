@@ -36,7 +36,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.FindReplace
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -57,6 +56,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.foundation.BorderStroke
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -394,13 +396,25 @@ internal fun NativeDocumentRead(
         }
         return
     }
-    val initialIndex = remember(note.id, items) {
-        itemIndexForOffset(items, initialReadingOffset)
-    }
+    // Where this view opens; later edits and folds keep the list's own place.
+    val openAt = remember(note.id) { initialReadingOffset }
+    val initialIndex = remember(note.id) { itemIndexForOffset(items, openAt) }
     val properties = remember(note.content) { noteProperties(note.content) }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val trackReadingOffset by rememberUpdatedState(onReadingOffsetChanged)
     var linkedIndex by remember(list) { mutableStateOf<Int?>(null) }
+    // The place within the first row, as a share of it: a long block holds many lines.
+    var placed by remember(list) { mutableStateOf(openAt <= 0) }
+    LaunchedEffect(list) {
+        if (placed) return@LaunchedEffect
+        val start = items.getOrNull(initialIndex)?.let(::readItemOffset) ?: -1
+        val next = readNextOffset(items, initialIndex, note.content.length)
+        if (start >= 0 && next > start && openAt > start) {
+            val row = snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == initialIndex } }.first { it != null }!!
+            list.scrollToItem(initialIndex, (row.size.toLong() * (openAt - start).coerceAtMost(next - start) / (next - start)).toInt().coerceAtMost(row.size - 1))
+        }
+        placed = true
+    }
     LaunchedEffect(linkedReadingOffset, items) {
         val offset = linkedReadingOffset ?: return@LaunchedEffect
         val index = itemIndexForOffset(items, offset)
@@ -410,10 +424,20 @@ internal fun NativeDocumentRead(
         }
     }
     LaunchedEffect(list, items) {
-        snapshotFlow { list.firstVisibleItemIndex }.collect { index ->
+        snapshotFlow {
+            val index = list.firstVisibleItemIndex
+            val row = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+            val start = items.getOrNull(index)?.let(::readItemOffset) ?: -1
+            val into = list.firstVisibleItemScrollOffset
+            index to when {
+                !placed || start < 0 || row == null || row.size <= 0 -> -1
+                index == 0 && into == 0 -> 0
+                else -> start + ((readNextOffset(items, index, note.content.length) - start).coerceAtLeast(0).toLong() * into.coerceIn(0, row.size - 1) / row.size).toInt()
+            }
+        }.collect { (index, offset) ->
             val fromLinkedPane = linkedIndex == index
-            linkedIndex = null
-            if (!fromLinkedPane) items.getOrNull(index)?.let(::readItemOffset)?.takeIf { it >= 0 }?.let(trackReadingOffset)
+            if (!fromLinkedPane) linkedIndex = null
+            if (!fromLinkedPane && offset >= 0) trackReadingOffset(offset)
         }
     }
     // The visible rows as fractions of the note, for agents asking what is on screen.
@@ -537,6 +561,11 @@ private fun readContentType(item: ReadItem): Any = when (item) {
     is ReadItem.Single -> item.block.kind + if (item.block.listDepth > 0) "/list" else ""
     is ReadItem.Table -> "table"
     is ReadItem.Quote -> if (item.callout != null) "callout" else "quote"
+}
+
+internal fun readNextOffset(items: List<ReadItem>, index: Int, end: Int): Int {
+    for (i in index + 1 until items.size) readItemOffset(items[i]).let { if (it >= 0) return it }
+    return end
 }
 
 internal fun readItemOffset(item: ReadItem): Int = when (item) {
@@ -915,15 +944,18 @@ private fun DisplayMath(tex: String, context: ReadContext, tag: String? = null) 
  */
 @Composable
 private fun readFormulas(formulas: List<Pair<String, Boolean>>, scale: Float, ink: Int): List<Drawn?>? =
-    key(formulas, scale, ink) {
+    key(formulas, scale) {
         // Typeset finer once a pinch zoom settles, as GTK re-renders at the
         // new scale; the old pictures stay up meanwhile, so nothing jumps.
         val sharp = LocalFormulaSharpness.current
         fun cachedAt(sharp: Float) = formulas.map { Pictures.cached(Pictures.mathKey(it.first, it.second, scale * sharp, ink))?.let { d -> Drawn(d.bitmap, d.baseline, sharp) } }
             .takeIf { it.none { draw -> draw == null } }
+        // A theme change redraws them in the new ink over the old ones, so no row collapses.
         val state = remember { mutableStateOf(cachedAt(sharp) ?: cachedAt(1f)) }
-        LaunchedEffect(sharp) {
-            if (state.value?.firstOrNull { it != null }?.sharp == sharp) return@LaunchedEffect
+        val drawnInk = remember { intArrayOf(ink) }
+        LaunchedEffect(sharp, ink) {
+            if (drawnInk[0] == ink && state.value?.firstOrNull { it != null }?.sharp == sharp) return@LaunchedEffect
+            drawnInk[0] = ink
             state.value = cachedAt(sharp) ?: Pictures.formulas(formulas, scale * sharp, ink).map { d -> d?.let { Drawn(it.bitmap, it.baseline, sharp) } }
         }
         state.value
@@ -1642,89 +1674,84 @@ private fun PythonCell(code: String, context: ReadContext, cell: CellRun, run: s
 internal fun NativeReadFindBar(query: String, onQuery: (String) -> Unit, current: Int, total: Int, onStep: (Int) -> Unit, onDismiss: () -> Unit,
     onReplace: ((String) -> Unit)? = null, onReplaceAll: ((String) -> Unit)? = null, replaceShown: Boolean = false,
     onOpenReplace: (() -> Unit)? = null) {
-    // Live and Source can replace, as on the desktop: a toggle opens a second
-    // row with the replacement, Replace (this match, then the next) and Replace all.
+    // As the desktop search card: a chevron opens the replace line under the
+    // search line, each a filled field; the options live inside the search field.
     var replacing by rememberSaveable { mutableStateOf(replaceShown && onReplace != null) }
     var replacement by rememberSaveable { mutableStateOf("") }
-    // A find bar above the keyboard, as on the desktop apps: it searches as you
-    // type, tints every match, counts them and steps with the arrows or Enter.
+    // A find bar above the keyboard: it searches as you type, tints every
+    // match, counts them and steps with the arrows or Enter.
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-        Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 6.dp, shadowElevation = 6.dp) { androidx.compose.foundation.layout.BoxWithConstraints { val barWidth = maxWidth; Column {
-            // Narrow windows keep the field wide: below [FIND_BAR_COMPACT_WIDTH]
-            // (most phones) options and replace move to a second row; below
-            // [FIND_BAR_NARROW_WIDTH] (a third of a split, a pop-up window) the step arrows go too.
-            val compact = barWidth < FIND_BAR_COMPACT_WIDTH
-            val narrow = barWidth < FIND_BAR_NARROW_WIDTH
-            @Composable fun tools() {
-                FindOptionsButton()
-                // Read cannot edit in place: its Replace button opens Source with the replace row.
-                if (onReplace != null || onOpenReplace != null) IconButton({ if (onReplace != null) replacing = !replacing else onOpenReplace?.invoke() }) {
-                    Icon(Icons.Outlined.FindReplace, stringResource(R.string.find_and_replace),
-                        tint = if (replacing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(Modifier.padding(8.dp).widthIn(max = 560.dp).fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 6.dp, shadowElevation = 6.dp) { androidx.compose.foundation.layout.BoxWithConstraints { val narrow = maxWidth < FIND_BAR_NARROW_WIDTH
+            val canReplace = onReplace != null || onOpenReplace != null
+            // Room the chevron takes, so the replace field lines up under the search field.
+            val lead = if (canReplace) 40.dp else 4.dp
+            Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                @Composable fun steps() {
+                    IconButton({ onStep(-1) }, Modifier.size(40.dp), enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.find_previous)) }
+                    IconButton({ onStep(1) }, Modifier.size(40.dp), enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.find_next)) }
                 }
-            }
-            @Composable fun steps() {
-                IconButton({ onStep(-1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.find_previous)) }
-                IconButton({ onStep(1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.find_next)) }
-            }
-            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                androidx.compose.foundation.text.BasicTextField(query, onQuery, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 16.dp).focusRequester(focus),
-                    singleLine = true, textStyle = LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onStep(1) }),
-                    decorationBox = { field -> Box { if (query.isEmpty()) Text(stringResource(R.string.find_in_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp); field() } })
-                if (query.isNotBlank()) Text(if (total == 0) stringResource(R.string.find_none) else stringResource(R.string.find_count, current, total),
-                    color = if (total == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                if (!compact) tools()
-                if (!narrow) steps()
-                IconButton(onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
-            }
-            if (replacing && onReplace != null) {
-                // Opening replace with something to find puts the caret in the
-                // replacement, so typing never extends the search (as on GTK).
-                val replaceFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-                LaunchedEffect(Unit) { if (query.isNotEmpty()) runCatching { replaceFocus.requestFocus() } }
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.padding(start = 16.dp, end = 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.foundation.text.BasicTextField(replacement, { replacement = it },
-                        Modifier.weight(1f).padding(start = 36.dp, end = 8.dp, top = 14.dp, bottom = 14.dp).focusRequester(replaceFocus),
-                        singleLine = true, textStyle = LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (total > 0) onReplace(replacement) }),
-                        decorationBox = { field -> Box { if (replacement.isEmpty()) Text(stringResource(R.string.replace_with), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp); field() } })
-                    if (!compact) {
-                        TextButton({ onReplace(replacement) }, enabled = total > 0) { Text(stringResource(R.string.replace), maxLines = 1) }
-                        TextButton({ onReplaceAll?.invoke(replacement) }, enabled = total > 0 && onReplaceAll != null) { Text(stringResource(R.string.replace_all), maxLines = 1) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Read cannot edit in place: its chevron opens Source with the replace line.
+                    if (canReplace) IconButton({ if (onReplace != null) replacing = !replacing else onOpenReplace?.invoke() }, Modifier.size(40.dp)) {
+                        Icon(if (replacing) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            stringResource(R.string.find_and_replace), tint = if (replacing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else androidx.compose.foundation.layout.Spacer(Modifier.width(lead))
+                    FindField(query, onQuery, stringResource(R.string.find_in_note), Modifier.weight(1f).focusRequester(focus),
+                        androidx.compose.ui.text.input.ImeAction.Search, { onStep(1) }) {
+                        if (query.isNotBlank()) Text(if (total == 0) stringResource(R.string.find_none) else stringResource(R.string.find_count, current, total),
+                            color = if (total == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
+                        FindOptionsButton()
                     }
+                    if (!narrow) steps()
+                    IconButton(onDismiss, Modifier.size(40.dp)) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
                 }
+                if (replacing && onReplace != null) {
+                    // Opening replace with something to find puts the caret in the
+                    // replacement, so typing never extends the search (as on GTK).
+                    val replaceFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                    LaunchedEffect(Unit) { if (query.isNotEmpty()) runCatching { replaceFocus.requestFocus() } }
+                    FindField(replacement, { replacement = it }, stringResource(R.string.replace_with),
+                        Modifier.fillMaxWidth().padding(start = lead, end = 4.dp).focusRequester(replaceFocus),
+                        androidx.compose.ui.text.input.ImeAction.Done, { if (total > 0) onReplace(replacement) })
+                    Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (narrow) steps()
+                        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                        TextButton({ onReplaceAll?.invoke(replacement) }, enabled = total > 0 && onReplaceAll != null) { Text(stringResource(R.string.replace_all), maxLines = 1) }
+                        androidx.compose.material3.FilledTonalButton({ onReplace(replacement) }, enabled = total > 0) { Text(stringResource(R.string.replace), maxLines = 1) }
+                    }
+                } else if (narrow) Row(Modifier.padding(start = lead)) { steps() }
             }
-            // Compact: one row under the fields holds the tools, the step
-            // arrows when narrow, and Replace / Replace all while replacing.
-            if (compact) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                tools()
-                if (narrow) steps()
-                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                if (replacing && onReplace != null && !narrow) {
-                    TextButton({ onReplace(replacement) }, enabled = total > 0) { Text(stringResource(R.string.replace), maxLines = 1) }
-                    TextButton({ onReplaceAll?.invoke(replacement) }, enabled = total > 0 && onReplaceAll != null) { Text(stringResource(R.string.replace_all), maxLines = 1) }
-                }
-            }
-            if (narrow && replacing && onReplace != null) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End) {
-                TextButton({ onReplace(replacement) }, enabled = total > 0) { Text(stringResource(R.string.replace), maxLines = 1) }
-                TextButton({ onReplaceAll?.invoke(replacement) }, enabled = total > 0 && onReplaceAll != null) { Text(stringResource(R.string.replace_all), maxLines = 1) }
-            }
-        } } }
+        } }
     }
 }
 
-/** Below these widths the find bar's buttons take a second row, so the field stays usable. */
-internal val FIND_BAR_COMPACT_WIDTH = 440.dp
+/** A filled, rounded field of the find card, with [trailing] inside its end. */
+@Composable
+private fun FindField(value: String, onValue: (String) -> Unit, hint: String, modifier: Modifier, action: androidx.compose.ui.text.input.ImeAction,
+    onAction: () -> Unit, trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
+    androidx.compose.foundation.text.BasicTextField(value, onValue, modifier,
+        singleLine = true, textStyle = LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = action),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onAction() }, onDone = { onAction() }),
+        decorationBox = { field ->
+            Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(14.dp)).height(44.dp).padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).padding(end = 8.dp)) {
+                    if (value.isEmpty()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1)
+                    field()
+                }
+                trailing()
+            }
+        })
+}
+
+/** Below this width (a third of a split, a pop-up window) the step arrows take their own row. */
 internal val FIND_BAR_NARROW_WIDTH = 300.dp
 
 /** Match case, whole word and regular expression, as on the desktop find bars. */
@@ -1733,7 +1760,7 @@ internal fun FindOptionsButton() {
     var open by remember { mutableStateOf(false) }
     val on = FindOptions.matchCase || FindOptions.wholeWord || FindOptions.regex
     Box {
-        IconButton({ open = true }) {
+        IconButton({ open = true }, Modifier.size(40.dp)) {
             Icon(Icons.Outlined.Tune, stringResource(R.string.find_options),
                 tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }

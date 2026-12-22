@@ -2013,9 +2013,10 @@ impl Render for Workspace {
                 self.window_title = title.into_owned();
             }
         }
-        // The zoom slider shows this tab's zoom, the one all tabs share.
+        // The zoom slider shows this tab's zoom, the one the window's tabs share.
         if let Some(view) = self.current().cloned() {
-            view.update(cx, |view, _| view.follow_zoom());
+            let id = window.window_handle().window_id();
+            view.update(cx, |view, _| view.follow_zoom(id));
         }
         if let Some(zoom) = self.current().map(|view| view.read(cx).shown_zoom()) {
             let shown = match self.zoom_slider.read(cx).value() {

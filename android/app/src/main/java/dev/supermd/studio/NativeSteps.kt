@@ -85,6 +85,10 @@ internal fun ReadStepFence(source: String, context: ReadContext, fallback: @Comp
     }
 }
 
+/** A deck as it stands in the page, for Live to lay over its source. */
+@Composable
+internal fun ReadStepDeck(deck: StepDeck, context: ReadContext) = StepDeckContent(deck, context, motion = context.motion)
+
 @Composable
 internal fun StepPresenter(request: StepPresentation, motion: Boolean, onClose: () -> Unit) {
     val view = LocalView.current
@@ -137,6 +141,8 @@ private fun StepDeckContent(
             if (!presenting && deck.intro.isNotEmpty()) ReadStepMarkdown(deck.intro, context)
             HorizontalPager(
                 state = pager,
+                // The neighbours are ready before a swipe reaches them.
+                beyondViewportPageCount = 1,
                 modifier = if (presenting) Modifier.weight(1f) else Modifier.heightIn(max = 560.dp),
                 verticalAlignment = Alignment.Top,
             ) { index ->

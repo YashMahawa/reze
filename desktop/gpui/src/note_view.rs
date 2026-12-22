@@ -446,6 +446,8 @@ pub struct NoteView {
     preview_zoom: Option<f32>,
     /// The shared zoom's change count this note has taken.
     zoom_generation: u64,
+    /// The window whose zoom this note follows, once it has been drawn.
+    zoom_window: Option<gpui::WindowId>,
     wheel_settle: Option<Task<()>>,
     /// A discrete zoom step in flight: where it is going and when it last
     /// moved.
@@ -597,8 +599,9 @@ impl NoteView {
             workspace_root: None,
             autosave: None,
             disk: None,
-            zoom: crate::zoom::shared().0,
-            zoom_generation: crate::zoom::shared().1,
+            zoom: crate::zoom::last(),
+            zoom_generation: 0,
+            zoom_window: None,
             preview_zoom: None,
             wheel_settle: None,
             zoom_glide: None,
@@ -2230,28 +2233,34 @@ impl NoteView {
         window.request_animation_frame();
     }
 
-    /// Settle on `zoom` and share it: every tab and window shows it, and it
-    /// is saved 700 ms after the last change (GTK's `zoom::shared`). A
+    /// Settle on `zoom` and share it: every tab of this window shows it, and
+    /// it is saved 700 ms after the last change (GTK's `zoom::shared`). A
     /// presented slide keeps its own.
     fn commit_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
         self.zoom = zoom;
         if self.presenter_owner.is_some() {
             return;
         }
-        let Some(count) = crate::zoom::share(zoom) else { return };
+        let Some(window) = self.zoom_window else { return };
+        let Some((count, change)) = crate::zoom::share(window, zoom) else { return };
         self.zoom_generation = count;
         cx.refresh_windows();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(Duration::from_millis(700)).await;
-            cx.update(|_| crate::zoom::save_if_still(count));
+            cx.update(|_| crate::zoom::save_if_still(change));
         })
         .detach();
     }
 
-    /// Take the zoom another tab or window settled on since this one looked.
-    pub fn follow_zoom(&mut self) {
-        let (zoom, count) = crate::zoom::shared();
-        if count != self.zoom_generation && self.presenter_owner.is_none() && self.preview_zoom.is_none() {
+    /// Take the zoom another tab of `window` settled on since this one
+    /// looked, or the window's own on arriving in it.
+    pub fn follow_zoom(&mut self, window: gpui::WindowId) {
+        if self.presenter_owner.is_some() || self.preview_zoom.is_some() {
+            return;
+        }
+        let (zoom, count) = crate::zoom::shared(window);
+        if self.zoom_window != Some(window) || count != self.zoom_generation {
+            self.zoom_window = Some(window);
             self.zoom_generation = count;
             self.zoom = zoom;
         }
@@ -4607,7 +4616,7 @@ impl Element for PageElement {
             }
             view.settle_slide(kind, window, _cx);
             view.advance_zoom_glide(window, _cx);
-            view.follow_zoom();
+            view.follow_zoom(window.window_handle().window_id());
             let pane_width = f32::from(bounds.size.width);
             let auto_fit = view.presenter_owner.is_some() && view.fit_presenter;
             if auto_fit {

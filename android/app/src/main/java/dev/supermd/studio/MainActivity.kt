@@ -600,7 +600,12 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
     val nativeSurface = nativeRead || nativeEditor
     var sourceEditor by remember { mutableStateOf<NativeSourceEditor?>(null) }
     val readingOffsets = rememberSaveable { android.os.Bundle() }
-    val initialReadingOffset = if (state.restorePosition) readingOffsets.getInt(state.active.id) else 0
+    // Switching Live, Source and Read keeps the place whatever the setting,
+    // which is only about where a note opens.
+    val shownNote = remember { arrayOf("") }
+    val restorePlace = state.restorePosition || shownNote[0] == state.active.id
+    val initialReadingOffset = if (restorePlace) readingOffsets.getInt(state.active.id) else 0
+    SideEffect { shownNote[0] = state.active.id }
     LaunchedEffect(state.tabs) {
         val openIds = state.tabs.mapTo(HashSet()) { it.id }
         readingOffsets.keySet().toList().filter { it !in openIds }.forEach(readingOffsets::remove)
@@ -1489,11 +1494,32 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 motion = motion, paper = palette.surface,
                             ))
                         }
+                        // Read's own step card, drawn by Compose over its source lines.
+                        val deckColors = rememberUpdatedState(palette)
+                        val deckType = rememberUpdatedState(MaterialTheme.typography to MaterialTheme.shapes)
+                        val deckFont = rememberUpdatedState(remember(state.font, state.customFonts) { readingFontFamily(state.font) { model.importedFontFile(it) } })
+                        val deckContext = rememberUpdatedState(ReadContext(
+                            maxOf(16f, state.size) * state.zoom / 100f, state.lineHeight, dark, palette.onSurface, palette.primary,
+                            { followLink.value(it) }, { asset -> runCatching { model.resolveReaderAsset(id, asset).second }.getOrNull() },
+                            { code -> PythonCellRunner.run(activity.application, scope, code) }, { viewer = it }, { peekLink.value(it) },
+                            { stepPresentation = it }, motion, imageMode = state.imageAppearance, svgMode = state.svgAppearance, paper = palette.surface,
+                        ))
                         AndroidView(
                             factory = { context ->
-                                NativeLiveEditor(context, { edit(id, it) }, { source ->
+                                LiveHost(NativeLiveEditor(context, { edit(id, it) }, { source ->
                                     runCatching { model.resolveReaderAsset(id, source).second }.getOrNull()
                                 }, assetScope = id).apply {
+                                    deckViews = { deck ->
+                                        androidx.compose.ui.platform.ComposeView(context).apply {
+                                            setContent {
+                                                MaterialExpressiveTheme(colorScheme = deckColors.value, typography = deckType.value.first, shapes = deckType.value.second) {
+                                                    androidx.compose.material3.ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = deckFont.value, color = deckColors.value.onSurface)) {
+                                                        ReadStepDeck(deck, deckContext.value)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     setOnKeyListener { _, _, event -> activity.handleShortcut(event) }
                                     setOnDragListener(ExternalDropDragController { handleExternalDrop.value(it) })
                                     setOnFocusChangeListener { view, focused -> model.editorFocus(focused); if (!focused) hideKeyboard(view) }
@@ -1504,13 +1530,15 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     onOpenPicture = { openViewer.value(it) }
                                     onOpenLink = { followLink.value(it) }
                                     onOpenSteps = { openSteps.value(it) }
-                                    this.initialReadingOffset = if (state.restorePosition) readingOffsets.getInt(id).coerceAtMost(state.active.content.length) else null
+                                    this.initialReadingOffset = if (restorePlace) readingOffsets.getInt(id).coerceAtMost(state.active.content.length) else null
                                     onReadingOffsetChanged = { offset -> onOffset.value(offset) }
                                     sourceEditor = this
-                                }
+                                })
                             },
                             modifier = Modifier.fillMaxSize().liftedUnder(if (chromeShown) 0 else chromeHeight),
-                            update = { editor ->
+                            update = { host ->
+                                val editor = host.editor
+                                editor.tapEdits = !state.fullscreen
                                 editor.liftBy(if (chromeShown) 0 else chromeHeight)
                                 editor.youtubeCards = state.youtubeCards
                                 editor.repairPastes = state.latexAutofix
@@ -1520,8 +1548,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 editor.useReadingFont(NativeLiveEditor.readingTypeface(editor.context, state.font) { model.importedFontFile(it) })
                                 editor.bind(state.active.content, palette.onSurface.toArgb(), liveSize, state.lineHeight, chromeHeight + gutter, gutter)
                             },
-                            onRelease = { editor ->
-                                if (sourceEditor === editor) {
+                            onRelease = { host ->
+                                if (sourceEditor === host.editor) {
                                     sourceEditor = null
                                     model.editorFocus(false)
                                 }
@@ -1545,7 +1573,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     onPasteImage = { uri, _ -> pasteImage.value(uri) }
                                     onTrigger = { kind, at -> editorTrigger.value(kind, at) }
                                     onPeekLink = { peekLink.value(it) }
-                                    this.initialReadingOffset = if (state.restorePosition) readingOffsets.getInt(id).coerceAtMost(state.active.content.length) else null
+                                    this.initialReadingOffset = if (restorePlace) readingOffsets.getInt(id).coerceAtMost(state.active.content.length) else null
                                     onReadingOffsetChanged = { offset -> onOffset.value(offset) }
                                     sourceEditor = this
                                 }

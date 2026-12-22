@@ -1,6 +1,8 @@
 //! The reading zoom's range, keyboard steps and percentage field, as GTK's
 //! `zoom.rs` has them. Zoom here is a factor (1.0 = 100 %).
 
+use gpui::WindowId;
+
 /// GTK's `MIN` and `MAX` (40 % and 300 %).
 pub const MIN: f32 = 0.4;
 pub const MAX: f32 = 3.0;
@@ -105,15 +107,16 @@ fn from_saved(value: Option<f64>) -> f32 {
 }
 
 thread_local! {
-    /// The one reading zoom and how often it has changed (GTK's `shared`
-    /// adjustment).
-    static SHARED: std::cell::Cell<Option<(f32, u64)>> = const { std::cell::Cell::new(None) };
+    /// Each window's reading zoom and how often it has changed: GTK's shared
+    /// adjustment, one a window.
+    static WINDOWS: std::cell::RefCell<std::collections::HashMap<WindowId, (f32, u64)>> = Default::default();
+    /// The zoom last settled on anywhere: what a new window opens at, and
+    /// what is saved, with its change count.
+    static LAST: std::cell::Cell<Option<(f32, u64)>> = const { std::cell::Cell::new(None) };
 }
 
-/// The zoom every note shows, and its change count: a note takes the zoom
-/// again only when the count moved.
-pub fn shared() -> (f32, u64) {
-    SHARED.with(|slot| {
+fn last_change() -> (f32, u64) {
+    LAST.with(|slot| {
         slot.get().unwrap_or_else(|| {
             // Tests never read the writer's own settings.
             let saved = if cfg!(test) { None } else { crate::theme::load()[KEY].as_f64() };
@@ -124,21 +127,36 @@ pub fn shared() -> (f32, u64) {
     })
 }
 
-/// A note settled on `zoom`: the others follow. The new change count, or
-/// `None` when it was the zoom already.
-pub fn share(zoom: f32) -> Option<u64> {
-    let (current, count) = shared();
+/// The zoom a note starts at, before it knows its window.
+pub fn last() -> f32 {
+    last_change().0
+}
+
+/// The zoom every note in `window` shows, and its change count: a note takes
+/// the zoom again only when the count moved.
+pub fn shared(window: WindowId) -> (f32, u64) {
+    let first = (last(), 0);
+    WINDOWS.with(|all| *all.borrow_mut().entry(window).or_insert(first))
+}
+
+/// A note in `window` settled on `zoom`: its other tabs follow. The window's
+/// new change count and the one to save by, or `None` when it was the zoom
+/// already.
+pub fn share(window: WindowId, zoom: f32) -> Option<(u64, u64)> {
+    let (current, count) = shared(window);
     if (current - zoom).abs() < 0.0005 {
         return None;
     }
-    SHARED.with(|slot| slot.set(Some((zoom, count + 1))));
-    Some(count + 1)
+    WINDOWS.with(|all| all.borrow_mut().insert(window, (zoom, count + 1)));
+    let change = last_change().1 + 1;
+    LAST.with(|slot| slot.set(Some((zoom, change))));
+    Some((count + 1, change))
 }
 
-/// Write the zoom out, unless it has changed again since change `count`.
-pub fn save_if_still(count: u64) {
-    let (zoom, now) = shared();
-    if now == count && !cfg!(test) {
+/// Write the zoom out, unless one has changed again since `change`.
+pub fn save_if_still(change: u64) {
+    let (zoom, now) = last_change();
+    if now == change && !cfg!(test) {
         let percent = (f64::from(zoom) * 1000.0).round() / 10.0;
         if let Err(error) = crate::theme::save(KEY, serde_json::json!(percent)) {
             log::warn!("could not keep the zoom: {error}");
@@ -151,14 +169,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_zoom_is_shared_and_read_as_gtk_saves_it() {
+    fn a_window_keeps_its_own_zoom_and_it_is_read_as_gtk_saves_it() {
         assert_eq!(from_saved(Some(125.0)), 1.25);
         assert_eq!(from_saved(Some(20.0)), 1.0);
         assert_eq!(from_saved(None), 1.0);
-        let (_, before) = shared();
-        assert_eq!(share(1.5), Some(before + 1));
-        assert_eq!(share(1.5), None);
-        assert_eq!(shared(), (1.5, before + 1));
+        let (one, two) = (WindowId::from(1), WindowId::from(2));
+        let (_, before) = shared(one);
+        let (start, _) = shared(two);
+        assert_eq!(share(one, 1.5).map(|(count, _)| count), Some(before + 1));
+        assert_eq!(share(one, 1.5), None);
+        assert_eq!(shared(one), (1.5, before + 1));
+        assert_eq!(shared(two).0, start);
+        assert_eq!(shared(WindowId::from(3)).0, 1.5);
     }
 
     #[test]
