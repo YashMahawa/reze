@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "Algunas carpetas no se pudieron medir por completo.",
  "Cached previews and thumbnails: {size}": "Vistas previas y miniaturas en caché: {size}",
  "Cached previews and thumbnails": "Vistas previas y miniaturas en caché",
- "Add the tunnel’s hostname and token below.": "Añade abajo el nombre de host y el token del túnel."
+ "Add the tunnel’s hostname and token below.": "Añade abajo el nombre de host y el token del túnel.",
+ "The download does not match its signed checksum and was deleted.": "La descarga no coincide con su suma de comprobación firmada y se ha eliminado.",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "Esta copia se actualiza sola: Reze descarga la versión nueva, comprueba su firma y la coloca en su sitio.",
+ "Download progress": "Progreso de la descarga",
+ "Resume download": "Reanudar descarga",
+ "Pause download": "Pausar descarga",
+ "Download of Reze {latest} paused.": "Descarga de Reze {latest} en pausa."
 }

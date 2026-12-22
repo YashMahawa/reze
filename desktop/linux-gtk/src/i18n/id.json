@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "Beberapa folder tidak dapat diukur sepenuhnya.",
  "Cached previews and thumbnails: {size}": "Pratinjau dan gambar mini dalam cache: {size}",
  "Cached previews and thumbnails": "Pratinjau dan gambar mini dalam cache",
- "Add the tunnel’s hostname and token below.": "Tambahkan nama host dan token tunnel di bawah."
+ "Add the tunnel’s hostname and token below.": "Tambahkan nama host dan token tunnel di bawah.",
+ "The download does not match its signed checksum and was deleted.": "Unduhan tidak cocok dengan checksum bertanda tangannya sehingga dihapus.",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "Salinan ini memperbarui dirinya sendiri: Reze mengunduh versi baru, memeriksa tanda tangannya, lalu memasangnya.",
+ "Download progress": "Kemajuan unduhan",
+ "Resume download": "Lanjutkan unduhan",
+ "Pause download": "Jeda unduhan",
+ "Download of Reze {latest} paused.": "Unduhan Reze {latest} dijeda."
 }

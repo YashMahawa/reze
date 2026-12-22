@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "部分資料夾未能完整計算。",
  "Cached previews and thumbnails: {size}": "快取的預覽和縮圖：{size}",
  "Cached previews and thumbnails": "快取的預覽和縮圖",
- "Add the tunnel’s hostname and token below.": "在下方新增通道的主機名稱和權杖。"
+ "Add the tunnel’s hostname and token below.": "在下方新增通道的主機名稱和權杖。",
+ "The download does not match its signed checksum and was deleted.": "下載內容與簽署的總和檢查碼不符，已刪除。",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "此副本可自行更新：Reze 下載新版本、驗證簽章並完成替換。",
+ "Download progress": "下載進度",
+ "Resume download": "繼續下載",
+ "Pause download": "暫停下載",
+ "Download of Reze {latest} paused.": "Reze {latest} 下載已暫停。"
 }

@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "Некоторые папки не удалось подсчитать полностью.",
  "Cached previews and thumbnails: {size}": "Кэш превью и миниатюр: {size}",
  "Cached previews and thumbnails": "Кэш превью и миниатюр",
- "Add the tunnel’s hostname and token below.": "Укажите ниже имя хоста и токен туннеля."
+ "Add the tunnel’s hostname and token below.": "Укажите ниже имя хоста и токен туннеля.",
+ "The download does not match its signed checksum and was deleted.": "Загрузка не совпала с подписанной контрольной суммой и удалена.",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "Эта копия обновляется сама: Reze загружает новую версию, проверяет подпись и устанавливает её.",
+ "Download progress": "Ход загрузки",
+ "Resume download": "Продолжить загрузку",
+ "Pause download": "Приостановить загрузку",
+ "Download of Reze {latest} paused.": "Загрузка Reze {latest} приостановлена."
 }

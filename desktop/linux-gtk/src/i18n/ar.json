@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "تعذّر قياس بعض المجلدات بالكامل.",
  "Cached previews and thumbnails: {size}": "المعاينات والصور المصغّرة المخزّنة: {size}",
  "Cached previews and thumbnails": "المعاينات والصور المصغّرة المخزّنة",
- "Add the tunnel’s hostname and token below.": "أضف اسم المضيف الخاص بالنفق ورمزه أدناه."
+ "Add the tunnel’s hostname and token below.": "أضف اسم المضيف الخاص بالنفق ورمزه أدناه.",
+ "The download does not match its signed checksum and was deleted.": "لم يطابق التنزيل المجموع الاختباري الموقّع فحُذف.",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "تحدّث هذه النسخة نفسها: ينزّل Reze الإصدار الجديد ويتحقق من توقيعه ويضعه في مكانه.",
+ "Download progress": "تقدّم التنزيل",
+ "Resume download": "استئناف التنزيل",
+ "Pause download": "إيقاف التنزيل مؤقتًا",
+ "Download of Reze {latest} paused.": "تنزيل Reze {latest} متوقف مؤقتًا."
 }

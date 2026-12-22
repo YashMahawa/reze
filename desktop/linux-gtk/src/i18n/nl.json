@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "Sommige mappen konden niet volledig worden gemeten.",
  "Cached previews and thumbnails: {size}": "Gecachte voorbeelden en miniaturen: {size}",
  "Cached previews and thumbnails": "Gecachte voorbeelden en miniaturen",
- "Add the tunnel’s hostname and token below.": "Voeg hieronder de hostnaam en het token van de tunnel toe."
+ "Add the tunnel’s hostname and token below.": "Voeg hieronder de hostnaam en het token van de tunnel toe.",
+ "The download does not match its signed checksum and was deleted.": "De download kwam niet overeen met de ondertekende controlesom en is verwijderd.",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "Deze kopie werkt zichzelf bij: Reze downloadt de nieuwe versie, controleert de handtekening en zet die op zijn plaats.",
+ "Download progress": "Downloadvoortgang",
+ "Resume download": "Download hervatten",
+ "Pause download": "Download pauzeren",
+ "Download of Reze {latest} paused.": "Download van Reze {latest} gepauzeerd."
 }

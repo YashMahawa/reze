@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "Bazı klasörler tam olarak ölçülemedi.",
  "Cached previews and thumbnails: {size}": "Önbellekteki önizlemeler ve küçük resimler: {size}",
  "Cached previews and thumbnails": "Önbellekteki önizlemeler ve küçük resimler",
- "Add the tunnel’s hostname and token below.": "Tünelin ana bilgisayar adını ve belirtecini aşağıya ekleyin."
+ "Add the tunnel’s hostname and token below.": "Tünelin ana bilgisayar adını ve belirtecini aşağıya ekleyin.",
+ "The download does not match its signed checksum and was deleted.": "İndirilen dosya imzalı sağlama toplamıyla eşleşmediği için silindi.",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "Bu kopya kendini günceller: Reze yeni sürümü indirir, imzasını denetler ve yerine koyar.",
+ "Download progress": "İndirme ilerlemesi",
+ "Resume download": "İndirmeyi sürdür",
+ "Pause download": "İndirmeyi duraklat",
+ "Download of Reze {latest} paused.": "Reze {latest} indirmesi duraklatıldı."
 }

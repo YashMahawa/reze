@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "Деякі теки не вдалося підрахувати повністю.",
  "Cached previews and thumbnails: {size}": "Кеш попередніх переглядів і мініатюр: {size}",
  "Cached previews and thumbnails": "Кеш попередніх переглядів і мініатюр",
- "Add the tunnel’s hostname and token below.": "Вкажіть нижче ім’я хоста й токен тунелю."
+ "Add the tunnel’s hostname and token below.": "Вкажіть нижче ім’я хоста й токен тунелю.",
+ "The download does not match its signed checksum and was deleted.": "Завантаження не збіглося з підписаною контрольною сумою, тому його видалено.",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "Ця копія оновлюється сама: Reze завантажує нову версію, перевіряє підпис і встановлює її.",
+ "Download progress": "Перебіг завантаження",
+ "Resume download": "Продовжити завантаження",
+ "Pause download": "Призупинити завантаження",
+ "Download of Reze {latest} paused.": "Завантаження Reze {latest} призупинено."
 }

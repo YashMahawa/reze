@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "Một số thư mục không thể đo đầy đủ.",
  "Cached previews and thumbnails: {size}": "Bản xem trước và hình thu nhỏ đã lưu đệm: {size}",
  "Cached previews and thumbnails": "Bản xem trước và hình thu nhỏ đã lưu đệm",
- "Add the tunnel’s hostname and token below.": "Thêm tên máy chủ và mã thông báo của đường hầm bên dưới."
+ "Add the tunnel’s hostname and token below.": "Thêm tên máy chủ và mã thông báo của đường hầm bên dưới.",
+ "The download does not match its signed checksum and was deleted.": "Tệp tải về không khớp với mã kiểm tra đã ký nên đã bị xóa.",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "Bản này tự cập nhật: Reze tải phiên bản mới, kiểm tra chữ ký rồi đưa vào đúng chỗ.",
+ "Download progress": "Tiến trình tải xuống",
+ "Resume download": "Tiếp tục tải",
+ "Pause download": "Tạm dừng tải",
+ "Download of Reze {latest} paused.": "Đã tạm dừng tải Reze {latest}."
 }

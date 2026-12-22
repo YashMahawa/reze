@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "일부 폴더는 완전히 측정하지 못했습니다.",
  "Cached previews and thumbnails: {size}": "캐시된 미리보기와 썸네일: {size}",
  "Cached previews and thumbnails": "캐시된 미리보기와 썸네일",
- "Add the tunnel’s hostname and token below.": "아래에 터널의 호스트 이름과 토큰을 추가하세요."
+ "Add the tunnel’s hostname and token below.": "아래에 터널의 호스트 이름과 토큰을 추가하세요.",
+ "The download does not match its signed checksum and was deleted.": "다운로드가 서명된 체크섬과 일치하지 않아 삭제했습니다.",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "이 사본은 스스로 업데이트합니다. Reze가 새 버전을 다운로드하고 서명을 확인한 뒤 교체합니다.",
+ "Download progress": "다운로드 진행률",
+ "Resume download": "다운로드 재개",
+ "Pause download": "다운로드 일시 중지",
+ "Download of Reze {latest} paused.": "Reze {latest} 다운로드가 일시 중지되었습니다."
 }

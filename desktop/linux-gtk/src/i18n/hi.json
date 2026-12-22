@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "कुछ फ़ोल्डर पूरी तरह नहीं मापे जा सके।",
  "Cached previews and thumbnails: {size}": "कैश किए गए प्रीव्यू और थंबनेल: {size}",
  "Cached previews and thumbnails": "कैश किए गए प्रीव्यू और थंबनेल",
- "Add the tunnel’s hostname and token below.": "नीचे टनल का होस्टनेम और टोकन जोड़ें।"
+ "Add the tunnel’s hostname and token below.": "नीचे टनल का होस्टनेम और टोकन जोड़ें।",
+ "The download does not match its signed checksum and was deleted.": "डाउनलोड अपने हस्ताक्षरित चेकसम से मेल नहीं खाया, इसलिए हटा दिया गया।",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "यह कॉपी खुद अपडेट होती है: Reze नया संस्करण डाउनलोड करता है, उसका हस्ताक्षर जाँचता है और उसे जगह पर रखता है।",
+ "Download progress": "डाउनलोड की प्रगति",
+ "Resume download": "डाउनलोड फिर शुरू करें",
+ "Pause download": "डाउनलोड रोकें",
+ "Download of Reze {latest} paused.": "Reze {latest} का डाउनलोड रुका हुआ है।"
 }

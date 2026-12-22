@@ -787,5 +787,11 @@
  "Some folders could not be measured fully.": "一部のフォルダーは完全には計測できませんでした。",
  "Cached previews and thumbnails: {size}": "キャッシュされたプレビューとサムネイル: {size}",
  "Cached previews and thumbnails": "キャッシュされたプレビューとサムネイル",
- "Add the tunnel’s hostname and token below.": "下にトンネルのホスト名とトークンを入力してください。"
+ "Add the tunnel’s hostname and token below.": "下にトンネルのホスト名とトークンを入力してください。",
+ "The download does not match its signed checksum and was deleted.": "ダウンロードが署名付きチェックサムと一致しないため削除しました。",
+ "This copy updates itself: Reze downloads the new version, checks its signature and puts it in place.": "このコピーは自分で更新します。Reze が新しいバージョンをダウンロードし、署名を確認して置き換えます。",
+ "Download progress": "ダウンロードの進行状況",
+ "Resume download": "ダウンロードを再開",
+ "Pause download": "ダウンロードを一時停止",
+ "Download of Reze {latest} paused.": "Reze {latest} のダウンロードは一時停止中です。"
 }
