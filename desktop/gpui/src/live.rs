@@ -321,6 +321,13 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             base = cx.mono(0.88);
             paragraph.leading = 1.5;
         }
+        // A callout's title takes its colour (formulas in it too).
+        if flavor == Flavor::Live && line_spans.iter().any(|s| s.style == LiveStyle::CalloutTitle) {
+            let card = card_ranges.iter().find(|(r, _)| r.start <= line.start && line.start < r.end.max(r.start + 1)).map(|(_, c)| *c);
+            if let Some(CardKind::Callout { accent, .. }) = card.map(|c| &page.cards[c].kind) {
+                base.color = *accent;
+            }
+        }
         for span in &line_spans {
             match span.style {
                 LiveStyle::Heading(level) => {
