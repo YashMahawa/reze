@@ -15,7 +15,7 @@ use smd_document::table_layout::{table_column_widths, ColumnMeasure};
 pub enum CardKind {
     /// A callout: its accent, icon (an SVG string) and title-less body.
     /// `icon_size`: GTK's `.callout-title::before`, 1.15em of the 0.89em title.
-    Callout { accent: Hsla, icon: Option<&'static str>, icon_size: f32 },
+    Callout { accent: Hsla, icon: Option<&'static str>, icon_size: f32, tight: bool },
     /// A plain quote, drawn as a muted callout without an icon.
     Quote { accent: Hsla },
     /// A code block's well.
@@ -756,11 +756,16 @@ pub struct PageLayout {
 }
 
 pub const CARD_PAD: f32 = 16.0;
+/// How far a callout's or quote's text sits inside its box (GTK's 24 px
+/// margin), so the box lines up with the reading column.
+pub const CALLOUT_INSET: f32 = 24.0;
 
 /// A card's padding above and below its content: GTK's `close_callout`
 /// (13 and 14 px, plus the callout's last child's .3em), else `CARD_PAD`.
 pub fn card_pads(kind: &CardKind, k: f32) -> (f32, f32) {
     match kind {
+        // Live's lines bring their own space, so its box closes sooner.
+        CardKind::Callout { tight: true, .. } => (13.0 * k, 6.0 * k),
         CardKind::Callout { icon_size, .. } => (13.0 * k, 14.0 * k + 0.3 * icon_size / (1.15 * 0.89)),
         CardKind::Quote { .. } => (13.0 * k, 14.0 * k),
         _ => (CARD_PAD * k, CARD_PAD * k),
@@ -776,18 +781,11 @@ pub fn callout_icon_size(em: f32) -> f32 {
     1.15 * 0.89 * em
 }
 
-/// How far past the text's edge a callout's icon starts: a part of the icon,
-/// so that it magnifies with the page.
-pub fn callout_icon_offset(icon_size: f32) -> f32 {
-    0.43 * icon_size
-}
-
-/// Where a callout's title starts after its icon: the icon's offset, the icon
-/// and GTK's .5em gap. All of it scales with the text, so a zoom preview and
-/// the settled page put the title in the same place.
+/// Where a callout's title starts after its icon, which stands at the text's
+/// edge (GTK's 1.65em of the title's 0.89em). It scales with the text, so a
+/// zoom preview and the settled page put the title in the same place.
 pub fn callout_title_inset(em: f32) -> f32 {
-    let icon = callout_icon_size(em);
-    callout_icon_offset(icon) + icon + 0.5 * 0.89 * em
+    1.65 * 0.89 * em
 }
 
 impl Page {
@@ -900,7 +898,11 @@ impl Page {
             let (pad_top, pad_bottom) = card_pads(&self.cards[card].kind, k);
             let top = out.items[first].y - pad_top;
             let bottom = out.items[last].y + out.items[last].height + pad_bottom;
-            let left = (min_left - CARD_PAD * k).max(0.0);
+            let side = match self.cards[card].kind {
+                CardKind::Callout { .. } | CardKind::Quote { .. } => CALLOUT_INSET,
+                _ => CARD_PAD,
+            };
+            let left = (min_left - side * k).max(0.0);
             let right_margin = (min_right - CARD_PAD * k).max(0.0);
             out.cards.push((card, left, top, (width - left - right_margin).max(0.0), bottom - top));
         }
@@ -1642,7 +1644,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
         let card = &page.cards[*card];
         let bounds = Bounds::new(at(*x, *y), size(px(*w), px(*h)));
         match &card.kind {
-            CardKind::Callout { accent, icon, icon_size } => {
+            CardKind::Callout { accent, icon, icon_size, .. } => {
                 window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(Hsla { a: 0.36, ..*accent }));
                 paint_callout_bar(bounds, *accent, window);
                 if let Some(svg) = icon {
@@ -1662,8 +1664,9 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                         let top = first_y + (line_h - side) / 2.0 + 0.5;
                         // A right-to-left title starts at the right: its icon mirrors.
                         let left = match title {
-                            Some((paragraph, item_x, item_width)) if paragraph.rtl => item_x + item_width - (x + CARD_PAD * page.k() + callout_icon_offset(side) - item_x) - side,
-                            _ => x + CARD_PAD * page.k() + callout_icon_offset(side),
+                            Some((paragraph, item_x, item_width)) if paragraph.rtl => item_x + item_width - side,
+                            Some((_, item_x, _)) => item_x,
+                            None => x + CALLOUT_INSET * page.k(),
                         };
                         let icon_bounds = Bounds::new(at(left, top), size(px(side), px(side)));
                         let _ = window.paint_image(icon_bounds, icon_bounds, Default::default(), image, 0, false);
@@ -2163,7 +2166,7 @@ fn long_decks_scrub_to_nearest_step_and_clamp_outside() {
 fn callouts_and_quotes_take_gtk_padding() {
     let ink: Hsla = gpui::black();
     let em = 18.0;
-    let (top, bottom) = card_pads(&CardKind::Callout { accent: ink, icon: None, icon_size: callout_icon_size(em) }, 1.0);
+    let (top, bottom) = card_pads(&CardKind::Callout { accent: ink, icon: None, icon_size: callout_icon_size(em), tight: false }, 1.0);
     assert_eq!(top, 13.0);
     assert!((bottom - (14.0 + 0.3 * em)).abs() < 1e-4);
     assert_eq!(card_pads(&CardKind::Quote { accent: ink }, 1.0), (13.0, 14.0));

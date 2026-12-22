@@ -523,7 +523,7 @@ mod tests {
 
     fn card_name(card: &Card) -> String {
         let kind = match &card.kind {
-            CardKind::Callout { accent, icon, icon_size } => format!("callout {accent:?} {} {icon_size}", icon.is_some()),
+            CardKind::Callout { accent, icon, icon_size, tight } => format!("callout {accent:?} {} {icon_size} {tight}", icon.is_some()),
             CardKind::Quote { accent } => format!("quote {accent:?}"),
             CardKind::Code { fill, border } => format!("code {fill:?} {border:?}"),
             CardKind::Properties { fill, border } => format!("properties {fill:?} {border:?}"),

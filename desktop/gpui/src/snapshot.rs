@@ -164,7 +164,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
         let card = &page.cards[*card];
         let x = x + offset;
         match &card.kind {
-            CardKind::Callout { accent, icon, icon_size } => {
+            CardKind::Callout { accent, icon, icon_size, .. } => {
                 rect(&mut svg, x, *y, *w, *h, card.fill, 14.0);
                 let (stroke, _) = color(*accent);
                 let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="14" fill="none" stroke="{stroke}" stroke-opacity="0.36"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
@@ -177,7 +177,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                         _ => None,
                     }).map_or(*icon_size * 1.5, |line| line.height);
                     let top = first.map_or(y + crate::page::CARD_PAD, |item| item.y) + (line - *icon_size) / 2.0 + 0.5;
-                    image(&mut svg, x + crate::page::CARD_PAD + crate::page::callout_icon_offset(*icon_size), top, *icon_size, *icon_size, &picture);
+                    image(&mut svg, first.map_or(x + crate::page::CALLOUT_INSET, |item| item.x + offset), top, *icon_size, *icon_size, &picture);
                 }
             }
             CardKind::Quote { accent } => {

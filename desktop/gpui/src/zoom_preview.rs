@@ -225,7 +225,7 @@ fn horizontal(page: &Page) -> Vec<f32> {
         }
     }
     out.extend(page.cards.iter().filter_map(|card| match card.kind {
-        crate::page::CardKind::Callout { icon_size, .. } => Some(crate::page::callout_icon_offset(icon_size) + icon_size),
+        crate::page::CardKind::Callout { icon_size, .. } => Some(icon_size),
         _ => None,
     }));
     out

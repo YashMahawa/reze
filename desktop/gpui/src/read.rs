@@ -686,7 +686,7 @@ impl Builder<'_, '_> {
             // steps in again, so it sits within its parent's padding.
             let nested = card_nesting(&self.page.cards, card) as f32;
             let k = self.cx.zoom;
-            item.left += 22.0 * k * (1.0 + nested) + self.quote_inset;
+            item.left += crate::page::CALLOUT_INSET * k * (1.0 + nested) + self.quote_inset;
             item.right += (8.0 + NESTED_CARD_RIGHT * nested) * k;
         }
         self.page.items.push(item);
@@ -792,7 +792,7 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
         if let Some(kind) = &block.callout_start {
             let accent = callout_accent(builder.cx.palette, kind);
             let fill = callout_fill(builder.cx.palette, accent);
-            builder.page.cards.push(Card { kind: CardKind::Callout { accent, icon: Some(callout_icon(kind)), icon_size: crate::page::callout_icon_size(builder.cx.size) }, fill, parent: base });
+            builder.page.cards.push(Card { kind: CardKind::Callout { accent, icon: Some(callout_icon(kind)), icon_size: crate::page::callout_icon_size(builder.cx.size), tight: false }, fill, parent: base });
             builder.card = Some(builder.page.cards.len() - 1);
             builder.callout_title = true;
         } else if block.quote_depth > 0 && builder.card == base {
@@ -2249,7 +2249,7 @@ fn nested_cards_and_quotes_step_in_within_their_parent() {
     let ink: Hsla = gpui::black();
     let card = |kind: CardKind, parent: Option<usize>| Card { kind, fill: ink, parent };
     let cards = vec![
-        card(CardKind::Callout { accent: ink, icon: None, icon_size: 0.0 }, None),
+        card(CardKind::Callout { accent: ink, icon: None, icon_size: 0.0, tight: false }, None),
         card(CardKind::Code { fill: ink, border: ink }, Some(0)),
         card(CardKind::StepDeck { fill: ink, border: ink }, None),
         card(CardKind::Quote { accent: ink }, Some(2)),

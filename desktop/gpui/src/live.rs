@@ -180,7 +180,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         match decoration {
             LiveDecoration::Callout(range, kind) => {
                 let accent = callout_accent(palette, kind);
-                page.cards.push(Card { kind: CardKind::Callout { accent, icon: (flavor == Flavor::Live).then(|| read::callout_icon(kind)), icon_size: crate::page::callout_icon_size(cx.size) }, fill: read::callout_fill(palette, accent), parent: None });
+                page.cards.push(Card { kind: CardKind::Callout { accent, icon: (flavor == Flavor::Live).then(|| read::callout_icon(kind)), icon_size: crate::page::callout_icon_size(cx.size), tight: flavor == Flavor::Live }, fill: read::callout_fill(palette, accent), parent: None });
                 card_ranges.push((range.clone(), page.cards.len() - 1));
             }
             LiveDecoration::Quote(range) => {
@@ -311,7 +311,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     }
                     item.card = card_ranges.iter().find(|(r, _)| r.start <= line.start && r.end >= line.start).map(|(_, c)| *c);
                     if item.card.is_some() {
-                        item.left = 22.0 * k;
+                        item.left = crate::page::CALLOUT_INSET * k;
                     }
                     page.items.push(item);
                     // The rest of the widget's last line is skipped with it.
@@ -548,6 +548,9 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         // A callout's title line leaves room for its icon.
         if flavor == Flavor::Live && line_spans.iter().any(|s| s.style == LiveStyle::CalloutTitle) {
             paragraph.first_indent = crate::page::callout_title_inset(em);
+            let title = 0.89 * em / k;
+            paragraph.leading = read::natural_leading(title);
+            below = (em / k * (cx.leading - 1.0) - 4.0).max(0.0) / 2.0 * k;
         }
         // Keep the newline addressable for hit testing. Reveal the original
         // line boundaries at the caret, just as we reveal Markdown markers.
@@ -575,7 +578,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         }
         item.card = card_ranges.iter().find(|(r, _)| r.start <= line.start && line.start < r.end.max(r.start + 1)).map(|(_, c)| *c);
         if item.card.is_some() {
-            item.left += 22.0 * k;
+            item.left += crate::page::CALLOUT_INSET * k;
             item.right += 8.0 * k;
         }
         if flavor == Flavor::Live && heading_rules.iter().any(|r| r.start <= line.start && r.end >= line.end) {
