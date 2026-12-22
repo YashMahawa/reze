@@ -74,7 +74,21 @@ internal object Pictures {
 
     fun cached(key: String): Drawn? = cache.get(key)
 
-    fun store(key: String, drawn: Drawn) { cache.put(key, drawn) }
+    fun store(key: String, drawn: Drawn) { keep(key, drawn) }
+
+    /** What was drawn while the page was magnified, up to nine times the pixels it needs at 100%. */
+    private val zoomed = HashSet<String>()
+    @Volatile private var magnified = false
+    private fun keep(key: String, drawn: Drawn) {
+        cache.put(key, drawn)
+        if (magnified) synchronized(zoomed) { zoomed += key }
+    }
+
+    /** The page is [on] a zoom above 100%, or back from one: its large drawings are let go. */
+    fun magnify(on: Boolean) {
+        magnified = on
+        if (!on) synchronized(zoomed) { zoomed.toList().also { zoomed.clear() } }.forEach(cache::remove)
+    }
 
     /** Drops every drawn picture (a note closed: the open ones redraw what they show). */
     fun evictAll() = cache.evictAll()
@@ -110,7 +124,7 @@ internal object Pictures {
                         missing.forEachIndexed { slot, position ->
                             val picture = batch.getOrNull(slot) ?: if (missing.size > 1) draw(listOf(position)).firstOrNull() else null
                             ensureActive()
-                            if (picture != null) cache.put(keys[position], picture)
+                            if (picture != null) keep(keys[position], picture)
                         }
                     }
                     positions.forEach { pictures[it] = cache.get(keys[it]) }
@@ -130,7 +144,7 @@ internal object Pictures {
         val key = "v|$mermaid|$dark|$width|$sharp|${source.hashCode()}|${source.length}"
         cache.get(key)?.let { return it }
         return withContext(worker) {
-            unpack(NativeRender.picture(source, mermaid, dark, width.toFloat(), density * sharp)).firstOrNull()?.also { cache.put(key, it) }
+            unpack(NativeRender.picture(source, mermaid, dark, width.toFloat(), density * sharp)).firstOrNull()?.also { keep(key, it) }
         }
     }
 
@@ -145,7 +159,7 @@ internal object Pictures {
         cache.get(key)?.let { return it }
         return withContext(worker) {
             // [sharp] as for [vector]: a zoomed page draws the diagram finer, not only wider.
-            unpack(NativeRender.themedDiagram(source, paper, accent, width.toFloat(), density * sharp)).firstOrNull()?.also { cache.put(key, it) }
+            unpack(NativeRender.themedDiagram(source, paper, accent, width.toFloat(), density * sharp)).firstOrNull()?.also { keep(key, it) }
         }
     }
 
@@ -164,7 +178,7 @@ internal object Pictures {
         cache.get(key)?.let { return it }
         return withContext(worker) {
             unpackOne(NativeRender.themedPicture(source, paper, ink, mode == "monochrome", width.toFloat(), density * sharp))
-                ?.also { cache.put(key, it) }
+                ?.also { keep(key, it) }
         }
     }
 
@@ -224,7 +238,7 @@ internal object Pictures {
                 val options = BitmapFactory.Options().apply { inSampleSize = sample }
                 open().use { BitmapFactory.decodeStream(it, null, options) }?.let { Drawn(it, 0f) }
             }
-            drawn?.also { cache.put(sized, it) }
+            drawn?.also { keep(sized, it) }
         }
     }
 
