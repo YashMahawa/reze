@@ -1275,7 +1275,13 @@ pub fn numbered_environment(tex: &str) -> bool {
 /// a tagged display equation shows its number at the margin, and a
 /// reference in prose becomes a link (`#eq-<label>`) to it.
 fn number_equations(blocks: &mut [Block]) {
-    let command = regex::Regex::new(r"\\(tag\*?|label)\s*\{([^{}]*)\}").unwrap();
+    use std::sync::LazyLock;
+    // Built once: every parse numbers its equations, a zoom parses each deck.
+    static COMMAND: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\\(tag\*?|label)\s*\{([^{}]*)\}").unwrap());
+    static REFERENCE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\\(eqref|ref)\s*\{([^{}]*)\}").unwrap());
+    let (command, reference) = (&*COMMAND, &*REFERENCE);
     let mut labels = std::collections::HashMap::new();
     let mut next = 1;
     for block in blocks.iter_mut() {
@@ -1306,7 +1312,6 @@ fn number_equations(blocks: &mut [Block]) {
     if labels.is_empty() {
         return;
     }
-    let reference = regex::Regex::new(r"\\(eqref|ref)\s*\{([^{}]*)\}").unwrap();
     for block in blocks.iter_mut() {
         if !block.runs.iter().any(|run| run.kind == RunKind::Text && run.target.is_none() && run.text.contains("ref")) {
             continue;
