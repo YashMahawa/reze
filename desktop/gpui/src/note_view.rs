@@ -1187,7 +1187,7 @@ impl NoteView {
         }
         sections.push(note);
         if menu.tools {
-            sections.retain(|rows| rows.iter().any(|(id, ..)| id.to_string().starts_with("ctx-table")));
+            sections.retain(|rows| rows.iter().any(|(id, ..)| id.to_string().starts_with("ctx-table") || id.to_string().starts_with("ctx-step")));
         }
 
         let mut list = gpui::div()

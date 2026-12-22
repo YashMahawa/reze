@@ -137,7 +137,8 @@ pub struct StepNav {
 
 /// GTK's `PICTURE_HEIGHT`: a card's pictures stop at 360px at 18px text.
 pub fn step_picture_height(em: f32) -> f32 {
-    360.0 * em / 18.0
+    // Nor taller than fits a card on this screen beside the step's title.
+    (360.0 * em / 18.0).min(crate::style::screen_height() * 0.36)
 }
 
 /// GTK's `INLINE_BESIDE`: a card puts a picture beside its text from here.
@@ -730,6 +731,8 @@ pub struct PageLayout {
     pub(crate) stretch: f32,
     /// Step decks whose step is taller than the card: it scrolls inside.
     pub(crate) scrolls: Vec<Scroller>,
+    /// Each deck's height uncapped, heading to controls: (deck, height).
+    pub(crate) full: Vec<(usize, f32)>,
 }
 
 /// The window a long step scrolls behind.
@@ -1765,11 +1768,6 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             }
             (Placed::StepHead(placed_head), ItemKind::StepHead(head)) => {
                 let rect = |r: (f32, f32, f32, f32)| Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));
-                let pill = rect(placed_head.pill);
-                window.paint_quad(gpui::fill(pill, head.pill).corner_radii(px(placed_head.pill.3 / 2.0)));
-                let line_height = px(head.font_size * 1.25);
-                let text_y = pill.origin.y + (pill.size.height - line_height) / 2.0;
-                let _ = placed_head.label.paint(point(pill.origin.x + (pill.size.width - placed_head.label.width) / 2.0, text_y), line_height, gpui::TextAlign::Left, None, window, cx);
                 let button = rect(placed_head.present);
                 window.paint_quad(gpui::fill(button, head.button).corner_radii(px(placed_head.present.2 / 2.0)));
                 let side = placed_head.present.2;
@@ -2000,6 +1998,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         shift: Default::default(),
         stretch: 0.0,
         scrolls: Vec::new(),
+        full: Vec::new(),
     };
     let mut page = Page::default();
     page.items = vec![Item::new(ItemKind::Text(Vec::new()), 0..20)];

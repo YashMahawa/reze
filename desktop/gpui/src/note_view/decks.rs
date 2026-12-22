@@ -88,8 +88,9 @@ impl Tracks {
             measured.tallest = track_height(measured.tallest, height, measured.steps.iter().map(|step| step.height));
             waiting |= measured.steps.iter().any(|step| step.waiting);
             // The card stays within the window: a longer step scrolls in it.
-            let cap = if presenting { f32::MAX } else { (view * 0.74).max(260.0) };
+            let cap = if presenting { f32::MAX } else { step_cap(view) };
             let offset = self.1.get(&(nav.deck, nav.current)).copied().unwrap_or(0.0);
+            layout.full.push((nav.deck, measured.tallest));
             fit_deck(page, layout, index, first, measured.tallest.min(cap), offset);
             self.0.insert(nav.deck, measured);
         }
@@ -109,7 +110,7 @@ fn a_deck_is_as_tall_as_its_tallest_step_and_never_shrinks() {
     assert_eq!(track_height(0.0, 400.0, [80.0].into_iter()), 400.0);
 }
 
-pub(crate) fn hold_heights(page: &Page, layout: &mut PageLayout, old: &PageLayout, first: usize, ratio: f32) {
+pub(crate) fn hold_heights(page: &Page, layout: &mut PageLayout, old: &PageLayout, first: usize, ratio: f32, view: f32) {
     let mut head = HashMap::new();
     for (index, item) in page.items.iter().enumerate() {
         if let ItemKind::StepHead(spec) = &item.kind {
@@ -118,10 +119,16 @@ pub(crate) fn hold_heights(page: &Page, layout: &mut PageLayout, old: &PageLayou
         let ItemKind::StepNav(nav) = &item.kind else { continue };
         let Some(start) = head.remove(&nav.deck) else { continue };
         let Some(rule) = index.checked_sub(1).filter(|&rule| rule > start) else { continue };
-        let (Some(top), Some(bottom)) = (old.items.get(first + start), old.items.get(first + rule)) else { continue };
+        let Some(&(_, full)) = old.full.iter().find(|(deck, _)| *deck == nav.deck) else { continue };
         let offset = old.scrolls.iter().find(|s| s.deck == nav.deck).map_or(0.0, |s| s.offset * ratio);
-        fit_deck(page, layout, index, start, (bottom.y - top.y) * ratio, offset);
+        // As the settled page will: magnified, but never past the window.
+        fit_deck(page, layout, index, start, (full * ratio).min(step_cap(view)), offset);
     }
+}
+
+/// The tallest a deck grows in a pane `view` tall.
+fn step_cap(view: f32) -> f32 {
+    (view * 0.74).max(260.0)
 }
 
 /// Make the deck whose controls are item `nav_index` and heading item `head`

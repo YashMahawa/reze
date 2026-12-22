@@ -13,6 +13,10 @@ fn screen_base(height: f32) -> f32 {
 /// window (GTK's `screen_base`).
 static SCREEN_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(900);
 
+pub fn screen_height() -> f32 {
+    SCREEN_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32
+}
+
 pub fn set_screen_height(height: f32) {
     SCREEN_HEIGHT.store(height.round() as u32, std::sync::atomic::Ordering::Relaxed);
 }
