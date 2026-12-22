@@ -5069,6 +5069,9 @@ impl Element for PageElement {
             if let Some(pattern) = &palette.pattern {
                 paint_pattern(pattern, bounds, scroll, window);
             }
+            // The items on screen: all that marks need to look at.
+            let top = f32::from(bounds.top() - origin.y);
+            let shown = layout.visible_items(top, top + f32::from(bounds.size.height));
             // Find matches under the text: Read's in its own text.
             if kind == PaneKind::Reader && view.visible_mode() == Mode::Read && pane.preview.is_none() {
                 if let Some(find) = &view.find {
@@ -5079,7 +5082,7 @@ impl Element for PageElement {
                 if let Some(find) = &view.find {
                     for (index, range) in find.ranges.iter().enumerate() {
                         let color = crate::read_find::wash(palette, Some(index) == find.current, find.loose);
-                        for (x, y, w, h) in layout.range_rects(page, range.clone()) {
+                        for (x, y, w, h) in layout.range_rects_in(page, range.clone(), shown.clone()) {
                             window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
                         }
                     }
@@ -5176,7 +5179,7 @@ impl Element for PageElement {
                 let blue: Hsla = gpui::rgb(0x6ba8fa).into();
                 for (ranges, color) in [(&view.spelling, red), (&view.grammar, blue)] {
                     for range in ranges.iter() {
-                        for (x, y, w, h) in layout.range_rects(page, range.clone()) {
+                        for (x, y, w, h) in layout.range_rects_in(page, range.clone(), shown.clone()) {
                             paint_wave(window, origin.x + px(x), origin.x + px(x + w), origin.y + px(y + h - 2.0), color);
                         }
                     }
@@ -5188,7 +5191,7 @@ impl Element for PageElement {
                 PaneKind::Reader => ordered(view.read_selection.clone()),
             };
             if !selection.is_empty() {
-                for (x, y, w, h) in layout.range_rects(page, selection) {
+                for (x, y, w, h) in layout.range_rects_in(page, selection, shown.clone()) {
                     window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), palette.selection));
                 }
             }

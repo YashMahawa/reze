@@ -327,6 +327,7 @@ pub fn paint(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pi
     let top = f32::from(bounds.top() - origin.y);
     let bottom = f32::from(bounds.bottom() - origin.y);
     let Some(span) = shown_span(page, layout, top, bottom) else { return };
+    let shown = layout.visible_items(top, bottom);
     // Matches are in order and do not overlap: start at the first that
     // reaches the span.
     let first = find.ranges.partition_point(|range| range.end < span.start);
@@ -335,7 +336,7 @@ pub fn paint(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pi
             break;
         }
         let color = wash(palette, Some(index) == find.current, find.loose);
-        for (x, y, w, h) in layout.range_rects(page, range.clone()) {
+        for (x, y, w, h) in layout.range_rects_in(page, range.clone(), shown.clone()) {
             window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
         }
     }
