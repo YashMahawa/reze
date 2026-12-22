@@ -64,6 +64,16 @@ internal open class NativeSourceEditor(
 
     protected open fun onArmedChanged() = Unit
 
+    /** Back to reading: no caret, no keyboard (Back, or a tap anywhere outside the note). */
+    fun endEditing() {
+        if (!armed && !isFocused) return
+        flushEdit()
+        disarm()
+        isFocusableInTouchMode = false
+        clearFocus()
+        hideKeyboard(this)
+    }
+
     override fun onCheckIsTextEditor(): Boolean = armed
     override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? =
         if (armed) super.onCreateInputConnection(outAttrs) else null
@@ -274,6 +284,15 @@ internal open class NativeSourceEditor(
         return (layout.height + totalPaddingTop + totalPaddingBottom - height).coerceAtLeast(0)
     }
 
+    /** How far the page moved under a glide because something above it changed height. */
+    private var flingShift = 0
+
+    /** Something above the screen grew by [delta]: keep what is on screen in place. */
+    protected fun shiftScroll(delta: Int) {
+        flingShift += delta
+        scrollTo(scrollX, (scrollY + delta).coerceAtLeast(0))
+    }
+
     /** Stops a glide in progress (a new touch, or the page moving elsewhere). */
     fun stopGlide() { if (!flinger.isFinished) flinger.abortAnimation() }
 
@@ -286,6 +305,7 @@ internal open class NativeSourceEditor(
         tracker.computeCurrentVelocity(1000, config.scaledMaximumFlingVelocity.toFloat())
         val speed = -tracker.yVelocity
         if (kotlin.math.abs(speed) < config.scaledMinimumFlingVelocity) return
+        flingShift = 0
         flinger.fling(scrollX, scrollY, 0, speed.toInt(), scrollX, scrollX, 0, maxScroll())
         postInvalidateOnAnimation()
     }
@@ -293,7 +313,7 @@ internal open class NativeSourceEditor(
     override fun computeScroll() {
         super.computeScroll()
         if (flinger.computeScrollOffset()) {
-            val target = flinger.currY.coerceIn(0, maxScroll())
+            val target = (flinger.currY + flingShift).coerceIn(0, maxScroll())
             if (target != scrollY) scrollTo(scrollX, target)
             if (!flinger.isFinished) postInvalidateOnAnimation()
         }

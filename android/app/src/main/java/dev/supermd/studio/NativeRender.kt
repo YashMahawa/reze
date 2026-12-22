@@ -45,11 +45,15 @@ internal object NativeRender {
 }
 
 /** A drawn picture; [baseline] is pixels from the top (maths only). */
-internal class Drawn(val bitmap: Bitmap, val baseline: Float, val sharp: Float = 1f) {
-    /** Layout size: a formula drawn [sharp] times finer for a zoomed page keeps its size. */
-    val width get() = bitmap.width / sharp
-    val height get() = bitmap.height / sharp
-    val base get() = baseline / sharp
+internal class Drawn(val bitmap: Bitmap, val baseline: Float, val sharp: Float = 1f, private val plain: Drawn? = null) {
+    /**
+     * Layout size: a formula drawn [sharp] times finer for a zoomed page keeps
+     * the size of the [plain] one exactly (dividing the finer pixels rounds
+     * differently, which moved lines as the zoom passed 100%).
+     */
+    val width get() = plain?.width ?: (bitmap.width / sharp)
+    val height get() = plain?.height ?: (bitmap.height / sharp)
+    val base get() = plain?.base ?: (baseline / sharp)
 }
 
 /**

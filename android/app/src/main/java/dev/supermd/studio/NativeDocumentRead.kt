@@ -948,15 +948,23 @@ private fun readFormulas(formulas: List<Pair<String, Boolean>>, scale: Float, in
         // Typeset finer once a pinch zoom settles, as GTK re-renders at the
         // new scale; the old pictures stay up meanwhile, so nothing jumps.
         val sharp = LocalFormulaSharpness.current
-        fun cachedAt(sharp: Float) = formulas.map { Pictures.cached(Pictures.mathKey(it.first, it.second, scale * sharp, ink))?.let { d -> Drawn(d.bitmap, d.baseline, sharp) } }
-            .takeIf { it.none { draw -> draw == null } }
+        fun cached(formula: Pair<String, Boolean>, at: Float) = Pictures.cached(Pictures.mathKey(formula.first, formula.second, scale * at, ink))
+        fun cachedAt(sharp: Float) = formulas.map {
+            val plain = cached(it, 1f)
+            if (sharp == 1f) plain else cached(it, sharp)?.let { d -> plain?.let { one -> Drawn(d.bitmap, d.baseline, sharp, one) } }
+        }.takeIf { it.none { draw -> draw == null } }
         // A theme change redraws them in the new ink over the old ones, so no row collapses.
         val state = remember { mutableStateOf(cachedAt(sharp) ?: cachedAt(1f)) }
         val drawnInk = remember { intArrayOf(ink) }
         LaunchedEffect(sharp, ink) {
             if (drawnInk[0] == ink && state.value?.firstOrNull { it != null }?.sharp == sharp) return@LaunchedEffect
             drawnInk[0] = ink
-            state.value = cachedAt(sharp) ?: Pictures.formulas(formulas, scale * sharp, ink).map { d -> d?.let { Drawn(it.bitmap, it.baseline, sharp) } }
+            state.value = cachedAt(sharp) ?: Pictures.formulas(formulas, scale, ink).let { plain ->
+                if (sharp == 1f) plain else Pictures.formulas(formulas, scale * sharp, ink).mapIndexed { index, d ->
+                    val one = plain[index]
+                    if (d == null || one == null) one else Drawn(d.bitmap, d.baseline, sharp, one)
+                }
+            }
         }
         state.value
     }

@@ -1200,7 +1200,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             if (nativeRead) { nativeSearchDirection = 1; nativeSearchRequest = 0 }
             else sourceEditor?.let { editor ->
                 val start = seed.sourceStart?.takeIf { it in 0..editor.length() }
-                if (start != null) editor.setSelection(start, (seed.sourceEnd ?: start).coerceIn(start, editor.length())) else editor.find(seed.query, 1)
+                if (start != null) editor.setSelection(start, (seed.sourceEnd ?: start).coerceIn(start, editor.length())) else editor.findInBar(seed.query, 1)
             }
             model.consumeSeededFind(seed.nonce)
         }
@@ -1224,9 +1224,9 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         }
         // The keyboard must not stay open over full-screen panels, and closes
         // when the editor gives up focus.
-        LaunchedEffect(settings, exporting, contentsShown, drawer.isOpen, folderSearch.visible) {
-            if (settings || exporting || contentsShown || drawer.isOpen || folderSearch.visible) {
-                sourceEditor?.clearFocus()
+        LaunchedEffect(settings, exporting, contentsShown, drawer.isOpen, folderSearch.visible, commandPalette) {
+            if (settings || exporting || contentsShown || drawer.isOpen || folderSearch.visible || commandPalette) {
+                sourceEditor?.endEditing()
                 WindowCompat.getInsetsController(activity.window, activity.window.decorView).hide(WindowInsetsCompat.Type.ime())
             }
         }
@@ -1258,20 +1258,29 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         LaunchedEffect(state.folder) { model.syncExpandedFolders(state.folder) }
         // Opening the drawer refreshes a stale folder walk (empty folders hide).
         LaunchedEffect(drawer.isOpen, state.folder) { if (drawer.isOpen) model.refreshFolderTree() }
+        // A press anywhere but the note (toolbar, tabs, sidebar, the reading
+        // pane beside it) puts the caret and keyboard away. The press still
+        // does its own work; the formatting bar is part of typing.
+        val endsEditing = Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                sourceEditor?.endEditing()
+            }
+        }
         val drawerBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
                 // Folder and Contents, as in the Linux sidebar.
                 PrimaryTabRow(selectedTabIndex = drawerTab, containerColor = Color.Transparent,
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                    modifier = endsEditing.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                     listOf(R.string.folder, R.string.contents).forEachIndexed { index, label ->
                         Tab(selected = drawerTab == index, onClick = { drawerTab = index }, text = { Text(stringResource(label)) })
                     }
                 }
                 if (drawerTab == 1) OutlinePanel(headings, state.active.id,
-                    Modifier.weight(1f).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), motion = motion) { heading ->
+                    Modifier.weight(1f).then(endsEditing).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), motion = motion) { heading ->
                     jumpToHeading(heading)
                     scope.launch { drawer.close() }
                 } else FilesDrawerContent(
-                    modifier = Modifier.weight(1f).consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+                    modifier = Modifier.weight(1f).then(endsEditing).consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
                     state = state,
                     recent = recent,
                     folderRelative = state.folderRelative,
@@ -1314,7 +1323,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     // goes with them, so the page looks as it does in full screen.
                     if (!state.fullscreen && !immersive) Box(Modifier.fillMaxWidth().zIndex(1f)
                         .windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.captionBar)).background(palette.surfaceContainerLow))
-                    Column(Modifier.fillMaxWidth().zIndex(2f).onSizeChanged {chromeHeight=it.height}
+                    Column(Modifier.fillMaxWidth().zIndex(2f).onSizeChanged {chromeHeight=it.height}.then(endsEditing)
                         .graphicsLayer {translationY=-size.height*(1f-chromeReveal);alpha=chromeReveal}
                         .then(if(chromeShown) Modifier else Modifier.clearAndSetSemantics {})
                         .background(palette.surfaceContainerLow).themeArtwork(state,"toolbar")) {
@@ -1539,7 +1548,6 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             modifier = Modifier.fillMaxSize().liftedUnder(if (chromeShown) 0 else chromeHeight),
                             update = { host ->
                                 val editor = host.editor
-                                editor.tapEdits = !state.fullscreen
                                 editor.widthPercent = state.widthPercent
                                 editor.liftBy(if (chromeShown) 0 else chromeHeight)
                                 editor.youtubeCards = state.youtubeCards
@@ -1667,7 +1675,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         Row(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxHeight()) { sourcePane() }
                             VerticalDivider(Modifier.fillMaxHeight(), color = palette.outlineVariant)
-                            Box(Modifier.weight(1f).fillMaxHeight()) { readPane() }
+                            Box(Modifier.weight(1f).fillMaxHeight().then(endsEditing)) { readPane() }
                         }
                     } else if (nativeLive) Box(Modifier.fillMaxSize()) { livePane(); EditorScrollbar(sourceEditor, (chromeHeight / density.density).dp) }
                     else if (nativeSource) Box(Modifier.fillMaxSize()) { sourcePane(); EditorScrollbar(sourceEditor, (chromeHeight / density.density).dp) }

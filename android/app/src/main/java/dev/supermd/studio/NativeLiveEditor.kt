@@ -253,6 +253,7 @@ internal class NativeLiveEditor(
     override fun onScrollChanged(horizontal: Int, vertical: Int, oldHorizontal: Int, oldVertical: Int) {
         super.onScrollChanged(horizontal, vertical, oldHorizontal, oldVertical)
         placeDecks()
+        if (decks.isNotEmpty() || cards_.isNotEmpty()) syncDecks()
         val visible = visibleRange() ?: return
         // Restyle before the screen reaches the edge of the styled range.
         if (visible.first - window.first < MARGIN / 3 && window.first > 0 ||
@@ -265,8 +266,33 @@ internal class NativeLiveEditor(
         }
     }
 
+    /**
+     * A drawn picture's size, not its bitmap: the bitmaps live only in the
+     * bounded [Pictures] cache, so a long note does not keep every diagram.
+     */
+    private class Sized(val key: String, val width: Int, val height: Int, val baseline: Float)
+    private val sizes = HashMap<String, Sized>()
     /** The picture last drawn for each element's content. */
-    private val shown = HashMap<String, Drawn>()
+    private val shown = HashMap<String, Sized>()
+    private fun sized(key: String): Sized? = sizes[key] ?: Pictures.cached(key)?.let { remember(key, it) }
+    private fun remember(key: String, drawn: Drawn) =
+        Sized(key, drawn.bitmap.width, drawn.bitmap.height, drawn.baseline).also { sizes[key] = it }
+    private var redraw: Job? = null
+    private val redrawMissing = Runnable {
+        val owner = findViewTreeLifecycleOwner() ?: return@Runnable
+        if (redraw?.isActive == true) return@Runnable
+        redraw = owner.lifecycleScope.launch {
+            loadPictures()
+            // Setting a span again makes the text record its drawing anew.
+            val content = text ?: return@launch
+            val shownNow = visibleRange() ?: return@launch
+            content.getSpans(shownNow.first, shownNow.last, Picture::class.java).forEach {
+                content.setSpan(it, content.getSpanStart(it), content.getSpanEnd(it), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+    }
+    /** A picture on screen left the cache (seen while drawing): draw it again after this frame. */
+    private val pictureMissing: () -> Unit = { removeCallbacks(redrawMissing); post(redrawMissing) }
     /** The line and selection the last pass revealed Markdown for. */
     private var caretLine = listOf(-1)
 
@@ -328,6 +354,10 @@ internal class NativeLiveEditor(
             }
             card()
         }
+        val decked = !sourceMode && deckViews != null && parent is android.view.ViewGroup
+        val made = if (decked) cardsFor(layout, source) else null
+        val codeViews = made?.fences?.filterNot { onCaretLine(it.start, it.end) }.orEmpty()
+        fun viewed(at: Int) = codeViews.any { at >= it.start && at < it.end }
         // Fenced code is one card too, as GTK's Live and Read draw it.
         val codes = HashSet<Int>()
         // A step deck's card is drawn here with the other cards; its span
@@ -337,14 +367,14 @@ internal class NativeLiveEditor(
         // back with its source. Charts keep theirs, as Read's chart card.
         val pictured = if (sourceMode) emptyList() else layout.elements.filter { element ->
             element.kind == "diagram" && near(element.start, element.end) && !onCaretLine(element.start, element.end) &&
-                Pictures.cached(pictureKey(element)) != null
+                sized(pictureKey(element)) != null
         }
         val fences = if (sourceMode) emptyList() else fencesFor(layout, source).filterNot { fence ->
-            if (deckViews != null && layout.elements.any { it.steps != null && it.start <= fence.last && fence.first < it.end && !onCaretLine(it.start, it.end) })
+            if (decked && layout.elements.any { it.steps != null && it.start <= fence.last && fence.first < it.end && !onCaretLine(it.start, it.end) })
                 return@filterNot true
+            if (viewed(fence.first)) return@filterNot true
             val opening = source.indexOf('\n', fence.first).let { if (it < 0 || it > fence.last) fence.last + 1 else it }
-            val language = source.substring(fence.first, opening).trim().trimStart('`', '~').trim()
-                .substringBefore(' ').substringBefore('{').lowercase().replace("reze-", "smd-")
+            val language = fenceLanguage(source.substring(fence.first, opening))
             language in CARDLESS_FENCES && pictured.any { it.start <= fence.last && fence.first < it.end }
         }
         fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) { codes += fence.first; cards += fence } }
@@ -398,7 +428,7 @@ internal class NativeLiveEditor(
         // The blank line beside a heading is already part of Read's margin.
         val blank = textSize * 0.8f
         layout.styles.forEach { item ->
-            if (!valid(item.start, item.end)) return@forEach
+            if (!valid(item.start, item.end) || viewed(item.start)) return@forEach
             if (!sourceMode && item.kind == "heading") {
                 val level = (item.a - 1).coerceIn(0, 5)
                 val own = textSize * floatArrayOf(2f, 1.5f, 1.17f, 1f, 0.83f, 0.67f)[level]
@@ -457,10 +487,31 @@ internal class NativeLiveEditor(
                 else -> want(Style(item.kind, item.a, if (item.kind == "calloutTitle") calloutLook(item.start) else look), item.start, item.end)
             }
         }
-        val host = if (sourceMode) null else parent as? android.view.ViewGroup
-        val make = deckViews
-        val decked = HashSet<String>()
+        // The source under a picture or card: its first line holds the drawing,
+        // later lines fold away.
+        fun foldAfter(firstBreak: Int, end: Int) {
+            var cursor = firstBreak + 1
+            while (cursor < end) {
+                val next = source.indexOf('\n', cursor).let { if (it < 0 || it > end) end else it }
+                if (next > cursor) want(Hidden(fold = true, extra = leading), cursor, next)
+                else if (next < end) want(Fold(leading), cursor, next + 1)
+                cursor = next + 1
+            }
+        }
+        codeViews.forEach { card ->
+            if (!near(card.start, card.end)) return@forEach
+            val firstBreak = source.indexOf('\n', card.start)
+            val block = card.deck as String
+            val lines = block.count { it == '\n' } - 1
+            val height = deckHeights[card.key] ?: (68 * density + lines * textSize * 1.3f).toInt()
+            val space = DeckSpace(card.key, height, column + endExtra())
+            want(space, card.start, firstBreak)
+            deckSpans[card.key] = space
+            drawnRanges += card.start until card.end
+            foldAfter(firstBreak, card.end)
+        }
         layout.elements.forEach { element ->
+            if (viewed(element.start)) return@forEach
             // Tables stay source source, set in monospace so columns line up.
             if (element.kind == "table" && valid(element.start, element.end)) want(Style("code", 1, look), element.start, element.end)
             if (!near(element.start, element.end) || onCaretLine(element.start, element.end)) return@forEach
@@ -468,15 +519,12 @@ internal class NativeLiveEditor(
             val stepDeck = element.steps
             val table = if (element.kind == "table" && (element.start == 0 || source[element.start - 1] == '\n'))
                 source.substring(element.start, element.end.coerceAtMost(source.length)) else null
-            val card: Any? = stepDeck ?: table
-            if (card != null && host != null && make != null) {
-                val key = blockKey(element, table) + ":" + decked.size
-                decked += key
-                val slot = deckSlot(key, card, make, host)
-                val height = slot.height.takeIf { it > 0 } ?: (textSize * 9).toInt()
-                val space = DeckSpace(key, height, column + endExtra())
+            val card = made?.of?.get(element)
+            if (card != null) {
+                val height = deckHeights[card.key] ?: (textSize * if (stepDeck != null) 22 else 9).toInt()
+                val space = DeckSpace(card.key, height, column + endExtra())
                 want(space, element.start, firstBreak)
-                slot.span = space
+                deckSpans[card.key] = space
             } else if (stepDeck != null) {
                 val title = stepDeck.title.ifBlank { context.getString(R.string.steps_title) }
                 val first = stepDeck.steps.first()
@@ -487,29 +535,19 @@ internal class NativeLiveEditor(
                 // While a theme or width change draws it again, the last one stays,
                 // so the page neither shows source nor changes height.
                 val content = "${element.kind}|${element.data.optString(3)}"
-                val drawn = Pictures.cached(pictureKey(element))?.also { shown[content] = it } ?: shown[content] ?: return@forEach
+                val drawn = sized(pictureKey(element))?.also { shown[content] = it } ?: shown[content] ?: return@forEach
                 // Inside a list, quote or card the line starts further in: the
                 // picture fits what is left, as in Read, never past the edge.
                 val inset = wanted.values.sumOf { (span, start, end) ->
                     if (span is Indent && element.start in start until maxOf(end, start + 1)) span.margin else 0
                 }
-                want(Picture(drawn, display(element), (column - inset).coerceAtLeast(1)), element.start, firstBreak)
+                want(Picture(drawn, display(element), (column - inset).coerceAtLeast(1), pictureMissing), element.start, firstBreak)
             }
             drawnRanges += element.start until element.end
-            // Later lines of a multi-line element fold away under the picture.
-            var cursor = firstBreak + 1
-            while (cursor < element.end) {
-                val next = source.indexOf('\n', cursor).let { if (it < 0 || it > element.end) element.end else it }
-                if (next > cursor) want(Hidden(fold = true, extra = leading), cursor, next)
-                else if (next < element.end) want(Fold(leading), cursor, next + 1)
-                cursor = next + 1
-            }
+            foldAfter(firstBreak, element.end)
         }
-        // Cards of decks now shown as source, edited or gone.
-        val here = layout.elements.filter { (it.steps != null || it.kind == "table") && !onCaretLine(it.start, it.end) && it.end <= source.length }
-            .map { blockKey(it, if (it.kind == "table") source.substring(it.start, it.end) else null) }
-        val gone = decks.keys.filter { key -> key.substringBefore(':') !in here }
-        gone.forEach { decks.remove(it)?.let { slot -> host?.removeView(slot.view) } }
+        // Cards of decks now shown as source, edited or gone have no view.
+        cards_ = (made?.of?.values.orEmpty().filterNot { onCaretLine(it.start, it.end) } + codeViews).sortedBy { it.start }
         // Overlapping replacement spans would split a picture into pieces.
         // Inline marks (bold, code, links…) and list markers show only with the
         // caret on them, so the rest of its line still reads as Read; block
@@ -566,10 +604,10 @@ internal class NativeLiveEditor(
             if (composing(start, end)) { wanted.remove(span.key + "@$start:$end"); return@forEach }
             val same = wanted.remove(span.key + "@$start:$end")
             if (same == null) stale += span
-            else if (span is DeckSpace) decks[span.id]?.span = span
+            else if (span is DeckSpace) deckSpans[span.id] = span
         }
         wanted.values.removeAll { (_, start, end) -> composing(start, end) }
-        if (stale.isEmpty() && wanted.isEmpty()) { if (fresh) { fresh = false; incoming = null; setQuietly(target) }; return }
+        if (stale.isEmpty() && wanted.isEmpty()) { if (fresh) { fresh = false; incoming = null; setQuietly(target) }; syncDecks(); return }
         // In start order: SpannableStringBuilder sorts on insert, so unsorted
         // spans cost quadratic time (1.4 s for 8000 of them).
         val adding = wanted.values.sortedBy { it.second }
@@ -590,7 +628,8 @@ internal class NativeLiveEditor(
                 // instead of one long frame mid-fling.
                 val shown = visibleRange() ?: 0..0
                 val middle = (shown.first + shown.last) / 2
-                val chunks = changes.sortedBy { kotlin.math.abs(it.start - middle) }.chunked(SCROLL_CHUNK)
+                // Card spaces all go in the first chunk: [resizeDeck] may replace one next frame.
+                val chunks = changes.sortedBy { if (it.span is DeckSpace) -1 else kotlin.math.abs(it.start - middle) }.chunked(SCROLL_CHUNK)
                 applyChanges(target, chunks[0])
                 val generation = applyGeneration
                 var next = 1
@@ -605,6 +644,7 @@ internal class NativeLiveEditor(
             }
         }
         if (fresh) { fresh = false; incoming = null; setQuietly(target) }
+        syncDecks()
     }
 
     // ---- Source's gutter: line numbers and fold arrows (as Obsidian and Typora) ----
@@ -948,7 +988,10 @@ internal class NativeLiveEditor(
     // Live mode reads first: a single tap only opens pictures and decks, and
     // a double tap starts editing where it lands, so scrolling and reading
     // never move the caret or raise the keyboard by accident. Once editing,
-    // taps place the caret as usual; Back ends editing.
+    // taps place the caret as usual; Back, or a tap outside the note, ends it.
+    // A long press does not start editing either.
+    override fun performLongClick(): Boolean = if (!sourceMode && !armed) true else super.performLongClick()
+
     private var downX = 0f
     private var downY = 0f
     private var downTime = 0L
@@ -959,7 +1002,7 @@ internal class NativeLiveEditor(
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
         if (sourceMode && gutterTouch(event)) return true
-        if (isFocused) return super.onTouchEvent(event)
+        if (armed && isFocused) return super.onTouchEvent(event)
         val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; downTime = event.downTime; moved = false }
@@ -973,10 +1016,9 @@ internal class NativeLiveEditor(
                     cancel.recycle()
                     // A tap that caught the gliding page only stops it, as in Read.
                     if (stoppedGlide) return true
-                    // Live edits on a double tap (reading stays a tap away);
-                    // Source is plain Markdown, so one tap places the caret; so
-                    // does a tap on an empty note, which has nothing to read.
-                    val second = sourceMode || text.isNullOrEmpty() || event.eventTime - lastTap < android.view.ViewConfiguration.getDoubleTapTimeout() &&
+                    // Live edits only on a double tap (reading stays a tap away);
+                    // Source is plain Markdown, so one tap places the caret.
+                    val second = sourceMode || event.eventTime - lastTap < android.view.ViewConfiguration.getDoubleTapTimeout() &&
                         kotlin.math.hypot(event.x - lastTapX, event.y - lastTapY) < slop * 4
                     if (second) {
                         // A double tap on a card or picture edits it: its source is
@@ -989,8 +1031,6 @@ internal class NativeLiveEditor(
                     // A tap on a task's box ticks it, as in Read.
                     if (tickTaskAt(event.x, event.y)) { lastTap = 0L; return true }
                     lastTap = event.eventTime; lastTapX = event.x; lastTapY = event.y
-                    // One tap places the caret; full screen keeps it for the toolbar.
-                    if (tapEdits && !opensOnTap(event.x, event.y)) { startEditing(event.x, event.y); return true }
                     // One tap opens a picture or deck, once no second tap follows;
                     // a tap on plain text tells the page (full screen shows its toolbar).
                     if (!opensOnTap(event.x, event.y) && linkUnder(event.x, event.y) == null) onPlainTap?.invoke()
@@ -1014,34 +1054,124 @@ internal class NativeLiveEditor(
      * Markdown); without it Live draws its own still picture of them.
      */
     var deckViews: ((Any) -> android.view.View)? = null
+    /** A step deck or table that Live lays one of [deckViews] over, keyed by what it shows. */
+    private class Card(val key: String, val deck: Any, val start: Int, val end: Int)
+    private class DeckSlot(val view: android.view.View)
+    /** Views only for cards near the screen: each is a composition with its own diagrams. */
     private val decks = HashMap<String, DeckSlot>()
-    private class DeckSlot(val view: android.view.View) { var height = 0; var span: DeckSpace? = null }
+    /** Each card's measured height, kept while it has no view, so the page does not move. */
+    private val deckHeights = HashMap<String, Int>()
+    private val deckSpans = HashMap<String, DeckSpace>()
+    private var cards_: List<Card> = emptyList()
+    private class Cards(val of: Map<Element, Card>, val fences: List<Card>)
+    private var cardCache: Triple<Parsed, String, Cards>? = null
+    private var deckPass = false
+    private val nextDeck = Runnable { deckPass = false; syncDecks() }
 
-    private fun deckSlot(key: String, deck: Any, make: (Any) -> android.view.View, host: android.view.ViewGroup): DeckSlot =
-        decks.getOrPut(key) {
-            val slot = DeckSlot(make(deck))
-            slot.view.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                if (view.height > 0 && view.height != slot.height) { slot.height = view.height; post { restyle(force = true) } }
-            }
-            host.addView(slot.view, android.widget.FrameLayout.LayoutParams(column + endExtra(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
-            slot.view.visibility = INVISIBLE
-            slot
+    /** Keys count equal cards in document order, so a card keeps its key wherever the styled window is. */
+    private fun cardsFor(layout: Parsed, source: String): Cards {
+        cardCache?.let { if (it.first === layout && it.second == source) return it.third }
+        val seen = HashMap<String, Int>()
+        val out = java.util.IdentityHashMap<Element, Card>()
+        layout.elements.forEach { element ->
+            if (element.end > source.length) return@forEach
+            val table = if (element.kind == "table" && (element.start == 0 || source[element.start - 1] == '\n'))
+                source.substring(element.start, element.end) else null
+            val deck: Any = element.steps ?: table ?: return@forEach
+            val hash = (table ?: "${element.data.opt(3)}").hashCode().toString()
+            val index = seen.merge(hash, 1, Int::plus)!!
+            out[element] = Card("$hash:$index", deck, element.start, element.end)
         }
+        // Code blocks (and charts) are Read's own card too, with its header
+        // (fold, run, copy). Only fences at the margin: a card spans the column.
+        val fences = fencesFor(layout, source).mapNotNull { fence ->
+            if (!source.startsWith("```", fence.first) && !source.startsWith("~~~", fence.first)) return@mapNotNull null
+            val end = fence.last + 1
+            val opening = source.indexOf('\n', fence.first).let { if (it < 0 || it >= end) end else it }
+            if (opening >= end || fenceLanguage(source.substring(fence.first, opening)) in CARDLESS_FENCES) return@mapNotNull null
+            if (out.values.any { it.start <= fence.last && fence.first < it.end }) return@mapNotNull null
+            val block = source.substring(fence.first, end)
+            val hash = block.hashCode().toString()
+            val index = seen.merge(hash, 1, Int::plus)!!
+            Card("$hash:$index", block, fence.first, end)
+        }
+        return Cards(out, fences).also { cardCache = Triple(layout, source, it) }
+    }
 
-    private fun blockKey(element: Element, table: String?) = (table ?: "${element.data.opt(3)}").hashCode().toString()
+    /**
+     * Makes views for the cards on and around the screen, at most one a frame
+     * (composing one takes tens of milliseconds), and drops those far away.
+     */
+    private fun syncDecks() {
+        val host = parent as? android.view.ViewGroup ?: return
+        val make = deckViews ?: return
+        val content = text ?: return
+        if (cards_.isEmpty() && decks.isEmpty()) return
+        val visible = visibleRange() ?: return
+        val near = visible.first - DECK_AHEAD..visible.last + DECK_AHEAD
+        val kept = visible.first - DECK_AHEAD * 2..visible.last + DECK_AHEAD * 2
+        val wanted = HashSet<String>()
+        var next: Card? = null
+        var nextDistance = Int.MAX_VALUE
+        var missing = 0
+        cards_.forEach { card ->
+            val span = deckSpans[card.key] ?: return@forEach
+            val at = content.getSpanStart(span)
+            if (at < 0 || at > kept.last) return@forEach
+            val end = at + (card.end - card.start)
+            if (end < kept.first) return@forEach
+            if (card.key in decks) { wanted += card.key; return@forEach }
+            if (at > near.last || end < near.first) return@forEach
+            missing++
+            val distance = if (at > visible.last) at - visible.last else if (end < visible.first) visible.first - end else 0
+            if (distance < nextDistance) { next = card; nextDistance = distance }
+        }
+        decks.keys.filter { it !in wanted }.forEach { key -> decks.remove(key)?.let { host.removeView(it.view) } }
+        val card = next ?: return placeDecks()
+        if (!deckPass) {
+            val slot = DeckSlot(make(card.deck))
+            val key = card.key
+            slot.view.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                if (view.height > 0 && view.height != deckHeights[key]) { deckHeights[key] = view.height; post { resizeDeck(key) } }
+            }
+            slot.view.visibility = INVISIBLE
+            decks[key] = slot
+            host.addView(slot.view, android.widget.FrameLayout.LayoutParams(column + endExtra(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            missing--
+        }
+        if (missing > 0 && !deckPass) { deckPass = true; postOnAnimation(nextDeck) }
+        placeDecks()
+    }
 
-    /** Keeps each step card over the room its source lines left for it. */
+    /** A card measured its real height: only its own space changes, and what is on screen stays put. */
+    private fun resizeDeck(key: String) {
+        val content = text ?: return
+        val height = deckHeights[key] ?: return
+        val old = deckSpans[key] ?: return
+        val start = content.getSpanStart(old)
+        val end = content.getSpanEnd(old)
+        if (start < 0 || old.height == height) return
+        val above = layout?.let { totalPaddingTop + it.getLineTop(it.getLineForOffset(start)) < scrollY } == true
+        val space = DeckSpace(key, height, old.width)
+        deckSpans[key] = space
+        applyChanges(content, listOf(Change(old, start, end, false), Change(space, start, end, true)))
+        if (above) shiftScroll(height - old.height)
+        placeDecks()
+    }
+
+    /** Keeps each card over the room its source lines left for it. */
     private fun placeDecks() {
         if (decks.isEmpty()) return
         val layout = layout ?: return
         val content = text ?: return
-        decks.values.forEach { slot ->
-            val start = slot.span?.let(content::getSpanStart) ?: -1
+        decks.forEach { (key, slot) ->
+            val start = deckSpans[key]?.let(content::getSpanStart) ?: -1
             if (start < 0) { slot.view.visibility = INVISIBLE; return@forEach }
             val y = totalPaddingTop + layout.getLineTop(layout.getLineForOffset(start)) - scrollY
             slot.view.translationX = (totalPaddingLeft - scrollX).toFloat()
             slot.view.translationY = y.toFloat()
-            val seen = slot.height > 0 && y + slot.height > 0 && y < height
+            val tall = deckHeights[key] ?: 0
+            val seen = tall > 0 && y + tall > 0 && y < height
             val visibility = if (seen) VISIBLE else INVISIBLE
             if (slot.view.visibility != visibility) slot.view.visibility = visibility
         }
@@ -1060,9 +1190,6 @@ internal class NativeLiveEditor(
         val available = width / density
         return (((available - readingColumn(available, widthPercent)) / 2f).coerceAtLeast(12f) * density).toInt()
     }
-
-    /** A single tap places the caret (off in full screen, where it shows the toolbar). */
-    var tapEdits = true
 
     /** Whether a tap at a point lands on a picture, card or deck that opens. */
     /** Swaps the `[ ]`/`[x]` of the task box under (x, y); false when there is none. */
@@ -1111,8 +1238,8 @@ internal class NativeLiveEditor(
 
     override fun onKeyPreIme(keyCode: Int, event: android.view.KeyEvent): Boolean {
         if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP && isFocused) {
-            // Back hides the keyboard and ends editing, so the next single tap reads again.
-            post { clearFocus() }
+            // Back hides the keyboard and ends editing, back to reading.
+            post { endEditing() }
         }
         return super.onKeyPreIme(keyCode, event)
     }
@@ -1194,8 +1321,11 @@ internal class NativeLiveEditor(
     private suspend fun loadPictures() {
         val layout = parsed ?: return
         val visible = visibleRange() ?: window
+        // Never drawn anywhere in the window, or dropped from the cache and on screen.
         val pending = layout.elements.filter {
-            it.kind != "steps" && it.end > window.first && it.start < window.last && Pictures.cached(pictureKey(it)) == null
+            if (it.kind == "steps" || it.end <= window.first || it.start >= window.last) return@filter false
+            val key = pictureKey(it)
+            Pictures.cached(key) == null && (key !in sizes || it.end > visible.first && it.start < visible.last)
         }
         if (pending.isEmpty()) return
         // Each restyle re-lays out every paragraph whose spans change, so
@@ -1205,6 +1335,7 @@ internal class NativeLiveEditor(
         for (group in listOf(onScreen, offScreen)) {
             val formulas = group.filter { it.kind == "formula" }
             if (formulas.isNotEmpty()) Pictures.formulas(formulas.map { it.data.getString(3) to it.data.getBoolean(4) }, pxPerPt, look.ink)
+                .forEachIndexed { index, drawn -> if (drawn != null) remember(pictureKey(formulas[index]), drawn) }
             group.filter { it.kind != "formula" && it.kind != "steps" }.forEach { element -> drawElement(element) }
             if (group.isNotEmpty()) restyle(force = true)
         }
@@ -1251,6 +1382,7 @@ internal class NativeLiveEditor(
                 }
             }.getOrNull() } ?: return
         Pictures.store(pictureKey(element), drawn)
+        remember(pictureKey(element), drawn)
     }
 
     /**
@@ -1587,10 +1719,10 @@ internal class NativeLiveEditor(
 
     /** A formula, picture or diagram over its source: inline maths sits on the
      *  baseline; display pictures are centred and fitted to the column. */
-    private class Picture(val drawn: Drawn, val display: Boolean, val column: Int) : ReplacementSpan(), LiveMark, Tall {
-        override val key = "p${System.identityHashCode(drawn)}$display$column"
-        private val scale = if (display) minOf(1f, column.toFloat() / drawn.bitmap.width) else 1f
-        private val height = (drawn.bitmap.height * scale).toInt()
+    private class Picture(val drawn: Sized, val display: Boolean, val column: Int, val missing: () -> Unit) : ReplacementSpan(), LiveMark, Tall {
+        override val key = "p${drawn.key}$display$column"
+        private val scale = if (display) minOf(1f, column.toFloat() / drawn.width) else 1f
+        private val height = (drawn.height * scale).toInt()
         // Style spans inside the source split Android's text run; only the
         // piece where the picture starts measures and draws it.
         private fun first(text: CharSequence, start: Int) = text !is Spanned || text.getSpanStart(this) == start
@@ -1603,14 +1735,15 @@ internal class NativeLiveEditor(
                 fm.descent = maxOf(fm.descent, height - above)
                 fm.bottom = fm.descent
             }
-            return if (display) column else drawn.bitmap.width
+            return if (display) column else drawn.width
         }
         override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
-            if (drawn.bitmap.isRecycled || !first(text, start)) return
-            if (!display) return c.drawBitmap(drawn.bitmap, x, y - drawn.baseline, null)
-            val width = drawn.bitmap.width * scale
+            if (!first(text, start)) return
+            val bitmap = Pictures.cached(drawn.key)?.bitmap ?: return missing()
+            if (!display) return c.drawBitmap(bitmap, x, y - drawn.baseline, null)
+            val width = drawn.width * scale
             val left = x + (column - width) / 2
-            c.drawBitmap(drawn.bitmap, null, RectF(left, (y - height).toFloat(), left + width, y.toFloat()), paint)
+            c.drawBitmap(bitmap, null, RectF(left, (y - height).toFloat(), left + width, y.toFloat()), paint)
         }
     }
 
@@ -1652,6 +1785,8 @@ internal class NativeLiveEditor(
         const val CLUSTER_GAP = 400
         /** Span changes applied per frame while a scroll styles a new stretch. */
         const val SCROLL_CHUNK = 60
+        /** Characters beyond the screen within which a card gets its view. */
+        const val DECK_AHEAD = 1_500
         private val INLINE_STYLES = setOf("bold", "italic", "strike", "code", "math", "link")
         /** What Source colours; the rest (indents, rules, pictures) belongs to Live. */
         /** How far a callout card reaches past the text column, and its text's inset (dp). */
@@ -1759,6 +1894,10 @@ internal fun fencedBlocks(text: CharSequence): List<IntRange> {
     }
     return out
 }
+
+/** A fence's language from its opening line, `reze-` read as `smd-`. */
+internal fun fenceLanguage(opening: String): String = opening.trim().trimStart('`', '~').trim()
+    .substringBefore(' ').substringBefore('{').lowercase().replace("reze-", "smd-")
 
 /** How a card's padding grows its first and last lines (pure, for tests). */
 internal object CardPadding {
