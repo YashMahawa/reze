@@ -966,6 +966,9 @@ internal val LocalFormulaSharpness = androidx.compose.runtime.compositionLocalOf
 
 internal fun formulaSharpness(zoom: Float): Float = if (zoom <= 1.05f) 1f else (kotlin.math.ceil(zoom * 2f) / 2f).coerceAtMost(3f)
 
+/** The last few pictures drawn, by what they show rather than at what width. */
+private val LastDrawn = android.util.LruCache<String, Drawn>(12)
+
 /** Sizes of pictures drawn before, so a row coming back reserves its height (no jump when it lands). */
 internal object PictureSizes {
     private val sizes = object : android.util.LruCache<String, Pair<Int, Int>>(2048) {}
@@ -1032,10 +1035,13 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         // theme switch); the old picture stays up until the new one lands.
         // Before, a picture first drawn at a passing width kept that size
         // until its page was rebuilt (in the presenter, until Next and Back).
-        var drawn by remember(source, vector) { mutableStateOf(Pictures.cached(shown)) }
+        // A new place for a picture already on screen (the presenter, a step
+        // page) starts from the last drawing, not from a placeholder.
+        val same = "${context.dark}|${context.paper.toArgb()}|${context.imageMode}|${context.svgMode}|${vector?.hashCode() ?: 0}|$source"
+        var drawn by remember(source, vector) { mutableStateOf(Pictures.cached(shown) ?: LastDrawn.get(same)) }
         LaunchedEffect(shown) {
             Pictures.cached(shown)?.let { drawn = it; return@LaunchedEffect }
-            load(width)?.also { Pictures.store(shown, it); PictureSizes.remember(shown, it.bitmap.width, it.bitmap.height); drawn = it }
+            load(width)?.also { Pictures.store(shown, it); PictureSizes.remember(shown, it.bitmap.width, it.bitmap.height); LastDrawn.put(same, it); drawn = it }
         }
         // A diagram taller than the room it has (the presenter) is drawn
         // again at the size it shows, so it is not a big bitmap scaled down.

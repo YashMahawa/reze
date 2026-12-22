@@ -42,6 +42,7 @@ import androidx.compose.ui.text.toUpperCase
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -97,10 +98,17 @@ internal fun StepPresenter(request: StepPresentation, motion: Boolean, onClose: 
         val controller = activity?.let { WindowCompat.getInsetsController(it.window, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+        // The page decides the bars again as the presenter closes; showing them
+        // here flashed them over a full-screen note.
+        onDispose {}
     }
     BackHandler(onBack = onClose)
-    val context = remember(request.context, motion) { request.context.copy(motion = request.context.motion && motion) }
+    // The colours of now, not of when the card was opened.
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < .5f
+    val context = remember(request.context, motion, colors.surface, colors.onSurface, colors.primary) {
+        request.context.copy(motion = request.context.motion && motion, dark = dark, ink = colors.onSurface, accent = colors.primary, paper = colors.surface)
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         StepDeckContent(request.deck, context, request.page, onClose, motion)
     }
