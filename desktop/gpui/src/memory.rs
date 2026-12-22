@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 struct FrameLog {
     last: Option<Instant>,
     frames: u64,
+    /// A gap longer than this is slow; 0 means a 60 Hz frame.
+    limit: Duration,
 }
 
 impl FrameLog {
@@ -30,7 +32,8 @@ impl FrameLog {
         self.frames += 1;
         if let Some(gap) = self.last.replace(now).map(|last| now.saturating_duration_since(last)) {
             // A second or more is a pause (hidden window, suspend).
-            if active && gap > Duration::from_micros(16_700) && gap < Duration::from_secs(1) {
+            let limit = if self.limit.is_zero() { Duration::from_micros(16_700) } else { self.limit };
+            if active && gap > limit && gap < Duration::from_secs(1) {
                 lines.push(format!("frame: slow frame {:.1} ms", gap.as_secs_f64() * 1000.0));
             }
         }
@@ -41,12 +44,15 @@ impl FrameLog {
     }
 }
 
-/// `REZE_DEBUG_FRAMES=1`: log each frame of `window` slower than 16 ms (it
-/// keeps the frame clock running, so debugging only). Without it nothing
-/// is scheduled.
+/// `REZE_DEBUG_FRAMES=1`: log each frame of `window` slower than 16.7 ms,
+/// or than the number of milliseconds given instead of 1 (8 for 144 Hz). It
+/// keeps the frame clock running, so debugging only; without it nothing is
+/// scheduled.
 pub fn watch_frames(window: &mut gpui::Window) {
-    if std::env::var_os("REZE_DEBUG_FRAMES").is_some() {
-        next_frame(window, FrameLog::default());
+    if let Some(value) = std::env::var_os("REZE_DEBUG_FRAMES") {
+        let ms = value.to_str().and_then(|v| v.parse::<f64>().ok()).filter(|&ms| ms > 1.0 && ms < 1000.0);
+        let limit = ms.map_or(Duration::ZERO, |ms| Duration::from_secs_f64(ms / 1000.0));
+        next_frame(window, FrameLog { limit, ..FrameLog::default() });
     }
 }
 
