@@ -91,6 +91,7 @@ mod pipe {
     const FIRST_INSTANCE: u32 = 0x0008_0000;
     const REJECT_REMOTE: u32 = 0x0000_0008;
     const PIPE_CONNECTED: u32 = 535;
+    const NO_DATA: u32 = 232;
 
     pub fn name() -> String {
         format!(r"\\.\pipe\dev.agichaos.Reze-{}", key())
@@ -117,8 +118,9 @@ mod pipe {
         let handle = pipe.into_raw_handle();
         loop {
             // SAFETY: the pipe handle stays open for the whole loop.
-            if unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) == 0 && GetLastError() != PIPE_CONNECTED } {
-                // A caller that left before we got to it: free the instance.
+            // NO_DATA is a caller that wrote and left before we got here: its
+            // message is still in the pipe, so read it like any other.
+            if unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) == 0 && !matches!(GetLastError(), PIPE_CONNECTED | NO_DATA) } {
                 unsafe { DisconnectNamedPipe(handle) };
                 std::thread::sleep(Duration::from_millis(50));
                 continue;
