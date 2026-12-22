@@ -432,10 +432,8 @@ impl Render for FolderSearch {
             .gap(px(12.0))
             .p(px(20.0))
             .rounded(px(28.0))
-            .bg(p.surface_high)
             .border_1()
             .border_color(p.outline)
-            .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().px(px(6.0)).text_size(crate::theme::ui(20.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Search across notes")))
             .child(
@@ -468,7 +466,8 @@ impl Render for FolderSearch {
                 Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
                 |el, delta| el.opacity(delta).mt(px(-18.0 * (1.0 - delta))),
             );
-        div()
+        let card = crate::glass::frosted(card, 28.0, p.surface_high, crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(10.0, 30.0, 0.3));
+        let scrimmed = div()
             .id("search-scrim")
             .occlude()
             .absolute()
@@ -477,9 +476,9 @@ impl Render for FolderSearch {
             .justify_center()
             .items_start()
             .pt(px(96.0))
-            .bg(Palette::alpha(gpui::black(), 0.28))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Dismissed)))
-            .child(card)
+            .child(card);
+        crate::glass::frosted(scrimmed, 0.0, Palette::alpha(gpui::black(), 0.28), 1.0)
     }
 }
 

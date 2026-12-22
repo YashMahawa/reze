@@ -404,10 +404,8 @@ impl NoteView {
             .w(px(WIDTH))
             .p(px(6.0))
             .rounded(px(18.0))
-            .bg(p.surface)
             .border_1()
             .border_color(Palette::alpha(p.outline, 0.6))
-            .shadow_lg()
             .text_size(crate::theme::ui(15.0))
             .text_color(p.text)
             .child(rows)
@@ -415,6 +413,7 @@ impl NoteView {
                 view.caret_menus.open = None;
                 cx.notify();
             }));
+        let card = crate::glass::frosted(card, 18.0, p.surface, crate::glass::menu_alpha(p.dark)).shadow(crate::palette::Palette::drop_shadow(6.0, 20.0, 0.3));
         let corner = if above { Anchor::BottomLeft } else { Anchor::TopLeft };
         Some(gpui::deferred(gpui::anchored().anchor(corner).position(position).snap_to_window_with_margin(px(8.0)).child(card)).with_priority(2).into_any_element())
     }

@@ -1188,10 +1188,8 @@ impl NoteView {
             .flex()
             .flex_col()
             .rounded(px(19.0))
-            .bg(p.glass_low())
             .border_1()
             .border_color(p.outline)
-            .shadow(Palette::drop_shadow(10.0, 30.0, 0.38))
             .text_size(crate::theme::ui(15.0))
             .text_color(p.text);
         let count = sections.len();
@@ -1239,10 +1237,18 @@ impl NoteView {
                 gpui::anchored()
                     .position(menu.at)
                     .snap_to_window_with_margin(px(8.0))
-                    .child(list.on_mouse_down_out(cx.listener(|view, _: &MouseDownEvent, _, cx| {
-                        view.ctx_menu = None;
-                        cx.notify();
-                    }))),
+                    .child(
+                        crate::glass::frosted(
+                            list.on_mouse_down_out(cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                                view.ctx_menu = None;
+                                cx.notify();
+                            })),
+                            19.0,
+                            p.glass_low(),
+                            crate::glass::menu_alpha(p.dark),
+                        )
+                        .shadow(Palette::drop_shadow(10.0, 30.0, 0.38)),
+                    ),
             )
             .with_priority(2)
             .into_any_element(),

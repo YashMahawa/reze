@@ -179,10 +179,8 @@ impl Render for RepairPanel {
             .gap(px(14.0))
             .p(px(24.0))
             .rounded(px(28.0))
-            .bg(p.surface_high)
             .border_1()
             .border_color(p.outline)
-            .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Review LaTeX repairs")))
             .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::trf("{selected} of {total} selected", &[("selected", &selected.to_string()), ("total", &total.to_string())])))
@@ -235,7 +233,8 @@ impl Render for RepairPanel {
                 Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
                 |el, delta| el.opacity(delta).mt(px(-18.0 * (1.0 - delta))),
             );
-        div()
+        let card = crate::glass::frosted(card, 28.0, p.surface_high, crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(10.0, 30.0, 0.3));
+        let scrimmed = div()
             .id("repair-scrim")
             .occlude()
             .absolute()
@@ -244,8 +243,8 @@ impl Render for RepairPanel {
             .justify_center()
             .items_start()
             .pt(px(80.0))
-            .bg(Palette::alpha(gpui::black(), 0.32))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(RepairEvent::Dismissed)))
-            .child(card)
+            .child(card);
+        crate::glass::frosted(scrimmed, 0.0, Palette::alpha(gpui::black(), 0.32), 1.0)
     }
 }

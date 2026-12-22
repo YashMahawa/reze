@@ -1229,7 +1229,7 @@ impl Workspace {
                         .when(!labels[0].is_empty(), |d| d.child(button(0, 0)))
                         .child(button(1, 1)).child(button(2, 2))),
             );
-        div()
+        let scrimmed = div()
             .id(id)
             .dialog(title)
             .aria_description(body)
@@ -1239,10 +1239,9 @@ impl Workspace {
             .ui_row()
             .items_center()
             .justify_center()
-            .bg(crate::export_dialog::scrim(p))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| answer(this, u8::MAX, window, cx)))
-            .child(crate::export_dialog::enter(card, id))
-            .into_any_element()
+            .child(crate::export_dialog::frost_sheet(crate::export_dialog::enter(card, id), p));
+        crate::glass::frosted(scrimmed, 0.0, crate::export_dialog::scrim(p), 1.0).into_any_element()
     }
 
     fn pick_and_export(&mut self, format: crate::export::Format, options: serde_json::Value, sharing: bool, window: &mut Window, cx: &mut Context<Self>) {

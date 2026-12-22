@@ -309,10 +309,8 @@ impl Render for QuickSwitcher {
             .gap(px(10.0))
             .p(px(18.0))
             .rounded(px(28.0))
-            .bg(p.surface_high)
             .border_1()
             .border_color(p.outline)
-            .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
@@ -338,7 +336,8 @@ impl Render for QuickSwitcher {
                 Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),
                 |el, delta| el.opacity(delta).mt(px(-18.0 * (1.0 - delta))),
             );
-        div()
+        let card = crate::glass::frosted(card, 28.0, p.surface_high, crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(10.0, 30.0, 0.3));
+        let scrimmed = div()
             .id("switcher-scrim")
             .occlude()
             .absolute()
@@ -347,9 +346,9 @@ impl Render for QuickSwitcher {
             .justify_center()
             .items_start()
             .pt(px(110.0))
-            .bg(Palette::alpha(gpui::black(), 0.28))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(SwitcherEvent::Dismissed)))
-            .child(card)
+            .child(card);
+        crate::glass::frosted(scrimmed, 0.0, Palette::alpha(gpui::black(), 0.28), 1.0)
     }
 }
 

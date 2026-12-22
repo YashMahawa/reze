@@ -26,6 +26,7 @@ mod export_dialog;
 mod folder_search;
 mod font_picker;
 mod fonts;
+mod glass;
 mod gif;
 mod gtk_ini;
 mod i18n;

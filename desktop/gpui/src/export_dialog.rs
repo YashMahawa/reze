@@ -176,11 +176,14 @@ pub(crate) fn sheet(p: &Palette, width: f32) -> gpui::Div {
         .flex_col()
         .rounded(px(27.0))
         .overflow_hidden()
-        .bg(p.glass_low())
         .border_1()
         .border_color(p.outline)
-        .shadow(Palette::drop_shadow(16.0, 45.0, 0.42))
         .text_color(p.text)
+}
+
+/// The surface under a [`sheet`], applied once the card is built.
+pub(crate) fn frost_sheet(card: impl IntoElement, p: &Palette) -> crate::glass::Frosted {
+    crate::glass::frosted(card, 27.0, p.glass_low(), crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(16.0, 45.0, 0.42))
 }
 
 /// `.modal-heading`: the title centred, the close button at its end.
@@ -384,7 +387,7 @@ impl Render for ExportDialog {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(heading(title, close))
             .child(body);
-        div()
+        let scrimmed = div()
             .id("export-scrim")
             .occlude()
             .absolute()
@@ -392,9 +395,9 @@ impl Render for ExportDialog {
             .ui_row()
             .justify_center()
             .items_center()
-            .bg(scrim(&p))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(ExportEvent::Dismissed)))
-            .child(enter(card, "export-in"))
+            .child(frost_sheet(enter(card, "export-in"), &p));
+        crate::glass::frosted(scrimmed, 0.0, scrim(&p), 1.0)
     }
 }
 

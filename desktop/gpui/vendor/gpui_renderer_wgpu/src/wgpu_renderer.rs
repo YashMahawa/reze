@@ -1,3 +1,4 @@
+use crate::backdrop::{Backdrop, MAX_BACKDROP_BLURS};
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
@@ -225,6 +226,8 @@ struct WgpuRendererCore {
     transient_attachments: bool,
     adapter_info: wgpu::AdapterInfo,
     depth_texture: Option<DepthTexture>,
+    /// Built when a blur is first on screen.
+    backdrop: Option<Backdrop>,
     /// Read by the headless renderer to create its render target.
     #[cfg(all(
         not(target_family = "wasm"),
@@ -467,8 +470,12 @@ impl WgpuRenderer {
             );
         }
 
+        // Backdrop blur reads the frame back where the surface allows it.
+        let copy_usage = surface_caps.usages & wgpu::TextureUsages::COPY_SRC;
+        gpui::set_backdrop_blur_supported(!copy_usage.is_empty());
+
         let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | copy_usage,
             format: surface_format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: clamped_width.max(1),
@@ -1301,6 +1308,7 @@ impl WgpuRendererCore {
             transient_attachments: context.supports_transient_attachments(),
             adapter_info: context.adapter.get_info(),
             depth_texture: None,
+            backdrop: None,
             #[cfg(all(
                 not(target_family = "wasm"),
                 any(test, feature = "bench-support", feature = "test-support")
@@ -1319,6 +1327,7 @@ impl WgpuRendererCore {
         surface_format: wgpu::TextureFormat,
         alpha_mode: wgpu::CompositeAlphaMode,
     ) {
+        self.backdrop = None;
         self.resources.pipelines = Self::create_pipelines(
             &self.resources.device,
             &self.resources.bind_group_layouts,
@@ -1414,6 +1423,23 @@ impl WgpuRendererCore {
         );
         self.prepare_texture_bind_groups(scene);
         self.ensure_depth_texture(size);
+        let frame = frame_view.texture();
+        let blurs = if frame.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+            &scene.backdrop_blurs[..scene.backdrop_blurs.len().min(MAX_BACKDROP_BLURS)]
+        } else {
+            &[]
+        };
+        let mut backdrop = self.backdrop.take();
+        if !blurs.is_empty() && backdrop.is_none() {
+            backdrop = Some(Backdrop::new(
+                &self.resources.device,
+                frame.format(),
+                DEPTH_FORMAT,
+            ));
+        }
+        if let Some(backdrop) = &mut backdrop {
+            backdrop.retain(blurs.len());
+        }
         let depth_view = &self
             .depth_texture
             .as_ref()
@@ -1431,17 +1457,37 @@ impl WgpuRendererCore {
                     label: Some("main_encoder"),
                 });
 
-        {
+        // Blurs split the frame into passes: what is under one is drawn, copied
+        // and blurred, and drawing resumes on top. Without any, it is one pass.
+        let viewport_width = size.width.0 as f32;
+        let viewport_height = size.height.0 as f32;
+        let mut batches = scene.batches().peekable();
+        let mut quad_cursor: u32 = 0;
+        let mut path_tile_cursor = 0;
+        let mut opaque_start = 0;
+        let mut composited = 0;
+        let mut prepared = 0;
+        let mut first_pass = true;
+        loop {
+            let limit = blurs.get(prepared).map(|blur| blur.order);
+            let opaque_end = limit.map_or(scene.quads.len(), |order| {
+                scene.quads.partition_point(|quad| quad.order < order)
+            });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main_pass"),
                 timestamp_writes: queries
                     .as_deref_mut()
+                    .filter(|_| first_pass)
                     .and_then(|queries| queries.timestamp_writes()),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: frame_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear_color),
+                        load: if first_pass {
+                            wgpu::LoadOp::Clear(clear_color)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
@@ -1456,23 +1502,29 @@ impl WgpuRendererCore {
                 }),
                 ..Default::default()
             });
-            if let Some(queries) = queries.as_deref_mut() {
+            if first_pass && let Some(queries) = queries.as_deref_mut() {
                 queries.pass_began(&mut pass);
             }
+            if let Some(backdrop) = &backdrop {
+                for index in composited..prepared {
+                    backdrop.composite(index, &mut pass);
+                }
+            }
+            composited = prepared;
             pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
 
+            // Only the quads under the next blur, which must not see the rest.
             self.draw_instances(
                 &instance_bindings.quads,
                 &self.resources().pipelines.opaque_quads,
-                instance_range(0..scene.quads.len()),
+                instance_range(opaque_start..opaque_end),
                 &mut pass,
             );
+            opaque_start = opaque_end;
 
-            let viewport_width = size.width.0 as f32;
-            let viewport_height = size.height.0 as f32;
-            let mut quad_cursor: u32 = 0;
-            let mut path_tile_cursor = 0;
-            for batch in scene.batches() {
+            while let Some(batch) = batches
+                .next_if(|batch| limit.is_none_or(|order| scene.batch_order(batch) < order))
+            {
                 // Quad shaders assign each quad its own depth.
                 // In every other batch type, the depth is fixed to the position of the quad cursor.
                 let (minimum_depth, maximum_depth) = if matches!(&batch, PrimitiveBatch::Quads(_)) {
@@ -1564,10 +1616,36 @@ impl WgpuRendererCore {
                     PrimitiveBatch::NativeViews(_) => {}
                 }
             }
-            if let Some(queries) = queries {
+            if first_pass && let Some(queries) = queries.as_deref_mut() {
                 queries.pass_ending(&mut pass);
             }
+            drop(pass);
+            first_pass = false;
+
+            if limit.is_none() {
+                break;
+            }
+            // Every blur below the next batch reads the same frame.
+            let next_order = batches.peek().map(|batch| scene.batch_order(batch));
+            while let Some(blur) = blurs
+                .get(prepared)
+                .filter(|blur| next_order.is_none_or(|order| blur.order <= order))
+            {
+                if let Some(backdrop) = &mut backdrop {
+                    backdrop.prepare(
+                        &self.resources.device,
+                        &self.resources.queue,
+                        &mut encoder,
+                        &self.resources.atlas_sampler,
+                        frame,
+                        blur,
+                        prepared,
+                    );
+                }
+                prepared += 1;
+            }
         }
+        self.backdrop = backdrop;
 
         self.resources()
             .queue

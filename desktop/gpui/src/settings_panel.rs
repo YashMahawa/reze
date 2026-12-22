@@ -100,10 +100,8 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         .max_h(gpui::relative(0.92))
         .ui_row()
         .rounded(px(28.0))
-        .bg(p.surface)
         .border_1()
         .border_color(Palette::alpha(p.outline, 0.7))
-        .shadow_2xl()
         .overflow_hidden()
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(nav)
@@ -135,7 +133,8 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                 .with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta).mt(px(24.0 * (1.0 - delta))))
             .into_any_element()
     } else { dialog.into_any_element() };
-    div()
+    let dialog = crate::glass::frosted(dialog, 28.0, p.surface, crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(25.0, 50.0, 0.25));
+    let scrimmed = div()
         .id("settings-scrim")
         .occlude()
         .absolute()
@@ -143,12 +142,11 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         .ui_row()
         .items_center()
         .justify_center()
-        .bg(gpui::hsla(0.0, 0.0, 0.0, 0.32))
         // macOS: the sheet stays below the window buttons in a small window.
         .when(cfg!(target_os = "macos"), |d| d.pt(px(56.0)).pb(px(12.0)))
         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.close_settings(cx)))
-        .child(dialog)
-        .into_any_element()
+        .child(dialog);
+    crate::glass::frosted(scrimmed, 0.0, gpui::hsla(0.0, 0.0, 0.0, 0.32), 1.0).into_any_element()
 }
 
 fn section(p: &Palette, title: &str, intro: &str, cards: Vec<AnyElement>) -> AnyElement {

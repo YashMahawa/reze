@@ -236,10 +236,8 @@ impl NoteView {
             .px(px(10.0))
             .py(px(6.0))
             .rounded(px(10.0))
-            .bg(Palette::alpha(p.surface_high, 0.97))
             .border_1()
             .border_color(p.outline)
-            .shadow(vec![gpui::BoxShadow::new(px(0.0), px(6.0), gpui::hsla(0.0, 0.0, 0.0, 0.3)).blur_radius(px(18.0))])
             .text_color(p.text)
             .text_size(text_size)
             .font_family(crate::fonts::READING)
@@ -249,6 +247,8 @@ impl NoteView {
             .child(gpui::div().font_weight(gpui::FontWeight(700.0)).child(card.title))
             .children(card.body.lines().filter(|line| !line.trim().is_empty()).map(|line| gpui::div().line_height(gpui::relative(1.35)).child(line.to_owned())).collect::<Vec<_>>())
             .children(card.address.map(|address| gpui::div().pt(px(2.0)).text_size(crate::theme::ui(13.0)).text_color(p.muted).truncate().child(address)));
+        let view = crate::glass::frosted(view, 10.0, Palette::alpha(p.surface_high, 0.97), crate::glass::panel_alpha(p.dark))
+            .shadow(vec![gpui::BoxShadow::new(px(0.0), px(6.0), gpui::hsla(0.0, 0.0, 0.0, 0.3)).blur_radius(px(18.0))]);
         Some(
             gpui::deferred(
                 gpui::anchored()

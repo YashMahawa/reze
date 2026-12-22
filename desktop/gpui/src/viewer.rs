@@ -448,10 +448,8 @@ impl Viewer {
             .flex()
             .flex_col()
             .rounded(px(16.0))
-            .bg(p.surface_high)
             .border_1()
             .border_color(Palette::alpha(p.outline, 0.6))
-            .shadow_lg()
             .text_size(crate::theme::ui(14.0))
             .text_color(p.text);
         for &what in copy_choices(self.vector(), is_gif(&self.view, self.image.as_ref())) {
@@ -475,6 +473,7 @@ impl Viewer {
             );
         }
         let list = list.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let list = crate::glass::frosted(list, 16.0, p.surface_high, crate::glass::menu_alpha(p.dark)).shadow(Palette::drop_shadow(6.0, 20.0, 0.3));
         Some(gpui::deferred(gpui::anchored().position(at).snap_to_window_with_margin(px(8.0)).child(list)).with_priority(2).into_any_element())
     }
 }
@@ -588,10 +587,8 @@ impl Render for Viewer {
             .px(px(6.0))
             .py(px(4.0))
             .rounded(px(26.0))
-            .bg(p.surface_high)
             .border_1()
             .border_color(Palette::alpha(p.text, 0.14))
-            .shadow_sm()
             .opacity(fade)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(self.button("viewer-out", tr("Zoom out (−)"), Some("Minus"), |this, _, cx| this.animate_to(this.zoom / 1.25, None, false, cx), cx))
@@ -612,6 +609,9 @@ impl Render for Viewer {
                 this.over_controls = *over;
                 this.wake(cx);
             }));
+        let controls = crate::glass::frosted(controls, 26.0, p.surface_high, crate::glass::panel_alpha(p.dark))
+            .shadow(Palette::drop_shadow(2.0, 8.0, 0.18))
+            .fade(fade);
         div()
             .id("viewer")
             .track_focus(&self.focus)

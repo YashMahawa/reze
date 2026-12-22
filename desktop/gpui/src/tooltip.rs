@@ -30,14 +30,14 @@ fn tips_write_the_home_folder_as_a_tilde() {
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
-        div()
+        let pill = div()
             .px(px(10.0))
             .py(px(6.0))
             .rounded(px(8.0))
-            .bg(gpui::hsla(0.0, 0.0, 0.18, 0.96))
             .text_color(gpui::hsla(0.0, 0.0, 0.96, 1.0))
             .text_size(crate::theme::ui(13.0))
             .font_family(crate::fonts::READING)
-            .child(home_short(&self.0, &home))
+            .child(home_short(&self.0, &home));
+        crate::glass::frosted(pill, 8.0, gpui::hsla(0.0, 0.0, 0.18, 0.96), crate::glass::panel_alpha(true))
     }
 }

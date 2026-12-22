@@ -230,10 +230,8 @@ impl Workspace {
             .p(px(8.0))
             .min_w(px(210.0))
             .rounded(px(19.0))
-            .bg(p.glass_low())
             .border_1()
             .border_color(p.outline)
-            .shadow(Palette::drop_shadow(10.0, 30.0, 0.38))
             .text_color(p.text)
             .text_size(crate::theme::ui(15.0))
             // A press inside is not a press outside.
@@ -263,7 +261,6 @@ impl Workspace {
                     .p(px(16.0))
                     .gap(px(10.0))
                     .rounded(px(24.0))
-                    .bg(p.glass_high())
                     .w(px(300.0))
                     .child(div().font_weight(FontWeight(650.0)).child(title.clone()))
                     .child(
@@ -309,6 +306,12 @@ impl Workspace {
                         .child(counts.clone()),
                 ),
         };
+        let (radius, tint) = match &popup.body {
+            Body::Name { .. } => (24.0, p.glass_high()),
+            Body::Note(..) => (23.0, p.glass_low()),
+            Body::Menu(_) => (19.0, p.glass_low()),
+        };
+        let panel = crate::glass::frosted(panel, radius, tint, crate::glass::menu_alpha(p.dark)).shadow(Palette::drop_shadow(10.0, 30.0, 0.38));
         Some(
             div()
                 .id("popup-backdrop")

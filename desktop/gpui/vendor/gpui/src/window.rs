@@ -5394,6 +5394,32 @@ impl Window {
         }
     }
 
+    /// Blur what has been painted so far within `bounds`, a rounded rectangle.
+    /// Paint a translucent fill over it next. Draws nothing unless
+    /// [`crate::backdrop_blur_supported`].
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_backdrop_blur(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        blur_radius: Pixels,
+        opacity: f32,
+    ) {
+        self.invalidator.debug_assert_paint();
+
+        let scale_factor = self.scale_factor();
+        let blur = crate::BackdropBlur {
+            order: 0,
+            bounds: self.snap_bounds(bounds),
+            content_mask: self.snapped_content_mask(),
+            corner_radii: corner_radii.scale(scale_factor),
+            blur_radius: blur_radius.scale(scale_factor),
+            opacity: opacity * self.element_opacity(),
+        };
+        self.next_frame.scene.insert_primitive(blur);
+    }
+
     /// Paint the inset shadows from `shadows` into the scene at the current z-index. Should
     /// be called after the element's background so the shadow layers on top of the fill.
     /// Drop shadows are skipped; paint those with [`Self::paint_drop_shadows`] before the background.
