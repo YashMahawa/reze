@@ -281,6 +281,7 @@ struct BuildKey {
     revision: u64,
     /// The `<details>` and callout toggles, in Read.
     toggles: u64,
+    steps: u64,
     active: Option<Range<usize>>,
     /// Live's opened source beyond the caret's line (`live::Reveal`).
     reveal: Option<crate::live::Reveal>,
@@ -428,7 +429,7 @@ pub struct NoteView {
     /// The last clicked deck, while it remains on screen.
     pub active_deck: Option<usize>,
     /// A drag and its release glide, with at most one neighbouring page.
-    deck_swipe: Option<decks::Swipe>,
+    deck_slide: Option<decks::Slide>,
     /// Where notes are looked up from (the window's folder).
     pub workspace_root: Option<PathBuf>,
     autosave: Option<Task<()>>,
@@ -584,7 +585,7 @@ impl NoteView {
             fit_presenter: true,
             fitted_stage: None,
             active_deck: None,
-            deck_swipe: None,
+            deck_slide: None,
             workspace_root: None,
             autosave: None,
             disk: None,
@@ -2235,10 +2236,17 @@ impl NoteView {
             use std::hash::{Hash, Hasher};
             let mut sorted: Vec<usize> = self.toggled.iter().copied().collect();
             sorted.sort_unstable();
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            sorted.hash(&mut hasher);
+            hasher.finish()
+        } else {
+            0
+        };
+        let turned = if flavor != Some(Flavor::Source) {
+            use std::hash::{Hash, Hasher};
             let mut steps: Vec<(usize, usize)> = self.steps.iter().map(|(deck, step)| (*deck, *step)).collect();
             steps.sort_unstable();
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            sorted.hash(&mut hasher);
             steps.hash(&mut hasher);
             hasher.finish()
         } else {
@@ -2275,6 +2283,7 @@ impl NoteView {
         let mut key = BuildKey {
             revision: self.revision,
             toggles,
+            steps: turned,
             active,
             reveal,
             folded,
@@ -2342,6 +2351,9 @@ impl NoteView {
                 use std::hash::{Hash, Hasher};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
                 (key.toggles, key.palette, key.size, key.scale, key.pictures, key.web, key.media, key.cells, key.breaks).hash(&mut hasher);
+                // Read matches its blocks one by one, so a turned deck keeps
+                // the rest of the note; Live's parts are cached whole.
+                flavor.map(|_| key.steps).hash(&mut hasher);
                 (cx.leading.to_bits(), cx.zoom.to_bits(), &cx.family, &cx.folder, cx.assets.map(|assets| assets as *const _ as usize)).hash(&mut hasher);
                 hasher.finish()
             };
@@ -2677,8 +2689,7 @@ impl NoteView {
                 }
                 if let Some((deck, step)) = link.strip_prefix(crate::read::STEP_LINK).and_then(|rest| rest.split_once(':')) {
                     if let (Ok(deck), Ok(step)) = (deck.parse::<usize>(), step.parse::<usize>()) {
-                        std::rc::Rc::make_mut(&mut self.steps).insert(deck, step);
-                        cx.notify();
+                        self.turn(deck, step, cx);
                     }
                     return;
                 }
@@ -3002,7 +3013,7 @@ impl NoteView {
         if self.wide_wheel(kind, event, line, cx) || self.wheel_deck(kind, event, cx) {
             return;
         }
-        if self.slide(kind, event, window, cx) { return; }
+        if self.slide(kind, event, cx) { return; }
         let line = window.line_height();
         let (dx, delta) = match event.delta {
             ScrollDelta::Pixels(delta) => {
@@ -3261,8 +3272,7 @@ impl NoteView {
             None => count - 1,
         };
         if target != current {
-            std::rc::Rc::make_mut(&mut self.steps).insert(deck, target);
-            cx.notify();
+            self.turn(deck, target, cx);
         }
         true
     }
@@ -3300,9 +3310,7 @@ impl NoteView {
 
     /// Show `step` of `deck` (the presenter opens on the reader's step).
     pub fn show_step(&mut self, deck: usize, step: usize, cx: &mut Context<Self>) {
-        std::rc::Rc::make_mut(&mut self.steps).insert(deck, step);
-        self.active_deck = Some(deck);
-        cx.notify();
+        self.turn(deck, step, cx);
     }
 
     /// Whether an arrow goes on through the text: → does, except in a
@@ -4753,8 +4761,8 @@ impl Element for PageElement {
                 if figure.svg.as_ref()?.id != detail.key.0 || figure.pass != detail.key.1 { return None; }
                 detail.image.as_ref()
             });
-            if let Some(swipe) = view.deck_swipe.as_ref().filter(|_| pane.preview.is_none()) {
-                swipe.paint(kind, page, layout, origin, window, cx, &wide);
+            if let Some(slide) = view.deck_slide.as_ref().filter(|_| pane.preview.is_none()) {
+                slide.paint(&pane.tracks, kind, page, layout, origin, window, cx, &wide);
             }
             // GIFs painted above advance on one timer while they show.
             crate::gif::pump(window, cx);

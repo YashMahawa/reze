@@ -610,9 +610,7 @@ impl NoteView {
         let forward = (lines.x < 0.0) != crate::i18n::rtl();
         let target = if forward { (current + 1).min(count.saturating_sub(1)) } else { current.saturating_sub(1) };
         if target != current {
-            std::rc::Rc::make_mut(&mut self.steps).insert(deck, target);
-            self.active_deck = Some(deck);
-            cx.notify();
+            self.turn(deck, target, cx);
         }
         true
     }

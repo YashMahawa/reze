@@ -109,6 +109,9 @@ const FIGURE_COPY_INSET: f32 = 10.0;
 #[derive(Clone)]
 pub struct StepNav {
     pub body_items: usize,
+    /// The items before the controls' rule that change with the step: its
+    /// number, label and body.
+    pub slide_items: usize,
     pub deck: usize,
     pub current: usize,
     pub count: usize,

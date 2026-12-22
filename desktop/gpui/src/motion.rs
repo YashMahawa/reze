@@ -56,6 +56,31 @@ pub fn spring(t: f32) -> f32 {
     1.0 - (-damping * omega * t).exp() * ((omega * (1.0 - damping * damping).sqrt() * t).cos())
 }
 
+/// Compose's pager spring (`spring(stiffness = StiffnessMediumLow)`, not
+/// bouncy): `dt` seconds on from `away` of the target at `velocity`, how
+/// far away it is then and how fast. Exact for any `dt`, so a new target
+/// keeps the movement's speed.
+pub fn pager_spring(away: f32, velocity: f32, dt: f32) -> (f32, f32) {
+    const OMEGA: f32 = 20.0;
+    let pull = velocity + OMEGA * away;
+    let decay = (-OMEGA * dt).exp();
+    ((away + pull * dt) * decay, (velocity - OMEGA * pull * dt) * decay)
+}
+
+#[test]
+fn the_pager_spring_lands_without_bouncing_at_any_frame_rate() {
+    let (mut away, mut velocity) = (-1.0, 0.0);
+    for _ in 0..60 {
+        (away, velocity) = pager_spring(away, velocity, 1.0 / 120.0);
+        assert!(away <= 0.0 && velocity >= 0.0);
+    }
+    assert!(away > -0.001);
+    let once = pager_spring(-1.0, 0.0, 0.1);
+    let twice = pager_spring(-1.0, 0.0, 0.05);
+    let twice = pager_spring(twice.0, twice.1, 0.05);
+    assert!((once.0 - twice.0).abs() < 1e-4 && (once.1 - twice.1).abs() < 1e-3);
+}
+
 /// How much of the old theme's paper still covers the window, `since` the
 /// change (GTK's `crossfade`: 360 ms, easing out); `None` once it is gone.
 pub fn theme_veil(since: std::time::Duration) -> Option<f32> {

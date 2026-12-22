@@ -1518,6 +1518,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     counter.weight = FontWeight(750.0);
     let top_gap = if deck.title.trim().is_empty() && deck.intro.trim().is_empty() { 0.4 * em } else { 1.0 * em };
     // GTK's eyebrow: "STEP 2" (the pill above gives the count).
+    let eyebrow = builder.page.items.len();
     text_item(builder, &format!("{} {}", crate::i18n::tr("Step"), current + 1).to_uppercase(), counter, None, top_gap, 0.25 * em);
     if !step.label.trim().is_empty() {
         let mut look = builder.cx.body();
@@ -1532,6 +1533,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     render_blocks(builder, &blocks, card);
     builder.markdown = whole;
     let body_items = builder.page.items.len() - start;
+    let slide_items = builder.page.items.len() - eyebrow;
     // The steps either side: their formulas, diagrams and pictures queue
     // behind this one's, so Next and Previous show them drawn (as GTK
     // preloads its neighbouring slides).
@@ -1551,6 +1553,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     let nav = crate::page::StepNav {
         names,
         body_items,
+        slide_items,
         deck: number,
         current,
         count,
