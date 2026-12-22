@@ -1,4 +1,5 @@
 mod client;
+pub use client::tab_drag;
 mod clipboard;
 mod cursor;
 mod display;

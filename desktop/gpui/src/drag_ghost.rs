@@ -1,7 +1,8 @@
 //! The torn tab under the pointer once it leaves its window. GPUI draws a
 //! drag only inside the window that began it, so over another window it
 //! seemed to slide underneath. On macOS a small panel above every window
-//! follows the pointer instead; elsewhere this does nothing.
+//! follows the pointer instead. On Wayland the same pill is the icon of a
+//! real drag-and-drop (`icon`); elsewhere this does nothing.
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -81,3 +82,39 @@ pub fn show(_: &str, _: gpui::Hsla, _: gpui::Hsla) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn hide() {}
+
+/// The pill as a Wayland drag icon, sharp at `scale`.
+#[cfg(target_os = "linux")]
+pub fn icon(title: &str, ink: gpui::Hsla, fill: gpui::Hsla, scale: f32) -> Option<gpui_platform_linux::tab_drag::Icon> {
+    use resvg::{tiny_skia, usvg};
+    const WIDTH: u32 = 220;
+    const HEIGHT: u32 = 40;
+    const LETTERS: usize = 24;
+    let hex = |color: gpui::Hsla| {
+        let c = gpui::Rgba::from(color);
+        format!("#{:02x}{:02x}{:02x}", (c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8)
+    };
+    let mut label: String = title.chars().take(LETTERS).collect();
+    if title.chars().count() > LETTERS {
+        label.push('…');
+    }
+    let label = label.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}"><rect width="{WIDTH}" height="{HEIGHT}" rx="20" fill="{}"/><text x="18" y="25" font-size="14" font-family="{}" fill="{}">{label}</text></svg>"#,
+        hex(fill),
+        crate::fonts::SANS,
+        hex(ink),
+    );
+    let (fonts, _) = crate::render_cache::svg_fonts();
+    let options = usvg::Options { fontdb: fonts.clone(), ..Default::default() };
+    let tree = usvg::Tree::from_str(&svg, &options).ok()?;
+    let scale = scale.ceil().clamp(1.0, 4.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(WIDTH * scale, HEIGHT * scale)?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale as f32, scale as f32), &mut pixmap.as_mut());
+    // Wayland's ARGB8888 is BGRA in memory, premultiplied as tiny-skia's.
+    let mut pixels = pixmap.take();
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    Some(gpui_platform_linux::tab_drag::Icon { width: WIDTH * scale, height: HEIGHT * scale, scale, pixels })
+}

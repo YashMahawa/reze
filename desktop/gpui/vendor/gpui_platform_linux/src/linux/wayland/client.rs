@@ -391,6 +391,7 @@ pub(crate) struct WaylandClientState {
     compose_state: Option<xkb::compose::State>,
     drag: DragState,
     external_drag: Option<ExternalDrag>,
+    tab_drag: Option<tab_drag::Drag>,
     click: ClickState,
     repeat: KeyRepeat,
     pub modifiers: Modifiers,
@@ -421,6 +422,8 @@ pub(crate) struct WaylandClientState {
     pub common: Rc<RefCell<LinuxCommon>>,
     ime_enabled: Option<bool>,
 }
+
+pub mod tab_drag;
 
 struct DragState<DataOffer = wl_data_offer::WlDataOffer, Window = WaylandWindowStatePtr> {
     data_offer: Option<DataOffer>,
@@ -517,6 +520,8 @@ where
 pub(crate) enum DataSourceKind {
     Clipboard,
     Drag,
+    /// Reze: a tab on its way between windows.
+    Tab,
 }
 
 pub(crate) struct ExternalDrag {
@@ -1098,6 +1103,7 @@ impl WaylandConnection {
                 uri_read_generation: 0,
             },
             external_drag: None,
+            tab_drag: None,
             click: ClickState {
                 last_click: Instant::now(),
                 last_mouse_button: None,
@@ -1148,6 +1154,7 @@ impl WaylandConnection {
         // From here on, `Drop` removes whatever was registered if a later step fails.
         let client = Self(state);
         let pointer = WaylandClientStatePtr(Rc::downgrade(&client.0));
+        tab_drag::register(pointer.clone());
 
         client.register_source(
             handle.insert_source(frame_ping_source, {
@@ -2932,6 +2939,10 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     let Some(drag_window) = get_window(&mut state, &surface.id()) else {
                         return;
                     };
+                    let at = Point::new(x.into(), y.into());
+                    if tab_drag::enter(&mut state, &data_offer, serial, drag_window.clone(), at) {
+                        return;
+                    }
                     let uri_read_generation = state.drag.begin_uri_read();
 
                     const ACTIONS: DndAction = DndAction::Copy;
@@ -3005,6 +3016,9 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 }
             }
             wl_data_device::Event::Motion { x, y, .. } => {
+                if tab_drag::motion(&mut state, Point::new(x.into(), y.into())) {
+                    return;
+                }
                 let Some(drag_window) = state.drag.window.clone() else {
                     return;
                 };
@@ -3016,6 +3030,9 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 drag_window.handle_input(input);
             }
             wl_data_device::Event::Leave => {
+                if tab_drag::leave(&mut state) {
+                    return;
+                }
                 let input = state.drag.handle_leave();
                 drop(state);
                 if let Some((drag_window, input)) = input {
@@ -3023,6 +3040,9 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 }
             }
             wl_data_device::Event::Drop => {
+                if tab_drag::drop_here(&mut state) {
+                    return;
+                }
                 let input = state.drag.handle_drop();
                 drop(state);
                 if let Some((drag_window, input)) = input {
@@ -3083,6 +3103,12 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
         let mut state = client.borrow_mut();
 
         match (kind, event) {
+            (DataSourceKind::Tab, wl_data_source::Event::DndFinished) => {
+                tab_drag::ended(&mut state, data_source, true);
+            }
+            (DataSourceKind::Tab, wl_data_source::Event::Cancelled) => {
+                tab_drag::ended(&mut state, data_source, false);
+            }
             (DataSourceKind::Clipboard, wl_data_source::Event::Send { mime_type, fd }) => {
                 state.clipboard.send(mime_type, fd);
             }

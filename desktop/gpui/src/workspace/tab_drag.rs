@@ -6,8 +6,9 @@
 //!
 //! GPUI's drags stay inside the window that began them, which keeps the
 //! pointer until the button is let go. A release outside is then matched to
-//! a window: by where windows are on screen, or on Wayland (no global
-//! positions) by which window the pointer enters once it is free.
+//! a window by where windows are on screen. Wayland has no global positions:
+//! there, leaving the window turns the drag into a real drag-and-drop, which
+//! the compositor draws everywhere and reports to each window it crosses.
 
 use std::cell::RefCell;
 use std::time::Instant;
@@ -189,8 +190,7 @@ impl Workspace {
 
     /// The pointer moves with this window's tab held: reorder under it in
     /// the strip, and outside the window show the tab above everything and
-    /// mark where another window would take it. Wayland gives no screen
-    /// positions, so there only the strip follows.
+    /// mark where another window would take it.
     pub(super) fn tab_dragged(&mut self, event: &gpui::DragMoveEvent<DraggedTab>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.dragging.clone() else { return };
         let at = event.event.position;
@@ -201,10 +201,16 @@ impl Workspace {
             }
             return;
         }
-        if cx.compositor_name() == "Wayland" || !self.movable(&view) {
+        if !self.movable(&view) {
             return;
         }
         let drag = event.drag(cx);
+        #[cfg(target_os = "linux")]
+        if cx.compositor_name() == "Wayland" {
+            let (title, ink, fill) = (drag.title.clone(), drag.ink, drag.fill);
+            self.drag_across(view, title, ink, fill, window, cx);
+            return;
+        }
         crate::drag_ghost::show(&drag.title, drag.ink, drag.fill);
         let screen = window.bounds().origin + at;
         let me = cx.entity();
@@ -213,6 +219,82 @@ impl Workspace {
             (to, before)
         });
         hint(&me, target, cx);
+    }
+
+    /// Hand the held tab to a Wayland drag-and-drop. Where the compositor
+    /// refuses one, GPUI's own drag carries on.
+    #[cfg(target_os = "linux")]
+    fn drag_across(&mut self, view: Entity<NoteView>, title: SharedString, ink: Hsla, fill: Hsla, window: &mut Window, cx: &mut Context<Self>) {
+        use futures::StreamExt;
+        use gpui_platform_linux::tab_drag::{self, Event};
+        let from_window = window.window_handle();
+        let Some(icon) = crate::drag_ghost::icon(&title, ink, fill, window.scale_factor()) else { return };
+        let Some(mut events) = tab_drag::start(from_window, icon) else { return };
+        cx.stop_active_drag(window);
+        cx.spawn(async move |this, cx| {
+            while let Some(event) = events.next().await {
+                let ended = matches!(event, Event::End { .. });
+                let view = view.clone();
+                let _ = from_window.update(cx, |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| this.drag_event(event, view, window, cx));
+                });
+                if ended {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn drag_event(&mut self, event: gpui_platform_linux::tab_drag::Event, view: Entity<NoteView>, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_platform_linux::tab_drag::Event;
+        // Already dropped somewhere.
+        if self.dragging.as_ref() != Some(&view) {
+            return;
+        }
+        let from_window = window.window_handle();
+        let by_strip = |this: &Self, at: Point<Pixels>| at.y <= this.tab_scroll.bounds().bottom() + px(40.0);
+        match event {
+            Event::Over { window: over, position } if over == from_window => {
+                hint(&cx.entity(), None, cx);
+                if by_strip(self, position) {
+                    self.follow_tab(&view, f32::from(position.x), cx);
+                }
+            }
+            Event::Over { window: over, position } => {
+                let target = workspace_in(over).map(|to| {
+                    let before = to.read(cx).tab_index_at(f32::from(position.x));
+                    (to, before)
+                });
+                hint(&cx.entity(), target, cx);
+            }
+            Event::Left => hint(&cx.entity(), None, cx),
+            Event::Drop { window: over, position } => {
+                self.dragging = None;
+                hint(&cx.entity(), None, cx);
+                cx.notify();
+                if over == from_window {
+                    if by_strip(self, position) {
+                        self.follow_tab(&view, f32::from(position.x), cx);
+                        self.settle_tab(&view, f32::from(position.x));
+                    } else {
+                        self.detach_tab(view, window, cx);
+                    }
+                } else if let Some(to) = workspace_in(over) {
+                    let from = cx.entity();
+                    cx.defer(move |cx| give_tab(from, from_window, to, over, position, view, cx));
+                }
+            }
+            Event::End { taken } => {
+                self.dragging = None;
+                hint(&cx.entity(), None, cx);
+                cx.notify();
+                if !taken {
+                    self.detach_tab(view, window, cx);
+                }
+            }
+        }
     }
 
     /// The drag ended or came home: no ghost, no insertion marks.
@@ -419,6 +501,17 @@ fn tear_off(from: WeakEntity<Workspace>, from_window: AnyWindowHandle, view: Ent
         let _ = from_window.update(cx, |_, window, cx| from.update(cx, |from, cx| from.detach_tab(view, window, cx)));
         return;
     };
+    give_tab(from, from_window, to, to_window, at, view, cx);
+}
+
+/// The workspace shown in `window`.
+#[cfg(target_os = "linux")]
+fn workspace_in(window: AnyWindowHandle) -> Option<Entity<Workspace>> {
+    crate::agents::workspaces().into_iter().find(|(_, handle)| *handle == window)?.0.upgrade()
+}
+
+/// Move `view` from one window into another's strip, at `at` in the latter.
+fn give_tab(from: Entity<Workspace>, from_window: AnyWindowHandle, to: Entity<Workspace>, to_window: AnyWindowHandle, at: Point<Pixels>, view: Entity<NoteView>, cx: &mut App) {
     if !from.read(cx).movable(&view) || to.read(cx).modal_open() {
         return;
     }
