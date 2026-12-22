@@ -91,18 +91,19 @@ impl PageLayout {
         if media.is_empty() || prose.is_empty() { return; }
         let left = body[0].left;
         let room = self.width - left - body[0].right;
-        let columns = if presenting { beside(room, aspect, chars) } else { beside_inline(room, aspect, chars) };
+        let k = page.k();
+        let columns = if presenting { beside(room / k, aspect, chars) } else { beside_inline(room / k, aspect, chars) };
         if !columns && (!presenting || media.iter().copied().eq(start..start + media.len())) { return; }
         // Whatever the items' places now (an inline card may already be
         // side by side).
         let top = self.items[start..end].iter().map(|item| item.y).fold(f32::MAX, f32::min);
         let previous_bottom = self.items[start..end].iter().map(|item| item.y + item.height).fold(0.0, f32::max);
-        let gap = if presenting { 24.0 } else { 28.0 };
+        let gap = k * if presenting { 24.0 } else { 28.0 };
         let beside_width = if presenting {
             (room - gap) * 0.58
         } else {
             // As wide as the picture shows at the card's picture height.
-            (step_picture_height(spec.em) * aspect + 24.0).clamp(room * 0.22, room * 0.5)
+            (step_picture_height(spec.em) * aspect + 24.0 * k).clamp(room * 0.22, room * 0.5)
         };
         let media_width = if columns { beside_width } else { room };
         let text_width = if columns { room - gap - media_width } else { room };
@@ -113,9 +114,9 @@ impl PageLayout {
             for &i in indices {
                 let item = &page.items[i];
                 if y > first { y += below.max(item.above); }
-                let (placed, height) = place(item, width, window);
+                let (placed, height) = place(item, width, k, window);
                 self.items[i] = PlacedItem { x, y, width, height, placed };
-                y += height + if item.underline.is_some() { 10.0 } else { 0.0 };
+                y += height + if item.underline.is_some() { 10.0 * k } else { 0.0 };
                 below = item.below;
             }
             y

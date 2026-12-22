@@ -420,7 +420,9 @@ impl<'a> Context<'a> {
             // The view's zoom magnifies a card as it does every picture.
             return Some((BoxContent::Image(crate::pictures::png(&png)), (w * self.zoom, h * self.zoom)));
         }
-        match crate::web_images::shown(target, title, self.palette, self.size, self.column) {
+        // The card is drawn at 100 % and magnified, as every picture.
+        let unzoom = 1.0 / self.zoom.max(0.01);
+        match crate::web_images::shown(target, title, self.palette, self.size * unzoom, self.column * unzoom) {
             Some(crate::web_images::Shown::File(path)) => self.picture(&path.to_string_lossy()),
             Some(crate::web_images::Shown::Card(png, (w, h))) => Some((BoxContent::Image(crate::pictures::png(&png)), (w * self.zoom, h * self.zoom))),
             None => self.picture(target),
@@ -469,7 +471,7 @@ impl<'a> Context<'a> {
                     render_cache::embed(key.path.clone(), std::sync::Arc::from(data));
                 }
                 self.jobs.push(Job::File(key));
-                Some((BoxContent::Empty, (320.0, 180.0)))
+                Some((BoxContent::Empty, (320.0 * self.zoom, 180.0 * self.zoom)))
             }
         }
     }
@@ -489,7 +491,7 @@ impl<'a> Context<'a> {
                 let natural = (svg.natural.0, svg.natural.1);
                 // The caller's width, or the column when that is wider: the
                 // page narrows a figure that does not fit.
-                let room = f64::from(width.max(self.column));
+                let room = f64::from(width.max(self.column / self.zoom.max(0.01)));
                 // GTK's caps on a vector drawing grow with the reading size
                 // (1.25 × its own width at 18 px), so its labels keep pace
                 // with the text. AppKit's `fit_block` does that itself.
@@ -520,7 +522,7 @@ impl<'a> Context<'a> {
             Got::Missing => {
                 self.waiting = true;
                 self.jobs.push(Job::Svg(key));
-                Some((BoxContent::Empty, (width.min(480.0), 200.0)))
+                Some((BoxContent::Empty, (width.min(480.0) * self.zoom, 200.0 * self.zoom)))
             }
         }
     }
@@ -594,14 +596,14 @@ pub fn bullet_marker_width(size: f32) -> f32 {
 /// The column a task box hangs in for text of `size`: `paint_box` centres a
 /// square .78 em across in it, so this leaves GTK's half-em gap
 /// (`task_box::GAP`) before the words.
-fn task_marker_width(size: f32) -> f32 {
-    (size * 1.78).max(LIST_MARKER)
+fn task_marker_width(size: f32, k: f32) -> f32 {
+    (size * 1.78).max(LIST_MARKER * k)
 }
 
 #[test]
 fn a_read_task_box_keeps_half_an_em_from_its_words() {
     for size in [14.0, 18.0, 32.0] {
-        let gap = (task_marker_width(size) - size * 0.78) / 2.0;
+        let gap = (task_marker_width(size, 1.0) - size * 0.78) / 2.0;
         assert!(gap >= size * 0.5 - 0.01, "{size}: {gap}");
     }
 }
@@ -688,8 +690,9 @@ impl Builder<'_, '_> {
             // A card inside another (a code well in a callout or a quote)
             // steps in again, so it sits within its parent's padding.
             let nested = card_nesting(&self.page.cards, card) as f32;
-            item.left += 22.0 * (1.0 + nested) + self.quote_inset;
-            item.right += 8.0 + NESTED_CARD_RIGHT * nested;
+            let k = self.cx.zoom;
+            item.left += 22.0 * k * (1.0 + nested) + self.quote_inset;
+            item.right += (8.0 + NESTED_CARD_RIGHT * nested) * k;
         }
         self.page.items.push(item);
         self.page.items.last_mut().unwrap()
@@ -729,7 +732,8 @@ fn read_reuses_blocks_only_for_the_current_revision() {
 }
 
 pub fn build_blocks(markdown: &str, blocks: &[Block], cx: &mut Context) -> Page {
-    let mut builder = Builder { cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0, markdown: markdown.into(), live: false };
+    let page = Page { zoom: cx.zoom, ..Page::default() };
+    let mut builder = Builder { cx, page, list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0, markdown: markdown.into(), live: false };
     if let Some(properties) = crate::properties::parse(markdown) {
         properties_card(&mut builder, &properties);
     }
@@ -784,7 +788,7 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
             }
         }
         builder.anchor = block.source_start;
-        builder.quote_inset = quote_inset(block.quote_depth);
+        builder.quote_inset = quote_inset(block.quote_depth) * builder.cx.zoom;
         builder.list_neighbours = (
             index.checked_sub(1).is_some_and(|before| blocks[before].list_depth > 0),
             blocks.get(index + 1).is_some_and(|after| after.list_depth > 0),
@@ -891,7 +895,7 @@ fn properties_card(builder: &mut Builder, properties: &crate::properties::Proper
         let piece = builder.text_piece(title, look, None);
         let source = piece.source();
         builder.newline();
-        builder.item(ItemKind::Text(vec![para(vec![piece], 1.3, base)]), source, 0.0, 3.0, 0.0);
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.3, base)]), source, 0.0, 3.0 * builder.cx.zoom, 0.0);
         heading = true;
     }
     if let Some(subtitle) = &properties.subtitle {
@@ -901,7 +905,8 @@ fn properties_card(builder: &mut Builder, properties: &crate::properties::Proper
         let piece = builder.text_piece(subtitle, look, None);
         let source = piece.source();
         builder.newline();
-        builder.item(ItemKind::Text(vec![para(vec![piece], 1.35, base)]), source, 3.0, 0.0, 0.0);
+        let k = builder.cx.zoom;
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.35, base)]), source, 3.0 * k, 0.0, 0.0);
         heading = true;
     }
     enum Value<'a> { Text(String), Pills(&'a [String], bool) }
@@ -923,7 +928,7 @@ fn properties_card(builder: &mut Builder, properties: &crate::properties::Proper
     }
     if heading && !rows.is_empty() {
         let at = builder.page.text.len();
-        builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.65) }, at..at, 10.0, 10.0, 0.0);
+        builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.65) }, at..at, 10.0 * builder.cx.zoom, 10.0 * builder.cx.zoom, 0.0);
     }
     // GTK's 76 px label column and 10 px gap, scaled with the text.
     let column = (76.0 + 10.0) * base / 15.5;
@@ -950,12 +955,12 @@ fn properties_card(builder: &mut Builder, properties: &crate::properties::Proper
                     // GTK's later `.document-property-badge` rule gives
                     // aliases the tertiary pill too; only their weight differs.
                     look.color = palette.on_tertiary_container;
-                    look.chip = Some(Chip { fill: palette.tertiary_container, pad: 10.0 * base / 15.5 });
+                    look.chip = Some(Chip { fill: palette.tertiary_container, pad: 10.0 * base / 15.5, scale: builder.cx.zoom });
                     pieces.push(builder.text_piece(item, look, None));
                     if at + 1 < items.len() {
                         // GTK's 6 px between pills; a space when copied.
                         let source = builder.push_text(" ");
-                        pieces.push(Piece::Box { width: 6.0, height: 0.0, descent: 0.0, source, content: BoxContent::Empty, link: None });
+                        pieces.push(Piece::Box { width: 6.0 * builder.cx.zoom, height: 0.0, descent: 0.0, source, content: BoxContent::Empty, link: None });
                     }
                 }
             }
@@ -1044,7 +1049,8 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
         if block.level <= 3 { leading = heading_leading; }
     }
     leading *= pango_leading(base.size / builder.cx.zoom.max(0.01));
-    let list_indent = LIST_STEP * f32::from(block.list_depth);
+    let k = builder.cx.zoom;
+    let list_indent = LIST_STEP * k * f32::from(block.list_depth);
     if block.list_depth > 0 {
         let (previous_item, next_item) = builder.list_neighbours;
         (above, below) = list_item_gaps(block.list_depth, previous_item, next_item, em);
@@ -1068,7 +1074,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 let tex = run.text.trim().to_owned();
                 let ink = palette.text;
                 // The room it has: the column less the list's and a card's insets.
-                let room = builder.cx.column - list_indent - if builder.card.is_some() { 30.0 } else { 0.0 };
+                let room = builder.cx.column - list_indent - if builder.card.is_some() { 30.0 * k } else { 0.0 };
                 let (content, w, h, _) = builder.cx.display_formula(&tex, ink, em, room);
                 let source = builder.push_text(&format!("{tex}\n"));
                 builder.cx.math.push((source.start..source.end - 1, written_math(run)));
@@ -1079,7 +1085,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     let text_end = source.start;
                     segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
                     let number = run.tag.as_ref().map(|tag| EquationTag { text: tag.clone().into(), color: ink, size: em });
-                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em), true, number, false));
+                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em, k), true, number, false));
                     text_start = source.end;
                 }
             }
@@ -1103,7 +1109,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                         natural = sized.unwrap_or(natural);
                         let text_end = source.start;
                         segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
-                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em, false, None, sized_bare(sized)));
+                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em, false, None, sized_bare(sized.map(|(w, h)| (w / k, h / k)))));
                         text_start = source.end;
                     }
                     None => {
@@ -1147,7 +1153,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                         if let Some(marker) = crate::hang::list_marker(text) {
                             let marker_source = builder.push_text(marker);
                             let line = lines.last_mut().unwrap();
-                            let pieces = marker_pieces(marker, block.list_depth, marker_source, &base, palette);
+                            let pieces = marker_pieces(marker, block.list_depth, marker_source, &base, palette, k);
                             line.pieces.extend(pieces);
                             if marker.contains('☑') {
                                 look.color = palette.muted;
@@ -1191,7 +1197,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
         }),
         Segment::Figure(..) => None,
     });
-    let marker_width = if block.list_depth > 0 { task_width.unwrap_or(LIST_MARKER) } else { 0.0 };
+    let marker_width = if block.list_depth > 0 { task_width.unwrap_or(LIST_MARKER * k) } else { 0.0 };
     let left = if block.list_depth > 0 { (list_indent - marker_width).max(0.0) } else { 0.0 };
     let texts = segments.iter().filter(|segment| matches!(segment, Segment::Text(lines, _) if lines.iter().any(|line| !line.pieces.is_empty()))).count();
     let (mut first_text, mut seen_text, mut first_segment) = (true, 0usize, true);
@@ -1255,7 +1261,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 first_segment = false;
                 // Only pictures are framed: GTK draws display maths bare,
                 // however wide (`scrolls` marks display maths here).
-                let frame = if scrolls || bare { None } else { framed(builder.cx.palette, natural) };
+                let frame = if scrolls || bare { None } else { framed(builder.cx.palette, (natural.0 / k, natural.1 / k)) };
                 builder.item(ItemKind::Figure { content, natural, caption: number, link, view, frame }, source, gap, gap, left).scrolls = scrolls;
             }
         }
@@ -1271,7 +1277,7 @@ enum Segment {
     Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32, bool, Option<EquationTag>, bool),
 }
 
-fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: &Look, palette: &Palette) -> Vec<Piece> {
+fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: &Look, palette: &Palette, k: f32) -> Vec<Piece> {
     let size = base.size;
     let mut pieces = Vec::new();
     let trimmed = marker.trim_end();
@@ -1286,7 +1292,7 @@ fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: 
             look.color = palette.muted;
             pieces.push(Piece::Text { text: format!("{number} ").into(), source: source.start..box_start, look, replaced: false, link: None });
         }
-        pieces.push(Piece::Box { width: task_marker_width(size), height: size, descent: size * 0.22, source: box_start..source.end, content: BoxContent::Task { done, color: palette.primary }, link: None });
+        pieces.push(Piece::Box { width: task_marker_width(size, k), height: size, descent: size * 0.22, source: box_start..source.end, content: BoxContent::Task { done, color: palette.primary }, link: None });
     } else {
         let mut look = base.clone();
         look.color = palette.muted;
@@ -1313,7 +1319,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
             let label = if language == "mermaid" { "Mermaid diagram" } else { "Diagram" };
             let source = builder.push_text(&format!("{label}\n"));
             let view = builder.cx.viewable.take();
-            let frame = framed(builder.cx.palette, natural);
+            let frame = framed(builder.cx.palette, (natural.0 / builder.cx.zoom, natural.1 / builder.cx.zoom));
             builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, source, 1.2 * em, 1.2 * em, 0.0);
             return;
         }
@@ -1363,7 +1369,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
             muted: palette.muted,
         };
         let at = builder.page.text.len();
-        builder.item(ItemKind::CodeHead(head), at..at, 1.1 * em, if open { 0.2 * em } else { 0.0 }, 4.0);
+        builder.item(ItemKind::CodeHead(head), at..at, 1.1 * em, if open { 0.2 * em } else { 0.0 }, 4.0 * builder.cx.zoom);
     }
     let mut offset = 0usize;
     let body = body.strip_suffix('\n').unwrap_or(&body).to_owned();
@@ -1394,14 +1400,15 @@ fn code_block(builder: &mut Builder, block: &Block) {
         builder.newline();
         let mut paragraph = para(pieces, 1.5, look.size);
         // GTK's `CODE_HANG`: wrapped rows step in under their line.
-        paragraph.indent = 20.0;
+        paragraph.indent = 20.0 * builder.cx.zoom;
         lines.push(paragraph);
         offset = line_end + 1;
     }
     let end = builder.page.text.len();
     let has_output = cell.is_some();
     if open {
-        builder.item(ItemKind::Text(lines), start..end, 0.2 * em, if has_output { 0.4 * em } else { 1.1 * em }, 4.0);
+        let k = builder.cx.zoom;
+        builder.item(ItemKind::Text(lines), start..end, 0.2 * em, if has_output { 0.4 * em } else { 1.1 * em }, 4.0 * k);
     } else if let Some(last) = builder.page.items.last_mut() {
         last.below = if has_output { 0.4 * em } else { 1.1 * em };
     }
@@ -1413,8 +1420,9 @@ fn code_block(builder: &mut Builder, block: &Block) {
 
 /// Render a single inactive Live widget through the same builder as Read.
 pub fn live_deck(cx: &mut Context, deck: &smd_document::StepDeck, number: usize) -> Page {
+    let page = Page { zoom: cx.zoom, ..Page::default() };
     let mut builder = Builder {
-        cx, page: Page::default(), list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None,
+        cx, page, list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None,
         details_seen: 0, callouts_seen: 0, decks: number, markdown: "".into(), live: true,
     };
     step_deck(&mut builder, deck);
@@ -1468,10 +1476,11 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     // Scratch pages have no Present action. Serializing all N steps on
     // each of N height measurements grows quadratically with deck size.
     let source: SharedString = if builder.cx.measuring { "".into() } else { deck.to_markdown().into() };
-    let head_size = f32::from(crate::theme::ui(13.0)).clamp(11.0, 18.0);
-    let mut room = crate::page::step_head_room(label.chars().count() as f32 * head_size * 0.62);
+    let k = builder.cx.zoom;
+    let head_size = f32::from(crate::theme::ui(13.0)).clamp(11.0, 18.0) * k;
+    let mut room = crate::page::step_head_room(label.chars().count() as f32 * head_size * 0.62, k);
     if builder.live {
-        room += crate::page::STEP_HEAD + 8.0;
+        room += (crate::page::STEP_HEAD + 8.0) * k;
     }
     let head = |builder: &mut Builder, overlay: bool, above: f32| {
         let spec = crate::page::StepHead {
@@ -1552,7 +1561,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         count,
         prev: SharedString::from(crate::i18n::tr("Previous")),
         next: SharedString::from(crate::i18n::tr("Next")),
-        font_size: f32::from(crate::theme::ui(16.0)).clamp(13.0, 21.0),
+        font_size: f32::from(crate::theme::ui(16.0)).clamp(13.0, 21.0) * k,
         primary: palette.primary,
         on_primary: palette.on_primary,
         border: Palette::alpha(palette.outline, 0.75),
@@ -1572,11 +1581,11 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     builder.item(ItemKind::StepNav(nav), builder.page.text.len()..builder.page.text.len(), 0.15 * em, 0.2 * em, 0.0);
     for item in &mut builder.page.items[first_item..] {
         if item.card != card {
-            item.left += 22.0;
-            item.right = 44.0;
+            item.left += 22.0 * k;
+            item.right = 44.0 * k;
         } else {
-            item.left = 26.0;
-            item.right = 26.0;
+            item.left = 26.0 * k;
+            item.right = 26.0 * k;
         }
     }
     if let Some(title) = title_item {
@@ -1658,11 +1667,12 @@ fn cell_output(builder: &mut Builder, number: usize, cell: &PyCell, code_look: &
             let piece = builder.text_piece(line, look.clone(), None);
             builder.newline();
             let mut paragraph = para(vec![piece], 1.45, look.size);
-            paragraph.indent = 16.0;
+            paragraph.indent = 16.0 * builder.cx.zoom;
             lines.push(paragraph);
         }
         let end = builder.page.text.len();
-        builder.item(ItemKind::Text(lines), start..end, 0.3 * em, 0.3 * em, 4.0);
+        let k = builder.cx.zoom;
+        builder.item(ItemKind::Text(lines), start..end, 0.3 * em, 0.3 * em, 4.0 * k);
     }
     if let Some(package) = cell.setup() {
         let label = if package.is_empty() {
@@ -1675,13 +1685,14 @@ fn cell_output(builder: &mut Builder, number: usize, cell: &PyCell, code_look: &
         let piece = builder.text_piece(&label, look.clone(), Some(format!("{PY_SETUP}{number}").into()));
         let source = piece.source();
         builder.newline();
-        builder.item(ItemKind::Text(vec![para(vec![piece], 1.5, look.size)]), source, 0.2 * em, 0.4 * em, 16.0);
+        let k = builder.cx.zoom;
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.5, look.size)]), source, 0.2 * em, 0.4 * em, 16.0 * k);
     }
     for svg in figures {
         if let Some((content, natural)) = builder.cx.figure("svg", &svg, 680.0) {
             let source = builder.push_text("Figure\n");
             let view = builder.cx.viewable.take();
-            let frame = framed(builder.cx.palette, natural);
+            let frame = framed(builder.cx.palette, (natural.0 / builder.cx.zoom, natural.1 / builder.cx.zoom));
             builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, source, 0.6 * em, 0.6 * em, 0.0);
         }
     }
@@ -1962,7 +1973,7 @@ pub fn breaks_equations() -> bool {
 }
 
 /// GTK display math reserves an em of margin and 0.6em + 5px for the strut.
-pub fn display_gap(em: f32) -> f32 { 1.6 * em + 5.0 }
+pub fn display_gap(em: f32, k: f32) -> f32 { 1.6 * em + 5.0 * k }
 
 #[test]
 fn portable_paths_resolve_per_note_without_disk_files() {

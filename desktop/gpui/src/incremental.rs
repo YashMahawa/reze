@@ -101,7 +101,7 @@ impl LiveCache {
     /// palette, toggles, pictures landed…): when it differs nothing is
     /// kept. Also gives, per item, the old layout's item to keep.
     pub fn build(&mut self, text: &str, flavor: Flavor, active: Range<usize>, settings: u64, old: Page, cx: &mut Context) -> (Page, Vec<Reuse>, Stats) {
-        let Page { text: old_text, items: old_items, cards: old_cards } = old;
+        let Page { text: old_text, items: old_items, cards: old_cards, .. } = old;
         // The old page must be the one these parts describe.
         let consistent = self.settings == Some((flavor, settings))
             && self.parts.last().is_some_and(|part| part.range.end == old_text.len() && part.items.end == old_items.len() && part.cards.end == old_cards.len());
@@ -126,7 +126,7 @@ impl LiveCache {
         };
 
         let starts = part_starts(text, self.min_part);
-        let mut page = Page::default();
+        let mut page = Page { zoom: cx.zoom, ..Page::default() };
         let mut reuse: Vec<Reuse> = Vec::new();
         let mut parts: Vec<Part> = Vec::with_capacity(starts.len());
         let mut decks = 0usize;

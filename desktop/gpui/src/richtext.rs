@@ -42,6 +42,8 @@ pub struct Look {
 pub struct Chip {
     pub fill: Hsla,
     pub pad: f32,
+    /// The zoom, for the pill's own reach and row gap.
+    pub scale: f32,
 }
 
 /// How far a pill reaches above and below its text, together (GTK's 2 px).
@@ -574,7 +576,9 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 FragmentKind::Text { shaped, ascent, descent, shift, chip, .. } => {
                     ink.text(*ascent, *descent, *shift, f32::from(shaped.font_size));
                     if chip.is_some() {
-                        pill = pill.max(ascent + descent + CHIP_REACH);
+                        let scale = chip.map_or(1.0, |chip| chip.scale);
+                        // `clear_pills` adds the gap at 100 %; top it up.
+                        pill = pill.max(ascent + descent + CHIP_REACH * scale + CHIP_ROW_GAP * (scale - 1.0));
                     }
                 }
                 FragmentKind::Box { height, descent, .. } => ink.inline(*height, *descent),
@@ -852,8 +856,9 @@ pub fn paint(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, windo
                 FragmentKind::Text { shaped, ascent, descent, shift, rules, chip, .. } => {
                     let y = baseline - px(*ascent) - px(*shift);
                     if let Some(chip) = chip {
-                        let height = ascent + descent + CHIP_REACH;
-                        let pill = Bounds::new(point(left, y - px(CHIP_REACH / 2.0)), size(px(fragment.width), px(height)));
+                        let reach = CHIP_REACH * chip.scale;
+                        let height = ascent + descent + reach;
+                        let pill = Bounds::new(point(left, y - px(reach / 2.0)), size(px(fragment.width), px(height)));
                         window.paint_quad(gpui::fill(pill, chip.fill).corner_radii(px(height / 2.0)));
                     }
                     let left = left + px(chip_pad(chip));

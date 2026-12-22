@@ -127,7 +127,8 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     }
     let mut breaks = breaks.into_iter().peekable();
     let mut previous_prose = false;
-    let mut page = Page::default();
+    let k = cx.zoom;
+    let mut page = Page { zoom: k, ..Page::default() };
 
     // Live's widgets, by byte range.
     let mut elements: Vec<Element> = Vec::new();
@@ -289,7 +290,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     }
                     item.card = card_ranges.iter().find(|(r, _)| r.start <= line.start && r.end >= line.start).map(|(_, c)| *c);
                     if item.card.is_some() {
-                        item.left = 22.0;
+                        item.left = 22.0 * k;
                     }
                     page.items.push(item);
                     // The rest of the widget's last line is skipped with it.
@@ -351,11 +352,11 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     // Outer markers on this line ("- - item") draw their own
                     // bullets, which take the place of their indent.
                     let outer = bullets_here.len().saturating_sub(1);
-                    left = NEST * usize::from(depth.saturating_sub(1)).saturating_sub(outer) as f32;
+                    left = NEST * k * usize::from(depth.saturating_sub(1)).saturating_sub(outer) as f32;
                     // The bullet hangs left of the text, which starts at
                     // 40 px a level as in GTK; items keep no gap between them.
                     if !is_active && !bullets_here.is_empty() {
-                        left = (left + NEST - read::bullet_marker_width(em)).max(0.0);
+                        left = (left + NEST * k - read::bullet_marker_width(em)).max(0.0);
                     }
                 }
                 _ => {}
@@ -442,7 +443,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     paragraph.pieces.push(Piece::Box { width: read::bullet_marker_width(em), height: em, descent: em * 0.25, source: from..to, content: BoxContent::Bullet(palette.text, depth), link: None });
                     if bullets_here.last().map(|&(at, _)| at) != Some(to) {
                         let next = Paragraph {
-                            first_indent: paragraph.first_indent + NEST,
+                            first_indent: paragraph.first_indent + NEST * k,
                             leading: paragraph.leading,
                             empty_size: paragraph.empty_size,
                             align: paragraph.align,
@@ -521,12 +522,12 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         item.below = below;
         item.left = left;
         if in_code && flavor == Flavor::Live {
-            item.left += 4.0;
+            item.left += 4.0 * k;
         }
         item.card = card_ranges.iter().find(|(r, _)| r.start <= line.start && line.start < r.end.max(r.start + 1)).map(|(_, c)| *c);
         if item.card.is_some() {
-            item.left += 22.0;
-            item.right += 8.0;
+            item.left += 22.0 * k;
+            item.right += 8.0 * k;
         }
         if flavor == Flavor::Live && heading_rules.iter().any(|r| r.start <= line.start && r.end >= line.end) {
             item.underline = Some(palette.outline);
@@ -563,6 +564,7 @@ fn overlaps_line(ranges: &[Range<usize>], line: &Range<usize>) -> bool {
 /// Put each fenced block's lines (fences included) on a code card, inside
 /// the quote or callout card it sits in (GTK's wells).
 fn code_wells(page: &mut Page, code: &[Range<usize>], palette: &Palette) {
+    let k = page.k();
     // The open block's number in `code`, its card, and whether it is nested.
     let mut open: Option<(usize, usize, bool)> = None;
     for index in 0..page.items.len() {
@@ -598,10 +600,10 @@ fn code_wells(page: &mut Page, code: &[Range<usize>], palette: &Palette) {
         item.card = Some(card);
         if nested {
             // Inset from the card around it.
-            item.left += crate::page::CARD_PAD;
-            item.right += crate::page::CARD_PAD;
+            item.left += crate::page::CARD_PAD * k;
+            item.right += crate::page::CARD_PAD * k;
         } else {
-            item.left = 4.0;
+            item.left = 4.0 * k;
         }
     }
 }
@@ -842,7 +844,9 @@ fn widget_item(element: &LiveElement, range: Range<usize>, text: &str, cx: &mut 
                 .filter(|_| matches!(content, BoxContent::Image(Some(_))))
                 .and_then(|tag| crate::read::html_size((tag.pixels("width"), tag.pixels("height")), natural, em));
             natural = asked.unwrap_or(natural);
-            let frame = if crate::read::sized_bare(asked) { None } else { crate::read::framed(cx.palette, natural) };
+            let k = cx.zoom;
+            let bare = crate::read::sized_bare(asked.map(|(w, h)| (w / k, h / k)));
+            let frame = if bare { None } else { crate::read::framed(cx.palette, (natural.0 / k, natural.1 / k)) };
             Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, range.clone())
         }
         LiveElement::Diagram { source, mermaid } => {
@@ -851,7 +855,7 @@ fn widget_item(element: &LiveElement, range: Range<usize>, text: &str, cx: &mut 
             let language = if *mermaid { "mermaid" } else { "svg" };
             let (content, natural) = cx.figure(language, source, 720.0)?;
             let view = cx.viewable.take();
-            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: crate::read::framed(cx.palette, natural) }, range.clone())
+            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: crate::read::framed(cx.palette, (natural.0 / cx.zoom, natural.1 / cx.zoom)) }, range.clone())
         }
         LiveElement::Table(_) => {
             // The table as Read draws it, from the note's own words, so
@@ -865,7 +869,7 @@ fn widget_item(element: &LiveElement, range: Range<usize>, text: &str, cx: &mut 
         LiveElement::Steps(_) => return None,
     };
     let gap = match element {
-        LiveElement::Formula(_) => read::display_gap(em),
+        LiveElement::Formula(_) => read::display_gap(em, cx.zoom),
         LiveElement::Diagram { .. } => 1.2 * em,
         _ => 0.8 * em,
     };

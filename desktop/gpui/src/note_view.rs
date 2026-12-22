@@ -2277,7 +2277,8 @@ impl NoteView {
             media: crate::media::generation(),
             cells: self.cells_generation,
             // In 16 px steps, so a window drag does not rebuild every frame.
-            breaks: if read::breaks_equations() { (width / 16.0).floor().max(0.0) as u32 * 16 } else { 0 },
+            // Counted at 100 %, so a zoom keeps each equation's breaks.
+            breaks: if read::breaks_equations() { (width / self.zoom.max(0.01) / 16.0).floor().max(0.0) as u32 * 16 } else { 0 },
         };
         let mut watch = None;
         let owner = self.presenter_owner.as_ref().and_then(|owner| owner.upgrade());
@@ -2317,7 +2318,7 @@ impl NoteView {
             cx.zoom = self.zoom;
             // Figures and web cards fill the column as it is now; equations
             // break at the key's 16 px step.
-            cx.column = if key.breaks > 0 { key.breaks as f32 } else { width.floor().max(0.0) };
+            cx.column = if key.breaks > 0 { key.breaks as f32 * self.zoom } else { width.floor().max(0.0) };
             cx.reveal = key.reveal.clone();
             cx.folded = key.folded.clone();
             cx.toggled = self.toggled.clone();
@@ -2407,7 +2408,7 @@ impl NoteView {
                 }
                 // Cards end with the longest line, not at the unwrapped width.
                 for card in &mut layout.cards {
-                    card.3 = card.3.min(pane.content_width + crate::page::CARD_PAD - card.1).max(0.0);
+                    card.3 = card.3.min(pane.content_width + crate::page::CARD_PAD * pane.page.k() - card.1).max(0.0);
                 }
             }
             if self.presenter_owner.is_some() {
@@ -2415,7 +2416,7 @@ impl NoteView {
             } else if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
                 let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
                 sizing.zoom = self.zoom;
-                sizing.column = key.breaks as f32;
+                sizing.column = key.breaks as f32 * self.zoom;
                 if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = container {
                     sizing.assets = Some(&document.assets);
                 }
@@ -4990,6 +4991,16 @@ fn column_geometry(width: f32, share: f32, zoom: f32) -> (f32, f32) {
     let base = ((width - 48.0) * share).max(240.0).min(available).max(120.0);
     let column = base * zoom;
     (column, (column - available).max(0.0) / 2.0)
+}
+
+#[test]
+fn the_column_grows_with_the_zoom_so_lines_wrap_alike() {
+    for width in [500.0, 900.0, 1600.0] {
+        let base = column_geometry(width, 0.9, 1.0).0;
+        for zoom in [1.25, 1.72] {
+            assert!((column_geometry(width, 0.9, zoom).0 / zoom - base).abs() < 0.01);
+        }
+    }
 }
 
 /// The page point at `y` of `layout`, whose first item is the page's `first`.

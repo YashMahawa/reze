@@ -157,8 +157,8 @@ pub const STEP_HEAD: f32 = 32.0;
 const STEP_PILL_HEIGHT: f32 = 26.0;
 
 /// The room a deck's title keeps free for its heading tools.
-pub fn step_head_room(label_width: f32) -> f32 {
-    label_width + 20.0 + 8.0 + STEP_HEAD + 8.0
+pub fn step_head_room(label_width: f32, k: f32) -> f32 {
+    label_width + (20.0 + 8.0 + STEP_HEAD + 8.0) * k
 }
 
 pub struct StepHeadPlaced {
@@ -303,6 +303,9 @@ pub struct Page {
     pub text: String,
     pub items: Vec<Item>,
     pub cards: Vec<Card>,
+    /// The zoom the page was built at. GTK magnifies one laid-out page, so
+    /// every margin and padding is scaled by this, as the text is (0: 100 %).
+    pub zoom: f32,
 }
 
 pub(crate) const STEP_HEIGHT: f32 = 44.0;
@@ -372,7 +375,12 @@ impl PlacedItem {
 
     /// The block's own height, without the scroll indicator's room.
     pub fn content_height(&self) -> f32 {
-        if self.overflow() > 0.0 { (self.height - WIDE_ROOM).max(0.0) } else { self.height }
+        match &self.placed {
+            _ if self.overflow() <= 0.0 => self.height,
+            Placed::Figure { height, .. } => *height,
+            Placed::Table { rows, .. } => rows.last().map_or(0.0, |(y, h, _)| y + h),
+            _ => self.height,
+        }
     }
 
     /// Move the text offsets its shaped lines map to by `delta`: its item's
@@ -727,11 +735,11 @@ pub const CARD_PAD: f32 = 16.0;
 
 /// A card's padding above and below its content: GTK's `close_callout`
 /// (13 and 14 px, plus the callout's last child's .3em), else `CARD_PAD`.
-pub fn card_pads(kind: &CardKind) -> (f32, f32) {
+pub fn card_pads(kind: &CardKind, k: f32) -> (f32, f32) {
     match kind {
-        CardKind::Callout { icon_size, .. } => (13.0, 14.0 + 0.3 * icon_size / (1.15 * 0.89)),
-        CardKind::Quote { .. } => (13.0, 14.0),
-        _ => (CARD_PAD, CARD_PAD),
+        CardKind::Callout { icon_size, .. } => (13.0 * k, 14.0 * k + 0.3 * icon_size / (1.15 * 0.89)),
+        CardKind::Quote { .. } => (13.0 * k, 14.0 * k),
+        _ => (CARD_PAD * k, CARD_PAD * k),
     }
 }
 /// GTK's picture frame corner.
@@ -741,7 +749,7 @@ pub(crate) const CELL_PAD_Y: f32 = 9.0;
 /// GTK's callout icon for reading text `em` pixels high: 1.15em of the
 /// title's 0.89em.
 pub fn callout_icon_size(em: f32) -> f32 {
-    (1.15 * 0.89 * em).clamp(12.0, 64.0)
+    1.15 * 0.89 * em
 }
 
 /// How far past the text's edge a callout's icon starts: a part of the icon,
@@ -759,6 +767,11 @@ pub fn callout_title_inset(em: f32) -> f32 {
 }
 
 impl Page {
+    /// The factor for the page's fixed metrics.
+    pub(crate) fn k(&self) -> f32 {
+        if self.zoom > 0.0 { self.zoom } else { 1.0 }
+    }
+
     pub fn layout(&self, width: f32, window: &mut Window) -> PageLayout {
         self.layout_reusing(width, window, &[], Vec::new())
     }
@@ -779,6 +792,7 @@ impl Page {
     /// its size on screen and shows more of itself; prose never moves).
     /// `room` 0 offers none.
     pub fn layout_with_room(&self, width: f32, room: f32, window: &mut Window, reuse: &[Option<(usize, isize)>], old: Vec<PlacedItem>) -> PageLayout {
+        let k = self.k();
         let mut old: Vec<Option<PlacedItem>> = old.into_iter().map(Some).collect();
         let mut out = PageLayout { width, ..Default::default() };
         let mut y = 0.0f32;
@@ -792,29 +806,29 @@ impl Page {
             };
             let opens = item.card.is_some() && item.card != previous_card && !is_child_of(previous_card, item.card);
             let closes = previous_card.is_some() && item.card != previous_card && !is_child_of(item.card, previous_card);
-            let mut gap = if index == 0 { item.above.min(8.0) } else { previous_below.max(item.above) };
+            let mut gap = if index == 0 { item.above.min(8.0 * k) } else { previous_below.max(item.above) };
             if opens || closes {
-                gap = gap.max(12.0);
+                gap = gap.max(12.0 * k);
             }
             if closes {
                 if let Some(prev) = previous_card {
-                    y += card_pads(&self.cards[prev].kind).1;
+                    y += card_pads(&self.cards[prev].kind, k).1;
                     if let Some(parent) = self.cards[prev].parent {
                         if item.card != Some(parent) && !is_child_of(item.card, Some(parent)) {
-                            y += card_pads(&self.cards[parent].kind).1;
+                            y += card_pads(&self.cards[parent].kind, k).1;
                         }
                     }
                 }
             }
             y += gap;
             if opens {
-                y += item.card.map_or(CARD_PAD, |card| card_pads(&self.cards[card].kind).0);
+                y += item.card.map_or(CARD_PAD * k, |card| card_pads(&self.cards[card].kind, k).0);
                 if matches!(item.card.map(|i| &self.cards[i].kind), Some(CardKind::StepDeck { .. })) {
-                    y += 20.0;
+                    y += 20.0 * k;
                 }
             }
             let x = item.left;
-            let inner = (width - item.left - item.right).max(40.0);
+            let inner = (width - item.left - item.right).max(40.0 * k);
             let kept = reuse.get(index).copied().flatten()
                 .and_then(|(at, delta)| old.get_mut(at).and_then(Option::take).map(|placed| (placed, delta)))
                 .filter(|(placed, _)| placed.width == inner);
@@ -823,12 +837,12 @@ impl Page {
                     kept.shift_offsets(delta);
                     (kept.placed, kept.height)
                 }
-                None => place(item, inner, window),
+                None => place(item, inner, k, window),
             };
             let (x, shown, height) = match &placed {
                 Placed::Figure { width: natural, height: drawn } if item.scrolls => match spread_wide(*natural, inner, room) {
                     Some(shown) => {
-                        let room = if natural - shown > WIDE_MIN { WIDE_ROOM } else { 0.0 };
+                        let room = if natural - shown > WIDE_MIN { WIDE_ROOM * k } else { 0.0 };
                         let number = match &item.kind {
                             ItemKind::Figure { caption: Some(tag), .. } => tag.below(shown, *natural),
                             _ => 0.0,
@@ -842,18 +856,18 @@ impl Page {
             out.items.push(PlacedItem { x, y, width: shown, height, placed });
             y += height;
             if item.underline.is_some() {
-                y += out.items.last().map_or(0.0, PlacedItem::rule_gap) + 1.0;
+                y += out.items.last().map_or(0.0, PlacedItem::rule_gap) + k;
             }
             previous_below = item.below;
             previous_card = item.card;
         }
         if let Some(prev) = previous_card {
-            y += card_pads(&self.cards[prev].kind).1;
+            y += card_pads(&self.cards[prev].kind, k).1;
             if let Some(parent) = self.cards[prev].parent {
-                y += card_pads(&self.cards[parent].kind).1;
+                y += card_pads(&self.cards[parent].kind, k).1;
             }
         }
-        out.height = y + previous_below.min(24.0);
+        out.height = y + previous_below.min(24.0 * k);
         for (index, item) in self.items.iter().enumerate() {
             if let ItemKind::StepNav(nav) = &item.kind {
                 out.arrange_step(self, index, nav, false, window);
@@ -862,12 +876,12 @@ impl Page {
         let bounds = self.card_spans();
         for (card, span) in bounds.into_iter().enumerate() {
             let Some((first, last, min_left, min_right)) = span else { continue };
-            let extra_top = if matches!(self.cards[card].kind, CardKind::StepDeck { .. }) { 20.0 } else { 0.0 };
-            let (pad_top, pad_bottom) = card_pads(&self.cards[card].kind);
+            let extra_top = if matches!(self.cards[card].kind, CardKind::StepDeck { .. }) { 20.0 * k } else { 0.0 };
+            let (pad_top, pad_bottom) = card_pads(&self.cards[card].kind, k);
             let top = out.items[first].y - pad_top - extra_top;
             let bottom = out.items[last].y + out.items[last].height + pad_bottom;
-            let left = (min_left - CARD_PAD).max(0.0);
-            let right_margin = (min_right - CARD_PAD).max(0.0);
+            let left = (min_left - CARD_PAD * k).max(0.0);
+            let right_margin = (min_right - CARD_PAD * k).max(0.0);
             out.cards.push((card, left, top, (width - left - right_margin).max(0.0), bottom - top));
         }
         out
@@ -925,7 +939,7 @@ impl Page {
 
 /// One item's own layout `inner` wide, before it is placed: what it
 /// shows and its height.
-fn place(item: &Item, inner: f32, window: &mut Window) -> (Placed, f32) {
+fn place(item: &Item, inner: f32, k: f32, window: &mut Window) -> (Placed, f32) {
     let start = item.source.start;
     match &item.kind {
         ItemKind::Text(paragraphs) => {
@@ -955,27 +969,27 @@ fn place(item: &Item, inner: f32, window: &mut Window) -> (Placed, f32) {
             // A display formula keeps its size and scrolls (never
             // shrunk); a picture fits the column.
             let (w, h) = if item.scrolls && natural.0 > 0.0 && natural.1 > 0.0 { *natural } else { fit(*natural, inner) };
-            let room = if w - inner > WIDE_MIN { WIDE_ROOM } else { 0.0 };
+            let room = if w - inner > WIDE_MIN { WIDE_ROOM * k } else { 0.0 };
             let number = caption.as_ref().map_or(0.0, |tag| tag.below(inner, w));
             (Placed::Figure { width: w, height: h }, h + room + number)
         }
-        ItemKind::Rule { .. } => (Placed::Rule, 1.0),
+        ItemKind::Rule { .. } => (Placed::Rule, k),
         ItemKind::Table(table) => {
             let (columns, rows, h) = layout_table(table, inner, start, window);
             let total = columns.last().map_or(0.0, |(x, w)| x + w);
-            let room = if total - inner > WIDE_MIN { WIDE_ROOM } else { 0.0 };
+            let room = if total - inner > WIDE_MIN { WIDE_ROOM * k } else { 0.0 };
             (Placed::Table { columns, rows }, h + room)
         }
         ItemKind::StepNav(nav) => {
-            let shaped = layout_step_nav(nav, inner, window);
-            (Placed::StepNav(Box::new(shaped)), STEP_HEIGHT)
+            let shaped = layout_step_nav(nav, inner, k, window);
+            (Placed::StepNav(Box::new(shaped)), STEP_HEIGHT * k)
         }
         ItemKind::StepHead(head) => {
-            let placed = layout_step_head(head, inner, window);
-            (Placed::StepHead(Box::new(placed)), if head.overlay { 0.0 } else { STEP_HEAD })
+            let placed = layout_step_head(head, inner, k, window);
+            (Placed::StepHead(Box::new(placed)), if head.overlay { 0.0 } else { STEP_HEAD * k })
         }
         ItemKind::CodeHead(head) => {
-            let placed = layout_code_head(head, inner, window);
+            let placed = layout_code_head(head, inner, k, window);
             (Placed::CodeHead(Box::new(placed)), code_head_height(head.em))
         }
     }
@@ -1010,17 +1024,18 @@ pub fn step_head_label(label: SharedString, size: f32, color: Hsla, window: &mut
     window.text_system().shape_line(label, px(size), &[run], None)
 }
 
-fn layout_step_head(head: &StepHead, width: f32, window: &mut Window) -> StepHeadPlaced {
+fn layout_step_head(head: &StepHead, width: f32, k: f32, window: &mut Window) -> StepHeadPlaced {
     let label = step_head_label(head.label.clone(), head.font_size, head.text, window);
-    let pill_width = f32::from(label.width) + 20.0;
-    let present = (width - STEP_HEAD, 0.0, STEP_HEAD, STEP_HEAD);
-    let pill = (present.0 - 8.0 - pill_width, (STEP_HEAD - STEP_PILL_HEIGHT) / 2.0, pill_width, STEP_PILL_HEIGHT);
+    let side = STEP_HEAD * k;
+    let pill_width = f32::from(label.width) + 20.0 * k;
+    let present = (width - side, 0.0, side, side);
+    let pill = (present.0 - 8.0 * k - pill_width, (STEP_HEAD - STEP_PILL_HEIGHT) * k / 2.0, pill_width, STEP_PILL_HEIGHT * k);
     let mirror = |r: (f32, f32, f32, f32)| if crate::i18n::rtl() { (width - r.0 - r.2, r.1, r.2, r.3) } else { r };
-    let edit = head.edit.then(|| (pill.0 - 8.0 - STEP_HEAD, 0.0, STEP_HEAD, STEP_HEAD));
+    let edit = head.edit.then(|| (pill.0 - 8.0 * k - side, 0.0, side, side));
     StepHeadPlaced { label, pill: mirror(pill), present: mirror(present), edit: edit.map(mirror) }
 }
 
-fn layout_code_head(head: &CodeHead, width: f32, window: &mut Window) -> CodeHeadPlaced {
+fn layout_code_head(head: &CodeHead, width: f32, k: f32, window: &mut Window) -> CodeHeadPlaced {
     let fs = 0.9 * head.em;
     let height = code_head_height(head.em);
     let shape = |text: SharedString, family: &'static str, weight: f32, color: Hsla| {
@@ -1036,17 +1051,17 @@ fn layout_code_head(head: &CodeHead, width: f32, window: &mut Window) -> CodeHea
     let well = (start, mid - well_d / 2.0, well_d, well_d);
     let chip_h = 1.6 * fs;
     let chip_w = f32::from(language.width) + 1.4 * fs;
-    let chip = (well.0 + well_d + 10.0, mid - chip_h / 2.0, chip_w, chip_h);
-    let count_x = chip.0 + chip_w + 10.0;
+    let chip = (well.0 + well_d + 10.0 * k, mid - chip_h / 2.0, chip_w, chip_h);
+    let count_x = chip.0 + chip_w + 10.0 * k;
     let button = 2.1 * fs;
     let copy = (width - 0.3 * head.em - button, mid - button / 2.0, button, button);
-    let run = head.python.then(|| (copy.0 - 8.0 - button, copy.1, button, button));
+    let run = head.python.then(|| (copy.0 - 8.0 * k - button, copy.1, button, button));
     let mirror = |r: (f32, f32, f32, f32)| if crate::i18n::rtl() { (width - r.0 - r.2, r.1, r.2, r.3) } else { r };
     let count_x = if crate::i18n::rtl() { width - count_x - f32::from(lines.width) } else { count_x };
     CodeHeadPlaced { language, lines, well: mirror(well), chip: mirror(chip), count_x, run: run.map(mirror), copy: mirror(copy) }
 }
 
-fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPlaced {
+fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> StepNavPlaced {
     let text_system = window.text_system();
     let font = gpui::Font {
         family: crate::fonts::SANS.into(),
@@ -1067,25 +1082,28 @@ fn layout_step_nav(nav: &StepNav, width: f32, window: &mut Window) -> StepNavPla
     let (back, on) = if rtl { ("›", "‹") } else { ("‹", "›") };
     let mut prev = shape(format!("{back}  {}", nav.prev).into(), prev_color);
     let mut next = shape(format!("{}  {on}", nav.next).into(), next_color);
-    let (button, compact, room) = step_space(width, f32::from(prev.width.max(next.width)));
+    // Worked out at 100 %, then magnified.
+    let (button, compact, room) = step_space(width / k, f32::from(prev.width.max(next.width)) / k);
+    let (button, room) = (button * k, room * k);
+    let height = STEP_HEIGHT * k;
     if compact {
         prev = shape(if rtl { "›" } else { "‹" }.into(), prev_color);
         next = shape(if rtl { "‹" } else { "›" }.into(), next_color);
     }
-    let left = (0.0, 0.0, button, STEP_HEIGHT);
-    let right = (width - button, 0.0, button, STEP_HEIGHT);
+    let left = (0.0, 0.0, button, height);
+    let right = (width - button, 0.0, button, height);
     let (prev_rect, next_rect) = if rtl { (right, left) } else { (left, right) };
     let mut dots = Vec::new();
-    let total = 14.0 * nav.count as f32 + 8.0;
-    let track = (nav.count > 15 && room >= 32.0).then_some(((width - room) / 2.0, room));
+    let total = (14.0 * nav.count as f32 + 8.0) * k;
+    let track = (nav.count > 15 && room >= 32.0 * k).then_some(((width - room) / 2.0, room));
     let counter = if track.is_some() {
         None
     } else if nav.count <= 15 && total <= room {
         let mut x = (width - total) / 2.0;
         for index in 0..nav.count {
-            let dw = if index == nav.current { 22.0 } else { 6.0 };
-            dots.push((if rtl { width - x - dw } else { x }, STEP_HEIGHT * 0.5 - 3.0, dw, 6.0, index));
-            x += dw + 8.0;
+            let dw = k * if index == nav.current { 22.0 } else { 6.0 };
+            dots.push((if rtl { width - x - dw } else { x }, height * 0.5 - 3.0 * k, dw, 6.0 * k, index));
+            x += dw + 8.0 * k;
         }
         None
     } else {
@@ -1652,12 +1670,12 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                             _ => None,
                         });
                         let line_h = title.and_then(|(paragraph, ..)| paragraph.lines.first()).map_or(side * 1.5, |line| line.height);
-                        let first_y = layout.items.get(first).map_or(y + CARD_PAD, |item| item.y);
+                        let first_y = layout.items.get(first).map_or(y + CARD_PAD * page.k(), |item| item.y);
                         let top = first_y + (line_h - side) / 2.0 + 0.5;
                         // A right-to-left title starts at the right: its icon mirrors.
                         let left = match title {
-                            Some((paragraph, item_x, item_width)) if paragraph.rtl => item_x + item_width - (x + CARD_PAD + callout_icon_offset(side) - item_x) - side,
-                            _ => x + CARD_PAD + callout_icon_offset(side),
+                            Some((paragraph, item_x, item_width)) if paragraph.rtl => item_x + item_width - (x + CARD_PAD * page.k() + callout_icon_offset(side) - item_x) - side,
+                            _ => x + CARD_PAD * page.k() + callout_icon_offset(side),
                         };
                         let icon_bounds = Bounds::new(at(left, top), size(px(side), px(side)));
                         let _ = window.paint_image(icon_bounds, icon_bounds, Default::default(), image, 0, false);
@@ -1677,14 +1695,15 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             }
             CardKind::StepDeck { fill, border, accent, progress } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(22.0)).border_widths(px(1.0)).border_color(*border));
-                let track_w = (*w - 40.0).max(0.0);
+                let k = page.k();
+                let track_w = (*w - 40.0 * k).max(0.0);
                 if track_w > 0.0 {
-                    let track = Bounds::new(at(*x + 20.0, *y + 15.0), size(px(track_w), px(4.0)));
+                    let track = Bounds::new(at(*x + 20.0 * k, *y + 15.0 * k), size(px(track_w), px(4.0 * k)));
                     window.paint_quad(gpui::fill(track, Hsla { a: 0.16, ..*accent }).corner_radii(px(2.0)));
-                    let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0).min(track_w);
+                    let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0 * k).min(track_w);
                     let mut origin = track.origin;
                     if crate::i18n::rtl() { origin.x += px(track_w - fill_w); }
-                    let bar = Bounds::new(origin, size(px(fill_w), px(4.0)));
+                    let bar = Bounds::new(origin, size(px(fill_w), px(4.0 * k)));
                     window.paint_quad(gpui::fill(bar, *accent).corner_radii(px(2.0)));
                 }
             }
@@ -1750,16 +1769,17 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 window.paint_quad(gpui::fill(pill, head.pill).corner_radii(px(placed_head.pill.3 / 2.0)));
                 let line_height = px(head.font_size * 1.25);
                 let text_y = pill.origin.y + (pill.size.height - line_height) / 2.0;
-                let _ = placed_head.label.paint(point(pill.origin.x + px(10.0), text_y), line_height, gpui::TextAlign::Left, None, window, cx);
+                let _ = placed_head.label.paint(point(pill.origin.x + (pill.size.width - placed_head.label.width) / 2.0, text_y), line_height, gpui::TextAlign::Left, None, window, cx);
                 let button = rect(placed_head.present);
-                window.paint_quad(gpui::fill(button, head.button).corner_radii(px(STEP_HEAD / 2.0)));
-                let icon = STEP_HEAD * 0.56;
-                let glyph = Bounds::new(point(button.origin.x + px((STEP_HEAD - icon) / 2.0), button.origin.y + px((STEP_HEAD - icon) / 2.0)), size(px(icon), px(icon)));
+                window.paint_quad(gpui::fill(button, head.button).corner_radii(px(placed_head.present.2 / 2.0)));
+                let side = placed_head.present.2;
+                let icon = side * 0.56;
+                let glyph = Bounds::new(point(button.origin.x + px((side - icon) / 2.0), button.origin.y + px((side - icon) / 2.0)), size(px(icon), px(icon)));
                 let _ = window.paint_svg(glyph, "icons/Fullscreen.svg".into(), None, gpui::TransformationMatrix::unit(), head.icon, cx);
                 if let Some(edit) = placed_head.edit {
                     let button = rect(edit);
-                    window.paint_quad(gpui::fill(button, head.button).corner_radii(px(STEP_HEAD / 2.0)));
-                    let glyph = Bounds::new(point(button.origin.x + px((STEP_HEAD - icon) / 2.0), button.origin.y + px((STEP_HEAD - icon) / 2.0)), size(px(icon), px(icon)));
+                    window.paint_quad(gpui::fill(button, head.button).corner_radii(px(side / 2.0)));
+                    let glyph = Bounds::new(point(button.origin.x + px((side - icon) / 2.0), button.origin.y + px((side - icon) / 2.0)), size(px(icon), px(icon)));
                     let _ = window.paint_svg(glyph, "icons/Code.svg".into(), None, gpui::TransformationMatrix::unit(), head.icon, cx);
                 }
             }
@@ -1816,20 +1836,20 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 }
             }
             (Placed::Rule, ItemKind::Rule { color }) => {
-                window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(1.0))), *color));
+                window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(placed.height))), *color));
             }
             (Placed::StepNav(placed_nav), ItemKind::StepNav(nav)) => {
                 let prev_on = nav.current > 0;
                 let next_on = nav.current + 1 < nav.count;
                 let pb = Bounds::new(at(placed.x + placed_nav.prev_rect.0, placed.y + placed_nav.prev_rect.1), size(px(placed_nav.prev_rect.2), px(placed_nav.prev_rect.3)));
                 let prev_bg = if prev_on { Hsla { a: 0.10, ..nav.muted } } else { Hsla { a: 0.04, ..nav.muted } };
-                window.paint_quad(gpui::fill(pb, prev_bg).corner_radii(px(STEP_HEIGHT * 0.5)).border_widths(px(1.0)).border_color(if prev_on { nav.border } else { Hsla { a: 0.25, ..nav.border } }));
+                window.paint_quad(gpui::fill(pb, prev_bg).corner_radii(px(placed.height * 0.5)).border_widths(px(1.0)).border_color(if prev_on { nav.border } else { Hsla { a: 0.25, ..nav.border } }));
                 let py = placed.y + (placed_nav.prev_rect.3 - f32::from(placed_nav.prev.font_size) * 1.25) / 2.0 - 1.5;
                 let px_text = placed.x + placed_nav.prev_rect.0 + (placed_nav.prev_rect.2 - f32::from(placed_nav.prev.width)) / 2.0;
                 let _ = placed_nav.prev.paint(at(px_text, py), px(f32::from(placed_nav.prev.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
                 let nb = Bounds::new(at(placed.x + placed_nav.next_rect.0, placed.y + placed_nav.next_rect.1), size(px(placed_nav.next_rect.2), px(placed_nav.next_rect.3)));
                 let next_bg = if next_on { nav.primary } else { Hsla { a: 0.04, ..nav.muted } };
-                let mut next_quad = gpui::fill(nb, next_bg).corner_radii(px(STEP_HEIGHT * 0.5));
+                let mut next_quad = gpui::fill(nb, next_bg).corner_radii(px(placed.height * 0.5));
                 if !next_on {
                     next_quad = next_quad.border_widths(px(1.0)).border_color(Hsla { a: 0.25, ..nav.border });
                 }
@@ -1839,7 +1859,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let _ = placed_nav.next.paint(at(nx_text, ny), px(f32::from(placed_nav.next.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
                 if let Some((left, width)) = placed_nav.track {
                     let x = placed.x + left;
-                    let y = placed.y + STEP_HEIGHT / 2.0;
+                    let y = placed.y + placed.height / 2.0;
                     let fraction = nav.current as f32 / (nav.count - 1) as f32;
                     let rtl = crate::i18n::rtl();
                     let thumb = x + width * if rtl { 1.0 - fraction } else { fraction };
@@ -1849,7 +1869,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     bar(if rtl { thumb } else { x }, width * fraction, 6.0, nav.primary);
                     bar(thumb - 3.0, 6.0, 24.0, nav.primary);
                 } else if let Some(counter) = &placed_nav.counter {
-                    let cy = placed.y + (STEP_HEIGHT - f32::from(counter.font_size) * 1.25) / 2.0 - 1.5;
+                    let cy = placed.y + (placed.height - f32::from(counter.font_size) * 1.25) / 2.0 - 1.5;
                     let cx_text = placed.x + (placed.width - f32::from(counter.width)) / 2.0;
                     let _ = counter.paint(at(cx_text, cy), px(f32::from(counter.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
                 } else {
@@ -2175,9 +2195,9 @@ fn long_decks_scrub_to_nearest_step_and_clamp_outside() {
 fn callouts_and_quotes_take_gtk_padding() {
     let ink: Hsla = gpui::black();
     let em = 18.0;
-    let (top, bottom) = card_pads(&CardKind::Callout { accent: ink, icon: None, icon_size: callout_icon_size(em) });
+    let (top, bottom) = card_pads(&CardKind::Callout { accent: ink, icon: None, icon_size: callout_icon_size(em) }, 1.0);
     assert_eq!(top, 13.0);
     assert!((bottom - (14.0 + 0.3 * em)).abs() < 1e-4);
-    assert_eq!(card_pads(&CardKind::Quote { accent: ink }), (13.0, 14.0));
-    assert_eq!(card_pads(&CardKind::Code { fill: ink, border: ink }), (CARD_PAD, CARD_PAD));
+    assert_eq!(card_pads(&CardKind::Quote { accent: ink }, 1.0), (13.0, 14.0));
+    assert_eq!(card_pads(&CardKind::Code { fill: ink, border: ink }, 1.0), (CARD_PAD, CARD_PAD));
 }

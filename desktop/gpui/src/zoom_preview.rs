@@ -1,9 +1,11 @@
 //! While the slider is held, rewrap a window of existing blocks. On
 //! release the normal builder refreshes all geometry and raster detail.
 use crate::page::{ItemKind, Page, PageLayout};
-use crate::read::{bullet_marker_width, LIST_MARKER, LIST_STEP};
-use crate::richtext::{BoxContent, Paragraph, Piece};
+use crate::richtext::{Paragraph, Piece};
 use gpui::Window;
+
+/// Extra laid out past each edge of the preview (settled page pixels).
+const MARGIN: f32 = 80.0;
 
 pub struct Preview {
     /// Local item zero maps to this item in the settled page.
@@ -14,39 +16,12 @@ pub struct Preview {
     pub ratio: f32,
 }
 
-fn near(a: f32, b: f32) -> bool {
-    (a - b).abs() < 0.001
-}
-
-/// A bullet's or task box's column, before and after: as wide as `read.rs`
-/// builds it for the marker's text size.
-fn task_column(paragraph: &Paragraph, ratio: f32) -> Option<(f32, f32)> {
-    let column = |size: f32| (size * 1.78).max(LIST_MARKER);
-    paragraph.pieces.iter().find_map(|piece| match piece {
-        Piece::Box { width, height, content: BoxContent::Task { .. }, .. } if near(*width, column(*height)) => {
-            Some((*width, column(*height * ratio)))
-        }
-        Piece::Box { width, height, content: BoxContent::Bullet(..), .. } if near(*width, bullet_marker_width(*height)) => {
-            Some((*width, bullet_marker_width(*height * ratio)))
-        }
-        _ => None,
-    })
-}
-
-/// Magnify what the settled layout magnifies, and nothing else: list
-/// markers, nesting and the gap between pills are page constants.
-fn resize(paragraph: &mut Paragraph, ratio: f32, task: Option<(f32, f32)>) {
+/// GTK magnifies one laid-out page: scale every metric by the same factor,
+/// so the preview's lines are the settled page's.
+fn resize(paragraph: &mut Paragraph, ratio: f32) {
     paragraph.empty_size *= ratio;
-    paragraph.indent = match task {
-        Some((old, new)) if near(paragraph.indent, old) => new,
-        Some((old, new)) if near(paragraph.indent, paragraph.first_indent + old) => paragraph.first_indent + new,
-        _ => paragraph.indent * ratio,
-    };
-    // Live's nesting steps in whole list levels; a callout title's room for
-    // its icon scales with the text.
-    if !near(paragraph.first_indent, (paragraph.first_indent / LIST_STEP).round() * LIST_STEP) {
-        paragraph.first_indent *= ratio;
-    }
+    paragraph.indent *= ratio;
+    paragraph.first_indent *= ratio;
     paragraph.label *= ratio;
     for piece in &mut paragraph.pieces {
         match piece {
@@ -55,23 +30,11 @@ fn resize(paragraph: &mut Paragraph, ratio: f32, task: Option<(f32, f32)>) {
                 look.shift *= ratio;
                 if let Some(chip) = &mut look.chip {
                     chip.pad *= ratio;
+                    chip.scale *= ratio;
                 }
             }
-            Piece::Box {
-                width,
-                height,
-                descent,
-                content,
-                ..
-            } => {
-                *width = match content {
-                    BoxContent::Empty if *height == 0.0 => *width,
-                    BoxContent::Task { .. } => match task {
-                        Some((old, new)) if near(*width, old) => new,
-                        _ => *width * ratio,
-                    },
-                    _ => *width * ratio,
-                };
+            Piece::Box { width, height, descent, .. } => {
+                *width *= ratio;
                 *height *= ratio;
                 *descent *= ratio;
             }
@@ -83,6 +46,7 @@ fn resize(paragraph: &mut Paragraph, ratio: f32, task: Option<(f32, f32)>) {
 fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
     let mut page = Page {
         items: source.items[range].to_vec(),
+        zoom: source.k() * ratio,
         ..Page::default()
     };
     // A preview can start inside a child. Copy its ancestors first so the
@@ -105,36 +69,39 @@ fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
         item.card = item.card.map(|i| copy_card(source, &mut page.cards, &mut map, i));
         item.above *= ratio;
         item.below *= ratio;
+        item.left *= ratio;
+        item.right *= ratio;
         match &mut item.kind {
             ItemKind::Text(lines) => {
-                let task = lines.first().and_then(|line| task_column(line, ratio));
-                // The text stays on its list level while the box fits left of it.
-                if let Some((old, new)) = task {
-                    if !lines.first().is_some_and(crate::richtext::paragraph_rtl) {
-                        let text = if item.left > 0.0 { item.left + old } else { LIST_STEP };
-                        item.left = (text - new).max(0.0);
-                    }
-                }
                 for line in lines {
-                    resize(line, ratio, task);
+                    resize(line, ratio);
                 }
             }
             ItemKind::Table(table) => {
+                table.scale *= ratio;
                 for cell in table.rows.iter_mut().flatten() {
-                    resize(&mut cell.paragraph, ratio, None);
+                    resize(&mut cell.paragraph, ratio);
                 }
             }
-            ItemKind::Figure { natural, .. } => {
+            ItemKind::Figure { natural, caption, .. } => {
                 natural.0 *= ratio;
                 natural.1 *= ratio;
+                if let Some(tag) = caption {
+                    tag.size *= ratio;
+                }
             }
             ItemKind::CodeHead(head) => head.em *= ratio,
-            _ => {}
+            ItemKind::StepHead(head) => head.font_size *= ratio,
+            ItemKind::StepNav(nav) => {
+                nav.font_size *= ratio;
+                nav.em *= ratio;
+            }
+            ItemKind::Rule { .. } => {}
         }
     }
     for card in &mut page.cards {
         if let crate::page::CardKind::Callout { icon_size, .. } = &mut card.kind {
-            *icon_size = (*icon_size * ratio).clamp(12.0, 64.0);
+            *icon_size *= ratio;
         }
     }
     page
@@ -156,11 +123,24 @@ impl Preview {
         let index = held.item;
         let anchor = old.items.get(index)?;
         let y = held.place(anchor.y, anchor.height, zoom);
-        // Zooming out can shrink both the type and the number of wrapped
-        // lines. Include an extra screen of context around the anchor.
-        // Zoomed in, less of the page shows: shape no more than that.
-        let extent = height.max(200.0) / if ratio > 1.0 { ratio } else { ratio * ratio };
-        let range = old.visible_items(y - extent, y + extent);
+        // Lines don't rewrap, so what will show is known: the pane's height
+        // at the new zoom around the held point, and a little over.
+        let above = (centre + crate::note_view::TOP_PAD).max(0.0) / ratio;
+        let below = (height + crate::note_view::TOP_PAD - centre).max(0.0) / ratio;
+        let mut range = old.visible_items(y - above - MARGIN, y + below + MARGIN);
+        range.start = range.start.min(index);
+        range.end = range.end.max(index + 1).min(source.items.len());
+        // A step deck's controls arrange the whole body before them: take
+        // all of a deck or the layout would differ.
+        for (at, item) in source.items.iter().enumerate().skip(range.start) {
+            if let ItemKind::StepNav(nav) = &item.kind {
+                let from = at.saturating_sub(nav.body_items + 1);
+                if from < range.end {
+                    range.start = range.start.min(from);
+                    range.end = range.end.max(at + 1);
+                }
+            }
+        }
         let first_item = range.start;
         let local = index.checked_sub(first_item)?;
         let page = section(source, range, ratio);
@@ -285,5 +265,70 @@ fn zoom_moves_callout_titles_and_maths_lines_one_way_only() {
             }
         }
         before = Some(settled);
+    }
+}
+
+/// Every distance a page is built from, in the order it is built.
+#[cfg(test)]
+fn metrics(page: &Page) -> Vec<f32> {
+    let mut out = Vec::new();
+    let line = |out: &mut Vec<f32>, line: &Paragraph| {
+        out.extend([line.empty_size, line.indent, line.first_indent, line.label]);
+        for piece in &line.pieces {
+            match piece {
+                Piece::Text { look, .. } => {
+                    out.extend([look.size, look.shift]);
+                    out.extend(look.chip.map(|chip| chip.pad));
+                }
+                Piece::Box { width, height, descent, .. } => out.extend([*width, *height, *descent]),
+                Piece::Hidden { .. } => {}
+            }
+        }
+    };
+    for item in &page.items {
+        out.extend([item.above, item.below, item.left, item.right]);
+        match &item.kind {
+            ItemKind::Text(lines) => lines.iter().for_each(|text| line(&mut out, text)),
+            ItemKind::Table(table) => {
+                out.push(table.scale);
+                table.rows.iter().flatten().for_each(|cell| line(&mut out, &cell.paragraph));
+            }
+            ItemKind::CodeHead(head) => out.push(head.em),
+            _ => {}
+        }
+    }
+    for card in &page.cards {
+        let (top, bottom) = crate::page::card_pads(&card.kind, page.k());
+        out.extend([top, bottom]);
+    }
+    out
+}
+
+#[test]
+fn every_metric_scales_with_the_zoom() {
+    let palette = crate::palette::Palette::resolve(&serde_json::json!({}), true);
+    let note = "# Head\n\nA paragraph of words.\n\n- One\n  - Two\n- [ ] Task\n\n> [!note] Title\n> Body\n\n> Outer\n> > Inner\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n";
+    for live in [false, true] {
+        let build = |zoom: f32| {
+            let mut cx = crate::read::Context::new(&palette, 18.0 * zoom, 2.0, None);
+            cx.zoom = zoom;
+            if live {
+                crate::live::build(note, crate::live::Flavor::Live, 0..0, &mut cx)
+            } else {
+                crate::read::build(note, &mut cx)
+            }
+        };
+        let base = build(1.0);
+        for zoom in [1.0, 1.25, 1.72] {
+            let settled = metrics(&build(zoom));
+            let preview = metrics(&section(&base, 0..base.items.len(), zoom));
+            let expected: Vec<f32> = metrics(&base).iter().map(|value| value * zoom).collect();
+            assert_eq!(settled.len(), expected.len());
+            assert_eq!(preview.len(), expected.len());
+            for (at, ((built, shown), want)) in settled.iter().zip(&preview).zip(&expected).enumerate() {
+                assert!((built - want).abs() < 0.01, "live {live}, {zoom}, #{at}: built {built}, want {want}");
+                assert!((shown - want).abs() < 0.01, "live {live}, {zoom}, #{at}: shown {shown}, want {want}");
+            }
+        }
     }
 }
