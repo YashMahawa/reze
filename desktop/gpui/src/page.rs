@@ -323,6 +323,22 @@ pub struct Page {
     /// The zoom the page was built at. GTK magnifies one laid-out page, so
     /// every margin and padding is scaled by this, as the text is (0: 100 %).
     pub zoom: f32,
+    /// The tallest a picture or diagram shows, so that all of it is on
+    /// screen at once (0: no limit). The viewer has the detail.
+    pub picture_room: f32,
+}
+
+/// What of the pane's height a picture may take, leaving its frame and a
+/// little text; and one on a step card, with the card's heading and buttons.
+const PICTURE_SHARE: f32 = 0.92;
+const STEP_PICTURE_SHARE: f32 = 0.62;
+
+/// `picture_room` in a pane showing `height` of the page, at `zoom`: like
+/// its width, a picture is magnified with the page. In 16 px steps, so a
+/// window being resized does not lay the page out on every frame.
+pub fn picture_room(height: f32, zoom: f32) -> f32 {
+    if height < 48.0 { return 0.0; }
+    (height * PICTURE_SHARE / 16.0).floor().max(10.0) * 16.0 * zoom
 }
 
 pub(crate) const STEP_HEIGHT: f32 = 48.0;
@@ -843,7 +859,7 @@ impl Page {
                     kept.shift_offsets(delta);
                     (kept.placed, kept.height)
                 }
-                None => place(item, inner, k, window),
+                None => place(item, inner, k, self.room_for(item), window),
             };
             let (x, shown, height) = match &placed {
                 Placed::Figure { width: natural, height: drawn } if item.scrolls => match spread_wide(*natural, inner, room) {
@@ -894,6 +910,34 @@ impl Page {
             out.cards.push((card, left, top, (width - left - right_margin).max(0.0), bottom - top));
         }
         out
+    }
+
+    /// The tallest `item` may be as a picture.
+    pub(crate) fn room_for(&self, item: &Item) -> f32 {
+        if self.picture_room <= 0.0 || !matches!(item.kind, ItemKind::Figure { .. }) {
+            return self.picture_room;
+        }
+        let mut cursor = item.card;
+        for _ in 0..self.cards.len() {
+            let Some(card) = cursor.and_then(|card| self.cards.get(card)) else { break };
+            if matches!(card.kind, CardKind::StepDeck { .. }) {
+                return self.picture_room * STEP_PICTURE_SHARE / PICTURE_SHARE;
+            }
+            cursor = card.parent;
+        }
+        self.picture_room
+    }
+
+    /// Whether a layout with one limit on pictures (`picture_room`) can
+    /// differ from one with another.
+    pub fn has_taller_than(&self, room: f32) -> bool {
+        let room = room * STEP_PICTURE_SHARE / PICTURE_SHARE;
+        self.items.iter().any(|item| match &item.kind {
+            // The hidden steps' pictures are not on the page.
+            ItemKind::StepNav(_) => true,
+            ItemKind::Figure { natural, .. } => !item.scrolls && natural.1 > room,
+            _ => false,
+        })
     }
 
     pub(crate) fn card_spans(&self) -> Vec<Option<(usize, usize, f32, f32)>> {
@@ -948,7 +992,7 @@ impl Page {
 
 /// One item's own layout `inner` wide, before it is placed: what it
 /// shows and its height.
-fn place(item: &Item, inner: f32, k: f32, window: &mut Window) -> (Placed, f32) {
+fn place(item: &Item, inner: f32, k: f32, tallest: f32, window: &mut Window) -> (Placed, f32) {
     let start = item.source.start;
     match &item.kind {
         ItemKind::Text(paragraphs) => {
@@ -977,7 +1021,7 @@ fn place(item: &Item, inner: f32, k: f32, window: &mut Window) -> (Placed, f32) 
         ItemKind::Figure { natural, caption, .. } => {
             // A display formula keeps its size and scrolls (never
             // shrunk); a picture fits the column.
-            let (w, h) = if item.scrolls && natural.0 > 0.0 && natural.1 > 0.0 { *natural } else { fit(*natural, inner) };
+            let (w, h) = if item.scrolls && natural.0 > 0.0 && natural.1 > 0.0 { *natural } else { fit_within(*natural, inner, tallest) };
             let room = if w - inner > WIDE_MIN { WIDE_ROOM * k } else { 0.0 };
             let number = caption.as_ref().map_or(0.0, |tag| tag.below(inner, w));
             (Placed::Figure { width: w, height: h }, h + room + number)
@@ -1096,6 +1140,26 @@ pub fn fit(natural: (f32, f32), width: f32) -> (f32, f32) {
     } else {
         (width, h * width / w)
     }
+}
+
+/// [`fit`], and no taller than `tallest` (0: any height).
+fn fit_within(natural: (f32, f32), width: f32, tallest: f32) -> (f32, f32) {
+    let (w, h) = fit(natural, width);
+    if tallest > 0.0 && h > tallest { (w * tallest / h, tallest) } else { (w, h) }
+}
+
+#[test]
+fn pictures_fit_the_pane_both_ways() {
+    // A portrait scan: held by height, its shape kept.
+    assert_eq!(fit_within((900.0, 1800.0), 800.0, 600.0), (300.0, 600.0));
+    // Wide: held by width. Small: never enlarged.
+    assert_eq!(fit_within((1600.0, 400.0), 800.0, 600.0), (800.0, 200.0));
+    assert_eq!(fit_within((40.0, 20.0), 800.0, 600.0), (40.0, 20.0));
+    assert_eq!(fit_within((900.0, 1800.0), 800.0, 0.0), (800.0, 1600.0));
+    // 125 % of a 1080p laptop, magnified with the page.
+    let room = picture_room(640.0, 1.0);
+    assert!(room <= 640.0 && room > 540.0);
+    assert_eq!(picture_room(640.0, 1.5), room * 1.5);
 }
 
 fn layout_table(table: &Table, width: f32, start: usize, window: &mut Window) -> (Vec<(f32, f32)>, Vec<(f32, f32, Vec<Layout>)>, f32) {

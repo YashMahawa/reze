@@ -304,6 +304,9 @@ private val headingScale = floatArrayOf(2f, 1.5f, 1.17f, 1f, 0.83f, 0.67f)
 
 internal fun canOpenNativeAndroidRead(note: Note): Boolean = note.id.isNotEmpty() && note.content.length <= 4_000_000
 
+/** What of the page's height a picture may take, leaving its frame and a little text. */
+internal const val PICTURE_SHARE = 0.92f
+
 /** Reading settings and services every block needs. */
 internal data class ReadContext(
     val size: Float,
@@ -331,7 +334,7 @@ internal data class ReadContext(
     val toggleDetails: (Int) -> Unit = {},
     /** Ticks or unticks the task whose block starts at this source offset (UTF-16); null when Read cannot edit. */
     val toggleTask: ((Int) -> Unit)? = null,
-    /** Tallest a picture is drawn, in px (the step presenter's room); diagrams are drawn again at that size, not scaled down. */
+    /** Tallest a picture is drawn, in px (the page's or step's room); diagrams are drawn again at that size, not scaled down. */
     val pictureMaxHeight: Float = Float.POSITIVE_INFINITY,
 )
 
@@ -515,11 +518,17 @@ internal fun NativeDocumentRead(
     val openLink by rememberUpdatedState(onLink)
     val tickTask by rememberUpdatedState(onToggleTask)
     val ticks = onToggleTask != null
-    val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance, ticks) {
+    // A picture or diagram is on screen whole: no taller than the page under the
+    // bars (the viewer has the detail). The window's height, so the keyboard
+    // coming up does not redraw them all.
+    val pictureRoom = ((androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height - chromeHeightPx) * PICTURE_SHARE)
+        .let { if (it > 0f) it else Float.POSITIVE_INFINITY }
+    val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance, ticks, pictureRoom) {
         ReadContext(size, lineHeight, dark, palette.onSurface, palette.primary, { openLink(it) }, openAsset, runPython, openViewer, peekLink, presentSteps, motion,
             query.trim(), Color(0xFFF6C945).copy(alpha = if (dark) .4f else .6f), imageAppearance, svgAppearance, palette.surface,
             toggleDetails = { number -> toggledDetails = if (number in toggledDetails) toggledDetails - number else toggledDetails + number },
-            toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null)
+            toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null,
+            pictureMaxHeight = pictureRoom)
     }
     val magnified = formulaSharpness(zoom) > 1f
     LaunchedEffect(magnified) {
@@ -1183,7 +1192,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             }
         } ?: PictureSizes.known(shown)?.let { (w, h) ->
             // Drawn before (then evicted): hold its exact height until it is back.
-            val scale = minOf(width.toFloat() / w, if (raster) LocalDensity.current.density else 1f)
+            val scale = minOf(width.toFloat() / w, if (raster) LocalDensity.current.density else 1f, context.pictureMaxHeight / h)
             with(LocalDensity.current) { Box(Modifier.align(Alignment.Center).width((w * scale).toDp()).height((h * scale).toDp())) }
         } ?: Text(alt.ifBlank { if (source.startsWith("data:", ignoreCase = true)) "" else source }, color = context.ink.copy(alpha = 0.6f), fontSize = (context.size * 0.9f).sp)
     }

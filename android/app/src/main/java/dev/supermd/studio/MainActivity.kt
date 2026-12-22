@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.*
@@ -1777,7 +1778,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             }
                         }
                     })
-                    if (state.busy) Surface(color = palette.surface.copy(alpha = .96f), modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { if(motion) LoadingIndicator() else Icon(Icons.Rounded.Description,null,Modifier.size(48.dp),tint=palette.primary); Spacer(Modifier.height(16.dp)); Text(stringResource(R.string.preparing_document)) } }
+                    if (state.busy) PreparingOverlay(palette, motion)
                 }
                 if (showFormattingBar) KeyboardFormattingBar(onFormat = { triggerFormat.value(it) }) }
             }
@@ -3291,6 +3292,23 @@ internal const val TOP_BAR_NARROW_DP = 360
 
 @Composable internal fun FontChoice(label: String, value: String, choices: List<Pair<String,String>>, change: (String) -> Unit) {
     SearchableChoice(label, value, choices.find { it.first == value }?.second ?: value, choices, stringResource(R.string.search_fonts), stringResource(R.string.no_matching_fonts), change = change)
+}
+
+/** Over the page while a note is being prepared: a scrim that also takes the
+ *  touches, and the wait on a surface of its own so no text runs through it. */
+@Composable private fun PreparingOverlay(palette: ColorScheme, motion: Boolean) {
+    Surface(color = palette.scrim.copy(alpha = .48f), modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Surface(color = palette.surfaceContainerHigh, contentColor = palette.onSurface, shape = MaterialTheme.shapes.extraLarge, shadowElevation = 6.dp) {
+                Column(Modifier.widthIn(min = 220.dp).padding(horizontal = 32.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (motion) ContainedLoadingIndicator(Modifier.size(64.dp))
+                    else Icon(Icons.Rounded.Description, null, Modifier.size(48.dp), tint = palette.primary)
+                    Spacer(Modifier.height(16.dp))
+                    Text(stringResource(R.string.preparing_document), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
 }
 
 @Composable private fun SettingsHome(onOpen: (String?)->Unit) {

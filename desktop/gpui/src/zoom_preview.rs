@@ -47,6 +47,7 @@ fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
     let mut page = Page {
         items: source.items[range].to_vec(),
         zoom: source.k() * ratio,
+        picture_room: source.picture_room * ratio,
         ..Page::default()
     };
     // A preview can start inside a child. Copy its ancestors first so the

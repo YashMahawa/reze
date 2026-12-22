@@ -27,9 +27,10 @@ struct Step {
     landed: u64,
 }
 
-fn measure(context: &mut BuildContext, deck: &smd_document::StepDeck, step: usize, width: f32, room: f32, presenting: Option<bool>, landed: u64, window: &mut Window) -> Step {
+fn measure(context: &mut BuildContext, deck: &smd_document::StepDeck, step: usize, width: f32, room: f32, presenting: Option<bool>, landed: u64, tallest: f32, window: &mut Window) -> Step {
     context.waiting = false;
-    let page = context.measure_step(deck, step);
+    let mut page = context.measure_step(deck, step);
+    page.picture_room = tallest;
     let mut layout = page.layout_with_room(width, room, window, &[], Vec::new());
     if let Some(wide) = presenting {
         layout.present(&page, wide, window);
@@ -70,7 +71,7 @@ impl Tracks {
                     if let Some(deck) = smd_document::parse_steps(&head.source) {
                         for (number, step) in kept.steps.iter_mut().enumerate() {
                             if step.waiting && step.landed != landed {
-                                *step = measure(context, &deck, number, layout.width, room, presenting, landed, window);
+                                *step = measure(context, &deck, number, layout.width, room, presenting, landed, page.picture_room, window);
                             }
                         }
                     }
@@ -78,7 +79,7 @@ impl Tracks {
             }
             let mut measured = kept.unwrap_or_else(|| {
                 let steps = smd_document::parse_steps(&head.source).map_or_else(Vec::new, |deck| {
-                    (0..deck.steps.len()).map(|step| measure(context, &deck, step, layout.width, room, presenting, landed, window)).collect()
+                    (0..deck.steps.len()).map(|step| measure(context, &deck, step, layout.width, room, presenting, landed, page.picture_room, window)).collect()
                 });
                 Measure { source: head.source.clone(), key, steps, tallest: 0.0 }
             });

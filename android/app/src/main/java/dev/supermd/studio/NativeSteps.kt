@@ -186,7 +186,10 @@ private fun StepDeckContent(
                         stepHeading(); ReadStepMarkdown(step.body, pictures)
                     }
                 } else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-                    stepHeading(); ReadStepMarkdown(step.body, context)
+                    // On the card the picture leaves room for its heading and buttons.
+                    val tallest = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
+                    val pictures = remember(context, tallest) { context.copy(pictureMaxHeight = minOf(context.pictureMaxHeight * 0.65f, tallest)) }
+                    stepHeading(); ReadStepMarkdown(step.body, pictures)
                 }
             }
             fun navigate(page: Int) {

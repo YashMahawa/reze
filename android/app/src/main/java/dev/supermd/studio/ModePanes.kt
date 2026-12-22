@@ -93,7 +93,9 @@ internal fun ModePanes(noteId: String, mode: String, trims: Int, motion: Boolean
         of == mode && incoming == mode -> maxOf(fade.value, 0.01f)
         else -> 0f
     }
-    kept.toList().forEach { each -> key(noteId, each) {
+    // A box of their own keeps that zIndex from lifting the page over what the
+    // caller draws after the panes (the loader, snackbar, suggestion menu).
+    Box(Modifier.fillMaxSize()) { kept.toList().forEach { each -> key(noteId, each) {
         val content = remember { mutableStateOf<@Composable () -> Unit>({}) }
         if (each == mode) content.value = { pane(mode, visit) }
         Box(Modifier.fillMaxSize().zIndex(if (each == mode) 1f else 0f).layout { measurable, constraints ->
@@ -109,7 +111,7 @@ internal fun ModePanes(noteId: String, mode: String, trims: Int, motion: Boolean
                 }
             }
         }) { KeptPane(content) }
-    } }
+    } } }
 }
 
 /** Recomposes only for a new [content]: a hidden pane keeps the one it was last shown with. */

@@ -138,7 +138,7 @@ impl PageLayout {
             for &i in indices {
                 let item = &page.items[i];
                 if y > first { y += below.max(item.above); }
-                let (placed, height) = place(item, width, k, window);
+                let (placed, height) = place(item, width, k, page.room_for(item), window);
                 self.items[i] = PlacedItem { x, y, width, height, placed };
                 y += height + if item.underline.is_some() { 10.0 * k } else { 0.0 };
                 below = item.below;

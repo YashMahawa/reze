@@ -51,6 +51,12 @@ fn caption_buttons_follow_the_desktop() {
     assert_eq!(caption_buttons(None, "ubuntu:Hyprland"), (false, false));
 }
 
+/// Whether the bars above the note give up their spare height: on Windows,
+/// where a laptop at 125 to 200 % leaves few logical pixels under them.
+pub fn dense(height: f32) -> bool {
+    cfg!(windows) && height < 900.0
+}
+
 /// The maximize button. GPUI's `zoom` on Windows only ever maximizes, so
 /// restoring is asked of Windows directly.
 pub fn toggle_maximized(window: &mut Window) {

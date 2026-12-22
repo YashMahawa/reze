@@ -99,7 +99,9 @@ pub struct Pane {
     /// What Read's page was built with (as `live_cache` keeps for Live).
     read_settings: Option<u64>,
     /// Revision, width and wide-formula room the layout was made at.
-    laid_out: Option<(u64, u32, u32)>,
+    laid_out: Option<(u64, u32, u32, u32)>,
+    /// The tallest a picture may be (`page::picture_room`; 0: no limit).
+    picture_room: f32,
     pub scroll: f32,
     /// Where the column sat on screen when last painted.
     origin: Point<Pixels>,
@@ -2495,7 +2497,11 @@ impl NoteView {
         // Python output or formulas landing; a toggle; Live's shown source
         // following the caret) keeps the reading place: GTK's jump_keeping.
         let reach = f32::from(pane.viewport.size.height) - 2.0 * TOP_PAD;
-        let hold = if !reflow && pane.built.as_ref().is_some_and(|old| old != &key && old.revision == key.revision && old.flavor == key.flavor) {
+        // A pane that grew or shrank under pictures it limits keeps it too.
+        let tallest = pane.picture_room;
+        let limit_key = |page: &Page| if tallest > 0.0 && page.has_taller_than(tallest) { tallest.to_bits() } else { 0 };
+        let resized = pane.laid_out.is_some_and(|laid| laid.3 != limit_key(&pane.page));
+        let hold = if !reflow && pane.built.as_ref().is_some_and(|old| (resized || old != &key) && old.revision == key.revision && old.flavor == key.flavor) {
             crate::scroll_anchor::Hold::capture(&pane.page, &pane.layout, pane.scroll, pane.scroll_target, reach)
         } else {
             None
@@ -2580,12 +2586,15 @@ impl NoteView {
         let width_key = (layout_width * 4.0) as u32;
         let room = pane.wide_room;
         let room_key = (room * 4.0) as u32;
-        if rebuilt || pane.laid_out != Some((key.revision, width_key, room_key)) {
+        let picture_key = limit_key(&pane.page);
+        if rebuilt || pane.laid_out != Some((key.revision, width_key, room_key, picture_key)) {
+            let same_limit = pane.laid_out.is_some_and(|laid| laid.3 == picture_key);
+            pane.page.picture_room = tallest;
             pane.preview = None;
             let started = Instant::now();
             // A page just built keeps the shaped lines of its unchanged items
             // from the last layout, when that was at this very width.
-            let reuse = pane.reuse.take().filter(|_| rebuilt && !reflow && pane.layout.width.to_bits() == layout_width.to_bits());
+            let reuse = pane.reuse.take().filter(|_| rebuilt && !reflow && same_limit && pane.layout.width.to_bits() == layout_width.to_bits());
             let mut layout = match reuse {
                 Some(reuse) => {
                     let old = std::mem::take(&mut pane.layout.items);
@@ -2633,7 +2642,7 @@ impl NoteView {
                 let stamp = {
                     use std::hash::{Hash, Hasher};
                     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                    (key.palette, key.settings, key.stage, key.media, key.cells, key.breaks).hash(&mut hasher);
+                    (key.palette, key.settings, key.stage, key.media, key.cells, key.breaks, picture_key).hash(&mut hasher);
                     hasher.finish()
                 };
                 // A hidden step's figure landing lays the page out again,
@@ -2656,7 +2665,7 @@ impl NoteView {
                 pane.scroll = pane.layout.reflow_scroll(&layout, pane.scroll, centre);
             }
             pane.layout = layout;
-            pane.laid_out = Some((key.revision, width_key, room_key));
+            pane.laid_out = Some((key.revision, width_key, room_key, picture_key));
             pane.column = width;
             if let Some(hold) = &hold {
                 hold.restore(&pane.page, &pane.layout, &mut pane.scroll, &mut pane.scroll_target, reach);
@@ -4835,6 +4844,9 @@ impl Element for PageElement {
             let settled = magnify(view.zoom);
             let (column, mut limit) = zoom_geometry(pane_width, share, settled, settled, refit);
             view.pane_mut(kind).wide_room = wide_room(pane_width, column, settled, refit);
+            // The presenter gives pictures its own room.
+            view.pane_mut(kind).picture_room = if view.presenter_owner.is_some() { 0.0 }
+                else { crate::page::picture_room(f32::from(bounds.size.height) - 2.0 * TOP_PAD, settled) };
             // A completed picture must not invalidate the entire document on
             // a drag frame. The settled layout picks up all completed jobs.
             let preview = view.preview_zoom.map(|z| z / view.zoom);

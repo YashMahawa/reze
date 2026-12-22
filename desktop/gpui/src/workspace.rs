@@ -1458,15 +1458,16 @@ impl Workspace {
                     }
                 })
             });
+        let dense = crate::chrome::dense(window.viewport_size().height.into());
         div()
             .id("header")
             .ui_row()
             .items_center()
             .justify_between()
             // GTK's `.window-header`: 14 px above the buttons, 8 below.
-            .h(px(68.0))
-            .pt(px(14.0))
-            .pb(px(8.0))
+            .h(px(if dense { 56.0 } else { 68.0 }))
+            .pt(px(if dense { 5.0 } else { 14.0 }))
+            .pb(px(if dense { 3.0 } else { 8.0 }))
             .px(px(14.0)).when(mac, |d| d.pl(px(90.0)))
             .bg(crate::glass::chrome(p.surface_low, p.dark))
             .when_some(p.artwork.toolbar.as_ref(), |d, layer| d.child(layer.backdrop(p.surface_low)))
@@ -1476,7 +1477,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn mode_bar(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn mode_bar(&mut self, width: f32, dense: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
         let scale = crate::theme::text_scale() as f32;
@@ -1564,7 +1565,7 @@ impl Workspace {
             .ui_row()
             .items_center()
             .justify_between()
-            .h(px(if stacked { 100.0 } else { 68.0 })).flex_none()
+            .h(px(if stacked { 100.0 } else if dense { 54.0 } else { 68.0 })).flex_none()
             .when(stacked, |d| d.flex_col().py(px(6.0)))
             .px(px(12.0))
             .bg(crate::glass::chrome(Palette::alpha(p.surface_low, 1.0), p.dark))
@@ -2045,7 +2046,7 @@ impl Render for Workspace {
         let study = self.study;
         let header = (!study).then(|| self.header(slide, window, cx));
         let tabs = (!study).then(|| self.tab_strip(window, cx));
-        let modes = (!study).then(|| self.mode_bar(window.viewport_size().width.into(), cx));
+        let modes = (!study).then(|| self.mode_bar(window.viewport_size().width.into(), crate::chrome::dense(window.viewport_size().height.into()), cx));
         let study_bar = study.then(|| self.study_bar(window, cx));
         // In study full screen the sidebar only ever overlays the page.
         let docked = !study && self.sidebar && window.viewport_size().width >= px(800.0);

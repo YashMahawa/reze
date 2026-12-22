@@ -658,7 +658,9 @@ internal class NativeLiveEditor(
                 val inset = wanted.values.sumOf { (span, start, end) ->
                     if (span is Indent && element.start in start until maxOf(end, start + 1)) span.margin else 0
                 }
-                want(Picture(drawn, display(element), (column - inset).coerceAtLeast(1), pictureMissing), element.start, firstBreak)
+                // Whole on screen, as in Read: no taller than the page under the bars.
+                val room = ((rootView.height - paddingTop) * PICTURE_SHARE).toInt().takeIf { it > 0 } ?: Int.MAX_VALUE
+                want(Picture(drawn, display(element), (column - inset).coerceAtLeast(1), room, pictureMissing), element.start, firstBreak)
             }
             drawnRanges += element.start until element.end
             foldAfter(firstBreak, element.end)
@@ -2059,9 +2061,9 @@ internal class NativeLiveEditor(
 
     /** A formula, picture or diagram over its source: inline maths sits on the
      *  baseline; display pictures are centred and fitted to the column. */
-    private class Picture(val drawn: Sized, val display: Boolean, val column: Int, val missing: () -> Unit) : ReplacementSpan(), LiveMark, Tall {
-        override val key = "p${drawn.key}$display$column"
-        private val scale = if (display) minOf(1f, column.toFloat() / drawn.width) else 1f
+    private class Picture(val drawn: Sized, val display: Boolean, val column: Int, val room: Int, val missing: () -> Unit) : ReplacementSpan(), LiveMark, Tall {
+        private val scale = if (display) minOf(1f, column.toFloat() / drawn.width, room.toFloat() / drawn.height) else 1f
+        override val key = "p${drawn.key}$display$column $scale"
         private val height = (drawn.height * scale).toInt()
         // Style spans inside the source split Android's text run; only the
         // piece where the picture starts measures and draws it.
