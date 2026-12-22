@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn live_recognises_the_same_visual_fences_as_read() {
-        let note = include_str!("../probe/diagrams.md");
+        let note = include_str!("../tests/fixtures/diagrams.md");
         let chars: Vec<_> = note.chars().collect();
         let mut fences = Vec::new();
         for (span, element) in smd_document::live_elements_html(note) {
@@ -317,7 +317,7 @@ mod tests {
     /// the broken chart falls back to code.
     #[test]
     fn probe_fixture_renders() {
-        let note = include_str!("../probe/diagrams.md");
+        let note = include_str!("../tests/fixtures/diagrams.md");
         let mut drawn = Vec::new();
         for block in smd_document::rich_presentation(note) {
             let Some(kind) = (block.kind == smd_document::BlockKind::Code).then(|| kind(&block.language)).flatten() else { continue };

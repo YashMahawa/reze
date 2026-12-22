@@ -11,7 +11,6 @@ use smd_document::links::{classify, Link};
 
 /// GTK's browser-focus helper (Hyprland may keep a browser from taking focus).
 #[cfg(target_os = "linux")]
-#[path = "../../linux-gtk/src/hypr_focus.rs"]
 mod hypr_focus;
 
 /// Open a web or mail address, then bring the browser forward under

@@ -1,6 +1,6 @@
-//! The parts of the AppImage self-update shared by the GTK and GPUI apps:
+//! The parts of the AppImage self-update:
 //! which file is running, the signed checksum list, and the atomic swap.
-//! Each app brings its own Ed25519 verification (`Verify`).
+//! The caller brings the Ed25519 verification (`Verify`).
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};

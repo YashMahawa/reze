@@ -20,9 +20,8 @@ use ring::signature::{UnparsedPublicKey, ED25519};
 #[cfg_attr(windows, path = "updater_windows.rs")]
 mod platform;
 
-// The signed checksum list, shared with the GTK app's updater: a 0.8 copy
-// and this one read the same files.
-#[path = "../../linux-gtk/src/update_core.rs"]
+// The signed checksum list: the 0.8 GTK updater and this one read the same
+// files, so their names must not change.
 #[allow(dead_code)]
 mod update_core;
 

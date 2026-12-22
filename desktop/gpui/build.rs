@@ -36,7 +36,7 @@ fn windows_resources() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let icon = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../windows-native/reze.ico");
+    let icon = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../brand/icon.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     let version = env::var("CARGO_PKG_VERSION").unwrap();
     let numbers = version.split('-').next().unwrap().replace('.', ",");

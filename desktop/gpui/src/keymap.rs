@@ -194,19 +194,4 @@ mod tests {
         let minus = from_accel("<Control>minus").unwrap();
         assert_eq!(keypad_twin(&minus).map(|twin| crate::actions::keystroke(&twin)).as_deref(), Some("secondary-subtract"));
     }
-
-    #[test]
-    fn gtk_defaults_match_the_shared_table() {
-        // The GTK app's own defaults read as the shared table's.
-        let gtk = include_str!("../../linux-gtk/src/shortcuts.rs");
-        let defaults = Bindings::default();
-        for shortcut in SHORTCUTS {
-            let marker = format!("entry(\"{}\"", shortcut.id);
-            let Some(at) = gtk.find(&marker) else { continue };
-            let line = &gtk[at..gtk[at..].find('\n').map_or(gtk.len(), |end| at + end)];
-            let accels: Vec<&str> = line.split("&[").nth(1).unwrap_or("").split('"').skip(1).step_by(2).collect();
-            let ours: Vec<Combo> = accels.iter().filter_map(|accel| from_accel(accel)).collect();
-            assert!(ours.iter().all(|combo| defaults.combos(shortcut.id).contains(combo)), "{}", shortcut.id);
-        }
-    }
 }

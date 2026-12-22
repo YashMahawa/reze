@@ -1,6 +1,5 @@
 //! Reze on GPUI: one desktop app for macOS, Linux and Windows,
-//! drawn on the GPU, on the shared Rust document engine (`smd-core`). The
-//! GTK app (`desktop/linux-gtk`) is the reference for every screen.
+//! drawn on the GPU, on the shared Rust document engine (`smd-core`).
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -96,56 +95,39 @@ mod web_preview;
 mod workspace;
 mod youtube;
 
-// Platform-free pieces shared with the AppKit app, by path.
-#[path = "../../macos-native/src/note.rs"]
+// Platform-free pieces, much of it from the earlier native apps.
 #[allow(dead_code)]
 mod note;
-#[path = "../../macos-native/src/session.rs"]
 #[allow(dead_code)]
 mod session;
-#[path = "../../macos-native/src/drafts.rs"]
 #[allow(dead_code)]
 mod drafts;
-#[path = "../../macos-native/src/recent.rs"]
 #[allow(dead_code)]
 mod recent;
-#[path = "../../macos-native/src/find.rs"]
 #[allow(dead_code)]
 mod find;
-#[path = "../../macos-native/src/seed.rs"]
 #[allow(dead_code)]
 mod seed;
-#[path = "../../macos-native/src/render_cache.rs"]
 #[allow(dead_code)]
 mod render_cache;
-#[path = "../../macos-native/src/proofread.rs"]
 #[allow(dead_code)]
 mod proofread;
-#[path = "../../macos-native/src/python.rs"]
 #[allow(dead_code)]
 mod python;
-#[path = "../../macos-native/src/visual.rs"]
 #[allow(dead_code)]
 mod visual_core;
 mod visual;
-#[path = "../../macos-native/src/layout.rs"]
 #[allow(dead_code)]
 mod layout;
-#[path = "../../macos-native/src/hang.rs"]
 #[allow(dead_code)]
 mod hang;
-#[path = "../../macos-native/src/properties.rs"]
 #[allow(dead_code)]
 mod properties;
-#[path = "../../macos-native/src/closed_tabs.rs"]
 #[allow(dead_code)]
 mod closed_tabs;
-// The GTK app's SVG theming and the Windows app's folder walker, as the
-// AppKit app shares them.
-#[path = "../../linux-gtk/src/math_break.rs"]
+// Wide-equation breaking, SVG theming and the folder walker.
 mod math_break;
 use smd_document::svg_theme;
-#[path = "../../windows-native/src/workspace.rs"]
 #[allow(dead_code)]
 mod workspace_tree;
 

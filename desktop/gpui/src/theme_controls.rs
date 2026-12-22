@@ -327,7 +327,7 @@ fn captions_name_the_colour_and_its_kind() {
 }
 
 /// The meow GTK, AppKit and Windows play when the Lazy Sunday cats arrive.
-const MEOW: &[u8] = include_bytes!("../../windows-native/src/meow.wav");
+const MEOW: &[u8] = include_bytes!("../sounds/meow.wav");
 
 /// One short meow, played by the system; silent when nothing can play it.
 #[cfg(windows)]
