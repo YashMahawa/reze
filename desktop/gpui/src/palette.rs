@@ -132,7 +132,7 @@ impl Palette {
             self.selection = Self::alpha(self.primary, selection_alpha(self.surface, self.primary, self.text));
         }
         for ink in [&mut self.text, &mut self.heading, &mut self.code_text] {
-            if crate::svg_theme::contrast(Self::bytes(*ink), Self::bytes(self.surface)) > 11.0 {
+            if crate::svg_theme::contrast(Self::bytes(*ink).map(f64::from), Self::bytes(self.surface).map(f64::from)) > 11.0 {
                 *ink = self.surface.blend(Self::alpha(*ink, 0.9));
             }
         }
