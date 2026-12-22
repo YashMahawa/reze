@@ -459,7 +459,7 @@ internal fun NativeDocumentRead(
     val ticks = onToggleTask != null
     val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance, ticks) {
         ReadContext(size, lineHeight, dark, palette.onSurface, palette.primary, { openLink(it) }, openAsset, runPython, openViewer, peekLink, presentSteps, motion,
-            query.trim(), Color(0xFFF6C945).copy(alpha = if (dark) .4f else .6f), imageAppearance, svgAppearance, palette.surface,
+            query.trim(), Color(0xFFF6C945).copy(alpha = if (dark) .45f else .6f), imageAppearance, svgAppearance, palette.surface,
             toggleDetails = { number -> toggledDetails = if (number in toggledDetails) toggledDetails - number else toggledDetails + number },
             toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null)
     }
@@ -517,7 +517,7 @@ internal fun ReadExcerpt(markdown: String, modifier: Modifier = Modifier) {
     val palette = MaterialTheme.colorScheme
     val dark = palette.surface.luminance() < 0.5f
     val context = remember(palette.onSurfaceVariant, palette.primary, dark) {
-        ReadContext(15f, 1.5f, dark, palette.onSurfaceVariant, palette.primary, {}, { null }, null, paper = palette.surface)
+        ReadContext(15f, 1.5f, dark, palette.onSurfaceVariant, palette.primary, {}, { null }, null)
     }
     val shown = items
     if (shown == null) Text(markdown, modifier, color = palette.onSurfaceVariant)
@@ -963,50 +963,40 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         val shown = remember(source, vector, width, context.dark, mermaid != null, context.imageMode, context.svgMode, context.paper, context.ink) {
             "a|$width|${context.dark}|${mermaid != null}|${context.imageMode}|${context.svgMode}|${context.paper.toArgb()}|${context.ink.toArgb()}|${vector?.hashCode() ?: 0}|${vector?.length ?: 0}|$source"
         }
-        suspend fun load(sharp: Float): Drawn? {
+        suspend fun load(at: Int): Drawn? {
             var isSvg = vector != null
             val plain = runCatching {
-                if (vector != null) Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), width, sharp)
+                if (vector != null) Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at)
                 else context.openAsset(source)?.let { asset ->
                     raster = !asset.mime.contains("svg")
                     PictureSizes.markRaster(source, raster)
                     isSvg = asset.mime.contains("svg")
-                    Pictures.image(asset.fingerprint, width, isSvg, sharp, asset.open)
+                    Pictures.image(asset.fingerprint, at, asset.mime.contains("svg"), asset.open)
                 }
             }.getOrNull() ?: return null
             // The appearance setting (Settings › Reading › Images & diagrams).
             val mode = if (isSvg) context.svgMode else context.imageMode
             if (mode == "original") return plain
             return withContext(Dispatchers.Default) {
-                runCatching { Drawn(adaptPicture(plain.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb(), isSvg), plain.baseline) }.getOrDefault(plain)
+                runCatching { Drawn(adaptPicture(plain.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb()), plain.baseline) }.getOrDefault(plain)
             }
         }
         val drawn by produceState(Pictures.cached(shown), shown) {
             if (value != null) return@produceState
-            value = load(1f)?.also { Pictures.store(shown, it); PictureSizes.remember(shown, it.bitmap.width, it.bitmap.height) }
+            value = load(width)?.also { Pictures.store(shown, it); PictureSizes.remember(shown, it.bitmap.width, it.bitmap.height) }
         }
         // After a pinch settles above 100%, the rows on screen are drawn again
         // at that scale (as formulas are) and painted into the same frame, so
-        // they turn sharp without changing the layout. So is a vector picture
-        // an `<img width>` shows larger than it was drawn.
-        val pixelsPerDp = LocalDensity.current.density
-        fun fitted(picture: Drawn): Float {
-            // `<img width height>`: that size (CSS px at the reading size), never wider than the column.
-            val asked = htmlSize?.widthFor(picture.bitmap.width.toFloat() / picture.bitmap.height.coerceAtLeast(1))
-                ?.let { (it * context.size / 18f).coerceAtLeast(8f) * pixelsPerDp }
-            return if (asked != null) minOf(width.toFloat(), asked) / picture.bitmap.width
-            else minOf(width.toFloat() / picture.bitmap.width, if (raster) pixelsPerDp else 1f)
-        }
-        val enlarged = drawn?.takeIf { !raster }?.let { fitted(it).coerceAtLeast(1f) } ?: 1f
-        val sharp = LocalFormulaSharpness.current * enlarged
+        // they turn sharp without changing the layout.
+        val sharp = LocalFormulaSharpness.current
         val sharper by produceState<Drawn?>(null, shown, sharp, visible) {
-            if (sharp <= 1.01f || !visible) { value = null; return@produceState }
+            if (sharp <= 1f || !visible) { value = null; return@produceState }
             val key = "$shown|x$sharp"
             // The old picture stays up, scaled, until the zoom has settled a moment
             // (as GTK); scrolling it out of view first cancels the work.
             Pictures.cached(key)?.let { value = it; return@produceState }
             kotlinx.coroutines.delay(150)
-            load(sharp)?.also { Pictures.store(key, it); value = it }
+            load((width * sharp).toInt())?.also { Pictures.store(key, it); value = it }
         }
         // Decode animated frames only when this row intersects the viewport.
         val moving by produceState<ViewerContent.Moving?>(null, source, width, visible, context.motion) {
@@ -1025,7 +1015,11 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         val title = alt.ifBlank { if (source.startsWith("data:", ignoreCase = true)) "" else source.substringAfterLast('/') }
         val viewerTitle = if (vector != null) stringResource(R.string.viewer_diagram) else title
         drawn?.let { picture ->
-            val scale = fitted(picture)
+            // `<img width height>`: that size (CSS px at the reading size), never wider than the column.
+            val asked = htmlSize?.widthFor(picture.bitmap.width.toFloat() / picture.bitmap.height.coerceAtLeast(1))
+                ?.let { (it * context.size / 18f).coerceAtLeast(8f) * density.density }
+            val scale = minOf(width.toFloat() / picture.bitmap.width, if (raster) density.density else 1f)
+                .let { fitted -> if (asked != null) minOf(width.toFloat(), asked) / picture.bitmap.width else fitted }
             // A tap opens the picture or diagram in the immersive viewer, drawn
             // again at screen resolution so zooming stays sharp.
             val open = if (link != null) ({ context.openLink(link) }) else context.openViewer?.let { show -> {
@@ -1035,7 +1029,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
                         val mode = if (svg) context.svgMode else context.imageMode
                         val still = content as? ViewerContent.Still ?: return content
                         if (mode == "original") return content
-                        return runCatching { ViewerContent.Still(adaptPicture(still.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb(), svg)) }.getOrDefault(content)
+                        return runCatching { ViewerContent.Still(adaptPicture(still.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb())) }.getOrDefault(content)
                     }
                     withContext(Dispatchers.Default) {
                         if (vector != null) adapt(Pictures.viewerVector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), maxSide)?.let { ViewerContent.Still(it.bitmap) }, true)
@@ -1046,7 +1040,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             with(density) {
                 // Pictures centre in the column unless their block is aligned to its end.
                 val frame = Modifier.align(if (align == "end") Alignment.CenterEnd else Alignment.Center)
-                    .clip(RoundedCornerShape(if (htmlSize != null && picture.bitmap.width * scale < 200f * density.density) 0.dp else 12.dp))
+                    .clip(RoundedCornerShape(if (asked != null && asked < 200f * density.density) 0.dp else 12.dp))
                     .then(if (open != null) Modifier.clickable(onClickLabel = stringResource(R.string.viewer_open), onClick = open) else Modifier)
                     .width((picture.bitmap.width * scale).toDp()).height((picture.bitmap.height * scale).toDp())
                 val animation = moving
@@ -1588,20 +1582,8 @@ private fun PythonCell(code: String, context: ReadContext, cell: CellRun, run: s
         } ?: continue
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val width = constraints.maxWidth
-            suspend fun figure(sharp: Float): Drawn? {
-                val plain = Pictures.vector(svg, false, context.dark, width, sharp) ?: return null
-                return withContext(Dispatchers.Default) {
-                    runCatching { Drawn(adaptPicture(plain.bitmap, context.svgMode, context.dark, context.paper.toArgb(), context.ink.toArgb(), true), 0f) }.getOrDefault(plain)
-                }
-            }
-            val look = listOf(svg, width, context.dark, context.svgMode, context.paper, context.ink)
-            val drawn by produceState<Drawn?>(null, look) { value = figure(1f) }
-            val sharp = LocalFormulaSharpness.current
-            val sharper by produceState<Drawn?>(null, look, sharp) { value = if (sharp > 1f) figure(sharp) else null }
-            drawn?.let { with(LocalDensity.current) {
-                Image((sharper ?: it).bitmap.asImageBitmap(), stringResource(R.string.figure), Modifier.size(it.bitmap.width.toDp(), it.bitmap.height.toDp()),
-                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
-            } }
+            val drawn by produceState<Drawn?>(null, svg, width) { value = Pictures.vector(svg, false, context.dark, width) }
+            drawn?.let { with(LocalDensity.current) { Image(it.bitmap.asImageBitmap(), stringResource(R.string.figure), Modifier.size(it.bitmap.width.toDp(), it.bitmap.height.toDp())) } }
         }
     }
 }
@@ -1818,6 +1800,48 @@ internal fun Modifier.bottomFade(state: androidx.compose.foundation.ScrollState)
                 topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - edge), size = androidx.compose.ui.geometry.Size(size.width, edge),
                 blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
         }
+
+/**
+ * A picture recoloured for the theme, as on the desktop apps:
+ * - auto: neutral ink and paper (greys, white, black) take the theme's ink and
+ *   paper; coloured parts keep their hue, so charts stay readable.
+ * - monochrome: the whole picture in the theme's ink on its paper.
+ * - invert-dark: inverted in dark themes only.
+ * - contrast: unchanged (the frame adds the backing).
+ */
+/**
+ * Whether a diagram is drawn in its dark palette. A Mermaid diagram that the
+ * theme appearance will recolour is drawn light first, as an SVG picture is:
+ * recolouring a dark drawing turned its labels into the paper colour.
+ */
+internal fun vectorDark(mermaid: Boolean, dark: Boolean, svgMode: String): Boolean =
+    dark && (!mermaid || svgMode == "original" || svgMode == "contrast")
+
+internal fun adaptPicture(source: android.graphics.Bitmap, mode: String, dark: Boolean, paper: Int, ink: Int): android.graphics.Bitmap {
+    if (mode == "contrast" || mode == "original" || (mode == "invert-dark" && !dark)) return source
+    val w = source.width; val h = source.height
+    val pixels = IntArray(w * h)
+    source.getPixels(pixels, 0, w, 0, 0, w, h)
+    val pr = paper shr 16 and 255; val pg = paper shr 8 and 255; val pb = paper and 255
+    val ir = ink shr 16 and 255; val ig = ink shr 8 and 255; val ib = ink and 255
+    for (i in pixels.indices) {
+        val c = pixels[i]; val a = c ushr 24
+        if (a == 0) continue
+        val r = c shr 16 and 255; val g = c shr 8 and 255; val b = c and 255
+        if (mode == "invert-dark") { pixels[i] = (a shl 24) or ((255 - r) shl 16) or ((255 - g) shl 8) or (255 - b); continue }
+        val max = maxOf(r, g, b); val min = minOf(r, g, b)
+        val light = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+        // How neutral the pixel is: 1 for greys, 0 for clearly coloured.
+        val neutral = if (mode == "monochrome") 1f else (1f - (max - min) / 64f).coerceIn(0f, 1f)
+        if (neutral <= 0f) continue
+        val tr = ir + (pr - ir) * light; val tg = ig + (pg - ig) * light; val tb = ib + (pb - ib) * light
+        val nr = (r + (tr - r) * neutral).toInt().coerceIn(0, 255)
+        val ng = (g + (tg - g) * neutral).toInt().coerceIn(0, 255)
+        val nb = (b + (tb - b) * neutral).toInt().coerceIn(0, 255)
+        pixels[i] = (a shl 24) or (nr shl 16) or (ng shl 8) or nb
+    }
+    return android.graphics.Bitmap.createBitmap(pixels, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+}
 
 private val RELATIONS = listOf("\\Longleftrightarrow", "\\Longrightarrow", "\\Leftrightarrow", "\\Rightarrow", "\\implies", "\\iff",
     "\\approx", "\\equiv", "\\simeq", "\\cong", "\\propto", "\\neq", "\\leq", "\\geq", "\\le", "\\ge", "\\ne", "=", "<", ">")

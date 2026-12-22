@@ -885,7 +885,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     val width = request.optInt("width", 1600).coerceIn(64, 1600)
                     val drawn = when (val kind = diagram.getString("kind")) {
                         "svg", "mermaid" -> Pictures.vector(diagram.getString("source"), kind == "mermaid", false, width)
-                        "image" -> model.resolveReaderAsset(note.id, diagram.getString("url")).second.let { Pictures.image(it.fingerprint, width, it.mime.contains("svg"), open = it.open) }
+                        "image" -> model.resolveReaderAsset(note.id, diagram.getString("url")).second.let { Pictures.image(it.fingerprint, width, it.mime.contains("svg"), it.open) }
                         else -> error("Android draws only SVG, Mermaid and image diagrams; read this one's source with get_diagram")
                     } ?: error("Could not draw this diagram")
                     base.with(encodeAgentImage(drawn.bitmap, request.optString("imageFormat"))).put("diagramId", diagram.getString("id"))
@@ -1484,7 +1484,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 maxOf(16f, state.size) * state.zoom / 100f, state.lineHeight, dark, palette.onSurface, palette.primary,
                                 { followLink.value(it) }, { asset -> runCatching { model.resolveReaderAsset(id, asset).second }.getOrNull() },
                                 { code -> PythonCellRunner.run(activity.application, scope, code) }, { viewer = it }, { peekLink.value(it) },
-                                motion = motion, imageMode = state.imageAppearance, svgMode = state.svgAppearance, paper = palette.surface,
+                                motion = motion,
                             ))
                         }
                         AndroidView(
@@ -1555,7 +1555,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 editor.repairPastes = state.latexAutofix
                                 // An accent tint that keeps text, maths and code readable under a selection.
                                 editor.highlightColor = palette.primary.copy(alpha = if (dark) .34f else .26f).toArgb()
-                                editor.look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.copy(alpha = .85f).toArgb(), palette.primary.toArgb(),
+                                editor.look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.copy(alpha = .75f).toArgb(), palette.primary.toArgb(),
                                     palette.surfaceContainerHigh.toArgb(), palette.primaryContainer.copy(alpha = .45f).toArgb(), dark)
                                 editor.bind(state.active.content, palette.onSurface.toArgb(),
                                     sourceSize, state.lineHeight, chromeHeight + gutter, gutter)
