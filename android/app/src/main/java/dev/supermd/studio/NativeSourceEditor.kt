@@ -157,10 +157,15 @@ internal open class NativeSourceEditor(
      * reader who had scrolled away from the caret back to it.
      */
     private var lifting = false
-    override fun onPreDraw(): Boolean {
-        holdAnchor()
-        return super.onPreDraw().also { lifting = false }
+    override fun onPreDraw(): Boolean = super.onPreDraw().also { lifting = false }
+
+    // TextView only hears pre-draws while it has a layout pending; these need every frame.
+    private val everyFrame = android.view.ViewTreeObserver.OnPreDrawListener { beforeFrame(); true }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(everyFrame)
     }
+    protected open fun beforeFrame() = holdAnchor()
 
     /** Settings › Writing › Grammar check: the desktop's offline hints, as the system's grammar underline. */
     private val grammarMarks = ArrayList<Pair<android.text.style.SuggestionSpan, GrammarCheck.Issue>>()
@@ -478,6 +483,7 @@ internal open class NativeSourceEditor(
     }
 
     override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(everyFrame)
         flushEdit()
         super.onDetachedFromWindow()
     }
@@ -646,8 +652,10 @@ internal open class NativeSourceEditor(
         // stays a little tighter so Markdown reads as a block, not a list.
         val extra = (size * minOf(lineSpacing, maxLeading) - paint.fontSpacing).coerceAtLeast(0f)
         if (lineSpacingExtra != extra || lineSpacingMultiplier != 1f) setLineSpacing(extra, 1f)
-        val start = gutter + lineGutter()
-        val end = gutter + endExtra()
+        this.gutter = gutter
+        val side = pageSide(gutter)
+        val start = side + lineGutter()
+        val end = side + endExtra()
         if (paddingTop != top || paddingStart != start || paddingEnd != end) {
             // TextView clips its text at the top padding once scrolled, so the
             // inset follows the toolbar: when the toolbar hides, the page uses
@@ -658,6 +666,10 @@ internal open class NativeSourceEditor(
         }
         if (!unpublished && !TextUtils.equals(loading ?: text, content)) bindText(content)
     }
+
+    private var gutter = 0
+    /** The margin either side of the text. */
+    protected open fun pageSide(gutter: Int): Int = gutter
 
     private var lift = 0
 
@@ -758,6 +770,10 @@ internal open class NativeSourceEditor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        if (w != oldw && pageSide(gutter) != gutter) post {
+            val side = pageSide(gutter)
+            setPaddingRelative(side + lineGutter(), paddingTop, side + endExtra(), paddingBottom)
+        }
         post { reportScroll() }
     }
 

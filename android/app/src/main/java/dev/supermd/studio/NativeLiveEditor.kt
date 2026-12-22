@@ -100,6 +100,8 @@ internal class NativeLiveEditor(
         val colour = cardAccents[card.first] ?: return look
         return look.copy(accent = colour, tint = (colour and 0x00ffffff) or (0x14 shl 24))
     }
+    /** Offsets of the headings Read draws a rule under. */
+    private var ruleLines: List<Int> = emptyList()
     /** Which of [calloutCards] are plain quotes: Read's quiet card, in the muted ink. */
     private var plainCards: Set<Int> = emptySet()
     /** Which of [calloutCards] are fenced code: the surface, no edge or bar. */
@@ -240,6 +242,7 @@ internal class NativeLiveEditor(
 
     override fun onScrollChanged(horizontal: Int, vertical: Int, oldHorizontal: Int, oldVertical: Int) {
         super.onScrollChanged(horizontal, vertical, oldHorizontal, oldVertical)
+        placeDecks()
         val visible = visibleRange() ?: return
         // Restyle before the screen reaches the edge of the styled range.
         if (visible.first - window.first < MARGIN / 3 && window.first > 0 ||
@@ -300,6 +303,7 @@ internal class NativeLiveEditor(
         // Drawn in onDraw, a little wider than the text column, so its text
         // has room on both sides (a span can only indent the leading side).
         val cards = ArrayList<IntRange>()
+        val rules = if (sourceMode) emptyList() else layout.styles.filter { it.kind == "headingRule" }
         val plain = HashSet<Int>()
         if (!sourceMode) {
             val bands = layout.styles.filter { it.kind == "callout" || it.kind == "quoteCard" }.sortedBy { it.start }
@@ -342,12 +346,14 @@ internal class NativeLiveEditor(
             val colour = calloutColor(kind, look.dark, androidx.compose.ui.graphics.Color(look.accent)).toArgb()
             if (colour != look.accent) accents[card.first] = colour
         }
+        val underlined = rules.map { it.start }
+        if (underlined != ruleLines) { ruleLines = underlined; invalidate() }
         if (accents != cardAccents) { cardAccents = accents; invalidate() }
         if (cards != calloutCards || plain != plainCards || codes != codeCards) { calloutCards = cards; plainCards = plain; codeCards = codes; invalidate() }
         // Read's padding inside a callout or quote card: room above its title
         // and below its last line, so the text does not sit on the card's edge.
         cards.forEach { card ->
-            if (card.first in codes) return@forEach
+            if (card.first in codes) { want(CardPad((8 * density).toInt(), (4 * density).toInt()), card.first, card.last + 1); return@forEach }
             want(CardPad(cardPadTop(density), cardPadBottom(density, textSize)), card.first, card.last + 1)
         }
         val inCard = { start: Int -> cards.any { start in it } }
@@ -360,12 +366,36 @@ internal class NativeLiveEditor(
             val opening = source.indexOf('\n', fence.first).let { if (it < 0 || it > fence.last) return@forEach else it }
             val closing = source.lastIndexOf('\n', fence.last).coerceAtLeast(opening)
             val language = source.subSequence(fence.first, opening).toString().trim().trimStart('`', '~').trim().substringBefore(' ').substringBefore('{')
+            // Away from the caret the backticks go, as in Read; the language
+            // stays as the card's head.
+            if (!onCaretLine(fence.first, fence.last)) {
+                var mark = fence.first
+                while (mark < opening && source[mark].isWhitespace()) mark++
+                var end = mark
+                while (end < opening && (source[end] == '`' || source[end] == '~')) end++
+                if (end > mark) { want(Hidden(), mark, end); want(Faint(look.faint), end, opening) }
+                val last = closing + 1
+                if (closing > opening && last < fence.last + 1 && source.substring(last, fence.last + 1).trimStart().let { it.startsWith("```") || it.startsWith("~~~") })
+                    want(Hidden(), last, fence.last + 1)
+            }
             codeTokens(source.subSequence(opening + 1, closing), language).forEach { (kind, start, end) ->
                 want(CodeToken(kind, look), opening + 1 + start, opening + 1 + end)
             }
         }
+        // The blank line beside a heading is already part of Read's margin.
+        val blank = textSize * 0.8f
         layout.styles.forEach { item ->
             if (!valid(item.start, item.end)) return@forEach
+            if (!sourceMode && item.kind == "heading") {
+                val level = (item.a - 1).coerceIn(0, 5)
+                val own = textSize * floatArrayOf(2f, 1.5f, 1.17f, 1f, 0.83f, 0.67f)[level]
+                val above = if (item.start <= 1) 0 else (own * floatArrayOf(0.25f, 1.75f, 1.75f, 1.33f, 1.67f, 2.33f)[level] - blank).toInt().coerceAtLeast(0)
+                val ruled = rules.any { it.start <= item.end && it.end >= item.start }
+                val below = ((own * floatArrayOf(0.67f, 0.83f, 1f, 1.33f, 1.67f, 2.33f)[level] - blank).coerceAtLeast(0f) + if (ruled) own * 0.36f else 0f).toInt()
+                val lineStart = source.lastIndexOf('\n', item.start) + 1
+                val lineEnd = source.indexOf('\n', item.start).let { if (it < 0) source.length else it }
+                if (lineEnd > lineStart) want(CardPad(above, below), lineStart, lineEnd)
+            }
             if (sourceMode) {
                 if (item.kind in SOURCE_STYLES) want(SourceStyle(item.kind, item.a, look), item.start, item.end)
                 return@forEach
@@ -379,6 +409,7 @@ internal class NativeLiveEditor(
                     val boxed = task >= 0 && item.b == 0 && !onCaretLine(item.start, item.start)
                     want(Indent(item.a, if (boxed) maxOf(0, margin - (0.55f * textSize + TaskBoxGeometry.size(textSize) / 2).toInt()) else margin, look,
                         bullet = item.b == 0 && task < 0), item.start, item.end)
+                    want(CardPad((4 * density).toInt(), 0), item.start, item.end)
                     // A numbered task keeps its number; its brackets become the box.
                     if (task >= 0 && item.b != 0 && !onCaretLine(item.start, item.start)) {
                         val checked = source[task + 1] != ' '
@@ -390,6 +421,7 @@ internal class NativeLiveEditor(
                 "quote" -> if (inCard(item.start)) want(Indent(0, (CARD_INSET * density).toInt(), look), item.start, item.end)
                     else want(Indent(0, (18 * density).toInt(), look, bar = true), item.start, item.end)
                 "calloutEdge" -> Unit
+                "headingRule" -> Unit
                 "blank" -> want(Blank(), item.start, item.end)
                 "rule" -> if (!onCaretLine(item.start, item.end)) { want(Rule(look), item.start, item.end); drawnRanges += item.start until item.end }
                 "callout", "quoteCard" -> Unit
@@ -421,12 +453,15 @@ internal class NativeLiveEditor(
             if (!near(element.start, element.end) || onCaretLine(element.start, element.end)) return@forEach
             val firstBreak = source.indexOf('\n', element.start).let { if (it < 0 || it > element.end) element.end else it }
             val stepDeck = element.steps
-            if (stepDeck != null && host != null && make != null) {
-                val key = "${element.data.opt(3)}".hashCode().toString() + ":" + decked.size
+            val table = if (element.kind == "table" && (element.start == 0 || source[element.start - 1] == '\n'))
+                source.substring(element.start, element.end.coerceAtMost(source.length)) else null
+            val card: Any? = stepDeck ?: table
+            if (card != null && host != null && make != null) {
+                val key = blockKey(element, table) + ":" + decked.size
                 decked += key
-                val slot = deckSlot(key, stepDeck, make, host)
+                val slot = deckSlot(key, card, make, host)
                 val height = slot.height.takeIf { it > 0 } ?: (textSize * 9).toInt()
-                val space = DeckSpace(key, height, column)
+                val space = DeckSpace(key, height, column + endExtra())
                 want(space, element.start, firstBreak)
                 slot.span = space
             } else if (stepDeck != null) {
@@ -458,8 +493,8 @@ internal class NativeLiveEditor(
             }
         }
         // Cards of decks now shown as source, edited or gone.
-        val here = layout.elements.filter { it.steps != null && !onCaretLine(it.start, it.end) }
-            .map { "${it.data.opt(3)}".hashCode().toString() }
+        val here = layout.elements.filter { (it.steps != null || it.kind == "table") && !onCaretLine(it.start, it.end) && it.end <= source.length }
+            .map { blockKey(it, if (it.kind == "table") source.substring(it.start, it.end) else null) }
         val gone = decks.keys.filter { key -> key.substringBefore(':') !in here }
         gone.forEach { decks.remove(it)?.let { slot -> host?.removeView(slot.view) } }
         // Overlapping replacement spans would split a picture into pieces.
@@ -738,6 +773,19 @@ internal class NativeLiveEditor(
         cardPaint.color = previous
     }
 
+    private fun drawHeadingRules(canvas: Canvas) {
+        val layout = layout ?: return
+        val length = text?.length ?: return
+        cardPaint.style = Paint.Style.FILL
+        cardPaint.color = (look.faint and 0x00ffffff) or (0x4d shl 24)
+        ruleLines.forEach { at ->
+            if (at >= length) return@forEach
+            val y = totalPaddingTop + layout.getLineBottom(layout.getLineForOffset(at)) - lineSpacingExtra
+            if (y < scrollY || y > scrollY + height) return@forEach
+            canvas.drawRect((scrollX + totalPaddingLeft).toFloat(), y - resources.displayMetrics.density, (scrollX + width - totalPaddingRight).toFloat(), y, cardPaint)
+        }
+    }
+
     /** A caret or selection that reaches folded text (find, arrows) unfolds it. */
     private fun unfoldAround(start: Int, end: Int) {
         val content = text ?: return
@@ -748,6 +796,7 @@ internal class NativeLiveEditor(
 
     override fun onDraw(canvas: Canvas) {
         drawCalloutCards(canvas)
+        drawHeadingRules(canvas)
         super.onDraw(canvas)
         if (!showLineNumbers) return
         val layout = layout ?: return
@@ -947,21 +996,26 @@ internal class NativeLiveEditor(
 
     private var pendingOpen = Runnable {}
 
-    /** Makes Read's own step card for a deck; without it a still preview is drawn. */
-    var deckViews: ((StepDeck) -> android.view.View)? = null
+    /**
+     * Makes Read's own view of a step deck (a [StepDeck]) or a table (its
+     * Markdown); without it Live draws its own still picture of them.
+     */
+    var deckViews: ((Any) -> android.view.View)? = null
     private val decks = HashMap<String, DeckSlot>()
     private class DeckSlot(val view: android.view.View) { var height = 0; var span: DeckSpace? = null }
 
-    private fun deckSlot(key: String, deck: StepDeck, make: (StepDeck) -> android.view.View, host: android.view.ViewGroup): DeckSlot =
+    private fun deckSlot(key: String, deck: Any, make: (Any) -> android.view.View, host: android.view.ViewGroup): DeckSlot =
         decks.getOrPut(key) {
             val slot = DeckSlot(make(deck))
             slot.view.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
                 if (view.height > 0 && view.height != slot.height) { slot.height = view.height; post { restyle(force = true) } }
             }
-            host.addView(slot.view, android.widget.FrameLayout.LayoutParams(column, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            host.addView(slot.view, android.widget.FrameLayout.LayoutParams(column + endExtra(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
             slot.view.visibility = INVISIBLE
             slot
         }
+
+    private fun blockKey(element: Element, table: String?) = (table ?: "${element.data.opt(3)}").hashCode().toString()
 
     /** Keeps each step card over the room its source lines left for it. */
     private fun placeDecks() {
@@ -980,10 +1034,19 @@ internal class NativeLiveEditor(
         }
     }
 
-    override fun onPreDraw(): Boolean = super.onPreDraw().also { placeDecks() }
+    override fun beforeFrame() { super.beforeFrame(); placeDecks() }
 
     /** A double tap on a step card (which covers its source) edits the source. */
     fun editAt(x: Float, y: Float) = startEditing(x, y, select = true)
+
+    /** Settings › Reading width, so Live's column is Read's. */
+    var widthPercent = 100f
+    override fun pageSide(gutter: Int): Int {
+        if (sourceMode || width == 0) return gutter
+        val density = resources.displayMetrics.density
+        val available = width / density
+        return (((available - readingColumn(available, widthPercent)) / 2f).coerceAtLeast(12f) * density).toInt()
+    }
 
     /** A single tap places the caret (off in full screen, where it shows the toolbar). */
     var tapEdits = true
@@ -1565,7 +1628,7 @@ internal class NativeLiveEditor(
                 }
             }
             items("spans") { if (it.kind == "marker") markers += it else styles += it }
-            items("decorations") { if (it.kind == "rule" || it.kind == "callout" || it.kind == "quoteCard") styles += it }
+            items("decorations") { if (it.kind == "rule" || it.kind == "callout" || it.kind == "quoteCard" || it.kind == "headingRule") styles += it }
             val list = layout.getJSONArray("elements")
             val elements = List(list.length()) { val item = list.getJSONArray(it); Element(item.getInt(0), item.getInt(1), item.getString(2), item) }
             return Parsed(styles, markers, elements)
@@ -1579,9 +1642,9 @@ internal class NativeLiveEditor(
         private val INLINE_STYLES = setOf("bold", "italic", "strike", "code", "math", "link")
         /** What Source colours; the rest (indents, rules, pictures) belongs to Live. */
         /** How far a callout card reaches past the text column, and its text's inset (dp). */
-        const val CARD_OUT = 10f
+        const val CARD_OUT = 0f
         const val CARD_END_EXTRA = 6f
-        const val CARD_INSET = 8f
+        const val CARD_INSET = 14f
         /** Fences Read draws as a bare picture, with no card around it. */
         private val CARDLESS_FENCES = setOf("mermaid", "svg", "smd-tree", "smd-diagram")
         /** Read's callout padding (12 dp above the title, 14 dp plus 0.3 em below). */
@@ -1617,7 +1680,7 @@ internal class NativeLiveEditor(
             when (font) {
                 // Manrope is one variable file whose default instance is ExtraLight
                 // (wght 200); Read sets 400 and 700, so Live must too, or it looks thin.
-                "Manrope", "sans", "" -> Faces.variable(context, dev.agichaos.reze.R.font.manrope, "manrope.ttf")?.let { make ->
+                "Manrope", "sans", "" -> Faces.variable(context, dev.agichaos.reze.R.font.manrope)?.let { make ->
                     make(400).also { regular -> weighted[regular] = { weight -> Faces.cached("manrope$weight") { make(weight) } } }
                 } ?: androidx.core.content.res.ResourcesCompat.getFont(context, dev.agichaos.reze.R.font.manrope)
                 "mono" -> androidx.core.content.res.ResourcesCompat.getFont(context, dev.agichaos.reze.R.font.jetbrains_mono)
@@ -1651,19 +1714,15 @@ internal object Faces {
     }
 
     /**
-     * A bundled variable font at a given weight. The font is copied out of
-     * the APK once, because Typeface.Builder needs a file to set axes on.
+     * A bundled variable font at a given weight, derived through Paint as
+     * Read's Compose text does. Typeface.Builder's instances draw at the
+     * file's default weight (Manrope's ExtraLight) on Android 16.
      */
-    fun variable(context: android.content.Context, res: Int, name: String): ((Int) -> Typeface)? = runCatching {
-        val file = java.io.File(context.cacheDir, "fonts/$name")
-        if (!file.isFile) {
-            file.parentFile?.mkdirs()
-            val part = java.io.File(file.path + ".part")
-            context.resources.openRawResource(res).use { input -> part.outputStream().use { input.copyTo(it) } }
-            if (!part.renameTo(file)) error("could not store $name")
+    fun variable(context: android.content.Context, res: Int): ((Int) -> Typeface)? = runCatching {
+        val file = context.resources.getFont(res)
+        val make = { weight: Int ->
+            Paint().run { typeface = file; fontVariationSettings = "'wght' $weight"; typeface }
         }
-        val make = { weight: Int -> Typeface.Builder(file).setFontVariationSettings("'wght' $weight").setWeight(weight).build() }
-        make(400) // fails here, not later, when the file is unusable
         make
     }.getOrNull()
 }

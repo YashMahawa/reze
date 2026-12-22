@@ -1514,7 +1514,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                             setContent {
                                                 MaterialExpressiveTheme(colorScheme = deckColors.value, typography = deckType.value.first, shapes = deckType.value.second) {
                                                     androidx.compose.material3.ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = deckFont.value, color = deckColors.value.onSurface)) {
-                                                        ReadStepDeck(deck, deckContext.value)
+                                                        if (deck is StepDeck) ReadStepDeck(deck, deckContext.value)
+                                                        else Column { ReadStepMarkdown(deck as String, deckContext.value) }
                                                     }
                                                 }
                                             }
@@ -1539,6 +1540,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             update = { host ->
                                 val editor = host.editor
                                 editor.tapEdits = !state.fullscreen
+                                editor.widthPercent = state.widthPercent
                                 editor.liftBy(if (chromeShown) 0 else chromeHeight)
                                 editor.youtubeCards = state.youtubeCards
                                 editor.repairPastes = state.latexAutofix
