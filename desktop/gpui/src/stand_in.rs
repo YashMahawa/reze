@@ -233,13 +233,52 @@ fn decode(origin: &Origin, look: Option<Look>, need: u32) -> Option<(Arc<RenderI
     let mut rgba = origin.decode(look.as_ref())?;
     let scaled = |rgba: &image::RgbaImage, width: u32| {
         let height = (u64::from(rgba.height()) * u64::from(width) / u64::from(rgba.width())).max(1) as u32;
-        image::imageops::thumbnail(rgba, width, height)
+        shrink(rgba, width, height.min(rgba.height()))
     };
     if need < rgba.width() {
         rgba = scaled(&rgba, need);
     }
     let thumb = scaled(&rgba, THUMB.min(rgba.width()));
     Some((crate::pictures::frame(rgba), crate::pictures::frame(thumb)))
+}
+
+/// `image::imageops::thumbnail` for a smaller size, pixel for pixel, at a
+/// fraction of its time (which was most of what scrolling past photographs
+/// cost).
+fn shrink(rgba: &image::RgbaImage, width: u32, height: u32) -> image::RgbaImage {
+    // The first and past-the-end source pixel of each output one.
+    let spans = |from: u32, to: u32| -> Vec<(usize, usize)> {
+        let ratio = from as f32 / to as f32;
+        (0..to)
+            .map(|at| {
+                let start = at as f32 * ratio;
+                let first = (start.ceil() as u32).min(from - 1);
+                (first as usize, ((start + ratio).ceil() as u32).clamp(first + 1, from) as usize)
+            })
+            .collect()
+    };
+    let (columns, rows) = (spans(rgba.width(), width), spans(rgba.height(), height));
+    let stride = rgba.width() as usize * 4;
+    let source = rgba.as_raw();
+    let mut out = Vec::with_capacity(columns.len() * rows.len() * 4);
+    let mut sums = vec![[0u32; 4]; columns.len()];
+    for (top, bottom) in rows {
+        sums.fill([0; 4]);
+        for row in source[top * stride..bottom * stride].chunks_exact(stride) {
+            for (sum, &(left, right)) in sums.iter_mut().zip(&columns) {
+                for pixel in row[left * 4..right * 4].chunks_exact(4) {
+                    for (sum, &channel) in sum.iter_mut().zip(pixel) {
+                        *sum += u32::from(channel);
+                    }
+                }
+            }
+        }
+        for (sum, &(left, right)) in sums.iter().zip(&columns) {
+            let count = ((right - left) * (bottom - top)) as u32;
+            out.extend(sum.map(|sum| ((sum + count / 2) / count) as u8));
+        }
+    }
+    image::RgbaImage::from_raw(width, height, out).expect("four bytes a pixel")
 }
 
 /// Idle: forget the stand-ins no page holds, and let go of most pixels
@@ -390,6 +429,16 @@ mod tests {
         drop((image, zoomed));
         sweep();
         assert!(state(|state| state.stands.is_empty() && state.by_key.is_empty()));
+    }
+
+    #[test]
+    fn shrinks_as_the_image_crate_does() {
+        let photo = image::RgbaImage::from_fn(613, 407, |x, y| {
+            image::Rgba([(x * 7 + y * 3) as u8, (x * y) as u8, (x ^ y) as u8, 255 - (x / 5) as u8])
+        });
+        for (w, h) in [(612, 406), (400, 265), (256, 169), (40, 26), (1, 1)] {
+            assert!(shrink(&photo, w, h) == image::imageops::thumbnail(&photo, w, h), "{w}x{h}");
+        }
     }
 
     #[test]
