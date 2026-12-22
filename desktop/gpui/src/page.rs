@@ -1720,19 +1720,20 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let look = wide.code;
                 let folding = look.hover == Some(CodeHit::Fold(head.number));
                 let well = rect(placed_head.well);
+                // Android's header: a strip across the card's top.
+                let pad = CARD_PAD * page.k();
+                let strip = Bounds::new(at(placed.x - pad, placed.y - pad), size(px(placed.width + 2.0 * pad), px(placed.height + pad)));
+                let corner = if head.open { px(0.0) } else { px(14.0) };
+                window.paint_quad(gpui::fill(strip, Hsla { a: 0.05, ..head.text }).corner_radii(gpui::Corners { top_left: px(14.0), top_right: px(14.0), bottom_left: corner, bottom_right: corner }));
                 if folding {
-                    let (from, to) = (placed_head.well.0.min(placed_head.count_x), (placed_head.chip.0 + placed_head.chip.2).max(placed_head.count_x + f32::from(placed_head.lines.width)));
-                    let summary = rect((from - 2.0, placed_head.well.1 - 2.0, to - from + 10.0, placed_head.well.3 + 4.0));
-                    window.paint_quad(gpui::fill(summary, Hsla { a: 0.07, ..head.accent }).corner_radii(summary.size.height / 2.0));
+                    window.paint_quad(gpui::fill(well, Hsla { a: 0.14, ..head.accent }).corner_radii(px(placed_head.well.2 / 2.0)));
                 }
-                window.paint_quad(gpui::fill(well, Hsla { a: if folding { 0.22 } else { 0.14 }, ..head.accent }).corner_radii(px(placed_head.well.2 / 2.0)));
                 let caret = 1.25 * fs;
                 let glyph = Bounds::new(point(well.origin.x + (well.size.width - px(caret)) / 2.0, well.origin.y + (well.size.height - px(caret)) / 2.0), size(px(caret), px(caret)));
                 // Folded, the caret points along the line (towards the text's end).
                 let caret_icon = if head.open { "icons/CaretDown.svg" } else if crate::i18n::rtl() { "icons/CaretLeft.svg" } else { "icons/CaretRight.svg" };
-                let _ = window.paint_svg(glyph, caret_icon.into(), None, gpui::TransformationMatrix::unit(), head.accent, cx);
+                let _ = window.paint_svg(glyph, caret_icon.into(), None, gpui::TransformationMatrix::unit(), head.text, cx);
                 let chip = rect(placed_head.chip);
-                window.paint_quad(gpui::fill(chip, Hsla { a: 0.12, ..head.accent }).corner_radii(px(placed_head.chip.3 / 2.0)));
                 let line_height = px(fs * 1.3);
                 let text_y = chip.origin.y + (chip.size.height - line_height) / 2.0;
                 let _ = placed_head.language.paint(point(chip.origin.x + px(0.7 * fs), text_y), line_height, gpui::TextAlign::Left, None, window, cx);
@@ -1756,7 +1757,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 if copied {
                     button(placed_head.copy, "Check", head.accent, look.on_accent, copying && look.pressed);
                 } else {
-                    button(placed_head.copy, "ContentCopy", Hsla { a: if copying { 0.22 } else { 0.12 }, ..head.accent }, head.text, copying && look.pressed);
+                    button(placed_head.copy, "ContentCopy", Hsla { a: if copying { 0.16 } else { 0.0 }, ..head.accent }, head.text, copying && look.pressed);
                 }
                 if look.tip {
                     if copying {

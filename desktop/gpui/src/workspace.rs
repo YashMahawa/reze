@@ -2118,10 +2118,9 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .on_drag_move::<resize::ResizeEdge>(cx.listener(Self::resize_dragged))
             .on_drag_move::<tab_drag::DraggedTab>(cx.listener(Self::tab_dragged))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
                 this.resize_done();
-                this.dragging = None;
-                this.end_drag_hints(cx);
+                this.tab_released(event.position, window, cx);
             }))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
                 this.resize_done();

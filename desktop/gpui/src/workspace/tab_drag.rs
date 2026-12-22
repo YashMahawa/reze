@@ -141,12 +141,24 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The button came up somewhere this window's strip did not take.
+    /// The button came up somewhere this window's strip did not take. As
+    /// Chrome, a tab pulled away from the strip leaves it, even inside the
+    /// window (a full-screen window has no outside).
     pub(super) fn tab_released(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.dragging.take() else { return };
         self.end_drag_hints(cx);
         let inside = Bounds { origin: Point::default(), size: window.viewport_size() }.contains(&at);
-        if inside || !self.movable(&view) {
+        let strip = self.tab_scroll.bounds();
+        let home = inside && at.y <= strip.bottom() + px(40.0);
+        if std::env::var_os("REZE_DEBUG_TABS").is_some() {
+            eprintln!("reze: tab released at {at:?}, inside {inside}, by the strip {home}, {} tabs", self.tabs.len());
+        }
+        if home || !self.movable(&view) {
+            return;
+        }
+        if inside {
+            // Over this window's own page: a new window, not one behind it.
+            self.detach_tab(view, window, cx);
             return;
         }
         let from_window = window.window_handle();

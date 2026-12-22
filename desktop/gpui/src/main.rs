@@ -18,6 +18,7 @@ mod focus_ring;
 mod cloudflared;
 mod crisp;
 mod drag_ghost;
+mod mac_color;
 mod assets;
 mod bidi;
 mod artwork;
@@ -199,6 +200,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
         let palette = view.read(cx).palette.clone();
         material::apply(&palette, window, cx);
         memory::watch_frames(window);
+        window.on_next_frame(|_, _| mac_color::use_srgb());
         view
     });
     cx.spawn(async move |_| {

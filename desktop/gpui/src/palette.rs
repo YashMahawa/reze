@@ -73,7 +73,9 @@ impl Palette {
         let text = pick("text", if dark { 0xf1dedc } else { 0x231918 });
         let primary = pick("primary", if dark { 0xffb4a9 } else { 0xc42424 });
         let surface_high = pick("surface-high", if dark { 0x322827 } else { 0xf5dddb });
-        let code_bg = theme::code_background(value, scheme)
+        // A theme's own soft code fill, else GTK's raised surface.
+        let code_bg = theme::role(value, scheme, "code-bg")
+            .or_else(|| theme::code_background(value, scheme))
             .or_else(|| theme::code_background(&fallback, scheme))
             .map(color)
             .unwrap_or(surface_high);
@@ -81,7 +83,7 @@ impl Palette {
         let mut find = pick("tertiary", 0x775a0b);
         find.a = 0.32;
         let pattern = theme_pattern(value, scheme);
-        Self {
+        let mut palette = Self {
             scheme,
             dark,
             surface,
@@ -108,6 +110,34 @@ impl Palette {
             find,
             pattern,
             artwork: crate::artwork::Artwork::resolve(value, scheme),
+        };
+        if !dark {
+            palette.soften(value);
+        }
+        palette
+    }
+
+    /// Light pages without glare: ink a step off black, a pattern that can
+    /// be seen, and warm neutral paper for the default theme.
+    fn soften(&mut self, value: &Value) {
+        let custom = value["theme"]["variants"].is_object();
+        if theme::accent(value) == "red" && !custom {
+            self.surface = color(0xfbf8f5);
+            self.surface_low = color(0xf4efeb);
+            self.surface_high = color(0xece4df);
+            self.outline = color(0xddd0ca);
+            self.code_bg = color(0xf3eeea);
+            self.code_border = color(0xe5dad4);
+            self.secondary_container = color(0xf6dcd6);
+            self.selection = Self::alpha(self.primary, selection_alpha(self.surface, self.primary, self.text));
+        }
+        for ink in [&mut self.text, &mut self.heading, &mut self.code_text] {
+            if crate::svg_theme::contrast(Self::bytes(*ink), Self::bytes(self.surface)) > 11.0 {
+                *ink = self.surface.blend(Self::alpha(*ink, 0.9));
+            }
+        }
+        if let Some(pattern) = &mut self.pattern {
+            pattern.color.a = (pattern.color.a * 1.8).min(0.25);
         }
     }
 
