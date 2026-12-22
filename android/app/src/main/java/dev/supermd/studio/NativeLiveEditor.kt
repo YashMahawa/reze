@@ -345,6 +345,11 @@ internal class NativeLiveEditor(
         val made = if (decked) cardsFor(layout, source) else null
         val codeViews = made?.blocks?.filterNot { onCaretLine(it.start, it.end) }.orEmpty()
         fun viewed(at: Int) = codeViews.any { at >= it.start && at < it.end }
+        // Under a table or step card nothing else is styled or drawn: a tint
+        // would show around the card, and a formula's picture would give its
+        // folded line height again.
+        val tabled = made?.of?.values?.filterNot { onCaretLine(it.start, it.end) }.orEmpty()
+        fun covered(at: Int) = tabled.any { at >= it.start && at < it.end }
         // Replacement spans (pictures, rules) win over markers inside them.
         val drawnRanges = ArrayList<IntRange>()
         // A callout's lines are one card, as GTK draws it: rounded and outlined.
@@ -458,7 +463,7 @@ internal class NativeLiveEditor(
         var headingEnd = -1
         var headingGap = 0
         layout.styles.forEach { item ->
-            if (!valid(item.start, item.end) || viewed(item.start)) return@forEach
+            if (!valid(item.start, item.end) || viewed(item.start) || covered(item.start)) return@forEach
             if (!sourceMode && item.kind == "heading") {
                 val level = (item.a - 1).coerceIn(0, 5)
                 val own = textSize * floatArrayOf(2f, 1.5f, 1.17f, 1f, 0.83f, 0.67f)[level]
@@ -559,9 +564,9 @@ internal class NativeLiveEditor(
             foldAfter(firstBreak, card.end)
         }
         layout.elements.forEach { element ->
-            if (viewed(element.start)) return@forEach
+            if (viewed(element.start) || (made?.of?.get(element) == null && covered(element.start))) return@forEach
             // Tables stay source source, set in monospace so columns line up.
-            if (element.kind == "table" && valid(element.start, element.end)) want(Style("code", 1, look), element.start, element.end)
+            if (element.kind == "table" && !covered(element.start) && valid(element.start, element.end)) want(Style("code", 1, look), element.start, element.end)
             if (!near(element.start, element.end) || onCaretLine(element.start, element.end)) return@forEach
             val firstBreak = source.indexOf('\n', element.start).let { if (it < 0 || it > element.end) element.end else it }
             val stepDeck = element.steps
@@ -947,7 +952,9 @@ internal class NativeLiveEditor(
         cardPaint.color = (look.faint and 0x00ffffff) or (0x4d shl 24)
         ruleLines.forEach { at ->
             if (at >= length) return@forEach
-            val y = totalPaddingTop + layout.getLineBottom(layout.getLineForOffset(at)) - lineSpacingExtra
+            // Under the heading's last line, when it wraps.
+            val end = text!!.indexOf('\n', at).let { if (it < 0) length else it }
+            val y = totalPaddingTop + layout.getLineBottom(layout.getLineForOffset(end)) - lineSpacingExtra
             if (y < scrollY || y > scrollY + height) return@forEach
             canvas.drawRect((scrollX + totalPaddingLeft).toFloat(), y - resources.displayMetrics.density, (scrollX + width - totalPaddingRight).toFloat(), y, cardPaint)
         }
