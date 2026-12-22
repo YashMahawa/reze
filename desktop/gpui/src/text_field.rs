@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use gpui::prelude::*;
 use gpui::{
-    actions, div, fill, point, px, size, App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId,
+    actions, div, fill, point, px, size, App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
     InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ShapedLine, SharedString, Style, TextRun, UTF16Selection, Window,
@@ -91,6 +91,8 @@ pub struct TextField {
     reversed: bool,
     marked: Option<Range<usize>>,
     line: Option<ShapedLine>,
+    /// How far text longer than the field is scrolled to keep the caret in it.
+    scroll: f32,
     bounds: Option<Bounds<Pixels>>,
     selecting: bool,
     pub ink: Hsla,
@@ -115,6 +117,7 @@ impl TextField {
             reversed: false,
             marked: None,
             line: None,
+            scroll: 0.0,
             bounds: None,
             selecting: false,
             ink: gpui::black(),
@@ -511,7 +514,12 @@ impl Element for FieldElement {
         };
         let run = TextRun { len: text.len(), font, color, background_color: None, underline: None, strikethrough: None };
         let line = window.text_system().shape_line(text, px(field.size), &[run], None);
-        let left = if field.centered {
+        // As GtkEntry: longer text scrolls under the field's edges.
+        let long = !field.text.is_empty() && line.width + px(2.0) > bounds.size.width;
+        let left = if long {
+            let caret = f32::from(line.x_for_index(field.drawn(field.caret())));
+            bounds.left() - px(scroll_to(field.scroll, caret, f32::from(line.width), f32::from(bounds.size.width)))
+        } else if field.centered {
             bounds.left() + ((bounds.size.width - line.width) / 2.0).max(px(0.0))
         } else if rtl {
             bounds.right() - line.width - px(2.0)
@@ -537,26 +545,37 @@ impl Element for FieldElement {
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), prepaint: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
         let focus = self.field.read(cx).focus.clone();
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.field.clone()), cx);
-        if let Some(selection) = prepaint.1.take() {
-            window.paint_quad(selection);
-        }
         let size_px = self.field.read(cx).size;
         let line = prepaint.0.take().unwrap();
         let top = bounds.top() + (bounds.size.height - px(size_px * 1.3)) / 2.0;
         let left = prepaint.3;
-        let _ = line.paint(point(left, top), px(size_px * 1.3), gpui::TextAlign::Left, None, window, cx);
-        if focus.is_focused(window) {
-            if let Some(caret) = prepaint.2.take() {
-                window.paint_quad(caret);
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            if let Some(selection) = prepaint.1.take() {
+                window.paint_quad(selection);
             }
-        }
+            let _ = line.paint(point(left, top), px(size_px * 1.3), gpui::TextAlign::Left, None, window, cx);
+            if focus.is_focused(window) {
+                if let Some(caret) = prepaint.2.take() {
+                    window.paint_quad(caret);
+                }
+            }
+        });
         self.field.update(cx, |field, _| {
+            field.scroll = f32::from(bounds.left() - left).max(0.0);
             field.line = Some(line);
             // Where the text starts, for clicks (`index_at`) and the
             // input method's caret box.
             field.bounds = Some(Bounds::new(point(left, bounds.top()), bounds.size));
         });
     }
+}
+
+/// The scroll that keeps a caret at `caret` inside a field `view` wide
+/// showing a longer line `line` wide: as little as moves it into sight,
+/// never past the line's end (where the 2 px caret sits).
+fn scroll_to(scroll: f32, caret: f32, line: f32, view: f32) -> f32 {
+    let room = (view - 2.0).max(0.0);
+    scroll.clamp((caret - room).max(0.0), caret.max(0.0)).min((line - room).max(0.0))
 }
 
 /// The dot a masked field draws for each character.
@@ -663,6 +682,18 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_text_scrolls_only_as_far_as_the_caret_needs() {
+        // Typing at the end: the end shows.
+        assert_eq!(scroll_to(0.0, 300.0, 300.0, 102.0), 200.0);
+        // Moving back within sight keeps still, past the edge follows.
+        assert_eq!(scroll_to(200.0, 250.0, 300.0, 102.0), 200.0);
+        assert_eq!(scroll_to(200.0, 150.0, 300.0, 102.0), 150.0);
+        assert_eq!(scroll_to(200.0, 0.0, 300.0, 102.0), 0.0);
+        // Text deleted at the end: no gap is left.
+        assert_eq!(scroll_to(200.0, 150.0, 150.0, 102.0), 50.0);
+    }
 
     #[test]
     fn a_masked_field_maps_dots_to_characters() {
