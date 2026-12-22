@@ -1981,9 +1981,13 @@ internal class NativeLiveEditor(
     private class CalloutIcon(val color: Int, val kind: String, val name: String?, val width: Int,
                               val drop: (Int) -> Float) : ReplacementSpan(), LiveMark {
         override val key = "ci$color$kind$name$width"
+        // Style spans inside the marker split Android's text run; only its first
+        // piece measures and draws.
+        private fun first(text: CharSequence?, start: Int) = text !is Spanned || text.getSpanStart(this) == start
         override fun getSize(p: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
-            width + (name?.let { p.measureText(it).toInt() + 2 } ?: 0)
+            if (!first(text, start)) 0 else width + (name?.let { p.measureText(it).toInt() + 2 } ?: 0)
         override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, p: Paint) {
+            if (!first(text, start)) return
             val previous = p.color; val style = p.style; val bold = p.isFakeBoldText
             val side = p.textSize * 1.15f
             // Centred on the title, however many lines it takes.
