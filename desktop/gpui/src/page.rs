@@ -320,8 +320,8 @@ pub struct Page {
 }
 
 pub(crate) const STEP_HEIGHT: f32 = 48.0;
-/// Next is this much wider than the round Previous: the way on leads.
-const STEP_NEXT: f32 = 1.75;
+/// How much wider than tall both arrow pills are.
+const STEP_WIDE: f32 = 1.6;
 /// A progress pip, how much longer the current one is, and the space
 pub struct StepNavPlaced {
     pub(crate) prev: gpui::ShapedLine,
@@ -1104,13 +1104,13 @@ fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> St
     let prev = shape(back.into(), nav.on_tonal);
     let next = shape(on.into(), nav.on_primary);
     let height = STEP_HEIGHT * k;
-    let wide = height * STEP_NEXT;
-    // The same room either side keeps the pips in the middle.
+    let wide = height * STEP_WIDE;
+    // Previous and Next are one size, with the counter centred between them.
     let room = (width - 2.0 * wide - 24.0 * k).max(0.0);
     let (prev_rect, next_rect) = if rtl {
-        ((width - height, 0.0, height, height), (0.0, 0.0, wide, height))
+        ((width - wide, 0.0, wide, height), (0.0, 0.0, wide, height))
     } else {
-        ((0.0, 0.0, height, height), (width - wide, 0.0, wide, height))
+        ((0.0, 0.0, wide, height), (width - wide, 0.0, wide, height))
     };
     let label = shape(crate::i18n::trf("{step} of {count}", &[("step", &(nav.current + 1).to_string()), ("count", &nav.count.to_string())]).into(), nav.muted);
     let pill = (f32::from(label.width) + 32.0 * k).min(room);
