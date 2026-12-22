@@ -154,13 +154,21 @@ private fun StepDeckContent(
                     // the text right; the whole slide is scaled to fit the height,
                     // never cut off above Previous and Next.
                     val wide = maxWidth > maxHeight * 1.2f && maxWidth >= 560.dp
+                    // Diagrams are drawn at the size the slide shows them (as GTK
+                    // fits them to the room), not drawn big and then scaled down
+                    // with the slide, which made their labels soft.
+                    val room = with(androidx.compose.ui.platform.LocalDensity.current) { (maxHeight - 12.dp).toPx() }
                     if (wide && hasPictures(step.body)) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        FitToHeight(Modifier.weight(1.15f).fillMaxSize()) { Column { ReadStepMarkdown(step.body, context, part = true) } }
+                        val pictures = remember(context, room) { context.copy(pictureMaxHeight = room) }
+                        FitToHeight(Modifier.weight(1.15f).fillMaxSize()) { Column { ReadStepMarkdown(step.body, pictures, part = true) } }
                         FitToHeight(Modifier.weight(1f).fillMaxSize()) { Column { stepHeading(); ReadStepMarkdown(step.body, context, part = false) } }
                     } else if (wide) FitToHeight(Modifier.fillMaxSize()) { Column { stepHeading(); ReadStepMarkdown(step.body, context) } }
                     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-                        stepHeading(); ReadStepMarkdown(step.body, context)
+                        // Upright, a diagram keeps most of the screen and its text
+                        // starts below it (as GTK's 60% rule).
+                        val pictures = remember(context, room) { context.copy(pictureMaxHeight = room * 0.6f) }
+                        stepHeading(); ReadStepMarkdown(step.body, pictures)
                     }
                 } else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                     stepHeading(); ReadStepMarkdown(step.body, context)
