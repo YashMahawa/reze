@@ -192,8 +192,11 @@ impl NoteView {
     pub(super) fn turn(&mut self, deck: usize, to: usize, cx: &mut Context<Self>) {
         let from = self.shown_step(deck);
         std::rc::Rc::make_mut(&mut self.steps).insert(deck, to);
-        self.active_deck = Some(deck);
         let pane = self.deck_pane();
+        // In Live only a click gives a card the keys.
+        if pane == PaneKind::Reader {
+            self.active_deck = Some(deck);
+        }
         let ready = crate::theme::expressive() && self.pane(pane).tracks.0.contains_key(&deck);
         let moving = self.deck_slide.take().filter(|s| s.deck == deck && s.pane == pane && s.revision == self.revision);
         if ready {
@@ -267,7 +270,9 @@ impl NoteView {
         let speed = if still { 0.0 } else { drag.speed };
         let to = target(drag.current, drag.count, drag.offset, speed);
         std::rc::Rc::make_mut(&mut self.steps).insert(slide.deck, to);
-        self.active_deck = Some(slide.deck);
+        if slide.pane == PaneKind::Reader {
+            self.active_deck = Some(slide.deck);
+        }
         slide.velocity = speed;
         slide.target = to;
         slide.last = None;

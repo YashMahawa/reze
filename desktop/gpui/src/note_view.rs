@@ -1471,6 +1471,9 @@ impl NoteView {
     }
 
     fn after_move(&mut self, cx: &mut Context<Self>) {
+        if self.visible_mode() == Mode::Live {
+            self.active_deck = None;
+        }
         self.reveal_caret();
         self.restart_blink(cx);
         // A drag sets PRIMARY once, on release (`mouse_up`).
@@ -1582,6 +1585,7 @@ impl NoteView {
         self.reversed = false;
         self.goal_x = None;
         self.revision += 1;
+        self.active_deck = None;
         self.marked = None;
         self.refresh_find();
         self.schedule_autosave(cx);
@@ -2666,7 +2670,8 @@ impl NoteView {
                 }
             }
         }
-        if kind == PaneKind::Reader {
+        // The clicked deck takes the keys (in Live until the caret moves).
+        if kind == PaneKind::Reader || self.mode == Mode::Live {
             self.active_deck = pane.layout.deck_at(&pane.page, at).map(|(deck, _, _)| deck);
         }
         let pane = self.pane(kind);
@@ -3254,17 +3259,21 @@ impl NoteView {
     /// one, `None` to the first (`first`) or last step. Whether a deck took
     /// the key.
     fn step_key(&mut self, delta: Option<isize>, first: bool, cx: &mut Context<Self>) -> bool {
-        if !self.reader_takes_keys() {
-            return false;
-        }
-        let Some(deck) = self.key_deck(delta.is_some()) else { return false };
-        let pane = self.pane(PaneKind::Reader);
-        let Some((current, count)) = pane.page.items.iter().find_map(|item| match &item.kind {
-            crate::page::ItemKind::StepNav(nav) if nav.deck == deck => Some((nav.current, nav.count)),
+        let Some(route) = deck_keys(self.visible_mode(), self.reader_takes_keys(), self.active_deck.is_some()) else { return false };
+        let deck = match route {
+            DeckKeys::Reader => self.key_deck(delta.is_some()),
+            DeckKeys::Focused => self.active_deck,
+        };
+        let Some(deck) = deck else { return false };
+        let Some(count) = self.pane(self.deck_pane()).page.items.iter().find_map(|item| match &item.kind {
+            crate::page::ItemKind::StepNav(nav) if nav.deck == deck => Some(nav.count),
             _ => None,
         }) else {
             return false;
         };
+        // The step asked for, not the one last built: two presses within
+        // a frame move two steps.
+        let current = self.shown_step(deck).min(count.saturating_sub(1));
         let rtl = crate::i18n::rtl();
         let target = match delta {
             Some(delta) => (current as isize + if rtl { -delta } else { delta }).clamp(0, count as isize - 1) as usize,
@@ -4157,6 +4166,33 @@ impl EntityInputHandler for NoteView {
         let offset = self.offset_for(PaneKind::Editor, at);
         Some(self.to_utf16(offset))
     }
+}
+
+/// Which deck Left, Right, Home and End turn: the reader's (hovered, last
+/// used or on screen), or in Live the card last clicked, which holds the
+/// keys until the caret moves (GTK's focused card).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DeckKeys {
+    Reader,
+    Focused,
+}
+
+fn deck_keys(mode: Mode, reader_takes_keys: bool, deck_focused: bool) -> Option<DeckKeys> {
+    if reader_takes_keys {
+        Some(DeckKeys::Reader)
+    } else {
+        (mode == Mode::Live && deck_focused).then_some(DeckKeys::Focused)
+    }
+}
+
+#[test]
+fn deck_keys_go_to_the_reader_or_the_clicked_live_card() {
+    assert_eq!(deck_keys(Mode::Read, true, false), Some(DeckKeys::Reader));
+    assert_eq!(deck_keys(Mode::Split, true, false), Some(DeckKeys::Reader));
+    assert_eq!(deck_keys(Mode::Split, false, true), None);
+    assert_eq!(deck_keys(Mode::Live, false, true), Some(DeckKeys::Focused));
+    assert_eq!(deck_keys(Mode::Live, false, false), None);
+    assert_eq!(deck_keys(Mode::Source, false, true), None);
 }
 
 impl Focusable for NoteView {
