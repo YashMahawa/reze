@@ -245,7 +245,25 @@ internal open class NativeSourceEditor(
         }
     }
 
-    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+    /** Where the view's top was on screen when this touch began. */
+    private var touchTop = 0f
+
+    /**
+     * The toolbar hides or returns in the middle of a drag, moving this view
+     * under the finger (`liftedUnder`). Measured against the view, that read
+     * as the finger jumping and the page leapt back; measure against the
+     * screen instead.
+     */
+    override fun onTouchEvent(raw: android.view.MotionEvent): Boolean {
+        if (raw.actionMasked == android.view.MotionEvent.ACTION_DOWN) touchTop = raw.rawY - raw.y
+        val shift = raw.rawY - touchTop - raw.y
+        if (kotlin.math.abs(shift) < 0.5f) return dragged(raw)
+        val event = android.view.MotionEvent.obtain(raw)
+        event.offsetLocation(0f, shift)
+        return dragged(event).also { event.recycle() }
+    }
+
+    private fun dragged(event: android.view.MotionEvent): Boolean {
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 stoppedGlide = !flinger.isFinished
