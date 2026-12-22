@@ -772,6 +772,11 @@ pub fn build(markdown: &str, cx: &mut Context) -> Page {
 pub struct ParsedNote(Option<(u64, Vec<Block>)>);
 
 impl ParsedNote {
+    /// The blocks already parsed for `revision`, if any.
+    pub fn current(&self, revision: u64) -> Option<&[Block]> {
+        self.0.as_ref().filter(|(at, _)| *at == revision).map(|(_, blocks)| blocks.as_slice())
+    }
+
     pub fn blocks(&mut self, revision: u64, markdown: &str) -> &[Block] {
         if self.0.as_ref().is_some_and(|(previous, _)| *previous != revision) {
             self.0 = None;

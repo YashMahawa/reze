@@ -5,7 +5,6 @@
 //! heading's place in the Markdown.
 
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, ClickEvent, Context, Entity, EntityId, FontWeight, Pixels, ScrollHandle, SharedString, Window};
@@ -135,9 +134,7 @@ impl Workspace {
         let note = view.entity_id();
         let (key, top) = {
             let view = view.read(cx);
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            view.text.hash(&mut hasher);
-            ((note, hasher.finish()), view.section_top())
+            ((note, view.revision()), view.section_top())
         };
         if self.outline.key != Some(key) {
             self.outline.headings = headings(&view.read(cx).text);
