@@ -94,10 +94,14 @@ impl PageLayout {
         let k = page.k();
         let columns = if presenting { beside(room / k, aspect, chars) } else { beside_inline(room / k, aspect, chars) };
         if !columns && (!presenting || media.iter().copied().eq(start..start + media.len())) { return; }
+        // Presented beside its picture, the step's number and label head the
+        // text's column (Android's wide presenter).
+        let head = if presenting && columns { start.saturating_sub(spec.slide_items.saturating_sub(spec.body_items)) } else { start };
+        prose.splice(0..0, head..start);
         // Whatever the items' places now (an inline card may already be
         // side by side).
-        let top = self.items[start..end].iter().map(|item| item.y).fold(f32::MAX, f32::min);
-        let previous_bottom = self.items[start..end].iter().map(|item| item.y + item.height).fold(0.0, f32::max);
+        let top = self.items[head..end].iter().map(|item| item.y).fold(f32::MAX, f32::min);
+        let previous_bottom = self.items[head..end].iter().map(|item| item.y + item.height).fold(0.0, f32::max);
         let gap = k * if presenting { 24.0 } else { 28.0 };
         let beside_width = if presenting {
             (room - gap) * 0.58

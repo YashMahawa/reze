@@ -2453,6 +2453,12 @@ impl NoteView {
                         card.fill = self.palette.surface;
                     }
                 }
+                // Nor a button to present what is already presented.
+                for item in &mut pane.page.items {
+                    if let crate::page::ItemKind::StepHead(head) = &mut item.kind {
+                        head.icon = gpui::transparent_black();
+                    }
+                }
             }
             if presenting {
                 layout.present(&pane.page, window);

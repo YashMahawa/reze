@@ -134,7 +134,7 @@ impl Preview {
         // all of a deck or the layout would differ.
         for (at, item) in source.items.iter().enumerate().skip(range.start) {
             if let ItemKind::StepNav(nav) = &item.kind {
-                let from = at.saturating_sub(nav.body_items + 1);
+                let from = at.saturating_sub(nav.slide_items + 1);
                 if from < range.end {
                     range.start = range.start.min(from);
                     range.end = range.end.max(at + 1);
