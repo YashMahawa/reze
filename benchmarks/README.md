@@ -253,6 +253,6 @@ measure the current apps.
   `clang -fobjc-arc -framework Cocoa NAME.m -o NAME`, start `./vdisplay`, then run
   `python3 bench_mac.py <x of that display>`. Memory is `phys_footprint`, which
   includes graphics memory, so do not compare it with Linux PSS.
-- **Android**: `android/measure.sh` (frames, CPU and memory while scrolling each
-  mode, over `adb`).
+- **Android**: `android/bench_android.py` (Reze against Obsidian: cold start,
+  memory, scroll CPU and frames) and `android/measure.sh` (Reze in each mode).
 - **Windows**: `windows/` (added with the first Windows run).
