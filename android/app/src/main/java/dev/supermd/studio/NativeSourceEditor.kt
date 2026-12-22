@@ -167,15 +167,51 @@ internal open class NativeSourceEditor(
      * reader who had scrolled away from the caret back to it.
      */
     private var lifting = false
-    override fun onPreDraw(): Boolean = super.onPreDraw().also { lifting = false }
+    // Without a layout it makes one here, breaking lines.
+    override fun onPreDraw(): Boolean = (if (layout == null) Reflowing.during { super.onPreDraw() } else super.onPreDraw()).also { lifting = false }
 
     // TextView only hears pre-draws while it has a layout pending; these need every frame.
-    private val everyFrame = android.view.ViewTreeObserver.OnPreDrawListener { beforeFrame(); true }
+    private val everyFrame = android.view.ViewTreeObserver.OnPreDrawListener { if (!parked) beforeFrame(); true }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         viewTreeObserver.addOnPreDrawListener(everyFrame)
     }
     protected open fun beforeFrame() = holdAnchor()
+
+    /**
+     * Kept behind another mode (see ModePanes): not drawn, not updated, and
+     * brought up to date when it is shown again.
+     */
+    var parked = false
+        private set
+    fun park() {
+        if (parked) return
+        endEditing()
+        stopGlide()
+        parked = true
+    }
+    /** Shown again: [offset] is the place the other mode was left at. */
+    fun unpark(offset: Int?) {
+        if (!parked) return
+        parked = false
+        val layout = layout
+        if (offset == null || offset == topOffset()) return
+        if (layout != null && loading == null && offset > 0 && offset <= length() && scrollY > 0 &&
+            layout.getLineForOffset(offset) == layout.getLineForVertical(scrollY)) return
+        initialReadingOffset = offset
+        anchorUntil = 0L
+    }
+    /** Memory is short while [parked]: let go of everything that can be made again. */
+    open fun shed() {
+        if (!parked || unpublished) return
+        inSync = null
+        scrollTo(0, 0)
+        setQuietly("")
+    }
+
+    /** What is on screen can be shown: the text reaches it and it is at its place. */
+    open val presentable: Boolean get() = (loading == null || loadedTo >= (initialReadingOffset ?: 0) + AHEAD) &&
+        (initialReadingOffset == null || anchorUntil != 0L)
 
     /** Settings › Writing › Grammar check: the desktop's offline hints, as the system's grammar underline. */
     private val grammarMarks = ArrayList<Pair<android.text.style.SuggestionSpan, GrammarCheck.Issue>>()
@@ -475,6 +511,7 @@ internal open class NativeSourceEditor(
     private val publish = Runnable { flushEdit() }
     private fun schedulePublish() {
         unpublished = true
+        inSync = null
         removeCallbacks(publish)
         postDelayed(publish, PUBLISH_DELAY_MS)
     }
@@ -484,7 +521,7 @@ internal open class NativeSourceEditor(
         removeCallbacks(publish)
         if (!unpublished) return
         unpublished = false
-        text?.let { onEditNow(it.toString()) }
+        text?.let { edited -> edited.toString().let { inSync = it; onEditNow(it) } }
     }
     private val onEditNow = onEdit
 
@@ -521,13 +558,25 @@ internal open class NativeSourceEditor(
         }
         override fun afterTextChanged(s: android.text.Editable?) {
             if (grammarCheck) scheduleGrammar()
-            if (s == null || dirtyFrom < 0 || !hangingIndents) { dirtyFrom = -1; dirtyTo = -1; return }
+            if (s == null || dirtyFrom < 0 || !hangingIndents || indented) { dirtyFrom = -1; dirtyTo = -1; return }
             val from = dirtyFrom; val to = dirtyTo
             dirtyFrom = -1; dirtyTo = -1
             applyHangingIndents(s, from, to)
         }
     }
     init { addTextChangedListener(indentWatcher) }
+
+    /** The text being set already carries its indents. */
+    private var indented = false
+
+    /**
+     * [content] from [from] to [to] with its hanging indents on: marked before
+     * the editor has it, since there each one re-lays out its line.
+     */
+    private fun withIndents(content: CharSequence, from: Int, to: Int): CharSequence {
+        if (!hangingIndents) return content.subSequence(from, to)
+        return android.text.SpannableStringBuilder(content, from, to).also { applyHangingIndents(it, 0, it.length) }
+    }
 
     /** Re-marks the lines touching [from]..[to] with their hanging indent. */
     private fun applyHangingIndents(text: android.text.Editable, from: Int, to: Int) {
@@ -663,7 +712,12 @@ internal open class NativeSourceEditor(
     fun bind(content: String, ink: Int, size: Float, lineSpacing: Float, top: Int, gutter: Int) {
         readWritingSettings()
         if (currentTextColor != ink) setTextColor(ink)
-        if (textSize != size) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+        if (textSize != size) {
+            // Zoom re-lays the note out: the line at the top stays at the top.
+            if (scrollY > 0 && initialReadingOffset == null && loading == null) { initialReadingOffset = topOffset(); anchorUntil = 0L }
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+        }
+        tracking(size).let { if (letterSpacing != it) letterSpacing = it }
         // A fixed extra, not a multiplier: a multiplier would grow with every
         // larger font, spreading heading lines in Live far apart.
         // The line is the chosen leading times the size, as in Read; the
@@ -675,7 +729,7 @@ internal open class NativeSourceEditor(
         this.gutter = gutter
         val side = pageSide(gutter)
         val start = side + lineGutter()
-        val end = side + endExtra()
+        val end = side
         if (paddingTop != top || paddingStart != start || paddingEnd != end) {
             // TextView clips its text at the top padding once scrolled, so the
             // inset follows the toolbar: when the toolbar hides, the page uses
@@ -684,7 +738,32 @@ internal open class NativeSourceEditor(
             setPaddingRelative(start, top, end, gutter)
             if (scrollY > 0 && moved != 0) scrollTo(scrollX, (scrollY + moved).coerceAtLeast(0))
         }
-        if (!unpublished && !TextUtils.equals(loading ?: text, content)) bindText(content)
+        // The text is compared once per note version, not on every update.
+        if (unpublished || content === inSync) return
+        if (!TextUtils.equals(loading ?: text, content)) bindText(content)
+        inSync = content
+    }
+
+    /** The note text this editor is known to hold; null once it is edited. */
+    private var inSync: String? = null
+
+    /**
+     * Brings the text to [content] by its one changed stretch, when that is at
+     * most [limit] characters: the rest keeps its layout and styles.
+     */
+    protected fun patchText(content: String, limit: Int): Boolean {
+        val editable = text ?: return false
+        if (loading != null || editable.isEmpty()) return false
+        val old = CharArray(editable.length).also { TextUtils.getChars(editable, 0, editable.length, it, 0) }
+        val most = minOf(old.size, content.length)
+        var head = 0
+        while (head < most && old[head] == content[head]) head++
+        var tail = 0
+        while (tail < most - head && old[old.size - 1 - tail] == content[content.length - 1 - tail]) tail++
+        if (old.size - tail - head > limit || content.length - tail - head > limit) return false
+        updating = true
+        try { editable.replace(head, old.size - tail, content, head, content.length - tail) } finally { updating = false }
+        return true
     }
 
     private var gutter = 0
@@ -706,8 +785,8 @@ internal open class NativeSourceEditor(
         if (scrollY > 0) scrollTo(scrollX, (scrollY - moved).coerceAtLeast(0))
     }
 
-    /** Extra end padding: Live's cards keep Read's 16 dp inside their right edge. */
-    protected open fun endExtra(): Int = 0
+    /** Letter spacing in em: Live's is Read's. */
+    protected open fun tracking(size: Float): Float = 0f
 
     /** Extra start padding for a line-number gutter (Source only). */
     protected open fun lineGutter(): Int = 0
@@ -751,7 +830,7 @@ internal open class NativeSourceEditor(
      * above it; the first touch, jump or a moment's quiet lets it go.
      */
     private var anchorUntil = 0L
-    protected open val anchorReady: Boolean get() = loading == null
+    protected open val anchorReady: Boolean get() = loading == null || loadedTo >= (initialReadingOffset ?: 0) + AHEAD
 
     private fun holdAnchor() {
         val anchor = initialReadingOffset ?: return
@@ -792,7 +871,7 @@ internal open class NativeSourceEditor(
         super.onSizeChanged(w, h, oldw, oldh)
         if (w != oldw && pageSide(gutter) != gutter) post {
             val side = pageSide(gutter)
-            setPaddingRelative(side + lineGutter(), paddingTop, side + endExtra(), paddingBottom)
+            setPaddingRelative(side + lineGutter(), paddingTop, side, paddingBottom)
         }
         post { reportScroll() }
     }
@@ -836,7 +915,7 @@ internal open class NativeSourceEditor(
     protected open fun onTextEdited() = Unit
 
     /** Replaces the text from the model, keeping the selection where it can. */
-    protected open fun bindText(content: String) = setQuietly(content)
+    protected open fun bindText(content: String) { if (!patchText(content, PATCH_LIMIT)) setQuietly(content) }
 
     /** True while an undo or redo step is applied: smart typing must not rewrite it. */
     private var replaying = false
@@ -864,6 +943,10 @@ internal open class NativeSourceEditor(
     /** The text being loaded in pieces, until it is all in the editor. */
     private var loading: CharSequence? = null
     private var loadStep: Runnable? = null
+    /** How much of [loading] the editor holds. */
+    private var loadedTo = 0
+    /** The whole note as it is being loaded, or the text itself. */
+    protected val whole: CharSequence? get() = loading ?: text
     /** The whole note, even while a long one is still being loaded in pieces. */
     protected fun fullText(): String = (loading ?: text)?.toString().orEmpty()
     /** Called once a long note has been loaded in full. */
@@ -887,14 +970,16 @@ internal open class NativeSourceEditor(
         val oldStart = selectionStart.coerceIn(0, content.length)
         val oldEnd = selectionEnd.coerceIn(0, content.length)
         val top = scrollY
-        if (content.length <= LOAD_FIRST * 2) {
+        fun quiet(change: () -> Unit) {
             updating = true
-            try {
-                setText(content)
+            indented = true
+            try { change() } finally { updating = false; indented = false }
+        }
+        if (content.length <= LOAD_FIRST * 2) {
+            quiet {
+                setText(withIndents(content, 0, content.length))
                 setSelection(oldStart, oldEnd)
                 scrollTo(0, top)
-            } finally {
-                updating = false
             }
             return
         }
@@ -903,35 +988,44 @@ internal open class NativeSourceEditor(
             val line = TextUtils.indexOf(content, '\n', at)
             return if (line < 0 || line - at > 4_000) at else line + 1
         }
-        var at = cut(maxOf(LOAD_FIRST, oldEnd))
+        // What is on screen, or the first screen of a new editor, comes at once.
+        val shown = if (top > 0 && initialReadingOffset == null) (visibleRange()?.last ?: 0) + 1_000 else 0
+        var at = cut(maxOf(LOAD_FIRST, oldEnd, shown))
         loading = content
-        updating = true
-        try {
-            setText(content.subSequence(0, at))
+        loadedTo = at
+        quiet {
+            setText(withIndents(content, 0, at))
             setSelection(minOf(oldStart, at), minOf(oldEnd, at))
             scrollTo(0, top)
-        } finally {
-            updating = false
         }
+        var slice = LOAD_SLICE
         val step = object : Runnable {
             override fun run() {
                 val editable = text ?: return
                 if (loading !== content) return
-                val next = cut(at + LOAD_SLICE)
-                updating = true
-                try { editable.append(content, at, next) } finally { updating = false }
+                val begun = System.nanoTime()
+                val next = cut(at + slice)
+                quiet { editable.append(withIndents(content, at, next)) }
+                // As much per frame as this phone lays out in a few milliseconds.
+                val took = (System.nanoTime() - begun).coerceAtLeast(1)
+                slice = (slice * (LOAD_BUDGET_NS.toFloat() / took).coerceIn(0.4f, 2f)).toInt().coerceIn(600, 24_000)
                 at = next
+                loadedTo = at
                 if (at < content.length) { postOnAnimation(this); return }
                 loading = null
                 loadStep = null
-                updating = true
-                try { setSelection(oldStart, oldEnd); scrollTo(0, top) } finally { updating = false }
+                quiet { if (oldEnd > 0) setSelection(oldStart, oldEnd) }
                 onLoaded()
             }
         }
         loadStep = step
         postOnAnimation(step)
     }
+
+    // Lines break inside these (see [Reflowing]).
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+        Reflowing.during { super.onMeasure(widthMeasureSpec, heightMeasureSpec) }
+    override fun setText(text: CharSequence?, type: BufferType?) = Reflowing.during { super.setText(text, type) }
 
     /** The formatting bar and shortcuts, through the shared core's toggles. */
     fun format(action: String) {
@@ -1179,8 +1273,14 @@ private val CARET_KEYS = setOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.vi
     android.view.KeyEvent.KEYCODE_MOVE_END, android.view.KeyEvent.KEYCODE_PAGE_UP, android.view.KeyEvent.KEYCODE_PAGE_DOWN,
     android.view.KeyEvent.KEYCODE_DEL, android.view.KeyEvent.KEYCODE_FORWARD_DEL, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_TAB)
 /** Characters laid out at once when a long note is set, then per frame. */
-private const val LOAD_FIRST = 24_000
-private const val LOAD_SLICE = 12_000
+private const val LOAD_FIRST = 2_500
+private const val LOAD_SLICE = 1_500
+/** Main-thread time a frame spends laying out more of a long note. */
+private const val LOAD_BUDGET_NS = 3_000_000L
+/** Text past the place shown that must be laid out before it is shown. */
+private const val AHEAD = 2_500
+/** The largest change taken over in place rather than by setting the text again. */
+internal const val PATCH_LIMIT = 4_000
 
 /** Han, kana, Hangul, CJK punctuation and full-width forms. */
 internal fun isCjk(c: Char): Boolean = c.code in 0x3000..0x9FFF || c.code in 0xAC00..0xD7AF ||

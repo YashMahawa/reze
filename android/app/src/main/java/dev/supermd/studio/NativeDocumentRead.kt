@@ -372,11 +372,18 @@ internal fun NativeDocumentRead(
     imageAppearance: String = "auto",
     svgAppearance: String = "auto",
     onZoom: (Float) -> Unit = {},
+    /** Counts the times this pane is shown: a new one goes to [initialReadingOffset]. */
+    visit: Int = 0,
+    /** The page is laid out, at its place, for this visit. */
+    onReady: (Int) -> Unit = {},
 ) {
+    // The content the blocks came from, by identity: a stale page is not ready.
+    val parsedFrom = remember { arrayOfNulls<String>(1) }
     val result by produceState<Result<List<NativeReadBlock>>?>(null, note.id, note.content) {
+        val content = note.content
         value = withContext(Dispatchers.Default) {
             try {
-                Result.success(decodeNativeDocument(NativeRender.document(note.content)))
+                Result.success(decodeNativeDocument(NativeRender.document(content)))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -385,6 +392,7 @@ internal fun NativeDocumentRead(
                 Result.failure(error)
             }
         }
+        parsedFrom[0] = content
     }
     // `<details>` sections opened or closed by the reader, by order in the note.
     var toggledDetails by remember(note.id) { mutableStateOf(emptySet<Int>()) }
@@ -392,7 +400,10 @@ internal fun NativeDocumentRead(
     val items = remember(blocks, toggledDetails) { blocks?.let { readItems(foldDetails(it, toggledDetails)) } }
     if (items == null) {
         Box(Modifier.fillMaxSize().padding(top = chromeHeight), contentAlignment = Alignment.Center) {
-            if (result != null) Text(stringResource(R.string.reader_failed))
+            if (result != null) {
+                Text(stringResource(R.string.reader_failed))
+                LaunchedEffect(visit) { onReady(visit) }
+            }
         }
         return
     }
@@ -405,15 +416,33 @@ internal fun NativeDocumentRead(
     var linkedIndex by remember(list) { mutableStateOf<Int?>(null) }
     // The place within the first row, as a share of it: a long block holds many lines.
     var placed by remember(list) { mutableStateOf(openAt <= 0) }
+    suspend fun placeAt(offset: Int) {
+        val index = itemIndexForOffset(items, offset)
+        if (offset <= 0) list.scrollToItem(0)
+        else if (list.firstVisibleItemIndex != index) list.scrollToItem(index)
+        val start = items.getOrNull(index)?.let(::readItemOffset) ?: -1
+        val next = readNextOffset(items, index, note.content.length)
+        if (start >= 0 && next > start && offset > start) {
+            val row = snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } }.first { it != null }!!
+            list.scrollToItem(index, (row.size.toLong() * (offset - start).coerceAtMost(next - start) / (next - start)).toInt().coerceAtMost(row.size - 1))
+        }
+    }
     LaunchedEffect(list) {
         if (placed) return@LaunchedEffect
-        val start = items.getOrNull(initialIndex)?.let(::readItemOffset) ?: -1
-        val next = readNextOffset(items, initialIndex, note.content.length)
-        if (start >= 0 && next > start && openAt > start) {
-            val row = snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == initialIndex } }.first { it != null }!!
-            list.scrollToItem(initialIndex, (row.size.toLong() * (openAt - start).coerceAtMost(next - start) / (next - start)).toInt().coerceAtMost(row.size - 1))
-        }
+        placeAt(openAt)
         placed = true
+    }
+    // Shown again after another mode: to where that one was left.
+    val placedVisit = remember(list) { intArrayOf(visit) }
+    val lastPlace = remember(list) { intArrayOf(-1) }
+    LaunchedEffect(list, visit, items) {
+        if (parsedFrom[0] !== note.content) return@LaunchedEffect
+        snapshotFlow { placed && list.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+        if (placedVisit[0] != visit) {
+            placedVisit[0] = visit
+            if (initialReadingOffset != lastPlace[0]) placeAt(initialReadingOffset)
+        }
+        onReady(visit)
     }
     LaunchedEffect(linkedReadingOffset, items) {
         val offset = linkedReadingOffset ?: return@LaunchedEffect
@@ -437,6 +466,7 @@ internal fun NativeDocumentRead(
         }.collect { (index, offset) ->
             val fromLinkedPane = linkedIndex == index
             if (!fromLinkedPane) linkedIndex = null
+            if (offset >= 0) lastPlace[0] = offset
             if (!fromLinkedPane && offset >= 0) trackReadingOffset(offset)
         }
     }
@@ -450,7 +480,7 @@ internal fun NativeDocumentRead(
         items.withIndex().filter { (it.value as? ReadItem.Single)?.block?.kind == "heading" }
             .map { (index, item) -> index to (item as ReadItem.Single).block }
     }
-    LaunchedEffect(headings) {
+    LaunchedEffect(headings, visit) {
         onOutline(JSONArray(headings.map { (index, block) ->
             JSONObject().put("id", "native:$index").put("title", block.plainText).put("level", block.level).put("offset", index)
         }))
@@ -974,8 +1004,10 @@ internal val LocalFormulaSharpness = androidx.compose.runtime.compositionLocalOf
 
 internal fun formulaSharpness(zoom: Float): Float = if (zoom <= 1.05f) 1f else (kotlin.math.ceil(zoom * 2f) / 2f).coerceAtMost(3f)
 
-/** The last few pictures drawn, by what they show rather than at what width. */
-private val LastDrawn = android.util.LruCache<String, Drawn>(12)
+/** The last few pictures drawn (at most 6 MB), by what they show rather than at what width. */
+internal val LastDrawn = object : android.util.LruCache<String, Drawn>(6 shl 20) {
+    override fun sizeOf(key: String, value: Drawn) = value.bitmap.allocationByteCount
+}
 
 /** Sizes of pictures drawn before, so a row coming back reserves its height (no jump when it lands). */
 internal object PictureSizes {
@@ -1307,6 +1339,10 @@ internal fun highlightCode(code: String, language: String, colours: CodeColours)
         addStyle(style, start, end)
     }
 }
+
+/** Display maths by itself (Live lays a wide equation over its source). */
+@Composable
+internal fun ReadMath(tex: String, context: ReadContext) = DisplayMath(tex, context)
 
 /** `<details>` sections by themselves (Live lays this over their source): they fold as in Read. */
 @Composable
@@ -1876,9 +1912,11 @@ private fun YouTubeCard(id: String, title: String, link: String, context: ReadCo
 internal fun Modifier.sidewaysFade(state: androidx.compose.foundation.ScrollState): Modifier =
     // An offscreen layer only where something overflows: one per code block,
     // formula and table that fitted was costly to draw on every scrolled frame.
-    graphicsLayer { compositingStrategy = if (state.maxValue > 0) androidx.compose.ui.graphics.CompositingStrategy.Offscreen else androidx.compose.ui.graphics.CompositingStrategy.Auto }
+    // A pixel or two over is rounding, not more to see.
+    graphicsLayer { compositingStrategy = if (state.maxValue > 2.dp.toPx()) androidx.compose.ui.graphics.CompositingStrategy.Offscreen else androidx.compose.ui.graphics.CompositingStrategy.Auto }
         .drawWithContent {
             drawContent()
+            if (state.maxValue <= 2.dp.toPx()) return@drawWithContent
             val edge = minOf(28.dp.toPx(), size.width / 4)
             val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
             val back = state.value > 0

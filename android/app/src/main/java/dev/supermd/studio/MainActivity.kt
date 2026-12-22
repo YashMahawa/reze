@@ -172,7 +172,12 @@ class MainActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         Pictures.trim(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) { panes.shed(); paneTrims++ }
     }
+    /** The modes kept behind the one on screen; let go when the app leaves the screen. */
+    internal val panes = PaneGate()
+    internal var paneTrims by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -609,6 +614,18 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
     LaunchedEffect(state.tabs) {
         val openIds = state.tabs.mapTo(HashSet()) { it.id }
         readingOffsets.keySet().toList().filter { it !in openIds }.forEach(readingOffsets::remove)
+    }
+    // The words around the reading place, shaped for the modes not on screen.
+    val editorPx = with(LocalDensity.current) { (maxOf(16f, state.size) * state.zoom / 100f).sp.toPx() }
+    val trackingPx = with(LocalDensity.current) { 0.5.sp.toPx() }
+    LaunchedEffect(state.active.id, state.mode, editorPx, state.font) {
+        if (!hasNote) return@LaunchedEffect
+        kotlinx.coroutines.delay(1_200)
+        val content = state.active.content
+        val from = readingOffsets.getInt(state.active.id).coerceIn(0, content.length)
+        val near = content.substring((from - 2_000).coerceAtLeast(0), (from + 8_000).coerceAtMost(content.length))
+        if (!nativeSource) NativeLiveEditor.warm(near, android.graphics.Typeface.MONOSPACE, editorPx, 0f)
+        if (nativeRead) NativeLiveEditor.warm(near, NativeLiveEditor.readingTypeface(activity, state.font) { model.importedFontFile(it) }, editorPx, trackingPx / editorPx)
     }
     // Undo history per open note, shared by Live and Source (kept by the
     // view model, so a density, font scale or locale change keeps it).
@@ -1327,7 +1344,10 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         .graphicsLayer {translationY=-size.height*(1f-chromeReveal);alpha=chromeReveal}
                         .then(if(chromeShown) Modifier else Modifier.clearAndSetSemantics {})
                         .background(palette.surfaceContainerLow).themeArtwork(state,"toolbar")) {
-                        val activeNeedsAccess = state.writeNeedsAccess(state.active.id) || model.documentWriteNeedsAccess(state.active.id)
+                        // Asks the system, so not on every recomposition.
+                        val activeNeedsAccess = remember(state.active.id, state.active.uri, state.active.dirty, state.blockedWriteUris, state.error, accessRequest) {
+                            state.writeNeedsAccess(state.active.id) || model.documentWriteNeedsAccess(state.active.id)
+                        }
                         StudioTopBar(
                             noteName = state.active.name,
                             statusLabel = stringResource(if (activeNeedsAccess) R.string.status_restore_access else if (state.activeConflicted) R.string.status_conflict else if (state.active.dirty) R.string.status_draft_recovered else if (state.active.uri != null) R.string.status_saved else R.string.status_local_draft),
@@ -1482,7 +1502,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                 }).onGloballyPositioned { pane ->
                     pane.boundsInWindow().let { agentPane.set(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
                 }) {
-                    val livePane: @Composable () -> Unit = { key(state.active.id) {
+                    val livePane: @Composable (Int) -> Unit = { visit -> key(state.active.id) {
                         val id = state.active.id
                         val gutter = with(density) { 20.dp.roundToPx() }
                         val liveSize = with(density) { (maxOf(16f, state.size) * state.zoom / 100f).sp.toPx() }
@@ -1526,6 +1546,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                                         when (deck) {
                                                             is StepDeck -> ReadStepDeck(deck, deckContext.value)
                                                             is PropertiesDeck -> PropertiesCard(deck.properties, deckContext.value.size)
+                                                            is MathDeck -> ReadMath(deck.tex, deckContext.value)
                                                             is DetailsDeck -> Column { ReadDetails(deck.markdown, deckContext.value) }
                                                             else -> Column { ReadStepMarkdown(deck as String, deckContext.value) }
                                                         }
@@ -1547,11 +1568,17 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     this.initialReadingOffset = if (restorePlace) readingOffsets.getInt(id).coerceAtMost(state.active.content.length) else null
                                     onReadingOffsetChanged = { offset -> onOffset.value(offset) }
                                     sourceEditor = this
-                                })
+                                }).also { activity.panes.live = it }
                             },
                             modifier = Modifier.fillMaxSize().liftedUnder(if (chromeShown) 0 else chromeHeight),
-                            update = { host ->
+                            // A hidden pane is not updated until it is shown again.
+                            update = update@{ host ->
                                 val editor = host.editor
+                                if (activity.panes.visit == visit) {
+                                    activity.panes.unpark("live", readingOffsets.getInt(id))
+                                    if (sourceEditor !== editor) sourceEditor = editor
+                                }
+                                if (editor.parked) return@update
                                 editor.widthPercent = state.widthPercent
                                 editor.liftBy(if (chromeShown) 0 else chromeHeight)
                                 editor.youtubeCards = state.youtubeCards
@@ -1563,6 +1590,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 editor.bind(state.active.content, palette.onSurface.toArgb(), liveSize, state.lineHeight, chromeHeight + gutter, gutter)
                             },
                             onRelease = { host ->
+                                if (activity.panes.live === host) activity.panes.live = null
                                 if (sourceEditor === host.editor) {
                                     sourceEditor = null
                                     model.editorFocus(false)
@@ -1570,7 +1598,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             },
                         )
                     } }
-                    val sourcePane: @Composable () -> Unit = { key(state.active.id) {
+                    val sourcePane: @Composable (Int) -> Unit = { visit -> key(state.active.id) {
                         val id = state.active.id
                         val gutter = with(density) { 20.dp.roundToPx() }
                         val sourceSize = with(density) { (maxOf(16f, state.size) * state.zoom / 100f).sp.toPx() }
@@ -1590,10 +1618,15 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     this.initialReadingOffset = if (restorePlace) readingOffsets.getInt(id).coerceAtMost(state.active.content.length) else null
                                     onReadingOffsetChanged = { offset -> onOffset.value(offset) }
                                     sourceEditor = this
-                                }
+                                }.also { activity.panes.source = it }
                             },
                             modifier = Modifier.fillMaxSize().liftedUnder(if (chromeShown) 0 else chromeHeight),
-                            update = { editor ->
+                            update = update@{ editor ->
+                                if (activity.panes.visit == visit) {
+                                    activity.panes.unpark("editor", readingOffsets.getInt(id))
+                                    if (sourceEditor !== editor) sourceEditor = editor
+                                }
+                                if (editor.parked) return@update
                                 editor.liftBy(if (chromeShown) 0 else chromeHeight)
                                 editor.youtubeCards = state.youtubeCards
                                 editor.repairPastes = state.latexAutofix
@@ -1606,6 +1639,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                     sourceSize, state.lineHeight, chromeHeight + gutter, gutter)
                             },
                             onRelease = { editor ->
+                                if (activity.panes.source === editor) activity.panes.source = null
                                 if (sourceEditor === editor) {
                                     sourceEditor = null
                                     model.editorFocus(false)
@@ -1613,7 +1647,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             },
                         )
                     } }
-                    val readPane: @Composable () -> Unit = { key(state.active.id) {
+                    val readPane: @Composable (Int) -> Unit = { visit -> key(state.active.id) {
                         NativeDocumentRead(
                             note = state.active,
                             chromeHeight = (chromeHeight / density.density).dp,
@@ -1649,6 +1683,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             presentSteps = { stepPresentation = it },
                             motion = motion && viewer == null && stepPresentation == null && !modalOpen && !commandPalette,
                             initialReadingOffset = initialReadingOffset,
+                            visit = visit,
+                            onReady = { activity.panes.readReady = it },
                             linkedReadingOffset = readerFollowOffset.takeIf { split && it >= 0 },
                             // Full screen: a tap on the page shows the toolbar (it hides 4 s later).
                             // Read reports it itself, ahead of its text selection and links.
@@ -1677,13 +1713,17 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     } }
                     if (split) {
                         Row(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f).fillMaxHeight()) { sourcePane() }
+                            Box(Modifier.weight(1f).fillMaxHeight()) { sourcePane(0) }
                             VerticalDivider(Modifier.fillMaxHeight(), color = palette.outlineVariant)
-                            Box(Modifier.weight(1f).fillMaxHeight().then(endsEditing)) { readPane() }
+                            Box(Modifier.weight(1f).fillMaxHeight().then(endsEditing)) { readPane(0) }
                         }
-                    } else if (nativeLive) Box(Modifier.fillMaxSize()) { livePane(); EditorScrollbar(sourceEditor, (chromeHeight / density.density).dp) }
-                    else if (nativeSource) Box(Modifier.fillMaxSize()) { sourcePane(); EditorScrollbar(sourceEditor, (chromeHeight / density.density).dp) }
-                    else if (nativeRead) readPane()
+                    } else if (nativeSurface) {
+                        ModePanes(state.active.id, actualMode, activity.paneTrims, motion, hold = initialReadingOffset > 0, gate = activity.panes) { mode, visit ->
+                            when (mode) { "live" -> livePane(visit); "editor" -> sourcePane(visit); else -> readPane(visit) }
+                        }
+                        if (nativeRead) LaunchedEffect(Unit) { sourceEditor = null; model.editorFocus(false) }
+                        else EditorScrollbar(sourceEditor, (chromeHeight / density.density).dp)
+                    }
                     else EmptyWorkspace(chromeHeight = (chromeHeight / density.density).dp, motion = motion,
                         onNew = { placeholder?.let { revealedBlank = it.id } ?: model.newNote() }, onOpen = { open.launch(noteOpenMimeTypes()) },
                         onFolder = { scope.launch { drawer.open() } })

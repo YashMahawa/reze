@@ -147,10 +147,45 @@ internal class NativeLiveEditor(
     override fun bindText(content: String) {
         // Source shows the text at once and colours it a moment later; Live
         // waits so a long note never flashes its raw Markdown.
-        if (sourceMode || content.length < 4_000) super.bindText(content) else pending = content
-        fresh = !sourceMode
-        schedule(0)
+        indexDirty = true
+        // A small change (an edit made in another mode, a ticked task) is taken
+        // over in place; the rest keeps its layout and styles.
+        if (!fresh && pending == null && parsed != null && patchText(content, if (parked) PATCH_LIMIT else 400)) {
+            editPending = true; applyGeneration++
+            schedule(0)
+            return
+        }
+        // Source too waits when its colours are already worked out.
+        val ready = LiveLayouts.get(content) != null
+        if (if (sourceMode) !ready else content.length < 4_000) super.bindText(content) else pending = content
+        fresh = !sourceMode || ready
+        // A frame later: making the editor was enough for this one.
+        schedule(if (pending != null) 12 else 0)
     }
+
+    override fun shed() {
+        if (!parked) return
+        layoutJob?.cancel(); picturesJob?.cancel(); redraw?.cancel()
+        (parent as? android.view.ViewGroup)?.let { host -> decks.values.forEach { host.removeView(it.view) } }
+        decks.clear(); deckSpans.clear(); cards_ = emptyList(); cardCache = null
+        parsed = null; fenceCache = null; pending = null; incoming = null; fresh = true
+        super.shed()
+    }
+
+    /** Styled, with every card on screen in its place: ready to be seen. */
+    override val presentable: Boolean get() {
+        if (!super.presentable || pending != null || incoming != null || parsed == null || editPending) return false
+        if (sourceMode) return true
+        if (picturesJob?.isActive == true && !picturesShown) return false
+        val visible = visibleRange() ?: return false
+        val content = text ?: return false
+        return cards_.none { card ->
+            val at = deckSpans[card.key]?.let(content::getSpanStart) ?: -1
+            at >= 0 && at <= visible.last && at + (card.end - card.start) >= visible.first && (deckHeights[card.key] == null || card.key !in decks)
+        }
+    }
+    /** The pictures on screen are drawn (the rest of the window may still be). */
+    private var picturesShown = false
 
     override fun onTextEdited() { indexDirty = true; editPending = true; applyGeneration++; schedule(90) }
 
@@ -159,7 +194,6 @@ internal class NativeLiveEditor(
 
     // The rest of a long note has arrived: style what is now on screen.
     override fun onLoaded() { if (ready && parsed != null) restyle(force = true) }
-    override fun endExtra(): Int = if (sourceMode) 0 else (CARD_END_EXTRA * resources.displayMetrics.density).toInt()
 
     /** Lays the note out off the main thread, then styles what is near the screen. */
     private fun schedule(wait: Long) {
@@ -183,19 +217,22 @@ internal class NativeLiveEditor(
             parsed = layout
             editPending = false
             restyle(force = true)
-            if (!sourceMode) loadPictures()
+            if (!sourceMode) startPictures()
         }
+    }
+
+    private fun startPictures() {
+        val owner = findViewTreeLifecycleOwner() ?: return
+        picturesJob?.cancel()
+        picturesShown = false
+        picturesJob = owner.lifecycleScope.launch { loadPictures() }
     }
 
     private fun parse(layout: JSONObject): Parsed = parseStatic(layout)
 
     /** A web picture finished downloading (or Settings changed): draw it. */
     private val webImagesChanged: () -> Unit = {
-        val owner = findViewTreeLifecycleOwner()
-        if (owner != null && !sourceMode && parsed != null) {
-            picturesJob?.cancel()
-            picturesJob = owner.lifecycleScope.launch { loadPictures() }
-        }
+        if (!sourceMode && !parked && parsed != null) startPictures()
     }
 
     override fun onAttachedToWindow() {
@@ -263,9 +300,7 @@ internal class NativeLiveEditor(
             window.last - visible.last < MARGIN / 3 && window.last < (text?.length ?: 0) - 1) {
             restyle(force = true, scrolling = true)
             if (sourceMode) return
-            val owner = findViewTreeLifecycleOwner() ?: return
-            picturesJob?.cancel()
-            picturesJob = owner.lifecycleScope.launch { loadPictures() }
+            startPictures()
         }
     }
 
@@ -279,7 +314,13 @@ internal class NativeLiveEditor(
     private val shown = HashMap<String, Sized>()
     private fun sized(key: String): Sized? = sizes[key] ?: Pictures.cached(key)?.let { remember(key, it) }
     private fun remember(key: String, drawn: Drawn) =
-        Sized(key, drawn.bitmap.width, drawn.bitmap.height, drawn.baseline).also { sizes[key] = it }
+        Sized(key, drawn.bitmap.width, drawn.bitmap.height, drawn.baseline).also { sizes[key] = it; if (it.width > column) wideDrawn++ }
+    /** Counts pictures drawn wider than the column: a wide formula gets a card (see [cardsFor]). */
+    private var wideDrawn = 0
+    private fun drawnFor(element: Element): Sized? {
+        val content = "${element.kind}|${element.data.optString(3)}"
+        return sized(pictureKey(element))?.also { shown[content] = it } ?: shown[content]
+    }
     /** Pictures that could not be drawn: shown as Read shows them, never retried. */
     private val failed = HashSet<String>()
     private var redraw: Job? = null
@@ -428,6 +469,7 @@ internal class NativeLiveEditor(
         if (cards != calloutCards || plain != plainCards || codes != codeCards) { calloutCards = cards; plainCards = plain; codeCards = codes; invalidate() }
         // Read's padding inside a callout or quote card: room above its title
         // and below its last line, so the text does not sit on the card's edge.
+        val room = (CARD_ROOM * density).toInt()
         cards.forEach { card ->
             if (card.first in codes) { want(CardPad((8 * density).toInt(), (4 * density).toInt()), card.first, card.last + 1); return@forEach }
             want(CardPad(cardPadTop(density), cardPadBottom(density, textSize)), card.first, card.last + 1)
@@ -436,7 +478,7 @@ internal class NativeLiveEditor(
         val inFence = { start: Int -> fences.any { start in it } }
         fences.forEach { fence ->
             if (!valid(fence.first, fence.last + 1)) return@forEach
-            want(Indent(0, (CARD_INSET * density).toInt(), look), fence.first, fence.last + 1)
+            want(Indent(0, (CARD_INSET * density).toInt(), look, end = room), fence.first, fence.last + 1)
             // Read's colours for the code inside (keywords, strings, numbers, comments).
             if (!near(fence.first, fence.last + 1)) return@forEach
             val opening = source.indexOf('\n', fence.first).let { if (it < 0 || it > fence.last) return@forEach else it }
@@ -474,7 +516,7 @@ internal class NativeLiveEditor(
                 val lineEnd = source.indexOf('\n', item.start).let { if (it < 0) source.length else it }
                 // Under a heading the two margins collapse to the larger, as in Read.
                 val follows = headingEnd in 0..lineStart && source.substring(headingEnd, lineStart).isBlank()
-                if (lineEnd > lineStart) want(CardPad(if (follows) (above - headingGap).coerceAtLeast(0) else above, below), lineStart, lineEnd)
+                if (lineEnd > lineStart) want(CardPad(if (follows) (above - headingGap).coerceAtLeast(0) else above, below, leading), lineStart, lineEnd)
                 headingEnd = lineEnd; headingGap = below
             }
             if (sourceMode) {
@@ -512,7 +554,7 @@ internal class NativeLiveEditor(
                         if (checked && lineEnd > task + 4) want(Faint(look.faint), task + 4, lineEnd)
                     }
                 }
-                "quote" -> if (inCard(item.start)) want(Indent(0, (CARD_INSET * density).toInt(), look), item.start, item.end)
+                "quote" -> if (inCard(item.start)) want(Indent(0, (CARD_INSET * density).toInt(), look, end = room), item.start, item.end)
                     else want(Indent(0, (18 * density).toInt(), look, bar = true), item.start, item.end)
                 "calloutEdge" -> Unit
                 "headingRule" -> Unit
@@ -557,7 +599,7 @@ internal class NativeLiveEditor(
             val height = deckHeights[card.key] ?: card.deck.let {
                 if (it is String) (68 * density + (it.count { c -> c == '\n' } - 1) * textSize * 1.3f).toInt() else (textSize * 6).toInt()
             }
-            val space = DeckSpace(card.key, height, column + endExtra())
+            val space = DeckSpace(card.key, height, column)
             want(space, card.start, firstBreak)
             deckSpans[card.key] = space
             drawnRanges += card.start until card.end
@@ -573,9 +615,25 @@ internal class NativeLiveEditor(
             val table = if (element.kind == "table" && (element.start == 0 || source[element.start - 1] == '\n'))
                 source.substring(element.start, element.end.coerceAtMost(source.length)) else null
             val card = made?.of?.get(element)
+            // Read's margins around display maths, less what a blank line there leaves.
+            var above = 0; var below = 0
+            if (element.kind == "formula" && display(element) && standsAlone(source, element)) {
+                val padding = 10 * density
+                val apart = maxOf(0.95f * textSize, 1.5f * textSize - padding) + padding - blank
+                val joined = 0.6f * textSize + padding
+                val before = element.start >= 2
+                val after = element.end + 1 < source.length
+                // Less the leading the editor's own lines already bring.
+                if (before) above = ((if (source[element.start - 2] == '\n') apart else joined) - 0.25f * textSize).toInt().coerceAtLeast(0)
+                if (after) below = ((if (source[element.end + 1] == '\n') apart else joined) - 0.45f * textSize).toInt().coerceAtLeast(0)
+                // The card (Read's own view) has the padding inside it.
+                if (card != null) { above = (above - padding.toInt()).coerceAtLeast(0); below = (below - padding.toInt()).coerceAtLeast(0) }
+                else if (above + below > 0) want(CardPad(above, below), element.start, firstBreak)
+            }
             if (card != null) {
-                val height = deckHeights[card.key] ?: (textSize * if (stepDeck != null) 22 else 9).toInt()
-                val space = DeckSpace(card.key, height, column + endExtra())
+                val height = deckHeights[card.key] ?: (card.deck as? MathDeck)?.let { drawnFor(element)?.height?.plus((20 * density).toInt()) }
+                    ?: (textSize * if (stepDeck != null) 22 else 9).toInt()
+                val space = DeckSpace(card.key, height, column, above, below)
                 want(space, element.start, firstBreak)
                 deckSpans[card.key] = space
             } else if (stepDeck != null) {
@@ -587,8 +645,7 @@ internal class NativeLiveEditor(
                 if (element.kind == "steps") return@forEach
                 // While a theme or width change draws it again, the last one stays,
                 // so the page neither shows source nor changes height.
-                val content = "${element.kind}|${element.data.optString(3)}"
-                val drawn = sized(pictureKey(element))?.also { shown[content] = it } ?: shown[content]
+                val drawn = drawnFor(element)
                 if (drawn == null) {
                     // A picture that will not load shows its description, as Read.
                     if (element.kind != "image" || pictureKey(element) !in failed) return@forEach
@@ -766,8 +823,9 @@ internal class NativeLiveEditor(
     }
 
     private fun reindex() {
-        val editable = text ?: return
-        if (!indexDirty && indexedText === editable && indexedLength == editable.length) return
+        // The whole note, while it is still arriving: indexed once, not per piece.
+        val editable = whole ?: return
+        if (!indexDirty && (indexedText === editable || indexedText !== text) && indexedLength == editable.length) { indexedText = editable; return }
         indexDirty = false; indexedText = editable; indexedLength = editable.length
         // A plain String: subSequence of the Editable copies its spans per line.
         val content = editable.toString()
@@ -835,7 +893,7 @@ internal class NativeLiveEditor(
         foldAt(firstLine)?.let { content.removeSpan(it); invalidate(); return }
         val last = foldRegions[firstLine] ?: return
         val from = lineStarts.getOrNull(firstLine + 1) ?: return
-        val to = lineEnd(last, content.length)
+        val to = lineEnd(last, content.length).coerceAtMost(content.length)
         if (to <= from) return
         content.setSpan(Folded(kotlin.math.round(lineSpacingExtra).toInt()), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         // A caret inside the folded lines moves to the fold's first line.
@@ -856,10 +914,9 @@ internal class NativeLiveEditor(
         if (calloutCards.isEmpty()) return
         val length = text?.length ?: return
         val density = resources.displayMetrics.density
-        // The card's edges stay CARD_OUT from the page's; on the right the
-        // text sits CARD_END_EXTRA further in, Read's 16 dp inside the card.
+        // The card's edges stay CARD_OUT from the text column's.
         val outLeft = minOf(CARD_OUT * density, (totalPaddingLeft - 4 * density).coerceAtLeast(0f))
-        val outRight = minOf((CARD_OUT + CARD_END_EXTRA) * density, (totalPaddingRight - 4 * density).coerceAtLeast(0f))
+        val outRight = minOf(CARD_OUT * density, (totalPaddingRight - 4 * density).coerceAtLeast(0f))
         val radius = 14 * density
         val left = scrollX + totalPaddingLeft - outLeft
         val right = scrollX + width - totalPaddingRight + outRight
@@ -1201,17 +1258,24 @@ internal class NativeLiveEditor(
         postOnAnimation(nextDeck)
     }
 
+    /** Display maths with its source lines to itself. */
+    private fun standsAlone(source: String, element: Element) =
+        (element.start == 0 || source[element.start - 1] == '\n') && (element.end >= source.length || source[element.end] == '\n')
+
     /** Keys count equal cards in document order, so a card keeps its key wherever the styled window is. */
     private fun cardsFor(layout: Parsed, source: String): Cards {
-        cardCache?.let { if (it.first === layout && it.second == source && cardFailures == failed.size) return it.third }
-        cardFailures = failed.size
+        cardCache?.let { if (it.first === layout && it.second == source && cardFailures == failed.size + wideDrawn) return it.third }
+        cardFailures = failed.size + wideDrawn
         val seen = HashMap<String, Int>()
         val out = java.util.IdentityHashMap<Element, Card>()
         layout.elements.forEach { element ->
             if (element.end > source.length) return@forEach
             val table = if (element.kind == "table" && (element.start == 0 || source[element.start - 1] == '\n'))
                 source.substring(element.start, element.end) else null
-            val deck: Any = element.steps ?: table ?: return@forEach
+            // Maths wider than the page keeps its size and scrolls sideways, as in Read.
+            val maths = if (element.kind == "formula" && display(element) && standsAlone(source, element) && (drawnFor(element)?.width ?: 0) > column)
+                MathDeck(element.data.getString(3)) else null
+            val deck: Any = element.steps ?: table ?: maths ?: return@forEach
             val hash = (table ?: "${element.data.opt(3)}").hashCode().toString()
             val index = seen.merge(hash, 1, Int::plus)!!
             out[element] = Card("$hash:$index", deck, element.start, element.end)
@@ -1283,7 +1347,7 @@ internal class NativeLiveEditor(
             }
             slot.view.visibility = INVISIBLE
             decks[key] = slot
-            host.addView(slot.view, android.widget.FrameLayout.LayoutParams(column + endExtra(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            host.addView(slot.view, android.widget.FrameLayout.LayoutParams(column, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
             missing--
         }
         if (missing > 0) scheduleDecks()
@@ -1299,7 +1363,7 @@ internal class NativeLiveEditor(
         val end = content.getSpanEnd(old)
         if (start < 0 || old.height == height) return
         val above = layout?.let { totalPaddingTop + it.getLineTop(it.getLineForOffset(start)) < scrollY } == true
-        val space = DeckSpace(key, height, old.width)
+        val space = DeckSpace(key, height, old.width, old.above, old.below)
         deckSpans[key] = space
         applyChanges(content, listOf(Change(old, start, end, false), Change(space, start, end, true)))
         if (above) shiftScroll(height - old.height)
@@ -1312,9 +1376,10 @@ internal class NativeLiveEditor(
         val layout = layout ?: return
         val content = text ?: return
         decks.forEach { (key, slot) ->
-            val start = deckSpans[key]?.let(content::getSpanStart) ?: -1
-            if (start < 0) { slot.view.visibility = INVISIBLE; return@forEach }
-            val y = totalPaddingTop + layout.getLineTop(layout.getLineForOffset(start)) - scrollY
+            val space = deckSpans[key]
+            val start = space?.let(content::getSpanStart) ?: -1
+            if (space == null || start < 0) { slot.view.visibility = INVISIBLE; return@forEach }
+            val y = totalPaddingTop + layout.getLineTop(layout.getLineForOffset(start)) + space.above - scrollY
             slot.view.translationX = (totalPaddingLeft - scrollX).toFloat()
             slot.view.translationY = y.toFloat()
             val tall = deckHeights[key] ?: 0
@@ -1418,6 +1483,9 @@ internal class NativeLiveEditor(
     }
 
     override val maxLeading: Float get() = Float.MAX_VALUE
+    /** Read's text is the theme's body style, spaced 0.5 sp. */
+    override fun tracking(size: Float): Float = if (sourceMode || size <= 0f) 0f else
+        android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 0.5f, resources.displayMetrics) / size
     override val hangingIndents: Boolean get() = sourceMode
 
     override fun tappedAt(x: Float, y: Float): Boolean {
@@ -1500,7 +1568,7 @@ internal class NativeLiveEditor(
             val key = pictureKey(it)
             key !in failed && Pictures.cached(key) == null && (key !in sizes || it.end > visible.first && it.start < visible.last)
         }
-        if (pending.isEmpty()) return
+        if (pending.isEmpty()) { picturesShown = true; return }
         // Each restyle re-lays out every paragraph whose spans change, so
         // pictures are drawn first and restyled in few passes: once for what is
         // on screen, once for the rest of the window.
@@ -1511,6 +1579,7 @@ internal class NativeLiveEditor(
                 .forEachIndexed { index, drawn -> if (drawn != null) remember(pictureKey(formulas[index]), drawn) }
             group.filter { it.kind != "formula" && it.kind != "steps" }.forEach { element -> drawElement(element) }
             if (group.isNotEmpty()) restyle(force = true)
+            picturesShown = true
         }
     }
 
@@ -1597,10 +1666,10 @@ internal class NativeLiveEditor(
     }
 
     /** Room for a step card laid over the editor. */
-    private class DeckSpace(val id: String, val height: Int, val width: Int) : ReplacementSpan(), LiveMark, Tall {
-        override val key = "dk$id:$height:$width"
+    private class DeckSpace(val id: String, val height: Int, val width: Int, val above: Int = 0, val below: Int = 0) : ReplacementSpan(), LiveMark, Tall {
+        override val key = "dk$id:$height:$width:$above:$below"
         override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
-            fm?.apply { ascent = -height; top = ascent; descent = 0; bottom = 0 }
+            fm?.apply { ascent = -height - above; top = ascent; descent = below; bottom = below }
             return width
         }
         override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) = Unit
@@ -1761,7 +1830,12 @@ internal class NativeLiveEditor(
             when (kind) {
                 "heading" -> {
                     // Source keeps one size, so the text stays aligned to type in.
-                    if (!source) paint.textSize *= floatArrayOf(2f, 1.5f, 1.17f, 1f, 0.83f, 0.67f)[(level - 1).coerceIn(0, 5)]
+                    if (!source) {
+                        val scale = floatArrayOf(2f, 1.5f, 1.17f, 1f, 0.83f, 0.67f)[(level - 1).coerceIn(0, 5)]
+                        paint.textSize *= scale
+                        // Read's letter spacing is one size, not one share of the text's.
+                        paint.letterSpacing /= scale
+                    }
                     // Read's weights: ExtraBold for a title, Bold below it.
                     paint.typeface = if (source) Faces.styled(paint.typeface ?: Typeface.MONOSPACE, Typeface.BOLD) else if (level == 1) EXTRA_BOLD else BOLD
                 }
@@ -1787,9 +1861,13 @@ internal class NativeLiveEditor(
 
     /** List nesting and quote bars; bullets come from the Markdown marker itself. */
     private class Indent(val depth: Int, val margin: Int, val look: LiveLook, val bar: Boolean = false, val bullet: Boolean = false,
-                         val rest: Int = margin, val column: Int = 0) : LeadingMarginSpan, LiveMark {
-        override val key = "i$depth$margin:$rest$bar$bullet${look.hashCode()}"
-        override fun getLeadingMargin(first: Boolean) = if (first) margin else rest
+                         val rest: Int = margin, val column: Int = 0,
+                         /** Room kept free at the far side: Read's padding inside a card. */
+                         val end: Int = 0) : LeadingMarginSpan, LiveMark {
+        override val key = "i$depth$margin:$rest$bar$bullet$end${look.hashCode()}"
+        // Only the start can be indented: the far side's room shortens the
+        // lines while they are broken, and is not there when they are drawn.
+        override fun getLeadingMargin(first: Boolean) = (if (first) margin else rest) + if (Reflowing.depth > 0) end else 0
         override fun drawLeadingMargin(c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,
                                        text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout?) {
             val color = p.color
@@ -1871,12 +1949,12 @@ internal class NativeLiveEditor(
     }
 
     /** A callout or quote card's padding: extra height on its first and last lines. */
-    private class CardPad(val top: Int, val bottom: Int) : LineHeightSpan, LiveMark {
-        override val key = "cp$top:$bottom"
-        private val natural = IntArray(2)
+    private class CardPad(val top: Int, val bottom: Int, val tight: Int = 0) : LineHeightSpan, LiveMark {
+        override val key = "cp$top:$bottom:$tight"
+        private val natural = IntArray(4)
         override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
             val spanned = text as? android.text.Spanned ?: return
-            CardPadding.apply(start, end, spanned.getSpanStart(this), spanned.getSpanEnd(this), top, bottom, fm, natural)
+            CardPadding.apply(start, end, spanned.getSpanStart(this), spanned.getSpanEnd(this), top, bottom, fm, natural, tight)
         }
     }
 
@@ -1963,6 +2041,21 @@ internal class NativeLiveEditor(
     }
 
     companion object {
+        /**
+         * Shapes the words of [text] off the main thread. Android keeps shaped
+         * words by face and size for the whole app, so an editor laying the
+         * same text out finds them ready.
+         */
+        suspend fun warm(text: String, face: Typeface, size: Float, tracking: Float) = withContext(Dispatchers.Default) {
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = size; letterSpacing = tracking }
+            var at = 0
+            while (at < text.length) {
+                val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+                if (end > at) paint.measureText(text, at, end)
+                at = end + 1
+            }
+        }
+
         /** Works out Live's layout for [source] off the main thread, ready for the switch. */
         suspend fun prefetch(source: String) {
             if (source.length < 4_000 || LiveLayouts.get(source) != null) return
@@ -2000,7 +2093,8 @@ internal class NativeLiveEditor(
         /** What Source colours; the rest (indents, rules, pictures) belongs to Live. */
         /** How far a callout card reaches past the text column, and its text's inset (dp). */
         const val CARD_OUT = 0f
-        const val CARD_END_EXTRA = 6f
+        /** Read's padding between a card's text and its right edge (dp). */
+        const val CARD_ROOM = 16f
         const val CARD_INSET = 14f
         /** Fences Read draws as a bare picture, with no card around it. */
         private val CARDLESS_FENCES = setOf("mermaid", "svg", "smd-tree", "smd-diagram")
@@ -2106,6 +2200,8 @@ internal fun fencedBlocks(text: CharSequence): List<IntRange> {
 
 /** Front matter, shown as Read's properties card. */
 internal class PropertiesDeck(val properties: List<NoteProperty>)
+/** Display maths wider than the page, shown as Read's: full size, scrolling sideways. */
+internal class MathDeck(val tex: String)
 /** A `<details>` section, shown as Read's folding one. */
 internal class DetailsDeck(val markdown: String)
 
@@ -2140,8 +2236,14 @@ internal object CardPadding {
      * the top padding too.
      */
     fun apply(lineStart: Int, lineEnd: Int, spanStart: Int, spanEnd: Int, top: Int, bottom: Int, fm: Paint.FontMetricsInt,
-              natural: IntArray = IntArray(2)) {
+              natural: IntArray = IntArray(4), tight: Int = 0) {
         if (spanStart < 0 || spanEnd < spanStart) return
+        // [tight] takes the layout's extra leading back off every line (a
+        // wrapped heading's lines sit as close as Read's).
+        if (tight > 0) {
+            if (lineStart <= spanStart || fm.descent != natural[2] - tight) { natural[2] = fm.descent; natural[3] = fm.bottom }
+            fm.descent = natural[2] - tight; fm.bottom = natural[3] - tight
+        }
         if (lineStart <= spanStart) {
             natural[0] = fm.ascent; natural[1] = fm.top
             fm.ascent -= top; fm.top -= top

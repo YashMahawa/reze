@@ -23,13 +23,17 @@ internal class QuietShiftText(source: CharSequence) : SpannableStringBuilder(sou
     private var depth = 0
     private val quiet = java.util.IdentityHashMap<SpanWatcher, SpanWatcher>(2)
 
+    // The layout re-measures from inside these (see [Reflowing]).
+    override fun setSpan(what: Any?, start: Int, end: Int, flags: Int) = Reflowing.during { super.setSpan(what, start, end, flags) }
+    override fun removeSpan(what: Any?) = Reflowing.during { super.removeSpan(what) }
+
     override fun replace(start: Int, end: Int, tb: CharSequence, tbstart: Int, tbend: Int): SpannableStringBuilder {
         val outer = depth == 0
         val saved = delta
         delta = (tbend - tbstart) - (end - start)
         depth++
         try {
-            return super.replace(start, end, tb, tbstart, tbend)
+            return Reflowing.during { super.replace(start, end, tb, tbstart, tbend) }
         } finally {
             depth--
             delta = if (outer) 0 else saved
@@ -66,4 +70,17 @@ internal class QuietShiftText(source: CharSequence) : SpannableStringBuilder(sou
     private companion object {
         const val LAYOUT_WATCHER = "android.text.DynamicLayout\$ChangeWatcher"
     }
+}
+
+/**
+ * Whether the editor's layout is breaking lines now (main thread only). A
+ * paragraph can only be indented at its start; a margin that is larger while
+ * lines break than while they are drawn also keeps them off the far edge.
+ */
+internal object Reflowing {
+    var depth = 0
+        private set
+    inline fun <T> during(block: () -> T): T { enter(); try { return block() } finally { leave() } }
+    @PublishedApi internal fun enter() { depth++ }
+    @PublishedApi internal fun leave() { depth-- }
 }
