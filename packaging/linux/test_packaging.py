@@ -268,7 +268,9 @@ class PacmanRepository(unittest.TestCase):
 
     def test_signed_database_keeps_three_versions_without_symlinks(self):
         key = throwaway_gpg_key(self)
-        folder = Path(tempfile.mkdtemp(dir=Path.home() / ".cache"))
+        cache = Path.home() / ".cache"
+        cache.mkdir(exist_ok=True)  # absent on a fresh CI runner
+        folder = Path(tempfile.mkdtemp(dir=cache))
         self.addCleanup(shutil.rmtree, folder)
         (folder / "pkgs").mkdir()
         repo = folder / "site/arch/x86_64"
@@ -300,7 +302,9 @@ class PacmanRepository(unittest.TestCase):
 class AptRepository(unittest.TestCase):
     def test_signed_repository_with_a_transitional_super_md_package(self):
         key = throwaway_gpg_key(self)
-        folder = Path(tempfile.mkdtemp(dir=Path.home() / ".cache"))
+        cache = Path.home() / ".cache"
+        cache.mkdir(exist_ok=True)  # absent on a fresh CI runner
+        folder = Path(tempfile.mkdtemp(dir=cache))
         self.addCleanup(shutil.rmtree, folder)
         root = folder / "root"
         (root / "DEBIAN").mkdir(parents=True)
