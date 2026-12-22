@@ -11,7 +11,7 @@
 //! holds a screen or two of pixels, whatever its length or zoom.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -296,14 +296,21 @@ pub fn idle_for() -> Duration {
 }
 
 /// Idle: forget the stand-ins no page holds, and let go of most pixels
-/// that are not on screen.
-pub fn sweep() {
+/// that are not on screen. Returns the views to paint once more when any
+/// went: their copies on the GPU leave with the next frame.
+pub fn sweep() -> Vec<EntityId> {
     STATE.with(|state| {
         let mut state = state.borrow_mut();
+        let state = &mut *state;
         state.stands.retain(|_, stand| stand.image.strong_count() > 0);
         state.by_key.retain(|_, image| image.strong_count() > 0);
-        state.let_go(IDLE_BYTES);
-    });
+        let stands = &state.stands;
+        state.last.retain(|painter, _| stands.values().any(|stand| stand.view.as_ref() == Some(painter)));
+        if !state.let_go(IDLE_BYTES) {
+            return Vec::new();
+        }
+        state.last.keys().map(|(view, _)| *view).collect::<HashSet<_>>().into_iter().collect()
+    })
 }
 
 impl State {
@@ -362,7 +369,8 @@ impl State {
     }
 
     /// Let go of pixels off screen until at most `budget` of them stay.
-    fn let_go(&mut self, budget: usize) {
+    /// Whether any went.
+    fn let_go(&mut self, budget: usize) -> bool {
         let on_screen = |stand: &Stand| match stand.view {
             Some(view) => self.last.get(&view) == Some(&stand.paint),
             None => stand.paint == self.paint,
@@ -373,14 +381,17 @@ impl State {
             .collect();
         spare.sort_unstable_by_key(|(paint, ..)| std::cmp::Reverse(*paint));
         let mut kept = 0;
+        let mut any = false;
         for (_, id, bytes) in spare {
             kept += bytes;
             if kept > budget {
                 if let Some(stand) = self.stands.get_mut(&id) {
                     stand.sharp = None;
+                    any = true;
                 }
             }
         }
+        any
     }
 }
 

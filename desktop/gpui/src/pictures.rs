@@ -281,7 +281,6 @@ pub fn prune() {
     FILES.with(|cache| {
         cache.borrow_mut().retain(|_, (source, pixels)| source.strong_count() > 0 && pixels.as_ref().is_some_and(|p| p.strong_count() > 0))
     });
-    crate::stand_in::sweep();
     FORMULAS.with(|cache| cache.borrow_mut().prune());
     crate::gif::prune();
 }
@@ -339,6 +338,10 @@ pub fn schedule_sweep(cx: &gpui::App) {
             }
         }
         prune();
+        let views = crate::stand_in::sweep();
+        cx.update(|cx| for view in views {
+            cx.notify(view);
+        });
         let shown = shown_sources();
         let before = crate::render_cache::kept_bytes();
         let freed = crate::render_cache::trim_unused_to(IDLE_BYTES, &|address| shown.contains(&address));

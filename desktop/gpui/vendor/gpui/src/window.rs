@@ -1225,9 +1225,9 @@ impl Frame {
     }
 }
 
-// Reze: 32 MB, not 64, of pictures no longer on screen stay on the GPU; the
+// Reze: 16 MB, not 64, of pictures no longer on screen stay on the GPU; the
 // CPU copy remains, so scrolling back only uploads again.
-const MAX_INACTIVE_IMAGE_ATLAS_BYTES: usize = 32 * 1024 * 1024;
+const MAX_INACTIVE_IMAGE_ATLAS_BYTES: usize = 16 * 1024 * 1024;
 
 struct ResidentImageTile {
     texture_id: AtlasTextureId,
