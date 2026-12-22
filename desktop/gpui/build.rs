@@ -9,18 +9,21 @@ include!("../embed_skill.rs");
 fn main() {
     embed_skill(&PathBuf::from(env::var_os("OUT_DIR").unwrap()));
     windows_resources();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../icons");
-    println!("cargo:rerun-if-changed={}", dir.display());
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
-        .expect("desktop/icons")
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".svg"))
-        .collect();
-    names.sort();
+    // The shared set, then this app's own drawings over it: standard-weight
+    // Material Symbols, which the other desktops don't take.
+    let mut names = std::collections::BTreeMap::new();
+    for dir in ["../icons", "icons"] {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+        println!("cargo:rerun-if-changed={}", dir.display());
+        for entry in std::fs::read_dir(&dir).expect("icons").flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".svg") {
+                names.insert(name, entry.path());
+            }
+        }
+    }
     let mut out = String::from("pub static ICONS: &[(&str, &[u8])] = &[\n");
-    for name in names {
-        let path = dir.join(&name);
+    for (name, path) in names {
         writeln!(out, "    (\"icons/{name}\", include_bytes!({:?})),", path.canonicalize().unwrap()).unwrap();
     }
     out.push_str("];\n");
