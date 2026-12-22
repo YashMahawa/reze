@@ -52,6 +52,8 @@ pub fn watch_frames(window: &mut gpui::Window) {
     if let Some(value) = std::env::var_os("REZE_DEBUG_FRAMES") {
         let ms = value.to_str().and_then(|v| v.parse::<f64>().ok()).filter(|&ms| ms > 1.0 && ms < 1000.0);
         let limit = ms.map_or(Duration::ZERO, |ms| Duration::from_secs_f64(ms / 1000.0));
+        // A limit given also redraws every frame: without a draw, gpui ticks
+        // at 60 Hz whatever the screen does.
         next_frame(window, FrameLog { limit, ..FrameLog::default() });
     }
 }
@@ -60,6 +62,9 @@ fn next_frame(window: &mut gpui::Window, mut log: FrameLog) {
     window.on_next_frame(move |window, _| {
         for line in log.frame(Instant::now(), window.is_window_active()) {
             eprintln!("{line}");
+        }
+        if !log.limit.is_zero() {
+            window.refresh();
         }
         next_frame(window, log);
     });
