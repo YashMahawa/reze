@@ -51,9 +51,9 @@ internal class Drawn(val bitmap: Bitmap, val baseline: Float, val sharp: Float =
      * the size of the [plain] one exactly (dividing the finer pixels rounds
      * differently, which moved lines as the zoom passed 100%).
      */
-    val width get() = plain?.width ?: (bitmap.width / sharp)
-    val height get() = plain?.height ?: (bitmap.height / sharp)
-    val base get() = plain?.base ?: (baseline / sharp)
+    val width: Float get() = plain?.width ?: (bitmap.width / sharp)
+    val height: Float get() = plain?.height ?: (bitmap.height / sharp)
+    val base: Float get() = plain?.base ?: (baseline / sharp)
 }
 
 /**
