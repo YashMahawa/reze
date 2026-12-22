@@ -109,9 +109,18 @@ internal open class NativeSourceEditor(
         return true
     }
 
-    override fun bringPointIntoView(offset: Int): Boolean = centreCaret(offset) || super.bringPointIntoView(offset)
+    override fun bringPointIntoView(offset: Int): Boolean =
+        !lifting && (centreCaret(offset) || super.bringPointIntoView(offset))
     override fun bringPointIntoView(offset: Int, requestRectWithoutFocus: Boolean): Boolean =
-        centreCaret(offset) || super.bringPointIntoView(offset, requestRectWithoutFocus)
+        !lifting && (centreCaret(offset) || super.bringPointIntoView(offset, requestRectWithoutFocus))
+
+    /**
+     * Set while the toolbar hiding or returning resizes this view. A resized
+     * TextView scrolls its caret into view before drawing, which threw a
+     * reader who had scrolled away from the caret back to it.
+     */
+    private var lifting = false
+    override fun onPreDraw(): Boolean = super.onPreDraw().also { lifting = false }
 
     /** Settings › Writing › Grammar check: the desktop's offline hints, as the system's grammar underline. */
     private val grammarMarks = ArrayList<Pair<android.text.style.SuggestionSpan, GrammarCheck.Issue>>()
@@ -615,6 +624,7 @@ internal open class NativeSourceEditor(
         if (value == lift) return
         val moved = value - lift
         lift = value
+        lifting = true
         if (scrollY > 0) scrollTo(scrollX, (scrollY - moved).coerceAtLeast(0))
     }
 
