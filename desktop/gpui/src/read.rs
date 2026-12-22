@@ -521,7 +521,15 @@ impl<'a> Context<'a> {
                     Some(crate::visual::Kind::Svg | crate::visual::Kind::Mermaid) => (natural.0 * text, natural.1 * text),
                     _ => natural,
                 };
-                let (w, h) = crate::visual::fit_block(language, drawn, room, f64::from(self.max_picture));
+                let (w, h) = if self.presenting.is_some() {
+                    crate::visual::fit_block(language, drawn, room, f64::from(self.max_picture))
+                } else {
+                    // As the PDF: labels about the size of the text around
+                    // them, and never larger than the drawing itself.
+                    let shown = label_scale(svg.id, &svg.text, self.size / self.zoom.max(0.01));
+                    let own = (natural.0 * shown, natural.1 * shown);
+                    crate::visual::fit(own, room.min(own.0), f64::from(self.max_picture))
+                };
                 // Match the drag preview, including the natural-size cap on
                 // portrait diagrams. Rasterize only at the settled zoom.
                 // Keep a stable base image across zoom levels. Only visible
@@ -547,6 +555,19 @@ impl<'a> Context<'a> {
             }
         }
     }
+}
+
+/// `smd_core::shown_scale`, remembered: a page lays its figures out often.
+fn label_scale(id: u64, svg: &str, body: f32) -> f64 {
+    thread_local! {
+        static SEEN: std::cell::RefCell<std::collections::HashMap<(u64, u32), f64>> = Default::default();
+    }
+    SEEN.with_borrow_mut(|seen| {
+        if seen.len() >= 512 {
+            seen.clear();
+        }
+        *seen.entry((id, body.to_bits())).or_insert_with(|| smd_core::shown_scale(svg, f64::from(body)))
+    })
 }
 
 /// The device scale a formula `width` by `height` may be drawn at.
@@ -2078,19 +2099,19 @@ fn zoom_changes_figure_layout_without_decoding_a_second_base_image() {
 }
 
 #[test]
-fn a_vector_figure_grows_with_the_reading_size_as_gtks() {
+fn a_vector_figure_keeps_its_size_unless_its_labels_outgrow_the_text() {
     let palette = Palette::resolve(&serde_json::json!({}), true);
-    let source = r#"<svg xmlns="http://www.w3.org/2000/svg" width="360" height="90"><circle cx="45" cy="45" r="40"/></svg>"#;
-    let width = |size: f32| {
+    let width = |source: &str, size: f32| {
         let mut cx = Context::new(&palette, size, 1.0, None);
         cx.column = 1600.0;
         cx.figure("svg", source, 720.0);
         render_cache::run_now(std::mem::take(&mut cx.jobs));
         cx.figure("svg", source, 720.0).expect("drawn").1 .0
     };
-    if !cfg!(target_os = "macos") {
-        assert_eq!((width(18.0), width(36.0)), (450.0, 900.0));
-    }
+    let plain = r#"<svg xmlns="http://www.w3.org/2000/svg" width="360" height="90"><circle cx="45" cy="45" r="40"/></svg>"#;
+    assert_eq!((width(plain, 18.0), width(plain, 36.0)), (360.0, 360.0));
+    let labelled = r#"<svg xmlns="http://www.w3.org/2000/svg" width="360" height="90"><text x="10" y="60" font-size="36">40</text></svg>"#;
+    assert_eq!((width(labelled, 18.0), width(labelled, 72.0)), (180.0, 360.0));
 }
 
 #[test]

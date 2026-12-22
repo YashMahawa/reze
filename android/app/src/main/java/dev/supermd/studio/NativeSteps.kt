@@ -107,7 +107,8 @@ internal fun StepPresenter(request: StepPresentation, motion: Boolean, onClose: 
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
     val context = remember(request.context, motion, colors.surface, colors.onSurface, colors.primary) {
-        request.context.copy(motion = request.context.motion && motion, dark = dark, ink = colors.onSurface, accent = colors.primary, paper = colors.surface)
+        request.context.copy(motion = request.context.motion && motion, dark = dark, ink = colors.onSurface, accent = colors.primary, paper = colors.surface,
+            sizeByLabels = false)
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         StepDeckContent(request.deck, context, request.page, onClose, motion)

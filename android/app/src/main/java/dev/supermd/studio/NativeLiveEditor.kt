@@ -1028,6 +1028,8 @@ internal class NativeLiveEditor(
             for (line in first..last) {
                 // Folded away under a card or picture: nothing to tint.
                 if (layout.getLineBottom(line) - layout.getLineTop(line) < textSize / 2) continue
+                // A diagram stands in for its fence: no code band across its foot.
+                if (content.getSpans(layout.getLineStart(line), layout.getLineEnd(line), Picture::class.java).any { it.display }) continue
                 val from = if (line == first) layout.getPrimaryHorizontal(start) else layout.getLineLeft(line)
                 val to = if (line == last) layout.getPrimaryHorizontal(end) else layout.getLineRight(line)
                 val baseline = totalPaddingTop + layout.getLineBaseline(line)
@@ -1599,9 +1601,9 @@ internal class NativeLiveEditor(
 
     private fun pictureKey(element: Element): String = when (element.kind) {
         "formula" -> Pictures.mathKey(element.data.getString(3), element.data.getBoolean(4), pxPerPt, look.ink)
-        "diagram" -> "live|d|${look.dark}|${look.svgMode}|${look.paper}|$column|${element.data.getString(3).hashCode()}"
+        "diagram" -> "live|d|$textSize|${look.dark}|${look.svgMode}|${look.paper}|$column|${element.data.getString(3).hashCode()}"
         "table" -> "live|t|${look.hashCode()}|$column|$textSize|${tableSource(element).hashCode()}"
-        else -> "live|i|$assetScope|${look.imageMode}|${look.svgMode}|${look.dark}|${look.paper}|$column|${element.data.getString(3)}" +
+        else -> "live|i|$assetScope|$textSize|${look.imageMode}|${look.svgMode}|${look.dark}|${look.paper}|$column|${element.data.getString(3)}" +
             // A web picture looks again when a download ends or the setting changes.
             if (WebImages.maybeWeb(element.data.getString(3))) "|w${WebImages.generation.intValue}|$textSize|${look.hashCode()}" else ""
     }
@@ -1639,6 +1641,8 @@ internal class NativeLiveEditor(
         // The editor's text is read here, on the main thread; only drawing moves off it.
         val table = if (element.kind == "table") tableSource(element) else null
         val face = typeface ?: Typeface.DEFAULT
+        // Labelled diagrams are matched to this text size (CSS px), as in Read and the PDF.
+        val body = textSize / density
         val failedText = context.getString(R.string.web_image_failed)
         val drawn = withContext(Dispatchers.Default) { runCatching {
                 val web = if (element.kind == "image") WebImages.state(context, element.data.getString(3)) else null
@@ -1653,10 +1657,10 @@ internal class NativeLiveEditor(
                     drawTable(source, column, textSize, look, density, maths)
                 }
                 // Mermaid in the theme's colours, shown as drawn (as Read and GTK).
-                else if (element.kind == "diagram" && element.data.getBoolean(4)) Pictures.mermaid(element.data.getString(3), look.paper, look.accent, column)
+                else if (element.kind == "diagram" && element.data.getBoolean(4)) Pictures.mermaid(element.data.getString(3), look.paper, look.accent, column, body = body)
                 else if (element.kind == "diagram" && Pictures.themesSvg(look.svgMode))
-                    Pictures.themedVector(element.data.getString(3), look.paper, look.ink, look.svgMode, column)
-                else if (element.kind == "diagram") Pictures.vector(element.data.getString(3), false, vectorDark(false, look.dark, look.svgMode), column)
+                    Pictures.themedVector(element.data.getString(3), look.paper, look.ink, look.svgMode, column, body = body)
+                else if (element.kind == "diagram") Pictures.vector(element.data.getString(3), false, vectorDark(false, look.dark, look.svgMode), column, body = body)
                     ?.let { Drawn(look.adapt(it.bitmap, true), it.baseline) }
                 else if (element.kind == "image" && YouTubeThumbnails.thumbnailId(element.data.getString(3)) != null) {
                     // A YouTube card, as Read draws it: 16:9 up to the shared cap, the best thumbnail, a play badge.
@@ -1667,9 +1671,9 @@ internal class NativeLiveEditor(
                 }
                 else openAsset(element.data.getString(3))?.let { asset ->
                     val svg = asset.mime.contains("svg")
-                    if (svg && Pictures.themesSvg(look.svgMode)) Pictures.themedImage(look.paper, look.ink, look.svgMode, column, asset.open)
+                    if (svg && Pictures.themesSvg(look.svgMode)) Pictures.themedImage(look.paper, look.ink, look.svgMode, column, asset.open, body = body)
                         ?.let { Drawn(cssPixels(it.bitmap, true, column, density), it.baseline) }
-                    else Pictures.image(asset.fingerprint, column, svg, asset.open)
+                    else Pictures.image(asset.fingerprint, column, svg, body, asset.open)
                         ?.let { Drawn(cssPixels(look.adapt(it.bitmap, svg), svg, column, density), it.baseline) }
                 }
             }.getOrNull() }

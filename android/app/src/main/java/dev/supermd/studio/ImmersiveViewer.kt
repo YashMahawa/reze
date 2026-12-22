@@ -451,7 +451,7 @@ private fun Offset.isSpecified() = x.isFinite() && y.isFinite()
 internal fun decodeViewerContent(bytes: () -> java.io.InputStream, mime: String, maxSide: Int): ViewerContent? {
     if (mime.contains("svg")) {
         val text = bytes().use { it.readBytes().toString(Charsets.UTF_8) }
-        return Pictures.unpackOne(NativeRender.picture(text, false, false, maxSide.toFloat(), 8f))?.let { ViewerContent.Still(it.bitmap, ViewerSharpen(text, null)) }
+        return Pictures.unpackOne(NativeRender.picture(text, false, false, maxSide.toFloat(), 8f, 0f))?.let { ViewerContent.Still(it.bitmap, ViewerSharpen(text, null)) }
     }
     if (Build.VERSION.SDK_INT >= 28 && (mime == "image/gif" || mime == "image/webp")) {
         val data = bytes().use { it.readBytes() }

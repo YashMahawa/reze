@@ -336,6 +336,8 @@ internal data class ReadContext(
     val toggleTask: ((Int) -> Unit)? = null,
     /** Tallest a picture is drawn, in px (the page's or step's room); diagrams are drawn again at that size, not scaled down. */
     val pictureMaxHeight: Float = Float.POSITIVE_INFINITY,
+    /** Labelled diagrams are sized to the text, as in the PDF; not in the presenter. */
+    val sizeByLabels: Boolean = true,
 )
 
 @Composable
@@ -1049,33 +1051,35 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         visible = bounds.width > 0f && bounds.height > 0f
     }) {
         val width = constraints.maxWidth
+        // The text size a diagram's labels are matched to, in CSS px; a picture given its own size keeps it.
+        val body = if (context.sizeByLabels && htmlSize == null) with(LocalDensity.current) { context.size.sp.toDp().value } else 0f
         // Raster pictures are sized like CSS pixels (one per dp, as on Linux), up to the column.
         var raster by remember(source, vector) { mutableStateOf(PictureSizes.raster(source)) }
         // The adapted picture is cached too, so a row that scrolls (or zooms)
         // back into view shows its picture in the first frame, not a
         // placeholder that grows a frame later and shifts the page.
-        val shown = remember(source, vector, width, context.dark, mermaid != null, context.imageMode, context.svgMode, context.paper, context.ink, context.accent) {
-            "a|$width|${context.dark}|${mermaid != null}|${context.imageMode}|${context.svgMode}|${context.paper.toArgb()}|${context.ink.toArgb()}|${context.accent.toArgb()}|${vector?.hashCode() ?: 0}|${vector?.length ?: 0}|$source"
+        val shown = remember(source, vector, width, context.dark, mermaid != null, context.imageMode, context.svgMode, context.paper, context.ink, context.accent, body) {
+            "a|$body|$width|${context.dark}|${mermaid != null}|${context.imageMode}|${context.svgMode}|${context.paper.toArgb()}|${context.ink.toArgb()}|${context.accent.toArgb()}|${vector?.hashCode() ?: 0}|${vector?.length ?: 0}|$source"
         }
         suspend fun load(at: Int): Drawn? {
             // A zoomed page asks for `at` wider than the column: vectors are drawn that much finer too.
             val sharp = (at.toFloat() / width.coerceAtLeast(1)).coerceAtLeast(1f)
             // Mermaid is drawn in the theme's colours and shown as drawn, as on GTK.
-            if (mermaid != null) return runCatching { Pictures.mermaid(mermaid, context.paper.toArgb(), context.accent.toArgb(), at, sharp) }.getOrNull()
+            if (mermaid != null) return runCatching { Pictures.mermaid(mermaid, context.paper.toArgb(), context.accent.toArgb(), at, sharp, body) }.getOrNull()
             var isSvg = vector != null
             // SVGs are recoloured paint by paint for the theme, as on GTK.
             val themeSvg = Pictures.themesSvg(context.svgMode)
             val paper = context.paper.toArgb(); val ink = context.ink.toArgb()
             val plain = runCatching {
                 if (vector != null) {
-                    if (themeSvg) Pictures.themedVector(vector, paper, ink, context.svgMode, at, sharp)
-                    else Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at, sharp)
+                    if (themeSvg) Pictures.themedVector(vector, paper, ink, context.svgMode, at, sharp, body)
+                    else Pictures.vector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), at, sharp, body)
                 } else context.openAsset(source)?.let { asset ->
                     raster = !asset.mime.contains("svg")
                     PictureSizes.markRaster(source, raster)
                     isSvg = asset.mime.contains("svg")
-                    if (isSvg && themeSvg) Pictures.themedImage(paper, ink, context.svgMode, at, asset.open, sharp)
-                    else Pictures.image(asset.fingerprint, at, asset.mime.contains("svg"), asset.open)
+                    if (isSvg && themeSvg) Pictures.themedImage(paper, ink, context.svgMode, at, asset.open, sharp, body)
+                    else Pictures.image(asset.fingerprint, at, asset.mime.contains("svg"), body, asset.open)
                 }
             }.getOrNull() ?: return null
             // The appearance setting (Settings › Reading › Images & diagrams).
@@ -1092,7 +1096,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         // until its page was rebuilt (in the presenter, until Next and Back).
         // A new place for a picture already on screen (the presenter, a step
         // page) starts from the last drawing, not from a placeholder.
-        val same = "${context.dark}|${context.paper.toArgb()}|${context.imageMode}|${context.svgMode}|${vector?.hashCode() ?: 0}|$source"
+        val same = "$body|${context.dark}|${context.paper.toArgb()}|${context.imageMode}|${context.svgMode}|${vector?.hashCode() ?: 0}|$source"
         var drawn by remember(source, vector) { mutableStateOf(Pictures.cached(shown) ?: LastDrawn.get(same)) }
         LaunchedEffect(shown) {
             Pictures.cached(shown)?.let { drawn = it; return@LaunchedEffect }
@@ -1741,7 +1745,8 @@ private fun PythonCell(code: String, context: ReadContext, cell: CellRun, run: s
         } ?: continue
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val width = constraints.maxWidth
-            val drawn by produceState<Drawn?>(null, svg, width) { value = Pictures.vector(svg, false, context.dark, width) }
+            val body = if (context.sizeByLabels) with(LocalDensity.current) { context.size.sp.toDp().value } else 0f
+            val drawn by produceState<Drawn?>(null, svg, width, body) { value = Pictures.vector(svg, false, context.dark, width, body = body) }
             drawn?.let { with(LocalDensity.current) { Image(it.bitmap.asImageBitmap(), stringResource(R.string.figure), Modifier.size(it.bitmap.width.toDp(), it.bitmap.height.toDp())) } }
         }
     }

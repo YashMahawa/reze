@@ -35,6 +35,22 @@ pub(crate) fn picture_size(bytes: &[u8]) -> Option<PictureSize> {
     (size.width > 0 && size.height > 0).then_some(PictureSize { width: size.width as f64, height: size.height as f64, labels: None })
 }
 
+/// The smallest print size `document.typ` lets a labelled drawing's small
+/// text reach, 6.5pt, in CSS pixels.
+const READABLE: f64 = 6.5 * 96.0 / 72.0;
+
+/// How much of its own size an SVG is shown at on screen, where the text
+/// around it is `body` CSS pixels: the rule the PDF follows
+/// (`smd-natural-width` in `document.typ`). Never more than 1; 1 for
+/// drawings without live text.
+pub fn shown_scale(svg: &str, body: f64) -> f64 {
+    let Some((label, least)) = svg_size(svg).and_then(|size| size.labels) else { return 1.0 };
+    if !(body > 0.0) {
+        return 1.0;
+    }
+    (body / label).max(READABLE / least).min(1.0)
+}
+
 fn number(value: &str) -> Option<(f64, &str)> {
     let value = value.trim();
     let end = value.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+'))).unwrap_or(value.len());
@@ -162,6 +178,15 @@ fn label_sizes(root: roxmltree::Node, scale: f64) -> Option<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_labels_shrink_to_the_text_and_nothing_grows() {
+        let svg = |label: u32| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 300"><text font-size="{label}">40</text></svg>"#);
+        assert_eq!(shown_scale(&svg(32), 16.0), 0.5);
+        assert_eq!(shown_scale(&svg(10), 16.0), 1.0);
+        assert_eq!(shown_scale(&svg(32), 0.0), 1.0);
+        assert_eq!(shown_scale(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#, 16.0), 1.0);
+    }
 
     #[test]
     fn sizes_follow_units_view_box_and_nested_text_styles() {

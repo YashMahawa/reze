@@ -21,6 +21,7 @@ mod diagram;
 mod equations;
 mod math_compatibility;
 mod picture_size;
+pub use picture_size::shown_scale;
 mod step_grid;
 mod study;
 mod typesetter;
@@ -1862,13 +1863,14 @@ pub extern "system" fn Java_dev_supermd_studio_NativeRender_formulas(
 pub extern "system" fn Java_dev_supermd_studio_NativeRender_picture(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
     mermaid: jni::sys::jboolean, dark: jni::sys::jboolean, width: jni::sys::jfloat, density: jni::sys::jfloat,
+    body: jni::sys::jfloat,
 ) -> jni::sys::jbyteArray {
     let packed = jni_guard(Vec::new(), || {
         let source: String = env.get_string(&source)?.into();
         let raster = if mermaid != 0 {
-            android_native::diagram(&source, dark != 0, width, density)
+            android_native::diagram(&source, dark != 0, width, density, body)
         } else {
-            android_native::svg_fitted(&source, width, density)
+            android_native::svg_fitted(&source, width, density, body)
         };
         Ok(android_native::Raster::pack(&[raster]))
     });
@@ -1880,10 +1882,11 @@ pub extern "system" fn Java_dev_supermd_studio_NativeRender_picture(
 pub extern "system" fn Java_dev_supermd_studio_NativeRender_themedDiagram(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
     paper: jni::sys::jint, accent: jni::sys::jint, width: jni::sys::jfloat, density: jni::sys::jfloat,
+    body: jni::sys::jfloat,
 ) -> jni::sys::jbyteArray {
     let packed = jni_guard(Vec::new(), || {
         let source: String = env.get_string(&source)?.into();
-        Ok(android_native::Raster::pack(&[android_native::themed_diagram(&source, paper, accent, width, density)]))
+        Ok(android_native::Raster::pack(&[android_native::themed_diagram(&source, paper, accent, width, density, body)]))
     });
     jni_bytes(&env, &packed)
 }
@@ -1893,12 +1896,12 @@ pub extern "system" fn Java_dev_supermd_studio_NativeRender_themedDiagram(
 pub extern "system" fn Java_dev_supermd_studio_NativeRender_themedPicture(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
     paper: jni::sys::jint, ink: jni::sys::jint, monochrome: jni::sys::jboolean,
-    width: jni::sys::jfloat, density: jni::sys::jfloat,
+    width: jni::sys::jfloat, density: jni::sys::jfloat, body: jni::sys::jfloat,
 ) -> jni::sys::jbyteArray {
     let packed = jni_guard(Vec::new(), || {
         let source: String = env.get_string(&source)?.into();
         Ok(android_native::Raster::pack(&[android_native::themed_svg(
-            &source, paper, ink, monochrome != 0, width, density,
+            &source, paper, ink, monochrome != 0, width, density, body,
         )]))
     });
     jni_bytes(&env, &packed)

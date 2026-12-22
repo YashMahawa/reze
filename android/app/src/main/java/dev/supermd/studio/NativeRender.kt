@@ -23,10 +23,10 @@ internal object NativeRender {
     /** The shared code lexer: flat (start, end, kind) triples, kind as [TOKEN_KEYWORD]… */
     @JvmStatic external fun codeSpans(language: String, code: String): IntArray?
     @JvmStatic external fun formulas(snippets: String, pxPerPt: Float, ink: String): ByteArray
-    @JvmStatic external fun picture(source: String, mermaid: Boolean, dark: Boolean, width: Float, density: Float): ByteArray
+    @JvmStatic external fun picture(source: String, mermaid: Boolean, dark: Boolean, width: Float, density: Float, body: Float): ByteArray
     /** A Mermaid diagram drawn in the theme's own colours (`android_native::themed_diagram`), as GTK draws it. */
-    @JvmStatic external fun themedDiagram(source: String, paper: Int, accent: Int, width: Float, density: Float): ByteArray
-    @JvmStatic external fun themedPicture(source: String, paper: Int, ink: Int, monochrome: Boolean, width: Float, density: Float): ByteArray
+    @JvmStatic external fun themedDiagram(source: String, paper: Int, accent: Int, width: Float, density: Float, body: Float): ByteArray
+    @JvmStatic external fun themedPicture(source: String, paper: Int, ink: Int, monochrome: Boolean, width: Float, density: Float, body: Float): ByteArray
     @JvmStatic external fun themedSvgText(source: String, paper: Int, ink: Int, monochrome: Boolean): String
     @JvmStatic external fun themedDiagramSvg(source: String, paper: Int, accent: Int): String
     @JvmStatic external fun svgRegion(source: String, fullWidth: Float, x: Float, y: Float, width: Int, height: Int): ByteArray
@@ -140,11 +140,11 @@ internal object Pictures {
      * screen density is the cap, so a small diagram re-drawn only wider came
      * back the same size and blurred when magnified.
      */
-    suspend fun vector(source: String, mermaid: Boolean, dark: Boolean, width: Int, sharp: Float = 1f): Drawn? {
-        val key = "v|$mermaid|$dark|$width|$sharp|${source.hashCode()}|${source.length}"
+    suspend fun vector(source: String, mermaid: Boolean, dark: Boolean, width: Int, sharp: Float = 1f, body: Float = 0f): Drawn? {
+        val key = "v|$mermaid|$dark|$width|$sharp|$body|${source.hashCode()}|${source.length}"
         cache.get(key)?.let { return it }
         return withContext(worker) {
-            unpack(NativeRender.picture(source, mermaid, dark, width.toFloat(), density * sharp)).firstOrNull()?.also { keep(key, it) }
+            unpack(NativeRender.picture(source, mermaid, dark, width.toFloat(), density * sharp, body)).firstOrNull()?.also { keep(key, it) }
         }
     }
 
@@ -154,12 +154,12 @@ internal object Pictures {
      * no recolouring: recolouring a diagram drawn in the warm built-in palette
      * left half-tinted text on half-tinted node fills in dark themes.
      */
-    suspend fun mermaid(source: String, paper: Int, accent: Int, width: Int, sharp: Float = 1f): Drawn? {
-        val key = "m|$paper|$accent|$width|$sharp|${source.hashCode()}|${source.length}"
+    suspend fun mermaid(source: String, paper: Int, accent: Int, width: Int, sharp: Float = 1f, body: Float = 0f): Drawn? {
+        val key = "m|$paper|$accent|$width|$sharp|$body|${source.hashCode()}|${source.length}"
         cache.get(key)?.let { return it }
         return withContext(worker) {
             // [sharp] as for [vector]: a zoomed page draws the diagram finer, not only wider.
-            unpack(NativeRender.themedDiagram(source, paper, accent, width.toFloat(), density * sharp)).firstOrNull()?.also { keep(key, it) }
+            unpack(NativeRender.themedDiagram(source, paper, accent, width.toFloat(), density * sharp, body)).firstOrNull()?.also { keep(key, it) }
         }
     }
 
@@ -173,19 +173,19 @@ internal object Pictures {
      * the shape under it. Recolouring the drawn pixels instead left grey
      * labels on orange and teal boxes in dark themes.
      */
-    suspend fun themedVector(source: String, paper: Int, ink: Int, mode: String, width: Int, sharp: Float = 1f): Drawn? {
-        val key = "tv|$paper|$ink|$mode|$width|$sharp|${source.hashCode()}|${source.length}"
+    suspend fun themedVector(source: String, paper: Int, ink: Int, mode: String, width: Int, sharp: Float = 1f, body: Float = 0f): Drawn? {
+        val key = "tv|$paper|$ink|$mode|$width|$sharp|$body|${source.hashCode()}|${source.length}"
         cache.get(key)?.let { return it }
         return withContext(worker) {
-            unpackOne(NativeRender.themedPicture(source, paper, ink, mode == "monochrome", width.toFloat(), density * sharp))
+            unpackOne(NativeRender.themedPicture(source, paper, ink, mode == "monochrome", width.toFloat(), density * sharp, body))
                 ?.also { keep(key, it) }
         }
     }
 
     /** An SVG file, [themedVector]. */
-    suspend fun themedImage(paper: Int, ink: Int, mode: String, width: Int, open: () -> InputStream, sharp: Float = 1f): Drawn? {
+    suspend fun themedImage(paper: Int, ink: Int, mode: String, width: Int, open: () -> InputStream, sharp: Float = 1f, body: Float = 0f): Drawn? {
         val text = withContext(worker) { open().use { it.readBytes().toString(Charsets.UTF_8) } }
-        return themedVector(text, paper, ink, mode, width, sharp)
+        return themedVector(text, paper, ink, mode, width, sharp, body)
     }
 
     /**
@@ -194,7 +194,7 @@ internal object Pictures {
      * zoomed in: the SVG and the recolouring of its pixels, if any.
      */
     suspend fun viewerSvg(svg: String, maxSide: Int, adapt: ((Bitmap) -> Bitmap)?): ViewerContent? = withContext(worker) {
-        val drawn = unpackOne(NativeRender.picture(svg, false, false, maxSide.toFloat(), 8f)) ?: return@withContext null
+        val drawn = unpackOne(NativeRender.picture(svg, false, false, maxSide.toFloat(), 8f, 0f)) ?: return@withContext null
         val bitmap = adapt?.let { runCatching { it(drawn.bitmap) }.getOrNull() } ?: drawn.bitmap
         ViewerContent.Still(bitmap, ViewerSharpen(svg, adapt))
     }
@@ -221,13 +221,13 @@ internal object Pictures {
     }
 
     /** A note picture, decoded no larger than [width] pixels across. */
-    suspend fun image(key: String, width: Int, svg: Boolean, open: () -> InputStream): Drawn? {
-        val sized = "i|$width|$key"
+    suspend fun image(key: String, width: Int, svg: Boolean, body: Float = 0f, open: () -> InputStream): Drawn? {
+        val sized = "i|$width|${if (svg) body else 0f}|$key"
         cache.get(sized)?.let { return it }
         return withContext(worker) {
             val drawn = if (svg) {
                 val text = open().use { it.readBytes().toString(Charsets.UTF_8) }
-                unpack(NativeRender.picture(text, false, false, width.toFloat(), density)).firstOrNull()
+                unpack(NativeRender.picture(text, false, false, width.toFloat(), density, body)).firstOrNull()
             } else {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 open().use { BitmapFactory.decodeStream(it, null, bounds) }
