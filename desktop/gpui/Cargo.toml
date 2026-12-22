@@ -74,6 +74,8 @@ gpui_platform_linux = "0.3.0"
 # Vendored for `Primitive::Backdrop` (backdrop blur), which gpui 0.3.0 lacks.
 [patch.crates-io]
 gpui = { path = "vendor/gpui" }
+# Vendored so idle pool threads end instead of waking twice a second.
+blocking = { path = "vendor/blocking" }
 gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
 # Vendored for dragging a tab between windows on Wayland (`tab_drag`).

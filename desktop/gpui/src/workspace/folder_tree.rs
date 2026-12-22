@@ -4,9 +4,9 @@
 //! `native-gtk-folders.json`), the filter with its ranking and marked
 //! letters, and the open note revealed.
 //!
-//! GTK watches folders with `GFileMonitor`. No file-watcher crate is in
-//! Cargo.lock, so while the list shows, the walked folders' times are
-//! checked every two seconds (off the UI thread) and a change rescans.
+//! GTK watches folders with `GFileMonitor`; `crate::watch` does on Linux.
+//! Elsewhere the walked folders' times are checked every two seconds while
+//! the list shows, and a change rescans.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -362,6 +362,7 @@ impl Workspace {
                 }
                 let same = this.files.scan.as_ref().is_some_and(|old| old.nodes == found.nodes && old.error == found.error);
                 this.files.scan = Some(Rc::new(found));
+                this.follow_folder(cx);
                 if !same {
                     cx.notify();
                 }
@@ -374,19 +375,48 @@ impl Workspace {
     pub(super) fn watch_folder(&mut self, cx: &mut Context<Self>) {
         self.files.scan = None;
         self.files.revealed = None;
+        self.files.watch = None;
         self.rescan_folder(cx);
-        self.files.watch = Some(cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
-            let Ok(watched) = this.update(cx, |this, _| {
-                let listed = this.sidebar && this.sidebar_tab == SidebarTab::Folder;
-                this.files.scan.clone().filter(|_| listed).map(|scan| scan.watched.clone())
-            }) else {
-                break;
-            };
-            let Some(watched) = watched else { continue };
-            let changed = cx.background_executor().spawn(async move { watched.iter().any(|(folder, stamp)| modified(folder) != *stamp) }).await;
-            if changed && this.update(cx, |this, cx| this.rescan_folder(cx)).is_err() {
-                break;
+    }
+
+    /// Walk the folder again when something in the walked folders changes.
+    /// Started after each walk, which says which folders those are.
+    fn follow_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(watched) = self.files.scan.as_ref().map(|scan| scan.watched.clone()) else { return };
+        let changes = crate::watch::folders(watched.iter().map(|(folder, _)| folder.as_path()));
+        self.files.watch = Some(cx.spawn(async move |this, cx| {
+            let mut changes = changes;
+            loop {
+                // Announced where the platform can; else looked for, less often
+                // while Reze is not the active app.
+                match &mut changes {
+                    Some(follow) => {
+                        let stale = watched.iter().any(|(folder, stamp)| modified(folder) != *stamp);
+                        if !stale {
+                            if !follow.next().await {
+                                changes = None;
+                                continue;
+                            }
+                            cx.background_executor().timer(crate::watch::SETTLE).await;
+                            follow.drain();
+                        }
+                    }
+                    None => {
+                        let Ok(delay) = this.update(cx, |_, cx| crate::watch::poll_delay(Duration::from_secs(2), cx)) else { return };
+                        cx.background_executor().timer(delay).await;
+                        let Ok(listed) = this.update(cx, |this, _| this.sidebar && this.sidebar_tab == SidebarTab::Folder) else { return };
+                        if !listed {
+                            continue;
+                        }
+                    }
+                }
+                let folders = watched.clone();
+                let changed = cx.background_executor().spawn(async move { folders.iter().any(|(folder, stamp)| modified(folder) != *stamp) }).await;
+                if changed {
+                    // The new walk starts its own watch.
+                    let _ = this.update(cx, |this, cx| this.rescan_folder(cx));
+                    return;
+                }
             }
         }));
     }

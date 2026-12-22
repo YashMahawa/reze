@@ -652,14 +652,37 @@ impl NoteView {
     /// GTK's check_disk, once a second: a note another program changed
     /// reloads when it has no unsaved edits; with edits, the conflict banner
     /// offers "Reload from disk" or "Keep mine" and stays until one is chosen.
-    /// Each tick costs one `stat`: the file is read and hashed only when its
-    /// size or time moved (`note::Disk::changed`). GTK is told by a
-    /// `GFileMonitor` instead; no file-watcher crate is in Cargo.lock, so
-    /// this stays a poll until one is added.
+    /// Hear of changes others make (GTK's `GFileMonitor`); where none are
+    /// announced, look every second (every five while Reze is not active).
+    /// A look costs one `stat`: the file is read and hashed only when its
+    /// size or time moved (`note::Disk::changed`).
     fn watch_disk(&mut self, cx: &mut Context<Self>) {
-        self._disk_watch = Some(cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_millis(1000)).await;
-            let Ok(()) = this.update(cx, |view, cx| view.check_disk(cx)) else { break };
+        let changes = self.path.as_deref().and_then(crate::watch::file);
+        if self.path.is_none() {
+            self._disk_watch = None;
+            return;
+        }
+        self._disk_watch = Some(cx.spawn(async move |this, cx| {
+            if let Some(mut changes) = changes {
+                // Anything written between the load and the watch.
+                if this.update(cx, |view, cx| view.check_disk(cx)).is_err() {
+                    return;
+                }
+                while changes.next().await {
+                    cx.background_executor().timer(crate::watch::SETTLE).await;
+                    changes.drain();
+                    if this.update(cx, |view, cx| view.check_disk(cx)).is_err() {
+                        return;
+                    }
+                }
+            }
+            loop {
+                let Ok(delay) = this.update(cx, |_, cx| crate::watch::poll_delay(Duration::from_millis(1000), cx)) else { return };
+                cx.background_executor().timer(delay).await;
+                if this.update(cx, |view, cx| view.check_disk(cx)).is_err() {
+                    return;
+                }
+            }
         }));
     }
 
@@ -1989,6 +2012,7 @@ impl NoteView {
         result?;
         self.saved_text = self.text.clone();
         self.disk = crate::note::Disk::read(&path);
+        self.watch_disk(cx);
         crate::recent::remember(&path);
         cx.emit(NoteEvent::Saved);
         cx.notify();
@@ -2018,6 +2042,7 @@ impl NoteView {
         self.conflict = None;
         self.autosave = None;
         self.disk = crate::note::Disk::read(&path);
+        self.watch_disk(cx);
         crate::recent::remember(&path);
         cx.emit(NoteEvent::Saved);
         cx.notify();

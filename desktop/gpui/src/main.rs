@@ -83,6 +83,7 @@ mod toast;
 mod tooltip;
 mod updater;
 mod viewer;
+mod watch;
 mod zoom;
 mod zoom_preview;
 mod http;
