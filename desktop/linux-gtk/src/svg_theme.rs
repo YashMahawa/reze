@@ -614,6 +614,8 @@ impl Check {
 /// Change only the labels that cannot be read where they sit: every shape
 /// keeps its fill, and a label at 4.5:1 or better keeps its colour. Callers
 /// take the `<text>` elements from the result.
+// The GPUI app uses this; GTK draws Mermaid without the pass.
+#[allow(dead_code)]
 pub(super) fn readable_labels(source: &str, paper: [u8; 3], ink: [u8; 3]) -> Option<String> {
     recolour(source, paper, ink, false, true).map(|(svg, _)| svg)
 }
