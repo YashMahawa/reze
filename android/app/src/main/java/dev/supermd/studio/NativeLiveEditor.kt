@@ -107,9 +107,12 @@ internal class NativeLiveEditor(
     /** Which of [calloutCards] are fenced code: the surface, no edge or bar. */
     private var codeCards: Set<Int> = emptySet()
     /** [fencedBlocks] of the text [parsed] came from: scanned once per parse, not per restyle. */
-    private var fenceCache: Pair<Parsed, List<IntRange>>? = null
+    private var fenceCache: Triple<Parsed, Int, List<IntRange>>? = null
+    // By length too: while a long note is still arriving the text is shorter
+    // than what was parsed, and ranges from the whole note reach past its end.
     private fun fencesFor(layout: Parsed, source: String): List<IntRange> =
-        fenceCache?.takeIf { it.first === layout }?.second ?: fencedBlocks(source).also { fenceCache = layout to it }
+        fenceCache?.takeIf { it.first === layout && it.second == source.length }?.third
+            ?: fencedBlocks(source).also { fenceCache = Triple(layout, source.length, it) }
     /** The text range currently styled: the screen and a margin either side. */
     private var window = 0 until 0
 
