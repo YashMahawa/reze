@@ -8,12 +8,11 @@
 //! deltas of the last `HISTORY` summed over the time they span
 //! (`scroll_history_finish`).
 //!
-//! Lift-off itself: gpui 0.3 on Wayland drops `wl_pointer.axis_stop`, so
-//! every touchpad event arrives as `TouchPhase::Moved`. A stream of pixel
-//! deltas that pauses for `LIFT_GAP` has ended (libinput sends nothing
-//! while the fingers rest, so a pause after slowing down leaves too little
-//! velocity to glide). Where the platform reports `TouchPhase::Ended`, that
-//! ends it at once.
+//! Lift-off itself: the vendored Wayland platform reports
+//! `TouchPhase::Ended` for `wl_pointer.axis_stop`, which ends it at once.
+//! Elsewhere (X11) every event is `Moved`, and a stream of pixel deltas that
+//! pauses for `LIFT_GAP` has ended (libinput sends nothing while the fingers
+//! rest, so a pause after slowing down leaves too little velocity to glide).
 
 use std::time::{Duration, Instant};
 

@@ -403,6 +403,10 @@ pub(crate) struct WaylandClientState {
     vertical_modifier: f32,
     horizontal_modifier: f32,
     scroll_event_received: bool,
+    /// Reze: fingers are on the touchpad, scrolling, and whether they just
+    /// lifted (`wl_pointer.axis_stop`, which upstream drops).
+    finger_scrolling: bool,
+    finger_lifted: bool,
     enter_token: Option<()>,
     button_pressed: Option<MouseButton>,
     mouse_focused_window: Option<WaylandWindowStatePtr>,
@@ -1125,6 +1129,8 @@ impl WaylandConnection {
             },
             capslock: Capslock { on: false },
             scroll_event_received: false,
+            finger_scrolling: false,
+            finger_lifted: false,
             axis_source: AxisSource::Wheel,
             mouse_location: None,
             continuous_scroll_delta: None,
@@ -2634,6 +2640,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
             }
 
             // Axis Events
+            wl_pointer::Event::AxisStop { .. } => {
+                state.finger_lifted |= state.finger_scrolling;
+            }
             wl_pointer::Event::AxisSource {
                 axis_source: WEnum::Value(axis_source),
             } => {
@@ -2728,34 +2737,46 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 }
             }
             wl_pointer::Event::Frame => {
+                let mut inputs = Vec::new();
+                let window = state.mouse_focused_window.clone();
                 if state.scroll_event_received {
                     state.scroll_event_received = false;
                     let continuous = state.continuous_scroll_delta.take();
                     let discrete = state.discrete_scroll_delta.take();
-                    if let Some(continuous) = continuous {
-                        if let Some(window) = state.mouse_focused_window.clone() {
-                            let input = PlatformInput::Scroll(ScrollEvent {
-                                position: state.mouse_location.unwrap(),
-                                delta: ScrollDelta::Pixels(continuous),
-                                modifiers: state.modifiers,
-                                touch_phase: TouchPhase::Moved,
-                                source: ScrollSource::Pointer,
-                            });
-                            drop(state);
-                            window.handle_input(input);
-                        }
-                    } else if let Some(discrete) = discrete
-                        && let Some(window) = state.mouse_focused_window.clone()
-                    {
-                        let input = PlatformInput::Scroll(ScrollEvent {
-                            position: state.mouse_location.unwrap(),
-                            delta: ScrollDelta::Lines(discrete),
+                    let delta = match (continuous, discrete) {
+                        (Some(continuous), _) => Some(ScrollDelta::Pixels(continuous)),
+                        (None, Some(discrete)) => Some(ScrollDelta::Lines(discrete)),
+                        _ => None,
+                    };
+                    if let (Some(delta), Some(position)) = (delta, state.mouse_location) {
+                        let finger = state.axis_source == AxisSource::Finger;
+                        let started = finger && !state.finger_scrolling;
+                        state.finger_scrolling = finger;
+                        inputs.push(ScrollEvent {
+                            position,
+                            delta,
                             modifiers: state.modifiers,
-                            touch_phase: TouchPhase::Moved,
+                            touch_phase: if started { TouchPhase::Started } else { TouchPhase::Moved },
                             source: ScrollSource::Pointer,
                         });
-                        drop(state);
-                        window.handle_input(input);
+                    }
+                }
+                if std::mem::take(&mut state.finger_lifted) {
+                    state.finger_scrolling = false;
+                    if let Some(position) = state.mouse_location {
+                        inputs.push(ScrollEvent {
+                            position,
+                            delta: ScrollDelta::Pixels(point(px(0.0), px(0.0))),
+                            modifiers: state.modifiers,
+                            touch_phase: TouchPhase::Ended,
+                            source: ScrollSource::Pointer,
+                        });
+                    }
+                }
+                drop(state);
+                if let Some(window) = window {
+                    for input in inputs {
+                        window.handle_input(PlatformInput::Scroll(input));
                     }
                 }
             }

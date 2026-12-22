@@ -441,6 +441,10 @@ pub struct NoteView {
     deck_slide: Option<decks::Slide>,
     /// When the swipe that last turned a deck was last heard.
     swipe_spent: Option<std::time::Instant>,
+    /// When the current gesture last scrolled the page rather than a deck.
+    page_swipe: Option<std::time::Instant>,
+    /// Touch gestures report their start and end here.
+    scroll_lifts: bool,
     /// Where notes are looked up from (the window's folder).
     pub workspace_root: Option<PathBuf>,
     autosave: Option<Task<()>>,
@@ -600,6 +604,8 @@ impl NoteView {
             active_deck: None,
             deck_slide: None,
             swipe_spent: None,
+            page_swipe: None,
+            scroll_lifts: false,
             workspace_root: None,
             autosave: None,
             disk: None,

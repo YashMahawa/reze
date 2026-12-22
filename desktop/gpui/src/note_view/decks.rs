@@ -166,6 +166,8 @@ struct Drag {
     count: usize,
     offset: f32,
     speed: f32,
+    /// The platform says when a gesture ends (it has sent `Started`).
+    lifts: bool,
 }
 
 fn rubber(distance: f32) -> f32 {
@@ -234,13 +236,24 @@ impl NoteView {
 
     pub(super) fn slide(&mut self, kind: PaneKind, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
         let ScrollDelta::Pixels(delta) = event.delta else { return false };
-        if event.touch_phase == TouchPhase::Started && self.deck_slide.as_ref().is_some_and(|s| s.drag.is_some()) {
-            self.deck_slide = None;
+        if event.touch_phase == TouchPhase::Started {
+            self.page_swipe = None;
+            self.scroll_lifts = true;
+            if self.deck_slide.as_ref().is_some_and(|s| s.drag.is_some()) {
+                self.deck_slide = None;
+            }
         }
         let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
         let now = Instant::now();
         if !self.deck_slide.as_ref().is_some_and(|s| s.drag.is_some()) {
-            if dx.abs() <= dy.abs() * 1.5 || !(kind == PaneKind::Reader || self.mode == Mode::Live) { return false; }
+            // One gesture, one axis: once it has scrolled the page, a sideways
+            // wobble must not catch a deck under the fingers.
+            if same_swipe(self.page_swipe, now) || dx.abs() <= dy.abs() * 1.5 || !(kind == PaneKind::Reader || self.mode == Mode::Live) {
+                if dy != 0.0 {
+                    self.page_swipe = Some(now);
+                }
+                return false;
+            }
             // What is left of a swipe that already turned: macOS sends its
             // momentum on well after the slide has settled.
             if event.touch_phase != TouchPhase::Started && same_swipe(self.swipe_spent, now) {
@@ -256,7 +269,7 @@ impl NoteView {
             self.deck_slide = Some(Slide {
                 pane: kind, deck, revision: self.revision,
                 position, velocity: 0.0, target: current, last: Some(now),
-                drag: Some(Drag { current, count, offset: (position - current as f32).clamp(-1.0, 1.0), speed: 0.0 }),
+                drag: Some(Drag { current, count, offset: (position - current as f32).clamp(-1.0, 1.0), speed: 0.0, lifts: self.scroll_lifts }),
             });
         }
         let Some(mut slide) = self.deck_slide.take() else { return false };
@@ -311,8 +324,13 @@ impl NoteView {
             return;
         }
         if slide.revision != self.revision { return; }
-        if slide.drag.is_some() {
-            if slide.last.is_some_and(|last| last.elapsed() >= Duration::from_millis(140)) {
+        if let Some(lifts) = slide.drag.as_ref().map(|drag| drag.lifts) {
+            // Where the lift is reported (Linux), fingers may rest mid-swipe;
+            // the long wait only catches a lift that never came.
+            let patience = Duration::from_millis(if lifts && cfg!(target_os = "linux") { 3000 } else { 140 });
+            if slide.last.is_some_and(|last| last.elapsed() >= patience) {
+                // The rest of this stream must not turn a second step.
+                self.swipe_spent = Some(Instant::now());
                 self.release(slide, cx);
             } else {
                 self.deck_slide = Some(slide);
