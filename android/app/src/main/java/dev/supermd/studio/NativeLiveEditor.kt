@@ -100,6 +100,9 @@ internal class NativeLiveEditor(
         val colour = cardAccents[card.first] ?: return look
         return look.copy(accent = colour, tint = (colour and 0x00ffffff) or (0x14 shl 24))
     }
+    /** Foldable callouts by their card's start: whether each is open. */
+    private var foldable: Map<Int, Boolean> = emptyMap()
+    private val toggled = HashSet<Int>()
     /** Offsets of the headings Read draws a rule under. */
     private var ruleLines: List<Int> = emptyList()
     /** Which of [calloutCards] are plain quotes: Read's quiet card, in the muted ink. */
@@ -277,6 +280,8 @@ internal class NativeLiveEditor(
     private fun sized(key: String): Sized? = sizes[key] ?: Pictures.cached(key)?.let { remember(key, it) }
     private fun remember(key: String, drawn: Drawn) =
         Sized(key, drawn.bitmap.width, drawn.bitmap.height, drawn.baseline).also { sizes[key] = it }
+    /** Pictures that could not be drawn: shown as Read shows them, never retried. */
+    private val failed = HashSet<String>()
     private var redraw: Job? = null
     private val redrawMissing = Runnable {
         val owner = findViewTreeLifecycleOwner() ?: return@Runnable
@@ -336,16 +341,20 @@ internal class NativeLiveEditor(
         fun want(span: LiveMark, start: Int, end: Int) { wanted[span.key + "@$start:$end"] = Triple(span, start, end) }
         val density = resources.displayMetrics.density
         val leading = kotlin.math.round(lineSpacingExtra).toInt()
+        val decked = !sourceMode && deckViews != null && parent is android.view.ViewGroup
+        val made = if (decked) cardsFor(layout, source) else null
+        val codeViews = made?.blocks?.filterNot { onCaretLine(it.start, it.end) }.orEmpty()
+        fun viewed(at: Int) = codeViews.any { at >= it.start && at < it.end }
         // Replacement spans (pictures, rules) win over markers inside them.
         val drawnRanges = ArrayList<IntRange>()
         // A callout's lines are one card, as GTK draws it: rounded and outlined.
         // Drawn in onDraw, a little wider than the text column, so its text
         // has room on both sides (a span can only indent the leading side).
         val cards = ArrayList<IntRange>()
-        val rules = if (sourceMode) emptyList() else layout.styles.filter { it.kind == "headingRule" }
+        val rules = if (sourceMode) emptyList() else layout.styles.filter { it.kind == "headingRule" && !viewed(it.start) }
         val plain = HashSet<Int>()
         if (!sourceMode) {
-            val bands = layout.styles.filter { it.kind == "callout" || it.kind == "quoteCard" }.sortedBy { it.start }
+            val bands = layout.styles.filter { (it.kind == "callout" || it.kind == "quoteCard") && !viewed(it.start) }.sortedBy { it.start }
             var first = -1; var last = -1; var quiet = false
             fun card() { if (first >= 0 && valid(first, last)) { if (quiet) plain += first; cards += first until last } }
             bands.forEach { band ->
@@ -354,10 +363,6 @@ internal class NativeLiveEditor(
             }
             card()
         }
-        val decked = !sourceMode && deckViews != null && parent is android.view.ViewGroup
-        val made = if (decked) cardsFor(layout, source) else null
-        val codeViews = made?.fences?.filterNot { onCaretLine(it.start, it.end) }.orEmpty()
-        fun viewed(at: Int) = codeViews.any { at >= it.start && at < it.end }
         // Fenced code is one card too, as GTK's Live and Read draw it.
         val codes = HashSet<Int>()
         // A step deck's card is drawn here with the other cards; its span
@@ -377,6 +382,29 @@ internal class NativeLiveEditor(
             val language = fenceLanguage(source.substring(fence.first, opening))
             language in CARDLESS_FENCES && pictured.any { it.start <= fence.last && fence.first < it.end }
         }
+        // `[!kind]-` starts folded and `[!kind]+` open; the title folds it, as in Read.
+        val folds = HashMap<Int, Boolean>()
+        for (index in cards.indices) {
+            val card = cards[index]
+            if (card.first in plain) continue
+            val lineEnd = source.indexOf('\n', card.first).let { if (it < 0) source.length else it }
+            val marker = source.indexOf("[!", card.first).takeIf { it in card.first until lineEnd } ?: continue
+            val close = source.indexOf(']', marker).takeIf { it in marker until lineEnd - 1 } ?: continue
+            val sign = source[close + 1]
+            if (sign != '-' && sign != '+') continue
+            val open = (sign == '+') != (card.first in toggled)
+            folds[card.first] = open
+            if (!open && lineEnd < card.last && !onCaretLine(card.first, card.last)) {
+                drawnRanges += lineEnd + 1 until card.last + 1
+                var cursor = lineEnd + 1
+                while (cursor <= card.last) {
+                    val next = source.indexOf('\n', cursor).let { if (it < 0 || it > card.last) card.last + 1 else it }
+                    if (next > cursor) want(Hidden(fold = true, extra = leading), cursor, next)
+                    cursor = next + 1
+                }
+            }
+        }
+        if (folds != foldable) { foldable = folds; invalidate() }
         fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) { codes += fence.first; cards += fence } }
         // Each callout in its type's colour, as Read and the desktops draw it.
         val accents = HashMap<Int, Int>()
@@ -427,6 +455,8 @@ internal class NativeLiveEditor(
         }
         // The blank line beside a heading is already part of Read's margin.
         val blank = textSize * 0.8f
+        var headingEnd = -1
+        var headingGap = 0
         layout.styles.forEach { item ->
             if (!valid(item.start, item.end) || viewed(item.start)) return@forEach
             if (!sourceMode && item.kind == "heading") {
@@ -437,24 +467,40 @@ internal class NativeLiveEditor(
                 val below = ((own * floatArrayOf(0.67f, 0.83f, 1f, 1.33f, 1.67f, 2.33f)[level] - blank).coerceAtLeast(0f) + if (ruled) own * 0.36f else 0f).toInt()
                 val lineStart = source.lastIndexOf('\n', item.start) + 1
                 val lineEnd = source.indexOf('\n', item.start).let { if (it < 0) source.length else it }
-                if (lineEnd > lineStart) want(CardPad(above, below), lineStart, lineEnd)
+                // Under a heading the two margins collapse to the larger, as in Read.
+                val follows = headingEnd in 0..lineStart && source.substring(headingEnd, lineStart).isBlank()
+                if (lineEnd > lineStart) want(CardPad(if (follows) (above - headingGap).coerceAtLeast(0) else above, below), lineStart, lineEnd)
+                headingEnd = lineEnd; headingGap = below
             }
             if (sourceMode) {
                 if (item.kind in SOURCE_STYLES) want(SourceStyle(item.kind, item.a, look), item.start, item.end)
                 return@forEach
             }
             when (item.kind) {
-                // A task's box stands where its bullet would, so no bullet is drawn for it.
+                // As Read: the marker hangs in a column 1.5 em wide, one per level.
                 "list" -> {
                     val task = taskAfterMarker(source, item.start)
-                    val margin = (item.a * 22 * density).toInt()
-                    // A bullet task's box is centred where its bullet would be, as in Read.
-                    val boxed = task >= 0 && item.b == 0 && !onCaretLine(item.start, item.start)
-                    want(Indent(item.a, if (boxed) maxOf(0, margin - (0.55f * textSize + TaskBoxGeometry.size(textSize) / 2).toInt()) else margin, look,
-                        bullet = item.b == 0 && task < 0), item.start, item.end)
+                    val step = (textSize * 1.5f).toInt()
+                    val outer = (item.a - 1).coerceAtLeast(0) * step
+                    val numbered = item.b != 0
+                    val boxed = !numbered && task >= 0 && !onCaretLine(item.start, item.start)
+                    val bullet = !numbered && task < 0
+                    val first = if (boxed || numbered) outer else outer + step
+                    want(Indent(item.a, first, look, bullet = bullet, rest = outer + step, column = step), item.start, item.end)
                     want(CardPad((4 * density).toInt(), 0), item.start, item.end)
+                    // `1. ` takes the column, so the item's text lines up.
+                    if (numbered && !onCaretLine(item.start, item.start)) {
+                        var mark = item.start
+                        while (mark < item.end && source[mark].isWhitespace()) mark++
+                        var end = mark
+                        while (end < item.end && source[end].isDigit()) end++
+                        if (end < item.end && (source[end] == '.' || source[end] == ')')) {
+                            val after = if (end + 1 < source.length && source[end + 1] == ' ') end + 2 else end + 1
+                            want(Number(source.substring(mark, end + 1), step), mark, after)
+                        }
+                    }
                     // A numbered task keeps its number; its brackets become the box.
-                    if (task >= 0 && item.b != 0 && !onCaretLine(item.start, item.start)) {
+                    if (task >= 0 && numbered && !onCaretLine(item.start, item.start)) {
                         val checked = source[task + 1] != ' '
                         want(TaskMark(checked, look), task, task + 4)
                         val lineEnd = source.indexOf('\n', task + 4).let { if (it < 0) source.length else it }
@@ -501,9 +547,9 @@ internal class NativeLiveEditor(
         codeViews.forEach { card ->
             if (!near(card.start, card.end)) return@forEach
             val firstBreak = source.indexOf('\n', card.start)
-            val block = card.deck as String
-            val lines = block.count { it == '\n' } - 1
-            val height = deckHeights[card.key] ?: (68 * density + lines * textSize * 1.3f).toInt()
+            val height = deckHeights[card.key] ?: card.deck.let {
+                if (it is String) (68 * density + (it.count { c -> c == '\n' } - 1) * textSize * 1.3f).toInt() else (textSize * 6).toInt()
+            }
             val space = DeckSpace(card.key, height, column + endExtra())
             want(space, card.start, firstBreak)
             deckSpans[card.key] = space
@@ -535,7 +581,14 @@ internal class NativeLiveEditor(
                 // While a theme or width change draws it again, the last one stays,
                 // so the page neither shows source nor changes height.
                 val content = "${element.kind}|${element.data.optString(3)}"
-                val drawn = sized(pictureKey(element))?.also { shown[content] = it } ?: shown[content] ?: return@forEach
+                val drawn = sized(pictureKey(element))?.also { shown[content] = it } ?: shown[content]
+                if (drawn == null) {
+                    // A picture that will not load shows its description, as Read.
+                    if (element.kind != "image" || pictureKey(element) !in failed) return@forEach
+                    want(AltText(element.data.optString(4).ifBlank { element.data.getString(3) }, look), element.start, firstBreak)
+                    drawnRanges += element.start until element.end
+                    return@forEach
+                }
                 // Inside a list, quote or card the line starts further in: the
                 // picture fits what is left, as in Read, never past the edge.
                 val inset = wanted.values.sumOf { (span, start, end) ->
@@ -564,6 +617,22 @@ internal class NativeLiveEditor(
             val listOrQuote = (mark == '-' || mark == '+' || mark == '*' || mark == '>' || mark.isDigit()) &&
                 !source.startsWith("---", item.start) && !source.startsWith("***", item.start)
             return if (listOrQuote) caret < item.end && caretEnd >= item.start else onCaretLine(item.start, item.end)
+        }
+        // A callout's title stands off its body, as in Read.
+        layout.styles.forEach { item ->
+            if (sourceMode || item.kind != "calloutTitle" || !valid(item.start, item.end)) return@forEach
+            val lineStart = source.lastIndexOf('\n', item.start) + 1
+            val lineEnd = source.indexOf('\n', item.start).let { if (it < 0) source.length else it }
+            want(CardPad(0, (textSize * 0.4f).toInt()), lineStart, lineEnd)
+        }
+        // `[^1]` reads as `[1]`, a reference in the link colour.
+        if (!sourceMode) FOOTNOTE.findAll(source.substring(region.first, region.last.coerceAtMost(source.length))).forEach { match ->
+            val start = region.first + match.range.first
+            val end = region.first + match.range.last + 1
+            if (onCaretLine(start, end) || viewed(start) || inFence(start)) return@forEach
+            want(Hidden(), start + 1, start + 2)
+            if (end < source.length && source[end] == ':' && (start == 0 || source[start - 1] == '\n')) want(Hidden(), end, end + 1)
+            else want(Faint(look.accent), start, end)
         }
         layout.markers.forEach { item ->
             if (sourceMode) { if (valid(item.start, item.end)) want(Faint(sourceInk(look.dark).marker), item.start, item.end) }
@@ -820,10 +889,51 @@ internal class NativeLiveEditor(
             canvas.drawPath(path, cardPaint)
             cardPaint.style = Paint.Style.FILL
             cardPaint.color = if (quiet) (ink and 0x00ffffff) or (0x80 shl 24) else ink
+            foldable[card.first]?.let { open ->
+                // Read's chevron at the title's right, turned over when open.
+                val line = layout.getLineForOffset(card.first)
+                val cy = totalPaddingTop + layout.getLineBaseline(line) - textSize * 0.35f
+                val cx = right - 24 * density
+                val size = 5 * density
+                val turn = if (open) -1 else 1
+                val chevron = android.graphics.Path().apply {
+                    moveTo(cx - size, cy - turn * size / 2); lineTo(cx, cy + turn * size / 2); lineTo(cx + size, cy - turn * size / 2)
+                }
+                cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = 2 * density
+                cardPaint.color = ink
+                canvas.drawPath(chevron, cardPaint)
+                cardPaint.style = Paint.Style.FILL
+                cardPaint.color = ink
+            }
             val inset = 12 * density
             if (bottom - top > 2 * inset) canvas.drawRoundRect(left, top + inset, left + 4 * density, bottom - inset, 2 * density, 2 * density, cardPaint)
         }
         cardPaint.color = previous
+    }
+
+    private val codeMetrics = Paint.FontMetrics()
+    private fun drawInlineCode(canvas: Canvas) {
+        val layout = layout ?: return
+        val content = text ?: return
+        if (sourceMode) return
+        val visible = visibleRange() ?: return
+        val spans = content.getSpans(visible.first, visible.last, Style::class.java)
+        if (spans.isEmpty()) return
+        paint.getFontMetrics(codeMetrics)
+        cardPaint.style = Paint.Style.FILL
+        cardPaint.color = look.surface
+        spans.forEach { span ->
+            if (span.kind != "code" || span.level != 0) return@forEach
+            val start = content.getSpanStart(span); val end = content.getSpanEnd(span)
+            val first = layout.getLineForOffset(start); val last = layout.getLineForOffset(end)
+            for (line in first..last) {
+                val from = if (line == first) layout.getPrimaryHorizontal(start) else layout.getLineLeft(line)
+                val to = if (line == last) layout.getPrimaryHorizontal(end) else layout.getLineRight(line)
+                val baseline = totalPaddingTop + layout.getLineBaseline(line)
+                canvas.drawRect(totalPaddingLeft + minOf(from, to), baseline + codeMetrics.ascent,
+                    totalPaddingLeft + maxOf(from, to), baseline + codeMetrics.descent, cardPaint)
+            }
+        }
     }
 
     private fun drawHeadingRules(canvas: Canvas) {
@@ -850,6 +960,7 @@ internal class NativeLiveEditor(
     override fun onDraw(canvas: Canvas) {
         drawCalloutCards(canvas)
         drawHeadingRules(canvas)
+        drawInlineCode(canvas)
         super.onDraw(canvas)
         if (!showLineNumbers) return
         val layout = layout ?: return
@@ -1028,6 +1139,8 @@ internal class NativeLiveEditor(
                         startEditing(event.x, event.y, select = !sourceMode)
                         return true
                     }
+                    // A tap on a foldable callout's title opens or closes it.
+                    if (foldAtTap(event.x, event.y)) { lastTap = 0L; return true }
                     // A tap on a task's box ticks it, as in Read.
                     if (tickTaskAt(event.x, event.y)) { lastTap = 0L; return true }
                     lastTap = event.eventTime; lastTapX = event.x; lastTapY = event.y
@@ -1063,14 +1176,17 @@ internal class NativeLiveEditor(
     private val deckHeights = HashMap<String, Int>()
     private val deckSpans = HashMap<String, DeckSpace>()
     private var cards_: List<Card> = emptyList()
-    private class Cards(val of: Map<Element, Card>, val fences: List<Card>)
+    /** [blocks]: cards standing for whole source blocks (code, `<details>`, front matter). */
+    private class Cards(val of: Map<Element, Card>, val blocks: List<Card>)
     private var cardCache: Triple<Parsed, String, Cards>? = null
+    private var cardFailures = 0
     private var deckPass = false
     private val nextDeck = Runnable { deckPass = false; syncDecks() }
 
     /** Keys count equal cards in document order, so a card keeps its key wherever the styled window is. */
     private fun cardsFor(layout: Parsed, source: String): Cards {
-        cardCache?.let { if (it.first === layout && it.second == source) return it.third }
+        cardCache?.let { if (it.first === layout && it.second == source && cardFailures == failed.size) return it.third }
+        cardFailures = failed.size
         val seen = HashMap<String, Int>()
         val out = java.util.IdentityHashMap<Element, Card>()
         layout.elements.forEach { element ->
@@ -1082,20 +1198,33 @@ internal class NativeLiveEditor(
             val index = seen.merge(hash, 1, Int::plus)!!
             out[element] = Card("$hash:$index", deck, element.start, element.end)
         }
-        // Code blocks (and charts) are Read's own card too, with its header
-        // (fold, run, copy). Only fences at the margin: a card spans the column.
-        val fences = fencesFor(layout, source).mapNotNull { fence ->
-            if (!source.startsWith("```", fence.first) && !source.startsWith("~~~", fence.first)) return@mapNotNull null
+        val blocks = ArrayList<Card>()
+        fun block(deck: (String) -> Any?, start: Int, end: Int) {
+            if (blocks.any { start < it.end && it.start < end } || out.values.any { it.start < end && start < it.end }) return
+            val text = source.substring(start, end)
+            val made = deck(text) ?: return
+            val hash = text.hashCode().toString()
+            val index = seen.merge(hash, 1, Int::plus)!!
+            blocks += Card("$hash:$index", made, start, end)
+        }
+        // Front matter is Read's properties card, `<details>` its folding section.
+        layout.styles.firstOrNull { it.kind == "properties" && it.end <= source.length }?.let { item ->
+            block({ noteProperties(source)?.let(::PropertiesDeck) }, item.start, item.end)
+        }
+        detailsBlocks(source).forEach { range -> block({ DetailsDeck(it) }, range.first, range.last + 1) }
+        // Code blocks, charts and diagrams that could not be drawn are Read's
+        // card, with its header (fold, run, copy). Only fences at the margin:
+        // a card spans the column.
+        fencesFor(layout, source).forEach fences@{ fence ->
+            if (!source.startsWith("```", fence.first) && !source.startsWith("~~~", fence.first)) return@fences
             val end = fence.last + 1
             val opening = source.indexOf('\n', fence.first).let { if (it < 0 || it >= end) end else it }
-            if (opening >= end || fenceLanguage(source.substring(fence.first, opening)) in CARDLESS_FENCES) return@mapNotNull null
-            if (out.values.any { it.start <= fence.last && fence.first < it.end }) return@mapNotNull null
-            val block = source.substring(fence.first, end)
-            val hash = block.hashCode().toString()
-            val index = seen.merge(hash, 1, Int::plus)!!
-            Card("$hash:$index", block, fence.first, end)
+            if (opening >= end) return@fences
+            if (fenceLanguage(source.substring(fence.first, opening)) in CARDLESS_FENCES && layout.elements.any {
+                    it.kind == "diagram" && it.start <= fence.last && fence.first < it.end && pictureKey(it) !in failed }) return@fences
+            block({ it }, fence.first, end)
         }
-        return Cards(out, fences).also { cardCache = Triple(layout, source, it) }
+        return Cards(out, blocks).also { cardCache = Triple(layout, source, it) }
     }
 
     /**
@@ -1204,6 +1333,17 @@ internal class NativeLiveEditor(
         if (x < left - 8 * resources.displayMetrics.density || x > right) return false
         if (start + 1 >= content.length || content[start] != '[') return false
         content.replace(start + 1, start + 2, if (box.checked) " " else "x")
+        return true
+    }
+
+    private fun foldAtTap(x: Float, y: Float): Boolean {
+        val layout = layout ?: return false
+        if (foldable.isEmpty()) return false
+        val line = layout.getLineForVertical((y - totalPaddingTop + scrollY).toInt())
+        val from = layout.getLineStart(line); val to = layout.getLineEnd(line)
+        val card = foldable.keys.firstOrNull { it in from until to } ?: return false
+        if (!toggled.remove(card)) toggled += card
+        restyle(force = true)
         return true
     }
 
@@ -1325,7 +1465,7 @@ internal class NativeLiveEditor(
         val pending = layout.elements.filter {
             if (it.kind == "steps" || it.end <= window.first || it.start >= window.last) return@filter false
             val key = pictureKey(it)
-            Pictures.cached(key) == null && (key !in sizes || it.end > visible.first && it.start < visible.last)
+            key !in failed && Pictures.cached(key) == null && (key !in sizes || it.end > visible.first && it.start < visible.last)
         }
         if (pending.isEmpty()) return
         // Each restyle re-lays out every paragraph whose spans change, so
@@ -1380,7 +1520,8 @@ internal class NativeLiveEditor(
                     else Pictures.image(asset.fingerprint, column, svg, asset.open)
                         ?.let { Drawn(cssPixels(look.adapt(it.bitmap, svg), svg, column, density), it.baseline) }
                 }
-            }.getOrNull() } ?: return
+            }.getOrNull() }
+        if (drawn == null) { failed += pictureKey(element); return }
         Pictures.store(pictureKey(element), drawn)
         remember(pictureKey(element), drawn)
     }
@@ -1410,6 +1551,16 @@ internal class NativeLiveEditor(
                 color = look.ink
             })
         }
+    }
+
+    /** A picture's description where it could not be drawn. */
+    private class AltText(val alt: String, val look: LiveLook) : ReplacementSpan(), LiveMark, Tall {
+        override val key = "alt$alt${look.faint}"
+        private fun faint(paint: Paint) = TextPaint(paint).apply { textSize *= 0.9f; color = look.faint; isUnderlineText = false }
+        override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
+            kotlin.math.ceil(faint(paint).measureText(alt)).toInt()
+        override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) =
+            c.drawText(alt, x, y.toFloat(), faint(paint))
     }
 
     /** Room for a step card laid over the editor. */
@@ -1566,7 +1717,8 @@ internal class NativeLiveEditor(
                 "heading" -> if (source) paint.color = look.accent
                 "link" -> { paint.color = look.accent; paint.isUnderlineText = true }
                 "math", "calloutTitle" -> paint.color = look.accent
-                "code" -> if (level == 0) paint.bgColor = look.surface
+                // Inline code's tint is drawn in onDraw, as tall as the text
+                // only (a background colour fills the line and card padding).
                 "properties" -> paint.color = look.faint
             }
         }
@@ -1591,10 +1743,20 @@ internal class NativeLiveEditor(
         }
     }
 
+    /** A list number, in the marker column (wider numbers push the text along). */
+    private class Number(val label: String, val column: Int) : ReplacementSpan(), LiveMark {
+        override val key = "n$label:$column"
+        override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
+            maxOf(column.toFloat(), paint.measureText(label) + paint.textSize * 0.3f).toInt()
+        override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) =
+            c.drawText(label, x, y.toFloat(), paint)
+    }
+
     /** List nesting and quote bars; bullets come from the Markdown marker itself. */
-    private class Indent(val depth: Int, val margin: Int, val look: LiveLook, val bar: Boolean = false, val bullet: Boolean = false) : LeadingMarginSpan, LiveMark {
-        override val key = "i$depth$margin$bar$bullet${look.hashCode()}"
-        override fun getLeadingMargin(first: Boolean) = margin
+    private class Indent(val depth: Int, val margin: Int, val look: LiveLook, val bar: Boolean = false, val bullet: Boolean = false,
+                         val rest: Int = margin, val column: Int = 0) : LeadingMarginSpan, LiveMark {
+        override val key = "i$depth$margin:$rest$bar$bullet${look.hashCode()}"
+        override fun getLeadingMargin(first: Boolean) = if (first) margin else rest
         override fun drawLeadingMargin(c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,
                                        text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout?) {
             val color = p.color
@@ -1604,9 +1766,20 @@ internal class NativeLiveEditor(
                 val edge = x + dir * margin * 0.22f
                 c.drawRect(minOf(x.toFloat(), edge), top.toFloat(), maxOf(x.toFloat(), edge), bottom.toFloat(), p)
             } else if (bullet && first && text is Spanned && text.getSpans(start, minOf(end, start + depth * 4 + 2), Hidden::class.java).isNotEmpty()) {
-                // The "- " marker is hidden here, so draw the bullet in its place.
-                p.color = look.ink
-                c.drawCircle(x + dir * (margin - p.textSize * 0.55f), (top + baseline) / 2f + p.textSize * 0.12f, p.textSize * 0.16f, p)
+                // The "- " marker is hidden here, so Read's bullet for this
+                // depth (dot, ring, square) is drawn in its column.
+                val style = p.style; val width = p.strokeWidth; val aa = p.isAntiAlias
+                p.isAntiAlias = true
+                p.color = (look.ink and 0x00ffffff) or (0xd9 shl 24)
+                val cx = x + dir * (margin - column + p.textSize * 0.22f)
+                val cy = baseline - p.textSize * 0.3f
+                val r = p.textSize * 0.15f
+                when (depth) {
+                    1 -> { p.style = Paint.Style.FILL; c.drawCircle(cx, cy, r, p) }
+                    2 -> { p.style = Paint.Style.STROKE; p.strokeWidth = p.textSize * 0.07f; c.drawCircle(cx, cy, r, p) }
+                    else -> { p.style = Paint.Style.FILL; c.drawRect(cx - r, cy - r, cx + r, cy + r, p) }
+                }
+                p.style = style; p.strokeWidth = width; p.isAntiAlias = aa
             }
             p.color = color
         }
@@ -1689,7 +1862,8 @@ internal class NativeLiveEditor(
         override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?) = 0
         override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
             val previous = paint.color
-            paint.color = look.faint
+            // Read's divider: the hairline of the heading rules.
+            paint.color = (look.faint and 0x00ffffff) or (0x4d shl 24)
             c.drawRect(x, (top + bottom) / 2f, c.width.toFloat(), (top + bottom) / 2f + 2f, paint)
             paint.color = previous
         }
@@ -1785,6 +1959,7 @@ internal class NativeLiveEditor(
         const val CLUSTER_GAP = 400
         /** Span changes applied per frame while a scroll styles a new stretch. */
         const val SCROLL_CHUNK = 60
+        private val FOOTNOTE = Regex("\\[\\^[^\\]\\s]+\\]")
         /** Characters beyond the screen within which a card gets its view. */
         const val DECK_AHEAD = 1_500
         private val INLINE_STYLES = setOf("bold", "italic", "strike", "code", "math", "link")
@@ -1891,6 +2066,29 @@ internal fun fencedBlocks(text: CharSequence): List<IntRange> {
         }
         if (end >= text.length) break
         lineStart = end + 1
+    }
+    return out
+}
+
+/** Front matter, shown as Read's properties card. */
+internal class PropertiesDeck(val properties: List<NoteProperty>)
+/** A `<details>` section, shown as Read's folding one. */
+internal class DetailsDeck(val markdown: String)
+
+/** `<details>` … `</details>` at the margin and outside code, outermost only. */
+internal fun detailsBlocks(text: String): List<IntRange> {
+    if (!text.contains("<details")) return emptyList()
+    val out = ArrayList<IntRange>()
+    val fences = fencedBlocks(text)
+    var at = 0; var depth = 0; var start = 0
+    while (at < text.length) {
+        val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+        if (fences.none { at in it }) {
+            if (text.startsWith("<details", at)) { if (depth++ == 0) start = at }
+            val closes = text.indexOf("</details>", at)
+            if (depth > 0 && closes in at until end && --depth == 0) out += start until end
+        }
+        at = end + 1
     }
     return out
 }

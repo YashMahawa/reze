@@ -1523,8 +1523,12 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                             setContent {
                                                 MaterialExpressiveTheme(colorScheme = deckColors.value, typography = deckType.value.first, shapes = deckType.value.second) {
                                                     androidx.compose.material3.ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = deckFont.value, color = deckColors.value.onSurface)) {
-                                                        if (deck is StepDeck) ReadStepDeck(deck, deckContext.value)
-                                                        else Column { ReadStepMarkdown(deck as String, deckContext.value) }
+                                                        when (deck) {
+                                                            is StepDeck -> ReadStepDeck(deck, deckContext.value)
+                                                            is PropertiesDeck -> PropertiesCard(deck.properties, deckContext.value.size)
+                                                            is DetailsDeck -> Column { ReadDetails(deck.markdown, deckContext.value) }
+                                                            else -> Column { ReadStepMarkdown(deck as String, deckContext.value) }
+                                                        }
                                                     }
                                                 }
                                             }

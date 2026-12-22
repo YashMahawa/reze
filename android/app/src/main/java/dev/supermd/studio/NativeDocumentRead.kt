@@ -1308,6 +1308,18 @@ internal fun highlightCode(code: String, language: String, colours: CodeColours)
     }
 }
 
+/** `<details>` sections by themselves (Live lays this over their source): they fold as in Read. */
+@Composable
+internal fun ReadDetails(markdown: String, context: ReadContext) {
+    val blocks by produceState<List<NativeReadBlock>>(emptyList(), markdown) {
+        value = withContext(Dispatchers.Default) { decodeNativeDocument(NativeRender.document(markdown)) }
+    }
+    var toggled by androidx.compose.runtime.saveable.rememberSaveable(markdown) { mutableStateOf(listOf<Int>()) }
+    val items = remember(blocks, toggled) { readItems(foldDetails(blocks, toggled.toSet())) }
+    val own = context.copy(toggleDetails = { toggled = if (it in toggled) toggled - it else toggled + it })
+    items.forEachIndexed { index, item -> ReadGap(items.getOrNull(index - 1), item, own.size); ReadItemView(item, own) }
+}
+
 @Composable
 internal fun ReadStepMarkdown(markdown: String, context: ReadContext, part: Boolean? = null) {
     // A step seen before (a page swiped back to, a deck scrolled or zoomed
