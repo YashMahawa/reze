@@ -441,9 +441,13 @@ fn python(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -
 }
 
 /// GTK's Updates page: the version, a check of the latest published
-/// release, and its page. Nothing is downloaded or installed.
+/// release, and its page. An AppImage also downloads and installs it.
 fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
-    let checking = workspace.update_checking;
+    let (own, stage) = {
+        let updater = workspace.updater.read(cx);
+        (updater.target.is_some(), updater.stage.clone())
+    };
+    let checking = workspace.update_checking || stage == crate::updater::Stage::Checking;
     let check = crate::chrome::filled_button(
         "updates-check",
         "ArrowClockwise",
@@ -473,15 +477,69 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
         });
         body = body.child(div().ui_row().flex_wrap().gap(px(10.0)).child(command).child(copy));
     }
-    if let Some(message) = workspace.update_message.clone() {
+    if own {
+        body = body.child(self_update(p, &workspace.updater, stage));
+    } else if let Some(message) = workspace.update_message.clone() {
         body = body.child(div().pt(px(4.0)).child(message));
     }
     section(
         p,
         crate::i18n::tr("Updates"),
-        &crate::i18n::trf("Reze {version} (GPUI). Checking asks GitHub for the latest published release; nothing is downloaded or installed.", &[("version", env!("CARGO_PKG_VERSION"))]),
+        &if own {
+            crate::i18n::tr("This AppImage updates itself: Reze downloads the new version, checks its signature and replaces this file.").to_owned()
+        } else {
+            crate::i18n::trf("Reze {version} (GPUI). Checking asks GitHub for the latest published release; nothing is downloaded or installed.", &[("version", env!("CARGO_PKG_VERSION"))])
+        },
         vec![card(p, &crate::i18n::trf("Version {version}", &[("version", env!("CARGO_PKG_VERSION"))]), body)],
     )
+}
+
+/// The AppImage's part of the Updates page: the two switches, where the
+/// update stands, and the button for the next step.
+fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, stage: crate::updater::Stage) -> AnyElement {
+    use crate::updater::Stage;
+    use gpui_material_components::SwitchTile;
+    let message = match &stage {
+        Stage::Idle => None,
+        Stage::Checking => Some(crate::i18n::tr("Asking GitHub for the latest release…").to_owned()),
+        Stage::UpToDate => Some(crate::i18n::trf("You have the latest version ({version}).", &[("version", env!("CARGO_PKG_VERSION"))])),
+        Stage::NoBuild(latest) => Some(crate::i18n::trf("Reze {latest} has no update for this build yet.", &[("latest", latest)])),
+        Stage::Available(latest) => Some(crate::i18n::trf("Reze {latest} is available.", &[("latest", latest)])),
+        Stage::Downloading(latest, percent) => Some(format!("{} {percent}%", crate::i18n::trf("Downloading Reze {latest}…", &[("latest", latest)]))),
+        Stage::Downloaded(latest) => Some(crate::i18n::trf("Reze {latest} is downloaded. Restart to install it.", &[("latest", latest)])),
+        Stage::Installing(latest) => Some(crate::i18n::trf("Installing Reze {latest}…", &[("latest", latest)])),
+        Stage::Installed(latest) => Some(crate::i18n::trf("Reze {latest} is installed. Restart to use it.", &[("latest", latest)])),
+        Stage::Failed(reason) => Some(reason.clone()),
+    };
+    let download = updater.clone();
+    let install = updater.clone();
+    let mut column = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            SwitchTile::new("updates-auto-download", crate::i18n::tr("Download updates automatically"), crate::updater::auto_download())
+                .on_change(move |on, _, cx| download.update(cx, |updater, cx| updater.set_auto_download(on, cx))),
+        )
+        .child(
+            SwitchTile::new("updates-auto-install", crate::i18n::tr("Install updates automatically"), crate::updater::auto_install())
+                .on_change(move |on, _, cx| install.update(cx, |updater, cx| updater.set_auto_install(on, cx))),
+        )
+        .children(message.map(|message| div().child(message)));
+    if matches!(stage, Stage::Available(_)) {
+        let updater = updater.clone();
+        let button = crate::chrome::filled_button("updates-download", "ArrowClockwise", crate::i18n::tr("Download update"), p, move |_, cx| {
+            updater.update(cx, |updater, cx| updater.download(cx));
+        });
+        column = column.child(div().ui_row().child(button));
+    } else if matches!(stage, Stage::Downloaded(_) | Stage::Installed(_)) {
+        let updater = updater.clone();
+        let button = crate::chrome::filled_button("updates-restart", "ArrowClockwise", crate::i18n::tr("Restart to update"), p, move |_, cx| {
+            updater.update(cx, |updater, cx| updater.restart(cx));
+        });
+        column = column.child(div().ui_row().child(button));
+    }
+    column.into_any_element()
 }
 
 /// GTK's Storage page: what the picture caches take, Clear cache, and a

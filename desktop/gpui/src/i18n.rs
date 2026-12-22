@@ -222,6 +222,14 @@ mod tests {
         "Could not save shortcuts. {error}",
         "Could not save the setting. {error}",
         "Close the notes in this folder before renaming it.",
+        "Download update",
+        "Restart to update",
+        "Download updates automatically",
+        "Install updates automatically",
+        "Reze {latest} is downloaded. Restart to install it.",
+        "Reze {latest} has no update for this build yet.",
+        "Installing Reze {latest}…",
+        "Reze cannot replace {path}: it is read-only.",
     ];
 
     /// The literal text of every `tr("…")` and `trf("…", …)` in a source.

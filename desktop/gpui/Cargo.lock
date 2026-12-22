@@ -6500,6 +6500,7 @@ dependencies = [
  "reqwest",
  "resvg 0.47.0",
  "reze-services",
+ "ring",
  "rmcp",
  "roxmltree",
  "schemars",

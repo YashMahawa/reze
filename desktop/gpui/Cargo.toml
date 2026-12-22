@@ -66,6 +66,8 @@ objc2-app-kit = "0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wl-clipboard-rs = "0.9.5"
+# Verifies the AppImage update's Ed25519 signature.
+ring = "0.17"
 
 
 [profile.dev]

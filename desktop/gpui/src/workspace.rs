@@ -139,6 +139,8 @@ pub struct Workspace {
     pub update_message: Option<SharedString>,
     pub installation: crate::app_pages::Installation,
     pub update_checking: bool,
+    /// The self-updater, shared by every window.
+    pub updater: Entity<crate::updater::Updater>,
     /// Settings › Storage: the caches' size, the breakdown when shown,
     /// and the last message.
     pub storage_bytes: Option<u64>,
@@ -229,6 +231,9 @@ impl Workspace {
             cx.subscribe_in(&replace, window, Self::replace_event),
         ];
         subscriptions.shrink_to_fit();
+        let updater = crate::updater::shared(cx);
+        subscriptions.push(cx.observe(&updater, |_, _, cx| cx.notify()));
+        subscriptions.push(cx.subscribe_in(&updater, window, Self::update_notice));
         let toast_paint = crate::toast::Paint::default();
         let mut this = Self {
             tabs: Vec::new(),
@@ -274,6 +279,7 @@ impl Workspace {
             update_message: None,
             installation: Default::default(),
             update_checking: false,
+            updater,
             storage_bytes: None,
             storage_measuring: false,
             storage_rows: None,
@@ -2965,6 +2971,12 @@ impl Workspace {
 
     /// Settings › Updates › Check for updates, off the main thread.
     pub fn check_updates(&mut self, cx: &mut Context<Self>) {
+        // A copy that updates itself; the others only hear about releases.
+        if self.updater.read(cx).target.is_some() {
+            self.installation = crate::app_pages::installation();
+            self.updater.update(cx, |updater, cx| updater.check(cx));
+            return;
+        }
         if self.update_checking {
             return;
         }
@@ -2983,6 +2995,33 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// A toast for an update found, downloaded, installed or failed.
+    fn update_notice(&mut self, updater: &Entity<crate::updater::Updater>, _: &crate::updater::Notice, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::updater::Stage;
+        let stage = updater.read(cx).stage.clone();
+        let (message, action) = match stage {
+            Stage::Available(latest) => (crate::i18n::trf("Reze {latest} is available.", &[("latest", &latest)]), Some(crate::i18n::tr("Download update"))),
+            Stage::Downloaded(latest) => (crate::i18n::trf("Reze {latest} is downloaded. Restart to install it.", &[("latest", &latest)]), Some(crate::i18n::tr("Restart to update"))),
+            Stage::Installed(latest) => (crate::i18n::trf("Reze {latest} is installed. Restart to use it.", &[("latest", &latest)]), Some(crate::i18n::tr("Restart to update"))),
+            Stage::Failed(reason) => (reason, None),
+            _ => return,
+        };
+        let mut toast = self.snackbar(message);
+        if let Some(label) = action {
+            let updater = updater.clone();
+            toast = toast.action(label, move |_, cx| {
+                updater.update(cx, |updater, cx| {
+                    if matches!(updater.stage, Stage::Available(_)) {
+                        updater.download(cx);
+                    } else {
+                        updater.restart(cx);
+                    }
+                });
+            });
+        }
+        self.show_toast(toast, window, cx);
     }
 
     /// Settings › Storage: measure the caches (and the breakdown when it shows).
@@ -3297,6 +3336,7 @@ pub fn quit(cx: &mut App) {
             return;
         }
     }
+    crate::updater::relaunch_if_asked();
     cx.quit();
 }
 

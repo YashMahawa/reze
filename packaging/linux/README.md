@@ -17,6 +17,28 @@ updater who installs updates.
 | AppImage | `package.py appimage` (appimagetool 1.9.1) | in-app: download, verify the Ed25519-signed `SHA256SUMS-linux`, swap |
 | tarball | `package.py tarball` | by hand; source for the packages above |
 
+### GPUI AppImage self-update
+
+The GPUI app (`desktop/gpui`) never installs the GTK AppImage. For it to
+offer version `X.Y.Z`, the latest GitHub release (tag `vX.Y.Z`, not a draft
+or pre-release) must carry all three of:
+
+- `Reze-GPUI-X.Y.Z-x86_64.AppImage`, built with that version in
+  `desktop/gpui/Cargo.toml` (`desktop/gpui/scripts/appimage.sh`);
+- `SHA256SUMS-gpui`: `sha256sum` output listing that file name;
+- `SHA256SUMS-gpui.sig`: the raw 64-byte Ed25519 signature of
+  `SHA256SUMS-gpui`, made with the key that signs `SHA256SUMS-linux.sig`
+  (public half: `packaging/keys/update-signing.pub`).
+
+Without them the app says there is no update for this build yet. The
+release workflows do not produce these files yet.
+
+To try it with a debug build: `REZE_UPDATE_DIR` names a folder holding
+`release.json` (`tag_name`, `assets[].name`) and the three files, and
+`REZE_UPDATE_KEY` a base64 throwaway public key; set `APPIMAGE` to a scratch
+copy and `APPDIR` to the folder holding the debug binary. Release builds
+ignore the overrides.
+
 ### Rename from Super MD
 
 Until 0.7.0 beta.4 the app was called Super MD (package `super-md`, app ID `dev.supermd.SuperMD`,

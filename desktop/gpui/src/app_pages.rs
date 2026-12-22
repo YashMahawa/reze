@@ -183,7 +183,7 @@ fn version(text: &str) -> Option<Version> {
 
 /// The newest stable release's version when it is newer than this build
 /// (GTK's rule: pre-releases and drafts are never offered).
-fn newer(release: &serde_json::Value, current: &str) -> Result<Option<String>, String> {
+pub(crate) fn newer(release: &serde_json::Value, current: &str) -> Result<Option<String>, String> {
     if release.get("draft").and_then(|v| v.as_bool()) == Some(true) || release.get("prerelease").and_then(|v| v.as_bool()) == Some(true) {
         return Ok(None);
     }

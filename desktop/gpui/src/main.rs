@@ -72,6 +72,7 @@ mod theme;
 mod theme_controls;
 mod toast;
 mod tooltip;
+mod updater;
 mod viewer;
 mod zoom;
 mod zoom_preview;
@@ -281,7 +282,10 @@ fn main() {
         // Deferred: the shortcut arrives while its window is still being
         // dispatched to, and gpui can't update a window mid-dispatch, so
         // asking it then failed and quit without the prompt.
-        cx.on_action(|_: &actions::Quit, cx| cx.defer(workspace::quit));
+        cx.on_action(|_: &actions::Quit, cx| {
+            updater::cancel_restart();
+            cx.defer(workspace::quit)
+        });
         cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Default::default(), cx));
         // GTK restores the session even when launched with files. Open
         // those last, so the requested note takes focus over the saved tab.
