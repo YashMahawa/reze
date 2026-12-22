@@ -1848,7 +1848,9 @@ private fun YouTubeCard(id: String, title: String, link: String, context: ReadCo
  * still scroll toward, so wide content reads as swipeable, not clipped.
  */
 internal fun Modifier.sidewaysFade(state: androidx.compose.foundation.ScrollState): Modifier =
-    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    // An offscreen layer only where something overflows: one per code block,
+    // formula and table that fitted was costly to draw on every scrolled frame.
+    graphicsLayer { compositingStrategy = if (state.maxValue > 0) androidx.compose.ui.graphics.CompositingStrategy.Offscreen else androidx.compose.ui.graphics.CompositingStrategy.Auto }
         .drawWithContent {
             drawContent()
             val edge = minOf(28.dp.toPx(), size.width / 4)
@@ -1868,7 +1870,7 @@ internal fun Modifier.sidewaysFade(state: androidx.compose.foundation.ScrollStat
  * so the last rows read as scrollable rather than hidden under a pinned bar.
  */
 internal fun Modifier.bottomFade(state: androidx.compose.foundation.ScrollState): Modifier =
-    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    graphicsLayer { compositingStrategy = if (state.value < state.maxValue) androidx.compose.ui.graphics.CompositingStrategy.Offscreen else androidx.compose.ui.graphics.CompositingStrategy.Auto }
         .drawWithContent {
             drawContent()
             if (state.value >= state.maxValue) return@drawWithContent

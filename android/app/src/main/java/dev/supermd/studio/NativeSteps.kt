@@ -141,8 +141,9 @@ private fun StepDeckContent(
             if (!presenting && deck.intro.isNotEmpty()) ReadStepMarkdown(deck.intro, context)
             HorizontalPager(
                 state = pager,
-                // The neighbours are ready before a swipe reaches them.
-                beyondViewportPageCount = 1,
+                // Presented, the neighbours are ready before a swipe reaches them
+                // (in the page that would be three diagrams composed per card).
+                beyondViewportPageCount = if (presenting) 1 else 0,
                 modifier = if (presenting) Modifier.weight(1f) else Modifier.heightIn(max = 560.dp),
                 verticalAlignment = Alignment.Top,
             ) { index ->
