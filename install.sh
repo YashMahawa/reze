@@ -7,21 +7,27 @@
 # Installs the app with your system's package manager from Reze's
 # signed repositories on GitHub Pages (apt on Debian/Ubuntu, pacman on Arch
 # and derivatives, dnf on Fedora), or else as an AppImage in ~/.local (no
-# root needed). Both need glibc 2.31 (Ubuntu 22.04, Debian 11, RHEL 9 or
-# newer). Either way Reze appears in the app launcher with its icon and
-# opens .reze files, and the `reze` command is installed. AI agents are
-# connected from the app: Settings › AI agents.
+# root needed). The packages use the system's GTK 4, so they need GTK 4.14
+# (Ubuntu 24.04, Debian 13, Fedora 40 or newer); on older systems (Ubuntu
+# 22.04, Debian 12, openSUSE Leap 15.6, RHEL 9…) the AppImage, which
+# carries its own GTK, is installed instead. Either way Reze appears in the app launcher with its
+# icon and opens .reze files. Also installs the `reze` command and the
+# MCP runtime, and can set up the Reze skill and MCP server in the AI
+# agents it finds (Claude Code, Claude Desktop, Codex, Antigravity, Gemini
+# CLI, Cursor). The app keeps those skills up to date.
 #
 # Options:
 #   --appimage        always install the AppImage, even if a package exists
 #   --check           say which build fits this system (package or AppImage)
-#   --yes             answer yes to every question
+#   --agents          set up every detected agent without asking
+#   --no-agents       do not touch any agent
+#   --yes             answer yes to every question (agents included)
 #   --version V       install this release's AppImage (e.g. 0.7.0-beta.1);
 #                     the default is the newest release, betas included
 #   --from DIR        use release files already in DIR (offline/testing)
 #   --uninstall       remove Reze and what this installer added
 #                     (package, repository configuration and signing key)
-#   --purge           with --uninstall, also delete cloudflared and the tokens
+#   --purge           with --uninstall, also delete the MCP runtime and tokens
 #   --remove-user-install
 #                     move an AppImage install in ~/.local aside (to
 #                     ~/.local/share/reze/old-user-install-*) so the
@@ -72,7 +78,7 @@ OLD_MARKER="# Installed by the Super MD installer"
 # SUPERMD_TEST_SYSTEM_ROOT at a stand-in folder.
 SYSTEM_ROOT="${SUPERMD_TEST_SYSTEM_ROOT-}"
 
-method="" assume_yes=0 from="" action="install" purge=0 version=""
+method="" agents="ask" assume_yes=0 from="" action="install" purge=0 version=""
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*" >&2; }
 note() { printf '    %s\n' "$*" >&2; }
@@ -109,8 +115,8 @@ done
 while [ $# -gt 0 ]; do
     case "$1" in
         --appimage) method="appimage" ;;
-        # Accepted from older command lines; agents are set up in the app.
-        --agents|--no-agents) ;;
+        --agents) agents="yes" ;;
+        --no-agents) agents="no" ;;
         --yes|-y) assume_yes=1 ;;
         --from) shift; from="${1:?--from needs a folder}" ;;
         --version) shift; version="${1:?--version needs a version, e.g. 0.7.0-beta.1}"; version="${version#v}"; method="appimage" ;;
@@ -179,8 +185,13 @@ exists() { # URL
 
 # ── Which build fits this system ─────────────────────────────────────────
 
-# Every build (deb, rpm, pacman and AppImage) is made on Ubuntu 20.04.
-NEED_GLIBC=2.31
+# The deb, rpm and pacman packages use the system's GTK and are built on
+# Ubuntu 24.04: they need GTK 4.14 and glibc 2.39 (Ubuntu 24.04, Mint 22,
+# Pop!_OS 24.04, Debian 13, Fedora 40, Arch and newer). Older systems
+# (Ubuntu 22.04, Debian 12, openSUSE Leap 15.6, RHEL/Alma/Rocky 9, Fedora
+# 39) get the AppImage, which carries its own GTK and needs glibc 2.34.
+NEED_GTK=4.14.0
+NEED_GLIBC=2.39
 
 version_ge() { # A B: is dotted version A at least B?
     awk -v a="$1" -v b="$2" 'BEGIN {
@@ -189,19 +200,57 @@ version_ge() { # A B: is dotted version A at least B?
         exit 0 }'
 }
 
+# GTK 4's version: pkg-config, else the installed library's file name
+# (libgtk-4.so.1.1400.2 is 4.14.2), else what the package manager would
+# install. Empty when nothing says.
+system_gtk_version() {
+    if [ -n "${SUPERMD_TEST_GTK_VERSION+set}" ]; then printf '%s\n' "$SUPERMD_TEST_GTK_VERSION"; return 0; fi
+    if have pkg-config; then
+        found=$(pkg-config --modversion gtk4 2>/dev/null || true)
+        if [ -n "$found" ]; then printf '%s\n' "$found"; return 0; fi
+    fi
+    found=""
+    for file in "$SYSTEM_ROOT"/usr/lib/x86_64-linux-gnu/libgtk-4.so.1.* "$SYSTEM_ROOT"/usr/lib64/libgtk-4.so.1.* \
+        "$SYSTEM_ROOT"/usr/lib/libgtk-4.so.1.*; do
+        [ -f "$file" ] || continue
+        rest=${file##*.so.1.}
+        case "$rest" in [0-9]*.[0-9]*) ;; *) continue ;; esac
+        minor=${rest%%.*} micro=${rest#*.}
+        candidate="4.$((minor / 100)).${micro%%[!0-9]*}"
+        if [ -z "$found" ] || ! version_ge "$found" "$candidate"; then found=$candidate; fi
+    done
+    if [ -n "$found" ]; then printf '%s\n' "$found"; return 0; fi
+    [ -z "$SYSTEM_ROOT" ] || return 0
+    if have apt-cache; then
+        apt-cache policy libgtk-4-1 2>/dev/null | sed -n 's/^ *Candidate: *\([0-9]*:\)\{0,1\}\([0-9][0-9.]*\).*/\2/p' | head -n1
+    elif have dnf; then
+        dnf -q repoquery --latest-limit 1 --qf '%{version}\n' gtk4 2>/dev/null | grep -E '^[0-9]' | head -n1
+    elif have zypper; then
+        zypper -q --non-interactive info libgtk-4-1 2>/dev/null | sed -n 's/^Version *: *\([0-9][0-9.]*\).*/\1/p' | head -n1
+    elif have pacman; then
+        pacman -Si gtk4 2>/dev/null | sed -n 's/^Version *: *\([0-9]*:\)\{0,1\}\([0-9][0-9.]*\).*/\2/p' | head -n1
+    fi
+}
+
 system_glibc_version() {
     if [ -n "${SUPERMD_TEST_GLIBC_VERSION+set}" ]; then printf '%s\n' "$SUPERMD_TEST_GLIBC_VERSION"; return 0; fi
     getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc \([0-9][0-9.]*\).*/\1/p'
 }
 
-# Sets $fit to "package", or "none" when glibc is too old for any build,
-# and $fit_reason to why.
+# Sets $fit to "package" when the system packages can run here,
+# "appimage" when they cannot, or "unknown" when GTK's version could not be
+# found (the package manager then decides: a failed install falls back to
+# the AppImage), and $fit_reason to why.
 check_system() {
-    glibc=$(system_glibc_version)
-    if [ -n "$glibc" ] && ! version_ge "$glibc" "$NEED_GLIBC"; then
-        fit=none fit_reason="glibc $glibc is older than $NEED_GLIBC"
+    gtk=$(system_gtk_version) glibc=$(system_glibc_version)
+    if [ -n "$gtk" ] && ! version_ge "$gtk" "$NEED_GTK"; then
+        fit=appimage fit_reason="GTK $gtk is older than $NEED_GTK"
+    elif [ -n "$glibc" ] && ! version_ge "$glibc" "$NEED_GLIBC"; then
+        fit=appimage fit_reason="glibc $glibc is older than $NEED_GLIBC"
+    elif [ -z "$gtk" ]; then
+        fit=unknown fit_reason="GTK 4's version is unknown"
     else
-        fit=package fit_reason="glibc ${glibc:-unknown}"
+        fit=package fit_reason="GTK $gtk${glibc:+, glibc $glibc}"
     fi
 }
 
@@ -536,6 +585,45 @@ claim_smd_if_free() {
 
 # ── Agents ───────────────────────────────────────────────────────────────
 
+reze_command() {
+    if [ -x "$BIN/reze" ] && [ "$(cat "$STATE/method" 2>/dev/null)" = appimage ]; then "$BIN/reze" "$@"
+    elif have reze; then reze "$@"
+    elif have super-md; then super-md "$@"
+    else return 127
+    fi
+}
+
+launcher_path() {
+    if [ "$(cat "$STATE/method" 2>/dev/null)" = appimage ]; then echo "$BIN/reze"
+    else command -v reze || command -v super-md
+    fi
+}
+
+setup_runtime() {
+    say "Setting up the MCP runtime (Python 3.10+)"
+    reze_command agent setup-runtime || note "Skipped: the MCP server needs Python 3.10+ with venv; agents can still be added later."
+}
+
+setup_agents() {
+    [ "$agents" = no ] && return 0
+    detected=$(reze_command agent integrations detect 2>/dev/null |
+        sed -n '/"client"/{s/.*"client": "\([^"]*\)".*/\1/;h};/"detected": true/{x;p}' | tr '\n' ' ')
+    if [ -z "$detected" ]; then
+        note "No AI agents found. Add them later in Settings › AI agents, or run: reze agent integrations install --all-detected"
+        return 0
+    fi
+    if [ "$agents" = ask ] && ! ask "Install the Reze skill and MCP server into these agents: ${detected% }?"; then
+        note "Skipped. Settings › AI agents in the app can add them any time."
+        return 0
+    fi
+    set --
+    for client in $detected; do set -- "$@" --client "$client"; done
+    reze_command agent integrations install --launcher "$(launcher_path)" "$@" >"$STATE/agents.json" ||
+        { note "Some agents could not be set up:"; cat "$STATE/agents.json" >&2; return 0; }
+    for client in $detected; do note "Added to $client"; done
+    note "Restart the agents to pick up Reze. The app keeps their skill up to date."
+}
+
 # ── Install / uninstall ──────────────────────────────────────────────────
 
 do_install() {
@@ -544,7 +632,11 @@ do_install() {
     fit=unknown fit_reason=""
     if [ -z "$method" ]; then
         check_system
-        [ "$fit" != none ] || die "Reze needs a newer system: $fit_reason."
+        if [ "$fit" = appimage ]; then
+            say "This system's libraries are too old for the Reze packages ($fit_reason)."
+            note "Installing the AppImage, which carries its own GTK."
+            method=appimage
+        fi
     fi
     if [ -z "$method" ] && [ -z "$from" ] && can_root; then
         if have apt-get && install_apt; then method=apt
@@ -558,6 +650,17 @@ do_install() {
         migrate_user_install
     else
         method=appimage
+        # A system package that cannot run here goes: one copy of Reze only.
+        if [ "$fit" = appimage ] && system_installed; then
+            if [ -n "$SYSTEM_ROOT" ]; then
+                say "Removing the system package of Reze, which cannot run here (test: skipped)"
+            elif can_root; then
+                say "Removing the system package of Reze, which cannot run here"
+                remove_packages ""
+            else
+                note "A system package of Reze is installed but cannot run here; the AppImage in ~/.local runs instead."
+            fi
+        fi
         if system_installed; then
             say "Reze is also installed system-wide by your package manager."
             if [ "$assume_yes" = 0 ] && ask "Keep only the system package (skip the AppImage, move any user copy aside)?"; then
@@ -571,6 +674,8 @@ do_install() {
         install_appimage
     fi
     claim_smd_if_free
+    setup_runtime
+    setup_agents
     say "Reze is installed ($method)."
     case ":$PATH:" in
         *":$BIN:"*) ;;
@@ -616,6 +721,10 @@ remove_packages() { # METHOD (the installer's record; may be empty)
 
 do_uninstall() {
     method=$(cat "$STATE/method" 2>/dev/null || echo "")
+    if [ -f "$CONFIG/reze/agent-integrations.json" ] || [ -f "$CONFIG/super-md/agent-integrations.json" ]; then
+        say "Removing Reze from your AI agents"
+        reze_command agent integrations uninstall >/dev/null 2>&1 || note "Could not reach the reze command; agent configs were left as they are."
+    fi
     remove_packages "$method"
     say "Removing the app files"
     for command in "$BIN/reze" "$BIN/super-md"; do
@@ -644,7 +753,7 @@ do_uninstall() {
     if [ "$purge" = 1 ]; then
         rm -rf "$DATA/reze/agent-runtime" "$DATA/reze/cloud-mcp"
     else
-        note "Kept your notes and settings (add --purge to remove cloudflared and the tokens)."
+        note "Kept your notes, settings and the MCP runtime (add --purge to remove the runtime and tokens)."
     fi
     rm -rf "$STATE"
     say "Reze is uninstalled."
@@ -656,7 +765,8 @@ case "$action" in
         check_system
         case "$fit" in
             package) echo "package: the system packages fit ($fit_reason)" ;;
-            *) echo "none: $fit_reason" ;;
+            appimage) echo "appimage: the AppImage with its own GTK fits ($fit_reason)" ;;
+            *) echo "unknown: $fit_reason; the installer tries the package, then the AppImage" ;;
         esac ;;
     remove-user-install)
         if [ -z "$(user_install_files)" ]; then say "There is no user install of Reze in ~/.local."
