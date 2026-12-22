@@ -464,6 +464,12 @@ pub struct NoteView {
     /// The window whose zoom this note follows, once it has been drawn.
     zoom_window: Option<gpui::WindowId>,
     wheel_settle: Option<Task<()>>,
+    /// Ctrl or Cmd, from the key events: a streamed or bridged pointer can
+    /// send scroll events that carry no modifiers while the key is held.
+    zoom_key: bool,
+    /// How much of the page's top the floating Find bar covers: a match is
+    /// scrolled out from under it.
+    pub find_cover: f32,
     /// A discrete zoom step in flight: where it is going and when it last
     /// moved.
     zoom_glide: Option<(f32, std::time::Instant)>,
@@ -625,6 +631,8 @@ impl NoteView {
             zoom_window: None,
             preview_zoom: None,
             wheel_settle: None,
+            zoom_key: false,
+            find_cover: 0.0,
             zoom_glide: None,
             pinch_start: None,
             display: None,
@@ -2101,8 +2109,9 @@ impl NoteView {
             return;
         }
         let scroll = pane.scroll_target.unwrap_or(pane.scroll);
-        if let Some(target) = crate::read_find::reveal_scroll(scroll, view, top, bottom) {
-            pane.scroll_target = Some(target);
+        let cover = (self.find_cover - TOP_PAD).max(0.0);
+        if let Some(target) = crate::read_find::reveal_scroll(scroll + cover, view - cover, top, bottom) {
+            pane.scroll_target = Some((target - cover).max(0.0));
         }
     }
 
@@ -2659,8 +2668,9 @@ impl NoteView {
             }
             return;
         }
-        if y < pane.scroll {
-            pane.scroll = (y - 24.0).max(0.0);
+        let cover = if self.find.is_some() { (self.find_cover - TOP_PAD).max(0.0) } else { 0.0 };
+        if y < pane.scroll + cover {
+            pane.scroll = (y - cover - 24.0).max(0.0);
         } else if y + h > pane.scroll + view {
             pane.scroll = y + h - view + 24.0;
         }
@@ -3101,7 +3111,7 @@ impl NoteView {
     fn scroll(&mut self, kind: PaneKind, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.hide_link_preview(cx);
         self.stop_glides();
-        if event.modifiers.control || event.modifiers.secondary(cx) {
+        if self.zoom_key || event.modifiers.control || event.modifiers.secondary(cx) {
             let lines = match event.delta {
                 ScrollDelta::Pixels(delta) => f32::from(delta.y) / 40.0,
                 ScrollDelta::Lines(lines) => lines.y,
@@ -4564,6 +4574,9 @@ impl Render for NoteView {
             .role(gpui::Role::Group)
             .key_context("Editor")
             .track_focus(&self.focus)
+            .on_modifiers_changed(cx.listener(|view, event: &gpui::ModifiersChangedEvent, _, cx| {
+                view.zoom_key = event.modifiers.control || event.modifiers.secondary(cx);
+            }))
             // Any key ends a touchpad glide, as in GTK.
             .capture_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
                 view.reader_leads = false;

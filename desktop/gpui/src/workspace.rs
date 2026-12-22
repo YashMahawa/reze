@@ -2063,14 +2063,17 @@ impl Render for Workspace {
         // with it, frame by frame, and back up as it leaves (GTK's
         // `clear_of_study`).
         let find_y = find_top(study.then(|| self.study_position(std::time::Instant::now())));
-        // While the bar is open the note starts below it, not behind it
-        // (GTK's `reserve_inset`), following the replace row and the study bar.
-        let note_top = if self.find_open {
+        // The bar floats over the note, which stays where it is; the note is
+        // told how much it covers so a match is not left underneath.
+        let covered = if self.find_open {
             let replace_row = self.replace_open && self.current().is_some_and(|view| view.read(cx).shows_markdown());
             find_inset(find_y, replace_row)
         } else {
             0.0
         };
+        if let Some(view) = self.current() {
+            view.update(cx, |view, _| view.find_cover = covered);
+        }
         let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());
@@ -2299,7 +2302,7 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w(px(0.0))
                             .h_full()
-                            .child(div().absolute().left_0().right_0().bottom_0().top(px(note_top)).children(note).children(note_ring))
+                            .child(div().absolute().left_0().right_0().bottom_0().top_0().children(note).children(note_ring))
                             // `occlude`: a click in the bar (e.g. into "Replace with") must not
                             // also reach the note under it and move its caret.
                             // Centred over the note, 24 px clear of its sides.
@@ -3438,7 +3441,7 @@ fn find_status_chip(status: String, loose: bool, p: &Palette) -> AnyElement {
 }
 
 #[test]
-fn the_note_starts_below_the_find_bar() {
+fn the_find_bar_covers_its_height() {
     assert_eq!(find_inset(find_top(None), false), 12.0 + 74.0 + 8.0);
     assert_eq!(find_inset(find_top(None), true), 12.0 + 126.0 + 8.0);
     // It follows the study bar sliding in.
