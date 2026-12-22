@@ -453,7 +453,17 @@ impl<'a> Context<'a> {
                 }
                 let palette = self.palette;
                 let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
-                let image = crate::pictures::file(&bytes, look)?;
+                // Shown at most the column's width (any width full screen,
+                // or before the column is known).
+                let (column, zoom, scale) = (self.column, self.zoom, self.scale);
+                let whole = column <= 0.0 || self.presenting.is_some();
+                let image = crate::pictures::file(&bytes, look, |(w, h)| {
+                    if whole {
+                        return f32::INFINITY;
+                    }
+                    let density = if w > 1600.0 { 2.0 } else { 1.0 };
+                    (capped((w / density, h / density)).0 * zoom).min(column * zoom.max(1.0)) * scale
+                })?;
                 let (w, h) = crate::pictures::pixel_size(&image);
                 let name = key.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Picture").to_owned());
                 self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: embedded.is_none().then(|| key.path.clone()), target: None }));

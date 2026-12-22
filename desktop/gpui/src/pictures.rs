@@ -14,6 +14,7 @@ use crate::render_cache::{FormulaKey, Png};
 thread_local! {
     static DECODED: RefCell<HashMap<(usize, Option<crate::media::Look>), (Weak<Png>, Weak<RenderImage>)>> = RefCell::new(HashMap::new());
     static FILES: RefCell<HashMap<(usize, crate::media::Look), (Weak<Vec<u8>>, Option<Weak<RenderImage>>)>> = RefCell::new(HashMap::new());
+    static SHRUNK: RefCell<HashMap<gpui::ImageId, Shrunk>> = RefCell::default();
     static ICONS: RefCell<HashMap<(usize, [u8; 3], u32), Option<Arc<RenderImage>>>> = RefCell::new(HashMap::new());
 }
 
@@ -154,10 +155,55 @@ pub fn png_with(png: &Arc<Png>, look: Option<crate::media::Look>) -> Option<Arc<
     })
 }
 
+/// A picture decoded smaller than its file: what to draw it again from.
+struct Shrunk {
+    image: Weak<RenderImage>,
+    size: (f32, f32),
+    bytes: Weak<Vec<u8>>,
+    look: crate::media::Look,
+}
+
+/// Widths a shrunk picture is decoded at, so a zoom drag decodes it a few
+/// times, not at every step.
+const STEP: u32 = 256;
+
+/// The width to decode a `width`-pixel picture at when the page shows it at
+/// most `shown` device pixels wide: none keeps the file's own pixels. A
+/// photo decoded whole for a column half its width costs four times the
+/// memory, in RAM and again on the GPU (GTK decodes at the size shown).
+fn shrunk_width(width: u32, shown: f32) -> Option<u32> {
+    let step = (shown.max(1.0).ceil() as u32).div_ceil(STEP).saturating_mul(STEP);
+    (width > step.saturating_add(step / 8)).then_some(step)
+}
+
+#[test]
+fn pictures_are_decoded_no_wider_than_shown() {
+    assert_eq!(shrunk_width(2400, 1676.0), Some(1792));
+    assert_eq!(shrunk_width(1800, 1676.0), None, "nearly the size shown: kept whole");
+    assert_eq!(shrunk_width(800, 1676.0), None, "never enlarged");
+    assert_eq!(shrunk_width(2400, f32::INFINITY), None);
+}
+
+/// The picture with every pixel of its file, for the viewer, the clipboard
+/// and exports.
+pub fn full(image: &Arc<RenderImage>) -> Arc<RenderImage> {
+    SHRUNK
+        .with(|shrunk| {
+            let shrunk = shrunk.borrow();
+            let entry = shrunk.get(&image.id)?;
+            decode_with(&entry.bytes.upgrade()?, Some(&entry.look))
+        })
+        .unwrap_or_else(|| image.clone())
+}
+
 /// A picture file's bytes as a GPUI image (decoded once while they live),
 /// in GTK's image or diagram appearance. SVG files are rasterised at their
 /// own size, recoloured first in Auto and Monochrome.
-pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look) -> Option<Arc<RenderImage>> {
+///
+/// `shown` gives, from the file's pixel size, the widest the page shows it in
+/// device pixels: a much larger bitmap is decoded down to that (GIFs, whose
+/// frames stay whole, excepted). `pixel_size` still answers the file's.
+pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look, shown: impl Fn((f32, f32)) -> f32) -> Option<Arc<RenderImage>> {
     let vector = image::guess_format(bytes).is_err() && std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg"));
     // GTK leaves GIFs out of the appearance pass (`Image::texture`): their
     // frames animate as drawn, and the still must match them.
@@ -171,7 +217,14 @@ pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look) -> Option<Arc<Ren
             if weak.upgrade().is_some_and(|alive| Arc::ptr_eq(&alive, bytes)) {
                 match image {
                     None => return None,
-                    Some(weak) => if let Some(image) = weak.upgrade() { return Some(image); },
+                    // Kept while it is as sharp as the page now shows it.
+                    Some(weak) => if let Some(image) = weak.upgrade() {
+                        let source = pixel_size(&image);
+                        let have = image.size(0).width.0 as u32;
+                        if shrunk_width(source.0 as u32, shown(source)).map_or(have >= source.0 as u32, |need| have >= need) {
+                            return Some(image);
+                        }
+                    },
                 }
             }
         }
@@ -182,8 +235,21 @@ pub fn file(bytes: &Arc<Vec<u8>>, figure: crate::visual::Look) -> Option<Arc<Ren
                 let png = crate::render_cache::svg_png(&text, (w, h), 2.0)?;
                 decode_with(&png.png, Some(&look))
             })()
-        } else {
+        } else if gif {
             decode_with(bytes, Some(&look))
+        } else {
+            (|| {
+                let mut rgba = image::load_from_memory(bytes).ok()?.into_rgba8();
+                let (w, h) = (rgba.width(), rgba.height());
+                crate::media::apply(&look, &mut rgba, w as usize, h as usize);
+                let Some(width) = shrunk_width(w, shown((w as f32, h as f32))) else { return Some(frame(rgba)) };
+                let height = (u64::from(h) * u64::from(width) / u64::from(w)).max(1) as u32;
+                let small = frame(image::imageops::thumbnail(&rgba, width, height));
+                SHRUNK.with(|shrunk| {
+                    shrunk.borrow_mut().insert(small.id, Shrunk { image: Arc::downgrade(&small), size: (w as f32, h as f32), bytes: Arc::downgrade(bytes), look })
+                });
+                Some(small)
+            })()
         };
         if gif {
             if let Some(image) = &image {
@@ -205,6 +271,7 @@ pub fn prune() {
     FILES.with(|cache| {
         cache.borrow_mut().retain(|_, (source, pixels)| source.strong_count() > 0 && pixels.as_ref().is_some_and(|p| p.strong_count() > 0))
     });
+    SHRUNK.with(|shrunk| shrunk.borrow_mut().retain(|_, entry| entry.image.strong_count() > 0));
     FORMULAS.with(|cache| cache.borrow_mut().prune());
     crate::gif::prune();
 }
@@ -276,6 +343,9 @@ pub fn schedule_sweep(cx: &gpui::App) {
 
 /// The pixel size of a decoded image.
 pub fn pixel_size(image: &RenderImage) -> (f32, f32) {
+    if let Some(size) = SHRUNK.with(|shrunk| shrunk.borrow().get(&image.id).map(|entry| entry.size)) {
+        return size;
+    }
     let size = image.size(0);
     (size.width.0 as f32, size.height.0 as f32)
 }

@@ -312,43 +312,59 @@ impl WgpuRenderer {
             .window_handle()
             .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
 
-        let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-            // Fall back to the display handle already provided via InstanceDescriptor::display.
-            raw_display_handle: None,
-            raw_window_handle: window_handle.as_raw(),
-        };
-
-        // Use the existing context's instance if available, otherwise create a new one.
-        // The surface must be created with the same instance that will be used for
-        // adapter selection, otherwise wgpu will panic.
-        let instance = gpu_context
-            .borrow()
-            .as_ref()
-            .map(|ctx| ctx.instance.clone())
-            .unwrap_or_else(|| WgpuContext::instance(Some(Box::new(window.clone()))));
-
-        // Safety: The caller guarantees that the window handle is valid for the
-        // lifetime of this renderer. In practice, the RawWindow struct is created
-        // from the native window handles and the surface is dropped before the window.
-        let surface = unsafe {
-            instance
-                .create_surface_unsafe(target)
-                .map_err(|e| anyhow::anyhow!("Failed to create surface: {e}"))?
-        };
-
+        let raw_window_handle = window_handle.as_raw();
         let mut ctx_ref = gpu_context.borrow_mut();
         let surface_configured = ctx_ref.is_none();
-        let context = match ctx_ref.as_mut() {
-            Some(context) => {
-                context.check_compatible_with_surface(&surface)?;
-                context
+
+        // Reze: start with Vulkan alone. Listing adapters for GL too loads the
+        // whole GL driver (and LLVM) into the process and keeps its buffers,
+        // some 30 MB, for a backend that is then not used. Where Vulkan has no
+        // hardware adapter that can draw on the window, both are tried as before.
+        let mut vulkan = None;
+        if ctx_ref.is_none() {
+            let instance = WgpuContext::instance_with(
+                Some(Box::new(window.clone())),
+                wgpu::Backends::VULKAN,
+            );
+            if let Ok(surface) = create_surface(&instance, raw_window_handle) {
+                match WgpuContext::new_rejecting_software(instance, &surface, &config, compositor_gpu)
+                {
+                    Ok(context) => vulkan = Some((context, surface)),
+                    Err(error) => log::warn!("No Vulkan adapter, trying GL too: {error:#}"),
+                }
             }
-            None => ctx_ref.insert(WgpuContext::new(
-                instance,
-                &surface,
-                &config,
-                compositor_gpu,
-            )?),
+        }
+
+        let (context, surface) = match vulkan {
+            Some((context, surface)) => (ctx_ref.insert(context), surface),
+            None => {
+                // Use the existing context's instance if available, otherwise create a
+                // new one. The surface must be created with the same instance that will
+                // be used for adapter selection, otherwise wgpu will panic.
+                let instance = ctx_ref
+                    .as_ref()
+                    .map(|ctx| ctx.instance.clone())
+                    .unwrap_or_else(|| WgpuContext::instance(Some(Box::new(window.clone()))));
+                // Safety: The caller guarantees that the window handle is valid for the
+                // lifetime of this renderer. In practice, the RawWindow struct is created
+                // from the native window handles and the surface is dropped before the
+                // window.
+                let surface = create_surface(&instance, raw_window_handle)
+                    .map_err(|e| anyhow::anyhow!("Failed to create surface: {e}"))?;
+                let context = match ctx_ref.as_mut() {
+                    Some(context) => {
+                        context.check_compatible_with_surface(&surface)?;
+                        context
+                    }
+                    None => ctx_ref.insert(WgpuContext::new(
+                        instance,
+                        &surface,
+                        &config,
+                        compositor_gpu,
+                    )?),
+                };
+                (context, surface)
+            }
         };
 
         let atlas = Arc::new(WgpuAtlas::from_context(context));

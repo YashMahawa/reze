@@ -552,6 +552,9 @@ pub struct FindState {
     words: crate::read_find::Words,
 }
 
+/// Caret toggles before it stops blinking: ten seconds at 530 ms.
+const BLINKS: u32 = 19;
+
 impl NoteView {
     pub fn new(path: Option<PathBuf>, text: String, container: Option<Container>, mode: Mode, palette: Palette, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
@@ -1406,18 +1409,21 @@ impl NoteView {
         let epoch = self.blink_epoch;
         self._blink = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(600)).await;
-            loop {
+            // As GTK (`gtk-cursor-blink-timeout`): after ten seconds without
+            // input the caret stays lit, so an idle note draws no frames.
+            for toggle in 1.. {
+                let done = toggle >= BLINKS;
                 let alive = this
                     .update(cx, |view, cx| {
                         if view.blink_epoch != epoch {
                             return false;
                         }
-                        view.caret_visible = !view.caret_visible;
+                        view.caret_visible = done || !view.caret_visible;
                         cx.notify();
                         true
                     })
                     .unwrap_or(false);
-                if !alive {
+                if !alive || done {
                     break;
                 }
                 cx.background_executor().timer(Duration::from_millis(530)).await;

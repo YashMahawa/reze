@@ -93,6 +93,8 @@ impl Focusable for Viewer {
 
 impl Viewer {
     pub fn new(palette: Palette, view: Arc<Viewable>, image: Option<Arc<RenderImage>>, editable: bool, cx: &mut Context<Self>) -> Self {
+        // The page may hold it smaller than its file.
+        let image = image.map(|image| crate::pictures::full(&image));
         let natural = match (&view.svg, &image) {
             (Some(svg), _) => (svg.natural.0 as f32, svg.natural.1 as f32),
             (None, Some(image)) => crate::pictures::pixel_size(image),
@@ -847,7 +849,7 @@ pub fn picture_png(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (
         on_paper(&mut drawn, Palette::bytes(paper));
         return encode_png(&drawn);
     }
-    let image = image?;
+    let image = crate::pictures::full(image?);
     let size = image.size(0);
     let mut rgba = image.as_bytes(0)?.to_vec();
     for pixel in rgba.chunks_exact_mut(4) {

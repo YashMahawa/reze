@@ -25,6 +25,7 @@ fn escape(text: &str) -> String {
 
 /// A decoded picture as a PNG data address.
 fn data_url(image: &Arc<RenderImage>) -> Option<String> {
+    let image = crate::pictures::full(image);
     let size = image.size(0);
     let mut rgba = image.as_bytes(0)?.to_vec();
     for pixel in rgba.chunks_exact_mut(4) {

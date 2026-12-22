@@ -82,10 +82,49 @@ gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
 [profile.dev]
 debug = 0
 
+# Code the process touches is memory it holds, so size counts here too:
+# whole-program LTO, and the PDF/formula engine built for size as the engine
+# GTK ships is (`smd-core`'s own release profile).
 [profile.release]
-lto = "thin"
-codegen-units = 4
+lto = "fat"
+codegen-units = 1
 strip = true
+
+[profile.release.package.typst]
+opt-level = "s"
+
+[profile.release.package.typst-eval]
+opt-level = "s"
+
+[profile.release.package.typst-layout]
+opt-level = "s"
+
+[profile.release.package.typst-library]
+opt-level = "s"
+
+[profile.release.package.typst-pdf]
+opt-level = "s"
+
+[profile.release.package.typst-realize]
+opt-level = "s"
+
+[profile.release.package.typst-svg]
+opt-level = "s"
+
+[profile.release.package.typst-syntax]
+opt-level = "s"
+
+[profile.release.package.typst-utils]
+opt-level = "s"
+
+[profile.release.package.krilla]
+opt-level = "s"
+
+[profile.release.package.hayagriva]
+opt-level = "s"
+
+[profile.release.package.citationberg]
+opt-level = "s"
 
 [features]
 # Lets CI save what a window drew (`REZE_SCREENSHOT`), through GPUI's renderer.
