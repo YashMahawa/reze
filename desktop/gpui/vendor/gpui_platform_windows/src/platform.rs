@@ -456,6 +456,7 @@ impl WindowsPlatform {
     /// Stops vsync and releases the graphics session. No window may be open.
     fn detach_gpu(&self) {
         if let Some(stop) = self.vsync_stop.borrow_mut().take() {
+            FRAME_DEMAND.wake(HOLD_FRAME);
             // Not joined: the thread can be sending this thread a message. It exits after its
             // next vsync, and drops its reference to the devices then.
             stop.store(true, Ordering::Release);
@@ -473,7 +474,9 @@ impl WindowsPlatform {
             .name("VSyncProvider".to_owned())
             .spawn(move || {
                 let vsync_provider = VSyncProvider::new();
+                let mut frames_until = std::time::Instant::now() + HOLD_INPUT;
                 loop {
+                    FRAME_DEMAND.wait(&mut frames_until);
                     let signal_source = vsync_provider.wait_for_vsync();
                     let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
                     if stop.load(Ordering::Acquire) {

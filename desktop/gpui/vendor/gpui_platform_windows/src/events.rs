@@ -33,6 +33,32 @@ pub(crate) const WM_GPUI_PRESENTABILITY_CHANGED: u32 = WM_GPUI_DISPLAYS_CHANGED 
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 
+/// Messages that may lead to a frame GPUI does not ask for itself: input
+/// (a touchpad gesture is only read while frames are drawn), and changes to
+/// the window.
+fn wants_frames(msg: u32) -> bool {
+    matches!(
+        msg,
+        WM_MOUSEFIRST..=WM_MOUSELAST
+            | WM_NCMOUSEMOVE..=WM_NCXBUTTONDBLCLK
+            | WM_KEYFIRST..=WM_KEYLAST
+            | WM_IME_STARTCOMPOSITION..=WM_IME_COMPOSITION
+            | DM_POINTERHITTEST
+            | WM_ACTIVATE
+            | WM_SETFOCUS
+            | WM_SIZE
+            | WM_MOVE
+            | WM_ENTERSIZEMOVE
+            | WM_EXITSIZEMOVE
+            | WM_SHOWWINDOW
+            | WM_DPICHANGED
+            | WM_DISPLAYCHANGE
+            | WM_SETTINGCHANGE
+            | WM_GPUI_PRESENTABILITY_CHANGED
+            | WM_GPUI_FORCE_UPDATE_WINDOW
+    )
+}
+
 /// Coordinates window draws on the UI thread. Owned by the platform and
 /// shared with every window (like `WindowsPlatformState::cursor_visible`),
 /// because the coordination is inherently cross-window: while window A is
@@ -87,6 +113,9 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        if wants_frames(msg) {
+            FRAME_DEMAND.wake(HOLD_INPUT);
+        }
         let handled = match msg {
             // `DefWindowProc` answers `MA_NOACTIVATE` for a left click on `HTCAPTION`.
             // The activation is only triggered when `DefWindowProc` handles the following `WM_NCLBUTTONDOWN`.
@@ -1383,12 +1412,16 @@ impl WindowsWindowInner {
             // re-invalidates every window on each vsync (see
             // `begin_vsync_thread`), so the deferred frame still gets drawn,
             // at most one vsync late.
+            FRAME_DEMAND.wake(HOLD_FRAME);
             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
             return Some(0);
         };
         let mut request_frame = self.state.callbacks.request_frame.take()?;
 
         self.state.direct_manipulation.update();
+        if self.state.direct_manipulation.in_gesture() {
+            FRAME_DEMAND.wake(HOLD_FRAME);
+        }
 
         let events = self.state.direct_manipulation.drain_events();
         if !events.is_empty() {

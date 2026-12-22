@@ -111,6 +111,14 @@ impl DirectManipulationHandler {
         }
     }
 
+    /// Whether fingers are on the touchpad or its content still glides: the
+    /// next event only comes with the next `update`.
+    pub fn in_gesture(&self) -> bool {
+        unsafe { self.viewport.GetStatus() }.is_ok_and(|status| {
+            status == DIRECTMANIPULATION_RUNNING || status == DIRECTMANIPULATION_INERTIA
+        })
+    }
+
     pub fn drain_events(&self) -> Vec<PlatformInput> {
         std::mem::take(&mut *self.pending_events.borrow_mut())
     }
