@@ -2528,6 +2528,7 @@ impl NoteView {
             cx.reveal = key.reveal.clone();
             cx.folded = key.folded.clone();
             cx.defer = wrap && self.presenter_owner.is_none();
+            cx.landed = pictures;
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
@@ -2538,7 +2539,10 @@ impl NoteView {
             let settings = {
                 use std::hash::{Hash, Hasher};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                (key.toggles, key.palette, key.settings, key.stage, key.size, key.scale, key.pictures, key.web, key.media, key.cells, key.breaks).hash(&mut hasher);
+                // Not the drawings landed: that would reshape the whole note
+                // for each one. Read matches its items (images by identity),
+                // Live rebuilds the parts that were waiting.
+                (key.toggles, key.palette, key.settings, key.stage, key.size, key.scale, key.web, key.media, key.cells, key.breaks).hash(&mut hasher);
                 // Read matches its blocks one by one, so a turned deck keeps
                 // the rest of the note; Live's parts are cached whole.
                 flavor.map(|_| key.steps).hash(&mut hasher);
