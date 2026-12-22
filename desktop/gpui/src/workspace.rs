@@ -158,6 +158,9 @@ pub struct Workspace {
     /// while the pointer is there. The sidebar to put back on leaving, the
     /// bar's slide, whether the pointer rests on it, and its hide timer.
     study: bool,
+    /// Closing the presenter asked to leave full screen and the window has
+    /// not yet: that moment is not study full screen.
+    leaving_presenter: bool,
     study_sidebar: bool,
     study_shown: bool,
     study_slide: Option<(std::time::Instant, f32)>,
@@ -289,6 +292,7 @@ impl Workspace {
             seed_picker: None,
             pending_settings: false,
             study: false,
+            leaving_presenter: false,
             study_sidebar: false,
             study_shown: false,
             study_slide: None,
@@ -2476,7 +2480,8 @@ impl Workspace {
     /// Study full screen follows the window, however it went full screen
     /// (F11, the header button, the system's own control): GTK's set_study.
     fn follow_study(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let study = window.is_fullscreen() && self.presenter.is_none();
+        self.leaving_presenter &= window.is_fullscreen();
+        let study = window.is_fullscreen() && self.presenter.is_none() && !self.leaving_presenter;
         if study == self.study {
             return;
         }
@@ -2878,6 +2883,7 @@ impl Workspace {
             note.update(cx, |note, cx| note.show_step(deck, step, cx));
         }
         if fullscreen && window.is_fullscreen() {
+            self.leaving_presenter = true;
             window.toggle_fullscreen();
         }
         self.focus_note(window, cx);
