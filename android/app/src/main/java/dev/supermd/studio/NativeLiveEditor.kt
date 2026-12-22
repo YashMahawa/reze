@@ -945,18 +945,18 @@ internal class NativeLiveEditor(
         if (content.getSpans(offset, offset, Picture::class.java).isEmpty()) return false
         val element = parsed?.elements?.firstOrNull { offset >= it.start && offset <= it.end && (it.kind == "image" || it.kind == "diagram") } ?: return false
         val source = element.data.getString(3)
-        val dark = look.dark
         val look = look
         open(if (element.kind == "diagram") ViewerRequest(context.getString(R.string.viewer_diagram)) { maxSide ->
             val mermaid = element.data.getBoolean(4)
-            if (mermaid) Pictures.viewerMermaid(source, look.paper, look.accent, maxSide)?.let { ViewerContent.Still(it.bitmap) }
-            else if (Pictures.themesSvg(look.svgMode)) Pictures.viewerThemedVector(source, look.paper, look.ink, look.svgMode, maxSide)?.let { ViewerContent.Still(it.bitmap) }
-            else Pictures.viewerVector(source, false, vectorDark(false, dark, look.svgMode), maxSide)?.let { ViewerContent.Still(withContext(Dispatchers.Default) { look.adapt(it.bitmap, true) }) }
+            if (mermaid) Pictures.viewerDiagram(source, look.paper, look.accent, maxSide)
+            else if (Pictures.themesSvg(look.svgMode)) Pictures.viewerThemedSvg(source, look.paper, look.ink, look.svgMode, maxSide)
+            else Pictures.viewerSvg(source, maxSide) { look.adapt(it, true) }
         } else ViewerRequest(source.substringAfterLast('/')) { maxSide ->
             openAsset(source)?.let { asset ->
-                if (asset.mime.contains("svg") && Pictures.themesSvg(look.svgMode)) {
+                if (asset.mime.contains("svg")) {
                     val text = withContext(Dispatchers.IO) { asset.open().use { it.readBytes().toString(Charsets.UTF_8) } }
-                    return@let Pictures.viewerThemedVector(text, look.paper, look.ink, look.svgMode, maxSide)?.let { ViewerContent.Still(it.bitmap) }
+                    return@let if (Pictures.themesSvg(look.svgMode)) Pictures.viewerThemedSvg(text, look.paper, look.ink, look.svgMode, maxSide)
+                    else Pictures.viewerSvg(text, maxSide) { look.adapt(it, true) }
                 }
                 when (val content = decodeViewerContent(asset.open, asset.mime, maxSide)) {
                     is ViewerContent.Still -> ViewerContent.Still(withContext(Dispatchers.Default) { look.adapt(content.bitmap, asset.mime.contains("svg")) })

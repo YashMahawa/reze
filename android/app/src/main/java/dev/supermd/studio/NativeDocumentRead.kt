@@ -1054,23 +1054,27 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             val open = if (link != null) ({ context.openLink(link) }) else context.openViewer?.let { show -> {
                 show(ViewerRequest(viewerTitle) { maxSide ->
                     // The viewer shows the picture as Read does, theme appearance included.
-                    fun adapt(content: ViewerContent?, svg: Boolean): ViewerContent? {
-                        val mode = if (svg) context.svgMode else context.imageMode
-                        val still = content as? ViewerContent.Still ?: return content
-                        if (mode == "original") return content
-                        return runCatching { ViewerContent.Still(adaptPicture(still.bitmap, mode, context.dark, context.paper.toArgb(), context.ink.toArgb())) }.getOrDefault(content)
-                    }
                     val themeSvg = Pictures.themesSvg(context.svgMode)
                     val paper = context.paper.toArgb(); val ink = context.ink.toArgb()
+                    /** The pixel recolouring the appearance setting asks for, if any. */
+                    fun recolour(mode: String): ((android.graphics.Bitmap) -> android.graphics.Bitmap)? =
+                        if (mode == "original") null else ({ bitmap -> adaptPicture(bitmap, mode, context.dark, paper, ink) })
+                    fun adapt(content: ViewerContent?): ViewerContent? {
+                        val still = content as? ViewerContent.Still ?: return content
+                        val apply = recolour(context.imageMode) ?: return content
+                        return runCatching { ViewerContent.Still(apply(still.bitmap)) }.getOrDefault(content)
+                    }
+                    // Vector pictures keep their SVG, so the viewer draws them sharp again when zoomed.
                     withContext(Dispatchers.Default) {
-                        if (mermaid != null) Pictures.viewerMermaid(mermaid, paper, context.accent.toArgb(), maxSide)?.let { ViewerContent.Still(it.bitmap) }
-                        else if (vector != null && themeSvg) Pictures.viewerThemedVector(vector, paper, ink, context.svgMode, maxSide)?.let { ViewerContent.Still(it.bitmap) }
-                        else if (vector != null) adapt(Pictures.viewerVector(vector, mermaid != null, vectorDark(mermaid != null, context.dark, context.svgMode), maxSide)?.let { ViewerContent.Still(it.bitmap) }, true)
+                        if (mermaid != null) Pictures.viewerDiagram(mermaid, paper, context.accent.toArgb(), maxSide)
+                        else if (vector != null && themeSvg) Pictures.viewerThemedSvg(vector, paper, ink, context.svgMode, maxSide)
+                        else if (vector != null) Pictures.viewerSvg(vector, maxSide, recolour(context.svgMode))
                         else context.openAsset(source)?.let { asset ->
-                            if (themeSvg && asset.mime.contains("svg")) {
+                            if (asset.mime.contains("svg")) {
                                 val text = asset.open().use { it.readBytes().toString(Charsets.UTF_8) }
-                                Pictures.viewerThemedVector(text, paper, ink, context.svgMode, maxSide)?.let { ViewerContent.Still(it.bitmap) }
-                            } else adapt(decodeViewerContent(asset.open, asset.mime, maxSide), asset.mime.contains("svg"))
+                                if (themeSvg) Pictures.viewerThemedSvg(text, paper, ink, context.svgMode, maxSide)
+                                else Pictures.viewerSvg(text, maxSide, recolour(context.svgMode))
+                            } else adapt(decodeViewerContent(asset.open, asset.mime, maxSide))
                         }
                     }
                 })

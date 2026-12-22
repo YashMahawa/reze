@@ -27,6 +27,9 @@ internal object NativeRender {
     /** A Mermaid diagram drawn in the theme's own colours (`android_native::themed_diagram`), as GTK draws it. */
     @JvmStatic external fun themedDiagram(source: String, paper: Int, accent: Int, width: Float, density: Float): ByteArray
     @JvmStatic external fun themedPicture(source: String, paper: Int, ink: Int, monochrome: Boolean, width: Float, density: Float): ByteArray
+    @JvmStatic external fun themedSvgText(source: String, paper: Int, ink: Int, monochrome: Boolean): String
+    @JvmStatic external fun themedDiagramSvg(source: String, paper: Int, accent: Int): String
+    @JvmStatic external fun svgRegion(source: String, fullWidth: Float, x: Float, y: Float, width: Int, height: Int): ByteArray
     /** An agent document operation on [content]: `{"result": …}` or `{"error": "…"}`. */
     @JvmStatic external fun agent(request: String, content: String): String
     /** An editing transform of the shared core (`android_native::edit_json`); offsets are UTF-16. */
@@ -166,14 +169,36 @@ internal object Pictures {
         return themedVector(text, paper, ink, mode, width, sharp)
     }
 
-    /** [themedVector] for the full-screen viewer, up to [maxSide] pixels, never cached. */
-    suspend fun viewerThemedVector(source: String, paper: Int, ink: Int, mode: String, maxSide: Int): Drawn? = withContext(worker) {
-        unpackOne(NativeRender.themedPicture(source, paper, ink, mode == "monochrome", maxSide.toFloat(), 8f))
+    /**
+     * An SVG for the full-screen viewer, up to [maxSide] pixels, never cached,
+     * with what the viewer needs to draw the part on screen sharp again once
+     * zoomed in: the SVG and the recolouring of its pixels, if any.
+     */
+    suspend fun viewerSvg(svg: String, maxSide: Int, adapt: ((Bitmap) -> Bitmap)?): ViewerContent? = withContext(worker) {
+        val drawn = unpackOne(NativeRender.picture(svg, false, false, maxSide.toFloat(), 8f)) ?: return@withContext null
+        val bitmap = adapt?.let { runCatching { it(drawn.bitmap) }.getOrNull() } ?: drawn.bitmap
+        ViewerContent.Still(bitmap, ViewerSharpen(svg, adapt))
     }
 
-    /** [mermaid] for the full-screen viewer, up to [maxSide] pixels, never cached. */
-    suspend fun viewerMermaid(source: String, paper: Int, accent: Int, maxSide: Int): Drawn? = withContext(worker) {
-        unpackOne(NativeRender.themedDiagram(source, paper, accent, maxSide.toFloat(), 8f))
+    /** A Mermaid diagram in the theme ([mermaid]) for the viewer, redrawn sharp when zoomed. */
+    suspend fun viewerDiagram(source: String, paper: Int, accent: Int, maxSide: Int): ViewerContent? {
+        val svg = withContext(worker) { NativeRender.themedDiagramSvg(source, paper, accent) }.takeIf { it.isNotEmpty() } ?: return null
+        return viewerSvg(svg, maxSide, null)
+    }
+
+    /** An SVG recoloured for the theme ([themedVector]) for the viewer, redrawn sharp when zoomed. */
+    suspend fun viewerThemedSvg(source: String, paper: Int, ink: Int, mode: String, maxSide: Int): ViewerContent? {
+        val svg = withContext(worker) { NativeRender.themedSvgText(source, paper, ink, mode == "monochrome") }.takeIf { it.isNotEmpty() } ?: source
+        return viewerSvg(svg, maxSide, null)
+    }
+
+    /**
+     * The [width] x [height] pixels at ([x], [y]) of [sharpen]'s SVG drawn
+     * [fullWidth] pixels across, recoloured as the viewer's picture is.
+     */
+    suspend fun region(sharpen: ViewerSharpen, fullWidth: Float, x: Float, y: Float, width: Int, height: Int): Bitmap? = withContext(worker) {
+        val drawn = unpackOne(NativeRender.svgRegion(sharpen.svg, fullWidth, x, y, width, height)) ?: return@withContext null
+        sharpen.adapt?.let { runCatching { it(drawn.bitmap) }.getOrNull() } ?: drawn.bitmap
     }
 
     /** A note picture, decoded no larger than [width] pixels across. */
@@ -196,14 +221,6 @@ internal object Pictures {
             }
             drawn?.also { cache.put(sized, it) }
         }
-    }
-
-    /**
-     * A Mermaid diagram or SVG drawn for the full-screen viewer, up to
-     * [maxSide] pixels across and never cached: it is freed with the viewer.
-     */
-    suspend fun viewerVector(source: String, mermaid: Boolean, dark: Boolean, maxSide: Int): Drawn? = withContext(worker) {
-        unpackOne(NativeRender.picture(source, mermaid, dark, maxSide.toFloat(), 8f))
     }
 
     fun unpackOne(bytes: ByteArray): Drawn? = unpack(bytes).firstOrNull()
