@@ -27,12 +27,12 @@ struct Step {
     landed: u64,
 }
 
-fn measure(context: &mut BuildContext, deck: &smd_document::StepDeck, step: usize, width: f32, room: f32, presenting: bool, landed: u64, window: &mut Window) -> Step {
+fn measure(context: &mut BuildContext, deck: &smd_document::StepDeck, step: usize, width: f32, room: f32, presenting: Option<bool>, landed: u64, window: &mut Window) -> Step {
     context.waiting = false;
     let page = context.measure_step(deck, step);
     let mut layout = page.layout_with_room(width, room, window, &[], Vec::new());
-    if presenting {
-        layout.present(&page, window);
+    if let Some(wide) = presenting {
+        layout.present(&page, wide, window);
     }
     let height = layout.items.len().checked_sub(2).map_or(0.0, |rule| layout.items[rule].y - layout.items[0].y);
     // A sliding step is drawn on the shown card, without one of its own.
@@ -49,7 +49,7 @@ fn track_height(kept: f32, shown: f32, steps: impl Iterator<Item = f32>) -> f32 
 impl Tracks {
     /// Give every deck the height of its tallest step, so Previous and Next
     /// never move. Whether a step is still waiting for a figure.
-    pub(super) fn reserve(&mut self, page: &Page, layout: &mut PageLayout, context: &mut BuildContext, stamp: u64, room: f32, presenting: bool, window: &mut Window) -> bool {
+    pub(super) fn reserve(&mut self, page: &Page, layout: &mut PageLayout, context: &mut BuildContext, stamp: u64, room: f32, presenting: Option<bool>, window: &mut Window) -> bool {
         let mut previous = std::mem::take(&mut self.0);
         let mut starts = HashMap::new();
         let mut waiting = false;
@@ -85,6 +85,7 @@ impl Tracks {
             measured.tallest = track_height(measured.tallest, height, measured.steps.iter().map(|step| step.height));
             waiting |= measured.steps.iter().any(|step| step.waiting);
             reserve_before(layout, rule, measured.tallest - height);
+            layout.pad = (measured.tallest - height).max(0.0);
             self.0.insert(nav.deck, measured);
         }
         // The hidden steps' figures, drawn before they are asked for.
@@ -373,7 +374,7 @@ impl Slide {
         let Some(&(_, left, _, width, _)) = layout.cards.iter().find(|r| r.0 == card) else { return };
         let width = width - 2.0;
         if width <= 0.0 || bottom <= top { return; }
-        let bounds = Bounds::new(point(origin.x + px(left + 1.0), origin.y + px(top)), size(px(width), px(bottom - top)));
+        let bounds = Bounds::new(point(origin.x + px(left + 1.0), origin.y + px(top - layout.centred)), size(px(width), px(bottom - top + layout.centred)));
         window.paint_quad(gpui::fill(bounds, page.cards[card].fill));
         let first = self.position.floor().max(0.0) as usize;
         for number in [first, first + 1] {
@@ -382,9 +383,14 @@ impl Slide {
             let Some(step) = measured.steps.get(number) else { continue };
             // Measured pages hold their deck as number 0.
             let Some((_, from, rule)) = stage(&step.page, &step.layout, 0) else { continue };
+            // A centred (presented) step sits in the middle of the same room
+            // wherever its own content starts.
+            let above = top - layout.centred;
+            let drop = if layout.centred > 0.0 { ((bottom - above - (rule - from)) / 2.0).max(0.0) } else { 0.0 };
+            let top = above + drop;
             // Only the step itself: a shorter one's own controls lie above
             // the deck's, and would ride across the card with it.
-            let shown = Bounds::new(bounds.origin, size(bounds.size.width, px((rule - from).min(bottom - top))));
+            let shown = Bounds::new(point(bounds.origin.x, origin.y + px(top)), size(bounds.size.width, px((rule - from).min(bottom - top))));
             window.with_content_mask(Some(gpui::ContentMask { bounds: shown }), |window| {
                 crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(top - from)), shown, window, cx, wide, |_| None);
             });

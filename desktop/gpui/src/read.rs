@@ -97,6 +97,8 @@ pub struct Context<'a> {
     pub zoom: f32,
     /// The tallest a figure may be at 100 %: less inside a step deck's card.
     pub max_picture: f32,
+    /// Presented full screen: the tallest a step's picture may be there.
+    pub presenting: Option<f32>,
     pub family: SharedString,
     /// The note's folder, for relative pictures.
     pub folder: Option<PathBuf>,
@@ -294,6 +296,7 @@ impl<'a> Context<'a> {
             scale,
             zoom: 1.0,
             max_picture: MAX_PICTURE_HEIGHT,
+            presenting: None,
             family: crate::fonts::reading().into(),
             folder,
             assets: None,
@@ -1476,7 +1479,8 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     builder.card = card;
     // GTK's `PICTURE_HEIGHT`: a card's pictures stay short enough that a
     // step reads as one slide.
-    let tallest = std::mem::replace(&mut builder.cx.max_picture, (360.0 * em / builder.cx.zoom.max(0.01) / 18.0).min(MAX_PICTURE_HEIGHT));
+    let inline = (360.0 * em / builder.cx.zoom.max(0.01) / 18.0).min(MAX_PICTURE_HEIGHT);
+    let tallest = std::mem::replace(&mut builder.cx.max_picture, builder.cx.presenting.map_or(inline, |cap| cap / builder.cx.zoom.max(0.01)));
     let text_item = |builder: &mut Builder, text: &str, look: Look, link: Option<SharedString>, above: f32, below: f32| {
         let piece = builder.text_piece(text, look.clone(), link);
         let source = piece.source();
@@ -1494,6 +1498,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     if builder.live {
         room += (crate::page::STEP_HEAD + 8.0) * k;
     }
+    let presenting = builder.cx.presenting.is_some();
     let head = |builder: &mut Builder, overlay: bool, above: f32| {
         let spec = crate::page::StepHead {
             deck: number,
@@ -1504,8 +1509,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
             edit: builder.live,
             pill: palette.primary_container,
             text: palette.on_primary_container,
-            button: gpui::transparent_black(),
-            icon: palette.muted,
+            close: presenting,
+            button: if presenting { palette.secondary_container } else { gpui::transparent_black() },
+            icon: if presenting { palette.on_secondary_container } else { palette.muted },
         };
         let at = builder.page.text.len();
         builder.item(ItemKind::StepHead(spec), at..at, above, 0.0, 0.0);
@@ -1522,7 +1528,8 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     } else {
         head(builder, false, 0.2 * em);
     }
-    if !deck.intro.trim().is_empty() {
+    // Android's presenter leaves the introduction to the page.
+    if !deck.intro.trim().is_empty() && builder.cx.presenting.is_none() {
         let blocks = smd_document::rich_presentation_html(&deck.intro);
         let whole = std::mem::replace(&mut builder.markdown, deck.intro.as_str().into());
         render_blocks(builder, &blocks, card);
@@ -1584,10 +1591,11 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         tonal: palette.secondary_container,
         on_tonal: palette.on_secondary_container,
         disabled: palette.text,
+        dots: presenting,
         em,
     };
     // Pictures stop at GTK's card height, so a step reads as a slide.
-    let cap = crate::page::step_picture_height(em);
+    let cap = builder.cx.presenting.unwrap_or_else(|| crate::page::step_picture_height(em));
     for item in &mut builder.page.items[first_item..] {
         let scrolls = item.scrolls;
         if let ItemKind::Figure { natural, view: Some(_), .. } = &mut item.kind {

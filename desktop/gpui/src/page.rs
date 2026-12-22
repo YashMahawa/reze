@@ -131,6 +131,8 @@ pub struct StepNav {
     pub tonal: Hsla,
     pub on_tonal: Hsla,
     pub disabled: Hsla,
+    /// Presented: round arrows with a dot per step between them (Android).
+    pub dots: bool,
     /// The reading size, for the inline picture height.
     pub em: f32,
 }
@@ -160,6 +162,8 @@ pub struct StepHead {
     pub overlay: bool,
     /// Live's "Edit step Markdown" button, left of the pill.
     pub edit: bool,
+    /// Presented: the step count shows and the button closes (Android).
+    pub close: bool,
     pub pill: Hsla,
     pub text: Hsla,
     pub button: Hsla,
@@ -731,6 +735,10 @@ pub struct PageLayout {
     pub shift: std::collections::HashMap<usize, f32>,
     /// Room added above a presented deck's controls to fill the screen.
     pub(crate) stretch: f32,
+    /// The room a shorter presented step leaves for the tallest one, and how
+    /// far its content has been moved down to sit centred.
+    pub(crate) pad: f32,
+    pub(crate) centred: f32,
 }
 
 pub const CARD_PAD: f32 = 16.0;
@@ -1060,7 +1068,7 @@ fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> St
     let prev = shape(back.into(), nav.on_tonal);
     let next = shape(on.into(), nav.on_primary);
     let height = STEP_HEIGHT * k;
-    let wide = height * STEP_WIDE;
+    let wide = if nav.dots { height } else { height * STEP_WIDE };
     // Previous and Next are one size, with the counter centred between them.
     let room = (width - 2.0 * wide - 24.0 * k).max(0.0);
     let (prev_rect, next_rect) = if rtl {
@@ -1071,7 +1079,7 @@ fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> St
     let label = shape(crate::i18n::trf("{step} of {count}", &[("step", &(nav.current + 1).to_string()), ("count", &nav.count.to_string())]).into(), nav.muted);
     let pill = (f32::from(label.width) + 32.0 * k).min(room);
     let counter_rect = ((width - pill) / 2.0, 0.0, pill, height);
-    let counter = (f32::from(label.width) <= room).then_some(label);
+    let counter = (!nav.dots && f32::from(label.width) <= room).then_some(label);
     StepNavPlaced { prev, next, counter, prev_rect, next_rect, counter_rect }
 }
 
@@ -1706,7 +1714,15 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let side = placed_head.present.2;
                 let icon = side * 0.56;
                 let glyph = Bounds::new(point(button.origin.x + px((side - icon) / 2.0), button.origin.y + px((side - icon) / 2.0)), size(px(icon), px(icon)));
-                let _ = window.paint_svg(glyph, "icons/Fullscreen.svg".into(), None, gpui::TransformationMatrix::unit(), head.icon, cx);
+                if head.close {
+                    let pill = rect(placed_head.pill);
+                    window.paint_quad(gpui::fill(pill, head.pill).corner_radii(pill.size.height / 2.0));
+                    let line = px(head.font_size * 1.3);
+                    let start = point(pill.origin.x + (pill.size.width - placed_head.label.width) / 2.0, pill.origin.y + (pill.size.height - line) / 2.0);
+                    let _ = placed_head.label.paint(start, line, gpui::TextAlign::Left, None, window, cx);
+                }
+                let shown = if head.close { "icons/X.svg" } else { "icons/Fullscreen.svg" };
+                let _ = window.paint_svg(glyph, shown.into(), None, gpui::TransformationMatrix::unit(), head.icon, cx);
                 if let Some(edit) = placed_head.edit {
                     let button = rect(edit);
                     window.paint_quad(gpui::fill(button, head.button).corner_radii(px(side / 2.0)));
@@ -1789,6 +1805,21 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     let side = r.3 * 0.5;
                     let glyph = Bounds::new(point(button.origin.x + px((r.2 - side) / 2.0), button.origin.y + px((r.3 - side) / 2.0)), size(px(side), px(side)));
                     let _ = window.paint_svg(glyph, icon.into(), None, gpui::TransformationMatrix::unit(), ink, cx);
+                }
+                if nav.dots && nav.count > 1 {
+                    // Android's: nine at most, sliding along with the step.
+                    let k = page.k();
+                    let first = nav.current.saturating_sub(4).min(nav.count.saturating_sub(9));
+                    let shown = nav.count.min(9);
+                    let width = (6.0 * (shown - 1) as f32 + 8.0 + 4.0 * (shown - 1) as f32) * k;
+                    let mut x = placed.x + (placed.width - width) / 2.0;
+                    for dot in 0..shown {
+                        let current = first + if rtl { shown - 1 - dot } else { dot } == nav.current;
+                        let side = if current { 8.0 } else { 6.0 } * k;
+                        let bounds = Bounds::new(at(x, placed.y + (placed.height - side) / 2.0), size(px(side), px(side)));
+                        window.paint_quad(gpui::fill(bounds, if current { nav.primary } else { nav.dot }).corner_radii(px(side / 2.0)));
+                        x += side + 4.0 * k;
+                    }
                 }
                 if let Some(counter) = &placed_nav.counter {
                     let pill = placed_nav.counter_rect;
@@ -1911,6 +1942,8 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         slide: false,
         shift: Default::default(),
         stretch: 0.0,
+        pad: 0.0,
+        centred: 0.0,
     };
     let mut page = Page::default();
     page.items = vec![Item::new(ItemKind::Text(Vec::new()), 0..20)];

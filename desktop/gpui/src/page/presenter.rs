@@ -2,10 +2,6 @@
 //! document order so selection and image links still refer to the source.
 use super::*;
 
-fn beside(width: f32, aspect: f32, chars: usize) -> bool {
-    width >= 600.0 && chars > 0 && aspect < 2.0 && (aspect < 1.45 || chars >= 220)
-}
-
 fn beside_inline(width: f32, aspect: f32, chars: usize) -> bool {
     width >= INLINE_BESIDE && aspect < 1.45 && chars >= 40
 }
@@ -36,11 +32,14 @@ fn filler_fills_the_stage_and_follows_resizes() {
 impl PageLayout {
     /// Grow or shrink the gap above a presented deck's controls, so the card
     /// fills `room` and Previous/Next stay put from step to step.
-    pub fn fill(&mut self, page: &Page, room: f32) {
+    pub fn fill(&mut self, page: &Page, room: f32, centre: bool) {
         let Some(nav) = page.items.iter().position(|item| matches!(item.kind, ItemKind::StepNav(_))) else { return };
         let Some(rule) = nav.checked_sub(1).filter(|&rule| rule < self.items.len()) else { return };
         let stretch = filler(self.stretch, self.height, room);
         let change = stretch - self.stretch;
+        if centre {
+            self.centre(page, nav, (stretch + self.pad) / 2.0);
+        }
         if change.abs() < 0.01 { return; }
         let cut = self.items[rule].y;
         for item in &mut self.items[rule..] { item.y += change; }
@@ -52,12 +51,32 @@ impl PageLayout {
         self.stretch = stretch;
     }
 
-    pub fn present(&mut self, page: &Page, window: &mut Window) {
+    /// Move the step's own items (not the deck's title) to `lift` below
+    /// their place, as Android centres a short slide.
+    fn centre(&mut self, page: &Page, nav: usize, lift: f32) {
+        let change = lift - self.centred;
+        let Some(ItemKind::StepNav(spec)) = page.items.get(nav).map(|item| &item.kind) else { return };
+        let Some(rule) = nav.checked_sub(1) else { return };
+        let Some(start) = rule.checked_sub(spec.slide_items) else { return };
+        if change.abs() < 0.01 { return; }
+        let top = self.items[start..rule].iter().map(|item| item.y).fold(f32::MAX, f32::min);
+        for item in &mut self.items[start..rule] { item.y += change; }
+        for (index, _, y, ..) in &mut self.cards {
+            if Some(*index) != page.items[nav].card && *y >= top - CARD_PAD * page.k() { *y += change; }
+        }
+        self.centred = lift;
+    }
+
+    /// Arrange a presented step: side by side on a `wide` screen.
+    pub fn present(&mut self, page: &Page, wide: bool, window: &mut Window) {
         let Some((nav, spec)) = page.items.iter().enumerate().find_map(|(i, item)| match &item.kind {
             ItemKind::StepNav(spec) => Some((i, spec)),
             _ => None,
         }) else { return };
-        self.arrange_step(page, nav, spec, true, window);
+        if wide {
+            self.arrange_step(page, nav, spec, true, window);
+        }
+        self.slide = true;
     }
 
     /// Put a step's picture beside its text: the presenter's rule when
@@ -93,11 +112,11 @@ impl PageLayout {
         let left = body[0].left;
         let room = self.width - left - body[0].right;
         let k = page.k();
-        let columns = if presenting { beside(room / k, aspect, chars) } else { beside_inline(room / k, aspect, chars) };
-        if !columns && (!presenting || media.iter().copied().eq(start..start + media.len())) { return; }
+        // Presented, a wide screen puts any picture beside the words.
+        if !presenting && !beside_inline(room / k, aspect, chars) { return; }
         // Presented beside its picture, the step's number and label head the
         // text's column (Android's wide presenter).
-        let head = if presenting && columns { start.saturating_sub(spec.slide_items.saturating_sub(spec.body_items)) } else { start };
+        let head = if presenting { start.saturating_sub(spec.slide_items.saturating_sub(spec.body_items)) } else { start };
         prose.splice(0..0, head..start);
         // Whatever the items' places now (an inline card may already be
         // side by side).
@@ -105,14 +124,14 @@ impl PageLayout {
         let previous_bottom = self.items[head..end].iter().map(|item| item.y + item.height).fold(0.0, f32::max);
         let gap = k * if presenting { 24.0 } else { 28.0 };
         let beside_width = if presenting {
-            (room - gap) * 0.58
+            (room - gap) * 1.15 / 2.15
         } else {
             // As wide as the picture shows at the card's picture height.
             (step_picture_height(spec.em) * aspect + 24.0 * k).clamp(room * 0.22, room * 0.5)
         };
-        let media_width = if columns { beside_width } else { room };
-        let text_width = if columns { room - gap - media_width } else { room };
-        let text_x = if columns { left + media_width + gap } else { left };
+        let media_width = beside_width;
+        let text_width = room - gap - media_width;
+        let text_x = left + media_width + gap;
         let mut stack = |indices: &[usize], x: f32, width: f32, mut y: f32| {
             let first = y;
             let mut below = 0.0_f32;
@@ -127,12 +146,10 @@ impl PageLayout {
             y
         };
         let pictures = stack(&media, left, media_width, top);
-        let text = stack(&prose, text_x, text_width, if columns { top } else { pictures + gap });
+        let text = stack(&prose, text_x, text_width, top);
         let bottom = pictures.max(text);
-        if columns {
-            for (group, height) in [(media, pictures), (prose, text)] {
-                for i in group { self.items[i].y += (bottom - height) / 2.0; }
-            }
+        for (group, height) in [(media, pictures), (prose, text)] {
+            for i in group { self.items[i].y += (bottom - height) / 2.0; }
         }
         let change = bottom - previous_bottom;
         for it in &mut self.items[end..] { it.y += change; }
@@ -156,16 +173,6 @@ impl PageLayout {
             (dx * dx + dy * dy).to_bits()
         }).map(|(i, _)| i)
     }
-}
-
-#[test]
-fn slides_respond_to_media_shape_and_caption_length() {
-    assert!(beside(800.0, 1.0, 30));
-    assert!(!beside(800.0, 1.6, 30));
-    assert!(beside(800.0, 1.6, 220));
-    assert!(!beside(800.0, 2.0, 300));
-    assert!(!beside(450.0, 1.0, 300));
-    assert!(!beside(800.0, 1.0, 0));
 }
 
 #[test]

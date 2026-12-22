@@ -2081,17 +2081,6 @@ impl Render for Workspace {
                 .inset_0()
                 .bg(p.surface)
                 .child(view.clone())
-                .child(
-                    div().absolute().top(px(16.0)).when(crate::i18n::rtl(), |d| d.left(px(16.0))).when(!crate::i18n::rtl(), |d| d.right(px(16.0))).child(crate::chrome::icon_button(
-                        "present-exit",
-                        "FullscreenExit",
-                        crate::i18n::tr("Exit presentation (Esc)"),
-                        &p,
-                        crate::chrome::act(cx, |this: &mut Self, window, cx| {
-                            this.close_presenter(window, cx);
-                        }),
-                    )),
-                )
         });
         let repair = self.repair.as_ref().map(|(view, _)| view.clone());
         let export = self.export.as_ref().map(|(view, _)| view.clone());
@@ -2863,6 +2852,10 @@ impl Workspace {
             }
             NoteEvent::View(viewable, image, _) => this.open_viewer(viewable.clone(), image.clone(), None, window, cx),
             NoteEvent::Notify(message, file) => this.notify_with_file(message.clone(), file.clone(), window, cx),
+            // The presented deck's own button closes it.
+            NoteEvent::Present(..) => {
+                this.close_presenter(window, cx);
+            }
             _ => {}
         });
         self._subscriptions.push(subscription);
