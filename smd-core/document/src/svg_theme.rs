@@ -67,7 +67,7 @@ impl RoundToByte for f64 {
     }
 }
 
-pub(super) fn contrast(a: Rgb, b: Rgb) -> f64 {
+pub fn contrast(a: Rgb, b: Rgb) -> f64 {
     let (x, y) = (luminance(a), luminance(b));
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
@@ -589,19 +589,19 @@ impl Context<'_, '_> {
 
 /// Recolour a validated SVG for the theme. `None` keeps the source as is
 /// (too large, unsupported stylesheet, or not SVG).
-pub(super) fn adapt(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool) -> Option<String> {
+pub fn adapt(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool) -> Option<String> {
     adapt_report(source, paper, ink, monochrome).map(|(svg, _)| svg)
 }
 
 /// A themed text or line colour against the backdrop it sits on.
 #[derive(Debug)]
 #[cfg_attr(not(test), allow(dead_code))]
-pub(super) struct Check {
-    pub(super) what: &'static str,
-    pub(super) color: String,
-    pub(super) background: String,
-    pub(super) contrast: f64,
-    pub(super) minimum: f64,
+pub struct Check {
+    pub what: &'static str,
+    pub color: String,
+    pub background: String,
+    pub contrast: f64,
+    pub minimum: f64,
 }
 
 impl Check {
@@ -612,7 +612,7 @@ impl Check {
 }
 
 /// `adapt`, plus the contrast each text and line ended up with.
-pub(super) fn adapt_report(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool) -> Option<(String, Vec<Check>)> {
+pub fn adapt_report(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool) -> Option<(String, Vec<Check>)> {
     if source.len() > 1_000_000 {
         return None;
     }

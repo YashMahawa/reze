@@ -338,6 +338,33 @@ pub fn diagram(source: &str, dark: bool, width: f32, density: f32) -> Option<Ras
     svg_fitted(&svg, width, density)
 }
 
+/// A Mermaid diagram drawn straight in the reader's theme (`paper` and
+/// `accent` as `0xAARRGGBB`), as GTK draws it, so it needs no recolouring.
+pub fn themed_diagram(source: &str, paper: i32, accent: i32, width: f32, density: f32) -> Option<Raster> {
+    let rgb = |argb: i32| {
+        let v = argb as u32;
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    let palette = smd_document::mermaid::Palette::themed(rgb(paper), rgb(accent));
+    let svg = smd_document::mermaid::render_with(source, &palette)?;
+    svg_fitted(&svg, width, density)
+}
+
+/// An SVG picture recoloured for the reader's theme paint by paint, as GTK
+/// does (`paper` and `ink` as `0xAARRGGBB`): neutral paper and ink follow
+/// the theme, coloured shapes keep their colour, and every label is set to
+/// read on the shape it sits on. Drawn as it is when it cannot be themed.
+pub fn themed_svg(svg: &str, paper: i32, ink: i32, monochrome: bool, width: f32, density: f32) -> Option<Raster> {
+    let rgb = |argb: i32| {
+        let v = argb as u32;
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    match smd_document::svg_theme::adapt(svg, rgb(paper), rgb(ink), monochrome) {
+        Some(themed) => svg_fitted(&themed, width, density),
+        None => svg_fitted(svg, width, density),
+    }
+}
+
 /// Any SVG (a note's picture) at its natural size (`density` pixels per CSS
 /// pixel), shrunk to fit `width` pixels: a small diagram is never blown up.
 pub fn svg_fitted(svg: &str, width: f32, density: f32) -> Option<Raster> {
@@ -496,6 +523,34 @@ mod tests {
         assert_eq!(edit["steps"][0]["body"], "![A](<assets/a.png>)");
         assert_eq!(edit["steps"][1]["body"], "$x$");
         assert!(steps_json("missing step headings").is_null());
+    }
+
+    #[test]
+    fn themed_diagrams_draw_light_lines_on_a_dark_page() {
+        // A dark Material page (0xff1d1b20) with its primary (0xffd0bcff).
+        let raster = themed_diagram("graph TD; A --> B", 0xff1d1b20_u32 as i32, 0xffd0bcff_u32 as i32, 400.0, 1.0)
+            .expect("drawn");
+        let opaque: Vec<&[u8]> = raster.pixels.chunks(4).filter(|p| p[3] == 255).collect();
+        assert!(!opaque.is_empty());
+        let light = opaque.iter().filter(|p| p[0] > 180 && p[1] > 180 && p[2] > 180).count();
+        let dark = opaque.iter().filter(|p| p[0] < 70 && p[1] < 70 && p[2] < 70).count();
+        // Mostly the page and node fills, with light text and lines on them.
+        assert!(light > 50, "{light} light of {}", opaque.len());
+        assert!(dark > light, "{dark} dark, {light} light");
+    }
+
+    #[test]
+    fn themed_svgs_keep_labels_readable_on_their_boxes() {
+        // An orange box with a mid-grey label, as notes draw by hand: on a
+        // dark page GTK gives the label a dark tone that reads on the orange.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80" viewBox="0 0 200 80"><rect width="200" height="80" fill="#ffffff"/><rect x="10" y="10" width="180" height="60" rx="8" fill="#ffb36b"/><text x="100" y="48" text-anchor="middle" font-size="24" fill="#555555">Server</text></svg>"##;
+        let themed = smd_document::svg_theme::adapt(svg, [0x1d, 0x1b, 0x20], [0xe6, 0xe1, 0xe5], false).unwrap();
+        let fill = themed.split("<text").nth(1).unwrap().split("fill:").nth(1).unwrap()[..7].to_owned();
+        let channel = |i: usize| u8::from_str_radix(&fill[1 + 2 * i..3 + 2 * i], 16).unwrap();
+        assert!(channel(0) < 0x50 && channel(1) < 0x50 && channel(2) < 0x50, "label {fill} on orange");
+        let raster = themed_svg(svg, 0xff1d1b20_u32 as i32, 0xffe6e1e5_u32 as i32, false, 200.0, 1.0).unwrap();
+        // The white page behind the drawing turns into the dark page.
+        assert!(raster.pixels[..4].iter().take(3).all(|&c| c < 0x40), "{:?}", &raster.pixels[..4]);
     }
 
     #[test]

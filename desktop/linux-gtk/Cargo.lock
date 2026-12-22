@@ -1278,7 +1278,9 @@ dependencies = [
  "roxmltree 0.21.1",
  "serde",
  "serde_json",
+ "simplecss",
  "smd-portable",
+ "svgtypes",
  "unicode-normalization",
 ]
 
@@ -1336,10 +1338,8 @@ dependencies = [
  "roxmltree 0.21.1",
  "serde_json",
  "sha2",
- "simplecss",
  "smd-document",
  "smd-portable",
- "svgtypes",
  "tempfile",
  "ttf-parser",
  "zip",

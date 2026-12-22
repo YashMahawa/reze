@@ -6,7 +6,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-smd-document = { path = "../../smd-core/document", features = ["mermaid"] }
+smd-document = { path = "../../smd-core/document", features = ["mermaid", "svg-theme"] }
 smd-portable = { path = "../../smd-core/portable" }
 reze-services = { path = "../../smd-core/services" }
 anyhow = "1"

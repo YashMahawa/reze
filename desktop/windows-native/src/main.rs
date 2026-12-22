@@ -99,8 +99,7 @@ mod sidebar;
 #[cfg(any(windows, test))]
 mod storage;
 #[cfg(windows)]
-#[path = "../../linux-gtk/src/svg_theme.rs"]
-mod svg_theme;
+use smd_document::svg_theme;
 pub(crate) use smd_document::syntax;
 #[cfg(windows)]
 mod spelling;
