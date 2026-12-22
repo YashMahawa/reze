@@ -1437,7 +1437,7 @@ impl Workspace {
                     ("Maximize", crate::i18n::tr("Maximize"))
                 };
                 d.when(minimize && supported.minimize, |d| d.child(crate::chrome::icon_button("minimize", "Minimize", crate::i18n::tr("Minimize"), &p, |window: &mut Window, _: &mut App| window.minimize_window())))
-                    .when(maximize && supported.maximize, |d| d.child(crate::chrome::icon_button("maximize", icon, label, &p, |window: &mut Window, _: &mut App| window.zoom_window())))
+                    .when(maximize && supported.maximize, |d| d.child(crate::chrome::icon_button("maximize", icon, label, &p, |window: &mut Window, _: &mut App| crate::chrome::toggle_maximized(window))))
                     .child(crate::chrome::icon_button("close", "X", crate::i18n::tr("Close"), &p, crate::chrome::act(cx, |this, window, cx| this.close_window(window, cx))))
             });
         // Only empty space between button groups moves or zooms the window.
@@ -1447,12 +1447,16 @@ impl Workspace {
             .min_w(px(8.0))
             .h_full()
             // GTK passes its header an empty caption: no note name here.
-            .on_mouse_down(MouseButton::Left, |event, window, _| {
-                if event.click_count == 2 {
-                    window.zoom_window();
-                } else {
-                    window.start_window_move();
-                }
+            // Windows moves, maximizes and snaps a caption area itself.
+            .when(cfg!(windows), |d| d.window_control_area(gpui::WindowControlArea::Drag))
+            .when(!cfg!(windows), |d| {
+                d.on_mouse_down(MouseButton::Left, |event, window, _| {
+                    if event.click_count == 2 {
+                        window.zoom_window();
+                    } else {
+                        window.start_window_move();
+                    }
+                })
             });
         div()
             .id("header")

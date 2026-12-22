@@ -158,38 +158,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_TAG }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: |
-            desktop/windows-native -> ../../target
-            smd-core -> ../target
+          workspaces: desktop/gpui -> ../../target
           shared-key: windows-release
-      - name: Test, then build the app and the shared engine
+      - name: Test, then build the app
         run: |
-          cargo test --locked --manifest-path desktop/windows-native/Cargo.toml
-          cargo build --locked --release --manifest-path desktop/windows-native/Cargo.toml
-          cargo build --locked --release --manifest-path smd-core/Cargo.toml --bin smd-engine
+          cargo test --locked --manifest-path desktop/gpui/Cargo.toml
+          cargo build --locked --release --manifest-path desktop/gpui/Cargo.toml
           # A clean Windows has no Visual C++ runtime: refuse binaries that need one.
-          for exe in target/release/supermd-windows.exe target/release/smd-engine.exe; do
-            found=$(LC_ALL=C grep -aoiE '(vcruntime|msvcp)1[0-9]{2}[_a-z0-9]*\.dll' "$exe" | head -n 1 || true)
-            if [ -n "$found" ]; then
-              echo "::error::$exe needs $found; build with the static C runtime (.cargo/config.toml)"
-              exit 1
-            fi
-          done
-      - name: Typeset maths and export a PDF with the packaged engine
-        shell: pwsh
-        run: |
-          '[{"tex":"\\frac{a}{b}","display":true}]' | .\target\release\smd-engine.exe formula-images-partial-json > formula.json
-          if ($LASTEXITCODE -ne 0) { throw "Formula engine returned $LASTEXITCODE" }
-          if (-not ((Get-Content -Raw formula.json) -like '*<path*')) { throw "Expected a typeset formula" }
-          Set-Content -Encoding utf8 smoke.md @('# Reze', '', 'Inline math $x^2$.')
-          .\target\release\smd-engine.exe export smoke.md smoke.pdf
-          if ($LASTEXITCODE -ne 0) { throw "PDF export failed" }
+          found=$(LC_ALL=C grep -aoiE '(vcruntime|msvcp)1[0-9]{2}[_a-z0-9]*\.dll' target/release/reze.exe | head -n 1 || true)
+          if [ -n "$found" ]; then
+            echo "::error::reze.exe needs $found; build with the static C runtime (.cargo/config.toml)"
+            exit 1
+          fi
       - name: Sign when a certificate is configured
         shell: pwsh
         env:
@@ -200,38 +183,18 @@ jobs:
           $pfx = Join-Path $env:RUNNER_TEMP 'reze.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_BASE64))
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
-          & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 target\release\supermd-windows.exe target\release\smd-engine.exe
+          & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 target\release\reze.exe
           if ($LASTEXITCODE -ne 0) { throw "Signing failed" }
           Remove-Item $pfx
-      - name: Package and attach the ZIP to the draft
+      - name: Package and attach the ZIP and installer to the draft
         shell: pwsh
         run: |
           $version = '${{ needs.prepare.outputs.version }}'
-          $dir = Join-Path $env:RUNNER_TEMP "Reze-$version-windows-x64"
-          New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item target\release\supermd-windows.exe (Join-Path $dir 'Reze.exe')
-          Copy-Item target\release\smd-engine.exe $dir
-          Copy-Item LICENSE (Join-Path $dir 'LICENSE.txt')
-          # The agent tools (MCP server, Cloud MCP quick tunnel), beside Reze.exe.
-          python -m pip install --disable-pip-version-check -q --require-hashes -r packaging/linux/agent-requirements.lock
-          python -m pip install --disable-pip-version-check -q --require-hashes -r packaging/linux/agent-build-requirements.lock
-          pyinstaller --noconfirm --distpath agent-dist --workpath agent-build desktop/agent-cli.spec
-          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
-          Copy-Item -Recurse (Join-Path 'agent-dist\super-md-cli' '*') $dir
-          & (Join-Path $dir 'super-md-cli.exe') mcp --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Packaged agent tools failed to start" }
-          $zip = Join-Path $env:RUNNER_TEMP "Reze-$version-windows-x64.zip"
-          Compress-Archive -Path (Join-Path $dir '*') -DestinationPath $zip
-          gh release upload $env:RELEASE_TAG $zip --clobber
-          if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
-          # The installer, from the same signed binaries.
-          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue
-          if (-not $iscc) { choco install innosetup -y --no-progress | Out-Null; $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc.FullName /Q "/DVersion=$version" "/DSource=$dir" "/O$env:RUNNER_TEMP" packaging\windows\reze.iss
-          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
-          $setup = Join-Path $env:RUNNER_TEMP "Reze-$version-windows-x64-setup.exe"
-          gh release upload $env:RELEASE_TAG $setup --clobber
-          if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
+          ./packaging/windows/package.ps1 -Version $version -Exe target\release\reze.exe -Out $env:RUNNER_TEMP
+          foreach ($name in "Reze-$version-windows-x64.zip", "Reze-$version-windows-x64-setup.exe") {
+            gh release upload $env:RELEASE_TAG (Join-Path $env:RUNNER_TEMP $name) --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
+          }
 
   macos:
     needs: prepare

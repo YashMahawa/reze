@@ -91,6 +91,14 @@ strip = true
 # Lets CI save what a window drew (`REZE_SCREENSHOT`), through GPUI's renderer.
 capture = ["gpui_platform/test-support"]
 
+# The window's HWND, to restore a maximized window.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+
+# The Windows .exe's icon and version resource (`build.rs`).
+[build-dependencies]
+embed-resource = "3"
+
 [dev-dependencies]
 # Offline font preparation only. The app embeds the checked-in weights.
 sigilbuzz = "0.24"

@@ -51,6 +51,26 @@ fn caption_buttons_follow_the_desktop() {
     assert_eq!(caption_buttons(None, "ubuntu:Hyprland"), (false, false));
 }
 
+/// The maximize button. GPUI's `zoom` on Windows only ever maximizes, so
+/// restoring is asked of Windows directly.
+pub fn toggle_maximized(window: &mut Window) {
+    #[cfg(windows)]
+    if window.is_maximized() {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        #[link(name = "user32")]
+        extern "system" {
+            fn ShowWindowAsync(window: isize, command: i32) -> i32;
+        }
+        const RESTORE: i32 = 9;
+        if let Ok(RawWindowHandle::Win32(handle)) = HasWindowHandle::window_handle(window).map(|handle| handle.as_raw()) {
+            // SAFETY: the handle of the window being drawn.
+            unsafe { ShowWindowAsync(handle.hwnd.get(), RESTORE) };
+        }
+        return;
+    }
+    window.zoom_window();
+}
+
 /// A transparent round icon button, as in the GTK header bar.
 pub fn icon_button(
     id: &'static str,

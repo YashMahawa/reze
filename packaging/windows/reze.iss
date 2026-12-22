@@ -1,5 +1,5 @@
 ; Reze for Windows installer (Inno Setup 6). Built by the release workflow:
-;   ISCC /DVersion=0.8.0-beta.1 /DSource=<folder with Reze.exe, smd-engine.exe, LICENSE.txt> /O<out> reze.iss
+;   ISCC /DVersion=0.9.0-beta.1 /DSource=<folder with Reze.exe, LICENSE.txt, install-kind> /O<out> reze.iss
 ; Per-user by default (no administrator prompt); "Install for all users" is
 ; offered when the person can elevate.
 
@@ -44,14 +44,13 @@ Name: mdassoc; Description: "Add Reze to ""Open with"" for .md files"
 
 [Files]
 Source: "{#Source}\Reze.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Source}\smd-engine.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Source}\super-md-cli.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "{#Source}\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "{#Source}\install-kind"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Reze"; Filename: "{app}\Reze.exe"
-Name: "{autodesktop}\Reze"; Filename: "{app}\Reze.exe"; Tasks: desktopicon
+; The id the app gives its windows, so a pinned shortcut and they are one.
+Name: "{autoprograms}\Reze"; Filename: "{app}\Reze.exe"; AppUserModelID: "dev.agichaos.Reze"
+Name: "{autodesktop}\Reze"; Filename: "{app}\Reze.exe"; AppUserModelID: "dev.agichaos.Reze"; Tasks: desktopicon
 
 [Registry]
 Root: HKA; Subkey: "Software\Classes\Reze.Note"; ValueType: string; ValueName: ""; ValueData: "Reze note"; Flags: uninsdeletekey
