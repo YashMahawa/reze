@@ -31,6 +31,7 @@ mod autoscroll;
 mod decks;
 pub(crate) use decks::hold_heights;
 mod momentum;
+mod near;
 mod scrollbar;
 mod scrolling;
 mod link_hover;
@@ -103,6 +104,8 @@ pub struct Pane {
     /// The tallest a picture may be (`page::picture_room`; 0: no limit).
     picture_room: f32,
     pub scroll: f32,
+    /// The scroll when drawing was last asked for (`near`).
+    near_at: f32,
     /// Where the column sat on screen when last painted.
     origin: Point<Pixels>,
     viewport: Bounds<Pixels>,
@@ -401,6 +404,10 @@ pub struct NoteView {
     blink_epoch: usize,
     _blink: Option<Task<()>>,
     _pictures: Option<Task<()>>,
+    /// Shaping the rest of a page while idle (`near`), and a scroll waiting
+    /// for its place to be shaped.
+    _fill: Option<Task<()>>,
+    reveal_later: Option<near::Reveal>,
     _disk_watch: Option<Task<()>>,
     /// The tab is in the background (`release_large_layout` until it is
     /// drawn again), and the pending release of what hidden views hold.
@@ -609,6 +616,8 @@ impl NoteView {
             blink_epoch: 0,
             _blink: None,
             _pictures: None,
+            _fill: None,
+            reveal_later: None,
             _disk_watch: None,
             hidden: false,
             _release: None,
@@ -2141,7 +2150,9 @@ impl NoteView {
             (_, Some(span)) => span.start,
             _ => 0,
         };
-        let current = crate::read_find::first_from(&ranges, from);
+        // The same matches (a picture or formula landed): the shown one
+        // stays, even while the view is still on its way to it.
+        let current = if ranges == state.read.ranges { state.read.current } else { crate::read_find::first_from(&ranges, from) };
         let changed = ranges != state.read.ranges || current != state.read.current || loose != state.read.loose;
         state.read = crate::read_find::ReadFind { ranges, current, loose };
         changed
@@ -2151,6 +2162,9 @@ impl NoteView {
     fn reveal_read_match(&mut self) {
         let Some(range) = self.find.as_ref().and_then(|state| state.read.current_range()) else { return };
         let pane = &mut self.reader;
+        if pane.unshaped_at(range.start) {
+            self.reveal_later = Some(near::Reveal::Match);
+        }
         let Some((top, bottom)) = crate::read_find::match_extent(&pane.page, &pane.layout, range) else { return };
         let view = f32::from(pane.viewport.size.height) - 2.0 * TOP_PAD;
         if view <= 0.0 {
@@ -2482,6 +2496,7 @@ impl NoteView {
             }
             None => (&self.path, &self.container),
         };
+        let caret_at = self.caret();
         let pane = match kind {
             PaneKind::Editor => &mut self.editor,
             PaneKind::Reader => &mut self.reader,
@@ -2501,6 +2516,7 @@ impl NoteView {
         let tallest = pane.picture_room;
         let limit_key = |page: &Page| if tallest > 0.0 && page.has_taller_than(tallest) { tallest.to_bits() } else { 0 };
         let resized = pane.laid_out.is_some_and(|laid| laid.3 != limit_key(&pane.page));
+        let ended = pane.at_end();
         let hold = if !reflow && pane.built.as_ref().is_some_and(|old| (resized || old != &key) && old.revision == key.revision && old.flavor == key.flavor) {
             crate::scroll_anchor::Hold::capture(&pane.page, &pane.layout, pane.scroll, pane.scroll_target, reach)
         } else {
@@ -2519,6 +2535,7 @@ impl NoteView {
             cx.column = if key.breaks > 0 { key.breaks as f32 * self.zoom } else { width.floor().max(0.0) };
             cx.reveal = key.reveal.clone();
             cx.folded = key.folded.clone();
+            cx.defer = wrap && self.presenter_owner.is_none();
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
@@ -2592,15 +2609,48 @@ impl NoteView {
             pane.page.picture_room = tallest;
             pane.preview = None;
             let started = Instant::now();
+            // Only what is near is shaped (`near`): the screen's height each
+            // way, what was near before, and what the pane is about to show.
+            let lazy = wrap && self.presenter_owner.is_none();
+            let height = f32::from(window.viewport_size().height);
+            let same_items = pane.layout.items.len() == pane.page.items.len();
+            let near = if same_items { pane.layout.visible_items(pane.scroll - height, pane.scroll + height * 2.0) } else { 0..0 };
+            let shaped: Vec<bool> = if same_items && !reflow {
+                pane.layout.items.iter().map(|item| !matches!(item.placed, crate::page::Placed::Pending)).collect()
+            } else {
+                Vec::new()
+            };
+            let caret_item = if kind == PaneKind::Editor { near::item_of(&pane.page, caret_at) } else { None };
+            let place_item = pane.place.and_then(|offset| {
+                let offset = offset.min(self.text.len());
+                match kind {
+                    PaneKind::Reader => anchored_item(pane.page.items.iter().map(|item| item.anchor), offset),
+                    PaneKind::Editor => near::item_of(&pane.page, offset),
+                }
+            });
+            // Before the first layout the place is unknown: then `place_item`
+            // and its neighbours stand for the screen.
+            let (top, bottom) = match place_item {
+                Some(_) => (1.0, 0.0),
+                None => (pane.scroll - height, pane.scroll + height * 2.0),
+            };
+            let want = |index: usize, y: f32, tall: f32| {
+                (y + tall >= top && y <= bottom)
+                    || near.contains(&index)
+                    || shaped.get(index) == Some(&true)
+                    || caret_item == Some(index)
+                    || place_item.is_some_and(|at| index + 2 >= at && index <= at + 40)
+            };
+            let want: Option<&dyn Fn(usize, f32, f32) -> bool> = lazy.then_some(&want);
             // A page just built keeps the shaped lines of its unchanged items
             // from the last layout, when that was at this very width.
             let reuse = pane.reuse.take().filter(|_| rebuilt && !reflow && same_limit && pane.layout.width.to_bits() == layout_width.to_bits());
             let mut layout = match reuse {
                 Some(reuse) => {
                     let old = std::mem::take(&mut pane.layout.items);
-                    pane.page.layout_with_room(layout_width, room, window, &reuse, old)
+                    pane.page.layout_near(layout_width, room, window, &reuse, old, want)
                 }
-                None => pane.page.layout_with_room(layout_width, room, window, &[], Vec::new()),
+                None => pane.page.layout_near(layout_width, room, window, &[], Vec::new(), want),
             };
             pane.content_width = 0.0;
             if !wrap {
@@ -2657,7 +2707,7 @@ impl NoteView {
                 pane.tracks = Default::default();
             }
             if debug_edit() {
-                eprintln!("reze: layout {:?} ({} items)", started.elapsed(), layout.items.len());
+                eprintln!("reze: layout {:?} ({} items, {} to shape later)", started.elapsed(), layout.items.len(), layout.unshaped);
             }
             layout.shift = std::mem::take(&mut pane.layout.shift).into_iter().map(|(index, shift)| (index, shift * shift_ratio)).collect();
             if reflow && pane.scroll_target.is_none() {
@@ -2669,6 +2719,7 @@ impl NoteView {
             pane.column = width;
             if let Some(hold) = &hold {
                 hold.restore(&pane.page, &pane.layout, &mut pane.scroll, &mut pane.scroll_target, reach);
+                pane.keep_at_end(ended);
             }
         }
         if !pane.layout.items.is_empty() {
@@ -2718,6 +2769,9 @@ impl NoteView {
         pane.follow_x = true;
         if pane.page.items.is_empty() {
             return;
+        }
+        if pane.unshaped_at(caret) {
+            self.reveal_later = Some(near::Reveal::Caret);
         }
         let (_, y, h) = pane.layout.caret(&pane.page, caret);
         let view = f32::from(pane.viewport.size.height) - 2.0 * TOP_PAD;
@@ -4151,6 +4205,9 @@ impl NoteView {
             }
             _ => {
                 self.move_to(offset, cx);
+                if self.editor.unshaped_at(offset) {
+                    self.reveal_later = Some(near::Reveal::Line(offset));
+                }
                 let (_, y, _) = self.editor.layout.caret(&self.editor.page, offset);
                 self.editor.scroll_target = Some((y - 12.0).max(0.0));
             }
@@ -4964,8 +5021,9 @@ impl Element for PageElement {
             if kind == PaneKind::Reader && view.visible_mode() == Mode::Split && preview.is_none() {
                 view.align_split();
             }
-            let pane = view.pane_mut(kind);
             if preview.is_none() {
+                view.make_near(kind, f32::from(bounds.size.height), window, _cx);
+                let pane = view.pane_mut(kind);
                 pane.update_details(kind, scale, _cx);
             }
             view.bar_follow(kind, _cx);

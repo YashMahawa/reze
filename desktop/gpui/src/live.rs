@@ -220,6 +220,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     rebase(&mut item, span.bytes.start);
                     item.source = span.bytes.clone();
                     item.card = Some(card);
+                    cx.claim(&mut item);
                     page.items.push(item);
                 }
                 skip_until = span.bytes.end;
@@ -286,6 +287,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                             item.card = item.card.map(|id| base + id);
                             rebase(&mut item, element.range.start);
                             item.source = element.range.clone();
+                            cx.claim(&mut item);
                             page.items.push(item);
                         }
                         skip_until = element.range.end;
@@ -313,6 +315,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     if item.card.is_some() {
                         item.left = crate::page::CALLOUT_INSET * k;
                     }
+                    cx.claim(&mut item);
                     page.items.push(item);
                     // The rest of the widget's last line is skipped with it.
                     let end_line = text[element.range.end..].find('\n').map_or(text.len(), |at| element.range.end + at);
@@ -329,6 +332,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             let mut item = Item::new(ItemKind::Rule { color: Palette::alpha(palette.text, 0.72) }, line.clone());
             item.above = 1.25 * em;
             item.below = 0.1 * em;
+            cx.claim(&mut item);
             page.items.push(item);
             continue;
         }
@@ -584,6 +588,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         if flavor == Flavor::Live && heading_rules.iter().any(|r| r.start <= line.start && r.end >= line.end) {
             item.underline = Some(palette.outline);
         }
+        cx.claim(&mut item);
         page.items.push(item);
     }
     // Code blocks get a well in Live.

@@ -106,6 +106,9 @@ pub struct Context<'a> {
     /// Pictures still being drawn: the page is built again when they land.
     pub waiting: bool,
     pub jobs: Vec<Job>,
+    /// Leave each item's jobs on it (`page::Item::jobs`) for the pane to
+    /// submit as the item comes near the screen.
+    pub defer: bool,
     preloads: Vec<Job>,
     preloading: bool,
     /// `<details>` sections and foldable callouts toggled against how they
@@ -302,6 +305,7 @@ impl<'a> Context<'a> {
             assets: None,
             waiting: false,
             jobs: Vec::new(),
+            defer: false,
             preloads: Vec::new(),
             preloading: false,
             toggled: Default::default(),
@@ -322,6 +326,14 @@ impl<'a> Context<'a> {
     pub fn take_jobs(&mut self) -> Vec<Job> {
         self.jobs.append(&mut self.preloads);
         std::mem::take(&mut self.jobs)
+    }
+
+    /// With `defer`, give `item` the jobs its building asked for. Every
+    /// place that adds an item claims, so none takes another's.
+    pub fn claim(&mut self, item: &mut Item) {
+        if self.defer {
+            item.jobs.extend(self.take_jobs());
+        }
     }
 
     pub fn measure_step(&mut self, deck: &smd_document::StepDeck, step: usize) -> Page {
@@ -731,6 +743,7 @@ impl Builder<'_, '_> {
         item.left = left;
         item.card = self.card;
         item.anchor = self.anchor;
+        self.cx.claim(&mut item);
         if let Some(card) = self.card {
             // A card inside another (a code well in a callout or a quote)
             // steps in again, so it sits within its parent's padding.

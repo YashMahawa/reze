@@ -306,11 +306,14 @@ pub struct Item {
     /// sideways instead of shrinking (a display formula, GTK's
     /// `wide::make`). Tables always may.
     pub scrolls: bool,
+    /// Drawing this item waits for, submitted once it is near the screen
+    /// (`read::Context::defer`).
+    pub jobs: Vec<crate::render_cache::Job>,
 }
 
 impl Item {
     pub fn new(kind: ItemKind, source: Range<usize>) -> Self {
-        Self { kind, source, above: 0.0, below: 0.0, left: 0.0, right: 0.0, card: None, underline: None, anchor: None, scrolls: false }
+        Self { kind, source, above: 0.0, below: 0.0, left: 0.0, right: 0.0, card: None, underline: None, anchor: None, scrolls: false, jobs: Vec::new() }
     }
 }
 
@@ -363,6 +366,9 @@ pub enum Placed {
     StepNav(Box<StepNavPlaced>),
     StepHead(Box<StepHeadPlaced>),
     CodeHead(Box<CodeHeadPlaced>),
+    /// Not shaped yet: far from the screen, its height an estimate
+    /// (`PageLayout::pending`).
+    Pending,
 }
 
 pub struct PlacedItem {
@@ -437,7 +443,7 @@ impl PlacedItem {
                     }
                 }
             }
-            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {}
+            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) | Placed::Pending => {}
         }
     }
 }
@@ -755,6 +761,10 @@ pub struct PageLayout {
     /// far its content has been moved down to sit centred.
     pub(crate) pad: f32,
     pub(crate) centred: f32,
+    /// How many items are still `Placed::Pending`.
+    pub(crate) unshaped: usize,
+    /// The room offered to wide formulas, kept for shaping the rest.
+    pub(crate) room: f32,
 }
 
 pub const CARD_PAD: f32 = 16.0;
@@ -816,9 +826,17 @@ impl Page {
     /// its size on screen and shows more of itself; prose never moves).
     /// `room` 0 offers none.
     pub fn layout_with_room(&self, width: f32, room: f32, window: &mut Window, reuse: &[Option<(usize, isize)>], old: Vec<PlacedItem>) -> PageLayout {
+        self.layout_near(width, room, window, reuse, old, None)
+    }
+
+    /// `layout_with_room`, shaping only what `want` asks for (by the item's
+    /// index, its place down the page and its estimated height) and what it
+    /// kept already shaped. The rest stands `Pending` at an estimated height.
+    /// `None` shapes everything.
+    pub fn layout_near(&self, width: f32, room: f32, window: &mut Window, reuse: &[Option<(usize, isize)>], old: Vec<PlacedItem>, want: Option<&dyn Fn(usize, f32, f32) -> bool>) -> PageLayout {
         let k = self.k();
         let mut old: Vec<Option<PlacedItem>> = old.into_iter().map(Some).collect();
-        let mut out = PageLayout { width, ..Default::default() };
+        let mut out = PageLayout { width, room, ..Default::default() };
         out.items.reserve_exact(self.items.len());
         let mut y = 0.0f32;
         let mut previous_below = 0.0f32;
@@ -855,11 +873,22 @@ impl Page {
                 .and_then(|(at, delta)| old.get_mut(at).and_then(Option::take).map(|placed| (placed, delta)))
                 .filter(|(placed, _)| placed.width == inner);
             let (placed, height) = match kept {
-                Some((mut kept, delta)) => {
+                Some((mut kept, delta)) if !matches!(kept.placed, Placed::Pending) => {
                     kept.shift_offsets(delta);
                     (kept.placed, kept.height)
                 }
-                None => place(item, inner, k, self.room_for(item), window),
+                _ => match want.filter(|_| self.can_wait(item)) {
+                    Some(want) => {
+                        let guess = estimate(item, inner, k);
+                        if want(index, y, guess) {
+                            place(item, inner, k, self.room_for(item), window)
+                        } else {
+                            out.unshaped += 1;
+                            (Placed::Pending, guess)
+                        }
+                    }
+                    None => place(item, inner, k, self.room_for(item), window),
+                },
             };
             let (x, shown, height) = match &placed {
                 Placed::Figure { width: natural, height: drawn } if item.scrolls => match spread_wide(*natural, inner, room) {
@@ -910,6 +939,24 @@ impl Page {
             out.cards.push((card, left, top, (width - left - right_margin).max(0.0), bottom - top));
         }
         out
+    }
+
+    /// Whether `item` may be shaped later: words and headers, not pictures
+    /// (placing one is arithmetic) and not anything on a step deck, whose
+    /// layout is arranged as one.
+    fn can_wait(&self, item: &Item) -> bool {
+        if !matches!(item.kind, ItemKind::Text(_) | ItemKind::Table(_) | ItemKind::CodeHead(_)) {
+            return false;
+        }
+        let mut cursor = item.card;
+        for _ in 0..=self.cards.len() {
+            let Some(card) = cursor.and_then(|card| self.cards.get(card)) else { break };
+            if matches!(card.kind, CardKind::StepDeck { .. }) {
+                return false;
+            }
+            cursor = card.parent;
+        }
+        true
     }
 
     /// The tallest `item` may be as a picture.
@@ -1046,6 +1093,48 @@ fn place(item: &Item, inner: f32, k: f32, tallest: f32, window: &mut Window) -> 
             (Placed::CodeHead(Box::new(placed)), code_head_height(head.em))
         }
     }
+}
+
+/// About how tall `item` will be `inner` wide, without shaping it.
+fn estimate(item: &Item, inner: f32, k: f32) -> f32 {
+    match &item.kind {
+        ItemKind::Text(paragraphs) => paragraphs.iter().map(|paragraph| estimate_paragraph(paragraph, inner)).sum(),
+        ItemKind::Table(table) => {
+            let columns = table.rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+            let cell = (inner / columns as f32 - 2.0 * CELL_PAD_X * table.scale).max(40.0);
+            let rows: f32 = table.rows.iter()
+                .map(|row| row.iter().map(|c| estimate_paragraph(&c.paragraph, cell)).fold(0.0, f32::max) + 2.0 * CELL_PAD_Y * table.scale)
+                .sum();
+            rows + TABLE_ROW_GAP * table.scale * table.rows.len().saturating_sub(1) as f32
+        }
+        ItemKind::CodeHead(head) => code_head_height(head.em),
+        _ => 24.0 * k,
+    }
+}
+
+/// Its characters at half an em each, wrapped into `width`.
+fn estimate_paragraph(paragraph: &Paragraph, width: f32) -> f32 {
+    let mut size = 0.0f32;
+    let mut words = 0.0f32;
+    let mut tallest = 0.0f32;
+    for piece in &paragraph.pieces {
+        match piece {
+            richtext::Piece::Text { text, look, .. } => {
+                size = size.max(look.size);
+                words += text.chars().count() as f32 * look.size * 0.5;
+            }
+            richtext::Piece::Box { width, height, .. } => {
+                words += width;
+                tallest = tallest.max(*height);
+            }
+            richtext::Piece::Hidden { .. } => {}
+        }
+    }
+    if size <= 0.0 {
+        size = paragraph.empty_size;
+    }
+    let lines = (words / (width - paragraph.indent).max(40.0)).ceil().max(1.0);
+    (lines * size * paragraph.leading.max(1.0)).max(tallest)
 }
 
 /// The pill's label shaped, as `layout_step_head` shapes it (for the room
@@ -1330,6 +1419,7 @@ impl PageLayout {
                     None => item.source.start,
                 }
             }
+            Placed::Pending => item.source.start,
             Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {
                 if local.y < placed.height / 2.0 {
                     item.source.start
@@ -1600,6 +1690,7 @@ impl PageLayout {
                 (x, placed.y, *height)
             }
             Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => (placed.x, placed.y - 8.0, 16.0),
+            Placed::Pending => (placed.x, placed.y, placed.height.min(24.0)),
         }
     }
 
@@ -1650,7 +1741,7 @@ impl PageLayout {
                         }
                     }
                 }
-                Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {}
+                Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) | Placed::Pending => {}
             }
         }
         out
@@ -2011,6 +2102,8 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         stretch: 0.0,
         pad: 0.0,
         centred: 0.0,
+        unshaped: 0,
+        room: 0.0,
     };
     let mut page = Page::default();
     page.items = vec![Item::new(ItemKind::Text(Vec::new()), 0..20)];
