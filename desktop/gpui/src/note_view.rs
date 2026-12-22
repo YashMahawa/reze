@@ -29,6 +29,7 @@ use crate::read::{self, Context as BuildContext};
 
 mod autoscroll;
 mod decks;
+mod history;
 pub(crate) use decks::hold_heights;
 mod momentum;
 mod near;
@@ -329,11 +330,6 @@ struct BuildKey {
     breaks: u32,
 }
 
-struct UndoStep {
-    text: String,
-    selection: Range<usize>,
-}
-
 pub enum NoteEvent {
     /// The words changed (title, dirty dot, autosave).
     Edited,
@@ -370,8 +366,8 @@ pub struct NoteView {
     marked: Option<Range<usize>>,
     /// The x the caret keeps when moving up and down.
     goal_x: Option<f32>,
-    undo: Vec<UndoStep>,
-    redo: Vec<UndoStep>,
+    undo: history::History,
+    redo: history::History,
     last_edit: Option<(Instant, &'static str)>,
     pub editor: Pane,
     pub reader: Pane,
@@ -592,8 +588,8 @@ impl NoteView {
             reversed: false,
             marked: None,
             goal_x: None,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            undo: Default::default(),
+            redo: Default::default(),
             last_edit: None,
             editor: Pane::default(),
             reader: Pane::default(),
@@ -1711,10 +1707,7 @@ impl NoteView {
         let range = self.clamp(range.start)..self.clamp(range.end);
         let merge = matches!(self.last_edit, Some((at, last)) if last == kind && kind == "type" && at.elapsed() < Duration::from_millis(900));
         if !merge {
-            self.undo.push(UndoStep { text: self.text.clone(), selection: self.selection.clone() });
-            if self.undo.len() > 400 {
-                self.undo.remove(0);
-            }
+            self.undo.push(self.text.clone(), self.selection.clone());
         }
         self.redo.clear();
         self.last_edit = Some((Instant::now(), kind));
@@ -1739,9 +1732,9 @@ impl NoteView {
     }
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
-        if let Some(step) = self.undo.pop() {
-            self.redo.push(UndoStep { text: std::mem::replace(&mut self.text, step.text), selection: self.selection.clone() });
-            self.selection = step.selection;
+        if let Some((text, selection)) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.text, text), self.selection.clone());
+            self.selection = selection;
             self.reversed = false;
             self.revision += 1;
             self.last_edit = None;
@@ -1753,9 +1746,9 @@ impl NoteView {
     }
 
     pub fn redo(&mut self, cx: &mut Context<Self>) {
-        if let Some(step) = self.redo.pop() {
-            self.undo.push(UndoStep { text: std::mem::replace(&mut self.text, step.text), selection: self.selection.clone() });
-            self.selection = step.selection;
+        if let Some((text, selection)) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.text, text), self.selection.clone());
+            self.selection = selection;
             self.reversed = false;
             self.revision += 1;
             self.last_edit = None;
@@ -4023,10 +4016,7 @@ impl NoteView {
         let Some(titled) = crate::paste::titled_card(card, title) else { return };
         let Some(at) = crate::paste::card_at(&self.text, at, card) else { return };
         if self.revision != revision {
-            self.undo.push(UndoStep { text: self.text.clone(), selection: self.selection.clone() });
-            if self.undo.len() > 400 {
-                self.undo.remove(0);
-            }
+            self.undo.push(self.text.clone(), self.selection.clone());
             self.redo.clear();
             self.last_edit = None;
         }
