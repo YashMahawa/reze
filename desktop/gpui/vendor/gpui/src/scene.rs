@@ -735,6 +735,8 @@ impl<'a> Iterator for BatchIterator<'a> {
         }
 
         match batch_kind {
+            // Blurs only bound the batches; no iterator ever yields this kind.
+            PrimitiveKind::Backdrop => unreachable!("a blur is not a batch"),
             PrimitiveKind::Shadow => {
                 let shadows_start = self.shadows_start;
                 let mut shadows_end = shadows_start + 1;
