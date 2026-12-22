@@ -237,3 +237,22 @@ change the windows. In plain-Sway mode the wheel is sent with
 - **Who wrote it.** The benchmark is written by the Super MD author. The
   script, the notes and every raw run are public so that anyone can check or
   rerun it.
+
+## Scripts for each platform
+
+The published figures above are from the old GTK app on Linux. The scripts below
+measure the current apps.
+
+- **Linux**: `run_bench.py` (above). Build the scroll helper once with
+  `sh benchmarks/linux/build-wheel.sh`, and pass the GPUI binary as `--supermd`.
+  It also prints `BENCH_GPU` lines with graphics memory, which PSS leaves out.
+- **macOS**: `macos/bench_mac.py`, with `vdisplay.m` (a temporary virtual
+  monitor, so your screen stays free) and `wins.m`. Put them in `~/reze-bench/`
+  with `notes/`, `Obsidian.app` and `Reze Bench.app`, a copy of Reze that opens
+  on the second monitor when `REZE_BENCH_DISPLAY` is set. Compile each helper with
+  `clang -fobjc-arc -framework Cocoa NAME.m -o NAME`, start `./vdisplay`, then run
+  `python3 bench_mac.py <x of that display>`. Memory is `phys_footprint`, which
+  includes graphics memory, so do not compare it with Linux PSS.
+- **Android**: `android/measure.sh` (frames, CPU and memory while scrolling each
+  mode, over `adb`).
+- **Windows**: `windows/` (added with the first Windows run).

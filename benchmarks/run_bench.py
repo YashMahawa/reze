@@ -135,11 +135,22 @@ def pointer_to(x: int, y: int) -> None:
         subprocess.run([DESKTOP, "move", str(x), str(y)], check=True, capture_output=True)
 
 
+_wheel = None
+
+
 def wheel_notch() -> None:
     if PLAIN_SWAY:
-        # Sway turns buttons 4 and 5 into vertical wheel events.
-        sway("seat", "-", "cursor", "press", "button5")
-        sway("seat", "-", "cursor", "release", "button5")
+        # A real wheel step, with its discrete count (see linux/wheel.c).
+        global _wheel
+        if _wheel is None:
+            helper = Path(__file__).parent / "linux" / "wheel"
+            if not helper.exists():
+                sys.exit("build the scroll helper first: sh benchmarks/linux/build-wheel.sh")
+            _wheel = subprocess.Popen([str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            assert _wheel.stdout.readline().strip() == "ready"
+        _wheel.stdin.write("\n")
+        _wheel.stdin.flush()
+        assert _wheel.stdout.readline().strip() == "ok"
         return
     import socket
     path = Path(os.environ["SWAYSOCK"]).parent / "agent-input.sock"
@@ -257,6 +268,23 @@ def memory(pids: list[int]) -> tuple[float, float]:
     return rss / 1024, pss / 1024
 
 
+def gpu_mb(pids: list[int]) -> float:
+    """Resident graphics buffers from DRM fdinfo, once per client. PSS leaves these out."""
+    clients = {}
+    for pid in pids:
+        for info in Path(f"/proc/{pid}/fdinfo").glob("*"):
+            try:
+                text = info.read_text()
+            except OSError:
+                continue
+            fields = dict(line.split(":", 1) for line in text.splitlines() if ":" in line)
+            if "drm-client-id" in fields:
+                clients[fields["drm-client-id"].strip()] = sum(
+                    int(v.split()[0]) * {"KiB": 1, "MiB": 1024}.get(v.split()[-1], 1 / 1024)
+                    for k, v in fields.items() if k.startswith("drm-resident-"))
+    return sum(clients.values()) / 1024
+
+
 def proc_names(pids: list[int]) -> list[str]:
     out = []
     for pid in pids:
@@ -342,7 +370,7 @@ class SuperMD(App):
         # Open only this note: forget the tabs restored from the previous run
         # (Obsidian's workspace.json is reset the same way).
         config = self.work / f"{self.name}-home" / "config" / "super-md"
-        for name in ("native-gtk-session.json", "native-gtk-recent.json"):
+        for name in ("native-gtk-session.json", "native-gtk-recent.json", "session.json", "recent.json"):
             (config / name).unlink(missing_ok=True)
         # Read mode, like Obsidian's Reading view; no session restore.
         config.mkdir(parents=True, exist_ok=True)
@@ -454,6 +482,7 @@ def run_once(app: App, note: Path, shots: Path | None) -> dict:
         c1, s1, w1 = cpu_ticks(pids), ctx_switches(pids), time.monotonic()
         require_workspace(ws, set(sum(tagged_pids(tag, proc.pid), [])))
         rss, pss = memory(pids)
+        print(f"BENCH_GPU {note.name} pss_mb={pss:.0f} gpu_mb={gpu_mb(pids):.0f}", flush=True)
         helper_rss, helper_pss = memory(helpers)
 
         win = windows_for(set(pids))[0]["rect"]
