@@ -11,7 +11,7 @@ use gpui::{div, px, Animation, AnimationExt, AnyElement, Div, ElementId, FontWei
 use crate::i18n::UiLayout;
 use crate::palette::Palette;
 
-pub const IN_MS: u64 = 120;
+pub const IN_MS: u64 = 200;
 pub const OUT_MS: u64 = 80;
 const OUTER: f32 = 20.0;
 const INNER: f32 = 6.0;
@@ -76,9 +76,16 @@ pub fn moving<E: IntoElement + Styled + 'static>(menu: E, serial: u64, leaving: 
         return menu.into_any_element();
     }
     let (ms, key) = if leaving { (OUT_MS, serial * 2 + 1) } else { (IN_MS, serial * 2) };
-    menu.with_animation(("menu", key), Animation::new(Duration::from_millis(ms)).with_easing(crate::motion::emphasized_decelerate), move |menu, delta| {
-        let shown = if leaving { 1.0 - delta } else { delta };
-        menu.opacity(shown).mt(px(6.0 * (1.0 - shown)))
+    let animation = Animation::new(Duration::from_millis(ms));
+    menu.with_animation(("menu", key), animation, move |menu, delta| {
+        // In: up to its place and a little past it. Out: straight back.
+        let (shown, rise) = if leaving {
+            let gone = crate::motion::emphasized_decelerate(delta);
+            (1.0 - gone, 6.0 * gone)
+        } else {
+            (crate::motion::emphasized_decelerate(delta), 10.0 * (1.0 - crate::motion::spring(delta)))
+        };
+        menu.opacity(shown).mt(px(rise))
     })
     .into_any_element()
 }

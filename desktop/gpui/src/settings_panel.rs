@@ -143,8 +143,10 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         );
     let dialog = if motion {
         dialog
-            .with_animation("settings-in", Animation::new(Duration::from_millis(motion::MEDIUM))
-                .with_easing(motion::emphasized_decelerate), |el, delta| el.opacity(delta).mt(px(24.0 * (1.0 - delta))))
+            // Up to its place and a little past it.
+            .with_animation("settings-in", Animation::new(Duration::from_millis(motion::MEDIUM)), |el, delta| {
+                el.opacity(motion::emphasized_decelerate(delta)).mt(px(24.0 * (1.0 - motion::spring(delta))))
+            })
             .into_any_element()
     } else { dialog.into_any_element() };
     let dialog = crate::glass::frosted(dialog, 28.0, p.surface, crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(25.0, 50.0, 0.25));
