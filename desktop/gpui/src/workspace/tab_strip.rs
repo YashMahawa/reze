@@ -45,7 +45,12 @@ impl Workspace {
             }
         }
         let mut strip = div().id("tabs").named(gpui::Role::TabList, tr("Open notes")).ui_row().min_w(px(0.0)).items_center().gap(px(8.0)).h_full().overflow_x_scroll().track_scroll(&self.tab_scroll);
+        let mark = || div().flex_none().w(px(4.0)).h(px(36.0)).rounded_full().bg(p.primary);
+        let incoming = self.incoming.map(|at| at.min(self.tabs.len()));
         for (index, tab) in self.tabs.iter().enumerate() {
+            if incoming == Some(index) {
+                strip = strip.child(mark());
+            }
             let view = tab.read(cx);
             let active = index == self.active;
             let conflicted = view.conflict.is_some();
@@ -109,7 +114,11 @@ impl Workspace {
                     ),
             );
         }
+        if incoming == Some(self.tabs.len()) {
+            strip = strip.child(mark());
+        }
         div().ui_row().items_center().gap(px(8.0)).h(px(48.0)).flex_none().px(px(18.0)).bg(p.surface)
+            .when(incoming.is_some(), |d| d.bg(p.secondary_container.opacity(0.45)))
             .on_drop(cx.listener(|this, drag: &DraggedTab, window, cx| this.drop_tab(drag, window, cx)))
             .child(strip)
             .child(crate::chrome::icon_button("new-tab", "Plus", tr("New note"), &p, crate::chrome::act(cx, |this, window, cx| this.new_note(window, cx))))

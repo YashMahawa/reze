@@ -147,6 +147,10 @@ pub struct Pane {
     /// A Markdown offset to put at the top once the page is next laid out
     /// (a remembered reading place, or one carried across a mode switch).
     place: Option<usize>,
+    /// The place last revealed here, with the scroll and revision it gave:
+    /// until either changes, leaving this mode takes the same place again,
+    /// so switching back and forth never creeps.
+    carried: Option<(usize, f32, u64)>,
 }
 
 /// Read's item for Markdown `offset`: of the blocks starting at or before
@@ -326,6 +330,8 @@ pub enum NoteEvent {
     /// A step deck's Present button: show the deck (as Markdown) full
     /// screen from this step, as GTK's presenter.
     Present(SharedString, usize, usize),
+    /// Notes or folders dropped on the page: the window opens them.
+    Drop(Vec<PathBuf>),
 }
 
 impl EventEmitter<NoteEvent> for NoteView {}
@@ -1709,7 +1715,19 @@ impl NoteView {
     /// the files go in there. Only the editor pane takes drops, as only
     /// GTK's editor view has the drop target.
     fn drop_files(&mut self, files: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.editable() || files.is_empty() {
+        // Pictures and attachments go into the note; anything else is
+        // opened in tabs.
+        let (files, opened): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|file| {
+            !file.is_dir() && file.extension().and_then(|e| e.to_str()).and_then(|e| smd_portable::asset_mime(&e.to_ascii_lowercase())).is_some()
+        });
+        if !opened.is_empty() {
+            cx.emit(NoteEvent::Drop(opened));
+        }
+        if files.is_empty() {
+            return;
+        }
+        if !self.editable() {
+            cx.emit(NoteEvent::Drop(files));
             return;
         }
         // gpui sets the mouse position to the drop point before it hands
@@ -1717,6 +1735,7 @@ impl NoteView {
         let position = window.mouse_position();
         let pane = self.pane(PaneKind::Editor);
         if !pane.viewport.contains(&position) {
+            cx.emit(NoteEvent::Drop(files));
             return;
         }
         let at = self.page_point(PaneKind::Editor, position);
@@ -2521,6 +2540,7 @@ impl NoteView {
                 if let Some(y) = y {
                     pane.scroll = (y - 12.0).max(0.0);
                     pane.scroll_target = None;
+                    pane.carried = Some((offset, pane.scroll, self.revision));
                 }
             }
         }
@@ -3982,7 +4002,27 @@ impl NoteView {
         if pane.layout.items.is_empty() {
             return None;
         }
-        Some(if pane.scroll <= 24.0 { 0 } else { self.visible_source().start })
+        if let Some((offset, scroll, revision)) = pane.carried {
+            if revision == self.revision && (pane.scroll - scroll).abs() < 1.0 {
+                return Some(offset);
+            }
+        }
+        if pane.scroll <= 24.0 {
+            return Some(0);
+        }
+        // What is read at the top: a block showing only its bottom margin,
+        // or a blank line, belongs to what was scrolled past.
+        let y = pane.scroll + 32.0;
+        Some(if self.visible_mode() == Mode::Read {
+            pane.layout.items.iter().zip(&pane.page.items)
+                .filter(|(placed, _)| placed.y + placed.height > y)
+                .find_map(|(_, item)| item.anchor)
+                .unwrap_or_else(|| self.visible_source().start)
+        } else {
+            let at = pane.layout.offset_at(&pane.page, gpui::point(0.0, y)).min(self.text.len());
+            let rest = self.text.get(at..).unwrap_or_default();
+            at + (rest.len() - rest.trim_start().len())
+        })
     }
 
     /// The offset just under the top of the shown pane, for the Contents

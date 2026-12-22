@@ -79,9 +79,47 @@ impl Workspace {
         index_at(x, &middles, crate::i18n::rtl())
     }
 
+    /// The pointer moves with this window's tab held: reorder under it in
+    /// the strip, and outside the window show the tab above everything and
+    /// mark where another window would take it. Wayland gives no screen
+    /// positions, so there only the strip follows.
+    pub(super) fn tab_dragged(&mut self, event: &gpui::DragMoveEvent<DraggedTab>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.dragging.clone() else { return };
+        let at = event.event.position;
+        if (Bounds { origin: Point::default(), size: window.viewport_size() }).contains(&at) {
+            self.end_drag_hints(cx);
+            if self.tab_scroll.bounds().contains(&at) && !self.modal_open() {
+                let before = self.tab_index_at(f32::from(at.x));
+                if let Some(from) = self.tabs.iter().position(|tab| *tab == view) {
+                    self.move_tab(from, landing(from, before).min(self.tabs.len() - 1), cx);
+                }
+            }
+            return;
+        }
+        if cx.compositor_name() == "Wayland" || !self.movable(&view) {
+            return;
+        }
+        let drag = event.drag(cx);
+        crate::drag_ghost::show(&drag.title, drag.ink, drag.fill);
+        let screen = window.bounds().origin + at;
+        let me = cx.entity();
+        let target = window_under(&me, screen, cx).map(|(to, _, at)| {
+            let before = to.read(cx).tab_index_at(f32::from(at.x));
+            (to, before)
+        });
+        hint(&me, target, cx);
+    }
+
+    /// The drag ended or came home: no ghost, no insertion marks.
+    pub(super) fn end_drag_hints(&mut self, cx: &mut Context<Self>) {
+        crate::drag_ghost::hide();
+        hint(&cx.entity(), None, cx);
+    }
+
     /// Dropped on this window's strip.
     pub(super) fn drop_tab(&mut self, drag: &DraggedTab, window: &mut Window, cx: &mut Context<Self>) {
         self.dragging = None;
+        self.end_drag_hints(cx);
         if self.modal_open() {
             return;
         }
@@ -106,6 +144,7 @@ impl Workspace {
     /// The button came up somewhere this window's strip did not take.
     pub(super) fn tab_released(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.dragging.take() else { return };
+        self.end_drag_hints(cx);
         let inside = Bounds { origin: Point::default(), size: window.viewport_size() }.contains(&at);
         if inside || !self.movable(&view) {
             return;
@@ -203,6 +242,21 @@ impl Workspace {
         }
         self.focus_note(window, cx);
         cx.notify();
+    }
+}
+
+/// Mark the insertion place in `target`'s strip and clear every other
+/// window's, `from` aside.
+fn hint(from: &Entity<Workspace>, target: Option<(Entity<Workspace>, usize)>, cx: &mut App) {
+    for (workspace, _) in crate::agents::workspaces() {
+        let Some(workspace) = workspace.upgrade().filter(|workspace| workspace != from) else { continue };
+        let wanted = target.as_ref().filter(|(to, _)| *to == workspace).map(|(_, before)| *before);
+        if workspace.read(cx).incoming != wanted {
+            workspace.update(cx, |workspace, cx| {
+                workspace.incoming = wanted;
+                cx.notify();
+            });
+        }
     }
 }
 

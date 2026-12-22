@@ -17,6 +17,7 @@ mod clipboard;
 mod focus_ring;
 mod cloudflared;
 mod crisp;
+mod drag_ghost;
 mod assets;
 mod bidi;
 mod artwork;

@@ -186,6 +186,8 @@ pub struct Workspace {
     conflicted: HashSet<gpui::EntityId>,
     /// The tab being dragged, until it is dropped or let go.
     dragging: Option<Entity<NoteView>>,
+    /// Where a tab dragged from another window would land in this strip.
+    incoming: Option<usize>,
     tab_scroll: gpui::ScrollHandle,
     /// The tab last scrolled into view, so scrolling away by hand holds.
     revealed_tab: Option<gpui::EntityId>,
@@ -322,6 +324,7 @@ impl Workspace {
             place_seen: None,
             conflicted: HashSet::new(),
             dragging: None,
+            incoming: None,
             tab_scroll: Default::default(),
             revealed_tab: None,
         };
@@ -385,6 +388,7 @@ impl Workspace {
                 cx.notify();
             }
             NoteEvent::OpenLink(target) => this.follow_link(view.clone(), target.clone(), window, cx),
+            NoteEvent::Drop(paths) => this.drop_paths(paths, window, cx),
             NoteEvent::Notify(message, file) => this.notify_with_file(message.clone(), file.clone(), window, cx),
             NoteEvent::View(viewable, image, editable) => {
                 let note = editable.then(|| view.downgrade());
@@ -431,6 +435,25 @@ impl Workspace {
             let focus = view.read(cx).focus_handle(cx);
             window.focus(&focus, cx);
         }
+    }
+
+    /// Files dropped on the window: each opens in a tab of its own, a
+    /// folder in the sidebar.
+    fn drop_paths(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_open() {
+            return;
+        }
+        for path in paths {
+            if path.is_dir() {
+                self.set_sidebar(true);
+                self.sidebar_tab = SidebarTab::Folder;
+                self.set_folder(path.clone(), cx);
+            } else {
+                self.open_path(path, window, cx);
+            }
+        }
+        window.activate_window();
+        cx.notify();
     }
 
     pub fn open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
@@ -2094,14 +2117,17 @@ impl Render for Workspace {
             .key_context("Workspace")
             .track_focus(&self.focus)
             .on_drag_move::<resize::ResizeEdge>(cx.listener(Self::resize_dragged))
+            .on_drag_move::<tab_drag::DraggedTab>(cx.listener(Self::tab_dragged))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
                 this.resize_done();
                 this.dragging = None;
+                this.end_drag_hints(cx);
             }))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
                 this.resize_done();
                 this.tab_released(event.position, window, cx);
             }))
+            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| this.drop_paths(paths.paths(), window, cx)))
             .when(modal, block_while_modal)
             .size_full()
             .flex()
@@ -2136,6 +2162,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 if cx.has_active_drag() && this.dragging.take().is_some() {
                     // GTK: Escape keeps the tab where it was.
+                    this.end_drag_hints(cx);
                     cx.stop_active_drag(window);
                 } else if this.current().cloned().is_some_and(|view| view.update(cx, |view, cx| view.close_menu(cx))) {
                 } else if this.close_popup(window, cx) {
