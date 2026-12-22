@@ -21,7 +21,7 @@ use crate::media::Look;
 use crate::render_cache::{Png, Stamp};
 
 /// Decoded pixels kept off screen while reading, and once idle.
-const SPARE_BYTES: usize = 24 << 20;
+const SPARE_BYTES: usize = 48 << 20;
 const IDLE_BYTES: usize = 6 << 20;
 /// The width of what is kept of a picture let go.
 const THUMB: u32 = 40;
