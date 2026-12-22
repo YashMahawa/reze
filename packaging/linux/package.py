@@ -602,6 +602,8 @@ def main(argv: list[str]) -> int:
     appimage.add_argument("--runtime", type=Path, help="AppImage type2 runtime (otherwise appimagetool fetches it)")
     appimage.add_argument("--libraries", type=Path, default=Path("/usr/lib/x86_64-linux-gnu"),
                           help="where the fallback libraries are (the build system)")
+    command("tarball", needs_binaries=True)
+    command("rpm-spec")
     for name in ("pkgbuild", "flatpak"):
         command(name).add_argument("--sha256", help="tarball SHA-256 (default: hash dist's tarball)")
     sums = command("sums", out=False)

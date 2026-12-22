@@ -92,6 +92,21 @@ class Templates(unittest.TestCase):
             self.assertEqual(printed, (self.folder / "aur/.SRCINFO").read_text())
 
 
+@unittest.skipUnless(shutil.which("rsvg-convert"), "needs rsvg-convert")
+class Tree(unittest.TestCase):
+    def test_the_commands_stage_the_app_alone(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as work:
+            app = Path(work) / "reze"
+            app.write_text("#!/bin/sh\n")
+            for args in (["tarball", "--app", str(app)], ["rpm-spec"], ["pkgbuild"], ["flatpak"]):
+                self.assertEqual(package.main([*args, "--out", work]), 0, args)
+            with tarfile.open(Path(work) / package.tarball_name(package.version())) as tar:
+                top = f"reze-{package.version()}/usr"
+                self.assertEqual(tar.getmember(f"{top}/bin/reze").linkname, "../lib/reze/bin/reze")
+                self.assertTrue(tar.getmember(f"{top}/lib/reze/bin/reze").mode & 0o111)
+
+
 class DesktopIntegration(unittest.TestCase):
     def test_mime_types_and_desktop_entry_agree(self):
         root = ET.parse(HERE / "files/dev.agichaos.Reze.xml").getroot()
