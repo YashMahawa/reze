@@ -82,7 +82,8 @@ impl PageLayout {
                     aspect = aspect.max(w / h.max(1.0));
                 }
                 ItemKind::Text(_) => {
-                    chars += page.text.get(item.source.clone()).map_or(0, |s| s.chars().count());
+                    // A zoom preview carries no text: its source length stands in.
+                    chars += page.text.get(item.source.clone()).map_or(item.source.len(), |s| s.chars().count());
                     prose.push(start + i);
                 }
                 _ => return,
