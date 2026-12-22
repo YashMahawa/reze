@@ -188,16 +188,10 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
             }
             CardKind::Code { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 14.0),
             CardKind::Properties { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),
-            CardKind::StepDeck { fill, border, accent, progress } => {
-                rect(&mut svg, x, *y, *w, *h, *fill, 22.0);
+            CardKind::StepDeck { fill, border } => {
+                rect(&mut svg, x, *y, *w, *h, *fill, 16.0);
                 let (stroke, _) = color(*border);
-                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="22" fill="none" stroke="{stroke}"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
-                let track_w = (*w - 40.0).max(0.0);
-                if track_w > 0.0 {
-                    rect(&mut svg, x + 20.0, *y + 15.0, track_w, 4.0, Hsla { a: 0.16, ..*accent }, 2.0);
-                    let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0).min(track_w);
-                    rect(&mut svg, x + 20.0 + if crate::i18n::rtl() { track_w - fill_w } else { 0.0 }, *y + 15.0, fill_w, 4.0, *accent, 2.0);
-                }
+                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="16" fill="none" stroke="{stroke}"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
             }
         }
     }
@@ -286,13 +280,13 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                     let y = placed.y + placed.height * 0.5 + nav.font_size * 0.33;
                     let _ = write!(svg, r#"<text x="{center}" y="{y}" text-anchor="middle" font-size="{}" fill="{fill}" opacity="{alpha}">{}</text>"#, nav.font_size, escape(&line.text));
                 };
-                let disabled = Hsla { a: 0.04, ..nav.muted };
-                for (r, line, enabled, bg, fg) in [
-                    (layout.prev_rect, &layout.prev, nav.current > 0, Hsla { a: 0.10, ..nav.muted }, nav.primary),
-                    (layout.next_rect, &layout.next, nav.current + 1 < nav.count, nav.primary, nav.on_primary),
+                let disabled = Hsla { a: 0.12, ..nav.disabled };
+                for (r, line, enabled) in [
+                    (layout.prev_rect, &layout.prev, nav.current > 0),
+                    (layout.next_rect, &layout.next, nav.current + 1 < nav.count),
                 ] {
-                    rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { bg } else { disabled }, r.3 * 0.5);
-                    label(&mut svg, line, x + r.0 + r.2 / 2.0, if enabled { fg } else { nav.muted });
+                    rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { nav.tonal } else { disabled }, r.3 * 0.5);
+                    label(&mut svg, line, x + r.0 + r.2 / 2.0, if enabled { nav.on_tonal } else { nav.muted });
                 }
                 if let Some((left, width)) = layout.track {
                     let fraction = nav.current as f32 / (nav.count - 1) as f32;

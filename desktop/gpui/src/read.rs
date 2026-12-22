@@ -1452,9 +1452,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     let card_was = builder.card;
     let first_item = builder.page.items.len();
     let fill = palette.surface_low;
-    let progress = (current + 1) as f32 / count as f32;
-    let border = Palette::alpha(palette.primary, 0.28);
-    builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border, accent: palette.primary, progress }, fill, parent: card_was });
+    // Android's card: a low surface, a thin outline, a 16px corner.
+    let border = Palette::alpha(palette.outline, 0.45);
+    builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border }, fill, parent: card_was });
     let card = Some(builder.page.cards.len() - 1);
     builder.card = card;
     // GTK's `PICTURE_HEIGHT`: a card's pictures stay short enough that a
@@ -1485,9 +1485,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
             font_size: head_size,
             overlay,
             edit: builder.live,
-            pill: Palette::alpha(palette.primary, 0.14),
-            text: palette.primary,
-            button: Palette::alpha(palette.text, 0.07),
+            pill: palette.primary_container,
+            text: palette.on_primary_container,
+            button: gpui::transparent_black(),
             icon: palette.muted,
         };
         let at = builder.page.text.len();
@@ -1496,9 +1496,9 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     let mut title_item = None;
     if !deck.title.trim().is_empty() {
         let mut look = builder.cx.body();
-        look.size = em * 0.9;
-        look.weight = FontWeight(750.0);
-        look.color = palette.muted;
+        look.size = em;
+        look.weight = FontWeight(600.0);
+        look.color = palette.text;
         head(builder, true, 0.4 * em);
         title_item = Some(builder.page.items.len());
         text_item(builder, deck.title.trim(), look, None, 0.0, 0.4 * em);
@@ -1513,18 +1513,18 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     let step = &deck.steps[current];
     let mut counter = builder.cx.body();
-    counter.size = em * 0.9;
+    counter.size = em * 0.75;
     counter.color = palette.primary;
-    counter.weight = FontWeight(750.0);
+    counter.weight = FontWeight(600.0);
     let top_gap = if deck.title.trim().is_empty() && deck.intro.trim().is_empty() { 0.4 * em } else { 1.0 * em };
     // GTK's eyebrow: "STEP 2" (the pill above gives the count).
     let eyebrow = builder.page.items.len();
     text_item(builder, &format!("{} {}", crate::i18n::tr("Step"), current + 1).to_uppercase(), counter, None, top_gap, 0.25 * em);
     if !step.label.trim().is_empty() {
         let mut look = builder.cx.body();
-        look.size = em * 1.42;
-        look.weight = FontWeight(760.0);
-        look.color = palette.heading;
+        look.size = em * 1.5;
+        look.weight = FontWeight(400.0);
+        look.color = palette.text;
         text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.55 * em);
     }
     let start = builder.page.items.len();
@@ -1544,7 +1544,8 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     builder.cx.max_picture = tallest;
     builder.card = card;
-    builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.5) }, builder.page.text.len()..builder.page.text.len(), 0.85 * em, 0.65 * em, 0.0);
+    // Unseen: the space above the controls, which a taller step's room opens at.
+    builder.item(ItemKind::Rule { color: gpui::transparent_black() }, builder.page.text.len()..builder.page.text.len(), 0.6 * em, 0.2 * em, 0.0);
     // GTK's dot tooltips; past 15 steps a track replaces the dots.
     let names = (0..count)
         .filter(|_| count <= 15)
@@ -1561,9 +1562,11 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         next: SharedString::from(crate::i18n::tr("Next")),
         font_size: f32::from(crate::theme::ui(16.0)).clamp(13.0, 21.0) * k,
         primary: palette.primary,
-        on_primary: palette.on_primary,
-        border: Palette::alpha(palette.outline, 0.75),
         muted: palette.muted,
+        dot: Palette::alpha(palette.outline, 0.5),
+        tonal: palette.secondary_container,
+        on_tonal: palette.on_secondary_container,
+        disabled: palette.text,
         em,
     };
     // Pictures stop at GTK's card height, so a step reads as a slide.
@@ -2231,7 +2234,7 @@ fn nested_cards_and_quotes_step_in_within_their_parent() {
     let cards = vec![
         card(CardKind::Callout { accent: ink, icon: None, icon_size: 0.0 }, None),
         card(CardKind::Code { fill: ink, border: ink }, Some(0)),
-        card(CardKind::StepDeck { fill: ink, border: ink, accent: ink, progress: 0.0 }, None),
+        card(CardKind::StepDeck { fill: ink, border: ink }, None),
         card(CardKind::Quote { accent: ink }, Some(2)),
         card(CardKind::Code { fill: ink, border: ink }, Some(3)),
     ];

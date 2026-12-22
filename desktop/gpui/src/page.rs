@@ -22,8 +22,8 @@ pub enum CardKind {
     Code { fill: Hsla, border: Hsla },
     /// The properties (front matter) card.
     Properties { fill: Hsla, border: Hsla },
-    /// A step deck (`smd-steps`) slide card with a top progress track.
-    StepDeck { fill: Hsla, border: Hsla, accent: Hsla, progress: f32 },
+    /// A step deck (`smd-steps`) slide card.
+    StepDeck { fill: Hsla, border: Hsla },
 }
 
 #[derive(Clone)]
@@ -121,9 +121,14 @@ pub struct StepNav {
     pub names: Vec<SharedString>,
     pub font_size: f32,
     pub primary: Hsla,
-    pub on_primary: Hsla,
-    pub border: Hsla,
     pub muted: Hsla,
+    /// The other steps' dots.
+    pub dot: Hsla,
+    /// The round Previous and Next buttons (Android's filled tonal ones),
+    /// and the ink a disabled one fades from.
+    pub tonal: Hsla,
+    pub on_tonal: Hsla,
+    pub disabled: Hsla,
     /// The reading size, for the inline picture height.
     pub em: f32,
 }
@@ -311,7 +316,22 @@ pub struct Page {
     pub zoom: f32,
 }
 
-pub(crate) const STEP_HEIGHT: f32 = 44.0;
+pub(crate) const STEP_HEIGHT: f32 = 40.0;
+
+/// The steps with a dot: nine around the current one (Android's row).
+fn dot_window(current: usize, count: usize) -> Range<usize> {
+    let shown = count.min(9);
+    let first = current.saturating_sub(4).min(count - shown);
+    first..first + shown
+}
+
+#[test]
+fn nine_dots_follow_the_current_step() {
+    assert_eq!(dot_window(0, 3), 0..3);
+    assert_eq!(dot_window(0, 12), 0..9);
+    assert_eq!(dot_window(6, 12), 2..11);
+    assert_eq!(dot_window(11, 12), 3..12);
+}
 
 pub struct StepNavPlaced {
     pub(crate) prev: gpui::ShapedLine,
@@ -605,7 +625,8 @@ pub struct CodeLook {
 
 /// The step whose dot (x, y, width, height, step) is within 4 px of `x`.
 fn dot_under(dots: &[(f32, f32, f32, f32, usize)], x: f32) -> Option<usize> {
-    dots.iter().find(|(left, _, width, ..)| x >= left - 4.0 && x <= left + width + 4.0).map(|dot| dot.4)
+    let away = |dot: &(f32, f32, f32, f32, usize)| (x - dot.0 - dot.2 / 2.0).abs();
+    dots.iter().filter(|dot| x >= dot.0 - 4.0 && x <= dot.0 + dot.2 + 4.0).min_by(|a, b| away(a).total_cmp(&away(b))).map(|dot| dot.4)
 }
 
 #[test]
@@ -826,9 +847,6 @@ impl Page {
             y += gap;
             if opens {
                 y += item.card.map_or(CARD_PAD * k, |card| card_pads(&self.cards[card].kind, k).0);
-                if matches!(item.card.map(|i| &self.cards[i].kind), Some(CardKind::StepDeck { .. })) {
-                    y += 20.0 * k;
-                }
             }
             let x = item.left;
             let inner = (width - item.left - item.right).max(40.0 * k);
@@ -879,9 +897,8 @@ impl Page {
         let bounds = self.card_spans();
         for (card, span) in bounds.into_iter().enumerate() {
             let Some((first, last, min_left, min_right)) = span else { continue };
-            let extra_top = if matches!(self.cards[card].kind, CardKind::StepDeck { .. }) { 20.0 * k } else { 0.0 };
             let (pad_top, pad_bottom) = card_pads(&self.cards[card].kind, k);
-            let top = out.items[first].y - pad_top - extra_top;
+            let top = out.items[first].y - pad_top;
             let bottom = out.items[last].y + out.items[last].height + pad_bottom;
             let left = (min_left - CARD_PAD * k).max(0.0);
             let right_margin = (min_right - CARD_PAD * k).max(0.0);
@@ -998,27 +1015,6 @@ fn place(item: &Item, inner: f32, k: f32, window: &mut Window) -> (Placed, f32) 
     }
 }
 
-// Keep the indicator centred between equal hit targets. When translations
-// or UI scaling leave too little space, use directional chevrons instead.
-fn step_space(width: f32, label: f32) -> (f32, bool, f32) {
-    let full = (label + 32.0).max(96.0);
-    let compact = full * 2.0 + 80.0 > width;
-    let button = if compact { 48.0_f32.min((width - 8.0).max(0.0) / 2.0) } else { full };
-    (button, compact, (width - button * 2.0 - 24.0).max(0.0))
-}
-
-#[test]
-fn step_targets_leave_space_for_progress_at_narrow_widths() {
-    for width in [72.0, 150.0, 256.0, 350.0, 620.0] {
-        for label in [48.0, 135.0, 280.0] {
-            let (button, compact, room) = step_space(width, label);
-            assert!(2.0 * button + room + 8.0 <= width);
-            assert!(compact || button >= label + 32.0);
-            assert!(button >= 32.0);
-        }
-    }
-}
-
 /// The pill's label shaped, as `layout_step_head` shapes it (for the room
 /// a title keeps free).
 pub fn step_head_label(label: SharedString, size: f32, color: Hsla, window: &mut Window) -> gpui::ShapedLine {
@@ -1078,35 +1074,29 @@ fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> St
         let run = gpui::TextRun { len, font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
         text_system.shape_line(text, px(nav.font_size), &[run], None)
     };
-    let prev_color = if nav.current > 0 { nav.primary } else { Hsla { a: 0.45, ..nav.muted } };
-    let next_color = if nav.current + 1 < nav.count { nav.on_primary } else { Hsla { a: 0.45, ..nav.muted } };
     let rtl = crate::i18n::rtl();
-    // With GTK's chevrons, pointing the way each goes.
-    let (back, on) = if rtl { ("›", "‹") } else { ("‹", "›") };
-    let mut prev = shape(format!("{back}  {}", nav.prev).into(), prev_color);
-    let mut next = shape(format!("{}  {on}", nav.next).into(), next_color);
-    // Worked out at 100 %, then magnified.
-    let (button, compact, room) = step_space(width / k, f32::from(prev.width.max(next.width)) / k);
-    let (button, room) = (button * k, room * k);
+    // Only the SVG export writes these; the window draws arrow icons.
+    let (back, on) = if rtl { ("→", "←") } else { ("←", "→") };
+    let prev = shape(back.into(), nav.on_tonal);
+    let next = shape(on.into(), nav.on_tonal);
     let height = STEP_HEIGHT * k;
-    if compact {
-        prev = shape(if rtl { "›" } else { "‹" }.into(), prev_color);
-        next = shape(if rtl { "‹" } else { "›" }.into(), next_color);
-    }
-    let left = (0.0, 0.0, button, height);
-    let right = (width - button, 0.0, button, height);
+    let room = (width - 2.0 * height - 24.0 * k).max(0.0);
+    let left = (0.0, 0.0, height, height);
+    let right = (width - height, 0.0, height, height);
     let (prev_rect, next_rect) = if rtl { (right, left) } else { (left, right) };
     let mut dots = Vec::new();
-    let total = (14.0 * nav.count as f32 + 8.0) * k;
+    let shown = dot_window(nav.current, nav.count);
+    // 6 px dots, the current one 8, 4 px apart.
+    let total = (10.0 * shown.len() as f32 - 2.0) * k;
     let track = (nav.count > 15 && room >= 32.0 * k).then_some(((width - room) / 2.0, room));
     let counter = if track.is_some() {
         None
     } else if nav.count <= 15 && total <= room {
         let mut x = (width - total) / 2.0;
-        for index in 0..nav.count {
-            let dw = k * if index == nav.current { 22.0 } else { 6.0 };
-            dots.push((if rtl { width - x - dw } else { x }, height * 0.5 - 3.0 * k, dw, 6.0 * k, index));
-            x += dw + 8.0 * k;
+        for index in shown {
+            let d = k * if index == nav.current { 8.0 } else { 6.0 };
+            dots.push((if rtl { width - x - d } else { x }, (height - d) / 2.0, d, d, index));
+            x += d + 4.0 * k;
         }
         None
     } else {
@@ -1345,12 +1335,7 @@ impl PageLayout {
                 if nav.current + 1 < nav.count && in_rect(placed_nav.next_rect) {
                     return Some(SharedString::from(format!("{}{}:{}", crate::read::STEP_LINK, nav.deck, nav.current + 1)));
                 }
-                for (dx, _, dw, _, target) in &placed_nav.dots {
-                    if local.x >= *dx - 4.0 && local.x <= *dx + *dw + 4.0 {
-                        return Some(SharedString::from(format!("{}{}:{}", crate::read::STEP_LINK, nav.deck, target)));
-                    }
-                }
-                None
+                dot_under(&placed_nav.dots, local.x).map(|target| SharedString::from(format!("{}{}:{}", crate::read::STEP_LINK, nav.deck, target)))
             }
             _ => None,
         }
@@ -1696,19 +1681,8 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             CardKind::Properties { fill, border } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
             }
-            CardKind::StepDeck { fill, border, accent, progress } => {
-                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(22.0)).border_widths(px(1.0)).border_color(*border));
-                let k = page.k();
-                let track_w = (*w - 40.0 * k).max(0.0);
-                if track_w > 0.0 {
-                    let track = Bounds::new(at(*x + 20.0 * k, *y + 15.0 * k), size(px(track_w), px(4.0 * k)));
-                    window.paint_quad(gpui::fill(track, Hsla { a: 0.16, ..*accent }).corner_radii(px(2.0)));
-                    let fill_w = (track_w * progress.clamp(0.0, 1.0)).max(8.0 * k).min(track_w);
-                    let mut origin = track.origin;
-                    if crate::i18n::rtl() { origin.x += px(track_w - fill_w); }
-                    let bar = Bounds::new(origin, size(px(fill_w), px(4.0 * k)));
-                    window.paint_quad(gpui::fill(bar, *accent).corner_radii(px(2.0)));
-                }
+            CardKind::StepDeck { fill, border } => {
+                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
             }
         }
     }
@@ -1842,24 +1816,16 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 window.paint_quad(gpui::fill(Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(placed.height))), *color));
             }
             (Placed::StepNav(placed_nav), ItemKind::StepNav(nav)) => {
-                let prev_on = nav.current > 0;
-                let next_on = nav.current + 1 < nav.count;
-                let pb = Bounds::new(at(placed.x + placed_nav.prev_rect.0, placed.y + placed_nav.prev_rect.1), size(px(placed_nav.prev_rect.2), px(placed_nav.prev_rect.3)));
-                let prev_bg = if prev_on { Hsla { a: 0.10, ..nav.muted } } else { Hsla { a: 0.04, ..nav.muted } };
-                window.paint_quad(gpui::fill(pb, prev_bg).corner_radii(px(placed.height * 0.5)).border_widths(px(1.0)).border_color(if prev_on { nav.border } else { Hsla { a: 0.25, ..nav.border } }));
-                let py = placed.y + (placed_nav.prev_rect.3 - f32::from(placed_nav.prev.font_size) * 1.25) / 2.0 - 1.5;
-                let px_text = placed.x + placed_nav.prev_rect.0 + (placed_nav.prev_rect.2 - f32::from(placed_nav.prev.width)) / 2.0;
-                let _ = placed_nav.prev.paint(at(px_text, py), px(f32::from(placed_nav.prev.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
-                let nb = Bounds::new(at(placed.x + placed_nav.next_rect.0, placed.y + placed_nav.next_rect.1), size(px(placed_nav.next_rect.2), px(placed_nav.next_rect.3)));
-                let next_bg = if next_on { nav.primary } else { Hsla { a: 0.04, ..nav.muted } };
-                let mut next_quad = gpui::fill(nb, next_bg).corner_radii(px(placed.height * 0.5));
-                if !next_on {
-                    next_quad = next_quad.border_widths(px(1.0)).border_color(Hsla { a: 0.25, ..nav.border });
+                let rtl = crate::i18n::rtl();
+                let (back, on) = if rtl { ("icons/ArrowForward.svg", "icons/ArrowBack.svg") } else { ("icons/ArrowBack.svg", "icons/ArrowForward.svg") };
+                for (r, enabled, icon) in [(placed_nav.prev_rect, nav.current > 0, back), (placed_nav.next_rect, nav.current + 1 < nav.count, on)] {
+                    let button = Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));
+                    let (fill, ink) = if enabled { (nav.tonal, nav.on_tonal) } else { (Hsla { a: 0.12, ..nav.disabled }, Hsla { a: 0.38, ..nav.disabled }) };
+                    window.paint_quad(gpui::fill(button, fill).corner_radii(px(r.3 / 2.0)));
+                    let side = r.2 * 0.55;
+                    let glyph = Bounds::new(point(button.origin.x + px((r.2 - side) / 2.0), button.origin.y + px((r.3 - side) / 2.0)), size(px(side), px(side)));
+                    let _ = window.paint_svg(glyph, icon.into(), None, gpui::TransformationMatrix::unit(), ink, cx);
                 }
-                window.paint_quad(next_quad);
-                let ny = placed.y + (placed_nav.next_rect.3 - f32::from(placed_nav.next.font_size) * 1.25) / 2.0 - 1.5;
-                let nx_text = placed.x + placed_nav.next_rect.0 + (placed_nav.next_rect.2 - f32::from(placed_nav.next.width)) / 2.0;
-                let _ = placed_nav.next.paint(at(nx_text, ny), px(f32::from(placed_nav.next.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
                 if let Some((left, width)) = placed_nav.track {
                     let x = placed.x + left;
                     let y = placed.y + placed.height / 2.0;
@@ -2018,7 +1984,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
     // A step deck's blocks come from the deck's own text: never ticked,
     // even through a card nested inside the deck.
     page.cards = vec![
-        Card { kind: CardKind::StepDeck { fill: color, border: color, accent: color, progress: 0.0 }, fill: color, parent: None },
+        Card { kind: CardKind::StepDeck { fill: color, border: color }, fill: color, parent: None },
         Card { kind: CardKind::Quote { accent: color }, fill: color, parent: Some(0) },
     ];
     page.items[0].card = Some(1);
@@ -2139,7 +2105,7 @@ fn nested_card_keeps_parent_step_deck_single_and_behind_child() {
     let accent = gpui::rgb(0xffb4ab).into();
     let mut page = Page::default();
     page.cards = vec![
-        Card { kind: CardKind::StepDeck { fill, border, accent, progress: 0.5 }, fill, parent: None },
+        Card { kind: CardKind::StepDeck { fill, border }, fill, parent: None },
         Card { kind: CardKind::Code { fill, border }, fill, parent: Some(0) },
     ];
     let item = |card: usize, left: f32, right: f32| {
@@ -2172,12 +2138,11 @@ fn paint_callout_bar(bounds: Bounds<Pixels>, accent: Hsla, window: &mut Window) 
     window.paint_quad(gpui::fill(bar, accent).corner_radii(corners));
 }
 
-/// A step dot: the current one, the ones gone by (GTK's `.done`), the rest.
+/// A step dot: the current one in the accent, the rest quiet.
 pub(crate) fn dot_color(target: usize, nav: &StepNav) -> Hsla {
     match target.cmp(&nav.current) {
         std::cmp::Ordering::Equal => nav.primary,
-        std::cmp::Ordering::Less => Hsla { a: 0.45, ..nav.primary },
-        std::cmp::Ordering::Greater => Hsla { a: 0.32, ..nav.muted },
+        _ => nav.dot,
     }
 }
 

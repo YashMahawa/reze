@@ -2438,6 +2438,16 @@ impl NoteView {
                 }
             }
             let presenting = self.presenter_owner.is_some();
+            // Presented, a deck is the screen itself (Android): no card edge.
+            if presenting {
+                for card in &mut pane.page.cards {
+                    if let crate::page::CardKind::StepDeck { fill, border } = &mut card.kind {
+                        *fill = self.palette.surface;
+                        *border = gpui::transparent_black();
+                        card.fill = self.palette.surface;
+                    }
+                }
+            }
             if presenting {
                 layout.present(&pane.page, window);
             }
