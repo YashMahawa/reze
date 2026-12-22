@@ -20,7 +20,7 @@ pub type DrawOrder = u32;
 static BACKDROP_BLUR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether the renderer can blur what lies behind a [`BackdropBlur`]. Where it
-/// can't (Metal, DirectX, a surface that can't be copied from), nothing is
+/// can't (DirectX, a surface that can't be copied from), nothing is
 /// drawn for one, so paint a solid fill instead.
 pub fn backdrop_blur_supported() -> bool {
     BACKDROP_BLUR.load(std::sync::atomic::Ordering::Relaxed)

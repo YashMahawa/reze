@@ -74,6 +74,7 @@ ring = "0.17"
 [patch.crates-io]
 gpui = { path = "vendor/gpui" }
 gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
+gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
 
 [profile.dev]
 debug = 0
