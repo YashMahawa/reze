@@ -47,7 +47,7 @@ internal data class LiveLook(val ink: Int, val faint: Int, val accent: Int, val 
     val paper: Int = 0xffffffff.toInt(), val imageMode: String = "auto", val svgMode: String = "auto") {
     /** A picture as Settings › Images & diagrams asks, as Read shows it. */
     fun adapt(bitmap: android.graphics.Bitmap, svg: Boolean): android.graphics.Bitmap =
-        runCatching { adaptPicture(bitmap, if (svg) svgMode else imageMode, dark, paper, ink) }.getOrDefault(bitmap)
+        runCatching { adaptPicture(bitmap, if (svg) svgMode else imageMode, dark, paper, ink, svg) }.getOrDefault(bitmap)
 }
 
 /**
@@ -1021,7 +1021,7 @@ internal class NativeLiveEditor(
                 }
                 else openAsset(element.data.getString(3))?.let { asset ->
                     val svg = asset.mime.contains("svg")
-                    Pictures.image(asset.fingerprint, column, svg, asset.open)
+                    Pictures.image(asset.fingerprint, column, svg, open = asset.open)
                         ?.let { Drawn(cssPixels(look.adapt(it.bitmap, svg), svg, column, density), it.baseline) }
                 }
             }.getOrNull() } ?: return

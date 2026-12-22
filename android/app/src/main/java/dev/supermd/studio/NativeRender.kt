@@ -109,28 +109,32 @@ internal object Pictures {
         return pictures.asList()
     }
 
-    /** A Mermaid diagram or SVG source, fitted to [width] pixels. */
-    suspend fun vector(source: String, mermaid: Boolean, dark: Boolean, width: Int): Drawn? {
-        val key = "v|$mermaid|$dark|$width|${source.hashCode()}|${source.length}"
+    /**
+     * A Mermaid diagram or SVG source, fitted to [width] pixels and drawn
+     * [sharp] times finer than that: the same picture for a zoomed page.
+     */
+    suspend fun vector(source: String, mermaid: Boolean, dark: Boolean, width: Int, sharp: Float = 1f): Drawn? {
+        val key = "v|$mermaid|$dark|$width|$sharp|${source.hashCode()}|${source.length}"
         cache.get(key)?.let { return it }
         return withContext(worker) {
-            unpack(NativeRender.picture(source, mermaid, dark, width.toFloat(), density)).firstOrNull()?.also { cache.put(key, it) }
+            // The core never draws past `density` pixels per CSS pixel, so it grows with the width.
+            unpack(NativeRender.picture(source, mermaid, dark, width * sharp, density * sharp)).firstOrNull()?.also { cache.put(key, it) }
         }
     }
 
-    /** A note picture, decoded no larger than [width] pixels across. */
-    suspend fun image(key: String, width: Int, svg: Boolean, open: () -> InputStream): Drawn? {
-        val sized = "i|$width|$key"
+    /** A note picture, decoded no larger than [width] pixels across (times [sharp]). */
+    suspend fun image(key: String, width: Int, svg: Boolean, sharp: Float = 1f, open: () -> InputStream): Drawn? {
+        val sized = "i|$width|$sharp|$key"
         cache.get(sized)?.let { return it }
         return withContext(worker) {
             val drawn = if (svg) {
                 val text = open().use { it.readBytes().toString(Charsets.UTF_8) }
-                unpack(NativeRender.picture(text, false, false, width.toFloat(), density)).firstOrNull()
+                unpack(NativeRender.picture(text, false, false, width * sharp, density * sharp)).firstOrNull()
             } else {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 open().use { BitmapFactory.decodeStream(it, null, bounds) }
                 var sample = 1
-                while (bounds.outWidth / (sample * 2) >= width) sample *= 2
+                while (bounds.outWidth / (sample * 2) >= width * sharp) sample *= 2
                 // Never hold more than 16 MiB for one picture, whatever its size.
                 while (bounds.outWidth.toLong() * bounds.outHeight * 4 / (sample.toLong() * sample) > 16L shl 20) sample *= 2
                 val options = BitmapFactory.Options().apply { inSampleSize = sample }
