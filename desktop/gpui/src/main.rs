@@ -255,7 +255,7 @@ fn main() {
             }
             for (workspace, handle) in crate::agents::workspaces() {
                 let Some(workspace) = workspace.upgrade() else { continue };
-                let _ = handle.update(cx, |_, window, cx| workspace.update(cx, |this, cx| this.settings_changed(window, cx)));
+                let _ = handle.update(cx, |_, window, cx| workspace.update(cx, |this, cx| this.reread_settings(window, cx)));
             }
         })
         .detach();

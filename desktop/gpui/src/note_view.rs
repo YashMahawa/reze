@@ -294,6 +294,7 @@ struct BuildKey {
     folded: Vec<Range<usize>>,
     flavor: Option<Flavor>,
     palette: u64,
+    settings: u64,
     size: u32,
     // A settled pane has no outstanding raster dependencies. Completions
     // in other windows must not trigger a full parse and layout here.
@@ -373,6 +374,8 @@ pub struct NoteView {
     read_selection: Range<usize>,
     pub palette: Palette,
     palette_key: u64,
+    /// Bumped when a setting the page is built from may have changed.
+    settings_generation: u64,
     pub find: Option<FindState>,
     caret_visible: bool,
     blink_epoch: usize,
@@ -561,6 +564,7 @@ impl NoteView {
             split_seen: (0.0, 0),
             read_selection: 0..0,
             palette_key: 0,
+            settings_generation: 0,
             palette,
             find: None,
             caret_visible: true,
@@ -808,8 +812,9 @@ impl NoteView {
     }
 
     pub fn invalidate_reading(&mut self, cx: &mut Context<Self>) {
-        self.reader.built = None;
-        self.editor.built = None;
+        // A new generation, not a forgotten page: the rebuild starts afresh
+        // and still holds the reading place.
+        self.settings_generation += 1;
         cx.notify();
     }
 
@@ -2337,6 +2342,7 @@ impl NoteView {
             folded,
             flavor,
             palette: self.palette_key,
+            settings: self.settings_generation,
             size: (size * 100.0) as u32,
             scale: scale.to_bits(),
             pictures: self.pane(kind).built.as_ref().and_then(|old| old.pictures).map(|_| pictures),
@@ -2398,7 +2404,7 @@ impl NoteView {
             let settings = {
                 use std::hash::{Hash, Hasher};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                (key.toggles, key.palette, key.size, key.scale, key.pictures, key.web, key.media, key.cells, key.breaks).hash(&mut hasher);
+                (key.toggles, key.palette, key.settings, key.size, key.scale, key.pictures, key.web, key.media, key.cells, key.breaks).hash(&mut hasher);
                 // Read matches its blocks one by one, so a turned deck keeps
                 // the rest of the note; Live's parts are cached whole.
                 flavor.map(|_| key.steps).hash(&mut hasher);
@@ -2513,7 +2519,7 @@ impl NoteView {
                 let stamp = {
                     use std::hash::{Hash, Hasher};
                     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                    (key.palette, key.media, key.cells, key.breaks).hash(&mut hasher);
+                    (key.palette, key.settings, key.media, key.cells, key.breaks).hash(&mut hasher);
                     hasher.finish()
                 };
                 // A hidden step's figure landing lays the page out again,
