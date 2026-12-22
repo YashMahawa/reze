@@ -14,6 +14,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use gpui::{App, EntityId, ImageId, RenderImage, Window};
 
@@ -120,6 +121,8 @@ struct State {
     paint: u64,
     last: HashMap<Painter, u64>,
     loading: bool,
+    /// When a picture last came into (or near) the view.
+    arrived: Option<Instant>,
 }
 
 thread_local! {
@@ -185,7 +188,12 @@ fn want(image: &Arc<RenderImage>, wanted: Wanted) -> Option<Arc<RenderImage>> {
     STATE.with(|state| {
         let mut state = state.borrow_mut();
         let paint = state.paint;
+        let state = &mut *state;
         let stand = state.stands.get_mut(&image.id)?;
+        // Not in its view's last paint (nor already in this one).
+        if stand.paint != paint && stand.view.and_then(|view| state.last.get(&view)) != Some(&stand.paint) {
+            state.arrived = Some(Instant::now());
+        }
         stand.paint = paint;
         stand.view = None;
         stand.wanted = if stand.serves() { Wanted::No } else { stand.wanted.max(wanted) };
@@ -279,6 +287,12 @@ fn shrink(rgba: &image::RgbaImage, width: u32, height: u32) -> image::RgbaImage 
         }
     }
     image::RgbaImage::from_raw(width, height, out).expect("four bytes a pixel")
+}
+
+/// How long since pictures came into view: while a page scrolls, those just
+/// passed are likely to be passed again.
+pub fn idle_for() -> Duration {
+    STATE.with(|state| state.borrow().arrived.map_or(Duration::MAX, |at| at.elapsed()))
 }
 
 /// Idle: forget the stand-ins no page holds, and let go of most pixels

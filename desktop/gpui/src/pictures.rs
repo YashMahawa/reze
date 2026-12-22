@@ -334,7 +334,7 @@ pub fn schedule_sweep(cx: &gpui::App) {
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(IDLE / 2).await;
-            if crate::render_cache::idle_for() >= IDLE {
+            if crate::render_cache::idle_for().min(crate::stand_in::idle_for()) >= IDLE {
                 break;
             }
         }
