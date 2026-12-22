@@ -169,7 +169,8 @@ mod tests {
 
     /// GPUI's own wording that GTK's catalogs don't carry: shown in English
     /// until GTK gains the string (its catalogs may hold GTK's sources only).
-    const UNTRANSLATED: &[&str] = &[
+    const UNTRANSLATED: &[
+        "{step} of {count}",&str] = &[
         "The note changed; read it again and retry.",
         "Use a hostname like notes.example.com.",
         "Not found.",
