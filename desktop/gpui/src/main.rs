@@ -36,8 +36,8 @@ mod keymap;
 mod launcher;
 mod links;
 mod incremental;
-#[cfg(windows)]
-mod instance_windows;
+#[cfg(not(target_os = "macos"))]
+mod instance;
 mod live;
 mod material;
 mod mcp;
@@ -275,10 +275,10 @@ fn main() {
     memory::skip_software_vulkan();
     env_logger::Builder::from_env(env_logger::Env::default().filter_or("REZE_LOG", "warn")).init();
     let (notes, folder) = arguments(std::env::args_os().skip(1));
-    // One Reze writes the session: a note opened from Explorer goes to the
-    // copy already running (the Mac's and GTK's desktops do this themselves).
-    #[cfg(windows)]
-    let Some(launches) = instance_windows::claim(&notes, folder.as_deref()) else {
+    // One Reze writes the session: a note opened from the desktop goes to the
+    // copy already running (the Mac does this itself).
+    #[cfg(not(target_os = "macos"))]
+    let Some(launches) = instance::claim(&notes, folder.as_deref()) else {
         return;
     };
     // Before anything reads settings or the session.
@@ -344,8 +344,8 @@ fn main() {
             open_window(Vec::new(), None, window, cx);
         }
         open_window(notes, folder, last, cx);
-        #[cfg(windows)]
-        instance_windows::serve(launches, cx);
+        #[cfg(not(target_os = "macos"))]
+        instance::serve(launches, cx);
         #[cfg(target_os = "macos")]
         open_files_macos::serve(opened, cx);
         cx.activate(true);
