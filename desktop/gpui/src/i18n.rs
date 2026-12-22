@@ -170,6 +170,10 @@ mod tests {
     /// GPUI's own wording that GTK's catalogs don't carry: shown in English
     /// until GTK gains the string (its catalogs may hold GTK's sources only).
     const UNTRANSLATED: &[&str] = &[
+        "Battery",
+        "Frame rate while saving power",
+        "Applies when the system's power saver is on. A screen that cannot run a choice uses the nearest rate below it.",
+        "How Reze behaves while the system saves power.",
         "{step} of {count}",
         "The note changed; read it again and retry.",
         "Use a hostname like notes.example.com.",

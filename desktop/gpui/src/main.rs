@@ -231,6 +231,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
         window_background: window_background(),
         window_min_size: Some(size(px(360.0), px(420.0))),
         app_id: Some(app_pages::application_id().into()),
+        low_power_frame_interval: settings::saver_interval(settings::saver_rate(&theme::load())),
         ..Default::default()
     };
     let opening = gpui_material_foundation::MaterialRoot::open_window(options, cx, move |window, cx| {

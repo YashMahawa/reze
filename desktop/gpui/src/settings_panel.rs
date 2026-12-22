@@ -17,9 +17,9 @@ use crate::motion;
 use crate::palette::Palette;
 use crate::workspace::Workspace;
 
-pub const ABOUT: usize = 10;
+pub const ABOUT: usize = 11;
 
-const PAGES: [(&str, &str); 11] = [
+const PAGES: [(&str, &str); 12] = [
     ("Appearance", "Palette"),
     ("Reading", "MenuBook"),
     ("Writing", "EditNote"),
@@ -30,6 +30,7 @@ const PAGES: [(&str, &str); 11] = [
     ("Storage", "HardDrive"),
     ("AI agents", "SmartToy"),
     ("Keyboard shortcuts", "Keyboard"),
+    ("Battery", "Battery"),
     ("About", "Info"),
 ];
 
@@ -77,7 +78,8 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         7 => storage(&p, workspace, cx),
         8 => agents(&p, workspace, cx),
         9 => shortcuts(&p, workspace, cx),
-        10 => about(&p),
+        10 => battery(&p, cx),
+        11 => about(&p),
         _ => section(&p, PAGES[page].0, crate::i18n::tr("This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply."), Vec::new()),
     };
     let motion = crate::theme::expressive();
@@ -1053,6 +1055,23 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
             adjustment("Touchpad scroll speed", speed_row),
         ],
     )
+}
+
+fn battery(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    let chosen = crate::settings::saver_rate(&crate::theme::load());
+    let rates = segmented(p, "saver-rate", &crate::settings::SAVER_RATES, chosen, crate::settings::SAVER_RATE, cx);
+    let card = div()
+        .w_full()
+        .rounded(px(22.0))
+        .overflow_hidden()
+        .bg(p.surface_low)
+        .p(px(18.0))
+        .flex().flex_col().gap(px(12.0))
+        .child(crate::i18n::tr("Frame rate while saving power"))
+        .child(rates)
+        .child(div().text_color(p.muted).child(crate::i18n::tr("Applies when the system's power saver is on. A screen that cannot run a choice uses the nearest rate below it.")))
+        .into_any_element();
+    section(p, crate::i18n::tr("Battery"), crate::i18n::tr("How Reze behaves while the system saves power."), vec![card])
 }
 
 /// GTK's Keyboard shortcuts page: select a row, press the combination;

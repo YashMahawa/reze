@@ -3307,7 +3307,9 @@ impl Workspace {
 
     /// Take the saved settings into this window.
     pub fn reread_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::reading::apply(&crate::theme::load());
+        let settings = crate::theme::load();
+        window.set_low_power_frame_interval(crate::settings::saver_interval(crate::settings::saver_rate(&settings)));
+        crate::reading::apply(&settings);
         self.palette.scheme = "";
         self.refresh_palette(window, cx);
         for tab in &self.tabs {

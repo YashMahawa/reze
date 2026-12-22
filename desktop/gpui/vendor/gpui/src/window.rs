@@ -1582,6 +1582,9 @@ impl WindowGlyphCache {
 
 /// Holds the state for a specific window.
 pub struct Window {
+    /// Reze: shared with the frame request handler, so the app can change
+    /// the power saver's frame rate without reopening the window.
+    low_power_frame_interval: Rc<Cell<Option<Duration>>>,
     pub(crate) handle: AnyWindowHandle,
     pub(crate) invalidator: WindowInvalidator,
     pub(crate) removed: bool,
@@ -2101,6 +2104,7 @@ impl Window {
         let scene_animation_interval = Rc::new(Cell::new(None::<Duration>));
         let next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>> = Default::default();
         let input_rate_tracker = Rc::new(RefCell::new(InputRateTracker::default()));
+        let low_power_frame_interval = Rc::new(Cell::new(low_power_frame_interval));
 
         platform_window
             .request_decorations(window_decorations.unwrap_or(WindowDecorations::Server));
@@ -2267,6 +2271,7 @@ impl Window {
             let scene_animation_interval = scene_animation_interval.clone();
             let next_frame_callbacks = next_frame_callbacks.clone();
             let input_rate_tracker = input_rate_tracker.clone();
+            let low_power = low_power_frame_interval.clone();
             let mut deferred_force_render = false;
             let mut frame_pacer = FramePacer::default();
             move |request_frame_options| {
@@ -2310,6 +2315,7 @@ impl Window {
                 let force_render =
                     mem::take(&mut deferred_force_render) || request_frame_options.force_render;
 
+                let low_power_frame_interval = low_power.get();
                 let power_state = handle
                     .update(&mut cx, |_, _, cx| (cx.thermal_state(), cx.power_mode()))
                     .with_context(|| {
@@ -2851,6 +2857,7 @@ impl Window {
             needs_present,
             scene_animation_interval,
             input_rate_tracker,
+            low_power_frame_interval,
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
             last_input_modality: InputModality::Mouse,
@@ -3095,6 +3102,12 @@ impl Window {
     /// Obtain a handle to the window that belongs to this context.
     pub fn window_handle(&self) -> AnyWindowHandle {
         self.handle
+    }
+
+    /// Reze: the minimum frame interval while the system saves power;
+    /// `None` leaves the screen's own rate.
+    pub fn set_low_power_frame_interval(&mut self, interval: Option<Duration>) {
+        self.low_power_frame_interval.set(interval);
     }
 
     /// Mark the window as dirty, scheduling it to be redrawn on the next frame.
