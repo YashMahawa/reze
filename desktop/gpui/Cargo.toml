@@ -66,6 +66,7 @@ objc2-app-kit = "0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wl-clipboard-rs = "0.9.5"
+gpui_platform_linux = "0.3.0"
 # Verifies the AppImage update's Ed25519 signature.
 ring = "0.17"
 
@@ -75,6 +76,8 @@ ring = "0.17"
 gpui = { path = "vendor/gpui" }
 gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
+# Vendored for dragging a tab between windows on Wayland (`tab_drag`).
+gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
 
 [profile.dev]
 debug = 0
