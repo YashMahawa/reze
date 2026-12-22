@@ -22,13 +22,40 @@
 //! an outline or link jump) has its target held the same way, which is
 //! GTK's `extend_jump`: the jump ends on its target even when pictures
 //! above it land on the way.
+//!
+//! A step deck is one item to the anchor, held by its heading: a step's
+//! items come and go with every Previous and Next, and their offsets are
+//! the step's own, so matching them would move the view while stepping.
 
-use crate::page::{Page, PageLayout, Placed};
+use crate::page::{ItemKind, Page, PageLayout, Placed};
 
 /// What an item stands for, stable across rebuilds of the same text:
 /// whether it has a Read block anchor, that anchor (or else its source
 /// start), and its place among the consecutive items sharing it.
 pub type Key = (bool, usize, usize);
+
+/// Keys from here up stand for step decks: `(true, usize::MAX - deck, n)`,
+/// `n` 0 for the deck's heading, which alone is ever held.
+const DECKS: usize = usize::MAX - 100_000;
+
+fn in_deck(key: Key) -> bool {
+    key.0 && key.1 > DECKS
+}
+
+fn deck_key(deck: usize, place: usize) -> Key {
+    (true, usize::MAX - deck, place)
+}
+
+/// An anchor anywhere in a deck, moved to the deck's heading.
+fn onto_deck(spans: &[Span], line: f32, anchor: Anchor) -> Anchor {
+    if !in_deck(anchor.key) {
+        return anchor;
+    }
+    match spans.iter().position(|span| span.key == (true, anchor.key.1, 0)) {
+        Some(index) => Anchor { index, key: spans[index].key, delta: line - spans[index].y, inner: None },
+        None => anchor,
+    }
+}
 
 /// A laid-out item as the anchor sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,14 +92,15 @@ pub fn capture(spans: &[Span], line: f32, reach: f32, inner: impl Fn(usize, f32)
     if let Some(index) = containing {
         let local = line - spans[index].y;
         if let Some((offset, top)) = inner(index, local) {
-            return Some(Anchor { index, key: spans[index].key, delta: local, inner: Some((offset, local - top)) });
+            let anchor = Anchor { index, key: spans[index].key, delta: local, inner: Some((offset, local - top)) };
+            return Some(onto_deck(spans, line, anchor));
         }
     }
     let index = match spans.get(first) {
         Some(span) if span.y < line + reach.max(0.0) => first,
         _ => containing.unwrap_or_else(|| first.min(spans.len() - 1)),
     };
-    Some(Anchor { index, key: spans[index].key, delta: line - spans[index].y, inner: None })
+    Some(onto_deck(spans, line, Anchor { index, key: spans[index].key, delta: line - spans[index].y, inner: None }))
 }
 
 /// The anchor's item in a new layout: whether it is the same item, or the
@@ -103,6 +131,10 @@ pub fn restore(anchor: &Anchor, spans: &[Span], inner_y: impl Fn(usize, usize) -
             return Some(span.y + top + below);
         }
     }
+    // A deck's heading stands for the whole card below it.
+    if in_deck(anchor.key) {
+        return Some(span.y + anchor.delta);
+    }
     Some(span.y + anchor.delta.min(span.height.max(0.0)))
 }
 
@@ -115,10 +147,20 @@ pub fn clamp_scroll(scroll: f32, page_height: f32, reach: f32) -> f32 {
 /// The page's items as spans.
 pub fn spans(page: &Page, layout: &PageLayout) -> Vec<Span> {
     let mut previous: Option<Key> = None;
+    // The deck being walked, and the items of it seen.
+    let mut deck: Option<(usize, usize)> = None;
     page.items
         .iter()
         .zip(&layout.items)
         .map(|(item, placed)| {
+            if let ItemKind::StepHead(head) = &item.kind {
+                deck = Some((head.deck, 0));
+            }
+            if let Some((number, place)) = deck {
+                deck = (!matches!(item.kind, ItemKind::StepNav(_))).then_some((number, place + 1));
+                previous = None;
+                return Span { y: placed.y, height: placed.height, key: deck_key(number, place) };
+            }
             let base = (item.anchor.is_some(), item.anchor.unwrap_or(item.source.start));
             let ordinal = match previous {
                 Some((anchored, at, count)) if (anchored, at) == base => count + 1,
@@ -226,6 +268,20 @@ mod tests {
 
     fn no_lines(_: usize, _: usize) -> Option<f32> {
         None
+    }
+
+    #[test]
+    fn a_step_deck_holds_by_its_heading_however_its_steps_change() {
+        let span = |y, height, key| Span { y, height, key };
+        // A paragraph, then a deck: heading, two body items and controls.
+        let old = [span(0.0, 100.0, (true, 0, 0)), span(100.0, 0.0, deck_key(0, 0)), span(100.0, 200.0, deck_key(0, 1)), span(300.0, 200.0, deck_key(0, 2)), span(900.0, 40.0, deck_key(0, 3))];
+        for line in [250.0, 700.0, 920.0] {
+            let anchor = capture(&old, line, 500.0, no_text).unwrap();
+            assert_eq!((anchor.index, anchor.delta), (1, line - 100.0));
+            // The next step: one body item, everything else where it was.
+            let new = [old[0], old[1], span(100.0, 40.0, deck_key(0, 1)), span(900.0, 40.0, deck_key(0, 2))];
+            assert_eq!(restore(&anchor, &new, no_lines), Some(line));
+        }
     }
 
     #[test]
