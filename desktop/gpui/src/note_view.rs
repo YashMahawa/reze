@@ -907,7 +907,8 @@ impl NoteView {
         self.reversed = false;
         // The pane this mode hides goes after a while (GTK: unmap).
         self.schedule_release(cx);
-        crate::memory::trim_soon();
+        crate::stand_in::hidden(cx.entity_id());
+        crate::pictures::schedule_sweep(cx);
         if let Some(place) = place {
             self.reveal_place(place, cx);
         }

@@ -289,6 +289,12 @@ fn shrink(rgba: &image::RgbaImage, width: u32, height: u32) -> image::RgbaImage 
     image::RgbaImage::from_raw(width, height, out).expect("four bytes a pixel")
 }
 
+/// `view` changed what its panes show: the pictures of the one it hid are
+/// off screen from now on, not still in its last paint.
+pub fn hidden(view: EntityId) {
+    STATE.with(|state| state.borrow_mut().last.retain(|(of, _), _| *of != view));
+}
+
 /// How long since pictures came into view: while a page scrolls, those just
 /// passed are likely to be passed again.
 pub fn idle_for() -> Duration {
@@ -441,9 +447,15 @@ mod tests {
         shown(&image);
         assert_eq!(load(), Some(256), "a zoom's pixels do not stay");
         state(|state| state.painted(view));
-        // On screen it stays whatever the budget; scrolled away it goes.
+        // On screen it stays whatever the budget; in a pane its view hid, or
+        // scrolled away, it goes.
         state(|state| state.let_go(0));
         assert_eq!(shown(&image).size(0).width.0, 256);
+        state(|state| state.painted(view));
+        hidden(view.0);
+        assert!(state(|state| state.let_go(0)));
+        assert_eq!(shown(&image).size(0).width.0 as u32, THUMB);
+        assert_eq!(load(), Some(256));
         state(|state| {
             state.painted(view);
             state.painted(view);
