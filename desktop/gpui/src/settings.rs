@@ -77,6 +77,30 @@ pub fn flag(key: &'static str, default: bool) -> bool {
     *flags.get_or_insert_with(Default::default).entry(key).or_insert_with(|| crate::theme::load()[key].as_bool().unwrap_or(default))
 }
 
+/// Settings › Battery: the frame cap while the system saves power.
+pub const SAVER_RATE: &str = "powerSaverFrameRate";
+pub const SAVER_RATES: [(&str, &str); 4] = [("30", "30 fps"), ("60", "60 fps"), ("90", "90 fps"), ("screen", "Screen rate")];
+
+/// The saved choice, 60 unless one of the others was picked.
+pub fn saver_rate(settings: &serde_json::Value) -> &'static str {
+    SAVER_RATES.iter().map(|(value, _)| *value).find(|value| settings[SAVER_RATE].as_str() == Some(*value)).unwrap_or("60")
+}
+
+/// The shortest time between frames for `choice`; none for the screen's own.
+pub fn saver_interval(choice: &str) -> Option<std::time::Duration> {
+    choice.parse::<u64>().ok().map(|rate| std::time::Duration::from_micros(1_000_000 / rate))
+}
+
+#[test]
+fn power_saver_frame_rate_defaults_to_60() {
+    use serde_json::json;
+    assert_eq!(saver_rate(&json!({})), "60");
+    assert_eq!(saver_rate(&json!({ "powerSaverFrameRate": "7" })), "60");
+    assert_eq!(saver_rate(&json!({ "powerSaverFrameRate": "screen" })), "screen");
+    assert_eq!(saver_interval("screen"), None);
+    assert_eq!(saver_interval("30"), Some(std::time::Duration::from_micros(33_333)));
+}
+
 pub fn set_flag(key: &'static str, on: bool) {
     let _ = crate::theme::save(key, serde_json::Value::Bool(on));
     FLAGS.lock().unwrap().get_or_insert_with(Default::default).insert(key, on);

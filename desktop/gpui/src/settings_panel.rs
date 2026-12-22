@@ -17,12 +17,12 @@ use crate::motion;
 use crate::palette::Palette;
 use crate::workspace::Workspace;
 
-pub const ABOUT: usize = 10;
+pub const ABOUT: usize = 11;
 
 /// The pages as listed, by their number in `PAGES`.
-const GROUPS: [(&str, &[usize]); 3] = [("Notes", &[0, 1, 2, 3, 4]), ("Tools", &[5, 8, 9]), ("App", &[6, 7, 10])];
+const GROUPS: [(&str, &[usize]); 3] = [("Notes", &[0, 1, 2, 3, 4]), ("Tools", &[5, 8, 9]), ("App", &[6, 7, 10, 11])];
 
-const PAGES: [(&str, &str); 11] = [
+const PAGES: [(&str, &str); 12] = [
     ("Appearance", "Palette"),
     ("Reading", "MenuBook"),
     ("Writing", "EditNote"),
@@ -33,6 +33,7 @@ const PAGES: [(&str, &str); 11] = [
     ("Storage", "HardDrive"),
     ("AI agents", "SmartToy"),
     ("Keyboard shortcuts", "Keyboard"),
+    ("Battery", "Battery"),
     ("About", "Info"),
 ];
 
@@ -91,7 +92,8 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         7 => storage(&p, workspace, cx),
         8 => agents(&p, workspace, cx),
         9 => shortcuts(&p, workspace, cx),
-        10 => about(&p),
+        10 => battery(&p, workspace, cx),
+        11 => about(&p),
         _ => section(&p, crate::i18n::tr("This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply."), Vec::new()),
     };
     let motion = crate::theme::expressive();
@@ -1105,6 +1107,19 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
             adjustment("Touchpad scroll speed", speed_row),
         ],
     )
+}
+
+fn battery(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    let chosen = crate::settings::saver_rate(&crate::theme::load());
+    let rates = segmented(p, workspace, "saver-rate", &crate::settings::SAVER_RATES, chosen, crate::settings::SAVER_RATE, cx);
+    let rate_card = card(
+        p,
+        crate::i18n::tr("Frame rate while saving power"),
+        div().flex().flex_col().gap(px(10.0)).child(rates).child(
+            div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr("Applies when the system's power saver is on. A screen that cannot run a choice uses the nearest rate below it.")),
+        ),
+    );
+    section(p, crate::i18n::tr("How Reze behaves while the system saves power."), vec![rate_card])
 }
 
 /// GTK's Keyboard shortcuts page: select a row, press the combination;
