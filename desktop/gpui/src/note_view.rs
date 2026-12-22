@@ -427,7 +427,6 @@ pub struct NoteView {
     code_pressed: bool,
     code_copied: Option<(usize, Instant)>,
     /// A captured drag on the long-deck slider.
-    scrub: Option<(PaneKind, usize, f32, f32, usize)>,
     /// Resolve media through the owner without giving a temporary
     /// presentation the path or save identity of the source document.
     pub presenter_owner: Option<gpui::WeakEntity<NoteView>>,
@@ -587,7 +586,6 @@ impl NoteView {
             code_hover: None,
             code_pressed: false,
             code_copied: None,
-            scrub: None,
             presenter_owner: None,
             fit_presenter: true,
             fitted_stage: None,
@@ -942,7 +940,7 @@ impl NoteView {
             smd_document::copyable_at(&self.text, characters as i32)
         });
         self.link_hover.hide(Instant::now());
-        self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling, selection, link, picture, table, tools: false, block });
+        self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling, selection, link, picture, table, tools: false, block, steps: None });
         cx.notify();
     }
 
@@ -1037,7 +1035,7 @@ impl NoteView {
             cx.notify();
         }
         let pane = self.pane(kind);
-        let code = pane.layout.code_head_at(&pane.page, at).or_else(|| pane.layout.dot_at(&pane.page, at));
+        let code = pane.layout.code_head_at(&pane.page, at).or_else(|| pane.layout.steps_at(&pane.page, at));
         if code != self.code_hover.map(|(_, hit, _)| hit) {
             self.code_hover = code.map(|hit| (kind, hit, Instant::now()));
             cx.notify();
@@ -1080,6 +1078,14 @@ impl NoteView {
             }
             sections.push(rows);
             sections.push(vec![("ctx-spell-learn".into(), crate::i18n::trf("Add “{word}” to dictionary", &[("word", &word)]), false, Some(Box::new(|view, _, cx| view.spell_choice(None, cx))))]);
+        }
+        if let Some((deck, current, names)) = &menu.steps {
+            let deck = *deck;
+            let rows: Vec<(SharedString, String, bool, Option<Run>)> = names.iter().enumerate().map(|(step, name)| {
+                let mark = if step == *current { "• " } else { "" };
+                (SharedString::from(format!("ctx-step-{step}")), format!("{mark}{name}"), false, Some(Box::new(move |view: &mut NoteView, _: &mut Window, cx: &mut Context<NoteView>| view.turn(deck, step, cx)) as Run))
+            }).collect();
+            sections.push(rows);
         }
         if let Some((view, image)) = &menu.picture {
             let mut rows: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
@@ -2436,7 +2442,13 @@ impl NoteView {
         }
         let width_key = (layout_width * 4.0) as u32;
         let room = pane.wide_room;
-        let room_key = (room * 4.0) as u32;
+        // A step card is capped to the window, so its height counts too.
+        let view_height = match f32::from(pane.viewport.size.height) {
+            height if height > 0.0 => height,
+            _ => f32::from(window.viewport_size().height) - 200.0,
+        };
+        let decked = pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_)));
+        let room_key = (room * 4.0) as u32 ^ if decked { (view_height as u32) << 16 } else { 0 };
         if rebuilt || pane.laid_out != Some((key.revision, width_key, room_key)) {
             pane.preview = None;
             let started = Instant::now();
@@ -2500,7 +2512,7 @@ impl NoteView {
                 };
                 // A hidden step's figure landing lays the page out again,
                 // before its step is asked for.
-                if pane.tracks.reserve(&pane.page, &mut layout, &mut sizing, stamp, room, presenting, window) {
+                if pane.tracks.reserve(&pane.page, &mut layout, &mut sizing, stamp, room, presenting, view_height, window) {
                     if let Some(built) = &mut pane.built {
                         built.pictures = Some(pictures);
                     }
@@ -2642,7 +2654,7 @@ impl NoteView {
                 if at.x >= x && at.x <= x + side && at.y >= y && at.y <= y + side {
                     // GTK's menu button: Copy as Markdown, Copy as image.
                     let table = Some((index, table.markdown.clone(), table.html.clone()));
-                    self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling: None, selection: String::new(), link: None, picture: None, table, tools: true, block: None });
+                    self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling: None, selection: String::new(), link: None, picture: None, table, tools: true, block: None, steps: None });
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -2685,15 +2697,19 @@ impl NoteView {
                         self.show_copied(number, cx);
                     }
                 }
-                // Dots are only hovered here; a click follows their link.
-                crate::page::CodeHit::Dot(..) => {}
+                crate::page::CodeHit::Steps(_) => {}
             }
             return;
         }
         if kind == PaneKind::Reader || self.mode == Mode::Live {
-            if let Some((deck, left, width, count)) = pane.layout.scrub_at(&pane.page, at) {
-                self.scrub = Some((kind, deck, left, width, count));
-                self.show_step(deck, crate::page::scrub_step((at.x - left) / width, count, crate::i18n::rtl()), cx);
+            if let Some(crate::page::CodeHit::Steps(deck)) = pane.layout.steps_at(&pane.page, at) {
+                let listed = pane.page.items.iter().find_map(|item| match &item.kind {
+                    crate::page::ItemKind::StepNav(nav) if nav.deck == deck => Some((deck, nav.current, nav.names.clone())),
+                    _ => None,
+                });
+                self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling: None, selection: String::new(), link: None, picture: None, table: None, tools: true, block: None, steps: listed });
+                cx.stop_propagation();
+                cx.notify();
                 return;
             }
             // Live's "Edit step Markdown": the caret goes into the deck.
@@ -2850,15 +2866,6 @@ impl NoteView {
     }
 
     fn mouse_move(&mut self, kind: PaneKind, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((pane, deck, left, width, count)) = self.scrub {
-            if event.pressed_button == Some(MouseButton::Left) {
-                let x = self.page_point(pane, event.position).x;
-                let step = crate::page::scrub_step((x - left) / width, count, crate::i18n::rtl());
-                if step != self.shown_step(deck) { self.show_step(deck, step, cx); }
-                return;
-            }
-            self.scrub = None;
-        }
         if self.scroll_pointer(kind, event, cx) {
             return;
         }
@@ -2890,7 +2897,6 @@ impl NoteView {
     }
 
     fn mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        self.scrub = None;
         if std::mem::take(&mut self.code_pressed) {
             cx.notify();
         }
@@ -3064,6 +3070,9 @@ impl NoteView {
             return;
         }
         let line = f32::from(window.line_height());
+        if self.step_wheel(kind, event, line, cx) {
+            return;
+        }
         if self.wide_wheel(kind, event, line, cx) || self.wheel_deck(kind, event, cx) {
             return;
         }
@@ -5480,6 +5489,8 @@ pub struct ContextMenu {
     /// Opened from a table's Copy button: only its copies are offered.
     tools: bool,
     block: Option<smd_document::Copyable>,
+    /// A deck's steps, listed from its counter: (deck, shown, names).
+    steps: Option<(usize, usize, Vec<SharedString>)>,
 }
 
 /// A query for a web address (RFC 3986 unreserved characters kept).

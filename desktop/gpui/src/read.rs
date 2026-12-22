@@ -1563,9 +1563,8 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     builder.card = card;
     // Unseen: the space above the controls, which a taller step's room opens at.
     builder.item(ItemKind::Rule { color: gpui::transparent_black() }, builder.page.text.len()..builder.page.text.len(), 0.6 * em, 0.2 * em, 0.0);
-    // GTK's dot tooltips; past 15 steps a track replaces the dots.
+    // The list the step counter opens.
     let names = (0..count)
-        .filter(|_| count <= 15)
         .map(|index| SharedString::from(crate::i18n::trf("Step {number}: {label}", &[("number", &(index + 1).to_string()), ("label", &deck.label(index))])))
         .collect();
     let nav = crate::page::StepNav {

@@ -28,7 +28,7 @@ impl Over {
         }
         if layout.code_head_at(page, at).is_some()
             || layout.present_at(page, at).is_some()
-            || layout.scrub_at(page, at).is_some()
+            || layout.steps_at(page, at).is_some()
             || layout.task_at(page, at, read).is_some()
         {
             return Self::Button;

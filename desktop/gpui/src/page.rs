@@ -212,8 +212,8 @@ pub enum CodeHit {
     Fold(usize),
     Run(usize),
     Copy(usize),
-    /// A step deck's progress dot: (deck, step).
-    Dot(usize, usize),
+    /// A step deck's "2 of 5", which lists its steps.
+    Steps(usize),
 }
 
 pub fn code_head_height(em: f32) -> f32 {
@@ -322,79 +322,14 @@ pub(crate) const STEP_HEIGHT: f32 = 48.0;
 /// Next is this much wider than the round Previous: the way on leads.
 const STEP_NEXT: f32 = 1.75;
 /// A progress pip, how much longer the current one is, and the space
-/// between them.
-const PIP: f32 = 8.0;
-const PIP_LONG: f32 = 16.0;
-const PIP_GAP: f32 = 6.0;
-
-/// (x, width) of `count` pips with `active` (a fraction while a step slides)
-/// long. Their row keeps one width however far the slide has got.
-fn pips(count: usize, active: f32) -> Vec<(f32, f32)> {
-    let mut x = 0.0;
-    (0..count)
-        .map(|index| {
-            let width = PIP + PIP_LONG * (1.0 - (index as f32 - active).abs()).max(0.0);
-            let at = (x, width);
-            x += width + PIP_GAP;
-            at
-        })
-        .collect()
-}
-
-fn pips_width(count: usize) -> f32 {
-    (count as f32 * (PIP + PIP_GAP) - PIP_GAP + PIP_LONG).max(0.0)
-}
-
-#[test]
-fn the_pips_move_without_the_row_changing_width() {
-    for active in [0.0, 0.3, 1.0, 2.5, 4.0] {
-        let row = pips(5, active);
-        let (x, width) = row[4];
-        assert!((x + width - pips_width(5)).abs() < 1e-3);
-    }
-    assert_eq!(pips(3, 1.0), vec![(0.0, 8.0), (14.0, 24.0), (44.0, 8.0)]);
-}
-
-/// The progress pips part way through a slide, over the settled ones.
-pub(crate) fn paint_pips(nav: &StepNav, placed: &StepNavPlaced, at: Point<Pixels>, position: f32, under: Hsla, window: &mut Window) {
-    let Some(&(_, y, _, height, first)) = placed.dots.first() else { return };
-    let left = placed.dots.iter().map(|dot| dot.0).fold(f32::MAX, f32::min);
-    let right = placed.dots.iter().map(|dot| dot.0 + dot.2).fold(0.0, f32::max);
-    let k = height / PIP;
-    let quad = |x: f32, width: f32| Bounds::new(point(at.x + px(x), at.y + px(y)), size(px(width), px(height)));
-    window.paint_quad(gpui::fill(quad(left, right - left), under));
-    let count = placed.dots.len();
-    let active = (position - first as f32).clamp(0.0, count.saturating_sub(1) as f32);
-    for (index, (x, width)) in pips(count, active).into_iter().enumerate() {
-        let x = if crate::i18n::rtl() { right - (x + width) * k } else { left + x * k };
-        let color = if (index as f32 - active).abs() < 0.5 { nav.primary } else { nav.dot };
-        window.paint_quad(gpui::fill(quad(x, width * k), color).corner_radii(px(height / 2.0)));
-    }
-}
-
-/// The steps with a dot: nine around the current one (Android's row).
-fn dot_window(current: usize, count: usize) -> Range<usize> {
-    let shown = count.min(9);
-    let first = current.saturating_sub(4).min(count - shown);
-    first..first + shown
-}
-
-#[test]
-fn nine_dots_follow_the_current_step() {
-    assert_eq!(dot_window(0, 3), 0..3);
-    assert_eq!(dot_window(0, 12), 0..9);
-    assert_eq!(dot_window(6, 12), 2..11);
-    assert_eq!(dot_window(11, 12), 3..12);
-}
-
 pub struct StepNavPlaced {
     pub(crate) prev: gpui::ShapedLine,
     pub(crate) next: gpui::ShapedLine,
     pub(crate) counter: Option<gpui::ShapedLine>,
     pub(crate) prev_rect: (f32, f32, f32, f32),
     pub(crate) next_rect: (f32, f32, f32, f32),
-    pub(crate) track: Option<(f32, f32)>,
-    pub(crate) dots: Vec<(f32, f32, f32, f32, usize)>,
+    /// Where "2 of 5" is pressed for the list of steps.
+    pub(crate) counter_rect: (f32, f32, f32, f32),
 }
 
 pub enum Placed {
@@ -677,20 +612,6 @@ pub struct CodeLook {
     pub on_accent: Hsla,
 }
 
-/// The step whose dot (x, y, width, height, step) is within 4 px of `x`.
-fn dot_under(dots: &[(f32, f32, f32, f32, usize)], x: f32) -> Option<usize> {
-    let away = |dot: &(f32, f32, f32, f32, usize)| (x - dot.0 - dot.2 / 2.0).abs();
-    dots.iter().filter(|dot| x >= dot.0 - 4.0 && x <= dot.0 + dot.2 + 4.0).min_by(|a, b| away(a).total_cmp(&away(b))).map(|dot| dot.4)
-}
-
-#[test]
-fn a_dot_reaches_a_little_past_itself() {
-    let dots = [(10.0, 0.0, 22.0, 6.0, 0), (40.0, 0.0, 6.0, 6.0, 1)];
-    assert_eq!(dot_under(&dots, 7.0), Some(0));
-    assert_eq!(dot_under(&dots, 49.0), Some(1));
-    assert_eq!(dot_under(&dots, 55.0), None);
-}
-
 /// A small inverse pill naming a code header button or step dot, under it.
 fn paint_code_tip(label: SharedString, button: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let size_px = f32::from(crate::theme::ui(13.0));
@@ -807,6 +728,50 @@ pub struct PageLayout {
     pub shift: std::collections::HashMap<usize, f32>,
     /// Room added above a presented deck's controls to fill the screen.
     pub(crate) stretch: f32,
+    /// Step decks whose step is taller than the card: it scrolls inside.
+    pub(crate) scrolls: Vec<Scroller>,
+}
+
+/// The window a long step scrolls behind.
+#[derive(Clone)]
+pub struct Scroller {
+    pub deck: usize,
+    pub step: usize,
+    /// The step's items, and the boxes among `cards` that move with them.
+    pub items: Range<usize>,
+    pub boxes: Vec<usize>,
+    /// The deck's card, among the page's cards.
+    pub card: Option<usize>,
+    pub top: f32,
+    pub height: f32,
+    pub offset: f32,
+    pub max: f32,
+}
+
+impl PageLayout {
+    /// The window clipping item `index`, if it is part of a scrolling step.
+    pub(crate) fn scroller_of(&self, index: usize) -> Option<&Scroller> {
+        self.scrolls.iter().find(|s| s.items.contains(&index))
+    }
+
+    /// Scroll step window `n` to `offset`. Whether it moved.
+    pub(crate) fn scroll_step(&mut self, n: usize, offset: f32) -> bool {
+        let Some(s) = self.scrolls.get_mut(n) else { return false };
+        let offset = offset.clamp(0.0, s.max);
+        let by = s.offset - offset;
+        if by.abs() < 0.01 {
+            return false;
+        }
+        s.offset = offset;
+        let (items, boxes) = (s.items.clone(), s.boxes.clone());
+        for item in &mut self.items[items] {
+            item.y += by;
+        }
+        for index in boxes {
+            self.cards[index].2 += by;
+        }
+        true
+    }
 }
 
 pub const CARD_PAD: f32 = 16.0;
@@ -1144,25 +1109,11 @@ fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> St
     } else {
         ((0.0, 0.0, height, height), (width - wide, 0.0, wide, height))
     };
-    let mut dots = Vec::new();
-    let shown = dot_window(nav.current, nav.count);
-    let total = pips_width(shown.len()) * k;
-    let track = (nav.count > 15 && room >= 32.0 * k).then_some(((width - room) / 2.0, room));
-    let counter = if track.is_some() {
-        None
-    } else if nav.count <= 15 && total <= room {
-        let start = (width - total) / 2.0;
-        let active = nav.current.saturating_sub(shown.start) as f32;
-        for (index, (x, w)) in shown.clone().zip(pips(shown.len(), active)) {
-            let (x, w) = (start + x * k, w * k);
-            dots.push((if rtl { width - x - w } else { x }, (height - PIP * k) / 2.0, w, PIP * k, index));
-        }
-        None
-    } else {
-        let label = shape(format!("{} / {}", nav.current + 1, nav.count).into(), nav.muted);
-        (f32::from(label.width) <= room).then_some(label)
-    };
-    StepNavPlaced { prev, next, counter, prev_rect, next_rect, dots, track }
+    let label = shape(crate::i18n::trf("{step} of {count}", &[("step", &(nav.current + 1).to_string()), ("count", &nav.count.to_string())]).into(), nav.muted);
+    let pill = (f32::from(label.width) + 32.0 * k).min(room);
+    let counter_rect = ((width - pill) / 2.0, 0.0, pill, height);
+    let counter = (f32::from(label.width) <= room).then_some(label);
+    StepNavPlaced { prev, next, counter, prev_rect, next_rect, counter_rect }
 }
 
 /// A picture's size in a column: its own size, smaller to fit.
@@ -1394,7 +1345,7 @@ impl PageLayout {
                 if nav.current + 1 < nav.count && in_rect(placed_nav.next_rect) {
                     return Some(SharedString::from(format!("{}{}:{}", crate::read::STEP_LINK, nav.deck, nav.current + 1)));
                 }
-                dot_under(&placed_nav.dots, local.x).map(|target| SharedString::from(format!("{}{}:{}", crate::read::STEP_LINK, nav.deck, target)))
+                None
             }
             _ => None,
         }
@@ -1496,15 +1447,14 @@ impl PageLayout {
         (at.x >= placed.x + left - 4.0 && at.x <= placed.x + right + 8.0).then_some(CodeHit::Fold(spec.number))
     }
 
-    /// The step dot under `at`, as far around it as a click reaches.
-    pub fn dot_at(&self, page: &Page, at: Point<f32>) -> Option<CodeHit> {
+    /// The step counter under `at`.
+    pub fn steps_at(&self, page: &Page, at: Point<f32>) -> Option<CodeHit> {
         let index = self.item_at_point(at)?;
         let (placed, item) = (&self.items[index], &page.items[index]);
         let (Placed::StepNav(nav_placed), ItemKind::StepNav(nav)) = (&placed.placed, &item.kind) else { return None };
-        if at.y < placed.y || at.y > placed.y + placed.height {
-            return None;
-        }
-        dot_under(&nav_placed.dots, at.x - placed.x).map(|step| CodeHit::Dot(nav.deck, step))
+        let (x, y, w, h) = nav_placed.counter_rect;
+        let (x, y) = (placed.x + x, placed.y + y);
+        (at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h).then_some(CodeHit::Steps(nav.deck))
     }
 
     /// The table under `at`, by item index.
@@ -1535,16 +1485,6 @@ impl PageLayout {
         let (copy, pencil) = table_tools(width, placed.width, live);
         let (x, y) = if edit { pencil } else { copy };
         Some((placed.x + x, placed.y + y, TABLE_COPY))
-    }
-
-    pub fn scrub_at(&self, page: &Page, at: Point<f32>) -> Option<(usize, f32, f32, usize)> {
-        let index = self.item_at_point(at)?;
-        let item = self.items.get(index)?;
-        let (Placed::StepNav(layout), ItemKind::StepNav(nav)) = (&item.placed, &page.items.get(index)?.kind) else { return None };
-        let (left, width) = layout.track?;
-        let start = item.x + left;
-        ((start - 5.0..=start + width + 5.0).contains(&at.x) && (item.y..=item.y + item.height).contains(&at.y))
-            .then_some((nav.deck, start, width, nav.count))
     }
 
     pub fn figure_at(&self, page: &Page, at: Point<f32>) -> Option<(std::sync::Arc<Viewable>, Option<std::sync::Arc<gpui::RenderImage>>)> {
@@ -1641,6 +1581,7 @@ impl PageLayout {
             if item.source.end < range.start || item.source.start > range.end {
                 continue;
             }
+            let first = out.len();
             match &placed.placed {
                 Placed::Text(lines) => {
                     for (top, layout) in lines {
@@ -1679,6 +1620,13 @@ impl PageLayout {
                 }
                 Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {}
             }
+            if let Some(window) = self.scroller_of(index) {
+                let added = out.split_off(first);
+                out.extend(added.into_iter().filter_map(|(x, y, w, h)| {
+                    let (top, bottom) = (y.max(window.top), (y + h).min(window.top + window.height));
+                    (bottom > top).then_some((x, top, w, bottom - top))
+                }));
+            }
         }
         out
     }
@@ -1694,10 +1642,17 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
     // A wide block's window: its column, content and indicator room.
     let window_of = |placed: &PlacedItem| Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(placed.height)));
     let visible = |y: f32, h: f32| !(origin.y + px(y) > clip.bottom() || origin.y + px(y + h) < clip.top());
-    for (card, x, y, w, h) in &layout.cards {
+    let window_mask = |s: &Scroller| gpui::ContentMask { bounds: Bounds::new(at(0.0, s.top), size(px(layout.width), px(s.height))) };
+    for (nth, (card, x, y, w, h)) in layout.cards.iter().enumerate() {
         if !visible(*y, *h) {
             continue;
         }
+        let clipped = layout.scrolls.iter().find(|s| s.boxes.contains(&nth)).map(window_mask);
+        let previous = window.content_mask().bounds;
+        if clipped.as_ref().is_some_and(|mask| mask.bounds.intersect(&previous).size.height <= px(0.0)) {
+            continue;
+        }
+        window.with_content_mask(clipped, |window| {
         let card = &page.cards[*card];
         let bounds = Bounds::new(at(*x, *y), size(px(*w), px(*h)));
         match &card.kind {
@@ -1745,12 +1700,20 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
             }
         }
+        });
     }
     // Painted after everything, over the text below its button.
     let mut code_tip: Option<(SharedString, Bounds<Pixels>)> = None;
     for index in layout.visible_items(f32::from(clip.top() - origin.y) - 12.0, f32::from(clip.bottom() - origin.y)) {
         let placed = &layout.items[index];
         let item = &page.items[index];
+        let clipped = layout.scroller_of(index).map(window_mask);
+        if let Some(s) = layout.scroller_of(index) {
+            if placed.y + placed.height <= s.top || placed.y >= s.top + s.height {
+                continue;
+            }
+        }
+        window.with_content_mask(clipped, |window| {
         match (&placed.placed, &item.kind) {
             (Placed::Text(lines), _) => {
                 for (top, text) in lines {
@@ -1889,33 +1852,15 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     let glyph = Bounds::new(point(button.origin.x + px((r.2 - side) / 2.0), button.origin.y + px((r.3 - side) / 2.0)), size(px(side), px(side)));
                     let _ = window.paint_svg(glyph, icon.into(), None, gpui::TransformationMatrix::unit(), ink, cx);
                 }
-                if let Some((left, width)) = placed_nav.track {
-                    let x = placed.x + left;
-                    let y = placed.y + placed.height / 2.0;
-                    let fraction = nav.current as f32 / (nav.count - 1) as f32;
-                    let rtl = crate::i18n::rtl();
-                    let thumb = x + width * if rtl { 1.0 - fraction } else { fraction };
-                    let mut bar = |x, w, h, color| window.paint_quad(gpui::fill(
-                        Bounds::new(at(x, y - h * 0.5), size(px(w), px(h))), color).corner_radii(px(3.0)));
-                    bar(x, width, 6.0, Hsla { a: 0.16, ..nav.primary });
-                    bar(if rtl { thumb } else { x }, width * fraction, 6.0, nav.primary);
-                    bar(thumb - 3.0, 6.0, 24.0, nav.primary);
-                } else if let Some(counter) = &placed_nav.counter {
-                    let cy = placed.y + (placed.height - f32::from(counter.font_size) * 1.25) / 2.0 - 1.5;
+                if let Some(counter) = &placed_nav.counter {
+                    let pill = placed_nav.counter_rect;
+                    if wide.code.hover == Some(CodeHit::Steps(nav.deck)) {
+                        window.paint_quad(gpui::fill(Bounds::new(at(placed.x + pill.0, placed.y + pill.1), size(px(pill.2), px(pill.3))), Hsla { a: 0.14, ..nav.primary }).corner_radii(px(pill.3 / 2.0)));
+                    }
+                    let line_height = f32::from(counter.font_size) * 1.25;
+                    let cy = placed.y + (placed.height - line_height) / 2.0;
                     let cx_text = placed.x + (placed.width - f32::from(counter.width)) / 2.0;
-                    let _ = counter.paint(at(cx_text, cy), px(f32::from(counter.font_size) * 1.25), gpui::TextAlign::Left, None, window, cx);
-                } else {
-                    if let Some(CodeHit::Dot(deck, step)) = wide.code.hover.filter(|_| wide.code.tip) {
-                        let dot = placed_nav.dots.iter().find(|dot| deck == nav.deck && dot.4 == step);
-                        if let (Some(&(dx, dy, dw, dh, _)), Some(name)) = (dot, nav.names.get(step)) {
-                            let dot = Bounds::new(at(placed.x + dx, placed.y + dy), size(px(dw), px(dh + 4.0)));
-                            code_tip = Some((name.clone(), dot));
-                        }
-                    }
-                    for (dx, dy, dw, dh, target) in &placed_nav.dots {
-                        let color = dot_color(*target, nav);
-                        window.paint_quad(gpui::fill(Bounds::new(at(placed.x + dx, placed.y + dy), size(px(*dw), px(*dh))), color).corner_radii(px(*dh / 2.0)));
-                    }
+                    let _ = counter.paint(at(cx_text, cy), px(line_height), gpui::TextAlign::Left, None, window, cx);
                 }
             }
             (Placed::Table { columns, rows }, ItemKind::Table(table)) => {
@@ -1964,6 +1909,32 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
         if let Some(color) = item.underline {
             let y = placed.y + placed.height + placed.rule_gap();
             window.paint_quad(gpui::fill(Bounds::new(at(placed.x, y), size(px(placed.width), px(1.0))), color));
+        }
+        });
+    }
+    // A step with more below fades into its card, with a thumb to say where.
+    for s in &layout.scrolls {
+        let Some(card) = s.card else { continue };
+        let Some(&(_, x, _, w, _)) = layout.cards.iter().find(|r| r.0 == card) else { continue };
+        let fill = page.cards[card].fill;
+        let clear = Hsla { a: 0.0, ..fill };
+        let fade = 32.0_f32.min(s.height / 4.0);
+        let k = page.k();
+        for (shown, y, angle) in [(s.offset < s.max - 0.5, s.top + s.height - fade, 180.0), (s.offset > 0.5, s.top, 0.0)] {
+            if shown {
+                let band = Bounds::new(at(x + 1.0, y), size(px((w - 2.0).max(0.0)), px(fade)));
+                window.paint_quad(gpui::fill(band, gpui::linear_gradient(angle, gpui::linear_color_stop(clear, 0.0), gpui::linear_color_stop(fill, 1.0))));
+            }
+        }
+        let thumb = (s.height * s.height / (s.height + s.max)).max(24.0 * k).min(s.height);
+        let y = s.top + (s.height - thumb) * s.offset / s.max.max(1.0);
+        let left = if crate::i18n::rtl() { x + 4.0 * k } else { x + w - 8.0 * k };
+        let color = page.items.get(s.items.end + 1).and_then(|item| match &item.kind {
+            ItemKind::StepNav(nav) => Some(Hsla { a: 0.45, ..nav.muted }),
+            _ => None,
+        });
+        if let Some(color) = color {
+            window.paint_quad(gpui::fill(Bounds::new(at(left, y), size(px(4.0 * k), px(thumb))), color).corner_radii(px(2.0 * k)));
         }
     }
     if let Some((label, button)) = code_tip {
@@ -2028,6 +1999,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         slide: false,
         shift: Default::default(),
         stretch: 0.0,
+        scrolls: Vec::new(),
     };
     let mut page = Page::default();
     page.items = vec![Item::new(ItemKind::Text(Vec::new()), 0..20)];
@@ -2199,27 +2171,6 @@ fn paint_callout_bar(bounds: Bounds<Pixels>, accent: Hsla, window: &mut Window) 
         gpui::Corners { top_right: round, bottom_right: round, ..Default::default() }
     };
     window.paint_quad(gpui::fill(bar, accent).corner_radii(corners));
-}
-
-/// A step dot: the current one in the accent, the rest quiet.
-pub(crate) fn dot_color(target: usize, nav: &StepNav) -> Hsla {
-    match target.cmp(&nav.current) {
-        std::cmp::Ordering::Equal => nav.primary,
-        _ => nav.dot,
-    }
-}
-
-pub fn scrub_step(fraction: f32, count: usize, rtl: bool) -> usize {
-    let t = fraction.clamp(0.0, 1.0);
-    ((if rtl { 1.0 - t } else { t }) * count.saturating_sub(1) as f32).round() as usize
-}
-
-#[test]
-fn long_decks_scrub_to_nearest_step_and_clamp_outside() {
-    assert_eq!(scrub_step(-0.5, 17, false), 0);
-    assert_eq!(scrub_step(0.49, 17, false), 8);
-    assert_eq!(scrub_step(1.4, 17, false), 16);
-    assert_eq!(scrub_step(0.25, 17, true), 12);
 }
 
 #[test]

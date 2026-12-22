@@ -288,20 +288,8 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                     rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { fill } else { disabled }, r.3 * 0.5);
                     label(&mut svg, line, x + r.0 + r.2 / 2.0, if enabled { ink } else { nav.muted });
                 }
-                if let Some((left, width)) = layout.track {
-                    let fraction = nav.current as f32 / (nav.count - 1) as f32;
-                    let y = placed.y + placed.height / 2.0;
-                    let start = x + left;
-                    let thumb = start + width * if crate::i18n::rtl() { 1.0 - fraction } else { fraction };
-                    rect(&mut svg, start, y - 3.0, width, 6.0, Hsla { a: 0.16, ..nav.primary }, 3.0);
-                    rect(&mut svg, if crate::i18n::rtl() { thumb } else { start }, y - 3.0, width * fraction, 6.0, nav.primary, 3.0);
-                    rect(&mut svg, thumb - 3.0, y - 12.0, 6.0, 24.0, nav.primary, 3.0);
-                }
                 if let Some(counter) = &layout.counter {
                     label(&mut svg, counter, x + placed.width / 2.0, nav.muted);
-                }
-                for &(dx, dy, dw, dh, index) in &layout.dots {
-                    rect(&mut svg, x + dx, placed.y + dy, dw, dh, crate::page::dot_color(index, nav), dh / 2.0);
                 }
             }
             (Placed::Table { columns, rows }, ItemKind::Table(table)) => table_shape(&mut svg, table, columns, rows, x, placed.y, ink),
