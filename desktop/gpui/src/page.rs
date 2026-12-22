@@ -2102,7 +2102,7 @@ fn wide_blocks_scroll_by_offset_and_hit_under_the_pointer() {
 fn nested_card_keeps_parent_step_deck_single_and_behind_child() {
     let fill = gpui::rgb(0x222222).into();
     let border = gpui::rgb(0x444444).into();
-    let accent = gpui::rgb(0xffb4ab).into();
+    let accent: gpui::Hsla = gpui::rgb(0xffb4ab).into();
     let mut page = Page::default();
     page.cards = vec![
         Card { kind: CardKind::StepDeck { fill, border }, fill, parent: None },
