@@ -2984,7 +2984,6 @@ internal const val TOP_BAR_NARROW_DP = 360
             if (section == "Updates & about") SettingsGroup(stringResource(R.string.about_and_updates)) {
                 UpdateSettings(model, activity)
             }
-            }
         }
     }
     }
