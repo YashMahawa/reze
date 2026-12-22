@@ -202,7 +202,70 @@ internal open class NativeSourceEditor(
     /** A tap (not a drag or long press) at a point: true when handled, so the caret stays put. */
     protected open fun tappedAt(x: Float, y: Float): Boolean = false
 
+    /**
+     * A drag that ends moving keeps the page gliding, as Read's list and every
+     * Android list does (an EditText on its own stops dead when the finger
+     * lifts). A touch during the glide stops it without tapping.
+     */
+    private val flinger = android.widget.OverScroller(context)
+    private var velocity: android.view.VelocityTracker? = null
+    private var scrollAtDown = 0
+    private var selectionAtDown = 0 to 0
+    /** This touch caught a glide: it only stops the page, so it is no tap. */
+    protected var stoppedGlide = false
+        private set
+
+    private fun maxScroll(): Int {
+        val layout = layout ?: return 0
+        return (layout.height + totalPaddingTop + totalPaddingBottom - height).coerceAtLeast(0)
+    }
+
+    /** Stops a glide in progress (a new touch, or the page moving elsewhere). */
+    fun stopGlide() { if (!flinger.isFinished) flinger.abortAnimation() }
+
+    private fun glide() {
+        val tracker = velocity ?: return
+        if (!touchMoved || peeked || scrollY == scrollAtDown) return
+        // Dragging a selection moves its handle, not the page.
+        if (selectionStart != selectionEnd && (selectionStart to selectionEnd) != selectionAtDown) return
+        val config = android.view.ViewConfiguration.get(context)
+        tracker.computeCurrentVelocity(1000, config.scaledMaximumFlingVelocity.toFloat())
+        val speed = -tracker.yVelocity
+        if (kotlin.math.abs(speed) < config.scaledMinimumFlingVelocity) return
+        flinger.fling(scrollX, scrollY, 0, speed.toInt(), scrollX, scrollX, 0, maxScroll())
+        postInvalidateOnAnimation()
+    }
+
+    override fun computeScroll() {
+        super.computeScroll()
+        if (flinger.computeScrollOffset()) {
+            val target = flinger.currY.coerceIn(0, maxScroll())
+            if (target != scrollY) scrollTo(scrollX, target)
+            if (!flinger.isFinished) postInvalidateOnAnimation()
+        }
+    }
+
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                stoppedGlide = !flinger.isFinished
+                stopGlide()
+                velocity?.recycle()
+                velocity = android.view.VelocityTracker.obtain()
+                scrollAtDown = scrollY
+                selectionAtDown = selectionStart to selectionEnd
+            }
+        }
+        velocity?.addMovement(event)
+        val handled = track(event)
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_UP -> { glide(); velocity?.recycle(); velocity = null }
+            android.view.MotionEvent.ACTION_CANCEL -> { velocity?.recycle(); velocity = null }
+        }
+        return handled
+    }
+
+    private fun track(event: android.view.MotionEvent): Boolean {
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 touchX = event.x; touchY = event.y; touchTime = event.downTime; touchMoved = false; peeked = false
@@ -219,6 +282,13 @@ internal open class NativeSourceEditor(
                 removeCallbacks(peek)
                 if (peeked) { peeked = false; return true }
                 val tap = !touchMoved && event.eventTime - touchTime < android.view.ViewConfiguration.getLongPressTimeout()
+                if (tap && stoppedGlide) {
+                    // The touch only caught the gliding page: no caret, no link.
+                    val cancel = android.view.MotionEvent.obtain(event).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                    super.onTouchEvent(cancel)
+                    cancel.recycle()
+                    return true
+                }
                 if (tap && tappedAt(event.x, event.y)) {
                     val cancel = android.view.MotionEvent.obtain(event).apply { action = android.view.MotionEvent.ACTION_CANCEL }
                     super.onTouchEvent(cancel)
@@ -578,6 +648,7 @@ internal open class NativeSourceEditor(
     fun reportScroll() = onScrollMetrics?.invoke(scrollY, computeVerticalScrollRange(), computeVerticalScrollExtent())
     /** Scrolls to [fraction] of the note (0 top, 1 end), for the scrollbar's drag. */
     fun scrollToFraction(fraction: Float) {
+        stopGlide()
         val range = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
         scrollTo(0, (fraction.coerceIn(0f, 1f) * range).toInt())
     }
@@ -615,6 +686,7 @@ internal open class NativeSourceEditor(
     }
 
     private fun scrollToSource(offset: Int, top: Int) {
+        stopGlide()
         val layout = layout ?: return
         val line = layout.getLineForOffset(offset)
         val bottom = maxOf(0, layout.height + paddingTop + paddingBottom - height)
