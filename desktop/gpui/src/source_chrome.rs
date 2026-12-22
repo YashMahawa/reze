@@ -270,7 +270,7 @@ pub fn status_bar(
         .text_size(crate::theme::ui(15.0))
         .text_color(p.muted)
         .child("Markdown")
-        .child(place)
+        .when(line > 0, |bar| bar.child(place))
         .child(div().flex_1())
         .child(toggle("source-typewriter", "Typewriter", "Toggle typewriter scrolling (Ctrl+Alt+T)", typewriter.0, p, typewriter.1))
         .child(toggle("source-wrap", "Wrap lines", "Toggle line wrapping", wrap.0, p, wrap.1))

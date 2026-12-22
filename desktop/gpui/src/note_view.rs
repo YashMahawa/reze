@@ -4494,7 +4494,8 @@ impl Render for NoteView {
         };
         // Source (and Split's source side) carries GTK's status bar.
         let status = matches!(self.visible_mode(), Mode::Source | Mode::Split).then(|| {
-            let (line, column) = crate::source_chrome::position(&self.text, self.caret());
+            // Line 0: no caret, no place to name.
+            let (line, column) = if self.has_caret() { crate::source_chrome::position(&self.text, self.caret()) } else { (0, 0) };
             let typewriter = crate::settings::typewriter();
             let wrap = crate::settings::flag("sourceWrap", true);
             crate::source_chrome::status_bar(
@@ -4943,7 +4944,7 @@ impl Element for PageElement {
                 }
             }
             // GTK's active-line wash in Source, across the whole pane.
-            if kind == PaneKind::Editor && view.visible_mode() != Mode::Live && view.selection.is_empty() && pane.preview.is_none() {
+            if kind == PaneKind::Editor && view.visible_mode() != Mode::Live && view.caret_shown && view.selection.is_empty() && pane.preview.is_none() {
                 let caret = view.caret();
                 let index = page.items.partition_point(|item| item.source.start <= caret);
                 if let Some(placed) = index.checked_sub(1).and_then(|index| layout.items.get(index)) {
@@ -4953,7 +4954,7 @@ impl Element for PageElement {
             }
             // Split marks the block being written: a soft accent wash with a
             // slim bar at its left (GTK's `draw_active_block`).
-            if kind == PaneKind::Reader && view.visible_mode() == Mode::Split && pane.preview.is_none() {
+            if kind == PaneKind::Reader && view.visible_mode() == Mode::Split && view.has_caret() && pane.preview.is_none() {
                 if let Some((top, end)) = view.active_block() {
                     let area = Bounds::new(point(origin.x - px(14.0), origin.y + px(top - 4.0)), size(px(layout.width + 28.0), px(end - top + 8.0)));
                     if area.bottom() >= bounds.top() && area.top() <= bounds.bottom() {
