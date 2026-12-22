@@ -353,6 +353,10 @@
     <string name="check_for_updates">检查更新</string>
     <string name="install_update">安装更新</string>
     <string name="download_update">下载更新</string>
+    <string name="pause_download">暂停下载</string>
+    <string name="resume_download">继续下载</string>
+    <string name="update_downloading_percent">正在下载… %1$d%%</string>
+    <string name="update_paused_percent">已暂停于 %1$d%%</string>
     <string name="could_not_open_installer">无法打开安装程序</string>
     <string name="save_apk">将已验证的 APK 保存到“下载”</string>
     <string name="open_github_release">在 GitHub 上打开最新版本</string>

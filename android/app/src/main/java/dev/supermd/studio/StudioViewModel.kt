@@ -258,7 +258,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         private set
     val media = MediaStorage(app)
     val fonts = FontLibrary(app)
-    val updates = AppUpdates(app)
+    val updates = AppUpdates.shared(app)
     private fun loadRecent()=runCatching { val list=JSONArray(prefs.getString("recent","[]"));orderedRecents((0 until minOf(list.length(),100)).map {i->val n=list.getJSONObject(i);RecentNote(n.getString("name"),n.getString("uri"),n.optString("relative").takeIf {it.isNotBlank()},n.optBoolean("pinned"))}) }.getOrDefault(emptyList())
     private val recentMutable = MutableStateFlow(loadRecent())
     val recent = recentMutable.asStateFlow()

@@ -362,6 +362,10 @@
     <string name="check_for_updates">Перевірити оновлення</string>
     <string name="install_update">Установити оновлення</string>
     <string name="download_update">Завантажити оновлення</string>
+    <string name="pause_download">Призупинити завантаження</string>
+    <string name="resume_download">Продовжити завантаження</string>
+    <string name="update_downloading_percent">Завантаження… %1$d%%</string>
+    <string name="update_paused_percent">Призупинено на %1$d%%</string>
     <string name="could_not_open_installer">Не вдалося відкрити інсталятор</string>
     <string name="save_apk">Зберегти перевірений APK у Завантаження</string>
     <string name="open_github_release">Відкрити останній випуск на GitHub</string>

@@ -2,17 +2,10 @@ package dev.supermd.studio
 import org.junit.Assert.*
 import org.junit.Test
 class AppUpdatesTest {
-    @Test fun versionsAreNumericAndStableOnly() {
-        assertTrue(newerVersion("v0.10.0","0.9.99"))
-        assertFalse(newerVersion("0.4.9","0.4.9"))
-        assertFalse(newerVersion("0.4.8","0.4.9"))
-        for(value in listOf("1.2","1.2.3-beta","https://evil.test"))assertThrows(IllegalArgumentException::class.java){stableVersion(value)}
-        // A pre-release install is older than its stable release, newer than the last one.
-        assertTrue(newerVersion("0.7.0","0.7.0-beta.3"))
-        assertTrue(newerVersion("0.7.1","0.7.0-rc.1"))
-        assertFalse(newerVersion("0.6.34","0.7.0-beta.3"))
-        for(value in listOf("0.7.0-beta","0.7.0-dev.1"))assertThrows(IllegalArgumentException::class.java){newerVersion("0.7.0",value)}
-        assertThrows(IllegalArgumentException::class.java){newerVersion("0.7.0-beta.4","0.7.0-beta.3")}
+    @Test fun versionsOrderPreReleasesBeforeTheirStableRelease() {
+        val ascending=listOf("0.8.9","0.9.0-alpha.2","0.9.0-beta.1","0.9.0-beta.2","0.9.0-beta.10","0.9.0-rc.1","0.9.0","0.9.1-beta.1","0.10.0")
+        for((i,older) in ascending.withIndex())for((j,newer) in ascending.withIndex())assertEquals("$newer after $older",j>i,newerVersion("v$newer",older))
+        for(value in listOf("1.2","1.2.3-beta","1.2.3-dev.1","https://evil.test","99999999999.0.0"))assertThrows(IllegalArgumentException::class.java){releaseVersion(value)}
     }
     @Test fun checksumRequiresExactFilename() {
         val hash="a".repeat(64)
@@ -206,7 +199,8 @@ class AppUpdateVerificationTest {
             .put("prerelease", false)
             .put("assets", org.json.JSONArray()
                 .put(org.json.JSONObject().put("name", apkName).put("size", apkBytes.size).put("browser_download_url", apkUrl))
-                .put(org.json.JSONObject().put("name", "SHA256SUMS").put("size", 128).put("browser_download_url", sumsUrl)))
+                .put(org.json.JSONObject().put("name", "SHA256SUMS").put("size", 128).put("browser_download_url", sumsUrl))
+                .put(org.json.JSONObject().put("name", "SHA256SUMS.sig").put("size", 64).put("browser_download_url", "$sumsUrl.sig")))
             .toString()
             .toByteArray(Charsets.UTF_8)
         val sumsBytes = "$sha256  $apkName\n".toByteArray(Charsets.UTF_8)
@@ -222,10 +216,11 @@ class AppUpdateVerificationTest {
             if (java.io.File(path).exists()) candidateInfo else null
         }
 
-        val updates = AppUpdates(app) { url ->
+        val updates = AppUpdates(app, testEndpoints) { url ->
             when (url.toString()) {
                 "https://api.github.com/repos/YashMahawa/reze/releases/latest" -> fakeHttpsConnection(url, 200, releaseJson)
                 sumsUrl -> fakeHttpsConnection(url, 200, sumsBytes)
+                "$sumsUrl.sig" -> fakeHttpsConnection(url, 200, sign(sumsBytes))
                 apkUrl -> fakeHttpsConnection(url, 200, apkBytes)
                 else -> fakeHttpsConnection(url, 404, ByteArray(0))
             }
@@ -261,7 +256,8 @@ class AppUpdateVerificationTest {
             .put("prerelease", false)
             .put("assets", org.json.JSONArray()
                 .put(org.json.JSONObject().put("name", apkName).put("size", apkBytes.size).put("browser_download_url", apkUrl))
-                .put(org.json.JSONObject().put("name", "SHA256SUMS").put("size", 128).put("browser_download_url", sumsUrl)))
+                .put(org.json.JSONObject().put("name", "SHA256SUMS").put("size", 128).put("browser_download_url", sumsUrl))
+                .put(org.json.JSONObject().put("name", "SHA256SUMS.sig").put("size", 64).put("browser_download_url", "$sumsUrl.sig")))
             .toString()
             .toByteArray(Charsets.UTF_8)
         val sumsBytes = "$sha256  $apkName\n".toByteArray(Charsets.UTF_8)
@@ -275,10 +271,11 @@ class AppUpdateVerificationTest {
             ) else null
         }
 
-        val updates = AppUpdates(app) { url ->
+        val updates = AppUpdates(app, testEndpoints) { url ->
             when (url.toString()) {
                 "https://api.github.com/repos/YashMahawa/reze/releases/latest" -> fakeHttpsConnection(url, 200, releaseJson)
                 sumsUrl -> fakeHttpsConnection(url, 200, sumsBytes)
+                "$sumsUrl.sig" -> fakeHttpsConnection(url, 200, sign(sumsBytes))
                 apkUrl -> fakeHttpsConnection(url, 200, apkBytes)
                 else -> fakeHttpsConnection(url, 404, ByteArray(0))
             }
@@ -311,6 +308,122 @@ class AppUpdateVerificationTest {
         assertFalse(restored.state.value.ready)
         assertTrue(restored.state.value.status.contains("APK upgrade certificate mismatch"))
         staged.delete()
+    }
+
+    private val releaseKey = org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(java.security.SecureRandom())
+    private val testEndpoints get() = officialEndpoints.copy(key = java.util.Base64.getEncoder().encodeToString(releaseKey.generatePublicKey().encoded))
+    private fun sign(message: ByteArray): ByteArray = org.bouncycastle.crypto.signers.Ed25519Signer().run {
+        init(true, releaseKey)
+        update(message, 0, message.size)
+        generateSignature()
+    }
+
+    /** A release server which honours Range; [onApk] sees each body as it is opened. */
+    private inner class Server(val version: String, val apk: ByteArray, var signature: ((ByteArray) -> ByteArray) = ::sign) {
+        val name = "Reze-$version-${if ("arm64-v8a" in android.os.Build.SUPPORTED_ABIS) "arm64" else if ("x86_64" in android.os.Build.SUPPORTED_ABIS) "x86_64" else "armeabi-v7a"}-release.apk"
+        private val base = "https://github.com/YashMahawa/reze/releases/download/v$version"
+        private val sums = java.security.MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }.let { "$it  $name\n".toByteArray() }
+        val ranges = mutableListOf<String?>()
+        var onApk: (java.io.InputStream) -> java.io.InputStream = { it }
+        private val json = org.json.JSONObject().put("tag_name", "v$version").put("assets", org.json.JSONArray().also { assets ->
+            for ((asset, size) in listOf(name to apk.size, "SHA256SUMS" to sums.size, "SHA256SUMS.sig" to 64))
+                assets.put(org.json.JSONObject().put("name", asset).put("size", size).put("browser_download_url", "$base/$asset"))
+        }).toString().toByteArray()
+
+        fun open(url: java.net.URL): java.net.HttpURLConnection = when (url.toString().substringAfterLast('/')) {
+            "latest" -> fakeHttpsConnection(url, 200, json)
+            "SHA256SUMS" -> fakeHttpsConnection(url, 200, sums)
+            "SHA256SUMS.sig" -> fakeHttpsConnection(url, 200, signature(sums))
+            else -> object : java.net.HttpURLConnection(url) {
+                private val from get() = getRequestProperty("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt()
+                override fun connect() = Unit
+                override fun disconnect() = Unit
+                override fun usingProxy() = false
+                override fun getResponseCode() = if (from == null) 200 else 206
+                override fun getHeaderField(header: String) = if (header == "Content-Range") from?.let { "bytes $it-${apk.size - 1}/${apk.size}" } else null
+                override fun getInputStream(): java.io.InputStream {
+                    ranges.add(getRequestProperty("Range"))
+                    return onApk(java.io.ByteArrayInputStream(apk, from ?: 0, apk.size - (from ?: 0)))
+                }
+            }
+        }
+    }
+
+    private fun upgrade(version: String) = buildPackageInfo(org.robolectric.RuntimeEnvironment.getApplication().packageName, version, 5000L, false, listOf(signerOne))
+
+    @Test fun pausedDownloadResumesFromItsBytesAfterARestart(): Unit = kotlinx.coroutines.runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val server = Server("99.3.0-beta.2", ByteArray(400_000) { (it * 31).toByte() })
+        PackageQueryRecorder.archiveResolver = { upgrade(server.version) }
+        val first = AppUpdates(app, testEndpoints, server::open)
+        server.onApk = { body -> object : java.io.FilterInputStream(body) {
+            var reads = 0
+            override fun read(buffer: ByteArray): Int {
+                if (++reads == 2) first.pause()
+                return super.read(buffer)
+            }
+        } }
+        first.check()
+        first.download()
+        assertTrue(first.state.value.paused)
+        assertFalse(first.state.value.downloading)
+        assertFalse(first.state.value.ready)
+        val have = java.io.File(app.filesDir, "updates/${server.name}.part").length()
+        assertTrue(have in 1 until server.apk.size)
+
+        // A new process: the unfinished download is offered again, and stays paused.
+        server.onApk = { it }
+        val second = AppUpdates(app, testEndpoints, server::open)
+        second.preference(automatic = false)
+        second.restore()
+        assertTrue(second.state.value.paused)
+        assertEquals(server.version, second.state.value.version)
+        assertEquals((have * 100 / server.apk.size).toInt(), second.state.value.percent)
+        second.download()
+        assertTrue(second.state.value.status, second.state.value.ready)
+        assertEquals(listOf(null, "bytes=$have-"), server.ranges)
+        assertArrayEquals(server.apk, java.io.File(app.filesDir, "updates/${server.name}").readBytes())
+        assertFalse(java.io.File(app.filesDir, "updates/partial.json").exists())
+    }
+
+    @Test fun aDroppedConnectionKeepsItsBytesForResume(): Unit = kotlinx.coroutines.runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val server = Server("99.4.0", ByteArray(300_000) { (it % 251).toByte() })
+        PackageQueryRecorder.archiveResolver = { upgrade(server.version) }
+        server.onApk = { java.io.ByteArrayInputStream(it.readBytes().copyOf(100_000)) }
+        val updates = AppUpdates(app, testEndpoints, server::open)
+        updates.check()
+        updates.download()
+        assertTrue(updates.state.value.paused)
+        assertEquals(33, updates.state.value.percent)
+        server.onApk = { it }
+        updates.download()
+        assertTrue(updates.state.value.status, updates.state.value.ready)
+        assertEquals("bytes=100000-", server.ranges.last())
+    }
+
+    @Test fun refusesUnsignedOrWronglySignedChecksumsAndAlteredBytes(): Unit = kotlinx.coroutines.runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val server = Server("99.5.0", ByteArray(1000) { 7 }, signature = { ByteArray(64) })
+        PackageQueryRecorder.archiveResolver = { upgrade(server.version) }
+        val updates = AppUpdates(app, testEndpoints, server::open)
+        updates.check()
+        updates.download()
+        assertTrue(updates.state.value.status.contains("signature"))
+        assertFalse(updates.state.value.ready)
+        assertTrue(server.ranges.isEmpty())
+        // The real release key does not accept the throwaway signature either.
+        server.signature = ::sign
+        val official = AppUpdates(app, officialEndpoints, server::open)
+        official.check()
+        official.download()
+        assertTrue(official.state.value.status.contains("signature"))
+        assertTrue(server.ranges.isEmpty())
+        server.onApk = { java.io.ByteArrayInputStream(ByteArray(1000) { 8 }) }
+        updates.download()
+        assertTrue(updates.state.value.status.contains("checksum"))
+        assertFalse(updates.state.value.paused)
+        assertFalse(java.io.File(app.filesDir, "updates/${server.name}.part").exists())
     }
 
     private fun sampleRelease(version: String, size: Long): UpdateRelease {

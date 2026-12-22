@@ -362,6 +362,10 @@
     <string name="check_for_updates">Sprawdź aktualizacje</string>
     <string name="install_update">Zainstaluj aktualizację</string>
     <string name="download_update">Pobierz aktualizację</string>
+    <string name="pause_download">Wstrzymaj pobieranie</string>
+    <string name="resume_download">Wznów pobieranie</string>
+    <string name="update_downloading_percent">Pobieranie… %1$d%%</string>
+    <string name="update_paused_percent">Wstrzymano na %1$d%%</string>
     <string name="could_not_open_installer">Nie udało się otworzyć instalatora</string>
     <string name="save_apk">Zapisz zweryfikowany APK w Pobranych</string>
     <string name="open_github_release">Otwórz najnowsze wydanie na GitHubie</string>

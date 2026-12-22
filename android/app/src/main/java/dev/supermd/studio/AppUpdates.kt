@@ -17,7 +17,13 @@ import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
@@ -27,8 +33,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-internal data class UpdateRelease(val version:String,val name:String,val url:String,val sums:String,val size:Long)
-data class UpdateState(val status:String="",val checking:Boolean=false,val version:String?=null,val ready:Boolean=false,val automatic:Boolean=false,val checkOnOpen:Boolean=true,val publicCopy:Boolean=false)
+internal data class UpdateRelease(val version:String,val name:String,val url:String,val sums:String,val size:Long,val signature:String="$sums.sig")
+/** [checking] covers any short busy step; [percent] belongs to a running or [paused] download. */
+data class UpdateState(val status:String="",val checking:Boolean=false,val version:String?=null,val ready:Boolean=false,val automatic:Boolean=false,val checkOnOpen:Boolean=true,val publicCopy:Boolean=false,val downloading:Boolean=false,val paused:Boolean=false,val percent:Int=0) {
+    val busy get()=checking||downloading
+}
+/** Where releases come from and whose signature they need. [testOrigin] is only ever set by debug builds. */
+internal data class UpdateEndpoints(val latest:String,val key:String,val testOrigin:String?=null)
+internal val officialEndpoints=UpdateEndpoints("https://api.github.com/repos/YashMahawa/reze/releases/latest",BuildConfig.UPDATE_KEY)
+internal const val LATEST_RELEASE_PAGE="https://github.com/YashMahawa/reze/releases/latest"
 internal data class PublicUpdateEntry(val owner:String?,val size:Long?,val pending:Boolean)
 
 internal fun requirePublishedUpdateCopy(updatedRows:Int,entry:PublicUpdateEntry?,expectedSize:Long,packageName:String) {
@@ -43,30 +56,49 @@ internal fun updateDownloadStatus(publicCopy:Boolean,error:String?=null):String 
     else -> "Verified APK ready to install. Save a copy to Downloads, or install it from Reze's private storage."
 }
 
-internal fun stableVersion(value:String):List<Int> {
-    require(Regex("v?\\d+\\.\\d+\\.\\d+").matches(value)){"Invalid stable version"}
-    return value.removePrefix("v").split('.').map(String::toInt)
+private const val VERSION_PATTERN="""\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?"""
+private val APK_NAME=Regex("Reze-"+VERSION_PATTERN+"-(arm64|x86_64|armeabi-v7a)-release\\.apk")
+/** major, minor, patch, then alpha < beta < rc < stable, then the pre-release number. */
+internal fun releaseVersion(value:String):List<Int> {
+    val match=requireNotNull(Regex("v?(\\d{1,9})\\.(\\d{1,9})\\.(\\d{1,9})(?:-(alpha|beta|rc)\\.(\\d{1,9}))?").matchEntire(value)){"Invalid release version"}
+    val (major,minor,patch,stage,number)=match.destructured
+    return listOf(major.toInt(),minor.toInt(),patch.toInt(),when(stage){"alpha"->0;"beta"->1;"rc"->2;else->3},number.toIntOrNull() ?: 0)
 }
 internal fun newerVersion(candidate:String,current:String):Boolean {
-    // Offered updates are stable releases; the installed app may be a
-    // pre-release (0.7.0-beta.3), which is older than its own stable release.
-    val pre=Regex("v?(\\d+\\.\\d+\\.\\d+)-(?:alpha|beta|rc)\\.\\d+").matchEntire(current)
-    val a=stableVersion(candidate);val b=stableVersion(pre?.groupValues?.get(1) ?: current)
+    val a=releaseVersion(candidate);val b=releaseVersion(current)
     for(i in a.indices)if(a[i]!=b[i])return a[i]>b[i]
-    return pre!=null
+    return false
 }
-internal fun officialAsset(raw:String):String {
+internal fun officialAsset(raw:String,testOrigin:String?=null):String {
+    if(testOrigin!=null && raw.startsWith("$testOrigin/"))return raw
     val url=Uri.parse(raw)
     require(url.scheme=="https" && url.encodedAuthority=="github.com" && url.path?.startsWith("/YashMahawa/reze/releases/download/")==true && url.query==null && url.fragment==null){"Untrusted update asset"}
     return raw
+}
+/** The release workflow signs SHA256SUMS with Ed25519 (SHA256SUMS.sig), as the desktop updaters check it. */
+internal fun requireSignedSums(key:String,sums:ByteArray,signature:ByteArray) {
+    val public=java.util.Base64.getDecoder().decode(key.trim())
+    require(public.size==32){"The built-in update key is damaged"}
+    val verifier=Ed25519Signer().apply{init(false,Ed25519PublicKeyParameters(public,0));update(sums,0,sums.size)}
+    require(signature.size==64 && verifier.verifySignature(signature)){"The update's signature does not match Reze's release key"}
 }
 internal fun releaseChecksum(text:String,name:String):String = text.lineSequence().mapNotNull {Regex("([a-fA-F0-9]{64})\\s+\\*?(.+)").matchEntire(it)}.firstOrNull{it.groupValues[2]==name}?.groupValues?.get(1)?.lowercase() ?: error("Release checksum is missing")
 
 class AppUpdates internal constructor(
     private val app:Application,
+    private val endpoints:UpdateEndpoints,
     private val openConnection:(URL)->HttpURLConnection,
 ) {
-    constructor(app:Application):this(app,{it.openConnection() as HttpURLConnection})
+    constructor(app:Application):this(app,updateEndpoints(app),{it.openConnection() as HttpURLConnection})
+    companion object {
+        private var instance:AppUpdates?=null
+        /** One per process: every window shows and controls the same download. */
+        @Synchronized fun shared(app:Application):AppUpdates = instance?.takeIf{it.app===app} ?: AppUpdates(app).also{instance=it}
+    }
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    private val downloadLock=java.util.concurrent.atomic.AtomicBoolean()
+    @Volatile private var pauseRequested=false
+    @Volatile private var active:HttpURLConnection?=null
     private val prefs=app.getSharedPreferences("studio-updates",0)
     private val mutable=MutableStateFlow(UpdateState(automatic=prefs.getBoolean("automatic",false),checkOnOpen=prefs.getBoolean("checkOnOpen",true)))
     val state=mutable.asStateFlow()
@@ -75,7 +107,19 @@ class AppUpdates internal constructor(
     private var readyFile:File?=null
     private val folder get()=File(app.filesDir,"updates").apply{mkdirs()}
     private val receipt get()=File(folder,"ready.json")
+    private val partialRecord get()=File(folder,"partial.json")
     private var restored=false
+    private fun partFile(name:String)=File(folder,"$name.part")
+    private fun writeAtomically(file:File,value:JSONObject) {
+        val target=android.util.AtomicFile(file);val output=target.startWrite()
+        try {output.write(value.toString().toByteArray(Charsets.UTF_8));target.finishWrite(output)}catch(error:Exception){target.failWrite(output);throw error}
+    }
+    /** Delete unfinished downloads other than [keep]. */
+    private fun discardPartials(keep:String?=null) {
+        folder.listFiles().orEmpty().filter{it.name.endsWith(".part") && it.name!=keep?.let{name->"$name.part"}}.forEach{it.delete()}
+        if(keep==null)partialRecord.delete()
+    }
+    private fun percentOf(count:Long,size:Long)=(count*100/size).toInt().coerceIn(0,100)
     private fun hash(file:File):String {
         val digest=MessageDigest.getInstance("SHA-256")
         file.inputStream().use{input->val buffer=ByteArray(256*1024);while(true){val n=input.read(buffer);if(n<0)break;digest.update(buffer,0,n)}}
@@ -84,13 +128,9 @@ class AppUpdates internal constructor(
     private fun saveReceipt(value:JSONObject) {
         if(receipt.isFile && receipt.length()<=8192) {
             val previous=runCatching{JSONObject(receipt.readText())}.getOrNull();val old=previous?.optString("version").orEmpty()
-            if(Regex("\\d+\\.\\d+\\.\\d+").matches(old) && old!=value.getString("version")) {
-                val archive=android.util.AtomicFile(File(folder,"download-$old.json"));val output=archive.startWrite()
-                try {output.write(previous.toString().toByteArray(Charsets.UTF_8));archive.finishWrite(output)}catch(error:Exception){archive.failWrite(output);throw error}
-            }
+            if(Regex(VERSION_PATTERN).matches(old) && old!=value.getString("version"))writeAtomically(File(folder,"download-$old.json"),previous!!)
         }
-        val target=android.util.AtomicFile(receipt);val output=target.startWrite()
-        try {output.write(value.toString().toByteArray(Charsets.UTF_8));target.finishWrite(output)}catch(error:Exception){target.failWrite(output);throw error}
+        writeAtomically(receipt,value)
     }
     private fun publishDownload(file:File,saved:JSONObject):Boolean {
         if(Build.VERSION.SDK_INT>=29) {
@@ -149,82 +189,129 @@ class AppUpdates internal constructor(
         file.delete();record.delete()
     }
     suspend fun restore() {
-        if(restored || mutable.value.checking)return
-        restored=true;mutable.value=mutable.value.copy(checking=true)
+        if(restored || mutable.value.busy)return
+        restored=true;mutable.update{it.copy(checking=true)}
+        var resume=false
         try {
             withContext(Dispatchers.IO) {
-                for(record in folder.listFiles().orEmpty().filter{Regex("download-\\d+\\.\\d+\\.\\d+\\.json").matches(it.name)}.take(64))runCatching {
-                    require(record.length()<=8192);val previous=JSONObject(record.readText());val target=previous.getString("version");stableVersion(target)
-                    val name=previous.getString("name");require(Regex("Reze-"+Regex.escape(target)+"-(arm64|x86_64|armeabi-v7a)-release\\.apk").matches(name))
+                for(record in folder.listFiles().orEmpty().filter{it.name.startsWith("download-") && it.name.endsWith(".json")}.take(64))runCatching {
+                    require(record.length()<=8192);val previous=JSONObject(record.readText());val target=previous.getString("version");releaseVersion(target)
+                    val name=previous.getString("name");require(APK_NAME.matches(name) && name.startsWith("Reze-$target-"))
                     if(!newerVersion(target,BuildConfig.VERSION_NAME)&&BuildConfig.VERSION_CODE.toLong()>=previous.getLong("versionCode"))clearInstalled(previous,File(folder,name),record)
                 }
-                if(!receipt.exists())return@withContext
-                require(receipt.length()<=8192)
-                val saved=JSONObject(receipt.readText());val name=saved.getString("name");val target=saved.getString("version")
-                stableVersion(target);require(Regex("Reze-"+Regex.escape(target)+"-(arm64|x86_64|armeabi-v7a)-release\\.apk").matches(name))
-                val file=File(folder,name);require(file.canonicalFile.parentFile==folder.canonicalFile)
-                // Installation success is observed on a subsequent app launch, not
-                // inferred from opening (or cancelling) Android's installer.
-                if(!newerVersion(target,BuildConfig.VERSION_NAME) && BuildConfig.VERSION_CODE.toLong()>=saved.getLong("versionCode")) {clearInstalled(saved,file);return@withContext}
-                val info=UpdateRelease(target,name,officialAsset(saved.getString("url")),officialAsset(saved.getString("sums")),saved.getLong("size"))
-                require(info.size in 1..536_870_912 && file.length()==info.size && hash(file)==saved.getString("sha256")){"Saved installer changed"}
-                release=info;readyRelease=info;verifyUpgrade(file)
-                readyFile=file
-                val publication=runCatching{publishDownload(file,saved)}
-                val public=publication.getOrDefault(false)
-                mutable.value=mutable.value.copy(version=target,ready=true,publicCopy=public,status=updateDownloadStatus(public,publication.exceptionOrNull()?.message))
+                runCatching{restoreReady()}.onFailure{error->mutable.update{it.copy(status="Saved update unavailable: ${error.message}")}}
+                resume=runCatching{restorePartial()}.getOrElse{discardPartials();false}
             }
-        }catch(error:Exception){mutable.value=mutable.value.copy(status="Saved update unavailable: ${error.message}")}
-        finally {mutable.value=mutable.value.copy(checking=false)}
+        }catch(error:Exception){mutable.update{it.copy(status="Saved update unavailable: ${error.message}")}}
+        finally {mutable.update{it.copy(checking=false)}}
+        if(resume)startDownload()
+    }
+    private fun restoreReady() {
+        if(!receipt.exists())return
+        require(receipt.length()<=8192)
+        val saved=JSONObject(receipt.readText());val name=saved.getString("name");val target=saved.getString("version")
+        releaseVersion(target);require(APK_NAME.matches(name) && name.startsWith("Reze-$target-"))
+        val file=File(folder,name);require(file.canonicalFile.parentFile==folder.canonicalFile)
+        // Installation success is observed on a subsequent app launch, not
+        // inferred from opening (or cancelling) Android's installer.
+        if(!newerVersion(target,BuildConfig.VERSION_NAME) && BuildConfig.VERSION_CODE.toLong()>=saved.getLong("versionCode")) {clearInstalled(saved,file);return}
+        val info=UpdateRelease(target,name,officialAsset(saved.getString("url"),endpoints.testOrigin),officialAsset(saved.getString("sums"),endpoints.testOrigin),saved.getLong("size"))
+        require(info.size in 1..536_870_912 && file.length()==info.size && hash(file)==saved.getString("sha256")){"Saved installer changed"}
+        release=info;readyRelease=info;verifyUpgrade(file)
+        readyFile=file
+        val publication=runCatching{publishDownload(file,saved)}
+        val public=publication.getOrDefault(false)
+        mutable.update{it.copy(version=target,ready=true,publicCopy=public,status=updateDownloadStatus(public,publication.exceptionOrNull()?.message))}
+    }
+    /** An unfinished download is offered again; true when it should go on by itself. */
+    private fun restorePartial():Boolean {
+        if(!partialRecord.exists())return false
+        require(partialRecord.length()<=8192)
+        val saved=JSONObject(partialRecord.readText());val name=saved.getString("name");val target=saved.getString("version")
+        require(APK_NAME.matches(name) && name.startsWith("Reze-$target-") && newerVersion(target,BuildConfig.VERSION_NAME))
+        val info=UpdateRelease(target,name,officialAsset(saved.getString("url"),endpoints.testOrigin),officialAsset(saved.getString("sums"),endpoints.testOrigin),saved.getLong("size"),officialAsset(saved.getString("signature"),endpoints.testOrigin))
+        val have=partFile(name).length()
+        require(info.size in 1..536_870_912 && have<=info.size)
+        release=info
+        val percent=percentOf(have,info.size)
+        mutable.update{it.copy(version=target,ready=false,publicCopy=false,paused=true,percent=percent,status="The download of Reze $target is unfinished.")}
+        return mutable.value.automatic && !saved.optBoolean("paused")
     }
     fun preference(automatic:Boolean?=null,checkOnOpen:Boolean?=null) {
-        mutable.value=mutable.value.copy(automatic=automatic ?: mutable.value.automatic,checkOnOpen=checkOnOpen ?: mutable.value.checkOnOpen)
+        mutable.update{it.copy(automatic=automatic ?: it.automatic,checkOnOpen=checkOnOpen ?: it.checkOnOpen)}
         prefs.edit().apply{automatic?.let{putBoolean("automatic",it)};checkOnOpen?.let{putBoolean("checkOnOpen",it)}}.apply()
+        if(automatic==true && mutable.value.version!=null && !mutable.value.ready)startDownload()
     }
-    private fun connection(raw:String):HttpURLConnection {
+    /** Run in the app's own scope, so closing Settings or a window stops nothing. */
+    fun startCheck() { scope.launch{check()} }
+    fun startDownload() { scope.launch{download()} }
+    fun pause() {
+        if(!mutable.value.downloading)return
+        pauseRequested=true
+        // Wakes a read that is waiting on a stalled connection.
+        active?.let{connection->scope.launch(Dispatchers.IO){runCatching{connection.disconnect()}}}
+    }
+    private fun connection(raw:String,from:Long=0):HttpURLConnection {
         var next=raw
         repeat(6){
             val url=URL(next)
-            require(url.protocol=="https" && url.host in setOf("api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com")){"Untrusted update redirect"}
-            val connection=openConnection(url).apply{connectTimeout=15000;readTimeout=30000;instanceFollowRedirects=false;setRequestProperty("User-Agent","Reze-updater")}
-            if(connection.responseCode in 300..399){val location=connection.getHeaderField("Location") ?: error("Missing redirect");next=URL(url,location).toString();connection.disconnect()}
-            else {require(connection.responseCode==200){"Update server returned ${connection.responseCode}"};return connection}
+            val test=endpoints.testOrigin?.let{next.startsWith("$it/")}==true
+            require(test || url.protocol=="https" && url.host in setOf("api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com")){"Untrusted update redirect"}
+            val connection=openConnection(url).apply{
+                connectTimeout=15000;readTimeout=30000;instanceFollowRedirects=false;setRequestProperty("User-Agent","Reze-updater")
+                // Ranges must count the file's own bytes, never a compressed stream's.
+                setRequestProperty("Accept-Encoding","identity")
+                if(from>0)setRequestProperty("Range","bytes=$from-")
+            }
+            val code=connection.responseCode
+            if(code in 300..399){val location=connection.getHeaderField("Location") ?: error("Missing redirect");next=URL(url,location).toString();connection.disconnect()}
+            else {require(code==200 || from>0 && (code==206 || code==416)){"Update server returned $code"};return connection}
         }
         error("Too many update redirects")
     }
-    private fun read(raw:String,limit:Int):String {
+    private fun read(raw:String,limit:Int):ByteArray {
         val conn=connection(raw)
-        try {return conn.inputStream.use{input->val output=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);while(true){val count=input.read(buffer);if(count<0)break;require(output.size()+count<=limit){"Update response too large"};output.write(buffer,0,count)};output.toString("UTF-8")}}
+        try {return conn.inputStream.use{input->val output=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);while(true){val count=input.read(buffer);if(count<0)break;require(output.size()+count<=limit){"Update response too large"};output.write(buffer,0,count)};output.toByteArray()}}
         finally{conn.disconnect()}
     }
     suspend fun check() {
         if(!restored)restore()
-        if(mutable.value.checking)return
-        mutable.value=mutable.value.copy(checking=true,status="Checking published releases…")
+        if(mutable.value.busy)return
+        mutable.update{it.copy(checking=true,status="Checking published releases…")}
         try {
             val info=withContext(Dispatchers.IO){
-                val json=JSONObject(read("https://api.github.com/repos/YashMahawa/reze/releases/latest",1_000_000))
+                val json=JSONObject(read(endpoints.latest,1_000_000).toString(Charsets.UTF_8))
                 val version=json.getString("tag_name").removePrefix("v")
                 if(json.optBoolean("draft") || json.optBoolean("prerelease") || !newerVersion(version,BuildConfig.VERSION_NAME))null
                 else {
                     val abi=if("arm64-v8a" in Build.SUPPORTED_ABIS)"arm64" else if("x86_64" in Build.SUPPORTED_ABIS)"x86_64" else "armeabi-v7a"
                     val name="Reze-$version-$abi-release.apk";val assets=json.getJSONArray("assets")
                     val entries=(0 until assets.length()).map{assets.getJSONObject(it)}
-                    val apk=entries.firstOrNull{it.getString("name")==name} ?: error("No update APK for this phone architecture")
-                    val sums=entries.firstOrNull{it.getString("name")=="SHA256SUMS"} ?: error("Incomplete published release")
+                    fun asset(wanted:String,missing:String)=entries.firstOrNull{it.getString("name")==wanted} ?: error(missing)
+                    fun link(entry:JSONObject)=officialAsset(entry.getString("browser_download_url"),endpoints.testOrigin)
+                    val apk=asset(name,"No update APK for this phone architecture")
                     val size=apk.getLong("size");require(size in 1..536_870_912)
-                    UpdateRelease(version,name,officialAsset(apk.getString("browser_download_url")),officialAsset(sums.getString("browser_download_url")),size)
+                    UpdateRelease(version,name,link(apk),link(asset("SHA256SUMS","Incomplete published release")),size,link(asset("SHA256SUMS.sig","The release is not signed")))
                 }
             }
             if(info!=null && info.version==readyRelease?.version && readyFile?.isFile==true) {
-                mutable.value=mutable.value.copy(checking=false,status="Verified Reze ${info.version} is already downloaded.");return
+                release=info
+                mutable.update{it.copy(checking=false,version=info.version,ready=true,paused=false,status="Verified Reze ${info.version} is already downloaded.")};return
             }
-            if(info==null && readyFile?.isFile==true) {mutable.value=mutable.value.copy(checking=false);return}
+            if(info==null && readyFile?.isFile==true) {mutable.update{it.copy(checking=false)};return}
             release=info
-            mutable.value=mutable.value.copy(checking=false,version=info?.version,ready=false,publicCopy=false,status=if(info==null)"You're on the latest published version." else "Reze ${info.version} is available.")
-            if(info!=null){notifyAvailable();if(mutable.value.automatic)download()}
-        } catch(error:Exception){mutable.value=mutable.value.copy(checking=false,status="Couldn't check updates: ${error.message}. Notes still work offline.")}
+            val (partial,stoppedByReader)=withContext(Dispatchers.IO){
+                discardPartials(info?.name)
+                val saved=runCatching{JSONObject(partialRecord.readText())}.getOrNull()
+                if(info!=null && saved?.optString("name")==info.name && partFile(info.name).isFile)percentOf(partFile(info.name).length(),info.size) to saved.optBoolean("paused")
+                else null to false
+            }
+            mutable.update{it.copy(checking=false,version=info?.version,ready=false,publicCopy=false,paused=partial!=null,percent=partial ?: 0,status=if(info==null)"You're on the latest published version." else "Reze ${info.version} is available.")}
+            if(info!=null){notifyAvailable();if(mutable.value.automatic && !stoppedByReader)download()}
+        } catch(error:Exception){mutable.update{it.copy(checking=false,status="Couldn't check updates: ${error.message}. Notes still work offline.")}}
     }
+    private class Paused:Exception()
+    /** Download, or resume, the offered release and verify it. */
     suspend fun download() {
         val info=release ?: return
         if(mutable.value.checking)return
@@ -232,33 +319,86 @@ class AppUpdates internal constructor(
             saveToDownloads()
             return
         }
-        mutable.value=mutable.value.copy(checking=true,status="Downloading and verifying APK…")
+        if(!downloadLock.compareAndSet(false,true))return
+        pauseRequested=false
+        mutable.update{it.copy(downloading=true,paused=false,status="Downloading Reze ${info.version}…")}
         try {
-            val (file,publication)=withContext(Dispatchers.IO){
-                val expected=releaseChecksum(read(info.sums,65_536),info.name)
-                val temporary=File.createTempFile("apk-",".part",folder)
-                try {
-                    val digest=MessageDigest.getInstance("SHA-256");var count=0L;val conn=connection(info.url)
-                    try {conn.inputStream.use{input->temporary.outputStream().use{output->val buffer=ByteArray(256*1024);while(true){val n=input.read(buffer);if(n<0)break;count+=n;require(count<=info.size);digest.update(buffer,0,n);output.write(buffer,0,n)}}}}finally{conn.disconnect()}
-                    val actual=digest.digest().joinToString(""){"%02x".format(it)}
-                    require(count==info.size && actual==expected){"APK checksum mismatch"}
-                    val versionCode=verifyUpgrade(temporary,info)
-                    val destination=File(folder,info.name);require(temporary.renameTo(destination)){"Could not stage APK"}
-                    val saved=JSONObject().put("version",info.version).put("name",info.name).put("url",info.url).put("sums",info.sums).put("size",info.size).put("sha256",expected).put("versionCode",versionCode)
-                    saveReceipt(saved)
-                    // Downloads publishing is not required for safe installation.
-                    // A provider/storage failure must not discard a verified APK.
-                    destination to runCatching{publishDownload(destination,saved)}
-                } finally{temporary.delete()}
-            }
+            val (file,publication)=withContext(Dispatchers.IO){fetch(info)}
             readyFile=file;readyRelease=info
             val public=publication.getOrDefault(false)
-            mutable.value=mutable.value.copy(checking=false,ready=true,publicCopy=public,status=updateDownloadStatus(public,publication.exceptionOrNull()?.message)+" Android will ask you to approve installation; the download is removed only after a successful upgrade.")
+            mutable.update{it.copy(downloading=false,percent=100,ready=true,publicCopy=public,status=updateDownloadStatus(public,publication.exceptionOrNull()?.message)+" Android will ask you to approve installation; the download is removed only after a successful upgrade.")}
             notifyAvailable()
         }catch(error:Exception){
+            // Whatever is left of the part file can be continued from.
+            val have=partFile(info.name).takeIf{it.isFile}?.length()
+            val percent=percentOf(have ?: 0,info.size)
             val retained=readyFile?.isFile==true && readyRelease!=null
-            mutable.value=mutable.value.copy(checking=false,version=if(retained)readyRelease?.version else mutable.value.version,ready=retained,status=if(retained)"Update download failed: ${error.message}. Verified Reze ${readyRelease?.version} remains ready to install." else "Update download failed: ${error.message}")
+            val status=when {
+                error is Paused -> "Download paused."
+                retained -> "Update download failed: ${error.message}. Verified Reze ${readyRelease?.version} remains ready to install."
+                else -> "Update download failed: ${error.message}"
+            }
+            mutable.update{it.copy(downloading=false,paused=have!=null,percent=percent,version=if(retained && have==null)readyRelease?.version else it.version,ready=retained && have==null,status=status)}
+        }finally{active=null;downloadLock.set(false)}
+    }
+    private fun fetch(info:UpdateRelease):Pair<File,Result<Boolean>> {
+        val sums=read(info.sums,65_536)
+        // Unsigned or wrongly signed releases stop here, before the big file.
+        requireSignedSums(endpoints.key,sums,read(info.signature,64))
+        val expected=releaseChecksum(sums.toString(Charsets.UTF_8),info.name)
+        val part=partFile(info.name)
+        discardPartials(info.name)
+        val previous=runCatching{JSONObject(partialRecord.readText())}.getOrNull()
+        // Bytes kept from a republished file, or of unknown origin, are not continued.
+        if(part.length()>info.size || previous?.optString("sha256")?.let{it.isNotEmpty() && it!=expected}==true || previous==null)part.delete()
+        val record=JSONObject().put("version",info.version).put("name",info.name).put("url",info.url).put("sums",info.sums).put("signature",info.signature).put("size",info.size).put("sha256",expected).put("paused",false)
+        writeAtomically(partialRecord,record)
+        fun stopIfPaused() {
+            if(!pauseRequested)return
+            writeAtomically(partialRecord,record.put("paused",true))
+            throw Paused()
         }
+        stopIfPaused()
+        var count=part.length()
+        mutable.update{it.copy(percent=percentOf(count,info.size))}
+        if(count<info.size) try {
+            var conn=connection(info.url,count)
+            if(conn.responseCode==416){conn.disconnect();part.delete();count=0;conn=connection(info.url)}
+            active=conn
+            try {
+                val resumed=conn.responseCode==206
+                require(!resumed || conn.getHeaderField("Content-Range")?.startsWith("bytes $count-")==true){"Update server resumed at the wrong place"}
+                if(!resumed)count=0
+                conn.inputStream.use{input->java.io.FileOutputStream(part,resumed).use{output->
+                    val buffer=ByteArray(64*1024);var shown=percentOf(count,info.size)
+                    mutable.update{it.copy(percent=shown)}
+                    while(!pauseRequested){
+                        val n=input.read(buffer);if(n<0)break
+                        if(count+n>info.size){part.delete();error("The download is larger than the release says")}
+                        output.write(buffer,0,n);count+=n
+                        val percent=percentOf(count,info.size)
+                        if(percent!=shown){shown=percent;mutable.update{it.copy(percent=percent)}}
+                    }
+                    output.fd.sync()
+                }}
+            }finally{conn.disconnect()}
+        }catch(error:java.io.IOException){stopIfPaused();throw error}
+        if(count<info.size) {
+            stopIfPaused()
+            throw java.io.IOException("The connection closed early")
+        }
+        val destination=File(folder,info.name)
+        val versionCode=try {
+            require(hash(part)==expected){"APK checksum mismatch"}
+            verifyUpgrade(part,info)
+        }catch(error:Exception){discardPartials();throw error}
+        require(part.renameTo(destination)){"Could not stage APK"}
+        val saved=JSONObject().put("version",info.version).put("name",info.name).put("url",info.url).put("sums",info.sums).put("size",info.size).put("sha256",expected).put("versionCode",versionCode)
+        saveReceipt(saved)
+        partialRecord.delete()
+        // Downloads publishing is not required for safe installation.
+        // A provider/storage failure must not discard a verified APK.
+        return destination to runCatching{publishDownload(destination,saved)}
     }
     suspend fun saveToDownloads() {
         val file=readyFile?.takeIf{it.isFile} ?: return
@@ -305,13 +445,19 @@ class AppUpdates internal constructor(
         require(!incomingSignatures.isNullOrEmpty() && incomingSignatures.toSet()==signatures(installed)?.toSet()){ "APK upgrade certificate mismatch" }
         return code
     }
-    fun install(activity:android.app.Activity) {
+    /** The system page where the reader lets Reze open its installer, or null when already allowed. */
+    fun installPermissionIntent():Intent? {
+        if(app.packageManager.canRequestPackageInstalls())return null
+        return Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:${app.packageName}"))
+    }
+    fun installPermissionNeeded() { mutable.update{it.copy(status="Allow installs from Reze, then tap Install update again.")} }
+    /** Check the download once more and hand it to Android's installer, which asks the reader. */
+    suspend fun install(activity:android.app.Activity) {
         val file=readyFile ?: return
-        if(!app.packageManager.canRequestPackageInstalls()) {
-            activity.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:${app.packageName}")))
-            mutable.value=mutable.value.copy(status="Allow installs from Reze, then tap Install update again.");return
+        withContext(Dispatchers.IO){
+            require(hash(file)==JSONObject(receipt.readText()).getString("sha256")){"Saved installer changed"}
+            verifyUpgrade(file,readyRelease)
         }
-        verifyUpgrade(file,readyRelease)
         val uri=FileProvider.getUriForFile(app,"${app.packageName}.share",file)
         activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }

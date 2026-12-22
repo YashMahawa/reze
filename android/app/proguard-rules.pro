@@ -1,1 +1,2 @@
 -keep class dev.supermd.studio.PdfEngine { *; }
+-dontwarn org.bouncycastle.**

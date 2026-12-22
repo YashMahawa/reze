@@ -353,6 +353,10 @@
     <string name="check_for_updates">Periksa pembaruan</string>
     <string name="install_update">Pasang pembaruan</string>
     <string name="download_update">Unduh pembaruan</string>
+    <string name="pause_download">Jeda unduhan</string>
+    <string name="resume_download">Lanjutkan unduhan</string>
+    <string name="update_downloading_percent">Mengunduh… %1$d%%</string>
+    <string name="update_paused_percent">Dijeda pada %1$d%%</string>
     <string name="could_not_open_installer">Tidak dapat membuka penginstal</string>
     <string name="save_apk">Simpan APK terverifikasi ke Unduhan</string>
     <string name="open_github_release">Buka rilis GitHub terbaru</string>

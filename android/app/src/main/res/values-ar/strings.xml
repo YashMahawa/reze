@@ -368,6 +368,10 @@
     <string name="check_for_updates">البحث عن تحديثات</string>
     <string name="install_update">تثبيت التحديث</string>
     <string name="download_update">تنزيل التحديث</string>
+    <string name="pause_download">إيقاف التنزيل مؤقتًا</string>
+    <string name="resume_download">استئناف التنزيل</string>
+    <string name="update_downloading_percent">جارٍ التنزيل… %1$d%%</string>
+    <string name="update_paused_percent">متوقف مؤقتًا عند %1$d%%</string>
     <string name="could_not_open_installer">تعذّر فتح المثبّت</string>
     <string name="save_apk">حفظ حزمة APK المتحقَّق منها في التنزيلات</string>
     <string name="open_github_release">فتح أحدث إصدار على GitHub</string>

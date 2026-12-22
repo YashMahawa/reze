@@ -356,6 +356,10 @@
     <string name="check_for_updates">Güncellemeleri denetle</string>
     <string name="install_update">Güncellemeyi yükle</string>
     <string name="download_update">Güncellemeyi indir</string>
+    <string name="pause_download">İndirmeyi duraklat</string>
+    <string name="resume_download">İndirmeyi sürdür</string>
+    <string name="update_downloading_percent">İndiriliyor… %%%1$d</string>
+    <string name="update_paused_percent">%%%1$d konumunda duraklatıldı</string>
     <string name="could_not_open_installer">Yükleyici açılamadı</string>
     <string name="save_apk">Doğrulanmış APK\'yi İndirilenler\'e kaydet</string>
     <string name="open_github_release">En son GitHub sürümünü aç</string>

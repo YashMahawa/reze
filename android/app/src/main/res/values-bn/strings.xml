@@ -356,6 +356,10 @@
     <string name="check_for_updates">আপডেট দেখুন</string>
     <string name="install_update">আপডেট ইনস্টল করুন</string>
     <string name="download_update">আপডেট ডাউনলোড করুন</string>
+    <string name="pause_download">ডাউনলোড বিরতি দিন</string>
+    <string name="resume_download">ডাউনলোড আবার শুরু করুন</string>
+    <string name="update_downloading_percent">ডাউনলোড হচ্ছে… %1$d%%</string>
+    <string name="update_paused_percent">%1$d%% এ বিরতি</string>
     <string name="could_not_open_installer">ইনস্টলার খোলা যায়নি</string>
     <string name="save_apk">যাচাইকৃত APK ডাউনলোডে সংরক্ষণ করুন</string>
     <string name="open_github_release">সর্বশেষ GitHub রিলিজ খুলুন</string>

@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.plugin.compose
 android {
     namespace = "dev.agichaos.reze"
     compileSdk { version = release(37) }
-    defaultConfig { applicationId = "dev.agichaos.reze"; minSdk = 26; targetSdk = 36; versionCode = 1065; versionName = "0.9.0-beta.1"; ndk { abiFilters += (System.getenv("SUPERMD_ABIS") ?: "arm64-v8a").split(',') }; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { applicationId = "dev.agichaos.reze"; minSdk = 26; targetSdk = 36; versionCode = 1065; versionName = "0.9.0-beta.1"; ndk { abiFilters += (System.getenv("SUPERMD_ABIS") ?: "arm64-v8a").split(',') }; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; buildConfigField("String", "UPDATE_KEY", "\"${rootProject.file("../packaging/keys/update-signing.pub").readText().trim()}\"") }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     signingConfigs {
@@ -19,7 +19,7 @@ android {
     }
     // Compress native libraries for the normal download. Keep aligned ELF files;
     // Android extracts them at installation, rather than inflating APK size.
-    packaging { jniLibs { useLegacyPackaging = true }; resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    packaging { jniLibs { useLegacyPackaging = true }; resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/versions/9/OSGI-INF/MANIFEST.MF") } }
     lint { error += "ObsoleteSdkInt" }
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
@@ -38,6 +38,8 @@ dependencies {
     implementation("com.caverock:androidsvg-aar:1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Ed25519 for the signed release checksums: Android has none before API 33.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation(platform("androidx.compose:compose-bom:2025.09.00"))

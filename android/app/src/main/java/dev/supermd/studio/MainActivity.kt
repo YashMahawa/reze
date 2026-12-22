@@ -2781,7 +2781,6 @@ internal const val TOP_BAR_NARROW_DP = 360
 }
 
 @Composable private fun Settings(state: StudioState, model: StudioViewModel, activity:MainActivity, noteLocation: String, section: String?, onSection: (String?)->Unit, chooseNoteLocation: ()->Unit, recoverDraft:()->Unit, importTheme:()->Unit, exportTheme:()->Unit, showThemeGuide:()->Unit, importFont: ()->Unit) {
-    val update by model.updates.state.collectAsStateWithLifecycle()
     val scope=rememberCoroutineScope()
     var confirmPythonCleanup by remember { mutableStateOf(false) }
     if (confirmPythonCleanup) AlertDialog(
@@ -2791,10 +2790,6 @@ internal const val TOP_BAR_NARROW_DP = 360
         confirmButton = { TextButton(onClick = { confirmPythonCleanup = false; model.clearPythonStorage() }) { Text(stringResource(R.string.clear_results)) } },
         dismissButton = { TextButton(onClick = { confirmPythonCleanup = false }) { Text(stringResource(R.string.cancel)) } },
     )
-    val downloadPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
-        if(update.ready) { if(granted)scope.launch{model.updates.saveToDownloads()} else model.updates.storagePermissionDenied() }
-        else scope.launch{model.updates.download()}
-    }
     if (section == null) {
         SettingsHome(onOpen = onSection)
     } else {
@@ -2987,20 +2982,8 @@ internal const val TOP_BAR_NARROW_DP = 360
                 }
             }
             if (section == "Updates & about") SettingsGroup(stringResource(R.string.about_and_updates)) {
-                Text(stringResource(R.string.app_version, BuildConfig.VERSION_NAME),style=MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.copyright),style=MaterialTheme.typography.bodySmall)
-                SwitchRow(stringResource(R.string.check_on_open), update.checkOnOpen) { model.updates.preference(checkOnOpen = it) }
-                SwitchRow(stringResource(R.string.auto_download), update.automatic) { model.updates.preference(automatic = it) }
-                Text(stringResource(R.string.updates_desc),color=MaterialTheme.colorScheme.onSurfaceVariant)
-                if(update.status.isNotBlank())Text(update.status)
-                FilledTonalButton(onClick={scope.launch{model.updates.check()}},enabled=!update.checking){Text(stringResource(R.string.check_for_updates))}
-                if(update.version!=null)Button(onClick={if(update.ready)runCatching{model.updates.install(activity)}.onFailure{model.fail(it.message ?: activity.getString(R.string.could_not_open_installer))} else if(Build.VERSION.SDK_INT<=28 && activity.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED)downloadPermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) else scope.launch{model.updates.download()}},enabled=!update.checking){Text(stringResource(if(update.ready)R.string.install_update else R.string.download_update))}
-                if(update.ready && !update.publicCopy)TextButton(onClick={if(Build.VERSION.SDK_INT<=28 && activity.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED)downloadPermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) else scope.launch{model.updates.saveToDownloads()}},enabled=!update.checking){Text(stringResource(R.string.save_apk))}
-                OutlinedButton(onClick = {
-                    runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/YashMahawa/reze/releases/latest"))) }
-                        .onFailure { model.fail(activity.getString(R.string.could_not_open_github, it.message.orEmpty())) }
-                }) { Text(stringResource(R.string.open_github_release)) }
-                TextButton(onClick={activity.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,activity.packageName))}){Text(stringResource(R.string.update_notification_permissions))}
+                UpdateSettings(model, activity)
+            }
             }
         }
     }

@@ -356,6 +356,10 @@
     <string name="check_for_updates">अपडेट जाँचें</string>
     <string name="install_update">अपडेट इंस्टॉल करें</string>
     <string name="download_update">अपडेट डाउनलोड करें</string>
+    <string name="pause_download">डाउनलोड रोकें</string>
+    <string name="resume_download">डाउनलोड फिर शुरू करें</string>
+    <string name="update_downloading_percent">डाउनलोड हो रहा है… %1$d%%</string>
+    <string name="update_paused_percent">%1$d%% पर रुका हुआ</string>
     <string name="could_not_open_installer">इंस्टॉलर नहीं खुल सका</string>
     <string name="save_apk">सत्यापित APK को Downloads में सहेजें</string>
     <string name="open_github_release">GitHub पर नवीनतम रिलीज़ खोलें</string>

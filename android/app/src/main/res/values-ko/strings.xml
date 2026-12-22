@@ -353,6 +353,10 @@
     <string name="check_for_updates">업데이트 확인</string>
     <string name="install_update">업데이트 설치</string>
     <string name="download_update">업데이트 다운로드</string>
+    <string name="pause_download">다운로드 일시중지</string>
+    <string name="resume_download">다운로드 재개</string>
+    <string name="update_downloading_percent">다운로드 중… %1$d%%</string>
+    <string name="update_paused_percent">%1$d%%에서 일시중지됨</string>
     <string name="could_not_open_installer">설치 프로그램을 열지 못했습니다</string>
     <string name="save_apk">확인된 APK를 다운로드에 저장</string>
     <string name="open_github_release">GitHub에서 최신 릴리스 열기</string>

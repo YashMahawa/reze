@@ -359,6 +359,10 @@
     <string name="check_for_updates">Rechercher des mises à jour</string>
     <string name="install_update">Installer la mise à jour</string>
     <string name="download_update">Télécharger la mise à jour</string>
+    <string name="pause_download">Suspendre le téléchargement</string>
+    <string name="resume_download">Reprendre le téléchargement</string>
+    <string name="update_downloading_percent">Téléchargement… %1$d%%</string>
+    <string name="update_paused_percent">En pause à %1$d%%</string>
     <string name="could_not_open_installer">Impossible d\'ouvrir le programme d\'installation</string>
     <string name="save_apk">Enregistrer l\'APK vérifié dans Téléchargements</string>
     <string name="open_github_release">Ouvrir la dernière version sur GitHub</string>

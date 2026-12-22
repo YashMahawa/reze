@@ -356,6 +356,10 @@
     <string name="check_for_updates">Controleren op updates</string>
     <string name="install_update">Update installeren</string>
     <string name="download_update">Update downloaden</string>
+    <string name="pause_download">Download pauzeren</string>
+    <string name="resume_download">Download hervatten</string>
+    <string name="update_downloading_percent">Downloaden… %1$d%%</string>
+    <string name="update_paused_percent">Gepauzeerd op %1$d%%</string>
     <string name="could_not_open_installer">Installatieprogramma kon niet worden geopend</string>
     <string name="save_apk">Gecontroleerde APK opslaan in Downloads</string>
     <string name="open_github_release">Nieuwste release op GitHub openen</string>

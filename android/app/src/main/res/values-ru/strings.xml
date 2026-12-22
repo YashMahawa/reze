@@ -362,6 +362,10 @@
     <string name="check_for_updates">Проверить обновления</string>
     <string name="install_update">Установить обновление</string>
     <string name="download_update">Загрузить обновление</string>
+    <string name="pause_download">Приостановить загрузку</string>
+    <string name="resume_download">Продолжить загрузку</string>
+    <string name="update_downloading_percent">Загрузка… %1$d%%</string>
+    <string name="update_paused_percent">Приостановлено на %1$d%%</string>
     <string name="could_not_open_installer">Не удалось открыть установщик</string>
     <string name="save_apk">Сохранить проверенный APK в Загрузки</string>
     <string name="open_github_release">Открыть последний выпуск на GitHub</string>

@@ -353,6 +353,10 @@
     <string name="check_for_updates">Kiểm tra cập nhật</string>
     <string name="install_update">Cài đặt bản cập nhật</string>
     <string name="download_update">Tải bản cập nhật</string>
+    <string name="pause_download">Tạm dừng tải xuống</string>
+    <string name="resume_download">Tiếp tục tải xuống</string>
+    <string name="update_downloading_percent">Đang tải xuống… %1$d%%</string>
+    <string name="update_paused_percent">Đã tạm dừng ở %1$d%%</string>
     <string name="could_not_open_installer">Không thể mở trình cài đặt</string>
     <string name="save_apk">Lưu APK đã xác minh vào Tải xuống</string>
     <string name="open_github_release">Mở bản phát hành GitHub mới nhất</string>

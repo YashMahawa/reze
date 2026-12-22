@@ -353,6 +353,10 @@
     <string name="check_for_updates">アップデートを確認</string>
     <string name="install_update">アップデートをインストール</string>
     <string name="download_update">アップデートをダウンロード</string>
+    <string name="pause_download">ダウンロードを一時停止</string>
+    <string name="resume_download">ダウンロードを再開</string>
+    <string name="update_downloading_percent">ダウンロード中… %1$d%%</string>
+    <string name="update_paused_percent">%1$d%% で一時停止中</string>
     <string name="could_not_open_installer">インストーラを開けませんでした</string>
     <string name="save_apk">検証済み APK をダウンロードに保存</string>
     <string name="open_github_release">GitHub で最新リリースを開く</string>

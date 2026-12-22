@@ -399,6 +399,10 @@
     <string name="check_for_updates">Check for updates</string>
     <string name="install_update">Install update</string>
     <string name="download_update">Download update</string>
+    <string name="pause_download">Pause download</string>
+    <string name="resume_download">Resume download</string>
+    <string name="update_downloading_percent">Downloading… %1$d%%</string>
+    <string name="update_paused_percent">Paused at %1$d%%</string>
     <string name="could_not_open_installer">Could not open installer</string>
     <string name="save_apk">Save verified APK to Downloads</string>
     <string name="open_github_release">Open latest release on GitHub</string>
