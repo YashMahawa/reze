@@ -103,6 +103,25 @@ fn a_deck_is_as_tall_as_its_tallest_step_and_never_shrinks() {
     assert_eq!(track_height(0.0, 400.0, [80.0].into_iter()), 400.0);
 }
 
+/// The zoom preview lays its slice out afresh, without the room reserved for
+/// a deck's tallest step: give each deck the settled height, magnified, so
+/// its box does not shrink for the length of the gesture. `first` is the
+/// slice's first item in `old`.
+pub(crate) fn hold_heights(page: &Page, layout: &mut PageLayout, old: &PageLayout, first: usize, ratio: f32) {
+    let mut head = HashMap::new();
+    for (index, item) in page.items.iter().enumerate() {
+        if let ItemKind::StepHead(spec) = &item.kind {
+            head.insert(spec.deck, index);
+        }
+        let ItemKind::StepNav(nav) = &item.kind else { continue };
+        let Some(start) = head.remove(&nav.deck) else { continue };
+        let Some(rule) = index.checked_sub(1).filter(|&rule| rule > start) else { continue };
+        let (Some(top), Some(bottom)) = (old.items.get(first + start), old.items.get(first + rule)) else { continue };
+        let shown = layout.items[rule].y - layout.items[start].y;
+        reserve_before(layout, rule, (bottom.y - top.y) * ratio - shown);
+    }
+}
+
 fn reserve_before(layout: &mut PageLayout, index: usize, extra: f32) {
     if extra <= 0.0 { return; }
     let cut = layout.items[index].y;

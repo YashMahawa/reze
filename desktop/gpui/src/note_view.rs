@@ -29,6 +29,7 @@ use crate::read::{self, Context as BuildContext};
 
 mod autoscroll;
 mod decks;
+pub(crate) use decks::hold_heights;
 mod momentum;
 mod scrollbar;
 mod scrolling;
