@@ -150,20 +150,11 @@ impl PageLayout {
     }
 
     pub(super) fn nearest_slide_item(&self, at: Point<f32>) -> Option<usize> {
-        self.items.iter().enumerate().filter_map(|(i, item)| {
-            // Only what shows of a scrolling step can be pointed at.
-            let (mut top, mut bottom) = (item.y, item.y + item.height);
-            if let Some(window) = self.scroller_of(i) {
-                top = top.max(window.top);
-                bottom = bottom.min(window.top + window.height);
-                if bottom <= top {
-                    return None;
-                }
-            }
+        self.items.iter().enumerate().min_by_key(|(_, item)| {
             let dx = (item.x - at.x).max(at.x - item.x - item.width).max(0.0);
-            let dy = (top - at.y).max(at.y - bottom).max(0.0);
-            Some((i, (dx * dx + dy * dy).to_bits()))
-        }).min_by_key(|&(_, distance)| distance).map(|(i, _)| i)
+            let dy = (item.y - at.y).max(at.y - item.y - item.height).max(0.0);
+            (dx * dx + dy * dy).to_bits()
+        }).map(|(i, _)| i)
     }
 }
 

@@ -5,10 +5,7 @@ use crate::page::ItemKind;
 use std::collections::HashMap;
 
 #[derive(Default)]
-pub(super) struct Tracks(HashMap<usize, Measure>, pub(super) Offsets);
-
-/// How far each long step is scrolled, by (deck, step).
-pub(super) type Offsets = HashMap<(usize, usize), f32>;
+pub(super) struct Tracks(HashMap<usize, Measure>);
 
 struct Measure {
     source: SharedString,
@@ -52,7 +49,7 @@ fn track_height(kept: f32, shown: f32, steps: impl Iterator<Item = f32>) -> f32 
 impl Tracks {
     /// Give every deck the height of its tallest step, so Previous and Next
     /// never move. Whether a step is still waiting for a figure.
-    pub(super) fn reserve(&mut self, page: &Page, layout: &mut PageLayout, context: &mut BuildContext, stamp: u64, room: f32, presenting: bool, view: f32, window: &mut Window) -> bool {
+    pub(super) fn reserve(&mut self, page: &Page, layout: &mut PageLayout, context: &mut BuildContext, stamp: u64, room: f32, presenting: bool, window: &mut Window) -> bool {
         let mut previous = std::mem::take(&mut self.0);
         let mut starts = HashMap::new();
         let mut waiting = false;
@@ -87,11 +84,7 @@ impl Tracks {
             });
             measured.tallest = track_height(measured.tallest, height, measured.steps.iter().map(|step| step.height));
             waiting |= measured.steps.iter().any(|step| step.waiting);
-            // The card stays within the window: a longer step scrolls in it.
-            let cap = if presenting { f32::MAX } else { step_cap(view) };
-            let offset = self.1.get(&(nav.deck, nav.current)).copied().unwrap_or(0.0);
-            layout.full.push((nav.deck, measured.tallest));
-            fit_deck(page, layout, index, first, measured.tallest.min(cap), offset);
+            reserve_before(layout, rule, measured.tallest - height);
             self.0.insert(nav.deck, measured);
         }
         // The hidden steps' figures, drawn before they are asked for.
@@ -110,7 +103,7 @@ fn a_deck_is_as_tall_as_its_tallest_step_and_never_shrinks() {
     assert_eq!(track_height(0.0, 400.0, [80.0].into_iter()), 400.0);
 }
 
-pub(crate) fn hold_heights(page: &Page, layout: &mut PageLayout, old: &PageLayout, first: usize, ratio: f32, view: f32) {
+pub(crate) fn hold_heights(page: &Page, layout: &mut PageLayout, old: &PageLayout, first: usize, ratio: f32) {
     let mut head = HashMap::new();
     for (index, item) in page.items.iter().enumerate() {
         if let ItemKind::StepHead(spec) = &item.kind {
@@ -119,64 +112,10 @@ pub(crate) fn hold_heights(page: &Page, layout: &mut PageLayout, old: &PageLayou
         let ItemKind::StepNav(nav) = &item.kind else { continue };
         let Some(start) = head.remove(&nav.deck) else { continue };
         let Some(rule) = index.checked_sub(1).filter(|&rule| rule > start) else { continue };
-        let Some(&(_, full)) = old.full.iter().find(|(deck, _)| *deck == nav.deck) else { continue };
-        let offset = old.scrolls.iter().find(|s| s.deck == nav.deck).map_or(0.0, |s| s.offset * ratio);
-        // As the settled page will: magnified, but never past the window.
-        fit_deck(page, layout, index, start, (full * ratio).min(step_cap(view)), offset);
+        let (Some(top), Some(bottom)) = (old.items.get(first + start), old.items.get(first + rule)) else { continue };
+        let shown = layout.items[rule].y - layout.items[start].y;
+        reserve_before(layout, rule, (bottom.y - top.y) * ratio - shown);
     }
-}
-
-/// The tallest a deck grows in a pane `view` tall.
-fn step_cap(view: f32) -> f32 {
-    (view * 0.74).max(260.0)
-}
-
-/// Make the deck whose controls are item `nav_index` and heading item `head`
-/// `span` tall from the heading to the rule above the controls: a shorter
-/// step gets room under it, a longer one scrolls behind a window.
-fn fit_deck(page: &Page, layout: &mut PageLayout, nav_index: usize, head: usize, span: f32, offset: f32) {
-    let ItemKind::StepNav(nav) = &page.items[nav_index].kind else { return };
-    let rule = nav_index - 1;
-    let shown = layout.items[rule].y - layout.items[head].y;
-    if span >= shown - 0.5 {
-        reserve_before(layout, rule, span - shown);
-        return;
-    }
-    let Some(start) = rule.checked_sub(nav.slide_items).filter(|&start| start > head) else { return };
-    let top = layout.items[start..rule].iter().map(|item| item.y).fold(f32::MAX, f32::min);
-    let end = layout.items[rule].y;
-    let cut = (shown - span).min(end - top - 80.0);
-    if cut <= 0.5 {
-        return;
-    }
-    for item in &mut layout.items[rule..] {
-        item.y -= cut;
-    }
-    let mut boxes = Vec::new();
-    for (nth, (card, _, y, _, h)) in layout.cards.iter_mut().enumerate() {
-        if *y >= end - 0.5 {
-            *y -= cut;
-        } else if *y + *h > end - 0.5 {
-            *h -= cut;
-        } else if *y >= top - 40.0 && !matches!(page.cards[*card].kind, crate::page::CardKind::StepDeck { .. }) {
-            boxes.push(nth);
-        }
-    }
-    layout.height -= cut;
-    layout.scrolls.push(crate::page::Scroller {
-        deck: nav.deck,
-        step: nav.current,
-        items: start..rule,
-        boxes,
-        card: page.items[nav_index].card,
-        top,
-        height: end - cut - top,
-        offset: 0.0,
-        max: cut,
-    });
-    // Overlapping rows: hit tests and culling go by position.
-    layout.slide = true;
-    layout.scroll_step(layout.scrolls.len() - 1, offset);
 }
 
 fn reserve_before(layout: &mut PageLayout, index: usize, extra: f32) {
@@ -398,10 +337,7 @@ fn stage(page: &Page, layout: &PageLayout, deck: usize) -> Option<(usize, f32, f
     })?;
     let rule = index.checked_sub(1).filter(|&rule| rule < layout.items.len())?;
     let start = rule.checked_sub(nav.slide_items)?;
-    let top = layout.scrolls.iter().find(|s| s.deck == deck).map_or_else(
-        || layout.items[start..rule].iter().map(|item| item.y).fold(f32::MAX, f32::min),
-        |s| s.top,
-    );
+    let top = layout.items[start..rule].iter().map(|item| item.y).fold(f32::MAX, f32::min);
     (top < f32::MAX).then(|| (index, top, layout.items[rule].y))
 }
 
@@ -425,10 +361,9 @@ impl Slide {
             let Some((_, from, rule)) = stage(&step.page, &step.layout, 0) else { continue };
             // Only the step itself: a shorter one's own controls lie above
             // the deck's, and would ride across the card with it.
-            let offset = tracks.1.get(&(self.deck, number)).copied().unwrap_or(0.0).min((rule - from - (bottom - top)).max(0.0));
-            let shown = Bounds::new(bounds.origin, size(bounds.size.width, px((rule - from - offset).min(bottom - top))));
+            let shown = Bounds::new(bounds.origin, size(bounds.size.width, px((rule - from).min(bottom - top))));
             window.with_content_mask(Some(gpui::ContentMask { bounds: shown }), |window| {
-                crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(top - from - offset)), shown, window, cx, wide, |_| None);
+                crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(top - from)), shown, window, cx, wide, |_| None);
             });
         }
     }

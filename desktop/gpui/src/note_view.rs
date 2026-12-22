@@ -2037,7 +2037,6 @@ impl NoteView {
     fn reveal_read_match(&mut self) {
         let Some(range) = self.find.as_ref().and_then(|state| state.read.current_range()) else { return };
         let pane = &mut self.reader;
-        reveal_in_card(pane, range.start);
         let Some((top, bottom)) = crate::read_find::match_extent(&pane.page, &pane.layout, range) else { return };
         let view = f32::from(pane.viewport.size.height) - 2.0 * TOP_PAD;
         if view <= 0.0 {
@@ -2443,13 +2442,7 @@ impl NoteView {
         }
         let width_key = (layout_width * 4.0) as u32;
         let room = pane.wide_room;
-        // A step card is capped to the window, so its height counts too.
-        let view_height = match f32::from(pane.viewport.size.height) {
-            height if height > 0.0 => height,
-            _ => f32::from(window.viewport_size().height) - 200.0,
-        };
-        let decked = pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_)));
-        let room_key = (room * 4.0) as u32 ^ if decked { (view_height as u32) << 16 } else { 0 };
+        let room_key = (room * 4.0) as u32;
         if rebuilt || pane.laid_out != Some((key.revision, width_key, room_key)) {
             pane.preview = None;
             let started = Instant::now();
@@ -2513,7 +2506,7 @@ impl NoteView {
                 };
                 // A hidden step's figure landing lays the page out again,
                 // before its step is asked for.
-                if pane.tracks.reserve(&pane.page, &mut layout, &mut sizing, stamp, room, presenting, view_height, window) {
+                if pane.tracks.reserve(&pane.page, &mut layout, &mut sizing, stamp, room, presenting, window) {
                     if let Some(built) = &mut pane.built {
                         built.pictures = Some(pictures);
                     }
@@ -2585,7 +2578,6 @@ impl NoteView {
         if pane.page.items.is_empty() {
             return;
         }
-        reveal_in_card(pane, caret);
         let (_, y, h) = pane.layout.caret(&pane.page, caret);
         let view = f32::from(pane.viewport.size.height) - 2.0 * TOP_PAD;
         if view <= 0.0 {
@@ -3072,9 +3064,6 @@ impl NoteView {
             return;
         }
         let line = f32::from(window.line_height());
-        if self.step_wheel(kind, event, line, cx) {
-            return;
-        }
         if self.wide_wheel(kind, event, line, cx) || self.wheel_deck(kind, event, cx) {
             return;
         }
@@ -5493,26 +5482,6 @@ pub struct ContextMenu {
     block: Option<smd_document::Copyable>,
     /// A deck's steps, listed from its counter: (deck, shown, names).
     steps: Option<(usize, usize, Vec<SharedString>)>,
-}
-
-/// Scroll a long step inside its card so that `offset`, if it is in that
-/// step, shows.
-fn reveal_in_card(pane: &mut Pane, offset: usize) {
-    for n in 0..pane.layout.scrolls.len() {
-        let window = &pane.layout.scrolls[n];
-        if !window.items.clone().any(|index| pane.page.items.get(index).is_some_and(|item| item.source.start <= offset && offset <= item.source.end)) {
-            continue;
-        }
-        let (_, y, h) = pane.layout.caret(&pane.page, offset);
-        if y >= window.top && y + h <= window.top + window.height {
-            return;
-        }
-        let (key, to) = ((window.deck, window.step), window.offset + y - window.top - window.height * 0.3);
-        if pane.layout.scroll_step(n, to) {
-            pane.tracks.1.insert(key, pane.layout.scrolls[n].offset);
-        }
-        return;
-    }
 }
 
 /// A query for a web address (RFC 3986 unreserved characters kept).

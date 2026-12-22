@@ -591,35 +591,6 @@ impl NoteView {
         nearest_visible(&decks, top, bottom)
     }
 
-    /// A wheel or swipe over a long step scrolls it inside its card; at
-    /// either end the page takes the scroll again.
-    pub(super) fn step_wheel(&mut self, kind: PaneKind, event: &ScrollEvent, line: f32, cx: &mut Context<Self>) -> bool {
-        let (dx, dy) = match event.delta {
-            ScrollDelta::Pixels(delta) => {
-                let speed = crate::reading::touchpad_speed();
-                (f32::from(delta.x) * speed, f32::from(delta.y) * speed)
-            }
-            ScrollDelta::Lines(lines) => (lines.x * line * 3.0, lines.y * line * 3.0),
-        };
-        if dy.abs() <= dx.abs() {
-            return false;
-        }
-        let at = self.page_point(kind, event.position);
-        let pane = self.pane_mut(kind);
-        let Some((deck, ..)) = pane.layout.deck_at(&pane.page, at) else { return false };
-        let Some(n) = pane.layout.scrolls.iter().position(|s| s.deck == deck && at.y >= s.top && at.y <= s.top + s.height) else { return false };
-        let (step, to) = (pane.layout.scrolls[n].step, pane.layout.scrolls[n].offset - dy);
-        if !pane.layout.scroll_step(n, to) {
-            return false;
-        }
-        pane.tracks.1.insert((deck, step), pane.layout.scrolls[n].offset);
-        cx.notify();
-        true
-    }
-
-    /// A sideways wheel notch over a step deck turns it one step (GTK's
-    /// `Deck::swipe` for `ScrollUnit::Wheel`), in Read and Live, focused or
-    /// not. Whether a deck took the scroll.
     pub(super) fn wheel_deck(&mut self, kind: PaneKind, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
         let ScrollDelta::Lines(lines) = event.delta else { return false };
         if !(lines.x.abs() > lines.y.abs()) || !(kind == PaneKind::Reader || self.mode == Mode::Live) {

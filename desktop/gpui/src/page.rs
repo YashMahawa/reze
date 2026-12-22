@@ -731,52 +731,6 @@ pub struct PageLayout {
     pub shift: std::collections::HashMap<usize, f32>,
     /// Room added above a presented deck's controls to fill the screen.
     pub(crate) stretch: f32,
-    /// Step decks whose step is taller than the card: it scrolls inside.
-    pub(crate) scrolls: Vec<Scroller>,
-    /// Each deck's height uncapped, heading to controls: (deck, height).
-    pub(crate) full: Vec<(usize, f32)>,
-}
-
-/// The window a long step scrolls behind.
-#[derive(Clone)]
-pub struct Scroller {
-    pub deck: usize,
-    pub step: usize,
-    /// The step's items, and the boxes among `cards` that move with them.
-    pub items: Range<usize>,
-    pub boxes: Vec<usize>,
-    /// The deck's card, among the page's cards.
-    pub card: Option<usize>,
-    pub top: f32,
-    pub height: f32,
-    pub offset: f32,
-    pub max: f32,
-}
-
-impl PageLayout {
-    /// The window clipping item `index`, if it is part of a scrolling step.
-    pub(crate) fn scroller_of(&self, index: usize) -> Option<&Scroller> {
-        self.scrolls.iter().find(|s| s.items.contains(&index))
-    }
-
-    /// Scroll step window `n` to `offset`. Whether it moved.
-    pub(crate) fn scroll_step(&mut self, n: usize, offset: f32) -> bool {
-        let Some(s) = self.scrolls.get_mut(n) else { return false };
-        let offset = offset.clamp(0.0, s.max);
-        let by = s.offset - offset;
-        if by.abs() < 0.01 {
-            return false;
-        }
-        s.offset = offset;
-        let (items, boxes) = (s.items.clone(), s.boxes.clone());
-        for item in &mut self.items[items] {
-            item.y += by;
-        }
-        for index in boxes {
-            self.cards[index].2 += by;
-        }
-        true
-    }
 }
 
 pub const CARD_PAD: f32 = 16.0;
@@ -1586,7 +1540,6 @@ impl PageLayout {
             if item.source.end < range.start || item.source.start > range.end {
                 continue;
             }
-            let first = out.len();
             match &placed.placed {
                 Placed::Text(lines) => {
                     for (top, layout) in lines {
@@ -1625,13 +1578,6 @@ impl PageLayout {
                 }
                 Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {}
             }
-            if let Some(window) = self.scroller_of(index) {
-                let added = out.split_off(first);
-                out.extend(added.into_iter().filter_map(|(x, y, w, h)| {
-                    let (top, bottom) = (y.max(window.top), (y + h).min(window.top + window.height));
-                    (bottom > top).then_some((x, top, w, bottom - top))
-                }));
-            }
         }
         out
     }
@@ -1647,17 +1593,10 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
     // A wide block's window: its column, content and indicator room.
     let window_of = |placed: &PlacedItem| Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(placed.height)));
     let visible = |y: f32, h: f32| !(origin.y + px(y) > clip.bottom() || origin.y + px(y + h) < clip.top());
-    let window_mask = |s: &Scroller| gpui::ContentMask { bounds: Bounds::new(at(0.0, s.top), size(px(layout.width), px(s.height))) };
-    for (nth, (card, x, y, w, h)) in layout.cards.iter().enumerate() {
+    for (card, x, y, w, h) in &layout.cards {
         if !visible(*y, *h) {
             continue;
         }
-        let clipped = layout.scrolls.iter().find(|s| s.boxes.contains(&nth)).map(window_mask);
-        let previous = window.content_mask().bounds;
-        if clipped.as_ref().is_some_and(|mask| mask.bounds.intersect(&previous).size.height <= px(0.0)) {
-            continue;
-        }
-        window.with_content_mask(clipped, |window| {
         let card = &page.cards[*card];
         let bounds = Bounds::new(at(*x, *y), size(px(*w), px(*h)));
         match &card.kind {
@@ -1705,20 +1644,12 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
             }
         }
-        });
     }
     // Painted after everything, over the text below its button.
     let mut code_tip: Option<(SharedString, Bounds<Pixels>)> = None;
     for index in layout.visible_items(f32::from(clip.top() - origin.y) - 12.0, f32::from(clip.bottom() - origin.y)) {
         let placed = &layout.items[index];
         let item = &page.items[index];
-        let clipped = layout.scroller_of(index).map(window_mask);
-        if let Some(s) = layout.scroller_of(index) {
-            if placed.y + placed.height <= s.top || placed.y >= s.top + s.height {
-                continue;
-            }
-        }
-        window.with_content_mask(clipped, |window| {
         match (&placed.placed, &item.kind) {
             (Placed::Text(lines), _) => {
                 for (top, text) in lines {
@@ -1910,32 +1841,6 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             let y = placed.y + placed.height + placed.rule_gap();
             window.paint_quad(gpui::fill(Bounds::new(at(placed.x, y), size(px(placed.width), px(1.0))), color));
         }
-        });
-    }
-    // A step with more below fades into its card, with a thumb to say where.
-    for s in &layout.scrolls {
-        let Some(card) = s.card else { continue };
-        let Some(&(_, x, _, w, _)) = layout.cards.iter().find(|r| r.0 == card) else { continue };
-        let fill = page.cards[card].fill;
-        let clear = Hsla { a: 0.0, ..fill };
-        let fade = 32.0_f32.min(s.height / 4.0);
-        let k = page.k();
-        for (shown, y, angle) in [(s.offset < s.max - 0.5, s.top + s.height - fade, 180.0), (s.offset > 0.5, s.top, 0.0)] {
-            if shown {
-                let band = Bounds::new(at(x + 1.0, y), size(px((w - 2.0).max(0.0)), px(fade)));
-                window.paint_quad(gpui::fill(band, gpui::linear_gradient(angle, gpui::linear_color_stop(clear, 0.0), gpui::linear_color_stop(fill, 1.0))));
-            }
-        }
-        let thumb = (s.height * s.height / (s.height + s.max)).max(24.0 * k).min(s.height);
-        let y = s.top + (s.height - thumb) * s.offset / s.max.max(1.0);
-        let left = if crate::i18n::rtl() { x + 4.0 * k } else { x + w - 8.0 * k };
-        let color = page.items.get(s.items.end + 1).and_then(|item| match &item.kind {
-            ItemKind::StepNav(nav) => Some(Hsla { a: 0.45, ..nav.muted }),
-            _ => None,
-        });
-        if let Some(color) = color {
-            window.paint_quad(gpui::fill(Bounds::new(at(left, y), size(px(4.0 * k), px(thumb))), color).corner_radii(px(2.0 * k)));
-        }
     }
     if let Some((label, button)) = code_tip {
         paint_code_tip(label, button, window, cx);
@@ -1999,8 +1904,6 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         slide: false,
         shift: Default::default(),
         stretch: 0.0,
-        scrolls: Vec::new(),
-        full: Vec::new(),
     };
     let mut page = Page::default();
     page.items = vec![Item::new(ItemKind::Text(Vec::new()), 0..20)];

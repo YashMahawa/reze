@@ -152,7 +152,7 @@ impl Preview {
             .filter_map(|(&index, &shift)| Some((index.checked_sub(first_item).filter(|local| *local < count)?, shift * ratio)))
             .collect();
         layout.shift = shift;
-        crate::note_view::hold_heights(&page, &mut layout, old, first_item, ratio, height + 2.0 * crate::note_view::TOP_PAD);
+        crate::note_view::hold_heights(&page, &mut layout, old, first_item, ratio);
         let item = layout.items.get(local)?;
         let scroll = (held.place(item.y, item.height, zoom * ratio) - centre)
             .min((layout.height - height).max(0.0));
