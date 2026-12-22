@@ -1,18 +1,17 @@
 #!/bin/sh
 # Smoke-test an installed Reze package (used by CI in clean containers):
-# the command, the shared library closure, desktop integration, the agent
-# CLI and a real MCP stdio session.
+# the command, the shared library closure, desktop integration and the MCP
+# server.
 set -eu
 lib=/usr/lib/reze
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 reze --version
-# Super MD's command names stay as aliases.
+# Super MD's command name stays as an alias.
 test "$(super-md --version)" = "$(reze --version)" || fail "super-md alias missing"
-super-md-agent runtime-status >/dev/null || fail "super-md-agent alias missing"
 kind=$(cat "$lib/install-kind")
 case "$kind" in deb|rpm|arch|pacman) echo "install-kind: $kind" ;; *) fail "install-kind is $kind" ;; esac
-if ldd "$lib/bin/reze" "$lib/smd-engine" | grep 'not found'; then fail "missing shared libraries"; fi
+if ldd "$lib/bin/reze" | grep 'not found'; then fail "missing shared libraries"; fi
 for file in /usr/share/applications/dev.agichaos.Reze.desktop /usr/share/mime/packages/dev.agichaos.Reze.xml \
     /usr/share/metainfo/dev.agichaos.Reze.metainfo.xml /usr/share/icons/hicolor/scalable/apps/dev.agichaos.Reze.svg \
     /usr/share/applications/dev.supermd.SuperMD.desktop; do
@@ -22,18 +21,9 @@ if [ -f /usr/share/mime/mime.cache ]; then
     grep -q 'vnd.reze' /usr/share/mime/globs2 || fail ".reze MIME type not registered"
     grep -q 'vnd.supermd.smd' /usr/share/mime/globs2 || fail ".smd MIME type not registered"
 fi
-reze engine --help >/dev/null 2>&1 || [ $? -eq 2 ]
-
 HOME=$(mktemp -d "${RUNNER_TEMP:-/var/tmp}/home.XXXXXX")
 export HOME
-mkdir -p "$HOME/.codex" "$HOME/notes"
-printf '# Smoke\n\nHello from CI.\n' > "$HOME/notes/a.md"
-reze agent integrations detect >/dev/null
-reze agent setup-runtime
-test "$(reze agent runtime-status)" = ready || fail "MCP runtime not ready"
-reze agent integrations install --client codex >/dev/null
-grep -q '\[mcp_servers.super-md\]' "$HOME/.codex/config.toml" || fail "codex config not written"
-test -f "$HOME/.codex/skills/super-md/assets/study-visual-example.png" || fail "skill images missing"
-"$HOME/.local/share/reze/agent-runtime/bin/python" -I "$(dirname "$0")/mcp_smoke.py" "$(command -v reze)" "$HOME/notes"
-reze agent integrations uninstall >/dev/null
+# The MCP server agents are configured to start.
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' |
+    timeout 20 reze --live-mcp | grep -q protocolVersion || fail "reze --live-mcp did not answer"
 echo "OK: $kind package works"

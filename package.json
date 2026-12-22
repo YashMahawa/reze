@@ -1,7 +1,7 @@
 {
   "name": "reze",
   "private": true,
-  "version": "0.8.0-beta.3",
+  "version": "0.9.0-beta.1",
   "author": "Yash Mahawar",
   "license": "MIT",
   "type": "module",

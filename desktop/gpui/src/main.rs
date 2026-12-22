@@ -44,6 +44,8 @@ mod memory;
 mod migrate08;
 mod menus;
 mod motion;
+#[cfg(target_os = "macos")]
+mod open_files_macos;
 mod note_view;
 mod page;
 mod paste;
@@ -241,7 +243,7 @@ fn main() {
                 }
                 return;
             }
-            Some("mcp") => {
+            Some("mcp") if !std::env::args_os().any(|arg| arg == "--root" || arg == "--quick-tunnel") => {
                 if let Err(error) = mcp::tunnel() {
                     eprintln!("Reze Cloud MCP: {error}");
                     std::process::exit(1);
@@ -256,6 +258,12 @@ fn main() {
             _ => {}
         }
     }
+    // The 0.8 packages' other command-line tools are not part of this app:
+    // say so rather than open a window on their arguments.
+    if matches!(std::env::args().nth(1).as_deref(), Some("agent" | "engine" | "remove-user-install")) {
+        eprintln!("This version of Reze has no command-line tools. AI agents connect with `reze --live-mcp` (Settings › AI agents).");
+        std::process::exit(2);
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--live-mcp")) {
         if let Err(error) = mcp::run() { eprintln!("Reze MCP: {error}"); std::process::exit(1); }
         return;
@@ -269,7 +277,10 @@ fn main() {
     migrate08::run();
     i18n::init();
     crate::reading::apply(&crate::theme::load());
-    gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
+    let app = gpui_platform::application().with_assets(assets::Assets);
+    #[cfg(target_os = "macos")]
+    let opened = open_files_macos::listen(&app);
+    app.run(move |cx: &mut App| {
         fonts::register(cx);
         // The desktop's text scaling, before the theme's type is set, and
         // again whenever it changes (GTK's `connect_gtk_xft_dpi_notify`).
@@ -325,6 +336,8 @@ fn main() {
             open_window(Vec::new(), None, window, cx);
         }
         open_window(notes, folder, last, cx);
+        #[cfg(target_os = "macos")]
+        open_files_macos::serve(opened, cx);
         cx.activate(true);
         // Start-up leaves freed heap behind (parsing, fonts, the first
         // layout): hand it back once the first window has settled (GTK's

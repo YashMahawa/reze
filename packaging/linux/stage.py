@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """Stage the Linux install tree shared by every package format.
 
-    packaging/linux/stage.py --out DIR --kind deb [--gtk BIN] [--engine BIN]
+    packaging/linux/stage.py --out DIR --kind deb [--app BIN]
 
 Produces DIR/usr/… exactly as it is installed under /usr:
 
-    usr/bin/reze                           → ../lib/reze/reze
-    usr/bin/reze-agent                     → ../lib/reze/reze-agent
-    usr/bin/super-md, super-md-agent       the same, under Reze's former name
-    usr/lib/reze/                          app, engine, launchers, font, VERSION,
-                                           install-kind, agent/ (Python agent
-                                           tools, skill, hash-pinned MCP lock)
+    usr/bin/reze                           → ../lib/reze/bin/reze
+    usr/bin/super-md                       the same, under Reze's former name
+    usr/lib/reze/                          bin/reze (the GPUI app), VERSION,
+                                           install-kind, licences
     usr/share/applications/dev.agichaos.Reze.desktop
     usr/share/applications/dev.supermd.SuperMD.desktop   hidden alias (old ID)
     usr/share/metainfo/dev.agichaos.Reze.metainfo.xml
@@ -24,7 +22,6 @@ install-kind; the in-app updater uses it to decide who installs updates.
 from __future__ import annotations
 
 import argparse
-import ast
 import datetime
 import os
 import re
@@ -40,11 +37,10 @@ APP_ID = "dev.agichaos.Reze"
 OLD_APP_ID = "dev.supermd.SuperMD"
 KINDS = ("deb", "rpm", "arch", "flatpak", "appimage", "tarball")
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
-AGENT_ENTRY_POINTS = ("agent_cli", "mcp_server", "agent_integrations", "install_skill", "agent_live_cli")
 
 
 def version() -> str:
-    text = (ROOT / "desktop/linux-gtk/Cargo.toml").read_text()
+    text = (ROOT / "desktop/gpui/Cargo.toml").read_text()
     return re.search(r'^version = "([^"]+)"', text, re.M).group(1)
 
 
@@ -86,51 +82,6 @@ def version_key(ver: str) -> tuple:
     return (*map(int, base.split(".")), 0 if pre else 1, identifiers)
 
 
-def agent_modules() -> list[Path]:
-    """Python files the agent CLI and MCP server can import (relative to desktop/)."""
-    desktop = ROOT / "desktop"
-    local = {p.stem for p in desktop.glob("*.py")} | {"core", "agent"}
-
-    def resolve(name: str) -> Path | None:
-        for candidate in (desktop / (name.replace(".", "/") + ".py"), desktop / name.replace(".", "/") / "__init__.py"):
-            if candidate.is_file():
-                return candidate
-        return None
-
-    seen: set[Path] = set()
-    stack = [resolve(name) for name in AGENT_ENTRY_POINTS]
-    while stack:
-        path = stack.pop()
-        if path is None or path in seen:
-            continue
-        seen.add(path)
-        package = path.parent.relative_to(desktop).as_posix().replace("/", ".")
-        package = "" if package == "." else package
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            names: list[str] = []
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                base = node.module or ""
-                if node.level:
-                    parts = package.split(".") if package else []
-                    parts = parts[: len(parts) - (node.level - 1)] if node.level > 1 else parts
-                    base = ".".join([*parts, base] if base else parts)
-                names = [base] + [f"{base}.{alias.name}" if base else alias.name for alias in node.names]
-            for name in names:
-                if name and name.split(".")[0] in local:
-                    stack.append(resolve(name))
-    # Packages need their __init__ files.
-    for path in list(seen):
-        parent = path.parent
-        while parent != desktop:
-            init = parent / "__init__.py"
-            if init.is_file():
-                seen.add(init)
-            parent = parent.parent
-    return sorted(path.relative_to(desktop) for path in seen)
-
-
 def render_icons(destination: Path) -> None:
     """The Reze app icon: the full logo, and from 48 px down the version with
     thicker strokes that stays legible; plus the symbolic (monochrome) icon."""
@@ -149,43 +100,23 @@ def render_icons(destination: Path) -> None:
                         "--output", str(target), str(small if size <= 48 else svg)], check=True)
 
 
-def stage(out: Path, kind: str, gtk: Path, engine: Path, exec_name: str = "reze") -> Path:
+def stage(out: Path, kind: str, app: Path, exec_name: str = "reze") -> Path:
     ver = version()
     usr = out / "usr"
     lib = usr / "lib/reze"
     if out.exists():
         shutil.rmtree(out)
-    lib.mkdir(parents=True)
-    # The app is `bin/reze` (system monitors list it as "reze"); the old
-    # path stays a link for one release, for scripts that ran it directly.
-    (lib / "bin").mkdir()
-    shutil.copy2(gtk, lib / "bin/reze")
-    (lib / "supermd-linux").symlink_to("bin/reze")
-    shutil.copy2(engine, lib / "smd-engine")
-    for name in ("reze", "reze-agent"):
-        shutil.copy2(FILES / name, lib / name)
-        (lib / name).chmod(0o755)
-    shutil.copyfile(ROOT / "smd-core/fonts/Manrope.ttf", lib / "Manrope.ttf")
-    shutil.copyfile(ROOT / "smd-core/fonts/JetBrainsMono.ttf", lib / "JetBrainsMono.ttf")
+    # The app is `bin/reze`, so system monitors list it as "reze".
+    (lib / "bin").mkdir(parents=True)
+    shutil.copy2(app, lib / "bin/reze")
+    (lib / "bin/reze").chmod(0o755)
     (lib / "VERSION").write_text(ver + "\n")
     (lib / "install-kind").write_text(kind + "\n")
 
-    agent = lib / "agent"
-    for relative in agent_modules():
-        target = agent / "desktop" / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / "desktop" / relative, target)
-    shutil.copytree(ROOT / "docs/skills/super-md", agent / "docs/skills/super-md",
-                    ignore=shutil.ignore_patterns("local-preferences.md", ".*"))
-    shutil.copyfile(FILES.parent / "agent-requirements.lock", agent / "requirements.lock")
-
     bin_dir = usr / "bin"
     bin_dir.mkdir()
-    for name in ("reze", "reze-agent"):
-        (bin_dir / name).symlink_to(f"../lib/reze/{name}")
-    # Super MD's command names keep working for one release after the rename.
-    (bin_dir / "super-md").symlink_to("../lib/reze/reze")
-    (bin_dir / "super-md-agent").symlink_to("../lib/reze/reze-agent")
+    for name in ("reze", "super-md"):
+        (bin_dir / name).symlink_to("../lib/reze/bin/reze")
 
     share = usr / "share"
     desktop = (FILES / f"{APP_ID}.desktop").read_text().replace("@EXEC@", exec_name).replace("@TRYEXEC@", exec_name)
@@ -217,8 +148,7 @@ def main(argv: list[str]) -> int:
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "release"
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--kind", choices=KINDS, required=True)
-    parser.add_argument("--gtk", type=Path, default=target / "reze")
-    parser.add_argument("--engine", type=Path, default=target / "smd-engine")
+    parser.add_argument("--app", type=Path, default=target / "reze")
     parser.add_argument("--exec", dest="exec_name", default="reze",
                         help="Exec= command in the desktop entry (an absolute path for per-user installs)")
     parser.add_argument("--print-version", action="store_true")
@@ -226,10 +156,9 @@ def main(argv: list[str]) -> int:
     if args.print_version:
         print(version())
         return 0
-    for binary in (args.gtk, args.engine):
-        if not binary.is_file():
-            parser.error(f"{binary} is missing; build with cargo build --release first")
-    print(stage(args.out, args.kind, args.gtk, args.engine, args.exec_name))
+    if not args.app.is_file():
+        parser.error(f"{args.app} is missing; build with cargo build --release first")
+    print(stage(args.out, args.kind, args.app, args.exec_name))
     return 0
 
 

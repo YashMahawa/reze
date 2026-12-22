@@ -304,7 +304,10 @@ impl AgentsPage {
         if !open {
             return div().ui_row().child(button).into_any_element();
         }
-        let (title, steps) = guide.localized(&|text| crate::i18n::tr_dynamic(text));
+        let (title, mut steps) = guide.localized(&|text| crate::i18n::tr_dynamic(text));
+        // This app has no `reze agent` command line: leave out the step that
+        // runs the tunnel from a terminal.
+        steps.retain(|(_, commands)| !commands.iter().any(|command| command.starts_with("reze agent")));
         let mut body = div().flex().flex_col().gap(px(12.0)).child(div().font_weight(FontWeight(700.0)).child(title));
         for (index, (text, commands)) in steps.into_iter().enumerate() {
             let mut column = div().flex_1().flex().flex_col().gap(px(6.0)).child(text);

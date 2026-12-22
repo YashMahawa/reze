@@ -249,32 +249,21 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: desktop/macos-native -> ../../target
+          workspaces: desktop/gpui -> ../../target
           shared-key: macos-release
-      - uses: actions/setup-python@v5
-        id: python-arm64
-        with:
-          python-version: '3.12'
-      # The agent tools are frozen once per architecture; make-dmg.sh runs the
-      # x86_64 build (from this universal2 or x64 Python) under Rosetta.
-      - uses: actions/setup-python@v5
-        id: python-x64
-        with:
-          python-version: '3.12'
-          architecture: x64
       - name: Build the universal app and DMG
-        env:
-          REZE_AGENT_PYTHON: arm64:${{ steps.python-arm64.outputs.python-path }} x86_64:${{ steps.python-x64.outputs.python-path }}
         run: packaging/macos/make-dmg.sh "${{ needs.prepare.outputs.version }}" dist
       - name: Open the app from the DMG before shipping it
         run: |
           dmg="dist/Reze-${{ needs.prepare.outputs.version }}-macos-universal.dmg"
           mount=$(hdiutil attach -nobrowse -readonly "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')
-          "$mount/Reze.app/Contents/MacOS/Reze" "$PWD/examples/physics-notes.smd" --mode read 2> launch.log & pid=$!
-          for i in $(seq 1 600); do grep -q 'reze-probe shown-ms' launch.log && break; sleep 0.05; done
+          app="$mount/Reze.app/Contents/MacOS/Reze"
+          test "$("$app" --version)" = "${{ needs.prepare.outputs.version }}"
+          HOME="$RUNNER_TEMP/home" SUPERMD_NO_DESKTOP_INTEGRATION=1 "$app" "$PWD/examples/physics-notes.smd" > launch.log 2>&1 & pid=$!
+          sleep 15
+          kill -0 $pid || { cat launch.log; exit 1; }
           kill $pid; wait $pid 2>/dev/null || true
           hdiutil detach "$mount"
-          grep 'reze-probe shown-ms' launch.log
       - name: Attach the DMG to the draft
         run: gh release upload "$RELEASE_TAG" "dist/Reze-${{ needs.prepare.outputs.version }}-macos-universal.dmg" --clobber
 

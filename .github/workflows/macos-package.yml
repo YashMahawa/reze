@@ -26,22 +26,9 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: desktop/macos-native -> ../../target
+          workspaces: desktop/gpui -> ../../target
           shared-key: macos-package
-      - uses: actions/setup-python@v5
-        id: python-arm64
-        with:
-          python-version: '3.12'
-      # The agent tools are frozen once per architecture; make-dmg.sh runs the
-      # x86_64 build (from this universal2 or x64 Python) under Rosetta.
-      - uses: actions/setup-python@v5
-        id: python-x64
-        with:
-          python-version: '3.12'
-          architecture: x64
       - name: Build Reze.app and the DMG
-        env:
-          REZE_AGENT_PYTHON: arm64:${{ steps.python-arm64.outputs.python-path }} x86_64:${{ steps.python-x64.outputs.python-path }}
         run: packaging/macos/make-dmg.sh "${{ inputs.version }}" dist
       - name: Use a real Mac screen size
         # Runners start at 1024×768; screenshots should look like a MacBook Air
@@ -64,36 +51,11 @@ jobs:
           mount=$(hdiutil attach -nobrowse -readonly "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')
           app="$mount/Reze.app/Contents/MacOS/Reze"
           test -L "$mount/Applications"
-          "$app" "$PWD/examples/physics-notes.smd" --mode read 2> dist/launch.log & pid=$!
-          for i in $(seq 1 600); do grep -q 'reze-probe shown-ms' dist/launch.log && break; sleep 0.05; done
-          grep 'reze-probe shown-ms' dist/launch.log
-          sleep 4
+          HOME="$RUNNER_TEMP/home" SUPERMD_NO_DESKTOP_INTEGRATION=1 "$app" "$PWD/examples/physics-notes.smd" > dist/launch.log 2>&1 & pid=$!
+          sleep 15
           screencapture -x dist/from-dmg.png || true
+          kill -0 $pid || { cat dist/launch.log; exit 1; }
           kill $pid; wait $pid 2>/dev/null || true
-          # Two notes open as two tabs and are remembered as recent notes.
-          export REZE_CONFIG_DIR="$RUNNER_TEMP/reze-config"
-          "$app" "$PWD/examples/physics-notes.smd" "$PWD/README.md" 2> dist/tabs.log & pid=$!
-          for i in $(seq 1 600); do grep -q 'reze-probe shown-ms' dist/tabs.log && break; sleep 0.05; done
-          sleep 4
-          screencapture -x dist/tabs.png || true
-          kill $pid; wait $pid 2>/dev/null || true
-          cat "$REZE_CONFIG_DIR/native-gtk-recent.json"; echo
-          grep -q 'README.md' "$REZE_CONFIG_DIR/native-gtk-recent.json"
-          unset REZE_CONFIG_DIR
-          # The bundled engine exports a PDF of a note with maths.
-          "$mount/Reze.app/Contents/MacOS/smd-engine" export "$PWD/examples/physics-notes.smd" dist/physics.pdf
-          head -c 5 dist/physics.pdf | grep -q '%PDF-'
-          ls -l dist/physics.pdf
-          # The bundled agent CLI and its MCP server, as an AI client starts
-          # them: through the launcher, then each architecture's build.
-          resources="$mount/Reze.app/Contents/Resources"
-          ls -l "$resources/bin" "$resources/agent" | tee dist/agent-layout.txt
-          "$resources/bin/reze" --help | head -5
-          python3 packaging/macos/mcp_smoke.py "$resources/bin/reze" | tee dist/mcp-smoke.txt
-          for build in "$resources"/agent/*/reze; do
-            echo "== $build ($(lipo -archs "$build"))" | tee -a dist/mcp-smoke.txt
-            python3 packaging/macos/mcp_smoke.py arch "-$(lipo -archs "$build")" "$build" | tee -a dist/mcp-smoke.txt
-          done
           codesign --verify --strict --deep "$mount/Reze.app"
           hdiutil detach "$mount"
       - uses: actions/upload-artifact@v4
@@ -102,8 +64,4 @@ jobs:
           path: |
             dist/*.dmg
             dist/from-dmg.png
-            dist/tabs.png
             dist/launch.log
-            dist/physics.pdf
-            dist/agent-layout.txt
-            dist/mcp-smoke.txt

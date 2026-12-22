@@ -17,14 +17,14 @@ ExclusiveArch:  x86_64
 Provides:       super-md = %{version}-%{release}
 Obsoletes:      super-md < %{version}-%{release}
 
-Requires:       gtk4 >= 4.14
-Requires:       pango >= 1.50
+# Linked libraries are found by rpm; these are opened at run time.
+Requires:       libwayland-client
+Requires:       fontconfig
+Requires:       vulkan-loader
 Requires:       enchant2
-# GIO's TLS module: YouTube thumbnails and titles come over HTTPS.
-Requires:       glib-networking
 Requires:       hicolor-icon-theme
 Requires:       shared-mime-info
-Recommends:     python3 >= 3.10
+Recommends:     mesa-vulkan-drivers
 Recommends:     curl
 BuildRequires:  desktop-file-utils
 BuildRequires:  libappstream-glib
@@ -52,9 +52,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/dev.agichaos.R
 %files
 %license usr/share/licenses/reze/*
 %{_bindir}/reze
-%{_bindir}/reze-agent
 %{_bindir}/super-md
-%{_bindir}/super-md-agent
 %{_prefix}/lib/reze/
 %{_datadir}/applications/dev.agichaos.Reze.desktop
 %{_datadir}/applications/dev.supermd.SuperMD.desktop

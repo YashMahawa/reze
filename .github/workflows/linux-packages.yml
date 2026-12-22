@@ -1,10 +1,11 @@
-name: Linux packages (native GTK)
+name: Linux packages
 
-# Builds the native GTK edition's Linux packages from one set of release
-# binaries, installs each in a clean container from a locally signed
-# repository (apt, pacman, dnf) and through the one-line installer, and
-# (only when asked) publishes them to the release and to the signed apt,
-# pacman and dnf repositories on GitHub Pages:
+# Builds the Linux packages of the GPUI app from one release binary, made on
+# Ubuntu 20.04 (packaging/linux/gpui/Dockerfile: glibc 2.31), installs each
+# in a clean container from a locally signed repository (apt, pacman, dnf)
+# and through the one-line installer, and (only when asked) publishes them to
+# the release and to the signed apt, pacman and dnf repositories on GitHub
+# Pages:
 #   gh workflow run linux-packages.yml -f tag=v0.7.0 -f publish=true
 # Without publish=true the workflow builds and tests the dispatched branch
 # (the tag is only used when publishing, and must match the app version).
@@ -62,19 +63,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    # The packages use the system's GTK 4.14+ (Pango 1.50+). Ubuntu 24.04
-    # is the oldest system with it; linking against its glibc (2.39) sets
-    # the oldest distribution the packages run on. Older systems get the
-    # AppImage (job appimage), which carries its own GTK.
-    container: ubuntu:24.04
     timeout-minutes: 90
     steps:
-      - name: Install build dependencies
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends build-essential ca-certificates curl git pkg-config \
-            libgtk-4-dev libenchant-2-dev python3 librsvg2-bin dpkg-dev desktop-file-utils appstream file openssl \
-            binutils
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_REF }}
@@ -83,90 +73,45 @@ jobs:
         run: test "v$(python3 packaging/linux/stage.py --out . --kind tarball --print-version)" = "${{ inputs.tag }}"
       - name: Test the packaging scripts
         run: python3 -m unittest discover -s packaging/linux -p 'test_*.py'
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
+      - name: Build the oldest-base builder image
+        run: docker build -t reze-gpui-builder packaging/linux/gpui
+      - uses: actions/cache@v4
         with:
-          workspaces: |
-            desktop/linux-gtk -> ../../target
-            smd-core -> ../target
-          shared-key: linux-gtk-packages
-      - name: Build release binaries
+          path: |
+            .cache/cargo-registry
+            .cache/target
+          key: linux-gpui-u20-${{ hashFiles('desktop/gpui/Cargo.lock') }}
+          restore-keys: linux-gpui-u20-
+      - name: Fetch the pinned appimagetool
         run: |
-          export CARGO_TARGET_DIR="$PWD/target"
-          cargo build --locked --release --manifest-path desktop/linux-gtk/Cargo.toml
-          cargo build --locked --release --manifest-path smd-core/Cargo.toml --bin smd-engine
-      - name: The binaries need no newer glibc than the packages declare
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL_URL"
+          echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod 755 "$RUNNER_TEMP/appimagetool"
+      - name: Build the app and packages
         run: |
-          need=$(objdump -T target/release/reze target/release/smd-engine | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -n1)
-          floor=$(python3 -c 'import sys; sys.path.insert(0, "packaging/linux"); import package; print(package.MIN_GLIBC)')
-          echo "newest glibc symbol: $need; packages declare $floor"
-          test "$(printf '%s\n%s\n' "$need" "$floor" | sort -V | tail -n1)" = "$floor"
-      - name: Build packages
-        run: |
-          git config --global --add safe.directory "$PWD"
-          export CARGO_TARGET_DIR="$PWD/target" SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          for kind in tarball deb rpm-spec pkgbuild flatpak; do python3 packaging/linux/package.py "$kind" --out dist/linux; done
-          desktop-file-validate packaging/linux/files/dev.agichaos.Reze.desktop 2>&1 | grep -v '@EXEC@' || true
-          ls -la dist/linux
+          mkdir -p dist/linux .cache/cargo-registry .cache/target
+          docker run --rm -v "$PWD:/src" -w /src \
+            -v "$PWD/.cache/cargo-registry:/root/.cargo/registry" -v "$PWD/.cache/target:/target" \
+            -v "$RUNNER_TEMP/appimagetool:/usr/local/bin/appimagetool:ro" \
+            -e CARGO_TARGET_DIR=/target -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
+            reze-gpui-builder sh -ec '
+              sh packaging/linux/gpui/build.sh /tmp/bin
+              for kind in tarball deb appimage rpm-spec pkgbuild flatpak; do
+                python3 packaging/linux/package.py "$kind" --out dist/linux --app /tmp/bin/reze
+              done'
+          sudo chown -R "$USER" dist .cache
+          mkdir appimage && mv dist/linux/*.AppImage appimage/
+          ls -la dist/linux appimage
       - uses: actions/upload-artifact@v4
         with:
           name: linux-packages
           path: dist/linux
           include-hidden-files: true
           if-no-files-found: error
-
-  appimage:
-    # The AppImage carries GTK 4.14 with Pango, GLib and gdk-pixbuf
-    # (packaging/linux/bundled/build-runtime.sh), built on AlmaLinux 9: it
-    # needs only glibc 2.34, so it runs on Ubuntu 22.04, Debian 12, openSUSE
-    # Leap 15.6, RHEL 9 and everything newer. install.sh picks it where the
-    # system's GTK is older than 4.14.
-    runs-on: ubuntu-24.04
-    container: almalinux:9
-    timeout-minutes: 120
-    steps:
-      - run: dnf -y -q install git
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.SOURCE_REF }}
-      - name: Install build dependencies
-        run: DEPS_ONLY=1 sh packaging/linux/bundled/build-runtime.sh
-      - uses: actions/cache@v4
-        id: runtime
-        with:
-          path: /opt/reze-runtime
-          key: gtk-runtime-alma9-${{ hashFiles('packaging/linux/bundled/build-runtime.sh') }}
-      - name: Build the GTK runtime
-        if: steps.runtime.outputs.cache-hit != 'true'
-        run: SKIP_DEPS=1 sh packaging/linux/bundled/build-runtime.sh /opt/reze-runtime
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            desktop/linux-gtk -> ../../target
-            smd-core -> ../target
-          shared-key: linux-gtk-appimage
-      - name: Build release binaries against the bundled GTK
-        run: |
-          export CARGO_TARGET_DIR="$PWD/target" PKG_CONFIG_PATH=/opt/reze-runtime/lib/pkgconfig LD_LIBRARY_PATH=/opt/reze-runtime/lib
-          cargo build --locked --release --manifest-path desktop/linux-gtk/Cargo.toml
-          cargo build --locked --release --manifest-path smd-core/Cargo.toml --bin smd-engine
-      - name: Fetch the pinned appimagetool
-        run: |
-          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL_URL"
-          echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c -
-          chmod 755 "$RUNNER_TEMP/appimagetool"
-      - name: Build the AppImage
-        run: |
-          git config --global --add safe.directory "$PWD"
-          export CARGO_TARGET_DIR="$PWD/target" SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          python3 packaging/linux/package.py appimage --out dist/linux --tool "$RUNNER_TEMP/appimagetool" \
-            --gtk-runtime /opt/reze-runtime
-          ls -la dist/linux
       - uses: actions/upload-artifact@v4
         with:
           name: linux-appimage
-          path: dist/linux/*.AppImage
+          path: appimage/*.AppImage
           if-no-files-found: error
 
   rpm:
@@ -344,7 +289,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Built on Fedora 42; installed on every supported Fedora (40 has GTK 4.14).
+        # Built on Fedora 42; installed on every supported Fedora .
         image: ["fedora:40", "fedora:41", "fedora:42", "fedora:rawhide"]
     container: ${{ matrix.image }}
     steps:
@@ -403,12 +348,12 @@ jobs:
           ! grep -q supermd "$HOME/.config/mimeapps.list" 2>/dev/null
 
   test-appimage:
-    needs: [build, appimage]
+    needs: build
     runs-on: ubuntu-24.04
     container: debian:trixie
     steps:
       - run: |
-          apt-get update && apt-get install -y --no-install-recommends libgtk-4-1 libenchant-2-2 python3 python3-venv \
+          apt-get update && apt-get install -y --no-install-recommends libxcb1 libxkbcommon0 libxkbcommon-x11-0 python3 xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 libegl1 libfontconfig1 \
             openssl xdg-utils desktop-file-utils shared-mime-info ca-certificates curl
       - uses: actions/checkout@v4
         with:
@@ -426,14 +371,13 @@ jobs:
           openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/test.pem"
           export SUPERMD_TEST_RELEASE_KEY="$(openssl pkey -in "$RUNNER_TEMP/test.pem" -pubout -outform DER | base64 -w0)"
           python3 packaging/linux/package.py sums --dir dist --key "$RUNNER_TEMP/test.pem" --public "$SUPERMD_TEST_RELEASE_KEY"
-          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME/.codex"
-          sh packaging/linux/install.sh --from dist --appimage --agents
+          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          sh packaging/linux/install.sh --from dist --appimage
           "$HOME/.local/bin/reze" --version
-          grep -q super-md "$HOME/.codex/config.toml"
           sh packaging/linux/check-desktop.sh user
           grep -qx "Exec=$HOME/.local/bin/reze %F" "$HOME/.local/share/applications/dev.agichaos.Reze.desktop"
           # The AppImage's first start refreshes the entry but keeps the installer's wrapper.
-          APPIMAGE_EXTRACT_AND_RUN=1 timeout 60 "$HOME/.local/bin/reze" || true
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 30 "$HOME/.local/bin/reze" || true
           grep -q "$HOME/.local/lib/reze/Reze.AppImage" "$HOME/.local/share/reze/desktop-integration"
           grep -qx "Exec=$HOME/.local/bin/reze %F" "$HOME/.local/share/applications/dev.agichaos.Reze.desktop"
           sh packaging/linux/install.sh --uninstall --purge
@@ -442,154 +386,73 @@ jobs:
           test ! -e "$HOME/.local/share/mime/packages/dev.agichaos.Reze.xml"
           ! ls "$HOME"/.local/share/icons/hicolor/*/apps/dev.agichaos.Reze.* 2>/dev/null
           ! grep -q supermd "$HOME/.config/mimeapps.list" 2>/dev/null
-          ! grep -q super-md "$HOME/.codex/config.toml"
       - name: A downloaded AppImage integrates itself on first start, and after an update
         run: |
           export HOME="$RUNNER_TEMP/home-appimage" APPIMAGE_EXTRACT_AND_RUN=1
           image="$HOME/Applications/Reze.AppImage"
           mkdir -p "$HOME/Applications" && cp dist/Reze-*-x86_64.AppImage "$image" && chmod 755 "$image"
-          timeout 60 "$image" || true
-          sh packaging/linux/check-desktop.sh user
+          xvfb-run -a timeout 30 "$image" || true
+          test -f "$HOME/.local/share/applications/dev.agichaos.Reze.desktop"
           grep -qx "Exec=$image %F" "$HOME/.local/share/applications/dev.agichaos.Reze.desktop"
           # A self-update replaces the file in place: the next start refreshes the entry.
           echo "$image 0.0.1" > "$HOME/.local/share/reze/desktop-integration"
           rm "$HOME/.local/share/icons/hicolor/256x256/apps/dev.agichaos.Reze.png"
-          timeout 60 "$image" || true
+          xvfb-run -a timeout 30 "$image" || true
           test -f "$HOME/.local/share/icons/hicolor/256x256/apps/dev.agichaos.Reze.png"
           grep -qx "$image $("$image" --version)" "$HOME/.local/share/reze/desktop-integration"
           "$image" desktop-integration --remove
           test ! -e "$HOME/.local/share/applications/dev.agichaos.Reze.desktop"
           ! grep -q supermd "$HOME/.config/mimeapps.list" 2>/dev/null
-      - name: An unpacked tarball integrates itself too
-        run: |
-          export HOME="$RUNNER_TEMP/home-tarball"
-          mkdir -p "$HOME/opt" && tar -xzf dist/reze-*-x86_64.tar.gz -C "$HOME/opt"
-          app=$(ls -d "$HOME"/opt/reze-*)
-          "$app/usr/bin/reze" desktop-integration
-          sh packaging/linux/check-desktop.sh user
-          grep -qx "TryExec=$app/usr/lib/reze/reze" "$HOME/.local/share/applications/dev.agichaos.Reze.desktop"
-          "$app/usr/bin/reze" desktop-integration --remove
-          test ! -e "$HOME/.local/share/applications/dev.agichaos.Reze.desktop"
-          timeout 60 "$app/usr/bin/reze" || true
-          sh packaging/linux/check-desktop.sh user
 
   test-distros:
-    # Each distribution people use, in a clean container: install.sh --check
-    # names the build that fits, that build is installed (the system
-    # package where GTK is 4.14+, else the AppImage through the installer)
-    # and Reze starts on a virtual display with a note open, fetching its
-    # YouTube thumbnail over GIO TLS (smoke-distro.sh; log and screenshot
-    # in the artifact). Systems that
-    # take the package also run the AppImage, as AppImage users there do.
-    needs: [build, rpm, appimage]
+    # The oldest distributions people use and newer ones, in clean containers:
+    # install the AppImage through the installer and start it on a virtual
+    # display with a note open (smoke-distro.sh; log and screenshot in the
+    # artifact).
+    needs: build
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: ubuntu-22.04, image: "ubuntu:22.04", family: apt, fits: appimage }
-          - { name: debian-12, image: "debian:12", family: apt, fits: appimage }
-          - { name: opensuse-leap-15.6, image: "opensuse/leap:15.6", family: zypper, fits: appimage }
-          - { name: almalinux-9, image: "almalinux:9", family: dnf, fits: appimage }
-          - { name: fedora-39, image: "fedora:39", family: dnf, fits: appimage }
-          - { name: ubuntu-24.04, image: "ubuntu:24.04", family: apt, fits: package }
-          - { name: fedora-40, image: "fedora:40", family: dnf, fits: package }
-          - { name: debian-13, image: "debian:trixie", family: apt, fits: package }
+        image: ["ubuntu:22.04", "debian:12", "ubuntu:24.04", "debian:trixie"]
     container: ${{ matrix.image }}
     steps:
-      - name: Install a virtual display, D-Bus, fonts and the desktop baseline
-        # What every desktop has and the AppImage takes from the system
-        # (package.py HOST_LIBRARIES): Mesa's GL/EGL/GLES, X11 and xcb,
-        # the Wayland client libraries, fontconfig and FreeType.
+      - name: Install a virtual display and the desktop baseline
         run: |
-          case "${{ matrix.family }}" in
-            apt) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb dbus \
-                   x11-apps python3 python3-venv fonts-dejavu-core libgl1-mesa-dri libegl1 libgles2 libgl1 \
-                   libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libx11-xcb1 libxcb-render0 libxcb-shm0 \
-                   libfontconfig1 libfreetype6 glib-networking openssl ca-certificates xdg-utils shared-mime-info \
-                   desktop-file-utils binutils ;;
-            dnf) dnf -y --setopt=strict=0 install xorg-x11-server-Xvfb dbus-daemon dbus-tools xorg-x11-apps python3 \
-                   dejavu-sans-fonts mesa-dri-drivers mesa-libEGL mesa-libGL libglvnd-gles libwayland-client \
-                   libwayland-cursor libwayland-egl libX11 libX11-xcb libxcb fontconfig freetype glib-networking \
-                   ca-certificates openssl findutils \
-                   procps-ng xdg-utils binutils ;;
-            # Leap's python3 is 3.6; package.py (which signs the test release) needs 3.7+.
-            zypper) zypper -n install --no-recommends tar gzip xorg-x11-server-Xvfb dbus-1 xwd python311 dejavu-fonts \
-                   Mesa-dri Mesa-libEGL1 Mesa-libGL1 Mesa-libGLESv2-2 libwayland-client0 libwayland-cursor0 \
-                   libwayland-egl1 libX11-6 libX11-xcb1 libxcb-render0 libxcb-shm0 fontconfig libfreetype6 glib-networking \
-                   ca-certificates openssl \
-                   xdg-utils binutils ;;
-          esac
+          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb dbus \
+            x11-apps python3 fonts-dejavu-core libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 libegl1 libgl1 \
+            libwayland-client0 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libfreetype6 openssl \
+            ca-certificates xdg-utils shared-mime-info desktop-file-utils
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_REF }}
       - uses: actions/download-artifact@v4
         with:
-          name: linux-packages
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
           name: linux-appimage
-          path: dist
-      - uses: actions/download-artifact@v4
-        if: matrix.family == 'dnf'
-        with:
-          name: linux-rpm
-          path: rpm
-      - name: install.sh --check names the ${{ matrix.fits }}
-        run: |
-          sh packaging/linux/install.sh --check | tee "$RUNNER_TEMP/check"
-          grep -q "^${{ matrix.fits }}:" "$RUNNER_TEMP/check"
-      - name: Install the system package
-        if: matrix.fits == 'package'
-        run: |
-          case "${{ matrix.family }}" in
-            apt) DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/reze_*_amd64.deb ;;
-            dnf) dnf -y install rpm/reze-*.x86_64.rpm ;;
-          esac
-          sh packaging/linux/install.sh --check | grep -q '^package:'
-      - name: Start the system package
-        if: matrix.fits == 'package'
-        run: |
-          ! ldd /usr/lib/reze/bin/reze | grep 'not found'
-          SMOKE_REQUIRE_TLS=1 SMOKE_OUT=smoke-out sh packaging/linux/smoke-distro.sh "${{ matrix.name }}-package" reze
-      - name: One-line installer (AppImage, throwaway release key)
+          path: release
+      - name: One-line installer (AppImage, throwaway release key), then start Reze
         run: |
           openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/test.pem"
           export SUPERMD_TEST_RELEASE_KEY="$(openssl pkey -in "$RUNNER_TEMP/test.pem" -pubout -outform DER | base64 -w0)"
-          mkdir release && cp dist/Reze-*-x86_64.AppImage release/
-          # Containers have no /dev/fuse (Fedora's has fusermount, so the launcher would try FUSE).
+          # Containers have no /dev/fuse.
           export APPIMAGE_EXTRACT_AND_RUN=1
-          python=$(command -v python3.11 || command -v python3)
-          "$python" packaging/linux/package.py sums --dir release --key "$RUNNER_TEMP/test.pem" --public "$SUPERMD_TEST_RELEASE_KEY"
+          python3 packaging/linux/package.py sums --dir release --key "$RUNNER_TEMP/test.pem" --public "$SUPERMD_TEST_RELEASE_KEY"
           export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
-          case "${{ matrix.fits }}" in
-            appimage) sh packaging/linux/install.sh --from release --yes --no-agents 2>&1 | tee "$RUNNER_TEMP/install.log"
-                      grep -q "too old for the Reze packages" "$RUNNER_TEMP/install.log" ;;
-            *) sh packaging/linux/install.sh --from release --appimage --yes --no-agents ;;
-          esac
-          test "$(cat "$HOME/.local/share/reze/installer/method")" = appimage
+          sh packaging/linux/install.sh --from release --appimage --yes
           "$HOME/.local/bin/reze" --version
-      - name: Start the AppImage
-        run: |
-          export HOME="$RUNNER_TEMP/home" APPIMAGE_EXTRACT_AND_RUN=1
-          (cd "$RUNNER_TEMP" && "$HOME/.local/lib/reze/Reze.AppImage" --appimage-extract >/dev/null)
-          # Enchant may come from the bundled fallback (AppRun adds it where the system has none).
-          ! LD_LIBRARY_PATH="$RUNNER_TEMP/squashfs-root/usr/lib/reze/lib/fallback" \
-            ldd "$RUNNER_TEMP/squashfs-root/usr/lib/reze/bin/reze" | grep 'not found'
-          SMOKE_REQUIRE_TLS=1 SMOKE_OUT="$GITHUB_WORKSPACE/smoke-out" sh packaging/linux/smoke-distro.sh "${{ matrix.name }}-appimage" "$HOME/.local/bin/reze"
+          SMOKE_OUT="$GITHUB_WORKSPACE/smoke-out" sh packaging/linux/smoke-distro.sh "$(echo "${{ matrix.image }}" | tr ':' '-')" "$HOME/.local/bin/reze"
           sh packaging/linux/install.sh --uninstall
           test ! -e "$HOME/.local/bin/reze"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke-${{ matrix.name }}
+          name: smoke-${{ strategy.job-index }}
           path: smoke-out
           if-no-files-found: ignore
 
   publish:
     if: inputs.publish
-    needs: [build, appimage, rpm, arch, test-deb, test-rpm, test-arch, test-appimage, test-distros]
+    needs: [build, rpm, arch, test-deb, test-rpm, test-arch, test-appimage, test-distros]
     runs-on: ubuntu-24.04
     environment: release
     permissions:

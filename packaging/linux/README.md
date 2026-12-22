@@ -1,10 +1,11 @@
-# Linux packaging (native GTK edition)
+# Linux packaging
 
 Every format installs the same tree, staged by `stage.py`:
-`/usr/bin/reze` → `/usr/lib/reze/` (app, engine, launchers, agent
-tools, skill, MCP lock) plus the desktop entry, `.reze` (and old `.smd`/`.fmd`) MIME types,
-AppStream metadata and hicolor icons. `install-kind` tells the in-app
-updater who installs updates.
+`/usr/bin/reze` → `/usr/lib/reze/bin/reze` (the GPUI app, `desktop/gpui`)
+plus the desktop entry, `.reze` (and old `.smd`/`.fmd`) MIME types, AppStream
+metadata and hicolor icons. `install-kind` tells the in-app updater who
+installs updates. There are no command-line tools: AI agents start the MCP
+server with `reze --live-mcp`.
 
 | Format | Built by | Updates |
 | --- | --- | --- |
@@ -17,28 +18,6 @@ updater who installs updates.
 | AppImage | `package.py appimage` (appimagetool 1.9.1) | in-app: download, verify the Ed25519-signed `SHA256SUMS-linux`, swap |
 | tarball | `package.py tarball` | by hand; source for the packages above |
 
-### GPUI AppImage self-update
-
-The GPUI app (`desktop/gpui`) never installs the GTK AppImage. For it to
-offer version `X.Y.Z`, the latest GitHub release (tag `vX.Y.Z`, not a draft
-or pre-release) must carry all three of:
-
-- `Reze-GPUI-X.Y.Z-x86_64.AppImage`, built with that version in
-  `desktop/gpui/Cargo.toml` (`desktop/gpui/scripts/appimage.sh`);
-- `SHA256SUMS-gpui`: `sha256sum` output listing that file name;
-- `SHA256SUMS-gpui.sig`: the raw 64-byte Ed25519 signature of
-  `SHA256SUMS-gpui`, made with the key that signs `SHA256SUMS-linux.sig`
-  (public half: `packaging/keys/update-signing.pub`).
-
-Without them the app says there is no update for this build yet. The
-release workflows do not produce these files yet.
-
-To try it with a debug build: `REZE_UPDATE_DIR` names a folder holding
-`release.json` (`tag_name`, `assets[].name`) and the three files, and
-`REZE_UPDATE_KEY` a base64 throwaway public key; set `APPIMAGE` to a scratch
-copy and `APPDIR` to the folder holding the debug binary. Release builds
-ignore the overrides.
-
 ### Rename from Super MD
 
 Until 0.7.0 beta.4 the app was called Super MD (package `super-md`, app ID `dev.supermd.SuperMD`,
@@ -47,8 +26,7 @@ command `super-md`). Reze keeps it working for one release:
 - the `reze` package declares `Provides`/`Replaces`/`Breaks` (deb),
   `provides`/`conflicts`/`replaces` (pacman) and `Provides`/`Obsoletes` (rpm)
   `super-md`, so the package manager swaps the old package out;
-- `/usr/bin/super-md` and `/usr/bin/super-md-agent` are links to `reze` and
-  `reze-agent`, so agent configs and scripts that name them keep working;
+- `/usr/bin/super-md` is a link to `reze`;
 - `dev.supermd.SuperMD.desktop` stays as a hidden alias (no file types) for
   launchers and docks pinned to it, and the AppStream data `replaces` the old ID;
 - `~/.config/super-md`, `~/.local/share/super-md` and `~/.cache/super-md` move
@@ -133,30 +111,14 @@ the launcher without starting it.
 Uninstall what the installer set up, including the repository configuration
 and its key: `curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh -s -- --uninstall`.
 
-The packages (deb, rpm, pacman, tarball) use the system's GTK and need
-GTK ≥ 4.14 and glibc ≥ 2.39: Ubuntu 24.04 (and Mint 22, Pop!_OS 24.04),
-Debian 13, Fedora 40, Arch or newer. Pango 1.50 is enough; on Pango older
-than 1.56 the bundled and imported fonts are added through fontconfig.
-
-The AppImage carries its own GTK 4.14, Pango, GLib and gdk-pixbuf, built
-on AlmaLinux 9 by `bundled/build-runtime.sh` (`package.py appimage
---gtk-runtime PREFIX` copies what the binary links and sets RUNPATH), so
-it needs only glibc ≥ 2.34: Ubuntu 22.04 (Mint 21, Pop!_OS 22.04), Debian
-12, openSUSE Leap 15.6, RHEL/Alma/Rocky 9, Fedora 39 and everything newer.
-The GPU drivers (Mesa, libglvnd), X11/Wayland client libraries, fontconfig
-and FreeType come from the system, and so do GIO's modules (glib-networking
-for HTTPS such as YouTube thumbnails, dconf), used when the system's GLib is
-not newer than the bundled one. `install.sh` checks the system's GTK
-and glibc (`install.sh --check` says which build fits) and installs the
-package where it can run, otherwise the AppImage; a package that cannot
-run is removed. What the AppImage lacks against the packages: the GL
-renderer only (no Vulkan), no GStreamer (the Lazy Sunday meow is silent),
-GTK's own dialogs in English, and on X11 no IBus/Fcitx input method
-(Wayland's text-input works).
+Every build is made on Ubuntu 20.04 (`gpui/Dockerfile`) and needs glibc 2.31:
+Ubuntu 22.04, Debian 11, RHEL 9 and newer. The app needs a Vulkan or GL
+driver. The AppImage carries fallback copies of libxkbcommon, the Vulkan
+loader and Enchant for systems without them.
 
 ## Versions and pre-releases
 
-The version comes from `desktop/linux-gtk/Cargo.toml` (SemVer, e.g.
+The version comes from `desktop/gpui/Cargo.toml` (SemVer, e.g.
 `0.7.0-beta.1`). Each format spells a pre-release so that it sorts before
 its release (`stage.py`, checked by `test_packaging.py`):
 
@@ -183,14 +145,18 @@ and dnf repositories have a single channel, so publishing a beta with
 
 ## Build locally
 
+In the builder image, from the repository root:
+
 ```sh
-export CARGO_TARGET_DIR=~/.cache/supermd-targets/target
-cargo build --release --manifest-path desktop/linux-gtk/Cargo.toml
-cargo build --release --manifest-path smd-core/Cargo.toml --bin smd-engine
-for kind in tarball deb rpm-spec pkgbuild flatpak; do packaging/linux/package.py $kind --out dist/linux; done
-packaging/linux/package.py appimage --out dist/linux --tool ~/.cache/supermd-tools/appimagetool-1.9.1-x86_64.AppImage
-packaging/linux/package.py sums --dir dist/linux --key ~/.config/super-md-release/update-signing-ed25519.pem
+docker build -t reze-gpui-builder packaging/linux/gpui
+docker run --rm -v "$PWD:/src" -w /src reze-gpui-builder sh -ec '
+  sh packaging/linux/gpui/build.sh /tmp/bin
+  for kind in tarball deb appimage rpm-spec pkgbuild flatpak; do
+    python3 packaging/linux/package.py $kind --out dist/linux --app /tmp/bin/reze
+  done'
 ```
+
+(`appimage` also needs `appimagetool` 1.9.1 on `PATH`.)
 
 ## One-line installer
 
@@ -201,8 +167,8 @@ the package: apt on Debian/Ubuntu, pacman on Arch and derivatives (the
 Fedora (`/etc/yum.repos.d/reze.repo`). It checks the repository key's
 fingerprint before trusting it. Anywhere else, or with `--appimage` /
 `--version`, it installs the AppImage in `~/.local` with a full desktop
-integration. It then sets up the MCP runtime and offers to add the skill and
-MCP server to detected agents. `--uninstall [--purge]` removes the package,
+integration. Agents are connected from the app (Settings › AI agents).
+`--uninstall [--purge]` removes the package,
 the repository configuration and key, the user desktop entries and the
 `.reze`/`.smd` defaults it set.
 

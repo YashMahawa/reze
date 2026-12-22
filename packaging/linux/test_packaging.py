@@ -29,16 +29,12 @@ class AgentBuildTools(unittest.TestCase):
 
     def test_pyinstaller_is_only_installed_from_the_hashed_lock(self):
         lock = "packaging/linux/agent-build-requirements.lock"
-        for name in (".github/workflows/release.yml", ".github/workflows/windows-native.yml",
-                     ".github/workflows/macos-package.yml", "packaging/macos/make-dmg.sh"):
+        for name in (".github/workflows/windows-native.yml",):
             for line in (self.ROOT / name).read_text().splitlines():
                 if "pip install" in line:
                     self.assertIn("--require-hashes", line, f"{name}: {line.strip()}")
                     self.assertNotRegex(line.lower(), r"\bpyinstaller\b", f"{name}: {line.strip()}")
-        builds = [(self.ROOT / name).read_text() for name in
-                  (".github/workflows/release.yml", ".github/workflows/windows-native.yml", "packaging/macos/make-dmg.sh")]
-        for text in builds:
-            self.assertIn(lock, text)
+            self.assertIn(lock, (self.ROOT / name).read_text())
 
     def test_build_lock_pins_every_package_with_hashes(self):
         lines = (HERE / "agent-build-requirements.lock").read_text().splitlines()
@@ -316,178 +312,6 @@ class AptRepository(unittest.TestCase):
         self.assertNotIn("super-md", (repo / "dists/stable/main/binary-amd64/Packages").read_text())
 
 
-class Launcher(unittest.TestCase):
-    """files/reze desktop-integration, as the AppImage and tarball run it."""
-
-    def setUp(self):
-        self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.root)
-        lib = self.root / "app/usr/lib/reze"
-        share = self.root / "app/usr/share"
-        lib.mkdir(parents=True)
-        shutil.copy2(HERE / "files/reze", lib / "reze")
-        (lib / "VERSION").write_text("9.9.9\n")
-        (lib / "install-kind").write_text("tarball\n")
-        (lib / "bin").mkdir()
-        (lib / "bin/reze").write_text("#!/bin/sh\nexit 0\n")
-        (lib / "bin/reze").chmod(0o755)
-        (share / "applications").mkdir(parents=True)
-        (share / "applications/dev.agichaos.Reze.desktop").write_text(
-            (HERE / "files/dev.agichaos.Reze.desktop").read_text().replace("@EXEC@", "reze").replace("@TRYEXEC@", "reze"))
-        (share / "applications/dev.supermd.SuperMD.desktop").write_text(
-            (HERE / "files/dev.supermd.SuperMD.desktop").read_text().replace("@EXEC@", "reze").replace("@TRYEXEC@", "reze"))
-        (share / "mime/packages").mkdir(parents=True)
-        shutil.copy2(HERE / "files/dev.agichaos.Reze.xml", share / "mime/packages")
-        for size in ("scalable", "48x48"):
-            (share / f"icons/hicolor/{size}/apps").mkdir(parents=True)
-            (share / f"icons/hicolor/{size}/apps/dev.agichaos.Reze.{'svg' if size == 'scalable' else 'png'}").write_text("x")
-        # A stand-in xdg-mime that keeps to this folder.
-        bin_dir = self.root / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "xdg-mime").write_text(
-            '#!/bin/sh\nlist="$XDG_CONFIG_HOME/mimeapps.list"\n'
-            'case "$1" in query) grep "^$3=" "$list" 2>/dev/null | cut -d= -f2 | tr -d ";" ;; '
-            'default) mkdir -p "$XDG_CONFIG_HOME"; echo "$3=$2;" >> "$list" ;; esac\n')
-        (bin_dir / "xdg-mime").chmod(0o755)
-        self.data, self.config = self.root / "data", self.root / "config"
-        self.cache = self.root / "cache"
-        self.env = {"HOME": str(self.root / "home"), "XDG_DATA_HOME": str(self.data), "XDG_CONFIG_HOME": str(self.config),
-                    "XDG_CACHE_HOME": str(self.cache), "PATH": f"{bin_dir}:/usr/bin:/bin"}
-        self.launcher = self.root / "app/usr/lib/reze/reze"
-
-    def run_launcher(self, *args, **env):
-        return subprocess.run([str(self.launcher), *args], env={**self.env, **env}, check=True,
-                              capture_output=True, text=True)
-
-    def entry(self) -> str:
-        return (self.data / "applications/dev.agichaos.Reze.desktop").read_text()
-
-    def test_launcher_is_posix_shell(self):
-        subprocess.run(["sh", "-n", str(HERE / "files/reze")], check=True)
-
-    def test_first_start_integrates_and_remove_cleans_up(self):
-        self.run_launcher()  # a GUI start of a tarball copy
-        entry = self.entry()
-        self.assertIn(f"Exec={self.launcher} %F\n", entry)
-        self.assertIn(f"TryExec={self.launcher}\n", entry)
-        self.assertIn(f"X-SuperMD-Source={self.launcher}\n", entry)
-        self.assertTrue((self.data / "mime/packages/dev.agichaos.Reze.xml").is_file())
-        self.assertTrue((self.data / "icons/hicolor/48x48/apps/dev.agichaos.Reze.png").is_file())
-        defaults = (self.config / "mimeapps.list").read_text()
-        self.assertIn("application/vnd.reze=dev.agichaos.Reze.desktop;", defaults)
-        self.assertIn("application/vnd.supermd.smd=dev.agichaos.Reze.desktop;", defaults)
-        self.assertEqual((self.data / "reze/desktop-integration").read_text(), f"{self.launcher} 9.9.9\n")
-        if shutil.which("desktop-file-validate"):
-            result = subprocess.run(["desktop-file-validate", str(self.data / "applications/dev.agichaos.Reze.desktop")],
-                                    capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.run_launcher("desktop-integration", "--remove")
-        self.assertFalse((self.data / "applications/dev.agichaos.Reze.desktop").exists())
-        self.assertFalse((self.data / "mime/packages/dev.agichaos.Reze.xml").exists())
-        self.assertFalse(list(self.data.glob("icons/hicolor/*/apps/dev.agichaos.Reze.*")))
-        self.assertNotIn("supermd", (self.config / "mimeapps.list").read_text())
-        self.assertNotIn("vnd.reze", (self.config / "mimeapps.list").read_text())
-
-    def test_an_existing_default_is_left_alone(self):
-        self.config.mkdir()
-        (self.config / "mimeapps.list").write_text("application/vnd.supermd.smd=other.desktop;\n")
-        self.run_launcher("desktop-integration")
-        self.assertEqual((self.config / "mimeapps.list").read_text(), "application/vnd.supermd.smd=other.desktop;\n"
-                         "application/vnd.reze=dev.agichaos.Reze.desktop;\n"
-                         "application/vnd.supermd.fmd=dev.agichaos.Reze.desktop;\n")
-
-    def test_appimage_keeps_the_installer_wrapper_and_quotes_paths(self):
-        image = self.root / "My Apps/Super MD.AppImage"
-        image.parent.mkdir()
-        image.write_text("")
-        self.run_launcher("desktop-integration", APPIMAGE=str(image))
-        self.assertIn(f'Exec="{image}" %F\n', self.entry())
-        # The installer's entry for the same AppImage keeps its wrapper as Exec.
-        wrapper = "/home/u/.local/bin/super-md"
-        path = self.data / "applications/dev.agichaos.Reze.desktop"
-        path.write_text(self.entry().replace(f'Exec="{image}" %F', f"Exec={wrapper} %F").replace(f"TryExec={image}", f"TryExec={wrapper}"))
-        (self.data / "reze/desktop-integration").write_text(f"{image} 0.0.1\n")  # after a self-update
-        self.run_launcher("desktop-integration", "--if-needed", APPIMAGE=str(image))
-        self.assertIn(f"Exec={wrapper} %F\n", self.entry())
-        self.assertEqual((self.data / "reze/desktop-integration").read_text(), f"{image} 9.9.9\n")
-
-    def test_remove_user_install_moves_the_home_copy_aside(self):
-        home = Path(self.env["HOME"])
-        image = home / ".local/lib/reze/Reze.AppImage"
-        image.parent.mkdir(parents=True)
-        image.write_text("")
-        self.run_launcher("desktop-integration", APPIMAGE=str(image))
-        # The app's "Use the package only" button runs this.
-        out = self.run_launcher("remove-user-install").stdout
-        self.assertIn("Moved the user install", out)
-        self.assertFalse(image.exists())
-        self.assertFalse((self.data / "applications/dev.agichaos.Reze.desktop").exists())
-        [backup] = sorted((self.data / "reze").glob("old-user-install-*"))
-        self.assertTrue((backup / ".local/lib/reze/Reze.AppImage").exists())
-        self.assertIn("no user install", self.run_launcher("remove-user-install").stdout)
-
-    def test_super_md_folders_move_to_reze_and_stay_reachable(self):
-        for base in (self.config, self.data, self.cache):
-            (base / "super-md/sub").mkdir(parents=True)
-            (base / "super-md/sub/note.json").write_text(base.name)
-        self.run_launcher("--version")
-        for base in (self.config, self.data, self.cache):
-            self.assertEqual((base / "reze/sub/note.json").read_text(), base.name)
-            self.assertTrue((base / "super-md").is_symlink())
-            self.assertEqual(os.readlink(base / "super-md"), "reze")
-            # Older tools that still use the old path read and write the same files.
-            self.assertEqual((base / "super-md/sub/note.json").read_text(), base.name)
-        self.run_launcher("--version")  # a second start changes nothing
-        self.assertEqual(os.readlink(self.config / "super-md"), "reze")
-
-    def test_both_folders_merge_without_losing_anything(self):
-        (self.config / "super-md").mkdir(parents=True)
-        (self.config / "reze").mkdir(parents=True)
-        (self.config / "super-md/native-gtk.ini").write_text("old settings")
-        (self.config / "super-md/recent.json").write_text("old recent")
-        (self.config / "reze/recent.json").write_text("new recent")
-        self.run_launcher("--version")
-        self.assertEqual((self.config / "reze/native-gtk.ini").read_text(), "old settings")
-        self.assertEqual((self.config / "reze/recent.json").read_text(), "new recent")
-        [leftovers] = (self.config / "reze").glob("super-md-leftovers-*")
-        self.assertEqual((leftovers / "recent.json").read_text(), "old recent")
-        self.assertEqual(os.readlink(self.config / "super-md"), "reze")
-
-    def test_a_fresh_start_links_the_old_name(self):
-        self.config.mkdir()
-        self.run_launcher("--version")
-        self.assertTrue((self.config / "reze").is_dir())
-        self.assertEqual(os.readlink(self.config / "super-md"), "reze")
-
-    def test_old_desktop_files_are_migrated(self):
-        # A Super MD tarball or AppImage integrated itself under the old ID.
-        (self.data / "applications").mkdir(parents=True)
-        (self.data / "mime/packages").mkdir(parents=True)
-        (self.data / "icons/hicolor/48x48/apps").mkdir(parents=True)
-        (self.data / "applications/dev.supermd.SuperMD.desktop").write_text(
-            f"[Desktop Entry]\nType=Application\nName=Super MD\nExec=x\nMimeType=application/vnd.supermd.smd;\n"
-            f"X-SuperMD-Source={self.launcher}\n")
-        (self.data / "mime/packages/dev.supermd.SuperMD.xml").write_text("<mime-info/>")
-        (self.data / "icons/hicolor/48x48/apps/dev.supermd.SuperMD.png").write_text("x")
-        self.config.mkdir()
-        (self.config / "mimeapps.list").write_text("[Default Applications]\napplication/vnd.supermd.smd=dev.supermd.SuperMD.desktop;\n")
-        self.run_launcher()
-        alias = (self.data / "applications/dev.supermd.SuperMD.desktop").read_text()
-        self.assertIn("NoDisplay=true", alias)
-        self.assertNotIn("MimeType=", alias)
-        self.assertIn(f"Exec={self.launcher} %F", alias)
-        self.assertFalse((self.data / "mime/packages/dev.supermd.SuperMD.xml").exists())
-        self.assertFalse((self.data / "icons/hicolor/48x48/apps/dev.supermd.SuperMD.png").exists())
-        self.assertIn("application/vnd.supermd.smd=dev.agichaos.Reze.desktop;", (self.config / "mimeapps.list").read_text())
-        self.run_launcher("desktop-integration", "--remove")
-        self.assertFalse((self.data / "applications/dev.supermd.SuperMD.desktop").exists())
-
-    def test_opt_out_and_agent_commands_do_not_integrate(self):
-        self.run_launcher(SUPERMD_NO_DESKTOP_INTEGRATION="1")
-        self.run_launcher("--version")
-        self.assertFalse((self.data / "applications").exists())
-
-
 FAKE_APPIMAGE = """#!/bin/sh
 # Stands in for the AppImage: unpacks its desktop files, ignores the rest.
 if [ "${1-}" = --appimage-extract ]; then
@@ -553,35 +377,11 @@ class InstallerHome(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
-    def test_check_picks_the_package_only_where_gtk_and_glibc_are_new_enough(self):
-        # No pkg-config answer: the installed library's file name decides.
-        tools = Path(self.env["PATH"].split(":")[0])
-        (tools / "pkg-config").write_text("#!/bin/sh\nexit 1\n")
-        (tools / "pkg-config").chmod(0o755)
-        glibc = {"SUPERMD_TEST_GLIBC_VERSION": "2.39"}
-        self.assertTrue(self.check(**glibc).startswith("unknown:"))
-        lib = self.system / "usr/lib/x86_64-linux-gnu"
-        lib.mkdir(parents=True)
-        (lib / "libgtk-4.so.1.600.9").write_text("")  # Ubuntu 22.04's GTK 4.6.9
-        self.assertIn("appimage: the AppImage with its own GTK fits (GTK 4.6.9 is older than 4.14.0)", self.check(**glibc))
-        (lib / "libgtk-4.so.1.1400.2").write_text("")  # and 4.14.2, the newer one counts
-        self.assertIn("package: the system packages fit (GTK 4.14.2, glibc 2.39)", self.check(**glibc))
-        # Ubuntu 24.04, Fedora 40: the packages; RHEL 9 (GTK 4.12), Debian 12 (4.8) and
-        # glibc older than the packages were built with: the AppImage.
-        for gtk, libc, fits in (("4.14.5", "2.39", "package"), ("4.20.1", "2.41", "package"),
-                                ("4.12.3", "2.34", "appimage"), ("4.8.3", "2.36", "appimage"),
-                                ("4.16.0", "2.35", "appimage")):
-            self.assertTrue(self.check(SUPERMD_TEST_GTK_VERSION=gtk, SUPERMD_TEST_GLIBC_VERSION=libc).startswith(fits + ":"),
-                            (gtk, libc))
-
-    def test_an_old_system_gets_the_appimage_and_loses_an_unusable_package(self):
-        (self.system / "usr/lib/reze").mkdir(parents=True)
-        (self.system / "usr/lib/reze/install-kind").write_text("deb\n")
-        log = self.install("--yes", SUPERMD_TEST_GTK_VERSION="4.6.9", SUPERMD_TEST_GLIBC_VERSION="2.35")
-        self.assertIn("too old for the Reze packages (GTK 4.6.9 is older than 4.14.0)", log)
-        self.assertIn("Removing the system package of Reze, which cannot run here", log)
-        self.assertEqual((self.data / "reze/installer/method").read_text(), "appimage\n")
-        self.assertTrue((self.home / ".local/lib/reze/Reze.AppImage").exists())
+    def test_check_needs_only_a_new_enough_glibc(self):
+        # Ubuntu 22.04, Debian 12 and RHEL 9 included.
+        for libc in ("2.31", "2.34", "2.35", "2.36", "2.39"):
+            self.assertTrue(self.check(SUPERMD_TEST_GLIBC_VERSION=libc).startswith("package:"), libc)
+        self.assertIn("glibc 2.28 is older than 2.31", self.check(SUPERMD_TEST_GLIBC_VERSION="2.28"))
 
     def test_a_foreign_launcher_link_is_moved_aside_not_written_through(self):
         other = self.root / "qt/super-md"

@@ -22,8 +22,8 @@ Repositories keep the newest --keep (3) versions. Signing uses the GPG
 key in $GNUPGHOME; with a passphrase, put `pinentry-mode loopback` and
 `passphrase-file` in its gpg.conf so repo-add and rpmsign can sign too.
 
-Every format installs the same tree (see stage.py). Binaries default to
-$CARGO_TARGET_DIR/release/{reze,smd-engine}.
+Every format installs the same tree (see stage.py). The app defaults to
+$CARGO_TARGET_DIR/release/reze (--app).
 """
 from __future__ import annotations
 
@@ -56,18 +56,13 @@ DESCRIPTION = (
     "with maths, diagrams and slides. It includes an MCP server and skill so AI "
     "agents (Claude, Codex, Gemini, Cursor…) can work with the notes you have open."
 )
-# The packages use the system's GTK: 4.14 or newer (gtk4-rs v4_14; Pango
-# 1.50, which GTK 4.14 needs anyway, is enough: newer Pango's font loading
-# is looked up at run time). They are built on Ubuntu 24.04, so glibc 2.39.
-# Older systems get the AppImage, which carries its own GTK (see
-# bundled/build-runtime.sh); install.sh chooses.
-MIN_GTK = "4.14"
-MIN_GLIBC = "2.39"
+# The app is built on Ubuntu 20.04 (gpui/Dockerfile), so it needs glibc 2.31:
+# Ubuntu 22.04, Debian 11, RHEL 9 and everything newer. It links xcb and
+# xkbcommon, and opens Wayland, Vulkan, fontconfig and Enchant at run time.
+MIN_GLIBC = "2.31"
 DEB_DEPENDS = (
-    f"libgtk-4-1 (>= {MIN_GTK}), libpango-1.0-0 (>= 1.50), libglib2.0-0t64 | libglib2.0-0, "
-    f"libcairo2, libgdk-pixbuf-2.0-0, libgraphene-1.0-0, libenchant-2-2, libgcc-s1, libc6 (>= {MIN_GLIBC}), "
-    # GIO's TLS module: YouTube thumbnails and titles come over HTTPS.
-    "glib-networking"
+    f"libc6 (>= {MIN_GLIBC}), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, "
+    "libwayland-client0, libfontconfig1, libvulkan1, libenchant-2-2"
 )
 SUMS = "SHA256SUMS-linux"
 
@@ -76,14 +71,12 @@ def version() -> str:
     return staging.version()
 
 
-def binaries(args) -> tuple[Path, Path]:
+def binary(args) -> Path:
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "release"
-    gtk = args.gtk or target / "reze"
-    engine = args.engine or target / "smd-engine"
-    for binary in (gtk, engine):
-        if not binary.is_file():
-            sys.exit(f"{binary} is missing; build the release binaries first")
-    return gtk, engine
+    app = args.app or target / "reze"
+    if not app.is_file():
+        sys.exit(f"{app} is missing; build the release binary first")
+    return app
 
 
 def sha256(path: Path) -> str:
@@ -122,10 +115,10 @@ exit 0
 
 
 def build_deb(args) -> Path:
-    gtk, engine = binaries(args)
+    app = binary(args)
     ver = version()
     with tempfile.TemporaryDirectory(dir=args.out) as work:
-        root = staging.stage(Path(work) / "root", "deb", gtk, engine)
+        root = staging.stage(Path(work) / "root", "deb", app)
         debian = root / "DEBIAN"
         debian.mkdir()
         control = "\n".join([
@@ -140,7 +133,7 @@ def build_deb(args) -> Path:
             f"Maintainer: {MAINTAINER}",
             f"Installed-Size: {tree_size_kib(root)}",
             f"Depends: {DEB_DEPENDS}",
-            "Recommends: python3 (>= 3.10), python3-venv, curl",
+            "Recommends: mesa-vulkan-drivers, curl",
             "Suggests: cloudflared",
             "Section: editors",
             "Priority: optional",
@@ -176,158 +169,50 @@ def wrap(text: str, width: int = 72) -> list[str]:
 # ── AppImage ────────────────────────────────────────────────────────────
 
 APPRUN = """#!/bin/sh
-# Reze AppImage entry: the same `reze` command as the packages,
-# so `Reze.AppImage agent mcp` runs the agent tools.
+# Reze AppImage entry. A system without one of these libraries gets the
+# bundled copy; one that has it keeps its own (its data and plug-ins match).
 here=$(dirname -- "$(readlink -f -- "$0")")
 export APPDIR="${APPDIR:-$here}"
-@RUNTIME@exec "$here/usr/lib/reze/reze" "$@"
-"""
-
-# With the bundled GTK: its settings schemas (the file chooser's). Only
-# this variable is set: the libraries are found through RUNPATH and the
-# image loaders next to the binary (a relocatable gdk-pixbuf), so programs
-# Reze starts see the system as it is.
-APPRUN_RUNTIME = """\
-export GSETTINGS_SCHEMA_DIR="$here/usr/lib/reze/share/glib-2.0/schemas${GSETTINGS_SCHEMA_DIR:+:$GSETTINGS_SCHEMA_DIR}"
-# HTTPS (YouTube thumbnails) uses the system's GIO modules: its TLS module
-# (glib-networking) knows the system's certificates, and dconf keeps
-# settings. A module built for an older GLib loads into this newer one;
-# one from a newer GLib might need functions this one lacks, so then none.
-for dir in /usr/lib/x86_64-linux-gnu/gio/modules /usr/lib64/gio/modules /usr/lib/gio/modules; do
-    [ -d "$dir" ] || continue
-    for glib in "${dir%/gio/modules}"/libglib-2.0.so.0.*; do
-        minor=${glib##*.so.0.}; minor=${minor%%.*}
-        case "$minor" in ''|*[!0-9]*) continue ;; esac
-        if [ $((minor / 100)) -le @GLIB_MINOR@ ]; then
-            export GIO_EXTRA_MODULES="$dir${GIO_EXTRA_MODULES:+:$GIO_EXTRA_MODULES}"
-        fi
-        break
-    done
-    break
+have=$({ /sbin/ldconfig -p || ldconfig -p; } 2>/dev/null)
+for name in @LIBRARIES@; do
+    case "$have" in
+        *"$name "*) ;;
+        *) [ -d "$here/usr/lib/reze/fallback/$name" ] &&
+            export LD_LIBRARY_PATH="$here/usr/lib/reze/fallback/$name${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
+    esac
 done
-# Spell checking uses the system's Enchant, which finds the system's
-# dictionaries; only a system without it gets the bundled copy.
-if ! { /sbin/ldconfig -p 2>/dev/null || ldconfig -p 2>/dev/null; } | grep -q 'libenchant-2\\.so\\.2 '; then
-    export LD_LIBRARY_PATH="$here/usr/lib/reze/lib/fallback${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-fi
+exec "$here/usr/lib/reze/bin/reze" "$@"
 """
 
-GLIB_FAMILY = ("libglib-2.0.so.0", "libgobject-2.0.so.0", "libgio-2.0.so.0", "libgmodule-2.0.so.0")
-
-# Bundled only as a fallback (see APPRUN_RUNTIME): the system's copy knows
-# where the system keeps its plug-ins and data.
-FALLBACK_LIBRARIES = re.compile(r"libenchant-2\.so[.0-9]*")
-
-# Libraries every desktop system has, which must come from the system: the
-# C runtime, the GPU and display stack (Mesa's drivers load the system's
-# copies, and two of one would clash), and fonts (the system's fontconfig
-# reads its own configuration). Everything else the app links is bundled.
-HOST_LIBRARIES = re.compile(
-    r"(linux-vdso|ld-linux.*|libc|libm|libdl|libpthread|librt|libutil|libresolv|libanl|libgcc_s|libstdc\+\+"
-    r"|libX11|libX11-xcb|libxcb.*|libXau|libXdmcp|libGL|libGLX|libEGL|libGLdispatch|libOpenGL|libGLESv2|libgbm|libdrm"
-    r"|libwayland-.*|libfontconfig|libfreetype|libexpat|libz|libbz2|libbrotli.*|libuuid)\.so[.0-9]*")
+# Libraries a desktop system might lack (the C runtime, X11, fontconfig and
+# the GPU drivers always come from the system).
+FALLBACK_LIBRARIES = ("libxkbcommon.so.0", "libxkbcommon-x11.so.0", "libvulkan.so.1", "libenchant-2.so.2")
 
 
-def linked_libraries(paths: list[Path], runtime: Path) -> dict[str, Path]:
-    """soname → file for everything `paths` load (ldd: the whole closure)."""
-    env = dict(os.environ, LD_LIBRARY_PATH=str(runtime / "lib"))
-    found: dict[str, Path] = {}
-    for path in paths:
-        out = subprocess.run(["ldd", str(path)], check=True, capture_output=True, text=True, env=env).stdout
-        for line in out.splitlines():
-            match = re.match(r"\s*(\S+) => (/\S+) \(", line)
-            if match:
-                found.setdefault(match.group(1), Path(match.group(2)))
-            elif "not found" in line:
-                sys.exit(f"{path}: {line.strip()}")
-    return found
-
-
-def glib_minor(runtime: Path) -> int:
-    """The bundled GLib's minor version (84 for 2.84.4), from its library name."""
-    names = [p.name for p in (runtime / "lib").glob("libglib-2.0.so.0.*")]
-    match = re.search(r"\.so\.0\.(\d+)\.", " ".join(names) + " ")
-    if not match:
-        sys.exit(f"no libglib-2.0.so.0.* in {runtime}/lib")
-    return int(match.group(1)) // 100
-
-
-def bundle_runtime(appdir: Path, runtime: Path) -> list[str]:
-    """Copy the GTK runtime the binary links (bundled/build-runtime.sh) into
-    usr/lib/reze/lib and point the binary and every library there with
-    RUNPATH. Returns the bundled sonames."""
-    reze = appdir / "usr/lib/reze"
-    libdir = reze / "lib"
-    loaders = libdir / "gdk-pixbuf-2.0/2.10.0/loaders"
-    loaders.mkdir(parents=True)
-    # SVG icons: librsvg's loader, from the build system (AlmaLinux 9).
-    svg = next((p for d in ("/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib")
-                for p in Path(d).glob("gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-svg.so")), None)
-    if svg is None:
-        sys.exit("librsvg's gdk-pixbuf loader is missing (install librsvg2)")
-    shutil.copy2(svg, loaders / svg.name)
-    binary = reze / "bin/reze"
-    libraries = linked_libraries([binary, loaders / svg.name], runtime)
-    bundled = []
-    (libdir / "fallback").mkdir()
-    for soname, source in sorted(libraries.items()):
-        if HOST_LIBRARIES.fullmatch(soname):
-            continue
-        name = f"fallback/{soname}" if FALLBACK_LIBRARIES.fullmatch(soname) else soname
-        shutil.copyfile(source.resolve(), libdir / name)
-        (libdir / name).chmod(0o755)
-        bundled.append(name)
-    patchelf = shutil.which("patchelf") or sys.exit("patchelf is required")
-    # System libraries loaded into Reze (Enchant, GIO modules) need GLib by
-    # soname and have no RUNPATH: had they loaded it first, the system's
-    # older copy would stand in for the bundled one. As direct dependencies
-    # of the binary, the bundled GLib libraries are always loaded first.
-    needed = subprocess.run([patchelf, "--print-needed", str(binary)], check=True, capture_output=True,
-                            text=True).stdout.split()
-    for soname in GLIB_FAMILY:
-        if soname in bundled and soname not in needed:
-            subprocess.run([patchelf, "--add-needed", soname, str(binary)], check=True)
-    for path, origin in ([(binary, "$ORIGIN/../lib"), (loaders / svg.name, "$ORIGIN/../../..")] +
-                         [(libdir / name, "$ORIGIN/.." if name.startswith("fallback/") else "$ORIGIN")
-                          for name in bundled]):
-        subprocess.run([patchelf, "--set-rpath", origin, str(path)], check=True)
-    # The loader cache, relative to usr/lib/reze (gdk-pixbuf finds it from
-    # /proc/self/exe: bin/../lib/gdk-pixbuf-2.0/2.10.0/loaders.cache).
-    query = subprocess.run([str(runtime / "bin/gdk-pixbuf-query-loaders"), str(loaders / svg.name)], check=True,
-                           capture_output=True, text=True, env=dict(os.environ, LD_LIBRARY_PATH=str(runtime / "lib"))).stdout
-    cache = query.replace(f'"{loaders / svg.name}"', f'"lib/gdk-pixbuf-2.0/2.10.0/loaders/{svg.name}"')
-    if "lib/gdk-pixbuf-2.0/2.10.0/loaders/" not in cache or str(appdir) in cache:
-        sys.exit("could not write the relative gdk-pixbuf loader cache")
-    (libdir / "gdk-pixbuf-2.0/2.10.0/loaders.cache").write_text(cache)
-    schemas = reze / "share/glib-2.0/schemas"
-    schemas.mkdir(parents=True)
-    for schema in sorted((runtime / "share/glib-2.0/schemas").glob("org.gtk.gtk4.*.xml")):
-        shutil.copy2(schema, schemas / schema.name)
-    subprocess.run([str(runtime / "bin/glib-compile-schemas"), str(schemas)], check=True,
-                   env=dict(os.environ, LD_LIBRARY_PATH=str(runtime / "lib")))
-    # Licences: the libraries are LGPL; their versions and sources.
-    versions = (runtime / "VERSIONS").read_text() if (runtime / "VERSIONS").is_file() else ""
-    (appdir / "usr/share/licenses/reze/BUNDLED-LIBRARIES.txt").write_text(
-        "This AppImage carries GTK 4 and the libraries below (LGPL-2.1-or-later and\n"
-        "compatible licences), built from unmodified upstream sources by\n"
-        "packaging/linux/bundled/build-runtime.sh in Reze's repository.\n\n"
-        + versions + "\nBundled files:\n" + "".join(f"  {name}\n" for name in bundled))
-    return bundled
+def bundle_fallbacks(appdir: Path, libraries: Path) -> None:
+    """Copy FALLBACK_LIBRARIES from the build system (old enough to load
+    anywhere Reze runs), one folder each."""
+    for name in FALLBACK_LIBRARIES:
+        source = libraries / name
+        if not source.is_file():
+            sys.exit(f"{source} is missing (build in packaging/linux/gpui/Dockerfile)")
+        folder = appdir / "usr/lib/reze/fallback" / name
+        folder.mkdir(parents=True)
+        shutil.copyfile(source.resolve(), folder / name)
+        (folder / name).chmod(0o755)
 
 
 def build_appimage(args) -> Path:
-    gtk, engine = binaries(args)
+    app = binary(args)
     ver = version()
     tool = args.tool or shutil.which("appimagetool")
     if not tool:
         sys.exit("appimagetool is required (see packaging/linux/README.md)")
     out = args.out / f"Reze-{ver}-x86_64.AppImage"
     with tempfile.TemporaryDirectory(dir=args.out) as work:
-        appdir = staging.stage(Path(work) / "Reze.AppDir", "appimage", gtk, engine)
-        if args.runtime_prefix:
-            bundle_runtime(appdir, args.runtime_prefix)
-        runtime = APPRUN_RUNTIME.replace("@GLIB_MINOR@", str(glib_minor(args.runtime_prefix))) if args.runtime_prefix else ""
-        (appdir / "AppRun").write_text(APPRUN.replace("@RUNTIME@", runtime))
+        appdir = staging.stage(Path(work) / "Reze.AppDir", "appimage", app)
+        bundle_fallbacks(appdir, args.libraries)
+        (appdir / "AppRun").write_text(APPRUN.replace("@LIBRARIES@", " ".join(FALLBACK_LIBRARIES)))
         (appdir / "AppRun").chmod(0o755)
         shutil.copyfile(appdir / f"usr/share/applications/{APP_ID}.desktop", appdir / f"{APP_ID}.desktop")
         shutil.copyfile(appdir / f"usr/share/icons/hicolor/256x256/apps/{APP_ID}.png", appdir / f"{APP_ID}.png")
@@ -348,13 +233,13 @@ def tarball_name(ver: str) -> str:
 
 
 def build_tarball(args) -> Path:
-    gtk, engine = binaries(args)
+    app = binary(args)
     ver = version()
     out = args.out / tarball_name(ver)
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "0")) or None
     with tempfile.TemporaryDirectory(dir=args.out) as work:
         top = Path(work) / f"reze-{ver}"
-        staging.stage(top, "tarball", gtk, engine)
+        staging.stage(top, "tarball", app)
 
         def normalise(info: tarfile.TarInfo) -> tarfile.TarInfo:
             info.uid = info.gid = 0
@@ -708,18 +593,15 @@ def main(argv: list[str]) -> int:
         if out:
             sub.add_argument("--out", type=Path, default=ROOT / "dist/linux")
         if needs_binaries:
-            sub.add_argument("--gtk", type=Path)
-            sub.add_argument("--engine", type=Path)
+            sub.add_argument("--app", type=Path, help="the release reze binary")
         return sub
 
     command("deb", needs_binaries=True)
     appimage = command("appimage", needs_binaries=True)
     appimage.add_argument("--tool", type=Path, help="appimagetool")
     appimage.add_argument("--runtime", type=Path, help="AppImage type2 runtime (otherwise appimagetool fetches it)")
-    appimage.add_argument("--gtk-runtime", dest="runtime_prefix", type=Path,
-                          help="bundle this GTK runtime (bundled/build-runtime.sh's PREFIX) for older systems")
-    command("tarball", needs_binaries=True)
-    command("rpm-spec")
+    appimage.add_argument("--libraries", type=Path, default=Path("/usr/lib/x86_64-linux-gnu"),
+                          help="where the fallback libraries are (the build system)")
     for name in ("pkgbuild", "flatpak"):
         command(name).add_argument("--sha256", help="tarball SHA-256 (default: hash dist's tarball)")
     sums = command("sums", out=False)

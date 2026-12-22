@@ -129,11 +129,9 @@ The installer adds the signed package repository for your distribution, or
 installs an AppImage in `~/.local` elsewhere. Uninstall with
 `curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh -s -- --uninstall`.
 
-The native Linux app ([0.8.0 beta.3](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.3), x86-64)
-comes as packages that use the system's GTK 4.14 or newer: Ubuntu 24.04,
-Debian 13, Fedora 40, Arch, or newer. On older systems the installer picks the
-AppImage instead, which carries its own GTK and runs on Ubuntu 22.04, Debian 12,
-Fedora 39, AlmaLinux 9, openSUSE Leap 15.6 and newer.
+The native Linux app ([0.9.0 beta.1](https://github.com/YashMahawa/reze/releases/tag/v0.9.0-beta.1), x86-64)
+needs glibc 2.31 and a Vulkan or GL driver: Ubuntu 22.04, Debian 11, Fedora,
+AlmaLinux 9, Arch, or newer.
 
 The manual steps below do what the installer does. Each first downloads the
 repository key and checks it: go on only if the second command prints
@@ -219,9 +217,9 @@ Reze installs as a new app; see the release notes.
 ### Android
 
 Download
-[`Reze-0.8.0-beta.3-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.3)
+[`Reze-0.9.0-beta.1-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/tag/v0.9.0-beta.1)
 for most phones (Android 8 or newer, ARM64), or
-`Reze-0.8.0-beta.3-armeabi-v7a-release.apk` from the same release for older
+`Reze-0.9.0-beta.1-armeabi-v7a-release.apk` from the same release for older
 32-bit ARM phones.
 
 <img src="docs/assets/readme/android-reading.webp" width="240" alt="Reze on Android: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-reading-dark.webp" width="240" alt="Reze on Android: Read mode in dark Marigold, with a callout, a display equation and a table">
@@ -229,7 +227,7 @@ for most phones (Android 8 or newer, ARM64), or
 ### Windows
 
 Download
-[`Reze-0.8.0-beta.3-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.3),
+[`Reze-0.9.0-beta.1-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v0.9.0-beta.1),
 unzip it anywhere and run `Reze.exe`, or use the installer
 `Reze-<version>-windows-x64-setup.exe` from the same release. Windows 10 or 11, x64. The app is
 native (Win32 with Direct2D and DirectWrite on the same Rust engine as Linux)
@@ -238,11 +236,10 @@ and is not code-signed yet, so SmartScreen may ask you to confirm.
 ### macOS
 
 Download
-[`Reze-0.8.0-beta.3-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/tag/v0.8.0-beta.3),
-one native app (AppKit, on the same Rust engine) for Apple silicon and Intel,
+[`Reze-0.9.0-beta.1-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/tag/v0.9.0-beta.1),
+one native app (GPUI, on the same Rust engine) for Apple silicon and Intel,
 macOS 11 or newer. Drag Reze to Applications. It is not notarized yet, so open
-it the first time with right-click → Open. The Mac app is new in 0.8.0 beta 2:
-please report anything that looks or works differently from Linux.
+it the first time with right-click → Open.
 
 The last Qt build, **0.6.34**, stays on the
 [0.6.34 release](https://github.com/YashMahawa/reze/releases/tag/v0.6.34).
@@ -254,10 +251,10 @@ see [updates](docs/UPDATES.md).
 
 | Platform | Interface | Version | Status |
 |---|---|---|---|
-| Linux x86-64 | GTK4 + Rust, Material 3 Expressive | 0.8.0 beta | Public beta |
-| Android 8+ ARM64 | Kotlin + Jetpack Compose | 0.8.0 beta | Public beta |
-| Windows 10/11 x64 | Win32 + Direct2D/DirectWrite + Rust | 0.8.0 beta | Public beta |
-| macOS 11+ (Apple silicon, Intel) | AppKit + Rust | 0.8.0 beta | Early public beta |
+| Linux x86-64 | GPUI + Rust, Material 3 Expressive | 0.9.0 beta | Public beta |
+| Android 8+ ARM64 | Kotlin + Jetpack Compose | 0.9.0 beta | Public beta |
+| Windows 10/11 x64 | Win32 + Direct2D/DirectWrite + Rust | 0.9.0 beta | Public beta |
+| macOS 11+ (Apple silicon, Intel) | GPUI + Rust | 0.9.0 beta | Early public beta |
 
 The interface is available in 20 languages.
 
@@ -312,73 +309,15 @@ styles for code, tables and callouts; see
 [Lazy Sunday cats](public/themes/lazy-sunday-cats.supermd-theme.json), or give
 the [theme authoring guide](docs/THEMING.md) to an AI.
 
-## AI agents: CLI, MCP and authoring skill
+## AI agents: MCP and authoring skill
 
-The installation includes the CLI and MCP server; a separate Python install is
-unnecessary. Linux uses `super-md`, Windows uses `super-md-cli.exe` in the
-installation directory, and macOS uses
-`/Applications/Reze.app/Contents/MacOS/super-md`.
-
-Publish the MCP server for claude.ai or ChatGPT on a free Cloudflare quick
-tunnel (or press **Get a link** in Settings → AI agents):
-
-```sh
-super-md agent mcp --quick-tunnel
-```
-
-Without `--root` the server shares the notes open in Reze; turn on Live Agent
-Access in Settings → AI agents first. Add `--root DIR` to serve a folder on disk
-instead.
-
-Install the bundled study-note skill for your agent:
-
-```sh
-super-md agent install-skill                  # Codex (default)
-super-md agent install-skill --agent claude
-super-md agent install-skill --agent cursor
-```
-
-Pass `--agent` (`codex`, `claude`, `cursor`, `gemini` or `agents`) or
-`--destination PATH`. `--replace` backs up an existing skill and keeps its local
-preferences.
-
-Create and inspect notes without opening the app:
-
-```sh
-mkdir -p ./course && printf '# Draft\n' > ./course/draft.md
-super-md agent --root ./course create notes.md --content-file draft.md
-super-md agent --root ./course read notes.md
-```
-
-Paths after `--root` are relative to that root (or absolute paths inside it).
-
-Register the stdio server with Codex, or with any client that reads JSON MCP
-configuration:
-
-```sh
-codex mcp add super-md -- super-md agent mcp --root /absolute/path/to/course --transport stdio
-```
-
-```json
-{"mcpServers":{"super-md":{"command":"super-md","args":["agent","mcp","--root","/absolute/path/to/course","--transport","stdio"]}}}
-```
-
-`super-md agent --root DIR call TOOL --arguments-json '{...}'` invokes the same
-named MCP tools from the shell. See [the full agent interface](docs/AGENT-INTERFACE.md)
-and the [skill installation guide](docs/skills/INSTALL.md).
-
-<details>
-<summary>Install only the Linux CLI</summary>
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/YashMahawa/reze/main/scripts/install-cli.py | python3
-```
-
-Installs or updates the executable in `~/.local/bin` with checksum
-verification and a backup of the previous binary. Supports `--dry-run` and
-`--prefix` when run as a script.
-
-</details>
+Turn on Live Agent Access in Settings → AI agents, then press **Add** next to
+your agent, or copy the configuration. Agents start `reze --live-mcp` and see
+only the notes open in Reze. **Get a link** publishes the same server on a free
+Cloudflare tunnel for claude.ai or ChatGPT, and the skill .zip on the same page
+teaches an agent Reze's note format. The desktop app ships no command-line
+tools; the CLI in [the agent interface](docs/AGENT-INTERFACE.md) runs from a
+source checkout (`python desktop/agent_cli.py`).
 
 ## Build and contribute
 

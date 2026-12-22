@@ -7,20 +7,18 @@ pkgbase = reze-bin
 	license = MIT
 	license = OFL-1.1
 	license = Apache-2.0
-	depends = gtk4>=4.14
-	depends = pango>=1.50
-	depends = glib2
-	depends = cairo
-	depends = gdk-pixbuf2
-	depends = graphene
-	depends = enchant
-	depends = glib-networking
+	depends = glibc>=2.31
 	depends = gcc-libs
-	depends = glibc
+	depends = libxcb
+	depends = libxkbcommon
+	depends = libxkbcommon-x11
+	depends = wayland
+	depends = fontconfig
+	depends = vulkan-icd-loader
+	depends = enchant
 	depends = hicolor-icon-theme
 	depends = shared-mime-info
-	optdepends = python: AI agent tools and MCP server (Python 3.10+)
-	optdepends = curl: in-app update checks
+	optdepends = vulkan-driver: hardware rendering
 	optdepends = cloudflared: Cloud MCP over a Cloudflare tunnel
 	provides = reze
 	provides = super-md
