@@ -167,6 +167,26 @@ fn note(p: &Palette, text: &'static str) -> Div {
     div().px(px(20.0)).pb(px(16.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(text)
 }
 
+/// A settings tile inside a rounded card. Its own square `Surface` fill
+/// would cut the card's corners (gpui clips to rectangles), so the card
+/// shows through and only the rounded hover is painted.
+pub(crate) trait InCard {
+    fn in_card(self) -> Self;
+}
+
+macro_rules! in_card {
+    ($($tile:ident),*) => {$(
+        impl InCard for gpui_material_components::$tile {
+            fn in_card(self) -> Self {
+                use gpui_material_components::{ListItemColors, ListItemStateColors, ListVariant};
+                let clear = ListItemStateColors { container: Some(gpui::transparent_black()), ..Default::default() };
+                self.variant(ListVariant::Segmented).colors(ListItemColors { normal: clear, disabled: clear, ..Default::default() })
+            }
+        }
+    )*};
+}
+in_card!(SwitchTile, ChoiceTile, SliderTile);
+
 fn card(p: &Palette, title: &str, body: impl IntoElement) -> AnyElement {
     div()
         .flex()
@@ -279,7 +299,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         .overflow_hidden()
         .bg(p.surface_low)
         .child(
-            gpui_material_components::SwitchTile::new("appearance-motion", crate::i18n::tr("Expressive motion"), crate::theme::motion_setting())
+            gpui_material_components::SwitchTile::new("appearance-motion", crate::i18n::tr("Expressive motion"), crate::theme::motion_setting()).in_card()
                 .supporting(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))
                 .on_change(move |next, window, cx| {
                     let _ = crate::theme::set_expressive(next);
@@ -333,7 +353,7 @@ fn custom_theme(p: &Palette, value: &serde_json::Value, cx: &mut Context<Workspa
         "imported".to_owned()
     };
     let weak = cx.entity().downgrade();
-    let tile = ChoiceTile::new("theme-preset", crate::i18n::tr("Theme preset"), options, SharedString::from(chosen)).on_select(move |id, window, cx| {
+    let tile = ChoiceTile::new("theme-preset", crate::i18n::tr("Theme preset"), options, SharedString::from(chosen)).in_card().on_select(move |id, window, cx| {
         let next = match id.as_ref() {
             "builtin" => serde_json::Value::Null,
             "imported" => return,
@@ -388,7 +408,7 @@ fn media_card(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let tile = |vector: bool, title: &'static str, cx: &mut Context<Workspace>| {
         let weak = cx.entity().downgrade();
         let options = Mode::CHOICES.iter().map(|(label, id)| ChoiceOption::new(*id, crate::i18n::tr(label)));
-        ChoiceTile::new(if vector { "media-diagrams" } else { "media-images" }, title, options, crate::media::mode(vector).id())
+        ChoiceTile::new(if vector { "media-diagrams" } else { "media-images" }, title, options, crate::media::mode(vector).id()).in_card()
             .on_select(move |id, window, cx| {
                 crate::media::set_mode(vector, Mode::read(&id));
                 let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
@@ -518,11 +538,11 @@ fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, sta
         .flex_col()
         .gap(px(10.0))
         .child(
-            SwitchTile::new("updates-auto-download", crate::i18n::tr("Download updates automatically"), crate::updater::auto_download())
+            SwitchTile::new("updates-auto-download", crate::i18n::tr("Download updates automatically"), crate::updater::auto_download()).in_card()
                 .on_change(move |on, _, cx| download.update(cx, |updater, cx| updater.set_auto_download(on, cx))),
         )
         .child(
-            SwitchTile::new("updates-auto-install", crate::i18n::tr("Install updates automatically"), crate::updater::auto_install())
+            SwitchTile::new("updates-auto-install", crate::i18n::tr("Install updates automatically"), crate::updater::auto_install()).in_card()
                 .on_change(move |on, _, cx| install.update(cx, |updater, cx| updater.set_auto_install(on, cx))),
         )
         .children(message.map(|message| div().child(message)));
@@ -635,7 +655,7 @@ fn language(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let mut options = vec![ChoiceOption::new("system", format!("{} ({})", tr("System"), crate::i18n::native(system)))];
     options.extend(crate::i18n::LANGUAGES.iter().map(|(code, native, _)| ChoiceOption::new(*code, *native)));
     let chosen = crate::i18n::chosen();
-    let interface = ChoiceTile::new("ui-language", tr("Interface language"), options, chosen.clone()).on_select({
+    let interface = ChoiceTile::new("ui-language", tr("Interface language"), options, chosen.clone()).in_card().on_select({
         let weak = weak.clone();
         move |code, _, cx| {
             crate::i18n::choose(&code);
@@ -654,7 +674,7 @@ fn language(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         let mut options = vec![ChoiceOption::new("", tr("Automatic"))];
         options.extend(installed.iter().map(|tag| ChoiceOption::new(tag.clone(), crate::spell::dictionary_name(tag))));
         let current = picked.first().cloned().unwrap_or_default();
-        dictionaries = dictionaries.child(ChoiceTile::new("spell-language", tr("Spell-check dictionaries"), options, current).on_select({
+        dictionaries = dictionaries.child(ChoiceTile::new("spell-language", tr("Spell-check dictionaries"), options, current).in_card().on_select({
             let weak = weak.clone();
             move |tag, _, cx| {
                 crate::spell::set_chosen(&[tag.to_string()].into_iter().filter(|tag| !tag.is_empty()).collect::<Vec<_>>());
@@ -667,7 +687,7 @@ fn language(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             let key = tag.clone();
             let weak = weak.clone();
             dictionaries = dictionaries.child(
-                SwitchTile::new(SharedString::from(format!("dictionary-{index}")), crate::spell::dictionary_name(tag), on)
+                SwitchTile::new(SharedString::from(format!("dictionary-{index}")), crate::spell::dictionary_name(tag), on).in_card()
                     .supporting(tag.clone())
                     .on_change(move |next, _, cx| {
                         let mut list = crate::spell::effective();
@@ -737,7 +757,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         ),
     );
     let weak = cx.entity().downgrade();
-    let focus = SwitchTile::new("a11y-focus", crate::i18n::tr("Strong focus rings"), crate::theme::strong_focus())
+    let focus = SwitchTile::new("a11y-focus", crate::i18n::tr("Strong focus rings"), crate::theme::strong_focus()).in_card()
         .supporting(crate::i18n::tr("A thicker, fully opaque outline around whatever the keyboard focus is on."))
         .on_change({
             let weak = weak.clone();
@@ -746,7 +766,7 @@ fn accessibility(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
                 let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
             }
         });
-    let reduce = SwitchTile::new("a11y-motion", crate::i18n::tr("Reduce motion"), !crate::theme::motion_setting())
+    let reduce = SwitchTile::new("a11y-motion", crate::i18n::tr("Reduce motion"), !crate::theme::motion_setting()).in_card()
         .supporting(crate::i18n::tr("Turns off springs, slides and fades."))
         .on_change(move |next, window, cx| {
             let _ = crate::theme::set_expressive(!next);
@@ -784,14 +804,14 @@ fn writing(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
             ChoiceOption::new("new", crate::i18n::tr("Open a new blank note")),
         ],
         crate::settings::startup(),
-    ).on_select(move |choice, window, cx| {
+    ).in_card().on_select(move |choice, window, cx| {
         let _ = crate::theme::save("startup", json!(choice.as_ref()));
         let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
     });
     use gpui_material_components::SwitchTile;
     let tile = |id: &'static str, key: &'static str, title: &'static str, about: &'static str, on: bool, cx: &mut Context<Workspace>| {
         let weak = cx.entity().downgrade();
-        SwitchTile::new(id, crate::i18n::tr(title), on)
+        SwitchTile::new(id, crate::i18n::tr(title), on).in_card()
             .supporting(crate::i18n::tr(about))
             .on_change(move |next, window, cx| {
                 crate::settings::set_flag(key, next);
@@ -956,7 +976,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
     let family = window.use_keyed_state("reading-font", cx, |window, cx| crate::font_picker::FontPicker::new(owner, palette, window, cx));
     family.update(cx, |picker, _| picker.palette = p.clone());
     let weak = cx.entity().downgrade();
-    let lock = gpui_material_components::SwitchTile::new("center-lock", crate::i18n::tr("Lock document to centre"), crate::reading::center_lock(&value))
+    let lock = gpui_material_components::SwitchTile::new("center-lock", crate::i18n::tr("Lock document to centre"), crate::reading::center_lock(&value)).in_card()
         .on_change(move |next, window, cx| {
             let _ = crate::theme::save("centerLock", json!(next));
             let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
@@ -995,7 +1015,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
     // GTK's Reading opt-in (`zoom::controls`), off by default: a wide
     // equation scrolls sideways unless chosen.
     let weak = cx.entity().downgrade();
-    let breaks = gpui_material_components::SwitchTile::new("break-equations", crate::i18n::tr("Break long equations onto lines"), crate::read::breaks_equations())
+    let breaks = gpui_material_components::SwitchTile::new("break-equations", crate::i18n::tr("Break long equations onto lines"), crate::read::breaks_equations()).in_card()
         .supporting(crate::i18n::tr("Off: an equation wider than the page scrolls sideways (Left and Right arrows when focused). On: it is broken onto lines that fit."))
         .on_change(move |next, window, cx| {
             crate::settings::set_flag(crate::read::BREAK_EQUATIONS, next);
@@ -1004,7 +1024,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
     let breaks_card = div().w_full().rounded(px(22.0)).overflow_hidden().bg(p.surface_low).child(breaks).into_any_element();
     // GTK's other Reading opt-in (`zoom::controls`, `ZoomOutReflow`).
     let weak = cx.entity().downgrade();
-    let refit = gpui_material_components::SwitchTile::new("zoom-out-reflow", crate::i18n::tr("Re-fit the page when zoomed out"), crate::zoom::refits())
+    let refit = gpui_material_components::SwitchTile::new("zoom-out-reflow", crate::i18n::tr("Re-fit the page when zoomed out"), crate::zoom::refits()).in_card()
         .supporting(crate::i18n::tr("Off: zoom magnifies the page like a PDF. On: a zoom below 100% lays the page out again at the wider width once it rests."))
         .on_change(move |next, window, cx| {
             crate::settings::set_flag(crate::zoom::REFIT, next);
@@ -1179,7 +1199,7 @@ fn setting_slider(
         state.update(cx, |slider, cx| slider.set_value(current as f32, window, cx));
     }
     let digits = if step < 1.0 { 2 } else { 0 };
-    SliderTile::new(SharedString::from(format!("setting-{key}")), title, state)
+    SliderTile::new(SharedString::from(format!("setting-{key}")), title, state).in_card()
         .format_value(move |value| {
             let value = settle_value(key, value as f64, 1.0);
             SharedString::from(format!("{value:.digits$}{suffix}"))

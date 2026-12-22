@@ -12,6 +12,7 @@ use gpui::{
     div, prelude::*, px, svg, Animation, AnimationExt, App, ClickEvent, Context, Entity, EventEmitter, FontWeight,
     IntoElement, MouseButton, SharedString, Subscription, Window,
 };
+use crate::settings_panel::InCard;
 use gpui_material_components::{ChoiceOption, ChoiceTile, SliderEvent, Slider, SliderState, SliderValue, SwitchTile};
 use serde_json::{json, Value};
 
@@ -244,7 +245,7 @@ impl Render for ExportDialog {
         }
         let pdf = (self.format == Format::Pdf).then(|| {
             let weak = cx.entity().downgrade();
-            let paper = ChoiceTile::new("export-paper", crate::i18n::tr("Page size"), PAPER.iter().map(|(key, name)| ChoiceOption::new(*key, crate::i18n::tr(name))), self.paper.clone())
+            let paper = ChoiceTile::new("export-paper", crate::i18n::tr("Page size"), PAPER.iter().map(|(key, name)| ChoiceOption::new(*key, crate::i18n::tr(name))), self.paper.clone()).in_card()
                 .on_select(move |key, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         this.paper = key.to_string();
@@ -254,7 +255,7 @@ impl Render for ExportDialog {
                 .into_any_element();
             let weak = cx.entity().downgrade();
             let font = ChoiceTile::new("export-font", crate::i18n::tr("Document font"),
-                self.fonts.iter().map(|name| ChoiceOption::new(name.clone(), name.clone())), self.family.clone())
+                self.fonts.iter().map(|name| ChoiceOption::new(name.clone(), name.clone())), self.family.clone()).in_card()
                 .on_select(move |name, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         this.family = name.to_string();
@@ -288,7 +289,7 @@ impl Render for ExportDialog {
                     .into_any_element()
             };
             let weak = cx.entity().downgrade();
-            let numbers_on = SwitchTile::new("export-page-numbers", crate::i18n::tr("Page numbers"), self.page_numbers)
+            let numbers_on = SwitchTile::new("export-page-numbers", crate::i18n::tr("Page numbers"), self.page_numbers).in_card()
                 .supporting(crate::i18n::tr("Centred in the footer of every page."))
                 .on_change(move |on, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
@@ -298,7 +299,7 @@ impl Render for ExportDialog {
                 })
                 .into_any_element();
             let weak = cx.entity().downgrade();
-            let themed = SwitchTile::new("export-themed", crate::i18n::tr("Light Material theme"), self.themed)
+            let themed = SwitchTile::new("export-themed", crate::i18n::tr("Light Material theme"), self.themed).in_card()
                 .supporting(crate::i18n::tr("Page, code and callouts tinted with the theme accent instead of plain white."))
                 .on_change(move |on, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
