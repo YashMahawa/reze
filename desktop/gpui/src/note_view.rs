@@ -379,6 +379,10 @@ pub struct NoteView {
     settings_generation: u64,
     pub find: Option<FindState>,
     caret_visible: bool,
+    /// Whether the editor has a caret at all: not until it is clicked, and
+    /// not across a change of mode. Without one the keys scroll, typing does
+    /// nothing and Live shows no markers.
+    caret_shown: bool,
     blink_epoch: usize,
     _blink: Option<Task<()>>,
     _pictures: Option<Task<()>>,
@@ -576,6 +580,8 @@ impl NoteView {
             palette,
             find: None,
             caret_visible: true,
+            // A blank note is there to be typed in.
+            caret_shown: false,
             blink_epoch: 0,
             _blink: None,
             _pictures: None,
@@ -624,6 +630,7 @@ impl NoteView {
             display: None,
             display_checked: None,
         };
+        view.caret_shown = view.text.is_empty();
         if let Some(path) = &view.path {
             view.disk = crate::note::Disk::read(path);
         }
@@ -846,6 +853,11 @@ impl NoteView {
         // top of the view being left goes to the top of the one shown.
         let place = self.reading_offset();
         self.mode = mode;
+        // The new mode starts without a caret.
+        self.caret_shown = self.text.is_empty();
+        let caret = self.caret();
+        self.selection = caret..caret;
+        self.reversed = false;
         // The pane this mode hides goes after a while (GTK: unmap).
         self.schedule_release(cx);
         if let Some(place) = place {
@@ -927,6 +939,9 @@ impl NoteView {
         let offset = self.offset_for(kind, event.position);
         // A click outside the selection moves the caret there, so Paste
         // lands where the person pointed (GTK, Qt).
+        if editor && self.editable() {
+            self.show_caret(cx);
+        }
         if editor && self.editable() && !(self.selection.start <= offset && offset <= self.selection.end) {
             self.selection = offset..offset;
         }
@@ -1406,6 +1421,27 @@ impl NoteView {
 
     pub fn caret(&self) -> usize {
         if self.reversed { self.selection.start } else { self.selection.end }
+    }
+
+    /// A selection shows where it is, with or without a caret.
+    fn has_caret(&self) -> bool {
+        self.caret_shown || !self.selection.is_empty()
+    }
+
+    /// The pointer put the caret here.
+    fn show_caret(&mut self, cx: &mut Context<Self>) {
+        self.caret_shown = true;
+        self.restart_blink(cx);
+        cx.notify();
+    }
+
+    /// Without a caret the arrows move the page: by `lines` of text.
+    fn scroll_keys(&mut self, lines: f32, cx: &mut Context<Self>) {
+        let step = self.text_size() * crate::reading::line_height() as f32;
+        let pane = if self.visible_mode() == Mode::Read { &mut self.reader } else { &mut self.editor };
+        let from = pane.scroll_target.unwrap_or(pane.scroll);
+        pane.scroll_target = Some((from + lines * step).clamp(0.0, pane.max_scroll()));
+        cx.notify();
     }
 
     pub fn selection(&self) -> Range<usize> {
@@ -2178,6 +2214,11 @@ impl NoteView {
                 }
             }
         }
+        if !self.has_caret() {
+            // Nowhere: no line shows its Markdown.
+            let nowhere = usize::MAX..usize::MAX;
+            return (nowhere.clone(), crate::live::Reveal { point: usize::MAX, line: nowhere, selection: None, found: None });
+        }
         let caret = self.caret();
         let selected = !self.selection.is_empty();
         if !selected {
@@ -2691,6 +2732,7 @@ impl NoteView {
             });
             let object = event.modifiers.shift.then(|| pane.layout.object_at(&pane.page, at)).flatten();
             if let Some(start) = pencil.or(object) {
+                self.show_caret(cx);
                 self.move_to(start, cx);
                 return;
             }
@@ -2734,6 +2776,7 @@ impl NoteView {
             }
             // Live's "Edit step Markdown": the caret goes into the deck.
             if let Some(start) = pane.layout.edit_step_at(&pane.page, at) {
+                self.show_caret(cx);
                 self.move_to(start, cx);
                 return;
             }
@@ -2826,6 +2869,7 @@ impl NoteView {
             cx.notify();
             return;
         }
+        self.show_caret(cx);
         match event.click_count {
             2 => {
                 let word = self.word_at(offset);
@@ -2947,6 +2991,7 @@ impl NoteView {
             let Some(item) = cx.read_from_primary() else { return };
             window.focus(&self.focus, cx);
             let offset = self.offset_for(kind, event.position);
+            self.show_caret(cx);
             self.move_to(offset, cx);
             self.goal_x = None;
             self.paste_item(&item, cx);
@@ -3307,6 +3352,12 @@ impl NoteView {
     // ---- Keyboard actions -------------------------------------------------
 
     fn vertical(&mut self, lines: f32, extend: bool, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            if !extend {
+                self.scroll_keys(lines, cx);
+            }
+            return;
+        }
         let caret = self.caret();
         let pane = &self.editor;
         let (x, y, h) = pane.layout.caret(&pane.page, caret);
@@ -3430,6 +3481,9 @@ impl NoteView {
         if self.wide_key(crate::page::Pan::Back, cx) || self.step_key(Some(-1), false, cx) {
             return;
         }
+        if !self.has_caret() {
+            return;
+        }
         if self.selection.is_empty() {
             self.move_to(self.neighbour(false), cx);
         } else {
@@ -3439,6 +3493,9 @@ impl NoteView {
 
     fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
         if self.wide_key(crate::page::Pan::Forward, cx) || self.step_key(Some(1), false, cx) {
+            return;
+        }
+        if !self.has_caret() {
             return;
         }
         if self.selection.is_empty() {
@@ -3457,10 +3514,16 @@ impl NoteView {
     }
 
     fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.select_to(self.neighbour(false), cx);
     }
 
     fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.select_to(self.neighbour(true), cx);
     }
 
@@ -3473,24 +3536,39 @@ impl NoteView {
     }
 
     fn word_left(&mut self, _: &WordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.move_to(self.word_neighbour(false), cx);
     }
 
     fn word_right(&mut self, _: &WordRight, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.move_to(self.word_neighbour(true), cx);
     }
 
     fn select_word_left(&mut self, _: &SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.select_to(self.word_neighbour(false), cx);
     }
 
     fn select_word_right(&mut self, _: &SelectWordRight, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.select_to(self.word_neighbour(true), cx);
     }
 
     fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
         if self.wide_key(crate::page::Pan::Start, cx) || self.step_key(None, true, cx) {
             return;
+        }
+        if !self.has_caret() {
+            return self.scroll_keys(f32::NEG_INFINITY, cx);
         }
         self.move_to(self.home_target(), cx);
     }
@@ -3507,30 +3585,51 @@ impl NoteView {
         if self.wide_key(crate::page::Pan::End, cx) || self.step_key(None, false, cx) {
             return;
         }
+        if !self.has_caret() {
+            return self.scroll_keys(f32::INFINITY, cx);
+        }
         self.move_to(self.line_end(self.caret()), cx);
     }
 
     fn select_home(&mut self, _: &SelectHome, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.select_to(self.home_target(), cx);
     }
 
     fn select_end(&mut self, _: &SelectEnd, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.select_to(self.line_end(self.caret()), cx);
     }
 
     fn doc_start(&mut self, _: &DocStart, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return self.scroll_keys(f32::NEG_INFINITY, cx);
+        }
         self.move_to(0, cx);
     }
 
     fn doc_end(&mut self, _: &DocEnd, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return self.scroll_keys(f32::INFINITY, cx);
+        }
         self.move_to(self.text.len(), cx);
     }
 
     fn select_doc_start(&mut self, _: &SelectDocStart, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.select_to(0, cx);
     }
 
     fn select_doc_end(&mut self, _: &SelectDocEnd, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_caret() {
+            return;
+        }
         self.select_to(self.text.len(), cx);
     }
 
@@ -4199,7 +4298,7 @@ impl EntityInputHandler for NoteView {
     }
 
     fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.editable() {
+        if !self.editable() || !self.has_caret() {
             return;
         }
         let range = range.map(|r| self.range_from_utf16(&r)).or(self.marked.clone()).unwrap_or(self.selection.clone());
@@ -4233,7 +4332,7 @@ impl EntityInputHandler for NoteView {
     }
 
     fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, selected: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.editable() {
+        if !self.editable() || !self.has_caret() {
             return;
         }
         let range = range.map(|r| self.range_from_utf16(&r)).or(self.marked.clone()).unwrap_or(self.selection.clone());
@@ -4502,30 +4601,34 @@ impl Render for NoteView {
             .on_action(cx.listener(Self::page_up))
             .on_action(cx.listener(Self::page_down))
             .on_action(cx.listener(Self::select_all))
-            .on_action(cx.listener(Self::backspace))
-            .on_action(cx.listener(Self::delete))
-            .on_action(cx.listener(Self::delete_word_left))
-            .on_action(cx.listener(Self::delete_word_right))
-            .on_action(cx.listener(Self::enter))
-            .on_action(cx.listener(Self::tab))
-            .on_action(cx.listener(Self::untab))
             .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(Self::cut))
-            .on_action(cx.listener(Self::paste))
+            // Editing keys need a caret to act at.
+            .when(self.has_caret(), |d| {
+                d
+                    .on_action(cx.listener(Self::backspace))
+                    .on_action(cx.listener(Self::delete))
+                    .on_action(cx.listener(Self::delete_word_left))
+                    .on_action(cx.listener(Self::delete_word_right))
+                    .on_action(cx.listener(Self::enter))
+                    .on_action(cx.listener(Self::tab))
+                    .on_action(cx.listener(Self::untab))
+                    .on_action(cx.listener(Self::cut))
+                    .on_action(cx.listener(Self::paste))
+                    .on_action(cx.listener(Self::bold))
+                    .on_action(cx.listener(Self::italic))
+                    .on_action(cx.listener(Self::inline_code))
+                    .on_action(cx.listener(Self::strike))
+                    .on_action(cx.listener(Self::link))
+                    .on_action(cx.listener(Self::heading_1))
+                    .on_action(cx.listener(Self::heading_2))
+                    .on_action(cx.listener(Self::heading_3))
+                    .on_action(cx.listener(Self::paragraph_action))
+                    .on_action(cx.listener(Self::toggle_task))
+                    .on_action(cx.listener(Self::inline_math))
+                    .on_action(cx.listener(Self::paste_plain_action))
+            })
             .on_action(cx.listener(Self::undo_action))
             .on_action(cx.listener(Self::redo_action))
-            .on_action(cx.listener(Self::bold))
-            .on_action(cx.listener(Self::italic))
-            .on_action(cx.listener(Self::inline_code))
-            .on_action(cx.listener(Self::strike))
-            .on_action(cx.listener(Self::link))
-            .on_action(cx.listener(Self::heading_1))
-            .on_action(cx.listener(Self::heading_2))
-            .on_action(cx.listener(Self::heading_3))
-            .on_action(cx.listener(Self::paragraph_action))
-            .on_action(cx.listener(Self::toggle_task))
-            .on_action(cx.listener(Self::inline_math))
-            .on_action(cx.listener(Self::paste_plain_action))
             .on_action(cx.listener(|view, _: &Tab1, _, cx| view.tab_heading(1, cx)))
             .on_action(cx.listener(|view, _: &Tab2, _, cx| view.tab_heading(2, cx)))
             .on_action(cx.listener(|view, _: &Tab3, _, cx| view.tab_heading(3, cx)))
@@ -4946,7 +5049,7 @@ impl Element for PageElement {
                 }
             }
             // Caret.
-            if kind == PaneKind::Editor && focused && pane.preview.is_none() && view.caret_visible && view.selection.is_empty() {
+            if kind == PaneKind::Editor && focused && pane.preview.is_none() && view.caret_shown && view.caret_visible && view.selection.is_empty() {
                 let (x, y, h) = layout.caret(page, view.caret());
                 let caret = Bounds::new(point(origin.x + px(x - 1.0), origin.y + px(y + h * 0.12)), size(px(2.0), px(h * 0.76)));
                 window.paint_quad(gpui::fill(caret, palette.primary).corner_radii(px(1.0)));
@@ -4992,7 +5095,7 @@ fn paint_line_numbers(view: &NoteView, page: &Page, layout: &PageLayout, origin:
     let size = view.text_size() / view.zoom * view.shown_zoom() * 0.8 * 0.92;
     let font = gpui::Font { family: crate::fonts::MONO.into(), ..gpui::font(crate::fonts::MONO) };
     let bold = gpui::Font { weight: gpui::FontWeight::SEMIBOLD, ..font.clone() };
-    let caret = view.caret();
+    let caret = if view.has_caret() { view.caret() } else { usize::MAX };
     let numbers = crate::settings::line_numbers();
     let (top, bottom) = (f32::from(bounds.top()), f32::from(bounds.bottom()));
     for index in layout.visible_items(top - f32::from(origin.y), bottom - f32::from(origin.y)) {
