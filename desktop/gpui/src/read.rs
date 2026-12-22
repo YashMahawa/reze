@@ -106,7 +106,6 @@ pub struct Context<'a> {
     pub jobs: Vec<Job>,
     preloads: Vec<Job>,
     preloading: bool,
-    measuring: bool,
     /// `<details>` sections and foldable callouts toggled against how they
     /// start (GTK's numbering: callouts from `CALLOUT_FOLDS`).
     pub toggled: std::rc::Rc<std::collections::HashSet<usize>>,
@@ -302,7 +301,6 @@ impl<'a> Context<'a> {
             jobs: Vec::new(),
             preloads: Vec::new(),
             preloading: false,
-            measuring: false,
             toggled: Default::default(),
             cells: Default::default(),
             code: Vec::new(),
@@ -325,10 +323,8 @@ impl<'a> Context<'a> {
 
     pub fn measure_step(&mut self, deck: &smd_document::StepDeck, step: usize) -> Page {
         self.preloading = true;
-        self.measuring = true;
         std::rc::Rc::make_mut(&mut self.steps).insert(0, step);
         let page = live_deck(self, deck, 0);
-        self.jobs.clear();
         self.code.clear();
         self.math.clear();
         self.image_uses.clear();
@@ -415,8 +411,7 @@ impl<'a> Context<'a> {
 
     fn picture_titled_inner(&mut self, target: &str, title: &str) -> Option<(BoxContent, (f32, f32))> {
         // Measuring off-screen steps must never initiate a network request.
-        if self.measuring && smd_portable::web_image_url(target).is_some() { return None; }
-        if let Some((png, (w, h))) = crate::youtube::card(target, title) {
+                if let Some((png, (w, h))) = crate::youtube::card(target, title) {
             // The view's zoom magnifies a card as it does every picture.
             return Some((BoxContent::Image(crate::pictures::png(&png)), (w * self.zoom, h * self.zoom)));
         }
@@ -467,7 +462,7 @@ impl<'a> Context<'a> {
             Got::Failed => None,
             Got::Missing => {
                 self.waiting = true;
-                if let Some(data) = embedded.filter(|_| !self.measuring) {
+                if let Some(data) = embedded {
                     render_cache::embed(key.path.clone(), std::sync::Arc::from(data));
                 }
                 self.jobs.push(Job::File(key));
@@ -1475,7 +1470,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     let label = format!("{} / {count}", current + 1);
     // Scratch pages have no Present action. Serializing all N steps on
     // each of N height measurements grows quadratically with deck size.
-    let source: SharedString = if builder.cx.measuring { "".into() } else { deck.to_markdown().into() };
+    let source: SharedString = if builder.cx.preloading { "".into() } else { deck.to_markdown().into() };
     let k = builder.cx.zoom;
     let head_size = f32::from(crate::theme::ui(13.0)).clamp(11.0, 18.0) * k;
     let mut room = crate::page::step_head_room(label.chars().count() as f32 * head_size * 0.62, k);
@@ -2280,12 +2275,12 @@ fn settled_math_uses_device_pixels_at_each_zoom() {
 }
 
 #[test]
-fn measuring_hidden_steps_neither_copies_the_deck_nor_submits_jobs() {
+fn measuring_hidden_steps_neither_copies_the_deck_nor_loses_their_figures() {
     let palette = Palette::resolve(&serde_json::json!({}), true);
     let mut cx = Context::new(&palette, 18.0, 1.0, None);
     let deck = smd_document::parse_steps("## One\n\nFirst\n\n## Two\n\nSecond $x$\n").unwrap();
     let page = cx.measure_step(&deck, 1);
     assert!(page.text.contains("Second"));
     assert!(page.items.iter().any(|item| matches!(&item.kind, ItemKind::StepHead(head) if head.source.is_empty())));
-    assert!(cx.take_jobs().is_empty());
+    assert!(!cx.take_jobs().is_empty());
 }

@@ -424,7 +424,7 @@ pub struct NoteView {
     /// presentation the path or save identity of the source document.
     pub presenter_owner: Option<gpui::WeakEntity<NoteView>>,
     fit_presenter: bool,
-    fitted_stage: Option<(usize, u32, u32)>,
+    fitted_stage: Option<(u32, u32)>,
     /// The last clicked deck, while it remains on screen.
     pub active_deck: Option<usize>,
     /// A drag and its release glide, with at most one neighbouring page.
@@ -2421,16 +2421,33 @@ impl NoteView {
                     card.3 = card.3.min(pane.content_width + crate::page::CARD_PAD * pane.page.k() - card.1).max(0.0);
                 }
             }
-            if self.presenter_owner.is_some() {
+            let presenting = self.presenter_owner.is_some();
+            if presenting {
                 layout.present(&pane.page, window);
-            } else if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
+            }
+            if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
                 let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
                 sizing.zoom = self.zoom;
-                sizing.column = key.breaks as f32 * self.zoom;
+                sizing.column = if key.breaks > 0 { key.breaks as f32 * self.zoom } else { width.floor().max(0.0) };
+                sizing.toggled = self.toggled.clone();
+                sizing.cells = self.cells.clone();
                 if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = container {
                     sizing.assets = Some(&document.assets);
                 }
-                pane.tracks.reserve(&pane.page, &mut layout, &mut sizing, window);
+                let stamp = {
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    (key.palette, key.media, key.cells, key.breaks).hash(&mut hasher);
+                    hasher.finish()
+                };
+                // A hidden step's figure landing lays the page out again,
+                // before its step is asked for.
+                if pane.tracks.reserve(&pane.page, &mut layout, &mut sizing, stamp, room, presenting, window) {
+                    if let Some(built) = &mut pane.built {
+                        built.pictures = Some(pictures);
+                    }
+                    watch = Some(pictures + key.web);
+                }
             } else {
                 pane.tracks = Default::default();
             }
@@ -4478,7 +4495,7 @@ impl Element for PageElement {
             let pane_width = f32::from(bounds.size.width);
             let auto_fit = view.presenter_owner.is_some() && view.fit_presenter;
             if auto_fit {
-                let stage = (view.shown_step(0), pane_width as u32, f32::from(bounds.size.height) as u32);
+                let stage = (pane_width as u32, f32::from(bounds.size.height) as u32);
                 if view.fitted_stage != Some(stage) {
                     view.fitted_stage = Some(stage);
                     view.zoom = 1.45;

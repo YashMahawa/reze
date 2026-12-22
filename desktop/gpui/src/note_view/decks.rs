@@ -9,14 +9,51 @@ pub(super) struct Tracks(HashMap<usize, Measure>);
 
 struct Measure {
     source: SharedString,
-    geometry: (u32, u32, u32),
+    /// Width, size and scale bits, and everything else the steps were
+    /// built from.
+    key: (u32, u32, u32, u64),
+    /// Every step laid out, ready to slide in without building anything.
+    steps: Vec<Step>,
     tallest: f32,
 }
 
+struct Step {
+    page: Page,
+    layout: PageLayout,
+    /// From the deck's heading to the rule above its controls.
+    height: f32,
+    /// Figures or pictures were still on their way, `landed` counted.
+    waiting: bool,
+    landed: u64,
+}
+
+fn measure(context: &mut BuildContext, deck: &smd_document::StepDeck, step: usize, width: f32, room: f32, presenting: bool, landed: u64, window: &mut Window) -> Step {
+    context.waiting = false;
+    let page = context.measure_step(deck, step);
+    let mut layout = page.layout_with_room(width, room, window, &[], Vec::new());
+    if presenting {
+        layout.present(&page, window);
+    }
+    let height = layout.items.len().checked_sub(2).map_or(0.0, |rule| layout.items[rule].y - layout.items[0].y);
+    // A sliding step is drawn on the shown card, without one of its own.
+    layout.cards.retain(|card| !matches!(page.cards.get(card.0).map(|c| &c.kind), Some(crate::page::CardKind::StepDeck { .. })));
+    Step { page, layout, height, waiting: context.waiting, landed }
+}
+
+/// The height every step of a deck is given: the tallest, never less than
+/// what has been shown.
+fn track_height(kept: f32, shown: f32, steps: impl Iterator<Item = f32>) -> f32 {
+    steps.fold(kept.max(shown), f32::max)
+}
+
 impl Tracks {
-    pub(super) fn reserve(&mut self, page: &Page, layout: &mut PageLayout, context: &mut BuildContext, window: &mut Window) {
+    /// Give every deck the height of its tallest step, so Previous and Next
+    /// never move. Whether a step is still waiting for a figure.
+    pub(super) fn reserve(&mut self, page: &Page, layout: &mut PageLayout, context: &mut BuildContext, stamp: u64, room: f32, presenting: bool, window: &mut Window) -> bool {
         let mut previous = std::mem::take(&mut self.0);
         let mut starts = HashMap::new();
+        let mut waiting = false;
+        let landed = crate::render_cache::landed() + crate::youtube::landed();
         for (index, item) in page.items.iter().enumerate() {
             if let ItemKind::StepHead(head) = &item.kind {
                 starts.insert(head.deck, (index, head));
@@ -25,29 +62,45 @@ impl Tracks {
             let Some((first, head)) = starts.remove(&nav.deck) else { continue };
             let Some(rule) = index.checked_sub(1).filter(|&i| i > first) else { continue };
             let height = layout.items[rule].y - layout.items[first].y;
-            let geometry = (layout.width.to_bits(), context.size.to_bits(), context.scale.to_bits());
-            let mut measure = previous.remove(&nav.deck)
-                .filter(|m| m.geometry == geometry && m.source == head.source)
-                .unwrap_or_else(|| {
-                    let mut tallest = height;
+            let key = (layout.width.to_bits(), context.size.to_bits(), context.scale.to_bits(), stamp);
+            let mut kept = previous.remove(&nav.deck).filter(|m| m.key == key && m.source == head.source);
+            if let Some(kept) = &mut kept {
+                // Only the steps whose figures have since landed.
+                if kept.steps.iter().any(|step| step.waiting && step.landed != landed) {
                     if let Some(deck) = smd_document::parse_steps(&head.source) {
-                        for step in 0..deck.steps.len() {
-                            if step == nav.current { continue; }
-                            let hidden = context.measure_step(&deck, step);
-                            let measured = hidden.layout(layout.width, window);
-                            if let Some(bottom) = measured.items.len().checked_sub(2) {
-                                tallest = tallest.max(measured.items[bottom].y - measured.items[0].y);
+                        for (number, step) in kept.steps.iter_mut().enumerate() {
+                            if step.waiting && step.landed != landed {
+                                *step = measure(context, &deck, number, layout.width, room, presenting, landed, window);
                             }
                         }
                     }
-                    Measure { source: head.source.clone(), geometry, tallest }
+                }
+            }
+            let mut measured = kept.unwrap_or_else(|| {
+                let steps = smd_document::parse_steps(&head.source).map_or_else(Vec::new, |deck| {
+                    (0..deck.steps.len()).map(|step| measure(context, &deck, step, layout.width, room, presenting, landed, window)).collect()
                 });
-            // A picture with previously unknown dimensions can grow the track.
-            measure.tallest = measure.tallest.max(height);
-            reserve_before(layout, rule, measure.tallest - height);
-            self.0.insert(nav.deck, measure);
+                Measure { source: head.source.clone(), key, steps, tallest: 0.0 }
+            });
+            measured.tallest = track_height(measured.tallest, height, measured.steps.iter().map(|step| step.height));
+            waiting |= measured.steps.iter().any(|step| step.waiting);
+            reserve_before(layout, rule, measured.tallest - height);
+            self.0.insert(nav.deck, measured);
         }
+        // The hidden steps' figures, drawn before they are asked for.
+        let jobs = context.take_jobs();
+        if !jobs.is_empty() {
+            crate::render_cache::submit(jobs);
+        }
+        waiting
     }
+}
+
+#[test]
+fn a_deck_is_as_tall_as_its_tallest_step_and_never_shrinks() {
+    assert_eq!(track_height(0.0, 100.0, [80.0, 300.0, 120.0].into_iter()), 300.0);
+    assert_eq!(track_height(300.0, 100.0, [80.0].into_iter()), 300.0);
+    assert_eq!(track_height(0.0, 400.0, [80.0].into_iter()), 400.0);
 }
 
 fn reserve_before(layout: &mut PageLayout, index: usize, extra: f32) {
