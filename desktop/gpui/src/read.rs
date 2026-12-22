@@ -1581,6 +1581,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         primary: palette.primary,
         muted: palette.muted,
         dot: Palette::alpha(palette.outline, 0.5),
+        on_primary: palette.on_primary,
         tonal: palette.secondary_container,
         on_tonal: palette.on_secondary_container,
         disabled: palette.text,

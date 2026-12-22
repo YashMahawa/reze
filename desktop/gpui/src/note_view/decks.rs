@@ -351,6 +351,11 @@ impl Slide {
                 crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(top - from)), shown, window, cx, wide, |_| None);
             });
         }
+        // The long pip travels with the steps.
+        if let (crate::page::Placed::StepNav(shown), ItemKind::StepNav(nav)) = (&layout.items[index].placed, &page.items[index].kind) {
+            let at = point(origin.x + px(layout.items[index].x), origin.y + px(layout.items[index].y));
+            crate::page::paint_pips(nav, shown, at, self.position, page.cards[card].fill, window);
+        }
     }
 }
 

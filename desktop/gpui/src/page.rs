@@ -124,8 +124,10 @@ pub struct StepNav {
     pub muted: Hsla,
     /// The other steps' dots.
     pub dot: Hsla,
-    /// The round Previous and Next buttons (Android's filled tonal ones),
-    /// and the ink a disabled one fades from.
+    /// The ink on Next, the filled button.
+    pub on_primary: Hsla,
+    /// Previous (Android's filled tonal button), and the ink a disabled
+    /// button fades from.
     pub tonal: Hsla,
     pub on_tonal: Hsla,
     pub disabled: Hsla,
@@ -316,7 +318,59 @@ pub struct Page {
     pub zoom: f32,
 }
 
-pub(crate) const STEP_HEIGHT: f32 = 40.0;
+pub(crate) const STEP_HEIGHT: f32 = 48.0;
+/// Next is this much wider than the round Previous: the way on leads.
+const STEP_NEXT: f32 = 1.75;
+/// A progress pip, how much longer the current one is, and the space
+/// between them.
+const PIP: f32 = 8.0;
+const PIP_LONG: f32 = 16.0;
+const PIP_GAP: f32 = 6.0;
+
+/// (x, width) of `count` pips with `active` (a fraction while a step slides)
+/// long. Their row keeps one width however far the slide has got.
+fn pips(count: usize, active: f32) -> Vec<(f32, f32)> {
+    let mut x = 0.0;
+    (0..count)
+        .map(|index| {
+            let width = PIP + PIP_LONG * (1.0 - (index as f32 - active).abs()).max(0.0);
+            let at = (x, width);
+            x += width + PIP_GAP;
+            at
+        })
+        .collect()
+}
+
+fn pips_width(count: usize) -> f32 {
+    (count as f32 * (PIP + PIP_GAP) - PIP_GAP + PIP_LONG).max(0.0)
+}
+
+#[test]
+fn the_pips_move_without_the_row_changing_width() {
+    for active in [0.0, 0.3, 1.0, 2.5, 4.0] {
+        let row = pips(5, active);
+        let (x, width) = row[4];
+        assert!((x + width - pips_width(5)).abs() < 1e-3);
+    }
+    assert_eq!(pips(3, 1.0), vec![(0.0, 8.0), (14.0, 24.0), (44.0, 8.0)]);
+}
+
+/// The progress pips part way through a slide, over the settled ones.
+pub(crate) fn paint_pips(nav: &StepNav, placed: &StepNavPlaced, at: Point<Pixels>, position: f32, under: Hsla, window: &mut Window) {
+    let Some(&(_, y, _, height, first)) = placed.dots.first() else { return };
+    let left = placed.dots.iter().map(|dot| dot.0).fold(f32::MAX, f32::min);
+    let right = placed.dots.iter().map(|dot| dot.0 + dot.2).fold(0.0, f32::max);
+    let k = height / PIP;
+    let quad = |x: f32, width: f32| Bounds::new(point(at.x + px(x), at.y + px(y)), size(px(width), px(height)));
+    window.paint_quad(gpui::fill(quad(left, right - left), under));
+    let count = placed.dots.len();
+    let active = (position - first as f32).clamp(0.0, count.saturating_sub(1) as f32);
+    for (index, (x, width)) in pips(count, active).into_iter().enumerate() {
+        let x = if crate::i18n::rtl() { right - (x + width) * k } else { left + x * k };
+        let color = if (index as f32 - active).abs() < 0.5 { nav.primary } else { nav.dot };
+        window.paint_quad(gpui::fill(quad(x, width * k), color).corner_radii(px(height / 2.0)));
+    }
+}
 
 /// The steps with a dot: nine around the current one (Android's row).
 fn dot_window(current: usize, count: usize) -> Range<usize> {
@@ -1080,25 +1134,28 @@ fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> St
     // Only the SVG export writes these; the window draws arrow icons.
     let (back, on) = if rtl { ("→", "←") } else { ("←", "→") };
     let prev = shape(back.into(), nav.on_tonal);
-    let next = shape(on.into(), nav.on_tonal);
+    let next = shape(on.into(), nav.on_primary);
     let height = STEP_HEIGHT * k;
-    let room = (width - 2.0 * height - 24.0 * k).max(0.0);
-    let left = (0.0, 0.0, height, height);
-    let right = (width - height, 0.0, height, height);
-    let (prev_rect, next_rect) = if rtl { (right, left) } else { (left, right) };
+    let wide = height * STEP_NEXT;
+    // The same room either side keeps the pips in the middle.
+    let room = (width - 2.0 * wide - 24.0 * k).max(0.0);
+    let (prev_rect, next_rect) = if rtl {
+        ((width - height, 0.0, height, height), (0.0, 0.0, wide, height))
+    } else {
+        ((0.0, 0.0, height, height), (width - wide, 0.0, wide, height))
+    };
     let mut dots = Vec::new();
     let shown = dot_window(nav.current, nav.count);
-    // 6 px dots, the current one 8, 4 px apart.
-    let total = (10.0 * shown.len() as f32 - 2.0) * k;
+    let total = pips_width(shown.len()) * k;
     let track = (nav.count > 15 && room >= 32.0 * k).then_some(((width - room) / 2.0, room));
     let counter = if track.is_some() {
         None
     } else if nav.count <= 15 && total <= room {
-        let mut x = (width - total) / 2.0;
-        for index in shown {
-            let d = k * if index == nav.current { 8.0 } else { 6.0 };
-            dots.push((if rtl { width - x - d } else { x }, (height - d) / 2.0, d, d, index));
-            x += d + 4.0 * k;
+        let start = (width - total) / 2.0;
+        let active = nav.current.saturating_sub(shown.start) as f32;
+        for (index, (x, w)) in shown.clone().zip(pips(shown.len(), active)) {
+            let (x, w) = (start + x * k, w * k);
+            dots.push((if rtl { width - x - w } else { x }, (height - PIP * k) / 2.0, w, PIP * k, index));
         }
         None
     } else {
@@ -1821,11 +1878,14 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             (Placed::StepNav(placed_nav), ItemKind::StepNav(nav)) => {
                 let rtl = crate::i18n::rtl();
                 let (back, on) = if rtl { ("icons/ArrowForward.svg", "icons/ArrowBack.svg") } else { ("icons/ArrowBack.svg", "icons/ArrowForward.svg") };
-                for (r, enabled, icon) in [(placed_nav.prev_rect, nav.current > 0, back), (placed_nav.next_rect, nav.current + 1 < nav.count, on)] {
+                for (r, enabled, icon, fill, ink) in [
+                    (placed_nav.prev_rect, nav.current > 0, back, nav.tonal, nav.on_tonal),
+                    (placed_nav.next_rect, nav.current + 1 < nav.count, on, nav.primary, nav.on_primary),
+                ] {
                     let button = Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));
-                    let (fill, ink) = if enabled { (nav.tonal, nav.on_tonal) } else { (Hsla { a: 0.12, ..nav.disabled }, Hsla { a: 0.38, ..nav.disabled }) };
+                    let (fill, ink) = if enabled { (fill, ink) } else { (Hsla { a: 0.12, ..nav.disabled }, Hsla { a: 0.38, ..nav.disabled }) };
                     window.paint_quad(gpui::fill(button, fill).corner_radii(px(r.3 / 2.0)));
-                    let side = r.2 * 0.55;
+                    let side = r.3 * 0.5;
                     let glyph = Bounds::new(point(button.origin.x + px((r.2 - side) / 2.0), button.origin.y + px((r.3 - side) / 2.0)), size(px(side), px(side)));
                     let _ = window.paint_svg(glyph, icon.into(), None, gpui::TransformationMatrix::unit(), ink, cx);
                 }

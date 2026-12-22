@@ -281,12 +281,12 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                     let _ = write!(svg, r#"<text x="{center}" y="{y}" text-anchor="middle" font-size="{}" fill="{fill}" opacity="{alpha}">{}</text>"#, nav.font_size, escape(&line.text));
                 };
                 let disabled = Hsla { a: 0.12, ..nav.disabled };
-                for (r, line, enabled) in [
-                    (layout.prev_rect, &layout.prev, nav.current > 0),
-                    (layout.next_rect, &layout.next, nav.current + 1 < nav.count),
+                for (r, line, enabled, fill, ink) in [
+                    (layout.prev_rect, &layout.prev, nav.current > 0, nav.tonal, nav.on_tonal),
+                    (layout.next_rect, &layout.next, nav.current + 1 < nav.count, nav.primary, nav.on_primary),
                 ] {
-                    rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { nav.tonal } else { disabled }, r.3 * 0.5);
-                    label(&mut svg, line, x + r.0 + r.2 / 2.0, if enabled { nav.on_tonal } else { nav.muted });
+                    rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { fill } else { disabled }, r.3 * 0.5);
+                    label(&mut svg, line, x + r.0 + r.2 / 2.0, if enabled { ink } else { nav.muted });
                 }
                 if let Some((left, width)) = layout.track {
                     let fraction = nav.current as f32 / (nav.count - 1) as f32;
