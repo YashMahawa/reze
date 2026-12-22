@@ -762,6 +762,17 @@ pub fn svg_fonts() -> &'static (Arc<usvg::fontdb::Database>, String) {
                 fonts.load_font_source(usvg::fontdb::Source::Binary(Arc::new(face)));
             }
             fonts.load_system_fonts();
+            // Figures often ask for "DejaVu Sans, Arial, sans-serif". Linux
+            // rarely has Arial and lands on Noto Sans; Windows must too.
+            #[cfg(windows)]
+            {
+                let arial: Vec<_> = fonts
+                    .faces()
+                    .filter(|face| face.families.iter().any(|(name, _)| name == "Arial"))
+                    .map(|face| face.id)
+                    .collect();
+                arial.into_iter().for_each(|id| fonts.remove_face(id));
+            }
             let pick = |fonts: &Database, generic: Family<'_>, fallbacks: &[&str]| {
                 fallbacks.iter().copied().map(Family::Name)
                     .chain(std::iter::once(generic))
