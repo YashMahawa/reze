@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use futures::channel::mpsc::{unbounded, UnboundedReceiver};
+use futures::channel::mpsc::UnboundedReceiver;
 use futures::StreamExt;
 
 /// A writer's burst of events is read as one change.
@@ -62,17 +62,16 @@ pub fn folders<'a>(folders: impl IntoIterator<Item = &'a Path>) -> Option<Change
 
 type Wanted = Vec<(std::path::PathBuf, Option<std::ffi::OsString>)>;
 
+#[cfg(target_os = "linux")]
 fn watch(wanted: Wanted) -> Option<Changes> {
-    let (sender, receiver) = unbounded();
-    #[cfg(target_os = "linux")]
+    let (sender, receiver) = futures::channel::mpsc::unbounded();
     let id = inotify::add(wanted, sender)?;
-    #[cfg(not(target_os = "linux"))]
-    let id = {
-        let _ = (wanted, sender);
-        return None;
-    };
-    #[allow(unreachable_code)]
     Some(Changes { receiver, id })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn watch(_: Wanted) -> Option<Changes> {
+    None
 }
 
 #[cfg(target_os = "linux")]
