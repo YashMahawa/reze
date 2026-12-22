@@ -702,12 +702,18 @@ internal class NativeLiveEditor(
             if (end < source.length && source[end] == ':' && (start == 0 || source[start - 1] == '\n')) want(Hidden(), end, end + 1)
             else want(Faint(look.accent, underline = true), start, end)
         }
+        var iconEnd = 0
         layout.markers.forEach { item ->
+            if (item.start < iconEnd) return@forEach
             if (sourceMode) { if (valid(item.start, item.end)) want(Faint(sourceInk(look.dark).marker), item.start, item.end) }
             else if (valid(item.start, item.end) && !revealed(item) && drawnRanges.none { item.start in it }) {
                 // A callout's `[!NOTE]` shows as its icon, as in Read and on GTK.
                 val close = if (source.startsWith("[!", item.start)) source.indexOf(']', item.start) else -1
-                if (close in item.start until item.end)
+                // With no title the brackets are marked on their own and the kind
+                // is left as text: the whole marker is the icon then too.
+                val bare = close >= item.end && source.indexOf('\n', item.start).let { it < 0 || close < it } &&
+                    source.substring(close + 1, source.indexOf('\n', close).let { if (it < 0) source.length else it }).trim(' ', '+', '-').isEmpty()
+                if (close >= item.start && (close < item.end || bare))
                 {
                     val kind = source.substring(item.start + 2, close).lowercase()
                     var after = close + 1
@@ -717,6 +723,7 @@ internal class NativeLiveEditor(
                     val name = if (source.substring(after, lineEnd).isBlank()) kind.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) } else null
                     var end = maxOf(item.end, after)
                     if (end < source.length && source[end] == ' ') end++
+                    iconEnd = end
                     want(CalloutIcon(calloutLook(item.start).accent, kind, name, calloutHang(), ::wrapDrop), item.start, end)
                 }
                 else {
