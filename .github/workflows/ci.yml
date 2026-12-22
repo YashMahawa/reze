@@ -1,16 +1,14 @@
 name: CI
 
 # Tests what this branch ships: the shared Rust core (smd-core, smd-document),
-# the native GTK Linux app, the agent CLI and MCP server, the Android app and
-# the agent relay. Each family runs only when its sources change (every
-# family runs when this file changes), and the gate treats a family skipped
-# by its path filter as passing. The legacy Qt/web desktop (v0.6.x) is not
-# tested on this branch, and its web, Playwright and Qt test suites have been
-# removed; they live on at the v0.6.34 tag.
+# the desktop app on Linux, macOS and Windows (desktop.yml), the agent CLI and
+# MCP server, the Android app and the agent relay. Each family runs only when
+# its sources change (every family runs when this file changes), and the gate
+# treats a family skipped by its path filter as passing.
 
 on:
   push:
-    branches: [main, experimental/native-replacement]
+    branches: [main, GPUI-experimental]
   pull_request:
   workflow_dispatch:
 
@@ -33,7 +31,7 @@ jobs:
       pull-requests: read
     outputs:
       core: ${{ steps.filter.outputs.core }}
-      gtk: ${{ steps.filter.outputs.gtk }}
+      desktop: ${{ steps.filter.outputs.desktop }}
       agent: ${{ steps.filter.outputs.agent }}
       android: ${{ steps.filter.outputs.android }}
       relay: ${{ steps.filter.outputs.relay }}
@@ -48,11 +46,22 @@ jobs:
             core:
               - *ci
               - smd-core/**
-            gtk:
+            desktop:
               - *ci
+              - .github/workflows/desktop.yml
+              - .cargo/**
+              - desktop/gpui/**
+              - desktop/*.rs
+              - desktop/*.py
+              - desktop/icons/**
+              - desktop/brand/**
               - smd-core/**
-              - desktop/linux-gtk/**
-              - packaging/linux/smoke-gtk.sh
+              - public/**
+              - docs/THEMING.md
+              - docs/skills/**
+              - examples/**
+              - packaging/keys/**
+              - packaging/linux/files/**
             agent:
               - *ci
               - desktop/*.py
@@ -88,7 +97,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Every shipped version agrees (package.json, smd-core, smd-document, smd-portable, Linux, Android)
+      - name: Every shipped version agrees (package.json, smd-core, smd-document, smd-portable, desktop, Android)
         run: node scripts/release-guards.mjs versions "v$(node -p 'require("./package.json").version')"
       - name: Script tests (release guards, asset staging)
         run: node scripts/run-node-tests.mjs
@@ -135,41 +144,11 @@ jobs:
       - name: Tests (document model, LaTeX repair idempotency)
         run: cargo test --locked --manifest-path smd-core/document/Cargo.toml
 
-  gtk:
-    name: GTK app (headless)
+  desktop:
+    name: Desktop app
     needs: changes
-    if: needs.changes.outputs.gtk == 'true'
-    runs-on: ubuntu-24.04
-    # GTK 4.14+ (the packages are built on Ubuntu 24.04; this tests a newer GTK).
-    container: debian:trixie
-    timeout-minutes: 60
-    steps:
-      - name: Install build dependencies and a virtual display
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends build-essential ca-certificates curl git pkg-config \
-            libgtk-4-dev libenchant-2-dev librsvg2-bin xvfb xauth dbus-x11 fonts-dejavu-core adwaita-icon-theme
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            desktop/linux-gtk -> ../../target
-            smd-core -> ../target
-          shared-key: gtk-ci
-      - name: Clippy
-        run: CARGO_TARGET_DIR="$PWD/target" cargo clippy --locked --all-targets --manifest-path desktop/linux-gtk/Cargo.toml
-      - name: Unit tests on a virtual display
-        run: CARGO_TARGET_DIR="$PWD/target" xvfb-run -a cargo test --locked --manifest-path desktop/linux-gtk/Cargo.toml
-      - name: Build the app and the engine
-        run: |
-          export CARGO_TARGET_DIR="$PWD/target"
-          cargo build --locked --manifest-path desktop/linux-gtk/Cargo.toml
-          cargo build --locked --manifest-path smd-core/Cargo.toml --bin smd-engine
-      - name: Smoke test, six restored maths-heavy tabs in each mode
-        run: xvfb-run -a dbus-run-session -- sh packaging/linux/smoke-gtk.sh target/debug/reze target/debug/smd-engine
+    if: needs.changes.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop.yml
 
   agent:
     name: Agent CLI and MCP server
@@ -294,7 +273,7 @@ jobs:
   gate:
     name: All tests passed
     if: always()
-    needs: [changes, guards, core, gtk, agent, relay, android]
+    needs: [changes, guards, core, desktop, agent, relay, android]
     runs-on: ubuntu-24.04
     steps:
       - name: Reject failures and cancellations (a path-filtered skip passes)

@@ -1,12 +1,12 @@
 # Platform parity
 
-Reze is one product on four platforms, each built natively, with two goals
+Reze is one product on four platforms with two apps: one desktop app for
+Linux, Windows and macOS (`desktop/gpui`) and one Android app. Two goals are
 held equal everywhere:
 
-- **Fast, with no web engine.** Every app draws with its platform's own
-  toolkit: GTK 4 on Linux, Win32 with Direct2D/DirectWrite on Windows,
-  AppKit on macOS and Jetpack Compose on Android. There is no Electron, no
-  WebView and no DOM printing; PDF export uses the Rust/Typst engine.
+- **Fast, with no web engine.** The desktop app draws on the GPU with GPUI,
+  and Android uses Jetpack Compose. There is no Electron, no WebView and no DOM
+  printing; PDF export uses the Rust/Typst engine.
 - **Material 3 Expressive design.** The same palettes (Reze red, Fuchsia,
   Marigold and the others), shapes, Manrope reading type, icons (Material
   Symbols Rounded, weight 600) and motion on every platform, adapted to each
@@ -47,11 +47,11 @@ block references and the reading-time count.
 | Python cells (NumPy, Matplotlib) | ✓ system Python | ✓ system Python | ✓ bundled Python, packages on demand | ✓ system Python |
 | Spelling and basic grammar | ✓ | ✓ | ✓ | ✓ |
 | Typewriter scrolling (Source and Live) | ✓ | ✓ | ✓ | ✓ |
-| Screen reader support | ✓ (GTK) | ✓ (UI Automation) | ✓ (TalkBack) | ✓ (VoiceOver) |
+| Screen reader support | ◐ (AccessKit) | ◐ (AccessKit) | ✓ (TalkBack) | ◐ (AccessKit) |
 | AI agents (MCP) | ✓ | ✓ | ✓ | ✓ |
 
-macOS is the newest app and is catching up; the next release waits for it
-to reach the same rows as Linux and Windows.
+Since 0.9 the three desktop columns are one app. Its interface is new in 0.9
+and has not been checked on every screen of every system.
 
 ## Honest platform differences
 
@@ -62,19 +62,14 @@ to reach the same rows as Linux and Windows.
   then work offline. Android builds are checked against SHA-256 digests the
   app pins. Desktop uses the Python or virtual environment you choose.
 - **Changed files.** Every app reloads a note another program changed when
-  it has no unsaved edits. With unsaved edits, Linux, macOS and Android stop
-  autosaving that tab and ask: keep yours (the disk version is kept as a
-  copy) or reload from disk (your edits are kept as a recovered copy).
-  Windows warns once and keeps your edits.
+  it has no unsaved edits, and asks before overwriting when it has.
 - **Windows and tabs.** Desktop tabs drag between windows and detach into new
   ones. Android opens a new window as its own task; Android decides where it
   goes, and tabs do not drag between Android windows.
 
 ## How parity is checked
 
-| Platform | On every push and pull request | By hand |
+| Platform | In CI | By hand |
 |---|---|---|
-| Linux | `ci.yml`: core and GTK tests (headless) | the app on a real desktop |
-| Windows | `windows-native.yml`: build and tests on Windows | a Windows 11 VM at 1920×1080, 125% |
+| Linux, Windows, macOS | `desktop.yml` (called by `ci.yml`): tests, release build, a smoke run in every mode with screenshots | the app on a real desktop |
 | Android | `ci.yml`: unit tests and build | the x86_64 emulator |
-| macOS | `macos-native.yml`: build and tests on macOS 15 | `real-machine-probe.yml` on GitHub's macOS runners |

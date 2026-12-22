@@ -28,13 +28,12 @@ class AgentBuildTools(unittest.TestCase):
     ROOT = HERE.parent.parent
 
     def test_pyinstaller_is_only_installed_from_the_hashed_lock(self):
-        lock = "packaging/linux/agent-build-requirements.lock"
-        for name in (".github/workflows/windows-native.yml",):
-            for line in (self.ROOT / name).read_text().splitlines():
-                if "pip install" in line:
-                    self.assertIn("--require-hashes", line, f"{name}: {line.strip()}")
-                    self.assertNotRegex(line.lower(), r"\bpyinstaller\b", f"{name}: {line.strip()}")
-            self.assertIn(lock, (self.ROOT / name).read_text())
+        for workflow in (self.ROOT / ".github/workflows").glob("*.yml"):
+            for line in workflow.read_text().splitlines():
+                if "pip install" in line and "pyinstaller" in line.lower():
+                    self.fail(f"{workflow.name}: {line.strip()}")
+                if "pip install" in line and "agent-build-requirements.lock" in line:
+                    self.assertIn("--require-hashes", line, f"{workflow.name}: {line.strip()}")
 
     def test_build_lock_pins_every_package_with_hashes(self):
         lines = (HERE / "agent-build-requirements.lock").read_text().splitlines()

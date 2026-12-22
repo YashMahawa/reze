@@ -1,4 +1,12 @@
-**Beta, not a stable release.** 0.9 replaces the Linux (GTK) and macOS (AppKit) apps with one app drawn with GPUI, on the same Rust engine. Keep a backup of notes you care about, and report problems in [Issues](https://github.com/YashMahawa/reze/issues).
+**Beta, not a stable release.** 0.9 replaces the separate Linux (GTK), Windows (Win32) and macOS (AppKit) apps with one desktop app drawn with GPUI, on the same Rust engine. Keep a backup of notes you care about, and report problems in [Issues](https://github.com/YashMahawa/reze/issues).
+
+## What's new
+
+- **New desktop design.** A rail and note list down the side, two bars above the note, tabs in the window bar, grouped Settings pages and a new Export sheet.
+- **Large notes open and scroll faster.** Only what is near the screen is laid out; the rest is filled in while the app is idle. Undo keeps far less in memory.
+- **Diagram sizing.** Diagrams are sized to sit with the text around them.
+- **PDF export** runs inside the app, offline, with page size, margins, fonts and spacing in the Export sheet.
+- **Battery.** Settings › Battery sets the frame rate while the computer is saving power.
 
 ## Downloads
 
@@ -16,5 +24,8 @@
 
 ## Known gaps
 
+- The new design is not yet checked on every screen: expect rough edges in places, above all in light theme, at unusual display scales, in narrow windows, and on Windows and macOS.
+- Screen reader support in the new desktop app has not been verified.
 - macOS is ad-hoc signed and not notarized (first open needs right-click, then Open).
+- Windows builds are not code-signed, so SmartScreen may ask you to confirm.
 - Linux needs a Vulkan or GL driver.

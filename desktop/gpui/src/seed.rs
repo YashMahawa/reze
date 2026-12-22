@@ -1,4 +1,4 @@
-//! A copy of the GTK app's `desktop/linux-gtk/src/seed.rs`, so a seed accent
+//! From the 0.8 GTK app's `seed.rs`, so a seed accent
 //! gives the same Material colours on macOS. Keep the two in step.
 #![allow(dead_code)]
 

@@ -5,8 +5,7 @@ Reze is native on every platform. There is no web engine and no Qt app any more.
 | Part | Language | Folder |
 | --- | --- | --- |
 | Shared engine: Markdown model, maths, PDF export, portable notes | Rust | `smd-core/` |
-| Linux app (GTK 4) | Rust | `desktop/linux-gtk/` |
-| Windows app (Win32, Direct2D/DirectWrite) | Rust | `desktop/windows-native/` |
+| Desktop app for Linux, Windows and macOS (GPUI) | Rust | `desktop/gpui/` |
 | Android app (Jetpack Compose) | Kotlin + Rust (JNI) | `android/` |
 | Agent CLI and MCP server (`reze agent …`) | Python | `desktop/agent_*.py`, `desktop/mcp_server.py`, `desktop/core/` |
 | Agent relay server | TypeScript | `agent-relay/` |
@@ -14,15 +13,20 @@ Reze is native on every platform. There is no web engine and no Qt app any more.
 
 ## Desktop
 
-Use Rust stable. Linux needs the GTK 4 and libadwaita development packages. PDF typesetting is embedded; no external Pandoc or Typst executable is required.
+Use Rust stable (1.98 or newer). PDF typesetting is embedded; no external Pandoc or Typst executable is required. On Ubuntu the build needs:
 
 ```sh
-cargo test --release --manifest-path smd-core/Cargo.toml
-cargo build --release --manifest-path smd-core/Cargo.toml --bin smd-engine
-cargo run --release --manifest-path desktop/linux-gtk/Cargo.toml
+sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+  libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libfontconfig-dev libfreetype-dev libasound2-dev
 ```
 
-The Windows app cross-builds from Linux with `cargo build --release --target x86_64-pc-windows-gnullvm` in `desktop/windows-native/`.
+```sh
+cargo test --locked --manifest-path smd-core/Cargo.toml
+cargo test --locked --manifest-path desktop/gpui/Cargo.toml
+cargo run --release --manifest-path desktop/gpui/Cargo.toml
+```
+
+Release packages come from `packaging/linux/` (built on Ubuntu 20.04, see `packaging/linux/gpui/`), `packaging/windows/package.ps1` and `packaging/macos/make-dmg.sh`.
 
 The agent CLI uses only the standard library; the MCP server needs `desktop/requirements-agent.txt`:
 
@@ -52,7 +56,7 @@ CI publication requires distribution signing secrets or a locally signed release
 
 ## Shared components and boundaries
 
-- GTK 4 (Linux), Win32 with Direct2D/DirectWrite (Windows) and Compose Material 3 Expressive (Android) draw their own interfaces; all three read notes through the Rust engine.
+- The desktop app (GPUI) and the Android app (Compose Material 3 Expressive) draw their own interfaces; both read notes through the Rust engine.
 - Rust / Typst / MiTeX handles typeset PDF export and portable-note operations.
 - Headless CLI export never runs code implicitly.
 - Android has bundled Python 3.13, NumPy, and Matplotlib in a separate app-owned worker. Desktop uses the selected interpreter.

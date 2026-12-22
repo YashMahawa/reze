@@ -1,5 +1,8 @@
 //! Reze on GPUI: one desktop app for macOS, Linux and Windows,
 //! drawn on the GPU, on the shared Rust document engine (`smd-core`).
+//!
+//! Comments that name `linux-gtk/…` or `macos-native/…` point at the 0.8
+//! apps, whose sources are at the tag `v0.8.0-beta.3`.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 

@@ -1,7 +1,7 @@
 """Authenticated, loopback-only bridge to the current desktop reader tabs.
 
 The synchronous :class:`LiveTabClient` talks to the Reze app's agent bridge
-(desktop/linux-gtk/src/agent_bridge.rs), which serves this protocol.
+(0.8, tag v0.8.0-beta.3) served this protocol.
 """
 from __future__ import annotations
 

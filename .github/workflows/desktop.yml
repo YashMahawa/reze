@@ -1,29 +1,15 @@
-name: GPUI app
+name: Desktop app
 
-# Builds, tests and runs the GPUI desktop app (desktop/gpui) on Linux and
-# macOS: unit tests, a release build, a smoke run in every mode with
-# screenshots, and idle memory beside the GTK app's. Screenshots and
-# memory numbers are uploaded as artifacts.
+# Builds, tests and runs the desktop app (desktop/gpui) on Linux, macOS and
+# Windows: unit tests, a release build and a smoke run in every mode with
+# screenshots, uploaded as artifacts. ci.yml calls this, so a release needs
+# it to pass on the tagged commit.
 on:
-  push:
-    branches: [GPUI-experimental]
-  pull_request:
-    paths:
-      - desktop/gpui/**
-      - desktop/macos-native/src/**
-      - desktop/linux-gtk/src/svg_theme.rs
-      - desktop/windows-native/src/workspace.rs
-      - desktop/services/**
-      - smd-core/**
-      - .github/workflows/gpui-experimental.yml
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: gpui-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -77,40 +63,6 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  gtk-memory:
-    name: GTK app's idle memory, for comparison
-    runs-on: ubuntu-24.04
-    container: debian:trixie
-    timeout-minutes: 60
-    steps:
-      - name: Install build dependencies and a virtual display
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends build-essential ca-certificates curl git pkg-config \
-            libgtk-4-dev libenchant-2-dev librsvg2-bin xvfb xauth dbus-x11 fonts-dejavu-core adwaita-icon-theme imagemagick procps
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            desktop/linux-gtk -> ../../target
-            smd-core -> ../target
-          shared-key: gpui-gtk-memory
-      - name: Build the GTK app and the engine (release)
-        run: |
-          export CARGO_TARGET_DIR="$PWD/target"
-          cargo build --locked --release --manifest-path desktop/linux-gtk/Cargo.toml
-          cargo build --locked --release --manifest-path smd-core/Cargo.toml --bin smd-engine
-      - name: Idle memory with the smoke test's note
-        run: |
-          rustc --edition=2021 desktop/gpui/scripts/smoke.rs -o target/smoke
-          xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- target/smoke target/release/reze gtk-memory target/release/smd-engine
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: gtk-memory
-          path: gtk-memory
-
   macos:
     name: macOS
     runs-on: macos-15
@@ -151,10 +103,22 @@ jobs:
         with:
           workspaces: desktop/gpui -> ../../target
           shared-key: gpui-windows
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test the Windows MCP tunnel setup and authentication
+        env:
+          PYTHONPATH: desktop
+        run: python -m unittest desktop.test_windows_cloudflared_setup test_mcp_server.QuickTunnelTest test_mcp_server.BearerAuthTest
       - name: Unit tests
         run: cargo test --locked --manifest-path desktop/gpui/Cargo.toml
       - name: Release build
         run: cargo build --locked --release --manifest-path desktop/gpui/Cargo.toml
+      - name: The .exe needs no Visual C++ runtime
+        shell: bash
+        run: |
+          found=$(LC_ALL=C grep -aoiE '(vcruntime|msvcp)1[0-9]{2}[_a-z0-9]*\.dll' target/release/reze.exe | head -n 1 || true)
+          if [ -n "$found" ]; then echo "::error::reze.exe needs $found"; exit 1; fi
       - name: Run all modes and record working set
         run: |
           rustc --edition=2021 desktop/gpui/scripts/smoke.rs -o target/smoke.exe

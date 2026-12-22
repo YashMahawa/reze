@@ -31,8 +31,8 @@ tables, diagrams and images in them natively. Two things set it apart:
   Android and macOS: rounded, tonal surfaces, expressive shapes and motion,
   typeset maths and your choice of colour or a whole palette.
 - **It is fast, with no web engine.** Each system gets a real native app
-  (GTK4 on Linux, Win32 with Direct2D on Windows, Jetpack Compose on
-  Android, AppKit on macOS) on one Rust engine, so it starts quickly and stays
+  (one GPU-drawn app for Linux, Windows and macOS, and Jetpack Compose on
+  Android) on one Rust engine, so it starts quickly and stays
   light: a native alternative to Electron note apps such as Obsidian.
 
 No vault, import step, account or note database: write in `.md`, carry a note
@@ -40,6 +40,9 @@ and its images in one portable `.reze` file to share, and export a typeset PDF
 offline.
 
 ## Benchmarks vs Obsidian
+
+These figures were measured on the 0.8 Linux app (GTK); the 0.9 desktop app
+has not been through this benchmark.
 
 With the same 241 KB maths note open, Reze for Linux uses **73 MB** of memory
 against Obsidian's **462 MB**. It draws the note in **0.65 s** against **1.38 s**,
@@ -70,8 +73,8 @@ in [`benchmarks/`](benchmarks/README.md). The script can run on your own machine
 - **Material 3 Expressive, everywhere.** The same considered design on every
   system, in light and dark, with Reze red or multicolour palettes such as
   Fuchsia and Marigold that tint the paper, ink and background together.
-- **Native, not a web page in a window.** The Linux app draws text, LaTeX,
-  tables and SVG with GTK4 and Rust. Android uses Jetpack Compose. Fewer
+- **Native, not a web page in a window.** The desktop app draws text, LaTeX,
+  tables and SVG on the GPU with GPUI and Rust. Android uses Jetpack Compose. Fewer
   processes, a fraction of the memory and smooth scrolling on modest laptops.
 - **Built for studying.** Step cards turn a derivation into slides; callouts,
   outlines and a focus-friendly reader keep long notes navigable.
@@ -230,7 +233,7 @@ Download
 [`Reze-0.9.0-beta.1-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v0.9.0-beta.1),
 unzip it anywhere and run `Reze.exe`, or use the installer
 `Reze-<version>-windows-x64-setup.exe` from the same release. Windows 10 or 11, x64. The app is
-native (Win32 with Direct2D and DirectWrite on the same Rust engine as Linux)
+the same native GPUI app as on Linux and macOS
 and is not code-signed yet, so SmartScreen may ask you to confirm.
 
 ### macOS
@@ -253,7 +256,7 @@ see [updates](docs/UPDATES.md).
 |---|---|---|---|
 | Linux x86-64 | GPUI + Rust, Material 3 Expressive | 0.9.0 beta | Public beta |
 | Android 8+ ARM64 | Kotlin + Jetpack Compose | 0.9.0 beta | Public beta |
-| Windows 10/11 x64 | Win32 + Direct2D/DirectWrite + Rust | 0.9.0 beta | Public beta |
+| Windows 10/11 x64 | GPUI + Rust, Material 3 Expressive | 0.9.0 beta | Public beta |
 | macOS 11+ (Apple silicon, Intel) | GPUI + Rust | 0.9.0 beta | Early public beta |
 
 The interface is available in 20 languages.
@@ -265,10 +268,6 @@ The interface is available in 20 languages.
 Export builds the PDF with a built-in Typst engine, offline: vector maths and
 diagrams, tables that break across pages, and controls for page size, margins,
 fonts and spacing. No browser print dialog.
-
-```sh
-super-md engine export notes.md notes.pdf
-```
 
 <br clear="right">
 
@@ -322,22 +321,22 @@ source checkout (`python desktop/agent_cli.py`).
 ## Build and contribute
 
 Every Reze app is native; there is no web engine. The repository holds the
-Linux app (`desktop/linux-gtk`, Rust and GTK4), the Windows app
-(`desktop/windows-native`, Rust and Win32), the Android app (`android/`, Kotlin
-and Compose) and the shared Rust core and PDF engine (`smd-core/`). The Python
+desktop app for Linux, Windows and macOS (`desktop/gpui`, Rust and GPUI), the
+Android app (`android/`, Kotlin and Compose) and the shared Rust core and PDF engine (`smd-core/`). The Python
 in `desktop/` is the agent CLI and MCP server, and `agent-relay/` (TypeScript)
 is the small relay server for agent connections. Start with the [development guide](docs/DEVELOPMENT.md), the
 [note format](FORMAT.md) and the [authoring reference](docs/AUTHORING.md).
-Changes to rendering should be checked on Linux and Android; changes to PDF
+Changes to rendering should be checked on a desktop and Android; changes to PDF
 preparation should also cover the engine.
 
 <details>
-<summary>Linux app quick start</summary>
+<summary>Desktop app quick start</summary>
 
-Rust stable and the GTK 4.14 and Pango 1.50 (or newer) development packages are required.
+Rust stable (1.98 or newer). Linux also needs the development packages listed in
+the [development guide](docs/DEVELOPMENT.md).
 
 ```sh
-cargo run --release --manifest-path desktop/linux-gtk/Cargo.toml
+cargo run --release --manifest-path desktop/gpui/Cargo.toml
 ```
 
 </details>
