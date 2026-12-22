@@ -52,10 +52,84 @@ pub fn search(page: &Page, term: &str, options: crate::find::Options, words: &mu
     if !exact.is_empty() || options.regex {
         return (exact, false);
     }
+    if let Some(pasted) = pasted_regex(term, options) {
+        let found = matches(page, &pasted, words);
+        if !found.is_empty() {
+            return (found, false);
+        }
+    }
     let close = crate::find::loose_ranges(term);
     let found = matches_with(page, &|text: &str| close(text).into_iter().map(|(start, end)| start..end).collect::<Vec<_>>(), words);
     let loose = !found.is_empty();
     (found, loose)
+}
+
+/// `term` as copied text pasted back: the field has one line, Copy writes
+/// formulas with their `$` delimiters, and the text searched may break the
+/// lines elsewhere or (Source and Live) carry Markdown marks. So any run of
+/// white space matches any other, formula delimiters are optional and marks
+/// may sit between characters. Every word and symbol must still be there.
+pub fn pasted_regex(term: &str, options: crate::find::Options) -> Option<regex::Regex> {
+    // A longer paste would only hit the regex size limit.
+    if options.regex || term.len() > 4_000 {
+        return None;
+    }
+    // Before the first character, between two, and after the last: only the
+    // middle one may take white space on both sides.
+    const OPENING: &str = r"(?:(?:\$|\\[\[\]()])\s*)*";
+    const CLOSING: &str = r"(?:\s*(?:\$|\\[\[\]()]))*";
+    const TRAILING: &str = r"\s*";
+    const GAP: &str = r"(?:[\s*_~`>#|]|[-+•◦▪] |[0-9]{1,9}[.)] )+";
+    const MARKS: &str = r"[*_~`]*";
+    #[derive(PartialEq)]
+    enum Last {
+        Start,
+        Char,
+        Gap,
+        Delimiter,
+    }
+    let mut pattern = String::new();
+    let mut last = Last::Start;
+    let mut chars = term.trim().chars().peekable();
+    while let Some(c) = chars.next() {
+        let bracket = c == '\\' && chars.peek().is_some_and(|next| "[]()".contains(*next));
+        if c == '$' || bracket {
+            if bracket {
+                chars.next();
+            }
+            if last != Last::Delimiter {
+                // It swallows the white space around it.
+                if last == Last::Gap {
+                    pattern.truncate(pattern.len() - GAP.len());
+                }
+                if last == Last::Start {
+                    pattern.push_str(OPENING);
+                } else {
+                    pattern.push_str(CLOSING);
+                    pattern.push_str(TRAILING);
+                }
+                last = Last::Delimiter;
+            }
+        } else if c.is_whitespace() || "•◦▪".contains(c) {
+            if matches!(last, Last::Char) {
+                pattern.push_str(GAP);
+                last = Last::Gap;
+            }
+        } else {
+            if last == Last::Char {
+                pattern.push_str(MARKS);
+            }
+            pattern.push_str(&regex::escape(c.encode_utf8(&mut [0; 4])));
+            last = Last::Char;
+        }
+    }
+    if last == Last::Delimiter && pattern.ends_with(TRAILING) && pattern != OPENING {
+        pattern.truncate(pattern.len() - TRAILING.len());
+    }
+    if options.word {
+        pattern = format!(r"\b(?:{pattern})\b");
+    }
+    regex::RegexBuilder::new(&pattern).case_insensitive(!options.case).size_limit(8 << 20).build().ok()
 }
 
 /// The colour of close matches, cooler than exact ones (GTK's
@@ -334,6 +408,24 @@ mod tests {
         assert_eq!(matches(&shown, &exact, &mut Words::default()), [18..22]);
         let empty = crate::find::find_regex("x*", crate::find::Options { regex: true, ..Default::default() }).unwrap();
         assert!(matches(&shown, &empty, &mut Words::default()).is_empty());
+    }
+
+    #[test]
+    fn a_pasted_copy_is_an_exact_match() {
+        let options = crate::find::Options::default();
+        // What Copy gives, on the field's one line.
+        let copied = r"directly to sinusoids: $$e^{j\omega_0 t} = \cos(\omega_0 t)$$";
+        let shown = page("directly to sinusoids:\ne^{j\\omega_0 t} = \\cos(\\omega_0 t)\n");
+        let (ranges, loose) = search(&shown, copied, options, &mut Words::default());
+        assert!(!loose);
+        assert_eq!(ranges, [0..shown.text.len() - 1]);
+        // The Markdown, with its marks and line breaks (Source and Live).
+        let source = "**Link:** directly to sinusoids:\n\n$$\ne^{j\\omega_0 t} = \\cos(\\omega_0 t)\n$$\n";
+        let pasted = pasted_regex(&format!("Link: {copied}"), options).unwrap();
+        let found = pasted.find(source).unwrap();
+        assert_eq!(&source[found.range()], &source["**".len()..source.len() - 1]);
+        // Different words are still not there.
+        assert!(!pasted_regex("directly to cosines:", options).unwrap().is_match(source));
     }
 
     #[test]

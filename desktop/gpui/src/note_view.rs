@@ -1946,6 +1946,12 @@ impl NoteView {
             state.invalid = regex.is_err();
             if let Ok(regex) = regex {
                 state.ranges = regex.find_iter(&self.text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
+                // A pasted copy: same words, other line breaks and marks.
+                if state.ranges.is_empty() {
+                    if let Some(pasted) = crate::read_find::pasted_regex(&state.term, state.options) {
+                        state.ranges = pasted.find_iter(&self.text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
+                    }
+                }
                 // No exact match: close ones, as GTK (never for a pattern).
                 if state.ranges.is_empty() && !state.options.regex {
                     state.ranges = crate::find::loose_ranges(&state.term)(&self.text).into_iter().map(|(start, end)| start..end).take(10_000).collect();
