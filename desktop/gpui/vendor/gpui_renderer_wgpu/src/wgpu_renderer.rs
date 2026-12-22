@@ -472,8 +472,7 @@ impl WgpuRenderer {
 
         // Backdrop blur reads the frame back where the surface allows it.
         let copy_usage = surface_caps.usages & wgpu::TextureUsages::COPY_SRC;
-        // Off unless asked: overlays currently corrupt the header's icons and text.
-        gpui::set_backdrop_blur_supported(!copy_usage.is_empty() && std::env::var_os("REZE_BLUR").is_some());
+        gpui::set_backdrop_blur_supported(!copy_usage.is_empty());
 
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | copy_usage,
@@ -1518,7 +1517,8 @@ impl WgpuRendererCore {
             self.draw_instances(
                 &instance_bindings.quads,
                 &self.resources().pipelines.opaque_quads,
-                instance_range(opaque_start..opaque_end),
+                // `vs_opaque_quad` counts instances back from the last quad.
+                instance_range(scene.quads.len() - opaque_end..scene.quads.len() - opaque_start),
                 &mut pass,
             );
             opaque_start = opaque_end;
