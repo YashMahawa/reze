@@ -4,8 +4,8 @@
 
 - **New desktop design.** A rail and note list down the side, two bars above the note, tabs in the window bar, grouped Settings pages and a new Export sheet.
 - **Large notes open and scroll faster.** Only what is near the screen is laid out; the rest is filled in while the app is idle. Undo keeps far less in memory.
-- **Diagram sizing.** Diagrams are sized to sit with the text around them.
-- **PDF export** runs inside the app, offline, with page size, margins, fonts and spacing in the Export sheet.
+- **Diagram sizing.** A labelled diagram is shown with its labels about the size of the text around it, never stretched to the column, in the apps and on paper.
+- **PDF export.** One engine for every app, offline: pictures print at a readable size and are never enlarged, step decks sit side by side where they stay readable, and short tables and lead-in lines are not stranded across pages.
 - **Battery.** Settings › Battery sets the frame rate while the computer is saving power.
 
 ## Downloads
