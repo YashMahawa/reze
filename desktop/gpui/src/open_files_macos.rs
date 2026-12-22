@@ -73,7 +73,8 @@ fn path(url: &str) -> Option<PathBuf> {
             bytes.push(byte);
         }
     }
-    Some(std::os::unix::ffi::OsStringExt::from_vec(bytes).into())
+    let path: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(bytes);
+    Some(path.into())
 }
 
 #[test]
