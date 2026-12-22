@@ -1487,9 +1487,14 @@ impl Workspace {
             .items_center()
             .gap(px(5.0))
             // GTK: the slider only from 1000 px wide, and no step buttons.
-            .when(width >= 1000.0 * scale, |d| d.child(div().w(px(140.0)).mr(px(4.0)).child(
-                gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider).show_stop_indicators(false),
-            )))
+            // GTK's 140 px track and 6×32 handle. The component pads its
+            // track 8 px a side, so its box is that much wider.
+            .when(width >= 1000.0 * scale, |d| d.child(div().w(px(140.0)).mr(px(4.0)).child(div().w(px(156.0)).ml(px(-8.0)).child(
+                gpui_material_components::Slider::new("zoom-slider", "Zoom", &self.zoom_slider)
+                    .show_stop_indicators(false)
+                    .track_style(gpui_material_components::SliderTrackStyle { thickness: Some(px(18.0)), outer_radius: Some(px(9.0)), ..Default::default() })
+                    .single_thumb_style(gpui_material_components::SliderThumbStyle { size: Some(gpui::size(px(6.0), px(32.0))), pressed_width: Some(px(4.0)), ..Default::default() }),
+            ))))
             .child(
                 // GTK's editable percentage: type 40–300 and press Enter
                 // (or leave the field); a double-click resets to 100 %.
