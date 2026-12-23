@@ -105,28 +105,30 @@ internal fun themeInk(scheme:ColorScheme,theme:org.json.JSONObject?,mode:String,
         panel=high.over(low,.5f),menu=if(dark)high else Color.White.over(low,.55f),
     )
 }
-/** Below this HCT chroma a "system colour" is white or grey, not a colour. */
-private const val SYSTEM_GREY_CHROMA = 12.0
+/** HCT chroma of a full-strength wallpaper palette; muted styles (vivo's is Spritz) fall well under. */
+private const val SYSTEM_FULL_CHROMA = 24.0
+/** Below this the palette is white or grey: its hue means nothing. */
+private const val SYSTEM_HUE_CHROMA = 4.0
 
 /**
- * The phone's own colours. Android's wallpaper palette when it carries a hue;
- * some makers leave it grey and theme the phone elsewhere, so then the device
- * theme's accent, then the wallpaper's colours, then Reze's default seed.
+ * The phone's own colours. A muted wallpaper palette still carries the chosen
+ * hue, so it is built up again from that hue at Material's usual strength. A
+ * grey one falls back to the wallpaper's colours. Not the device theme's
+ * accent: some phones leave that at their stock blue.
  */
 internal fun systemColors(context: android.content.Context, dark: Boolean): ColorScheme {
-    if (android.os.Build.VERSION.SDK_INT >= 31 && Hct.of(context.getColor(android.R.color.system_accent1_500)).chroma >= SYSTEM_GREY_CHROMA)
-        return if (dark) androidx.compose.material3.dynamicDarkColorScheme(context) else androidx.compose.material3.dynamicLightColorScheme(context)
-    val themed = android.util.TypedValue().let { value ->
-        val device = android.view.ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault)
-        if (device.theme.resolveAttribute(android.R.attr.colorAccent, value, true)) {
-            if (value.resourceId != 0) device.getColor(value.resourceId) else value.data
-        } else null
+    val accent = if (android.os.Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_500) else null
+    val chroma = accent?.let { Hct.of(it).chroma } ?: 0.0
+    fun dynamic() = if (dark) androidx.compose.material3.dynamicDarkColorScheme(context) else androidx.compose.material3.dynamicLightColorScheme(context)
+    if (android.os.Build.VERSION.SDK_INT >= 31) {
+        if (chroma >= SYSTEM_FULL_CHROMA) return dynamic()
+        if (chroma >= SYSTEM_HUE_CHROMA) return seedScheme(Hct.of(accent!!), dark)
     }
     val wallpaper = if (android.os.Build.VERSION.SDK_INT >= 27) runCatching {
         android.app.WallpaperManager.getInstance(context).getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)
             ?.let { listOfNotNull(it.primaryColor, it.secondaryColor, it.tertiaryColor).map { colour -> colour.toArgb() } }
     }.getOrNull().orEmpty() else emptyList()
-    val seed = (listOfNotNull(themed) + wallpaper).firstOrNull { Hct.of(it).chroma >= SYSTEM_GREY_CHROMA } ?: seedOf(DEFAULT_SEED)!!
+    val seed = wallpaper.firstOrNull { Hct.of(it).chroma >= SYSTEM_HUE_CHROMA * 3 } ?: seedOf(DEFAULT_SEED)!!
     return seedScheme(Hct.of(seed), dark)
 }
 
