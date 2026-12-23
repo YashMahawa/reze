@@ -16,7 +16,7 @@
   });
 
   /* Section entrances: parts rise in turn, once. */
-  const riseTargets = 'h1, h2, .lead, .proof, .actions, .hero-stage, .statement, .kicker-line, .gains > li, .diagram-demo > *, .theme-demo > *, .pdf-points, .agents-demo > figure, .agents-foot > *, .steps-copy > *, .deck, .band, .exchange, .tabs, .install-body, .faq-list > details, .tile';
+  const riseTargets = 'h1, h2, .lead, .actions, .statement, .why h3, .why-not, .gains > li, .bars > li, .plat-foot, .diagram-demo > *, .theme-demo > *, .pdf-points, .agents-demo > figure, .agents-foot > *, .steps-copy > *, .deck, .band, .exchange, .tabs, .install-body, .faq-list > details, .tile';
   $$('main > section:not(.hero), footer').forEach(section => {
     $$(riseTargets, section).forEach((el, i) => { el.dataset.rise = ''; el.style.setProperty('--i', Math.min(i, 6)); });
   });
@@ -24,6 +24,9 @@
     for (const e of entries) if (e.isIntersecting) { e.target.classList.add('is-in'); seen.unobserve(e.target); }
   }, { rootMargin: '0px 0px -10% 0px' });
   $$('[data-rise]').forEach(el => seen.observe(el));
+
+  // The benchmarks page only needs the theme switch and the entrances.
+  if (!$('.hero-stage')) return;
 
   /* Hero: the mode bar switches real captures with a circular reveal from the chosen tab. */
   const bar = $('.mode-bar');
@@ -54,7 +57,7 @@
       const on = s.dataset.shot === mode;
       if (on) visibleImgs(s).forEach(img => { img.loading = 'eager'; });
       s.classList.toggle('is-on', on);
-      if (on) { s.style.setProperty('--ox', ox); s.style.setProperty('--oy', '0%'); void s.offsetWidth; s.classList.add('is-entering'); }
+      if (on) { s.style.setProperty('--ox', ox); s.style.setProperty('--oy', '100%'); void s.offsetWidth; s.classList.add('is-entering'); }
     });
     if (prev && prev.dataset.shot !== mode) {
       prev.classList.add('is-prev');
@@ -88,19 +91,6 @@
   // Warm the other captures (in the current theme) once the page is idle, so the first switch is instant.
   const warm = () => shots.forEach(s => visibleImgs(s).forEach(img => { img.loading = 'eager'; }));
   (window.requestIdleCallback || setTimeout)(warm, { timeout: 3000 });
-
-  /* Count-up for figures. */
-  const countUp = (el, to, decimals, ms = 1100) => {
-    if (reduce.matches) { el.textContent = to.toFixed(decimals); return; }
-    const t0 = performance.now();
-    const tick = now => {
-      const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 4);
-      el.textContent = (to * e).toFixed(decimals);
-      if (k < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  };
-  $$('[data-count]').forEach((el, i) => setTimeout(() => countUp(el, parseFloat(el.dataset.count), +(el.dataset.decimals || 0)), 350 + i * 140));
 
   /* Benchmarks: count the percentages up once, when the section arrives. */
   const speed = $('#speed');
@@ -162,7 +152,6 @@
     next.classList.add('is-on');
     $$('[data-set-view]').forEach((v) => v.classList.toggle('is-on', v.dataset.setView === chip.dataset.pal));
     $$('[data-set-view] img').forEach((img) => { if (img.closest('.is-on')) img.loading = 'eager'; });
-    if (chip.dataset.pal === 'lazy-sunday') { const meow = new Audio(chip.dataset.meow); meow.volume = 0.6; meow.play().catch(() => {}); }
   }));
   palChips.forEach((chip, i) => chip.addEventListener('keydown', (e) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -262,8 +251,7 @@
     frames.forEach((f, j) => { f.classList.toggle('is-on', j === step); f.classList.toggle('is-past', j < step); f.setAttribute('aria-hidden', String(j !== step)); });
     listButtons.forEach(b => b.removeAttribute('aria-current'));
     listButtons[step].setAttribute('aria-current', 'step');
-    count.textContent = `${step + 1} / ${frames.length}`;
-    $$('.deck-dots i', deck).forEach((d, j) => d.classList.toggle('is-on', j === step));
+    count.textContent = `${step + 1} of ${frames.length}`;
   };
   const deckCycle = () => {
     clearTimeout(deckTimer);

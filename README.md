@@ -5,8 +5,8 @@
 <h1 align="center">Reze</h1>
 
 <p align="center">
-  Beautiful, fast native Markdown notes for LaTeX, diagrams and step-by-step explanations.<br>
-  Material 3 Expressive design on every system, no web engine underneath. Free and open source.<br>
+  Beautiful, fast Markdown notes for LaTeX, diagrams and step-by-step explanations.<br>
+  Material 3 Expressive design, a pure Rust desktop app, no web engine. Free and open source.<br>
   <sub>Reze was previously named Super MD.</sub>
 </p>
 
@@ -19,10 +19,7 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/read-dark.webp">
-  <img src="docs/assets/readme/read-light.webp" width="100%" alt="Reze for Linux showing a Fourier series note with a callout, typeset equations and a contents outline">
-</picture>
+<img src="docs/assets/readme/read-light.webp" width="100%" alt="Reze in its light Reze red theme: a Fourier series note with a callout, a typeset equation and a chart, beside the folder of notes">
 
 Reze opens ordinary Markdown files and folders and renders the maths,
 tables, diagrams and images in them natively. Two things set it apart:
@@ -30,10 +27,10 @@ tables, diagrams and images in them natively. Two things set it apart:
 - **It looks good.** One Material 3 Expressive design on Linux, Windows,
   Android and macOS: rounded, tonal surfaces, expressive shapes and motion,
   typeset maths and your choice of colour or a whole palette.
-- **It is fast, with no web engine.** Each system gets a real native app
-  (one GPU-drawn app for Linux, Windows and macOS, and Jetpack Compose on
-  Android) on one Rust engine, so it starts quickly and stays
-  light: a native alternative to Electron note apps such as Obsidian.
+- **It is fast, with no web engine.** One GPU-drawn app in pure Rust for Linux,
+  Windows and macOS, and Jetpack Compose on Android over the same Rust engine.
+  It starts quickly and stays light: an alternative to Electron note apps such
+  as Obsidian.
 
 No vault, import step, account or note database: write in `.md`, carry a note
 and its images in one portable `.reze` file to share, and export a typeset PDF
@@ -41,32 +38,25 @@ offline.
 
 ## Benchmarks vs Obsidian
 
-These figures were measured on the 0.8 Linux app (GTK); the 0.9 desktop app
-has not been through this benchmark.
+The same 241 KB maths note, open in both apps in reading view:
 
-With the same 241 KB maths note open, Reze for Linux uses **73 MB** of memory
-against Obsidian's **462 MB**. It draws the note in **0.65 s** against **1.38 s**,
-and uses **8.7 %** of a core while scrolling against **50.6 %**. Idle, it wakes
-about once every two seconds; Obsidian wakes about 26 times a second.
+<!-- bench:readme -->
+| Large note (241 KB), Linux | Reze 0.9.0-beta.1 | Obsidian 1.16.2 | Reze |
+|---|---:|---:|---:|
+| Memory | 116 MB (+90 MB) | 421 MB (+140 MB) | 73% less |
+| Note fully drawn | 0.32 s | 4.01 s | 92% sooner |
+| Window shown | 0.22 s | 0.53 s | 58% sooner |
+| CPU while scrolling | 4.1% | 48.1% | 91% less |
+| CPU while idle | 0.0% | 1.3% | none for Reze |
+| Wakeups while idle | 0.0/s | 29.1/s | none for Reze |
 
-| Large note (241 KB), median of 5 runs | Reze | Obsidian 1.15.1 |
-|---|---:|---:|
-| Memory, PSS over every process | 73 MB | 462 MB |
-| Launch until the note is fully drawn | 0.65 s | 1.38 s |
-| Launch until first paint | 0.58 s | 0.80 s |
-| CPU while scrolling (one core = 100 %) | 8.7 % | 50.6 % |
-| CPU while idle | 0.0 % | 1.2 % |
-| Wakeups per second while idle | 0.5 | 25.7 |
+Median of 5 runs, 24 December 2026, on an Intel Core i3-1315U laptop, 16 GB, Arch Linux, 1920×1080. Memory is PSS over every process of the app, without GPU memory, which is in brackets. Obsidian 1.16.2 shows the large note’s text after about 1.2 s, but its maths is not typeset until 4 s. The older 1.15.1 finished in 1.37 s. “Fully drawn” waits for the last change on screen. Scrolling is CPU use only, not smoothness. Obsidian animates each wheel step over several frames, and part of its higher figure pays for that motion.
+<!-- /bench:readme -->
 
-Measured on an Intel Core i3-1315U with 16 GB of RAM, running Arch Linux on a
-headless Wayland desktop. Reze was built from commit `adf2b986`. Both apps
-ran full-screen at 1920×1080 with the same note, Reze in Read mode and
-Obsidian in Reading view, each with a fresh profile. Obsidian won only on the
-small note's scroll CPU, where neither app had anything to scroll. Scrolling is
-measured as CPU use, not frame rate.
-
-The small and medium notes, the script, every raw run and the known limits are
-in [`benchmarks/`](benchmarks/README.md). The script can run on your own machine.
+[Full benchmarks](https://reze.vexlor.dev/benchmarks) cover Linux, macOS and
+Android; Windows is not measured yet. The notes, the scripts, every raw run and
+the known limits are in [`benchmarks/`](benchmarks/README.md), and you can run
+them on your own machine.
 
 ## Why it's different
 
@@ -90,7 +80,7 @@ in [`benchmarks/`](benchmarks/README.md). The script can run on your own machine
 
 ### Step cards
 
-<img src="docs/assets/readme/step-card.webp" width="100%" alt="A step card in Reze showing step 3 of 5, an animated GIF of square-wave partial sums">
+<img src="docs/assets/readme/step-card.webp" width="100%" alt="A step card in Reze on its first step, one term of a square wave, above a Mermaid diagram">
 
 A ```` ```reze-steps ```` block becomes a deck you move through with the arrow
 keys. Each step can hold maths, an image or GIF, code, a table or a Mermaid
@@ -98,7 +88,7 @@ diagram. See the [showcase note](docs/assets/showcase/fourier-series.md).
 
 ### Live, Source, Read and Split
 
-<img src="docs/assets/readme/modes.gif" width="100%" alt="Switching between Live, Source, Split and Read on a Fourier series note: Live shows the LaTeX under the caret, Source shows Markdown, Split shows both, Read is fully typeset">
+<img src="docs/assets/readme/modes.gif" width="100%" alt="Switching between Read, Live, Source and Split on a Fourier series note: Live shows the LaTeX under the caret, Source shows Markdown, Split shows both, Read is fully typeset">
 
 ### Live mode
 
@@ -108,12 +98,12 @@ diagram. See the [showcase note](docs/assets/showcase/fourier-series.md).
 
 <img src="docs/assets/readme/agent-edit.webp" width="100%" alt="A callout explaining why every a_k is zero for the square wave, inserted by an AI agent under the coefficients table">
 
-The callout above was written into the open note by an agent through Super
-MD's MCP server. The app checks the note's revision before applying an edit,
+The callout above was written into the open note by an agent through Reze's
+MCP server. The app checks the note's revision before applying an edit,
 so it never overwrites what you are typing, and merges the change as one undo
 step without reloading. The agent sees the open tabs and their full text,
 including unsaved edits, and can ask for a picture of the note as it is on your
-screen. On Android and in the 0.6 desktop app it also sees your selection.
+screen. On Android it also sees your selection.
 
 Local agents connect over loopback MCP, and Settings → AI agents adds Reze
 to Claude Code, Claude Desktop, Codex, Cursor and Gemini CLI. For claude.ai or
@@ -282,23 +272,23 @@ Themes can change the whole workspace, not just an accent colour: separate
 reader, sidebar and toolbar artwork, coordinated light and dark palettes, and
 independent styles for code, output, tables and callouts.
 
-<img src="docs/assets/readme/settings-appearance.webp" width="100%" alt="Settings, Appearance with the Fuchsia palette chosen: workspace and fullscreen themes and the theme colour swatches">
+<img src="docs/assets/readme/settings-appearance.webp" width="100%" alt="Settings, Appearance: workspace and fullscreen themes, the theme colour swatches and Expressive motion">
 
 Theme colour starts on Reze red, a Material 3 palette like Android's (a main
 colour, a partner for tabs and selection, a third for highlights). Multicolour
 palettes such as Fuchsia and Marigold tint the paper and ink apart with a quiet
-background pattern, and Lazy Sunday is for cat people.
+background pattern.
 
 <table>
   <tr>
+    <td width="33%"><strong>Reze red</strong> · light</td>
     <td width="33%"><strong>Fuchsia</strong> · light</td>
     <td width="33%"><strong>Marigold</strong> · dark</td>
-    <td width="33%"><strong>Lazy Sunday</strong> · light</td>
   </tr>
   <tr>
+    <td><img src="docs/assets/readme/palette-reze-light.webp" width="100%" alt="The Reze red palette in light mode"></td>
     <td><img src="docs/assets/readme/palette-fuchsia-light.webp" width="100%" alt="The Fuchsia palette in light mode: pink paper with fine diagonal lines"></td>
     <td><img src="docs/assets/readme/palette-marigold-dark.webp" width="100%" alt="The Marigold palette in dark mode: deep brown paper with orange accents and a faint grid"></td>
-    <td><img src="docs/assets/readme/palette-lazy-sunday-light.webp" width="100%" alt="The Lazy Sunday palette: sleepy cats drawn behind the note"></td>
   </tr>
 </table>
 

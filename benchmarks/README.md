@@ -17,6 +17,8 @@ measured. Do not read the 23 December files as final: they are shortened passes.
 - One warm-up, then five runs per app and note, order rotated. Medians. Raw
   runs: `results/2026-12-24-linux.json`; for the website:
   `results/summary-2026-12-24.json` (`python3 benchmarks/summary.py 2026-12-24`).
+  Put a new summary on the website and in the main README with
+  `python3 website/build-benchmarks.py benchmarks/results/summary-DATE.json`.
 - Reze had a fresh settings folder in Read mode; Obsidian a fresh vault in
   Reading view with updates off.
 

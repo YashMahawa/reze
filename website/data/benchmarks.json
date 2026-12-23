@@ -1,193 +1,147 @@
 {
-  "status": "results",
-  "date": "2026-12-08",
-  "commit": "adf2b986",
-  "versions": {
-    "supermd": "0.7.0-beta.3+fcd8ab0b",
-    "obsidian": "obsidian 1.15.1-1"
-  },
-  "system": {
-    "cpu": "13th Gen Intel(R) Core(TM) i3-1315U",
-    "cores": 8,
-    "ram_gb": 15.3,
-    "gpu": "0000:00:02.0 VGA compatible controller: Intel Corporation Raptor Lake-P [UHD Graphics] (rev 04)",
-    "distro": "Arch Linux",
-    "kernel": "7.4.0-rc5-1-mainline",
-    "compositor": "sway (headless wlroots, gles2 renderer, 1920x1080@60, scale 1)",
-    "power_profile": "performance",
-    "on_ac": "1"
-  },
-  "settings": {
-    "runs": 5,
-    "obsidian_mode": "preview",
-    "idle_s": 30.0,
-    "scroll_s": 10.0,
-    "settle_s": 3.0,
-    "scroll_hz": 10,
-    "change_frac": 0.002,
-    "paint_frac": 0.01
-  },
-  "runs": 5,
-  "method": "https://github.com/YashMahawa/reze/blob/main/benchmarks/README.md",
-  "notes": [
-    "small",
-    "medium",
-    "large"
-  ],
+ "about": "The one place the website and the README take benchmark numbers from. Edit it, or import a new run with: python3 website/build-benchmarks.py benchmarks/results/summary-DATE.json. Every pair is [Reze, Obsidian]. memory_mb leaves GPU memory out and gpu_mb is that GPU memory; memory_total_mb is a figure that already includes it.",
+ "headline": {
+  "platform": "linux",
+  "note": "large",
   "metrics": [
-    {
-      "id": "pss_mb",
-      "label": "Memory (PSS)",
-      "unit": "MB",
-      "decimals": 0,
-      "question": "How much memory does it take?",
-      "explain": "Proportional set size summed over every process of the app, Electron helpers included, with the note open and idle.",
-      "values": {
-        "small": {
-          "supermd": 50.0,
-          "obsidian": 402.0
-        },
-        "medium": {
-          "supermd": 56.0,
-          "obsidian": 413.0
-        },
-        "large": {
-          "supermd": 73.0,
-          "obsidian": 462.0
-        }
-      }
-    },
-    {
-      "id": "ready_ms",
-      "label": "Note fully drawn",
-      "unit": "s",
-      "decimals": 2,
-      "question": "How long until the note is readable?",
-      "explain": "From launching the app with the note until the last frame that still changed on screen: the note laid out with its maths and images.",
-      "values": {
-        "small": {
-          "supermd": 0.37,
-          "obsidian": 1.07
-        },
-        "medium": {
-          "supermd": 0.52,
-          "obsidian": 1.3
-        },
-        "large": {
-          "supermd": 0.65,
-          "obsidian": 1.38
-        }
-      }
-    },
-    {
-      "id": "first_paint_ms",
-      "label": "First paint",
-      "unit": "s",
-      "decimals": 2,
-      "question": "How soon does anything appear?",
-      "explain": "From launching the app until the first frame that differs from the empty desktop.",
-      "values": {
-        "small": {
-          "supermd": 0.37,
-          "obsidian": 0.72
-        },
-        "medium": {
-          "supermd": 0.46,
-          "obsidian": 0.7
-        },
-        "large": {
-          "supermd": 0.58,
-          "obsidian": 0.8
-        }
-      }
-    },
-    {
-      "id": "scroll_cpu_pct",
-      "label": "CPU while scrolling",
-      "unit": "%",
-      "decimals": 1,
-      "question": "How hard does it work when you scroll?",
-      "explain": "CPU time of every app process while the mouse wheel scrolls the note ten notches a second, as a percentage of one core.",
-      "values": {
-        "small": {
-          "supermd": 2.1,
-          "obsidian": 1.7
-        },
-        "medium": {
-          "supermd": 7.4,
-          "obsidian": 52.3
-        },
-        "large": {
-          "supermd": 8.7,
-          "obsidian": 50.6
-        }
-      }
-    },
-    {
-      "id": "idle_cpu_pct",
-      "label": "CPU while idle",
-      "unit": "%",
-      "decimals": 1,
-      "question": "How much CPU does it use while you read?",
-      "explain": "CPU time of every app process over 30 seconds with the note open and nothing happening.",
-      "values": {
-        "small": {
-          "supermd": 0.0,
-          "obsidian": 0.6
-        },
-        "medium": {
-          "supermd": 0.0,
-          "obsidian": 0.9
-        },
-        "large": {
-          "supermd": 0.0,
-          "obsidian": 1.2
-        }
-      }
-    },
-    {
-      "id": "idle_wakeups_s",
-      "label": "Idle wakeups",
-      "unit": "/s",
-      "decimals": 1,
-      "question": "How quiet is it when you just read?",
-      "explain": "Context switches per second of every app thread over 30 seconds, nothing happening.",
-      "values": {
-        "small": {
-          "supermd": 0.4,
-          "obsidian": 21.0
-        },
-        "medium": {
-          "supermd": 0.5,
-          "obsidian": 26.8
-        },
-        "large": {
-          "supermd": 0.5,
-          "obsidian": 25.7
-        }
-      }
-    },
-    {
-      "id": "rss_mb",
-      "label": "Memory (RSS)",
-      "unit": "MB",
-      "decimals": 0,
-      "question": "How much memory does it take, counted the simple way?",
-      "explain": "Resident set size summed over every app process. Shared libraries count once per process.",
-      "values": {
-        "small": {
-          "supermd": 88.0,
-          "obsidian": 887.0
-        },
-        "medium": {
-          "supermd": 98.0,
-          "obsidian": 923.0
-        },
-        "large": {
-          "supermd": 115.0,
-          "obsidian": 973.0
-        }
-      }
-    }
+   "memory_mb",
+   "ready_s",
+   "scroll_cpu_pct"
   ]
+ },
+ "platforms": [
+  {
+   "id": "linux",
+   "name": "Linux",
+   "date": "2026-12-24",
+   "run": "Median of 5 runs",
+   "reze": "0.9.0-beta.1",
+   "commit": "6a5ca0de",
+   "obsidian": "1.16.2",
+   "machine": "Intel Core i3-1315U laptop, 16 GB, Arch Linux, 1920×1080",
+   "memory": "PSS over every process of the app",
+   "notes": {
+    "small": {
+     "window_s": [0.16, 0.52],
+     "ready_s": [0.24, 0.99],
+     "memory_mb": [79.5, 337.2],
+     "gpu_mb": [88.1, 139.4],
+     "idle_cpu_pct": [0.0, 0.63],
+     "idle_wakeups_s": [0.0, 23.3]
+    },
+    "medium": {
+     "window_s": [0.2, 0.51],
+     "ready_s": [0.26, 1.65],
+     "memory_mb": [86.1, 373.1],
+     "gpu_mb": [90.1, 139.6],
+     "idle_cpu_pct": [0.0, 0.87],
+     "idle_wakeups_s": [0.0, 29.6],
+     "scroll_cpu_pct": [3.2, 44.1]
+    },
+    "large": {
+     "window_s": [0.22, 0.53],
+     "ready_s": [0.32, 4.01],
+     "memory_mb": [115.6, 421.4],
+     "gpu_mb": [90.1, 139.7],
+     "idle_cpu_pct": [0.0, 1.27],
+     "idle_wakeups_s": [0.0, 29.1],
+     "scroll_cpu_pct": [4.1, 48.1]
+    }
+   },
+   "also": {
+    "obsidian": "1.15.1",
+    "notes": {
+     "small": {
+      "window_s": [0.16, 0.57],
+      "ready_s": [0.24, 1.08],
+      "memory_mb": [79.5, 369.9],
+      "gpu_mb": [88.1, 149.4],
+      "idle_cpu_pct": [0.0, 0.77],
+      "idle_wakeups_s": [0.0, 22.2]
+     },
+     "medium": {
+      "window_s": [0.2, 0.53],
+      "ready_s": [0.26, 1.22],
+      "memory_mb": [86.1, 408.5],
+      "gpu_mb": [90.1, 139.6],
+      "idle_cpu_pct": [0.0, 0.9],
+      "idle_wakeups_s": [0.0, 26.4],
+      "scroll_cpu_pct": [3.2, 49.3]
+     },
+     "large": {
+      "window_s": [0.22, 0.57],
+      "ready_s": [0.32, 1.37],
+      "memory_mb": [115.6, 458.2],
+      "gpu_mb": [90.1, 136.1],
+      "idle_cpu_pct": [0.0, 1.5],
+      "idle_wakeups_s": [0.0, 29.7],
+      "scroll_cpu_pct": [4.1, 59.9]
+     }
+    }
+   },
+   "caveats": [
+    "Obsidian 1.16.2 shows the large note’s text after about 1.2 s, but its maths is not typeset until 4 s. The older 1.15.1 finished in 1.37 s. “Fully drawn” waits for the last change on screen.",
+    "Scrolling is CPU use only, not smoothness. Obsidian animates each wheel step over several frames, and part of its higher figure pays for that motion."
+   ],
+   "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-24-linux.json"
+  },
+  {
+   "id": "macos",
+   "name": "macOS",
+   "date": "2026-12-23",
+   "run": "Earlier, shorter run: median of 3",
+   "reze": "0.9.0-beta.1",
+   "commit": "c01c4868",
+   "obsidian": "1.15.1",
+   "machine": "Mac mini, Apple M6, 24 GB, 1920×1080",
+   "memory": "macOS memory footprint, which already includes GPU memory. The split was not measured",
+   "notes": {
+    "small": {
+     "memory_total_mb": [50, 195],
+     "window_s": [0.28, 0.46],
+     "idle_cpu_pct": [0.04, 0.11],
+     "idle_wakeups_s": [1.4, 1.7]
+    },
+    "large": {
+     "memory_total_mb": [121, 521],
+     "window_s": [0.36, 0.45],
+     "idle_cpu_pct": [0.04, 0.1],
+     "idle_wakeups_s": [1.3, 1.7]
+    }
+   },
+   "caveats": [
+    "On the Mac only the time until the window appears was measured, not the time until the note is drawn. Scrolling was not measured."
+   ],
+   "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-23-macos-vs-obsidian.json"
+  },
+  {
+   "id": "android",
+   "name": "Android",
+   "date": "2026-12-23",
+   "run": "Earlier, shorter run: median of 3",
+   "reze": "0.9.0-beta.1",
+   "commit": "7bac18bd",
+   "obsidian": "1.15.1",
+   "machine": "vivo V2240 phone, 1080×2400",
+   "memory": "Total PSS, which already includes graphics memory. The split was not measured",
+   "notes": {
+    "large": {
+     "memory_total_mb": [161, 441],
+     "ready_s": [0.99, 3.06],
+     "first_frame_s": [0.86, 2.41],
+     "scroll_cpu_pct": [61.7, 191.9],
+     "idle_cpu_pct": [0.0, 2.2]
+    }
+   },
+   "caveats": [
+    "CPU is a share of one core, so a figure above 100% means more than one core was busy. It says nothing about smoothness."
+   ],
+   "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-23-android-vs-obsidian.json"
+  },
+  {
+   "id": "windows",
+   "name": "Windows",
+   "pending": "Not measured yet. The script is in the repository, and the numbers will appear here once a full run is done."
+  }
+ ]
 }

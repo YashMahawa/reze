@@ -2,3 +2,4 @@ wrangler.jsonc
 .assetsignore
 worker.js
 version-assets.py
+build-benchmarks.py
