@@ -851,9 +851,19 @@ fn line_x_for(line: &Line, offset: usize) -> f32 {
 /// Paint `layout` with its top left at `origin`. `clip` limits painting to
 /// the lines that show.
 pub fn paint(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    paint_marked(layout, origin, clip, window, cx, |_| {});
+}
+
+/// `paint` with `marks` between the grounds (code pills, chips, run
+/// backgrounds) and the ink, so a Find wash shows on any of them.
+pub fn paint_marked(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, window: &mut Window, cx: &mut App, marks: impl FnOnce(&mut Window)) {
+    let hidden = |line: &Line| {
+        let top = origin.y + px(line.y);
+        top > clip.bottom() || top + px(line.height) < clip.top()
+    };
     for line in &layout.lines {
         let top = origin.y + px(line.y);
-        if top > clip.bottom() || top + px(line.height) < clip.top() {
+        if hidden(line) {
             continue;
         }
         let baseline = top + px(line.baseline);
@@ -872,17 +882,31 @@ pub fn paint(layout: &Layout, origin: Point<Pixels>, clip: Bounds<Pixels>, windo
         }
         for fragment in &line.fragments {
             let left = origin.x + px(fragment.x + line.align_shift);
+            if let FragmentKind::Text { shaped, ascent, descent, shift, chip, .. } = &fragment.kind {
+                let y = baseline - px(*ascent) - px(*shift);
+                if let Some(chip) = chip {
+                    let reach = CHIP_REACH * chip.scale;
+                    let height = ascent + descent + reach;
+                    let pill = Bounds::new(point(left, y - px(reach / 2.0)), size(px(fragment.width), px(height)));
+                    window.paint_quad(gpui::fill(pill, chip.fill).corner_radii(px(height / 2.0)));
+                }
+                let left = left + px(chip_pad(chip));
+                let _ = shaped.paint_background(point(left, y), px(ascent + descent), TextAlign::Left, None, window, cx);
+            }
+        }
+    }
+    marks(window);
+    for line in &layout.lines {
+        if hidden(line) {
+            continue;
+        }
+        let baseline = origin.y + px(line.y) + px(line.baseline);
+        for fragment in &line.fragments {
+            let left = origin.x + px(fragment.x + line.align_shift);
             match &fragment.kind {
                 FragmentKind::Text { shaped, ascent, descent, shift, rules, chip, .. } => {
                     let y = baseline - px(*ascent) - px(*shift);
-                    if let Some(chip) = chip {
-                        let reach = CHIP_REACH * chip.scale;
-                        let height = ascent + descent + reach;
-                        let pill = Bounds::new(point(left, y - px(reach / 2.0)), size(px(fragment.width), px(height)));
-                        window.paint_quad(gpui::fill(pill, chip.fill).corner_radii(px(height / 2.0)));
-                    }
                     let left = left + px(chip_pad(chip));
-                    let _ = shaped.paint_background(point(left, y), px(ascent + descent), TextAlign::Left, None, window, cx);
                     let _ = shaped.paint(point(left, y), px(ascent + descent), TextAlign::Left, None, window, cx);
                     if let Some(rules) = rules.filter(|_| !shaped.text.trim().is_empty()) {
                         // Right-to-left words carry no trailing space.

@@ -531,31 +531,59 @@ pub fn reveal_scroll(scroll: f32, view: f32, top: f32, bottom: f32) -> Option<f3
     Some((top - view * 0.14).max(0.0))
 }
 
-/// Wash the matches in sight under Read's text, the shown one stronger,
-/// as the editor's.
-pub fn paint(find: &ReadFind, finder: Option<&Finder>, places: &Places, page: &Page, layout: &PageLayout, origin: Point<Pixels>, bounds: Bounds<Pixels>, palette: &Palette, window: &mut Window) {
-    if find.ranges.is_empty() {
-        return;
+/// Find's washes on a page: every match, the shown one stronger.
+pub struct Washes<'a> {
+    pub ranges: &'a [Range<usize>],
+    pub current: Option<usize>,
+    pub loose: bool,
+    pub finder: Option<&'a Finder>,
+    pub places: &'a Places,
+    pub page: &'a Page,
+    pub layout: &'a PageLayout,
+    pub origin: Point<Pixels>,
+    pub bounds: Bounds<Pixels>,
+    pub palette: &'a Palette,
+}
+
+impl Washes<'_> {
+    /// The matches (with their index) reaching into `source`.
+    fn within<'b>(&'b self, source: &'b Range<usize>) -> impl Iterator<Item = (usize, &'b Range<usize>)> {
+        // Matches are in order and do not overlap.
+        let first = self.ranges.partition_point(|range| range.end <= source.start);
+        self.ranges.iter().enumerate().skip(first).take_while(|(_, range)| range.start < source.end)
     }
-    let top = f32::from(bounds.top() - origin.y);
-    let bottom = f32::from(bounds.bottom() - origin.y);
-    let Some(span) = shown_span(page, layout, top, bottom) else { return };
-    let shown = layout.visible_items(top, bottom);
-    // Matches are in order and do not overlap: start at the first that
-    // reaches the span.
-    let first = find.ranges.partition_point(|range| range.end < span.start);
-    for (index, range) in find.ranges.iter().enumerate().skip(first) {
-        if range.start > span.end {
-            break;
+
+    fn quad(&self, window: &mut Window, index: usize, at: Point<Pixels>, (w, h): (f32, f32)) {
+        let color = wash(self.palette, Some(index) == self.current, self.loose);
+        window.paint_quad(gpui::fill(Bounds::new(at, size(px(w), px(h))), color).corner_radii(px(3.0)));
+    }
+}
+
+impl crate::page::Marks for Washes<'_> {
+    fn pictures(&self, window: &mut Window) {
+        if self.ranges.is_empty() {
+            return;
         }
-        let color = wash(palette, Some(index) == find.current, find.loose);
-        for item in shown.clone() {
-            // A picture whose words get marked is not washed whole.
-            if finder.is_some_and(|finder| !rects_of(finder, places, page, item).is_empty()) {
+        let top = f32::from(self.bounds.top() - self.origin.y);
+        for item in self.layout.visible_items(top, top + f32::from(self.bounds.size.height)) {
+            let Some(found) = self.page.items.get(item) else { break };
+            // Text is washed with its ink; a picture whose words get marked
+            // is not washed whole.
+            if !matches!(found.kind, ItemKind::Figure { .. }) || self.finder.is_some_and(|finder| !rects_of(finder, self.places, self.page, item).is_empty()) {
                 continue;
             }
-            for (x, y, w, h) in layout.range_rects_in(page, range.clone(), item..item + 1) {
-                window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
+            for (index, range) in self.within(&found.source) {
+                for (x, y, w, h) in self.layout.range_rects_in(self.page, range.clone(), item..item + 1) {
+                    self.quad(window, index, point(self.origin.x + px(x), self.origin.y + px(y)), (w, h));
+                }
+            }
+        }
+    }
+
+    fn text(&self, window: &mut Window, text: &crate::richtext::Layout, origin: Point<Pixels>, source: &Range<usize>) {
+        for (index, range) in self.within(source) {
+            for (x, y, w, h) in crate::richtext::range_rects(text, range.clone()) {
+                self.quad(window, index, point(origin.x + px(x), origin.y + px(y)), (w, h));
             }
         }
     }

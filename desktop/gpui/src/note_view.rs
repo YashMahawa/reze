@@ -5304,19 +5304,17 @@ impl Element for PageElement {
             let wide = crate::page::WideLook { paper: palette.surface, accent: palette.primary, indicator, code };
             // Find matches, over the cards and under the text: Read's in
             // its own text.
-            let marks = |window: &mut Window| {
-                let Some(find) = &view.find else { return };
-                if kind == PaneKind::Reader && view.visible_mode() == Mode::Read {
-                    crate::read_find::paint(&find.read, find.finder.as_ref(), &find.places, page, layout, origin, bounds, palette, window);
-                }
-                if kind == PaneKind::Editor {
-                    for (index, range) in find.ranges.iter().enumerate() {
-                        let color = crate::read_find::wash(palette, Some(index) == find.current, find.loose);
-                        for (x, y, w, h) in layout.range_rects_in(page, range.clone(), shown.clone()) {
-                            window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
-                        }
-                    }
-                }
+            let marks = view.find.as_ref().and_then(|find| {
+                let (ranges, current, loose) = match kind {
+                    PaneKind::Reader if view.visible_mode() == Mode::Read => (&find.read.ranges, find.read.current, find.read.loose),
+                    PaneKind::Editor => (&find.ranges, find.current, find.loose),
+                    _ => return None,
+                };
+                Some(crate::read_find::Washes { ranges, current, loose, finder: find.finder.as_ref(), places: &find.places, page, layout, origin, bounds, palette })
+            });
+            let marks: &dyn crate::page::Marks = match &marks {
+                Some(washes) => washes,
+                None => &(),
             };
             crate::page::paint(page, layout, origin, bounds, window, cx, &wide, marks, |index| {
                 // A drag lays out only a slice. Reuse its sharp pixels without

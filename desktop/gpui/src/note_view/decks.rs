@@ -399,7 +399,7 @@ impl Slide {
             // the deck's, and would ride across the card with it.
             let shown = Bounds::new(point(bounds.origin.x, origin.y + px(top)), size(bounds.size.width, px((rule - from).min(bottom - top))));
             window.with_content_mask(Some(gpui::ContentMask { bounds: shown }), |window| {
-                crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(top - from)), shown, window, cx, wide, |_| {}, |_| None);
+                crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(top - from)), shown, window, cx, wide, &(), |_| None);
             });
         }
     }
