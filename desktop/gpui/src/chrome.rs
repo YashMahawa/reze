@@ -235,6 +235,6 @@ pub fn tonal_button(
         .height(px(46.0))
         .variant(ButtonVariant::Filled)
         .colors(ButtonColors { container: Some(p.secondary_container), content: Some(p.on_secondary_container), ..Default::default() })
-        .leading_icon(icon(name, 22.0).text_color(p.on_secondary_container))
+        .leading_icon(icon(name, 24.0).text_color(p.on_secondary_container))
         .on_activate(on)
 }

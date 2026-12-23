@@ -168,7 +168,8 @@ impl Workspace {
             .items_center()
             .gap(px(connected::GAP))
             .child(connected::ground(&self.mode_group, shown.iter().map(|mode| number(*mode)).collect(), number(shown_mode), p.secondary_container, p.primary));
-        for each in shown {
+        let count = shown.len();
+        for (index, each) in shown.into_iter().enumerate() {
             let active = each == shown_mode;
             modes = modes.child(
                 div()
@@ -181,7 +182,7 @@ impl Workspace {
                     .px(px(if !layout.wide_modes { 10.0 } else if active { 19.0 } else { 16.0 }))
                     .ui_row()
                     .items_center()
-                    .rounded_full()
+                    .map(|d| if active { d.rounded_full() } else { connected::shaped(d, index, count) })
                     .text_size(crate::theme::ui(16.0))
                     .font_weight(FontWeight(600.0))
                     .cursor_pointer()

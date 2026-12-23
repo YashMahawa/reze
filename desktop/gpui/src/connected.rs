@@ -107,6 +107,17 @@ pub fn ground(state: &State, shown: Vec<usize>, active: usize, track: Hsla, pill
     .size_0()
 }
 
+/// `segment` shaped like its ground (round at the group's two ends, the small
+/// radius inside), so a hover layer lies on it exactly.
+pub fn shaped<E: gpui::Styled>(segment: E, index: usize, count: usize) -> E {
+    let (mut left, mut right) = (index == 0, index + 1 == count);
+    if crate::i18n::rtl() {
+        std::mem::swap(&mut left, &mut right);
+    }
+    let end = |outer: bool| px(if outer { 999.0 } else { INNER });
+    segment.rounded_tl(end(left)).rounded_bl(end(left)).rounded_tr(end(right)).rounded_br(end(right))
+}
+
 #[test]
 fn the_pill_moves_and_resizes_together() {
     assert_eq!(between((0.0, 60.0), (100.0, 80.0), 0.0), (0.0, 60.0));

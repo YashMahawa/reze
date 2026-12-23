@@ -134,7 +134,7 @@ impl ExportDialog {
             .items_center()
             .justify_center()
             .gap(px(8.0))
-            .rounded_full()
+            .map(|d| if on { d.rounded_full() } else { crate::connected::shaped(d, index, Format::ALL.len()) })
             .relative()
             .text_color(ink)
             .text_size(crate::theme::ui(16.0))

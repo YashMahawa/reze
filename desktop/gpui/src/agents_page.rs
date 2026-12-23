@@ -28,6 +28,7 @@ enum TabKind {
 pub struct AgentsPage {
     pub palette: Palette,
     tab: TabKind,
+    tabs_group: crate::connected::State,
     launcher: Option<String>,
     added: HashSet<&'static str>,
     adding: HashSet<&'static str>,
@@ -99,6 +100,7 @@ impl AgentsPage {
         let mut page = Self {
             palette,
             tab: TabKind::Local,
+            tabs_group: Default::default(),
             launcher: crate::agent_clients::launcher_found(),
             added: HashSet::new(),
             adding: HashSet::new(),
@@ -255,12 +257,14 @@ impl AgentsPage {
             .h(px(32.0))
             .flex_none()
             .rounded_full()
-            .p(px(4.0))
+            .px(px(if on { 4.0 } else { 6.0 }))
             .ui_row()
+            .items_center()
             .cursor_pointer()
             .when(on, |d| d.bg(p.primary).justify_end())
-            .when(!on, |d| d.bg(Palette::alpha(p.text, 0.18)).justify_start())
-            .child(div().size(px(24.0)).rounded_full().bg(if on { p.on_primary } else { p.muted }))
+            // Off: an outlined track and a smaller handle, as the other switches.
+            .when(!on, |d| d.border_2().border_color(p.muted).justify_start())
+            .child(div().size(px(if on { 24.0 } else { 16.0 })).rounded_full().bg(if on { p.on_primary } else { p.muted }))
             .key_focus(p.primary)
             .on_click(cx.listener(move |page, _: &ClickEvent, window, cx| act(page, window, cx)))
     }
@@ -344,7 +348,8 @@ impl AgentsPage {
         let status = self
             .card()
             .child(self.row().child(self.dot(if running { "on" } else { "off" })).child(self.text_block(tr("Live Agent Access"), tr("Share open tabs with MCP clients configured for Reze"))).child(self.toggle("live-access", running, |page, _, cx| page.switch_live(cx), cx)))
-            .child(self.row().child(self.text_block(tr("MCP command"), command_detail)));
+            // No ligatures: "--live-mcp" must not read as a dash.
+            .child(self.row().child(self.text_block(tr("MCP command"), command_detail).font_features(gpui::FontFeatures::disable_ligatures())));
         let have = self.launcher.is_some();
         let mut agents = self.card();
         for client in CLIENTS {
@@ -596,8 +601,12 @@ impl Render for AgentsPage {
             self.token_blur = Some(cx.on_blur(&focus, window, |page, _, cx| page.save_tunnel_token(cx)));
         }
         let p = self.palette.clone();
-        let mut tabs = div().ui_row().gap(px(4.0)).p(px(4.0)).rounded_full().bg(p.surface_mid());
-        for (kind, label) in [(TabKind::Local, tr("Local MCP")), (TabKind::Cloud, tr("Cloud MCP"))] {
+        let chosen = usize::from(self.tab == TabKind::Cloud);
+        let mut tabs = div()
+            .ui_row()
+            .gap(px(crate::connected::GAP))
+            .child(crate::connected::ground(&self.tabs_group, vec![0, 1], chosen, p.secondary_container, p.primary));
+        for (index, (kind, label)) in [(TabKind::Local, tr("Local MCP")), (TabKind::Cloud, tr("Cloud MCP"))].into_iter().enumerate() {
             let on = kind == self.tab;
             tabs = tabs.child(
                 div()
@@ -609,10 +618,13 @@ impl Render for AgentsPage {
                     .ui_row()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .relative()
+                    .map(|d| if on { d.rounded_full() } else { crate::connected::shaped(d, index, 2) })
                     .cursor_pointer()
-                    .when(on, |d| d.bg(p.primary).text_color(p.on_primary).font_weight(FontWeight(600.0)))
-                    .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
+                    .font_weight(FontWeight(600.0))
+                    .when(on, |d| d.text_color(p.on_primary))
+                    .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.07))))
+                    .child(crate::connected::place(&self.tabs_group, index))
                     .child(label)
                     .key_focus(p.primary)
                     .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| {

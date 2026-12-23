@@ -144,7 +144,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                         .child(div().flex_none().ui_padding(px(0.0), px(56.0)).text_size(crate::theme::ui(26.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr(PAGES[page].0)))
                         .child(div().flex_none().w_full().min_w(px(0.0)).child(content)),
                 )
-                .child(div().absolute().top(px(if compact { 8.0 } else { 16.0 })).ui_end(px(16.0)).child(close)),
+                .child(div().absolute().top(px(if compact { 8.0 } else { 16.0 })).ui_end(px(16.0)).rounded_full().bg(p.surface).child(close)),
         );
     let dialog = if motion {
         dialog
@@ -307,6 +307,7 @@ fn connected_choice(
 ) -> AnyElement {
     let pick = std::rc::Rc::new(pick);
     let chosen = options.iter().position(|(_, on)| *on);
+    let count = options.len();
     let mut row = div().w_full().ui_row().gap(px(crate::connected::GAP)).child(crate::connected::ground(
         &group,
         (0..options.len()).collect(),
@@ -329,7 +330,7 @@ fn connected_choice(
                 .items_center()
                 .justify_center()
                 .relative()
-                .rounded_full()
+                .map(|d| if on { d.rounded_full() } else { crate::connected::shaped(d, index, count) })
                 .cursor_pointer()
                 .font_weight(FontWeight(600.0))
                 .when(on, |d| d.text_color(p.on_primary))

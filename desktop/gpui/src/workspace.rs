@@ -1556,7 +1556,7 @@ impl Workspace {
                     .gap(px(2.0))
                     .ui_padding(px(18.0), px(9.0))
                     .child(crate::chrome::icon("MagnifyingGlass", 24.0).flex_none().text_color(p.muted))
-                    .child(div().flex_1().min_w(px(0.0)).h(px(44.0)).mx(px(8.0)).px(px(14.0)).ui_row().items_center().relative().child(self.find.clone()).child(crate::focus_ring::entry(&self.find, 14.0, cx)))
+                    .child(div().flex_1().min_w(px(0.0)).h(px(44.0)).mx(px(8.0)).px(px(14.0)).ui_row().items_center().relative().child(self.find.clone()).child(crate::focus_ring::field(&self.find, 22.0, cx)))
                     .child(find_status_chip(status, loose, &p))
                     .child(option("find-prev", "FindPrevious", tr("Previous match (Shift+Enter)"), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if !this.flush_find(cx) {

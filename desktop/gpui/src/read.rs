@@ -1654,7 +1654,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         font_size: f32::from(crate::theme::ui(16.0)).clamp(13.0, 21.0) * k,
         primary: palette.primary,
         muted: palette.muted,
-        dot: Palette::alpha(palette.outline, 0.5),
+        dot: palette.outline,
         on_primary: palette.on_primary,
         // Previous is filled like Next whenever it can be pressed.
         tonal: palette.primary,

@@ -378,7 +378,7 @@ impl Render for FolderSearch {
                         .pt(px(if index == 0 { 4.0 } else { 14.0 }))
                         .pb(px(6.0))
                         .cursor_pointer()
-                        .child(svg().path("icons/File.svg").size(px(18.0)).text_color(p.primary))
+                        .child(svg().path("icons/File.svg").size(px(22.0)).text_color(p.primary))
                         .child(div().font_weight(FontWeight(700.0)).text_size(crate::theme::ui(15.0)).child(name))
                         .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(count))
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SearchEvent::Open(first.clone())))),
