@@ -335,7 +335,7 @@ impl Render for ExportDialog {
             .flex_none()
             .ui_row()
             .gap(px(crate::connected::GAP))
-            .child(crate::connected::ground(&self.group, (0..Format::ALL.len()).collect(), chosen, p.surface_high, p.primary));
+            .child(crate::connected::ground(&self.group, (0..Format::ALL.len()).collect(), chosen, p.secondary_container, p.primary));
         for (index, format) in Format::ALL.into_iter().enumerate() {
             formats = formats.child(self.format_button(index, format, cx));
         }

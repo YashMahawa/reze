@@ -114,6 +114,7 @@ impl Palette {
         if !dark {
             palette.soften(value);
         }
+        palette.separate();
         palette
     }
 
@@ -153,6 +154,15 @@ impl Palette {
             let boost = if pattern.kind == "dots" { 3.0 } else { 1.8 };
             pattern.color.a = (pattern.color.a * boost).min(0.25);
         }
+    }
+
+    /// Button fills and card outlines that can be told from the page and the
+    /// bars in every theme, keeping their hue: the accent is mixed in until
+    /// they are.
+    fn separate(&mut self) {
+        let grounds = [self.surface, self.surface_low];
+        self.secondary_container = stand_out(self.secondary_container, self.primary, &grounds, FILL_CONTRAST);
+        self.outline = stand_out(self.outline, self.primary, &grounds, LINE_CONTRAST);
     }
 
     /// `color` at `alpha`.
@@ -195,6 +205,34 @@ impl Palette {
     pub fn bytes(color: Hsla) -> [u8; 3] {
         let rgba = color.to_rgb();
         [(rgba.r * 255.0).round() as u8, (rgba.g * 255.0).round() as u8, (rgba.b * 255.0).round() as u8]
+    }
+}
+
+const FILL_CONTRAST: f64 = 1.3;
+const LINE_CONTRAST: f64 = 1.55;
+
+/// `color`, mixed towards `ink` until it has `least` contrast with every one
+/// of `grounds`.
+fn stand_out(color: Hsla, ink: Hsla, grounds: &[Hsla], least: f64) -> Hsla {
+    let channels = |color: Hsla| Palette::bytes(color).map(f64::from);
+    let clear = |color: Hsla| grounds.iter().all(|ground| crate::svg_theme::contrast(channels(color), channels(*ground)) >= least);
+    (0..=12)
+        .map(|step| color.blend(Palette::alpha(ink, step as f32 * 0.05)))
+        .find(|mixed| clear(*mixed))
+        .unwrap_or_else(|| color.blend(Palette::alpha(ink, 0.6)))
+}
+
+#[test]
+fn fills_and_outlines_stand_out_in_every_theme() {
+    for accent in ["red", "blue", "green", "purple", "fuchsia", "marigold"] {
+        for scheme in ["light", "dark"] {
+            let p = Palette::with_scheme(&serde_json::json!({ "accent": accent }), scheme);
+            let channels = |color: Hsla| Palette::bytes(color).map(f64::from);
+            for ground in [p.surface, p.surface_low] {
+                assert!(crate::svg_theme::contrast(channels(p.secondary_container), channels(ground)) >= FILL_CONTRAST - 0.01, "{accent} {scheme} fill");
+                assert!(crate::svg_theme::contrast(channels(p.outline), channels(ground)) >= LINE_CONTRAST - 0.01, "{accent} {scheme} outline");
+            }
+        }
     }
 }
 

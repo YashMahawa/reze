@@ -311,7 +311,7 @@ fn connected_choice(
         &group,
         (0..options.len()).collect(),
         chosen.unwrap_or(usize::MAX),
-        p.surface_high,
+        p.secondary_container,
         p.primary,
     ));
     for (index, (label, on)) in options.into_iter().enumerate() {

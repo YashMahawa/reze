@@ -1541,7 +1541,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     let first_item = builder.page.items.len();
     let fill = palette.surface_low;
     // Android's card: a low surface, a thin outline, a 16px corner.
-    let border = Palette::alpha(palette.outline, 0.45);
+    let border = palette.outline;
     builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border }, fill, parent: card_was });
     let card = Some(builder.page.cards.len() - 1);
     builder.card = card;

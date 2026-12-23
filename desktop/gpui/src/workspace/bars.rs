@@ -167,7 +167,7 @@ impl Workspace {
             .ui_row()
             .items_center()
             .gap(px(connected::GAP))
-            .child(connected::ground(&self.mode_group, shown.iter().map(|mode| number(*mode)).collect(), number(shown_mode), p.surface_high, p.primary));
+            .child(connected::ground(&self.mode_group, shown.iter().map(|mode| number(*mode)).collect(), number(shown_mode), p.secondary_container, p.primary));
         for each in shown {
             let active = each == shown_mode;
             modes = modes.child(
