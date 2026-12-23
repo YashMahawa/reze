@@ -493,11 +493,10 @@ fn custom_theme(p: &Palette, workspace: &Workspace, value: &serde_json::Value, c
                     div()
                         .px(px(18.0))
                         .py(px(14.0))
-                        .ui_row()
-                        .justify_between()
-                        .gap(px(12.0))
+                        .flex()
+                        .flex_col()
                         .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(600.0)).child(crate::i18n::tr("Active theme")))
-                        .child(div().text_color(p.muted).child(active_name)),
+                        .child(div().text_size(crate::theme::ui(15.0)).text_color(p.muted).child(active_name)),
                 )
                 .done(),
         )

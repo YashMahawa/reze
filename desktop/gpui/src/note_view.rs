@@ -4893,6 +4893,18 @@ impl Element for PageElement {
             let refit = !reflows && crate::zoom::refits();
             let settled = magnify(view.zoom);
             let (column, mut limit) = zoom_geometry(pane_width, share, settled, settled, refit);
+            // Source's line numbers stand left of the text, so a narrow pane
+            // (Split's) gives up column width to fit them.
+            let gutter = if kind == PaneKind::Editor && matches!(view.mode, Mode::Source | Mode::Split) && crate::settings::line_numbers() {
+                let lines = match view.pane(kind).source_lines.len() {
+                    0 => view.text.matches('\n').count() + 1,
+                    lines => lines,
+                };
+                gutter_width(lines, view.text_size() / view.zoom * view.shown_zoom() * 0.8 * 0.92)
+            } else {
+                0.0
+            };
+            let (column, lead) = beside_gutter(pane_width, column, gutter);
             view.pane_mut(kind).wide_room = wide_room(pane_width, column, settled, refit);
             // The presenter gives pictures its own room.
             view.pane_mut(kind).picture_room = if view.presenter_owner.is_some() { 0.0 }
@@ -4928,6 +4940,7 @@ impl Element for PageElement {
             let (column, zoomed_limit) = if preview.is_some() {
                 zoom_geometry(pane_width, share, settled, magnify(view.shown_zoom()), refit)
             } else { (column, limit) };
+            let column = beside_gutter(pane_width, column, gutter).0;
             limit = zoomed_limit;
             // Unwrapped Source pans from its line starts to its longest
             // line's end, on the zoomed page's own scrollbar and gestures.
@@ -5009,7 +5022,7 @@ impl Element for PageElement {
             if preview.is_none() && !pinching { pane.zoom_anchor_x = None; }
             pane.pan_x = pane.pan_x.clamp(-limit, limit);
             pane.pan_limit = limit;
-            let left = bounds.origin.x + px((pane_width - column) / 2.0 - overflow + pane.pan_x);
+            let left = bounds.origin.x + px(lead - overflow + pane.pan_x);
             pane.origin = point(left, bounds.origin.y + px(TOP_PAD));
             pane.viewport = bounds;
             let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(bounds.size.height)).max(0.0);
@@ -5448,6 +5461,31 @@ fn menu_rows_name_real_shortcuts_as_gtk_hints_them() {
     for row in ["ctx-undo", "ctx-cut", "ctx-copy", "ctx-paste", "ctx-select-all"] {
         assert_eq!(menu_shortcut(row), None);
     }
+}
+
+/// The width `lines` line numbers take left of the text at `size`: the gap
+/// to the text, the digits of the monospace face, and a little air.
+fn gutter_width(lines: usize, size: f32) -> f32 {
+    32.0 + lines.to_string().len() as f32 * size * 0.62 + 6.0
+}
+
+/// The column and its left margin in a pane `width` wide: centred, unless
+/// that leaves less than `gutter` on the left.
+fn beside_gutter(width: f32, column: f32, gutter: f32) -> (f32, f32) {
+    let lead = (width - column) / 2.0;
+    if lead >= gutter {
+        return (column, lead);
+    }
+    (column.min(width - gutter - SIDE_PAD).max(120.0), gutter)
+}
+
+#[test]
+fn a_narrow_pane_keeps_the_line_numbers_whole() {
+    let gutter = gutter_width(364, 18.0);
+    let (column, lead) = beside_gutter(600.0, 540.0, gutter);
+    assert_eq!(lead, gutter);
+    assert!(lead + column <= 600.0);
+    assert_eq!(beside_gutter(1600.0, 900.0, gutter), (900.0, 350.0));
 }
 
 fn column_geometry(width: f32, share: f32, zoom: f32) -> (f32, f32) {

@@ -1543,8 +1543,6 @@ impl Workspace {
             .flex()
             .flex_col()
             .rounded(px(31.0))
-            .bg(p.surface_high)
-            .shadow(Palette::drop_shadow(6.0, 24.0, 0.34))
             .text_color(p.text)
             .text_size(crate::theme::ui(17.0))
             .child(
@@ -1555,7 +1553,7 @@ impl Workspace {
                     .gap(px(2.0))
                     .ui_padding(px(18.0), px(9.0))
                     .child(crate::chrome::icon("MagnifyingGlass", 24.0).flex_none().text_color(p.muted))
-                    .child(div().flex_1().min_w(px(0.0)).h(px(44.0)).mx(px(10.0)).ui_row().items_center().relative().child(self.find.clone()).child(crate::focus_ring::entry(&self.find, 14.0, cx)))
+                    .child(div().flex_1().min_w(px(0.0)).h(px(44.0)).mx(px(8.0)).px(px(14.0)).ui_row().items_center().relative().child(self.find.clone()).child(crate::focus_ring::entry(&self.find, 14.0, cx)))
                     .child(find_status_chip(status, loose, &p))
                     .child(option("find-prev", "FindPrevious", tr("Previous match (Shift+Enter)"), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if !this.flush_find(cx) {
@@ -1615,7 +1613,8 @@ impl Workspace {
             );
         }
         // GTK shows the card at once: no entrance.
-        bar.into_any_element()
+        let solid = gpui::Hsla { a: 1.0, ..p.surface_high };
+        crate::glass::frosted(bar, 31.0, solid, crate::glass::panel_alpha(p.dark)).shadow(Palette::drop_shadow(6.0, 24.0, 0.34)).into_any_element()
     }
 }
 
