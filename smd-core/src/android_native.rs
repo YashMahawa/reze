@@ -282,6 +282,22 @@ pub fn edit_json(request: &str) -> String {
             });
             json!(crate::plot::paint(&text("text"), ink.as_ref()))
         }
+        // Where Find's matches show in a drawing's words.
+        "svgFind" => {
+            let (term, on) = (text("term"), |key: &str| request[key].as_bool().unwrap_or(false));
+            let mut pattern = if on("regex") { term.clone() } else { regex::escape(&term) };
+            if on("word") {
+                pattern = format!(r"\b(?:{pattern})\b");
+            }
+            let svg = text("text");
+            let regex = regex::RegexBuilder::new(&pattern).case_insensitive(!on("case")).size_limit(8 << 20).build().ok();
+            match regex.filter(|_| !term.is_empty() && svg.contains("<text")).zip(tree(&svg, true)) {
+                Some((regex, tree)) => json!(crate::svg_find::rects(&tree, &|words| {
+                    regex.find_iter(words).filter(|found| !found.is_empty()).map(|found| found.range()).collect()
+                })),
+                None => json!([]),
+            }
+        }
         "diagramSvg" => {
             let kind = text("kind");
             if matches!(kind.as_str(), "svg" | "smd-tree" | "smd-diagram") {

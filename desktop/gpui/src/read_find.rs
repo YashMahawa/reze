@@ -119,66 +119,10 @@ pub fn word_rects(svg: &str, find: &dyn Fn(&str) -> Vec<Range<usize>>) -> Vec<[f
     let mut out = Vec::new();
     if svg.len() <= 1_000_000 && svg.contains("<text") {
         if let Some(tree) = crate::render_cache::parse(svg) {
-            let size = (tree.size().width(), tree.size().height());
-            group_rects(tree.root(), size, find, &mut out);
+            out = smd_core::svg_find::rects(&tree, find);
         }
     }
     out
-}
-
-fn group_rects(group: &resvg::usvg::Group, size: (f32, f32), find: &dyn Fn(&str) -> Vec<Range<usize>>, out: &mut Vec<[f32; 4]>) {
-    for node in group.children() {
-        match node {
-            resvg::usvg::Node::Group(group) => group_rects(group, size, find, out),
-            resvg::usvg::Node::Text(text) => text_rects(text, size, find, out),
-            _ => {}
-        }
-    }
-}
-
-fn text_rects(text: &resvg::usvg::Text, size: (f32, f32), find: &dyn Fn(&str) -> Vec<Range<usize>>, out: &mut Vec<[f32; 4]>) {
-    // The glyphs by line: each one's text, left, baseline and size.
-    let mut lines: Vec<Vec<(&str, f32, f32, f32)>> = Vec::new();
-    for span in text.layouted().iter().filter(|span| span.visible) {
-        for glyph in &span.positioned_glyphs {
-            let origin = glyph.transform();
-            let glyph = (glyph.text.as_str(), origin.tx, origin.ty, glyph.font_size());
-            match lines.last_mut() {
-                Some(line) if line.last().is_some_and(|last| (last.2 - glyph.2).abs() < 0.5 * glyph.3 && glyph.1 >= last.1) => line.push(glyph),
-                _ => lines.push(vec![glyph]),
-            }
-        }
-    }
-    let right = text.bounding_box().right();
-    let widest = lines.iter().filter_map(|line| line.last()).map(|last| last.1).fold(f32::NEG_INFINITY, f32::max);
-    let to = text.abs_transform();
-    for line in &lines {
-        let words: String = line.iter().map(|glyph| glyph.0).collect();
-        for found in find(&words).into_iter().filter(|found| !found.is_empty()) {
-            let mut at = 0;
-            let (mut first, mut last) = (None, 0);
-            for (index, glyph) in line.iter().enumerate() {
-                let end = at + glyph.0.len();
-                if end > found.start && at < found.end {
-                    first.get_or_insert(index);
-                    last = index;
-                }
-                at = end;
-            }
-            let Some(first) = first else { continue };
-            let (_, left, baseline, em) = line[first];
-            let end = line.get(last + 1).map(|next| next.1).unwrap_or_else(|| {
-                let glyph = line[last];
-                // Only the longest line ends where the text's box does.
-                if glyph.1 >= widest { right } else { glyph.1 + 0.6 * glyph.3 }
-            });
-            let corners = [(left, baseline - 0.8 * em), (end, baseline - 0.8 * em), (left, baseline + 0.22 * em), (end, baseline + 0.22 * em)]
-                .map(|(x, y)| (to.sx * x + to.kx * y + to.tx, to.ky * x + to.sy * y + to.ty));
-            let min = corners.iter().fold((f32::INFINITY, f32::INFINITY), |a, b| (a.0.min(b.0), a.1.min(b.1)));
-            let max = corners.iter().fold((f32::NEG_INFINITY, f32::NEG_INFINITY), |a, b| (a.0.max(b.0), a.1.max(b.1)));
-            out.push([min.0 / size.0, min.1 / size.1, (max.0 - min.0) / size.0, (max.1 - min.1) / size.1]);
-        }
-    }
 }
 
 /// Word places found in pictures, by SVG, for the search's life.

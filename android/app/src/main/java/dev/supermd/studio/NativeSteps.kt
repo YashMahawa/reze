@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,7 +83,15 @@ internal fun ReadStepFence(source: String, context: ReadContext, fallback: @Comp
     val result = deck.value
     if (result != null) {
         val parsed = result.getOrNull()
-        if (parsed == null) fallback() else StepDeckContent(parsed, context, motion = context.motion)
+        if (parsed == null) fallback() else StepDeckContent(parsed, context, motion = context.motion, source = source)
+    }
+}
+
+/** [text] with Find's matches tinted. */
+private fun tinted(text: String, context: ReadContext) = androidx.compose.ui.text.buildAnnotatedString {
+    append(text)
+    if (context.highlight.isNotEmpty()) findMatches(text, findPattern(context.highlight)).forEach {
+        addStyle(androidx.compose.ui.text.SpanStyle(background = context.highlightColor), it.first, it.last + 1)
     }
 }
 
@@ -122,10 +131,16 @@ private fun StepDeckContent(
     initialPage: Int = 0,
     onClose: (() -> Unit)? = null,
     motion: Boolean = true,
+    /** Its fence's text, by which Find turns it to the step holding a match. */
+    source: String? = null,
 ) {
     val presenting = onClose != null
     val context = if (presenting) readContext else remember(readContext) { readContext.copy(onCard = true) }
     val pager = rememberPagerState(initialPage = initialPage) { deck.steps.size }
+    val wanted = LocalFindStep.current?.takeIf { !presenting && it.deck == source }
+    LaunchedEffect(wanted) {
+        if (wanted != null && wanted.step in deck.steps.indices) if (motion) pager.animateScrollToPage(wanted.step) else pager.scrollToPage(wanted.step)
+    }
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val modifier = if (presenting) Modifier.fillMaxSize().safeDrawingPadding() else Modifier.fillMaxWidth()
@@ -163,7 +178,7 @@ private fun StepDeckContent(
                     Text(stringResource(R.string.step_label, index + 1).toUpperCase(LocaleList.current),
                         style = MaterialTheme.typography.labelMedium, color = colors.primary,
                         letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
-                    if (step.label.isNotBlank()) Text(step.label, Modifier.semantics { heading() }.padding(top = 2.dp, bottom = 8.dp),
+                    if (step.label.isNotBlank()) Text(remember(step.label, context.highlight, context.highlightColor) { tinted(step.label, context) }, Modifier.semantics { heading() }.padding(top = 2.dp, bottom = 8.dp),
                         style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
                 }
                 if (presenting) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
