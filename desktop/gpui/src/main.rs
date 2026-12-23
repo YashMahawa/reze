@@ -90,6 +90,7 @@ mod tooltip;
 mod updater;
 mod viewer;
 mod watch;
+mod writer;
 mod zoom;
 mod zoom_preview;
 mod http;
@@ -341,6 +342,8 @@ fn main() {
         cx.on_app_quit(|_| {
             // Every window's tabs, before the windows are torn down.
             crate::session_store::quit();
+            // A note still being written lands before the process goes.
+            writer::drain();
             // A downloaded update goes in now that every note is answered for.
             updater::install_on_quit();
             reze_services::cloud_mcp::shutdown();

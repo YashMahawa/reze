@@ -8,6 +8,7 @@ use crate::a11y::Named;
 use crate::i18n::UiLayout;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -354,7 +355,8 @@ impl EventEmitter<NoteEvent> for NoteView {}
 
 pub struct NoteView {
     pub path: Option<PathBuf>,
-    pub container: Option<Container>,
+    /// Shared with the writer thread while a save is on its way.
+    pub container: Option<Arc<Container>>,
     pub text: String,
     pub saved_text: String,
     pub untitled_number: usize,
@@ -476,6 +478,12 @@ pub struct NoteView {
     /// Where notes are looked up from (the window's folder).
     pub workspace_root: Option<PathBuf>,
     autosave: Option<Task<()>>,
+    /// The autosave on the writer thread: `saved_text` and `disk` are not
+    /// news until `settle` has taken its result.
+    writing: Option<Writing>,
+    /// A long note's search after an edit, on its way: until it lands the
+    /// old matches stand, moved along with the text.
+    finding: Option<Task<()>>,
     pub disk: Option<crate::note::Disk>,
     pub zoom: f32,
     preview_zoom: Option<f32>,
@@ -586,7 +594,7 @@ impl NoteView {
     pub fn new(path: Option<PathBuf>, text: String, container: Option<Container>, mode: Mode, palette: Palette, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
             path,
-            container,
+            container: container.map(Arc::new),
             saved_text: text.clone(),
             text,
             untitled_number: 0,
@@ -658,6 +666,8 @@ impl NoteView {
             scroll_lifts: false,
             workspace_root: None,
             autosave: None,
+            writing: None,
+            finding: None,
             disk: None,
             zoom: crate::zoom::last(),
             zoom_generation: 0,
@@ -718,6 +728,11 @@ impl NoteView {
     }
 
     pub fn check_disk(&mut self, cx: &mut Context<Self>) {
+        // Our own write is not another program's: looked at again once it
+        // has settled.
+        if self.writing.is_some() {
+            return;
+        }
         let (Some(path), Some(known)) = (self.path.clone(), self.disk) else { return };
         if check_note_file(&path).is_err() {
             return;
@@ -738,7 +753,7 @@ impl NoteView {
     fn reload(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(path) = self.path.clone() else { return false };
         let Ok((text, container)) = open_note(&path) else { return false };
-        self.container = Some(container);
+        self.container = Some(Arc::new(container));
         self.disk = crate::note::Disk::read(&path);
         self.saved_text = text.clone();
         self.conflict = None;
@@ -758,6 +773,7 @@ impl NoteView {
     /// "Reload from disk": the other program's version replaces the
     /// unsaved edits, which are first kept as a recovered copy.
     pub fn reload_from_disk(&mut self, cx: &mut Context<Self>) {
+        self.settle(cx);
         let copy = if self.dirty() {
             match recover_copy(self.path.as_deref(), &self.text) {
                 Ok(copy) => Some(copy),
@@ -780,6 +796,7 @@ impl NoteView {
 
     /// "Keep mine": the next save writes over the other program's version.
     pub fn keep_mine(&mut self, cx: &mut Context<Self>) {
+        self.settle(cx);
         let Some(version) = self.conflict.take() else { return };
         self.disk = Some(version);
         if self.dirty() {
@@ -1722,7 +1739,7 @@ impl NoteView {
         self.revision += 1;
         self.active_deck = None;
         self.marked = None;
-        self.refresh_find();
+        self.find_after_edit(range, new.len(), kind, cx);
         self.schedule_autosave(cx);
         cx.emit(NoteEvent::Edited);
         self.after_move(cx);
@@ -1877,7 +1894,7 @@ impl NoteView {
         let extension = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
         smd_portable::asset_mime(&extension)?;
         let relative = folder.as_deref().and_then(|folder| file.strip_prefix(folder).ok()).map(Path::to_path_buf);
-        let markdown_note = !matches!(self.container, Some(Container::Portable { .. }));
+        let markdown_note = !matches!(self.container.as_deref(), Some(Container::Portable { .. }));
         let target = match relative.filter(|_| markdown_note && self.path.is_some()) {
             Some(relative) => link_target(&relative.to_string_lossy()),
             None => match self.store_picture(file, &extension, &name) {
@@ -1946,12 +1963,15 @@ impl NoteView {
             }
             name
         };
-        if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = &mut self.container {
+        if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = self.container.as_mut().map(Arc::make_mut) {
             let name = unique(&|name: &str| document.assets.contains_key(&format!("assets/{name}")));
             let key = format!("assets/{name}");
             document.assets.insert(key.clone(), smd_portable::asset_data(&key, &bytes)?);
             // The note changed even before its words do.
             self.saved_text.clear();
+            if let Some(writing) = &mut self.writing {
+                writing.without_new_pictures = true;
+            }
             return Ok(key);
         }
         let Some(parent) = self.path.as_deref().and_then(Path::parent) else {
@@ -2003,36 +2023,70 @@ impl NoteView {
             cx.background_executor().timer(Duration::from_millis(900)).await;
             let _ = this.update(cx, |view, cx| {
                 if view.dirty() && crate::settings::autosave() {
-                    if let Err(error) = view.save(cx) {
-                        eprintln!("reze: autosave failed: {error:#}");
-                    }
+                    view.save_behind(cx);
                 }
             });
         }));
     }
 
-    pub fn save(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
+    /// Autosave: write on the writer thread. One write at a time: edits made
+    /// meanwhile are saved after it settles.
+    fn save_behind(&mut self, cx: &mut Context<Self>) {
+        if self.writing.is_some() {
+            return;
+        }
+        let job = match self.write_job() {
+            Ok(job) => job,
+            Err(error) => {
+                eprintln!("reze: autosave failed: {error:#}");
+                return;
+            }
+        };
+        let text = self.text.clone();
+        let (result, woken) = crate::writer::submit(job);
+        let task = cx.spawn(async move |this, cx| {
+            let _ = woken.await;
+            let _ = this.update(cx, |view, cx| view.settle(cx));
+        });
+        self.writing = Some(Writing { result, text, without_new_pictures: false, _task: task });
+    }
+
+    /// Take the result of an autosave on its way, waiting for it if need
+    /// be: call before trusting `dirty`, or touching the file or container.
+    pub fn settle(&mut self, cx: &mut Context<Self>) {
+        let Some(writing) = self.writing.take() else { return };
+        let result = writing.result.recv().unwrap_or_else(|_| Err(anyhow::anyhow!("the writer stopped")));
+        let saved = self.written(result, cx);
+        if writing.without_new_pictures {
+            self.saved_text.clear();
+        }
+        if let Err(error) = &saved {
+            eprintln!("reze: autosave failed: {error:#}");
+            // Perhaps another program's change, unheard while writing.
+            self.check_disk(cx);
+        }
+        // Typed (or undone) since: that is not on disk yet.
+        if self.dirty() && (saved.is_ok() || self.text != writing.text) {
+            self.schedule_autosave(cx);
+        }
+    }
+
+    /// The write of the words as they are now, to run on the writer thread.
+    fn write_job(&self) -> anyhow::Result<impl FnOnce() -> anyhow::Result<Written> + Send + 'static> {
         let Some(path) = self.path.clone() else { anyhow::bail!("no file yet") };
         // Never write over a version another program saved meanwhile.
         if self.conflict.is_some() {
             anyhow::bail!("{} changed on disk", path.display());
         }
-        if self.disk.is_some() {
-            check_note_file(&path)?;
-        }
-        // Size and time first: the file is read (and hashed) only when
-        // they moved, not on every autosave.
-        if let Some(known) = self.disk {
-            if known.changed(&path).is_some() && self.saved_text != std::fs::read_to_string(&path).unwrap_or_default() {
-                anyhow::bail!("{} changed on disk", path.display());
-            }
-        }
-        let mut container = self.container.take().unwrap_or(Container::Markdown { bom: false });
-        let result = crate::note::save_atomic(&path, &mut container, &self.text);
-        self.container = Some(container);
-        result?;
-        self.saved_text = self.text.clone();
-        self.disk = crate::note::Disk::read(&path);
+        let container = self.container.clone().unwrap_or_else(|| Arc::new(Container::Markdown { bom: false }));
+        let (text, saved, known) = (self.text.clone(), self.saved_text.clone(), self.disk);
+        Ok(move || write_note(&path, known, &saved, &container, text))
+    }
+
+    fn written(&mut self, result: anyhow::Result<Written>, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        let Written { path, text, disk } = result?;
+        self.saved_text = text;
+        self.disk = disk;
         self.watch_disk(cx);
         crate::recent::remember(&path);
         cx.emit(NoteEvent::Saved);
@@ -2040,13 +2094,24 @@ impl NoteView {
         Ok(())
     }
 
+    /// Save now, and only return once the words are on disk (Ctrl+S, closing).
+    pub fn save(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        self.settle(cx);
+        let job = self.write_job()?;
+        // Behind the other notes' autosaves: the same file may be open twice.
+        let result = crate::writer::submit(job).0.recv().unwrap_or_else(|_| Err(anyhow::anyhow!("the writer stopped")));
+        self.written(result, cx)
+    }
+
     pub fn save_as(&mut self, path: PathBuf, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        self.settle(cx);
+        crate::writer::drain();
         let from = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-        let (mut container, text) = crate::note::save_as(&path, from.as_deref(), self.container.as_ref(), &self.text)?;
+        let (mut container, text) = crate::note::save_as(&path, from.as_deref(), self.container.as_deref(), &self.text)?;
         // Write it (as the AppKit app's save_as then save): until now Save As
         // only marked the note saved, and nothing reached the new file.
         crate::note::save_atomic(&path, &mut container, &text)?;
-        self.container = Some(container);
+        self.container = Some(Arc::new(container));
         if text != self.text {
             // Portable Save As rewrites data: URLs into short asset names.
             // Source selections and pending search hits use byte offsets.
@@ -2088,38 +2153,62 @@ impl NoteView {
 
     pub fn close_find(&mut self, cx: &mut Context<Self>) {
         self.find = None;
+        self.finding = None;
         cx.notify();
     }
 
+    /// The matches after `removed` became `added` bytes. A long note is
+    /// searched off the UI thread; Replace needs the matches at once.
+    fn find_after_edit(&mut self, removed: Range<usize>, added: usize, kind: &str, cx: &mut Context<Self>) {
+        let behind = self.text.len() >= FIND_BEHIND && kind != "replace";
+        let Some(state) = self.find.as_mut().filter(|state| behind && !state.term.is_empty()) else {
+            self.refresh_find();
+            return;
+        };
+        shift_ranges(&mut state.ranges, &removed, added);
+        state.current = current_match(&state.ranges, self.selection.start);
+        state.read_for = None;
+        state.replaced = None;
+        let (text, term, options) = (self.text.clone(), state.term.clone(), state.options);
+        let revision = self.revision;
+        self.finding = Some(cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { matches_in(&text, &term, options) }).await;
+            let _ = this.update(cx, |view, cx| {
+                if view.revision == revision {
+                    view.finding = None;
+                    view.found(found);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
     fn refresh_find(&mut self) {
+        self.finding = None;
+        let Some(state) = self.find.as_mut() else { return };
+        state.read_for = None;
+        state.replaced = None;
+        let found = if state.term.is_empty() { Matches::default() } else { matches_in(&self.text, &state.term, state.options) };
+        self.found(found);
+    }
+
+    /// Show what a search of the words as they are now found.
+    fn found(&mut self, found: Matches) {
         let caret = self.selection.start;
         let Some(state) = self.find.as_mut() else { return };
-        state.ranges.clear();
-        state.current = None;
-        state.loose = false;
+        state.current = current_match(&found.ranges, caret);
+        state.ranges = found.ranges;
+        state.loose = found.loose;
+        state.invalid = found.invalid;
         state.read_for = None;
-        state.invalid = false;
-        state.replaced = None;
-        if !state.term.is_empty() {
-            let regex = crate::find::find_regex(&state.term, state.options);
-            state.invalid = regex.is_err();
-            if let Ok(regex) = regex {
-                state.ranges = regex.find_iter(&self.text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
-                // A pasted copy: same words, other line breaks and marks.
-                if state.ranges.is_empty() {
-                    if let Some(pasted) = crate::read_find::pasted_regex(&state.term, state.options) {
-                        state.ranges = pasted.find_iter(&self.text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
-                    }
-                }
-                // No exact match: close ones, as GTK (never for a pattern).
-                if state.ranges.is_empty() && !state.options.regex {
-                    state.ranges = crate::find::loose_ranges(&state.term)(&self.text).into_iter().map(|(start, end)| start..end).take(10_000).collect();
-                    state.loose = !state.ranges.is_empty();
-                }
-            }
-            state.current = state.ranges.iter().position(|r| r.start >= caret).or((!state.ranges.is_empty()).then_some(0));
-        }
         self.refresh_read_find();
+    }
+
+    /// A search still on its way runs now: stepping and replacing need it.
+    fn finish_find(&mut self) {
+        if self.finding.is_some() {
+            self.refresh_find();
+        }
     }
 
     /// Read's matches, in the page Read shows, when the search or that
@@ -2173,6 +2262,7 @@ impl NoteView {
     }
 
     pub fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.finish_find();
         if let Some(state) = self.find.as_mut() {
             state.replaced = None;
         }
@@ -2207,6 +2297,7 @@ impl NoteView {
         if !self.shows_markdown() {
             return;
         }
+        self.finish_find();
         let Some(state) = self.find.clone() else { return };
         // Close matches are never replaced (the shared `plan_replace`).
         if state.loose {
@@ -2491,9 +2582,9 @@ impl NoteView {
         let (path, container) = match &owner {
             Some(owner) => {
                 let note = owner.read(app);
-                (&note.path, &note.container)
+                (&note.path, note.container.as_deref())
             }
-            None => (&self.path, &self.container),
+            None => (&self.path, self.container.as_deref()),
         };
         let caret_at = self.caret();
         let pane = match kind {
@@ -5895,7 +5986,101 @@ fn note_input_rejects_binary_text_and_non_files_before_decoding() {
     assert_eq!(open_note(&path).unwrap().0, "valid");
 }
 
+/// From this length a note is searched off the UI thread after an edit.
+const FIND_BEHIND: usize = 32 * 1024;
+
+#[derive(Default)]
+struct Matches {
+    ranges: Vec<Range<usize>>,
+    loose: bool,
+    invalid: bool,
+}
+
+fn matches_in(text: &str, term: &str, options: crate::find::Options) -> Matches {
+    let Ok(regex) = crate::find::find_regex(term, options) else {
+        return Matches { invalid: true, ..Default::default() };
+    };
+    let mut ranges: Vec<_> = regex.find_iter(text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
+    // A pasted copy: same words, other line breaks and marks.
+    if ranges.is_empty() {
+        if let Some(pasted) = crate::read_find::pasted_regex(term, options) {
+            ranges = pasted.find_iter(text).filter(|m| !m.is_empty()).map(|m| m.range()).take(10_000).collect();
+        }
+    }
+    // No exact match: close ones, as GTK (never for a pattern).
+    let mut loose = false;
+    if ranges.is_empty() && !options.regex {
+        ranges = crate::find::loose_ranges(term)(text).into_iter().map(|(start, end)| start..end).take(10_000).collect();
+        loose = !ranges.is_empty();
+    }
+    Matches { ranges, loose, invalid: false }
+}
+
+/// The first match from `caret` on, else the first of all.
+fn current_match(ranges: &[Range<usize>], caret: usize) -> Option<usize> {
+    ranges.iter().position(|range| range.start >= caret).or((!ranges.is_empty()).then_some(0))
+}
+
+/// Keep matches on their words over an edit; those it touched are dropped.
+fn shift_ranges(ranges: &mut Vec<Range<usize>>, removed: &Range<usize>, added: usize) {
+    ranges.retain_mut(|range| {
+        if range.end <= removed.start {
+            return true;
+        }
+        if range.start < removed.end {
+            return false;
+        }
+        *range = range.start - removed.len() + added..range.end - removed.len() + added;
+        true
+    });
+}
+
+#[test]
+fn matches_move_with_an_edit_and_touched_ones_go() {
+    let mut ranges = vec![0..3, 5..8, 10..13];
+    // Two bytes typed inside the second match.
+    shift_ranges(&mut ranges, &(6..6), 2);
+    assert_eq!(ranges, [0..3, 12..15]);
+    // Four bytes removed between them.
+    shift_ranges(&mut ranges, &(4..8), 0);
+    assert_eq!(ranges, [0..3, 8..11]);
+    assert_eq!(current_match(&ranges, 4), Some(1));
+    assert_eq!(current_match(&ranges, 20), Some(0));
+}
+
+/// A save on the writer thread, and what it was asked to write.
+struct Writing {
+    result: std::sync::mpsc::Receiver<anyhow::Result<Written>>,
+    text: String,
+    /// A picture was added since: what lands lacks it.
+    without_new_pictures: bool,
+    _task: Task<()>,
+}
+
+struct Written {
+    path: PathBuf,
+    text: String,
+    disk: Option<crate::note::Disk>,
+}
+
+/// Write `text` over the note at `path`, unless the file no longer holds
+/// what Reze last saw there (`known`, `saved`).
+fn write_note(path: &Path, known: Option<crate::note::Disk>, saved: &str, container: &Container, text: String) -> anyhow::Result<Written> {
+    if let Some(known) = known {
+        check_note_file(path)?;
+        // Size and time first: the file is read (and hashed) only when
+        // they moved, not on every autosave.
+        if known.changed(path).is_some() && saved != std::fs::read_to_string(path).unwrap_or_default() {
+            anyhow::bail!("{} changed on disk", path.display());
+        }
+    }
+    crate::note::save_atomic(path, container, &text)?;
+    Ok(Written { path: path.to_path_buf(), disk: crate::note::Disk::read(path), text })
+}
+
 fn open_note(path: &Path) -> anyhow::Result<(String, Container)> {
+    // Not a version older than one still being written.
+    crate::writer::drain();
     check_note_file(path)?;
     let (text, container) = crate::note::open(path)?;
     anyhow::ensure!(!text.contains('\0'), "{}", crate::i18n::tr("Open a Markdown or Reze note."));

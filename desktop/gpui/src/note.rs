@@ -20,6 +20,22 @@ impl Container {
     }
 }
 
+/// Only copied when a picture is added while a save still holds the note.
+impl Clone for Container {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Markdown { bom } => Self::Markdown { bom: *bom },
+            Self::Portable { note } => {
+                let Note::Portable { document, compressed } = note else { unreachable!() };
+                let mut copy = smd_portable::PortableDocument::new(document.markdown.clone(), document.assets.clone());
+                copy.format = document.format.clone();
+                copy.version = document.version;
+                Self::Portable { note: Note::Portable { document: copy, compressed: *compressed } }
+            }
+        }
+    }
+}
+
 /// Save As `text` to `path`: the container to write it in and the text to
 /// write, so the note keeps every picture. Saving as a portable note embeds
 /// the pictures it links beside it (`from`, its folder now; none while
@@ -111,7 +127,7 @@ fn hash(bytes: &[u8]) -> u64 {
 
 /// Write the note atomically (a sibling temp file renamed over it).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn save(path: &Path, container: &mut Container, text: &str) -> anyhow::Result<()> {
+pub fn save(path: &Path, container: &Container, text: &str) -> anyhow::Result<()> {
     let bytes = encode(container, text)?;
     let folder = path.parent().unwrap_or(Path::new("."));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -124,14 +140,14 @@ pub fn save(path: &Path, container: &mut Container, text: &str) -> anyhow::Resul
 /// Save the note as the GTK app does (GIO's `replace_contents` with a
 /// backup): through [`write_atomic`], keeping the last version as `name~`.
 #[allow(dead_code)]
-pub fn save_atomic(path: &Path, container: &mut Container, text: &str) -> anyhow::Result<()> {
+pub fn save_atomic(path: &Path, container: &Container, text: &str) -> anyhow::Result<()> {
     let bytes = encode(container, text)?;
     write_atomic(path, &bytes, true)?;
     Ok(())
 }
 
 /// The bytes a note's file holds: its text in the format it was stored as.
-fn encode(container: &mut Container, text: &str) -> anyhow::Result<Vec<u8>> {
+fn encode(container: &Container, text: &str) -> anyhow::Result<Vec<u8>> {
     Ok(match container {
         Container::Markdown { bom } => {
             let mut bytes = Vec::with_capacity(text.len() + 3);
@@ -143,7 +159,14 @@ fn encode(container: &mut Container, text: &str) -> anyhow::Result<Vec<u8>> {
         }
         Container::Portable { note } => {
             let Note::Portable { document, compressed } = note else { unreachable!() };
-            document.markdown = text.to_owned();
+            // A copy with these words: the note's own is shared with the
+            // view, and this runs off the UI thread.
+            let document = smd_portable::PortableDocument {
+                format: document.format.clone(),
+                version: document.version,
+                markdown: text.to_owned(),
+                assets: document.assets.clone(),
+            };
             if *compressed {
                 document.encode_compressed()?
             } else {

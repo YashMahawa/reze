@@ -578,6 +578,7 @@ impl Workspace {
     }
 
     fn flush_for_close(&mut self, view: &Entity<NoteView>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        view.update(cx, |view, cx| view.settle(cx));
         let note = view.read(cx);
         if !needs_close_prompt(note.dirty(), note.path.is_some(), note.text.trim().is_empty()) {
             return true;
@@ -1308,7 +1309,7 @@ impl Workspace {
         let Some(view) = self.current().cloned() else { return };
         let source = {
             let view = view.read(cx);
-            let held = match &view.container {
+            let held = match view.container.as_deref() {
                 Some(crate::note::Container::Portable { note: smd_portable::Note::Portable { document, .. } }) => document.assets.clone(),
                 _ => Default::default(),
             };
