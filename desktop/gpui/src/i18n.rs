@@ -172,7 +172,10 @@ mod tests {
     const UNTRANSLATED: &[&str] = &[
         "Battery",
         "Frame rate while saving power",
-        "Applies when the system's power saver is on. A screen that cannot run a choice uses the nearest rate below it.",
+        "Applies when the system's power saver is on; otherwise Reze draws at the screen's full rate. Frames land on whole screen refreshes.",
+        "Highest frame rate",
+        "Screen rate",
+        "on this screen",
         "How Reze behaves while the system saves power.",
         "{step} of {count}",
         "The note changed; read it again and retry.",

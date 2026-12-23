@@ -92,7 +92,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         7 => storage(&p, workspace, cx),
         8 => agents(&p, workspace, cx),
         9 => shortcuts(&p, workspace, cx),
-        10 => battery(&p, workspace, cx),
+        10 => battery(&p, workspace, window, cx),
         11 => about(&p),
         _ => section(&p, crate::i18n::tr("This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply."), Vec::new()),
     };
@@ -1108,17 +1108,66 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
     )
 }
 
-fn battery(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
-    let chosen = crate::settings::saver_rate(&crate::theme::load());
-    let rates = segmented(p, workspace, "saver-rate", &crate::settings::SAVER_RATES, chosen, crate::settings::SAVER_RATE, cx);
+fn battery(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
+    let screen = window.refresh_interval(cx).map_or(120.0, |interval| 1.0 / interval.as_secs_f32());
+    let slider = saver_slider(workspace, screen, window, cx);
     let rate_card = card(
         p,
         crate::i18n::tr("Frame rate while saving power"),
-        div().flex().flex_col().gap(px(10.0)).child(rates).child(
-            div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr("Applies when the system's power saver is on. A screen that cannot run a choice uses the nearest rate below it.")),
+        div().flex().flex_col().gap(px(10.0)).child(slider).child(
+            div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr("Applies when the system's power saver is on; otherwise Reze draws at the screen's full rate. Frames land on whole screen refreshes.")),
         ),
     );
     section(p, crate::i18n::tr("How Reze behaves while the system saves power."), vec![rate_card])
+}
+
+/// The cap, from 24 to the screen's own rate; the far end saves "screen", so
+/// it follows a faster screen later.
+fn saver_slider(workspace: &mut Workspace, screen: f32, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
+    use crate::settings::{SAVER_MIN, SAVER_RATE};
+    use gpui_material_components::{SliderEvent, SliderState, SliderTile, SliderValue};
+    let top = (screen.round() as u32).max(SAVER_MIN + 1);
+    let current = crate::settings::saver_rate(&crate::theme::load()).map_or(top, |cap| cap.min(top)) as f64;
+    // The window moved to a screen with another rate: another range.
+    if workspace.saver_top != top {
+        workspace.saver_top = top;
+        workspace.setting_sliders.retain(|(name, ..)| *name != SAVER_RATE);
+    }
+    let index = match workspace.setting_sliders.iter().position(|(name, ..)| *name == SAVER_RATE) {
+        Some(index) => index,
+        None => {
+            let state = cx.new(|_| SliderState::new().min(SAVER_MIN as f32).max(top as f32).step(1.0).default_value(current as f32));
+            let subscription = cx.subscribe_in(&state, window, move |this: &mut Workspace, _, event: &SliderEvent, window, cx| {
+                let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+                let raw = match value { SliderValue::Single(v) => *v, SliderValue::Range(_, v) => *v };
+                let value = raw.round() as u32;
+                let Some(slot) = this.setting_sliders.iter_mut().find(|(name, ..)| *name == SAVER_RATE) else { return };
+                if slot.2 == f64::from(value) {
+                    return;
+                }
+                slot.2 = f64::from(value);
+                save(SAVER_RATE, json!(if value >= top { "screen".to_owned() } else { value.to_string() }), cx, true);
+                this.settings_changed(window, cx);
+            });
+            workspace.setting_sliders.push((SAVER_RATE, state, current, subscription));
+            workspace.setting_sliders.len() - 1
+        }
+    };
+    let state = &workspace.setting_sliders[index].1;
+    SliderTile::new("setting-saver-rate", crate::i18n::tr("Highest frame rate"), state).in_card()
+        .format_value(move |value| {
+            let cap = value.round() as u32;
+            if cap >= top {
+                return format!("{} ({top} Hz)", crate::i18n::tr("Screen rate")).into();
+            }
+            let shown = crate::settings::shown_rate(cap, screen).round() as u32;
+            if shown == cap {
+                format!("{cap} fps").into()
+            } else {
+                format!("{cap} fps · {shown} {}", crate::i18n::tr("on this screen")).into()
+            }
+        })
+        .into_any_element()
 }
 
 /// GTK's Keyboard shortcuts page: select a row, press the combination;

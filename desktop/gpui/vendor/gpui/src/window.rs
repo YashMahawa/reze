@@ -1733,6 +1733,19 @@ impl FramePacer {
     }
 }
 
+/// `interval` as a whole number of screen refreshes, so capped frames are
+/// evenly spaced: 30 a second on a 48 Hz screen is every second refresh.
+fn on_refresh_multiple(interval: Duration, refresh: Duration) -> Duration {
+    if refresh.is_zero() {
+        return interval;
+    }
+    let ticks = interval
+        .saturating_sub(FRAME_INTERVAL_TOLERANCE)
+        .as_nanos()
+        .div_ceil(refresh.as_nanos());
+    refresh * (ticks.max(1) as u32)
+}
+
 fn minimum_frame_interval(
     should_throttle: bool,
     inactive_without_high_rate_input: bool,
@@ -2357,6 +2370,13 @@ impl Window {
                     .get()
                     .filter(|interval| !has_demand_besides_animation && !interval.is_zero());
                 let min_frame_interval = min_frame_interval.max(animation_frame_interval);
+                let min_frame_interval = min_frame_interval.map(|interval| {
+                    let refresh = handle
+                        .update(&mut cx, |_, window, cx| window.refresh_interval(cx))
+                        .ok()
+                        .flatten();
+                    refresh.map_or(interval, |refresh| on_refresh_multiple(interval, refresh))
+                });
 
                 let now = Instant::now();
                 // Idle display-link ticks must neither consume a frame slot nor

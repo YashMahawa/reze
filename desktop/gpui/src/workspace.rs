@@ -186,6 +186,8 @@ pub struct Workspace {
     /// Settings sliders (Reading): key, state, the value last saved from or
     /// shown on it, and its subscription. Made when the page first opens.
     pub setting_sliders: Vec<(&'static str, Entity<gpui_material_components::SliderState>, f64, Subscription)>,
+    /// The screen rate the battery page's slider was made for.
+    pub saver_top: u32,
     _subscriptions: Vec<Subscription>,
     /// Each tab's events, dropped when it closes or leaves the window.
     tab_subscriptions: std::collections::HashMap<gpui::EntityId, [Subscription; 2]>,
@@ -321,6 +323,7 @@ impl Workspace {
             parts: parts::Parts::new(cx),
             slide: 0.0,
             setting_sliders: Vec::new(),
+            saver_top: 0,
             more_anchor: Default::default(),
             repair: None,
             repairable: true,

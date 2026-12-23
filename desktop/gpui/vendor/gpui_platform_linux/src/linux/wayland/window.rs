@@ -767,6 +767,9 @@ enum FrameLoop {
     RescheduleRequested,
     PresentationFailed,
     AwaitingCallback,
+    /// A throttled tick: the compositor's next refresh retries it, with a
+    /// slow timer in case that never arrives.
+    AwaitingRefresh,
     Scheduled,
     RetryScheduled,
     Parked,
@@ -1011,7 +1014,22 @@ impl WaylandWindowStatePtr {
             return;
         }
 
-        if frame_loop == FrameLoop::RescheduleRequested || state.redraw_requested {
+        if frame_loop == FrameLoop::RescheduleRequested {
+            // Retrying on a timer drifts across refreshes and misses them.
+            if state.pending_frame_callback.is_none() {
+                let callback = state.surface.frame(&state.globals.qh, state.surface.id());
+                state.pending_frame_callback = Some(callback);
+            }
+            state.surface.commit();
+            self.frame_loop.set(FrameLoop::AwaitingRefresh);
+            let surface_id = state.surface.id();
+            let client = state.client.clone();
+            drop(state);
+            client.schedule_frame_fallback(&surface_id);
+            return;
+        }
+
+        if state.redraw_requested {
             self.frame_loop.set(FrameLoop::RetryScheduled);
             let surface_id = state.surface.id();
             let client = state.client.clone();
@@ -1027,7 +1045,7 @@ impl WaylandWindowStatePtr {
         // Another wl_surface commit may have carried this callback while a retry
         // timer owned the render-loop wakeup.
         self.state.borrow_mut().pending_frame_callback = None;
-        if self.frame_loop.get() == FrameLoop::AwaitingCallback {
+        if matches!(self.frame_loop.get(), FrameLoop::AwaitingCallback | FrameLoop::AwaitingRefresh) {
             self.frame(signal_at, FrameRequestSource::NativeCallback);
         }
     }
@@ -1046,7 +1064,7 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn retry_timer_fired(&self, signal_at: Instant) {
-        if self.frame_loop.get() == FrameLoop::RetryScheduled {
+        if matches!(self.frame_loop.get(), FrameLoop::RetryScheduled | FrameLoop::AwaitingRefresh) {
             self.frame(
                 PlatformFrameSignal::capture(|| signal_at),
                 FrameRequestSource::LocalSchedule,

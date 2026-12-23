@@ -79,26 +79,47 @@ pub fn flag(key: &'static str, default: bool) -> bool {
 
 /// Settings › Battery: the frame cap while the system saves power.
 pub const SAVER_RATE: &str = "powerSaverFrameRate";
-pub const SAVER_RATES: [(&str, &str); 4] = [("30", "30 fps"), ("60", "60 fps"), ("90", "90 fps"), ("screen", "Screen rate")];
+/// The lowest cap the slider offers.
+pub const SAVER_MIN: u32 = 24;
 
-/// The saved choice, 60 unless one of the others was picked.
-pub fn saver_rate(settings: &serde_json::Value) -> &'static str {
-    SAVER_RATES.iter().map(|(value, _)| *value).find(|value| settings[SAVER_RATE].as_str() == Some(*value)).unwrap_or("60")
+/// The saved cap in frames a second, 60 until one is picked; `None` for the
+/// screen's own rate.
+pub fn saver_rate(settings: &serde_json::Value) -> Option<u32> {
+    match settings[SAVER_RATE].as_str() {
+        Some("screen") => None,
+        saved => Some(saved.and_then(|value| value.parse().ok()).filter(|rate| *rate >= SAVER_MIN).unwrap_or(60)),
+    }
 }
 
-/// The shortest time between frames for `choice`; none for the screen's own.
-pub fn saver_interval(choice: &str) -> Option<std::time::Duration> {
-    choice.parse::<u64>().ok().map(|rate| std::time::Duration::from_micros(1_000_000 / rate))
+/// The shortest time between frames under `cap`.
+pub fn saver_interval(cap: Option<u32>) -> Option<std::time::Duration> {
+    cap.map(|rate| std::time::Duration::from_micros(1_000_000 / u64::from(rate)))
+}
+
+/// What a screen refreshing `screen` times a second really shows under `cap`:
+/// frames land on whole refreshes, so the screen's rate over a whole number.
+pub fn shown_rate(cap: u32, screen: f32) -> f32 {
+    screen / (screen / cap as f32 - 0.05).ceil().max(1.0)
 }
 
 #[test]
 fn power_saver_frame_rate_defaults_to_60() {
     use serde_json::json;
-    assert_eq!(saver_rate(&json!({})), "60");
-    assert_eq!(saver_rate(&json!({ "powerSaverFrameRate": "7" })), "60");
-    assert_eq!(saver_rate(&json!({ "powerSaverFrameRate": "screen" })), "screen");
-    assert_eq!(saver_interval("screen"), None);
-    assert_eq!(saver_interval("30"), Some(std::time::Duration::from_micros(33_333)));
+    assert_eq!(saver_rate(&json!({})), Some(60));
+    assert_eq!(saver_rate(&json!({ "powerSaverFrameRate": "7" })), Some(60));
+    assert_eq!(saver_rate(&json!({ "powerSaverFrameRate": "48" })), Some(48));
+    assert_eq!(saver_rate(&json!({ "powerSaverFrameRate": "screen" })), None);
+    assert_eq!(saver_interval(None), None);
+    assert_eq!(saver_interval(Some(30)), Some(std::time::Duration::from_micros(33_333)));
+}
+
+#[test]
+fn a_cap_shows_as_a_whole_share_of_the_screen() {
+    assert_eq!(shown_rate(30, 48.0), 24.0);
+    assert_eq!(shown_rate(48, 48.0), 48.0);
+    assert_eq!(shown_rate(60, 144.0), 48.0);
+    assert_eq!(shown_rate(60, 59.94).round(), 60.0);
+    assert_eq!(shown_rate(90, 60.0), 60.0);
 }
 
 pub fn set_flag(key: &'static str, on: bool) {
