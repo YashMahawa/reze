@@ -372,6 +372,13 @@ impl Workspace {
         for path in paths {
             this.open_path(&path, window, cx);
         }
+        if this.tabs.is_empty() && crate::welcome::take() {
+            let palette = this.palette.clone();
+            let text = crate::welcome::TEXT.to_owned();
+            let mode = crate::settings::mode_for(&text);
+            let view = cx.new(|cx| NoteView::new(None, text, crate::welcome::container(crate::welcome::TEXT), mode, palette, cx));
+            this.add_tab(view, window, cx);
+        }
         if this.tabs.is_empty() {
             this.new_note(window, cx);
         }
@@ -553,7 +560,10 @@ impl Workspace {
             }) else { continue };
             let view = opened.unwrap_or_else(|| self.untitled_view(cx));
             if let Some(draft) = draft {
-                view.update(cx, |view, cx| view.apply_draft(draft, cx));
+                view.update(cx, |view, cx| {
+                    view.keep_welcome_pictures(&draft);
+                    view.apply_draft(draft, cx)
+                });
             }
             selected += usize::from(index < saved.active);
             self.add_tab(view, window, cx);

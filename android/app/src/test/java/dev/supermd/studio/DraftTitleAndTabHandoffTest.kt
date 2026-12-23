@@ -78,7 +78,7 @@ class DraftTitleAndTabHandoffTest {
             assertEquals("Welcome.md", model.state.value.active.name)
             model.edit(welcomeTabId, "# Recoverable draft\n")
             model.outline(welcomeTabId, headingsJson("Recoverable draft"))
-            // Welcome.md is already named and must NOT be renamed by outline derivation.
+            // The welcome note is already named and must NOT be renamed by outline derivation.
             assertEquals("Welcome.md", model.state.value.active.name)
             assertEquals(welcomeTabId, model.lastOutlineNoteId)
 

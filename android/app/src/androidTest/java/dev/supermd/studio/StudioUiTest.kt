@@ -126,7 +126,7 @@ class StudioUiTest {
         // First-use-only Welcome is product behavior. Tests that exercise the
         // sample must provide their own fixture on subsequent Activity starts.
         val model=androidx.lifecycle.ViewModelProvider(compose.activity)[StudioViewModel::class.java]
-        compose.runOnIdle {if(model.state.value.active.content.isBlank())model.edit(model.state.value.active.id,sample)}
+        compose.runOnIdle {if(model.state.value.active.content.isBlank())model.edit(model.state.value.active.id,WelcomeNote.text(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.assets))}
         // Native controls intentionally stay disabled until reader_ready; test
         // setup must await that bridge handshake rather than race first render.
         compose.waitUntil(15_000) {

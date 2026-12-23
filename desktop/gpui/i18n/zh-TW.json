@@ -639,6 +639,7 @@
  "Unknown shortcut action.": "未知的快速鍵動作。",
  "Unpin note": "取消釘選筆記",
  "Unsaved drafts are recovered in either mode. Welcome is shown only on first use.": "未儲存的草稿在兩種模式下都會復原。歡迎畫面只在第一次使用時顯示。",
+ "Welcome": "歡迎",
  "Untitled": "未命名",
  "Update command: {command}": "更新指令：{command}",
  "Updates": "更新",

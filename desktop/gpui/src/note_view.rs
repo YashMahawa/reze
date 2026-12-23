@@ -851,6 +851,8 @@ impl NoteView {
     pub fn title_ref(&self) -> std::borrow::Cow<'_, str> {
         match &self.path {
             Some(path) => path.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| crate::i18n::tr("Note").into()),
+            // The welcome note is the one that never had a number.
+            None if self.untitled_number == 0 && self.container.is_some() => crate::i18n::tr("Welcome").into(),
             None => crate::i18n::tr("Untitled").into(),
         }
     }
@@ -1833,6 +1835,16 @@ impl NoteView {
 
     /// Unsaved words kept from the last session, over the file's own. They
     /// stay unsaved (and so are saved by autosave) and can't be undone away.
+    /// An edited welcome note comes back from the session with its pictures.
+    pub fn keep_welcome_pictures(&mut self, draft: &str) {
+        if self.path.is_none() && self.container.is_none() {
+            if let Some(container) = crate::welcome::container(draft) {
+                self.container = Some(Arc::new(container));
+                self.untitled_number = 0;
+            }
+        }
+    }
+
     pub fn apply_draft(&mut self, draft: String, cx: &mut Context<Self>) {
         if draft == self.text {
             return;

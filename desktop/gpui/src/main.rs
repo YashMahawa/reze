@@ -100,6 +100,7 @@ mod zoom_preview;
 mod http;
 mod web_images;
 mod web_preview;
+mod welcome;
 mod workspace;
 mod youtube;
 
@@ -266,6 +267,7 @@ fn main() {
         return;
     };
     // Before anything reads settings or the session.
+    welcome::prepare(!notes.is_empty());
     migrate08::run();
     i18n::init();
     crate::reading::apply(&crate::theme::load());

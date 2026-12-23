@@ -89,7 +89,7 @@ data class OutlineHeading(val id: String, val title: String, val level: Int, val
  */
 data class RecoveryNotice(val message: String, val closedId: String, val token: Long = System.nanoTime())
 private val EMPTY_NOTE = Note(id = "", name = "Reze", content = "", saved = "")
-data class StudioState(val exported: ExportedFile? = null, val youtubeCards:Boolean=true, val latexAutofix:Boolean=false, val typewriterScroll:Boolean=false, val selectionAssistant:String="chatgpt", val centerLock:Boolean=true, val customTheme:String="", val activeThemeKind:String="builtin", val activeThemeId:String="", val customThemeSource:String="", val savedThemes:List<SavedThemeEntry> = emptyList(), val patternKind:String="", val patternOpacity:Float=-1f, val patternSize:Float=0f, val patternSpacing:Float=0f, val restorePosition:Boolean=true, val startup:String="restore", val imageAppearance:String="auto", val svgAppearance:String="auto", val plotAppearance:String="theme", val imageContrast:Float=1.25f, val spellCheck:Boolean = false, val grammarCheck:Boolean = false, val accent: String = DEFAULT_ACCENT, val widthPercent: Float = 100f, val lineHeight: Float = 1.65f, val autosave: Boolean = true, val customFonts: List<String> = emptyList(), val readerOverlay: Boolean = false, val editorFocused: Boolean = false, val zoomCommand: Long = 0, val tabs: List<Note> = listOf(Note(name = "Welcome.md", content = sample, saved = sample)), val closedTabs: List<Note> = emptyList(), val activeId: String = "", val mode: String = "reader", val fullscreen: Boolean = false, val normalZoom: Float = 100f, val fullscreenZoom: Float = 100f, val readerScale: Float = 100f, val fullscreenReaderScale: Float = 100f, val theme: String = "system", val fullscreenTheme: String = "system", val motion: Boolean = true, val font: String = "Manrope", val size: Float = 15f, val folder: String? = null, val folderRelative: String = "", val files: List<FileEntry> = emptyList(), val busy: Boolean = false, val message: String? = null, val error: String? = null, val welcomed: Boolean = false, val pdf: String = "{\"pageSize\":\"a4\",\"margin\":14,\"fontSize\":10.5,\"lineHeight\":1.5,\"paragraphSpacing\":0.65,\"fontFamily\":\"Manrope\",\"pageNumbers\":true}", val storageReport: StorageReport? = null, val storageScanning: Boolean = false, val conflictedTabIds: Set<String> = emptySet(), val blockedWriteUris: Set<String> = emptySet(), val pendingCloseNoteId: String? = null, val pendingSaveConflictNoteId: String? = null, val pendingHeading: PendingHeadingJump? = null, val folderAccessPrompt: WorkspaceFolderPrompt? = null, val hiddenConflictBannerIds: Set<String> = emptySet(), val recoveryNotice: RecoveryNotice? = null) {
+data class StudioState(val exported: ExportedFile? = null, val youtubeCards:Boolean=true, val latexAutofix:Boolean=false, val typewriterScroll:Boolean=false, val selectionAssistant:String="chatgpt", val centerLock:Boolean=true, val customTheme:String="", val activeThemeKind:String="builtin", val activeThemeId:String="", val customThemeSource:String="", val savedThemes:List<SavedThemeEntry> = emptyList(), val patternKind:String="", val patternOpacity:Float=-1f, val patternSize:Float=0f, val patternSpacing:Float=0f, val restorePosition:Boolean=true, val startup:String="restore", val imageAppearance:String="auto", val svgAppearance:String="auto", val plotAppearance:String="theme", val imageContrast:Float=1.25f, val spellCheck:Boolean = false, val grammarCheck:Boolean = false, val accent: String = DEFAULT_ACCENT, val widthPercent: Float = 100f, val lineHeight: Float = 1.65f, val autosave: Boolean = true, val customFonts: List<String> = emptyList(), val readerOverlay: Boolean = false, val editorFocused: Boolean = false, val zoomCommand: Long = 0, val tabs: List<Note> = listOf(Note(name = "Welcome.md")), val closedTabs: List<Note> = emptyList(), val activeId: String = "", val mode: String = "reader", val fullscreen: Boolean = false, val normalZoom: Float = 100f, val fullscreenZoom: Float = 100f, val readerScale: Float = 100f, val fullscreenReaderScale: Float = 100f, val theme: String = "system", val fullscreenTheme: String = "system", val motion: Boolean = true, val font: String = "Manrope", val size: Float = 15f, val folder: String? = null, val folderRelative: String = "", val files: List<FileEntry> = emptyList(), val busy: Boolean = false, val message: String? = null, val error: String? = null, val welcomed: Boolean = false, val pdf: String = "{\"pageSize\":\"a4\",\"margin\":14,\"fontSize\":10.5,\"lineHeight\":1.5,\"paragraphSpacing\":0.65,\"fontFamily\":\"Manrope\",\"pageNumbers\":true}", val storageReport: StorageReport? = null, val storageScanning: Boolean = false, val conflictedTabIds: Set<String> = emptySet(), val blockedWriteUris: Set<String> = emptySet(), val pendingCloseNoteId: String? = null, val pendingSaveConflictNoteId: String? = null, val pendingHeading: PendingHeadingJump? = null, val folderAccessPrompt: WorkspaceFolderPrompt? = null, val hiddenConflictBannerIds: Set<String> = emptySet(), val recoveryNotice: RecoveryNotice? = null) {
     val active get() = tabs.find { it.id == activeId } ?: tabs.firstOrNull() ?: EMPTY_NOTE
     val zoom get() = if (fullscreen) fullscreenZoom else normalZoom
     /**
@@ -110,48 +110,6 @@ data class StudioState(val exported: ExportedFile? = null, val youtubeCards:Bool
         return blockedWriteUris.any { sameDocument(Uri.parse(it), parsed) }
     }
 }
-val sample = """
-# A clear place to think
-
-> [!TIP] Try it, then explain it
-> Your notes stay portable. Open any folder, use live or source mode, and export a properly typeset PDF offline.
-
-## Mathematics
-
-Inline ${'$'}e^{i\pi}+1=0${'$'} and a full display equation:
-
-${'$'}${'$'}
-\begin{pmatrix}1&2\\3&4\end{pmatrix}\qquad\int_0^1 x^2\,dx=\frac13
-${'$'}${'$'}
-
-| Topic | Formula |
-|---|---|
-| Gaussian | ${'$'}e^{-x^2}${'$'} |
-| Circle | ${'$'}\pi r^2${'$'} |
-
-```reze-chart
-{"title":"Explore a sine wave","x":{"min":-6.28,"max":6.28},"series":[{"expression":"a * Math.sin(x)"}],"sliders":[{"name":"a","label":"Amplitude","min":0.1,"max":3,"step":0.05,"value":1}]}
-```
-
-```mermaid
-flowchart LR
-  Read --> Explore --> Understand
-```
-
-## Local Matplotlib
-
-Press Run to execute this code on your device. Nothing runs automatically when opening or exporting a note.
-
-```python
-import numpy as np
-import matplotlib.pyplot as plt
-x = np.linspace(-4, 4, 200)
-plt.plot(x, np.exp(-x*x), color="#42669e")
-plt.title("Gaussian")
-plt.grid(alpha=.2)
-```
-""".trimIndent()
-
 fun reorderedNotes(notes: List<Note>, id: String, index: Int): List<Note> {
     val source = notes.indexOfFirst { it.id == id }
     if (source < 0 || index !in notes.indices || source == index) return notes
@@ -1282,8 +1240,10 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         if (!prefs.getBoolean("modeChosen", false)) s = s.copy(mode = "reader")
         migrateLegacyCustomTheme()
         s=themePreferences(readingPreferences(s)).copy(selectionAssistant=SelectionActions.provider(prefs.getString("selectionAssistant",null)),latexAutofix=prefs.getBoolean("latexAutofix",false),typewriterScroll=prefs.getBoolean("typewriterScroll",false),youtubeCards=prefs.getBoolean("youtubeCards",true))
+        // Nobody has used this copy yet: the welcome note, never over anything that was open.
+        if(!s.welcomed && !snapshot.isFile && workspaceKey=="main") WelcomeNote.open(getApplication<Application>().assets,media)?.let {s=s.copy(tabs=listOf(it),activeId=it.id)}
         if(s.welcomed) {
-            val kept=s.tabs.filter {it.dirty || s.startup=="restore"&&!(it.uri==null&&it.name=="Welcome.md")}
+            val kept=s.tabs.filter {it.dirty || s.startup=="restore"&&!(it.uri==null&&it.name in WelcomeNote.NAMES)}
             val tabs=if(s.startup=="new")listOf(Note())+kept else kept.ifEmpty {listOf(Note())}
             s=s.copy(tabs=tabs,activeId=if(s.startup=="new")tabs.first().id else s.activeId)
         }

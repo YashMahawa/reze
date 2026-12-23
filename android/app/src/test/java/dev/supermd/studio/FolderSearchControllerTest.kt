@@ -379,8 +379,8 @@ class FolderSearchControllerTest {
         await { model.documentWriteNeedsAccess(readOnlyTabId) }
         model.dismissDocumentAccess()
 
-        // Switch away to Welcome.md so ReadOnlyBlocked.md is inactive.
-        val welcomeTabId = model.state.value.tabs.first { it.name == "Welcome.md" }.id
+        // Switch away to the welcome note so ReadOnlyBlocked.md is inactive.
+        val welcomeTabId = model.state.value.tabs.first { it.name in WelcomeNote.NAMES }.id
         model.select(welcomeTabId)
         await { model.state.value.active.id == welcomeTabId }
 

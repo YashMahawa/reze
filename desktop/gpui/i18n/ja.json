@@ -639,6 +639,7 @@
  "Unknown shortcut action.": "不明なショートカット操作です。",
  "Unpin note": "ノートのピン留めを外す",
  "Unsaved drafts are recovered in either mode. Welcome is shown only on first use.": "保存していない下書きはどちらのモードでも復元されます。ようこそ画面は初回のみ表示されます。",
+ "Welcome": "ようこそ",
  "Untitled": "無題",
  "Update command: {command}": "更新コマンド: {command}",
  "Updates": "アップデート",

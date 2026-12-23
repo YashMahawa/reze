@@ -83,8 +83,10 @@ class MarkdownExportTest {
     }
 
     @Test fun welcomeStarterNoteAndSanitizedSvgAssetsExportCleanly() = withExportContext { context ->
-        val welcomePrepared = sample.replace(
-            Regex("```smd-chart[\\s\\S]*?```"),
+        val welcome = WelcomeNote.text(context.assets)
+        // Without its own pictures: the assets below stand in for them.
+        val welcomePrepared = welcome.replace(Regex("!\\[[^\\]]*]\\((assets/|https:)[^)]*\\)"), "picture").replace(
+            Regex("```reze-chart[\\s\\S]*?```"),
             "![Explore a sine wave](<image1.svg>)",
         ) + "\n\n![Gaussian](<plots/gaussian.svg>)\n"
         val assets = JSONObject()
