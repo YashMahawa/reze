@@ -487,6 +487,8 @@ pub struct NoteView {
     /// Ctrl or Cmd, from the key events: a streamed or bridged pointer can
     /// send scroll events that carry no modifiers while the key is held.
     zoom_key: bool,
+    /// Forgets `zoom_key` when focus leaves: the release goes elsewhere.
+    zoom_blur: Option<gpui::Subscription>,
     /// How much of the page's top the floating Find bar covers: a match is
     /// scrolled out from under it.
     pub find_cover: f32,
@@ -663,6 +665,7 @@ impl NoteView {
             preview_zoom: None,
             wheel_settle: None,
             zoom_key: false,
+            zoom_blur: None,
             find_cover: 0.0,
             zoom_glide: None,
             pinch_start: None,
@@ -4529,6 +4532,10 @@ pub const TOP_PAD: f32 = 36.0;
 
 impl Render for NoteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.zoom_blur.is_none() {
+            let focus = self.focus.clone();
+            self.zoom_blur = Some(cx.on_focus_out(&focus, window, |view, _, _, _| view.zoom_key = false));
+        }
         if self.hidden {
             // In front again: keep what it shows; the pane its mode hides
             // may still go after a while.
