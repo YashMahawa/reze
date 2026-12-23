@@ -19,8 +19,8 @@
 
 ## Changes for AI agent users
 
-- Agents connect with `reze --live-mcp`: press **Add** again in Settings › AI agents.
-- The `reze agent` and `reze engine` command-line tools are no longer in the packages.
+- The app registers itself as `reze --live-mcp` (Settings › AI agents); `reze agent mcp`, `reze agent mcp --quick-tunnel` and `reze engine …` still work.
+- The other 0.8 `reze agent` commands (headless note reading and editing under `--root`, `live`, `integrations`, `install-skill`) are no longer in the packages.
 
 ## Known gaps
 

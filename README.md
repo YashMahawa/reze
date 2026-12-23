@@ -314,8 +314,10 @@ Turn on Live Agent Access in Settings → AI agents, then press **Add** next to
 your agent, or copy the configuration. Agents start `reze --live-mcp` and see
 only the notes open in Reze. **Get a link** publishes the same server on a free
 Cloudflare tunnel for claude.ai or ChatGPT, and the skill .zip on the same page
-teaches an agent Reze's note format. The desktop app ships no command-line
-tools; the CLI in [the agent interface](docs/AGENT-INTERFACE.md) runs from a
+teaches an agent Reze's note format. From a terminal, `reze agent mcp`
+serves the open notes, `reze agent mcp --quick-tunnel` publishes them, and
+`reze engine` reads, packs and exports notes without the app. The headless
+editing CLI in [the agent interface](docs/AGENT-INTERFACE.md) runs from a
 source checkout (`python desktop/agent_cli.py`).
 
 ## Build and contribute

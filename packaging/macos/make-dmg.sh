@@ -58,6 +58,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+# The `reze` command where 0.8 carried it: agent settings, `install-cli.py`
+# and PATH links made then point here.
+mkdir -p "$app/Contents/Resources/bin"
+ln -s ../../MacOS/Reze "$app/Contents/Resources/bin/reze"
 codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"
 lipo -archs "$app/Contents/MacOS/Reze"

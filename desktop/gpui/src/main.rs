@@ -65,6 +65,7 @@ mod read;
 mod read_find;
 mod slash_menu;
 mod wikilink_menu;
+mod cli;
 mod embeds;
 mod reading;
 mod repair_panel;
@@ -248,53 +249,9 @@ fn main() {
     app_dirs::migrate();
     // Before any thread starts (GTK's main does the same first).
     memory::tune_allocator();
-    // Commands the 0.8 packages' `reze` had, which its updater, `install.sh`
-    // and agent configurations still run: they must not open a window.
-    match std::env::args_os().nth(1).as_deref().and_then(|arg| arg.to_str()) {
-        Some("--version" | "-V") => {
-            println!("{}", env!("CARGO_PKG_VERSION"));
-            return;
-        }
-        Some("desktop-integration") => {
-            let args: Vec<String> = std::env::args().skip(2).collect();
-            std::process::exit(launcher::command(&args));
-        }
-        _ => {}
-    }
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("agent")) {
-        match std::env::args_os().nth(2).as_deref().and_then(|s| s.to_str()) {
-            // 0.8's GTK app registered `agent mcp --live-sessions-dir …`.
-            Some("mcp") if std::env::args_os().any(|arg| arg == "--live-sessions-dir") => {
-                if let Err(error) = mcp::run() {
-                    eprintln!("Reze MCP: {error}");
-                    std::process::exit(1);
-                }
-                return;
-            }
-            Some("mcp") if !std::env::args_os().any(|arg| arg == "--root" || arg == "--quick-tunnel") => {
-                if let Err(error) = mcp::tunnel() {
-                    eprintln!("Reze Cloud MCP: {error}");
-                    std::process::exit(1);
-                }
-                return;
-            }
-            Some("cloudflared") => {
-                let args: Vec<String> =
-                    std::env::args_os().skip(3).map(|arg| arg.to_string_lossy().into_owned()).collect();
-                std::process::exit(cloudflared::main(&args));
-            }
-            _ => {}
-        }
-    }
-    // The 0.8 packages' other command-line tools are not part of this app:
-    // say so rather than open a window on their arguments.
-    if matches!(std::env::args().nth(1).as_deref(), Some("agent" | "engine" | "remove-user-install")) {
-        eprintln!("This version of Reze has no command-line tools. AI agents connect with `reze --live-mcp` (Settings › AI agents).");
-        std::process::exit(2);
-    }
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--live-mcp")) {
-        if let Err(error) = mcp::run() { eprintln!("Reze MCP: {error}"); std::process::exit(1); }
-        return;
+    // Commands (the engine, the agents' MCP server) open no window.
+    if let Some(code) = cli::run() {
+        std::process::exit(code);
     }
     // Still before any thread starts: it may set the Vulkan loader's
     // environment (GTK's skip_software_vulkan). Only the windowed app.

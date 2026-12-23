@@ -300,6 +300,85 @@ pub fn tunnel() -> anyhow::Result<()> {
         })
 }
 
+/// `reze agent mcp --quick-tunnel`: serve the notes open in Reze on a free
+/// Cloudflare quick tunnel until stopped, with the app's own access token.
+pub fn quick_tunnel() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use reze_services::{cloud_mcp, platform};
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+    platform::install(platform::Platform {
+        schedule: |_, _| {},
+        data_dir: crate::theme::data_dir().context("No app data directory")?,
+        config_dir: crate::theme::config_dir(),
+        sessions_dir: crate::agent_clients::sessions_dir(),
+        launcher: crate::agent_clients::launcher_path,
+        mcp_port: || None,
+        translate: str::to_owned,
+        load: || Value::Null,
+        save: |_, _| Ok(()),
+        request: |_| Err(String::new()),
+    });
+    let cloudflared = match cloud_mcp::cloudflared() {
+        Some(path) => path,
+        None => {
+            eprintln!("Installing cloudflared…");
+            anyhow::ensure!(crate::cloudflared::main(&["--install".to_owned()]) == 0, "cloudflared could not be installed");
+            cloud_mcp::cloudflared().context("cloudflared was not found")?
+        }
+    };
+    let token = cloud_mcp::token()?;
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    listener.set_nonblocking(true)?;
+    let address = listener.local_addr()?.to_string();
+    let router = http_router(token.clone(), true, address.clone())?;
+    let server = std::thread::spawn(move || -> anyhow::Result<()> {
+        tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+            axum::serve(tokio::net::TcpListener::from_std(listener)?, router).await?;
+            Ok(())
+        })
+    });
+    let mut command = Command::new(cloudflared);
+    // An existing ~/.cloudflared/config.yml must not redirect the tunnel.
+    command.args(["tunnel", "--no-autoupdate", "--config", if cfg!(windows) { "NUL" } else { "/dev/null" }])
+        .args(["--url", &format!("http://{address}"), "--http-host-header", &address])
+        .env_remove("TUNNEL_TOKEN")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        extern "C" {
+            fn prctl(option: i32, argument: u64, ...) -> i32;
+        }
+        // SAFETY: prctl is async-signal-safe; 1 is PR_SET_PDEATHSIG and 15
+        // SIGTERM, so the tunnel never outlives this server.
+        unsafe {
+            command.pre_exec(|| {
+                prctl(1, 15);
+                Ok(())
+            });
+        }
+    }
+    let mut child = command.spawn()?;
+    let log = std::io::BufReader::new(child.stderr.take().context("No tunnel log")?);
+    let mut announced = false;
+    for line in log.lines().map_while(Result::ok) {
+        if announced {
+            continue;
+        }
+        if let Some(url) = cloud_mcp::quick_tunnel_url(&line) {
+            announced = true;
+            println!("Reze MCP is online through a Cloudflare quick tunnel (a new name can take a few seconds to resolve).\n  MCP URL:       {url}/mcp   (send: Authorization: Bearer {token})\n  Connector URL: {url}/s/{token}/mcp   (claude.ai, ChatGPT; it contains the token)\nOpen Reze and turn on Live Agent Access (Settings › AI agents). Ctrl+C stops the link.");
+        }
+    }
+    let status = child.wait()?;
+    drop(server);
+    anyhow::ensure!(announced && status.success(), "The tunnel closed ({status})");
+    Ok(())
+}
+
 fn http_router(token: String, in_link: bool, host: String) -> anyhow::Result<axum::Router> {
     use axum::{
         extract::Request,

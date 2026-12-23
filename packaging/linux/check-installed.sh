@@ -26,4 +26,5 @@ export HOME
 # The MCP server agents are configured to start.
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' |
     timeout 20 reze --live-mcp | grep -q protocolVersion || fail "reze --live-mcp did not answer"
+reze engine doctor | grep -q typst || fail "reze engine did not answer"
 echo "OK: $kind package works"

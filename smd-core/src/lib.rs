@@ -5,6 +5,8 @@ pub mod slug;
 pub mod theme;
 pub mod pdf_assets;
 pub mod frontmatter;
+#[cfg(not(target_os = "android"))]
+pub mod engine_cli;
 pub mod reader_plan;
 pub mod agent_ops;
 pub mod android_native;
