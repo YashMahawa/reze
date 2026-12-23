@@ -758,6 +758,11 @@ fn has_supported_note_extension(path: &str) -> bool {
     [".md", ".reze", ".smd", ".fmd", ".markdown", ".txt"].iter().any(|ext| clean.ends_with(ext))
 }
 
+/// The heading a nested `A#B` names: exports link to it by its own anchor.
+fn last_heading(fragment: &str) -> &str {
+    fragment.rsplit('#').map(str::trim).find(|part| !part.is_empty()).unwrap_or(fragment)
+}
+
 fn format_wikilink_markdown(inner: &str) -> Option<String> {
     if inner.is_empty() || inner.contains(['\r', '\n']) { return None; }
     let (raw_left, raw_alias) = match inner.split_once('|') {
@@ -771,7 +776,7 @@ fn format_wikilink_markdown(inner: &str) -> Option<String> {
         let fragment = rest.trim();
         if fragment.is_empty() { return None; }
         let label = raw_alias.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(fragment);
-        return Some(format!("[{}](#{})", escape_md_link_label(label), heading_slug(fragment)));
+        return Some(format!("[{}](#{})", escape_md_link_label(label), heading_slug(last_heading(fragment))));
     }
     let (target, fragment) = match trimmed_left.split_once('#') {
         Some((t, f)) => (t.trim(), f.trim()),
@@ -780,7 +785,7 @@ fn format_wikilink_markdown(inner: &str) -> Option<String> {
     if target.is_empty() { return None; }
     let label = raw_alias.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(trimmed_left);
     let dest_path = if has_supported_note_extension(target) { target.to_string() } else { format!("{target}.md") };
-    let slug_frag = if fragment.is_empty() { String::new() } else { heading_slug(fragment) };
+    let slug_frag = if fragment.is_empty() { String::new() } else { heading_slug(last_heading(fragment)) };
     let dest_frag = if fragment.is_empty() {
         String::new()
     } else if !slug_frag.is_empty() {

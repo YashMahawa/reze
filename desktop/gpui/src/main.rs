@@ -65,6 +65,7 @@ mod read;
 mod read_find;
 mod slash_menu;
 mod wikilink_menu;
+mod embeds;
 mod reading;
 mod repair_panel;
 mod richtext;

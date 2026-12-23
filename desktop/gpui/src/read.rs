@@ -138,7 +138,25 @@ pub struct Context<'a> {
     pub reveal: Option<crate::live::Reveal>,
     /// The bytes Source's folds hide (`source_chrome`).
     pub folded: Vec<std::ops::Range<usize>>,
+    /// The note's file and the workspace folder, which `![[embeds]]` are
+    /// found from (inside an embed: the embedded note's).
+    pub note: Option<PathBuf>,
+    pub workspace: Option<PathBuf>,
+    /// The notes and parts being embedded now, outermost first.
+    embedding: Vec<(PathBuf, String)>,
+    /// An embedded note's pictures, in place of this note's.
+    own_assets: Option<Option<Arc<std::collections::BTreeMap<String, String>>>>,
+    /// Embeds made so far, and those nested in the outermost one.
+    embeds: (usize, usize),
+    /// The note on the page, while its embeds are drawn: it is not embedded
+    /// in itself.
+    host: Option<PathBuf>,
+    /// What this build's embeds read, so a change to it builds again.
+    pub embed_files: std::collections::BTreeSet<PathBuf>,
 }
+
+/// Where the numbers of an embed's own toggles and step decks start.
+const EMBEDDED: usize = 1 << 30;
 
 /// GTK's `MAX_PICTURE_HEIGHT`: no picture or diagram is taller at 100%.
 const MAX_PICTURE_HEIGHT: f32 = 950.0;
@@ -321,7 +339,36 @@ impl<'a> Context<'a> {
             column: 0.0,
             reveal: None,
             folded: Vec::new(),
+            note: None,
+            workspace: None,
+            embedding: Vec::new(),
+            own_assets: None,
+            embeds: (0, 0),
+            host: None,
+            embed_files: Default::default(),
         }
+    }
+
+    /// The note an image target names, when it embeds one: `Err` holds the
+    /// name of one not written yet.
+    pub(crate) fn note_embed(&mut self, target: &str) -> Option<Result<crate::embeds::Target, String>> {
+        let note = self.note.clone()?;
+        if !crate::embeds::is_candidate(target) || portable_picture(self.own_assets.as_ref().map_or(self.assets, |own| own.as_deref()), target).is_some() {
+            return None;
+        }
+        if let Some(found) = crate::embeds::find(&note, self.workspace.as_deref(), target) {
+            self.embed_files.insert(found.path.clone());
+            return Some(Ok(found));
+        }
+        // A file of that name is a picture (or other file), not a note.
+        let name = crate::layout::percent_decode(target.split('#').next()?.trim());
+        let folder = note.parent()?;
+        if name.is_empty() || Path::new(&name).extension().is_some() || folder.join(&name).exists() {
+            return None;
+        }
+        // Creating it changes its folder.
+        self.embed_files.insert(folder.to_path_buf());
+        Some(Err(name))
     }
 
     /// The renderer keeps the first occurrence of each job. Give the
@@ -445,7 +492,8 @@ impl<'a> Context<'a> {
 
     /// A picture by its target: its image and natural size, when it can be read.
     pub fn picture(&mut self, target: &str) -> Option<(BoxContent, (f32, f32))> {
-        let (key, embedded) = match portable_picture(self.assets, target).or_else(|| inline_picture(target)) {
+        let own = self.own_assets.clone();
+        let (key, embedded) = match portable_picture(own.as_ref().map_or(self.assets, |own| own.as_deref()), target).or_else(|| inline_picture(target)) {
             Some((key, data)) => (key, Some(data)),
             None => {
                 let path = crate::layout::picture_path(target, self.folder.as_deref())?;
@@ -854,7 +902,8 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
                 hidden_until = blocks[index..].iter().position(|next| next.callout_end).map_or(blocks.len(), |at| index + at + 1);
             }
         }
-        builder.anchor = block.source_start;
+        // Embedded blocks are another note's: nothing in them maps to this one.
+        builder.anchor = block.source_start.filter(|_| builder.cx.embedding.is_empty());
         builder.quote_inset = quote_inset(block.quote_depth) * builder.cx.zoom;
         builder.list_neighbours = (
             index.checked_sub(1).is_some_and(|before| blocks[before].list_depth > 0),
@@ -1139,7 +1188,184 @@ fn a_read_line_is_as_tall_as_gtks() {
 }
 
 fn paragraph(builder: &mut Builder, block: &Block) {
-    paragraph_runs(builder, block, &block.runs);
+    let trimmed;
+    let mut runs: &[smd_document::Run] = &block.runs;
+    // A trailing `^block-id` is an anchor, not text.
+    if let Some(cut) = without_block_id(runs) {
+        if cut.iter().all(|run| run.text.trim().is_empty() && run.kind == RunKind::Text) {
+            return;
+        }
+        trimmed = cut;
+        runs = &trimmed;
+    }
+    // `![[Note]]` pictures that name notes are shown where they stand.
+    let mut from = 0;
+    for index in 0..runs.len() {
+        if runs[index].kind != RunKind::Image {
+            continue;
+        }
+        let target = runs[index].target.clone().unwrap_or_default();
+        let Some(found) = builder.cx.note_embed(&target) else { continue };
+        if runs[from..index].iter().any(|run| run.kind != RunKind::Text || !run.text.trim().is_empty()) {
+            paragraph_runs(builder, block, &runs[from..index]);
+        }
+        embed(builder, found, &target);
+        from = index + 1;
+    }
+    if from == 0 {
+        paragraph_runs(builder, block, runs);
+    } else if runs[from..].iter().any(|run| run.kind != RunKind::Text || !run.text.trim().is_empty()) {
+        paragraph_runs(builder, block, &runs[from..]);
+    }
+}
+
+/// `runs` without the `^block-id` that ends them, if one does.
+fn without_block_id(runs: &[smd_document::Run]) -> Option<Vec<smd_document::Run>> {
+    let last = runs.last().filter(|run| run.kind == RunKind::Text && run.target.is_none())?;
+    let text = last.text.trim_end();
+    let at = text.rfind('^')?;
+    let id = &text[at + 1..];
+    let alone = if at == 0 { runs.len() == 1 || runs[runs.len() - 2].text.ends_with([' ', '\n']) } else { text[..at].ends_with(char::is_whitespace) };
+    if !alone || id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let mut runs = runs.to_vec();
+    runs.last_mut()?.text = text[..at].trim_end().to_owned();
+    Some(runs)
+}
+
+/// An embedded note or part of one, in a card headed by its link.
+fn embed(builder: &mut Builder, found: Result<crate::embeds::Target, String>, target: &str) {
+    let em = builder.cx.size;
+    let palette = builder.cx.palette;
+    let outer = builder.card;
+    let fill = mix(palette.surface, palette.primary, 0.04);
+    builder.page.cards.push(Card { kind: CardKind::Quote { accent: palette.primary }, fill, parent: outer });
+    let card = builder.page.cards.len() - 1;
+    builder.card = Some(card);
+    let title = match &found {
+        Ok(found) => found.title.clone(),
+        Err(name) => name.clone(),
+    };
+    let mut look = builder.cx.body();
+    look.size = em * 0.85;
+    look.weight = FontWeight(650.0);
+    look.color = palette.link;
+    let piece = builder.text_piece(&format!("{title} ↗"), look, Some(target.to_owned().into()));
+    let source = piece.source();
+    builder.newline();
+    let from = builder.page.items.len();
+    builder.item(ItemKind::Text(vec![para(vec![piece], 1.4, em)]), source, 0.95 * em, 0.3 * em, 0.0);
+    let body = match found {
+        Err(_) => Err("Note not created yet · click to create it"),
+        Ok(found) => embedded_body(builder, &found),
+    };
+    match body {
+        Ok((found_path, fragment, text, assets)) => render_embed(builder, card, found_path, fragment, &text, assets),
+        Err(message) => {
+            let mut look = builder.cx.body();
+            look.size = em * 0.9;
+            look.color = palette.muted;
+            let piece = builder.text_piece(crate::i18n::tr(message), look, None);
+            let source = piece.source();
+            builder.newline();
+            builder.item(ItemKind::Text(vec![para(vec![piece], 1.4, em)]), source, 0.0, 0.0, 0.0);
+        }
+    }
+    builder.card = outer;
+    if let Some(last) = builder.page.items.get_mut(from..).and_then(<[Item]>::last_mut) {
+        last.below = last.below.max(1.2 * em);
+    }
+}
+
+type Body = (PathBuf, String, String, Option<Arc<std::collections::BTreeMap<String, String>>>);
+
+fn embedded_body(builder: &mut Builder, found: &crate::embeds::Target) -> Result<Body, &'static str> {
+    let cx = &mut *builder.cx;
+    if cx.embedding.is_empty() {
+        cx.embeds.1 = 0;
+        cx.host = cx.note.as_ref().and_then(|note| note.canonicalize().ok());
+    }
+    let same = |(path, fragment): &(PathBuf, String)| *path == found.path && *fragment == found.fragment;
+    // A note that embeds itself whole stops at once; so does any cycle.
+    let path = found.path.canonicalize().ok();
+    let itself = found.fragment.is_empty() && (cx.host == path || cx.note.as_ref().is_some_and(|note| note.canonicalize().ok() == path));
+    if itself || cx.embedding.iter().any(same) || cx.embedding.len() >= crate::embeds::MAX_DEPTH || cx.embeds.1 >= crate::embeds::MAX_NESTED {
+        return Err("Already embedded above · open the link to read it");
+    }
+    cx.embeds = (cx.embeds.0 + 1, cx.embeds.1 + 1);
+    let Some((text, assets)) = crate::embeds::load(&found.path) else { return Err("This note cannot be shown here · open the link to read it") };
+    let missing = if found.fragment.starts_with('^') { "Linked block not found." } else { "Linked heading not found." };
+    let Some(text) = crate::embeds::excerpt(&text, &found.fragment) else { return Err(missing) };
+    Ok((found.path.clone(), found.fragment.clone(), text, assets))
+}
+
+fn render_embed(builder: &mut Builder, card: usize, path: PathBuf, fragment: String, text: &str, assets: Option<Arc<std::collections::BTreeMap<String, String>>>) {
+    let mut blocks = smd_document::rich_presentation_html(text);
+    // Its links lead from where they were written.
+    if let Some(host) = builder.cx.note.clone() {
+        for block in &mut blocks {
+            for run in &mut block.runs {
+                run.anchors.clear();
+                if run.kind != RunKind::Image {
+                    if let Some(link) = run.target.as_deref().and_then(|link| crate::embeds::rebase_link(link, &host, &path, builder.cx.workspace.as_deref())) {
+                        run.target = Some(link);
+                    }
+                }
+            }
+        }
+    }
+    let number = EMBEDDED + builder.cx.embeds.0 * 1000;
+    let folder = std::mem::replace(&mut builder.cx.folder, path.parent().map(Path::to_path_buf));
+    let note = builder.cx.note.replace(path.clone());
+    let own = builder.cx.own_assets.replace(assets);
+    // The viewer's Replace and Remove count this note's pictures only.
+    let uses = std::mem::take(&mut builder.cx.image_uses);
+    builder.cx.embedding.push((path, fragment));
+    let markdown = std::mem::replace(&mut builder.markdown, text.into());
+    let tables = builder.tables.take();
+    let counts = (builder.details_seen, builder.callouts_seen, builder.decks);
+    (builder.details_seen, builder.callouts_seen, builder.decks) = (number, number, number);
+    let was = (builder.live, builder.anchor, builder.callout_title, builder.list_neighbours, builder.quote_inset);
+    (builder.live, builder.callout_title) = (false, false);
+    let from = builder.page.items.len();
+    render_blocks(builder, &blocks, Some(card));
+    for item in &mut builder.page.items[from..] {
+        if let ItemKind::Figure { view: Some(view), .. } = &mut item.kind {
+            if view.target.is_some() {
+                *view = Arc::new(crate::page::Viewable { title: view.title.clone(), svg: view.svg.clone(), pass: view.pass, path: view.path.clone(), target: None });
+            }
+        }
+    }
+    (builder.live, builder.anchor, builder.callout_title, builder.list_neighbours, builder.quote_inset) = was;
+    (builder.details_seen, builder.callouts_seen, builder.decks) = counts;
+    builder.tables = tables;
+    builder.markdown = markdown;
+    builder.cx.embedding.pop();
+    builder.cx.image_uses = uses;
+    builder.cx.own_assets = own;
+    builder.cx.note = note;
+    builder.cx.folder = folder;
+}
+
+/// An embed as Live shows it in place of its line. Its Run and Copy links
+/// number code blocks only Read keeps, so they are left as words.
+pub fn live_embed(cx: &mut Context, found: Result<crate::embeds::Target, String>, target: &str) -> Page {
+    let page = Page { zoom: cx.zoom, ..Page::default() };
+    let mut builder = Builder { cx, page, list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None, details_seen: 0, callouts_seen: 0, decks: 0, markdown: "".into(), tables: None, live: false };
+    embed(&mut builder, found, target);
+    for item in &mut builder.page.items {
+        if let ItemKind::Text(lines) = &mut item.kind {
+            for piece in lines.iter_mut().flat_map(|line| &mut line.pieces) {
+                if let Piece::Text { link, .. } = piece {
+                    if link.as_ref().is_some_and(|link| link.starts_with(RUN_LINK) || link.starts_with(COPY_LINK)) {
+                        *link = None;
+                    }
+                }
+            }
+        }
+    }
+    builder.page
 }
 
 /// A paragraph of `block` showing `runs` (its own, or a folded title's).
@@ -2557,6 +2783,41 @@ fn measuring_hidden_steps_neither_copies_the_deck_nor_loses_their_figures() {
     assert!(page.text.contains("Second"));
     assert!(page.items.iter().any(|item| matches!(&item.kind, ItemKind::StepHead(head) if head.source.is_empty())));
     assert!(!cx.take_jobs().is_empty());
+}
+
+#[test]
+fn notes_embed_in_place_and_never_loop() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("Other.md"), "---\nsecret: yes\n---\n# Other\n\n## Part\n\n- [ ] inside\n\nmarked ^b1\n\n## Loop\n\n![[Host]]\n\n![[#Loop]]\n").unwrap();
+    let host = "# Host\n\n![[Other]]\n\n![[Other#Part]]\n\n![[Other#^b1]]\n\n![[Nothing]]\n\n![[Other#None]]\n\ntail ^t\n\n^alone\n";
+    std::fs::write(root.join("Host.md"), host).unwrap();
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, Some(root.into()));
+    cx.note = Some(root.join("Host.md"));
+    let page = build(host, &mut cx);
+    let text = &page.text;
+    assert!(text.contains("Other › Part") && text.contains("inside") && text.contains("marked"), "{text}");
+    assert!(text.contains("Nothing ↗") && text.contains("Note not created yet") && text.contains("Linked heading not found."), "{text}");
+    assert!(text.contains("Already embedded above") && text.matches("\nHost\n").count() == 0, "the host and the section inside itself stop: {text}");
+    assert!(!text.contains("secret") && !text.contains("^b1") && !text.contains("^t") && !text.contains("^alone"), "{text}");
+    assert!(cx.embed_files.contains(&root.join("Other.md").canonicalize().unwrap()));
+    // An embedded task is not this note's to tick.
+    for (index, item) in page.items.iter().enumerate() {
+        if let ItemKind::Text(lines) = &item.kind {
+            if lines.iter().flat_map(|line| &line.pieces).any(|piece| matches!(piece, Piece::Box { content: BoxContent::Task { .. }, .. })) {
+                assert_eq!(page.task_source(index, 0, true), None);
+            }
+        }
+    }
+    let mut cx = Context::new(&palette, 18.0, 1.0, Some(root.into()));
+    cx.note = Some(root.join("Host.md"));
+    let live = crate::live::build(host, crate::live::Flavor::Live, 0..0, &mut cx);
+    let shown: String = live.items.iter().filter_map(|item| match &item.kind {
+        ItemKind::Text(lines) => Some(lines.iter().flat_map(|line| &line.pieces).filter_map(|piece| match piece { Piece::Text { text, .. } => Some(text.to_string()), _ => None }).collect::<String>()),
+        _ => None,
+    }).collect::<Vec<_>>().join("\n");
+    assert!(shown.contains("inside") && shown.contains("Other › Part"), "{shown}");
 }
 
 #[test]

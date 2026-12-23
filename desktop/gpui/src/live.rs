@@ -296,6 +296,33 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 }
             }
         }
+        // An embedded note alone on its line, away from the caret.
+        if let Some((element, target)) = elements.iter().find_map(|e| match &e.element {
+            LiveElement::Image { target, display: true, .. } if !block_open(&e.range) => Some((e, target)),
+            _ => None,
+        }) {
+            if line_text[..element.range.start.saturating_sub(line.start)].trim_start_matches([' ', '\t', '>']).is_empty() {
+                if let Some(found) = cx.note_embed(target) {
+                    let widget = read::live_embed(cx, found, target);
+                    let base = page.cards.len();
+                    let outer = card_ranges.iter().find(|(r, _)| r.start <= line.start && r.end >= line.start).map(|(_, c)| *c);
+                    page.cards.extend(widget.cards.into_iter().map(|mut card| {
+                        card.parent = card.parent.map(|id| base + id).or(outer);
+                        card
+                    }));
+                    for mut item in widget.items {
+                        item.card = item.card.map(|id| base + id);
+                        rebase(&mut item, element.range.start);
+                        item.source = element.range.clone();
+                        cx.claim(&mut item);
+                        page.items.push(item);
+                    }
+                    let end_line = text[element.range.end..].find('\n').map_or(text.len(), |at| element.range.end + at);
+                    skip_until = end_line + 1;
+                    continue;
+                }
+            }
+        }
         // A widget that starts here and is not being edited replaces its lines.
         if let Some(element) = elements.iter().find(|e| e.element.display() && !block_open(&e.range)) {
             // Only quote markers may come before it: a quoted table or

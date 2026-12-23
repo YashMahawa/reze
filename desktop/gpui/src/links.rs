@@ -84,7 +84,7 @@ pub fn resolve_file(source: &Path, workspace: &Path, relative: &str) -> Option<P
 
 /// Whether a link names a kind of file other than a note, so a missing
 /// one must not become a new `name.gif.md` note.
-fn names_other_file(name: &str) -> bool {
+pub(crate) fn names_other_file(name: &str) -> bool {
     Path::new(name).extension().and_then(|suffix| suffix.to_str()).is_some_and(|suffix| {
         let suffix = suffix.to_ascii_lowercase();
         smd_portable::asset_mime(&suffix).is_some() || ["pdf", "zip", "docx", "pptx", "xlsx", "csv", "mp4", "mp3", "html", "ipynb", "py"].contains(&suffix.as_str())
@@ -193,7 +193,12 @@ pub fn preview(source: &Path, workspace: &Path, relative: &str, heading: &str) -
         let text = smd_portable::Note::searchable_text(bytes, &extension).ok()?;
         let name = path.file_stem()?.to_string_lossy().into_owned();
         let title = if heading.is_empty() { name } else { format!("{name} › {heading}") };
-        Some((title, smd_document::editing::link_excerpt(&text, heading)))
+        // A nested `#A#B` is previewed from B's own section.
+        let excerpt = match heading.rsplit_once('#').and_then(|(_, last)| Some((crate::embeds::heading_range(&text, heading)?, last))) {
+            Some((section, last)) => smd_document::editing::link_excerpt(&text[section], last),
+            None => smd_document::editing::link_excerpt(&text, heading),
+        };
+        Some((title, excerpt))
     })();
     found.unwrap_or_else(|| (crate::i18n::tr("Note not created yet · click to create it").to_owned(), String::new()))
 }
@@ -205,6 +210,12 @@ pub fn heading_offset(text: &str, fragment: &str) -> Option<usize> {
     if let Some(id) = fragment.strip_prefix('^') {
         let offset = smd_document::editing::block_offset(text, id)?;
         return Some(text.char_indices().nth(offset).map_or(text.len(), |(byte, _)| byte));
+    }
+    // `#A#B`: B inside A.
+    if fragment.contains('#') {
+        if let Some(range) = crate::embeds::heading_range(text, fragment) {
+            return Some(range.start);
+        }
     }
     let slug = smd_document::anchors::fragment_slug(fragment).unwrap_or_default();
     let mut ids = smd_document::anchors::HeadingIds::default();

@@ -101,6 +101,9 @@ pub struct Pane {
     reuse: Option<Vec<crate::incremental::Reuse>>,
     /// What Read's page was built with (as `live_cache` keeps for Live).
     read_settings: Option<u64>,
+    /// The files the page's embeds read, and how often they have changed.
+    embed_files: std::collections::BTreeSet<PathBuf>,
+    embed_changes: u64,
     /// Revision, width and wide-formula room the layout was made at.
     laid_out: Option<(u64, u32, u32, u32)>,
     /// The tallest a picture may be (`page::picture_room`; 0: no limit).
@@ -330,6 +333,8 @@ struct BuildKey {
     media: u64,
     /// Python cells starting, stopping and finishing.
     cells: u64,
+    /// The embedded notes' files as last read.
+    embeds: u64,
     /// The column display formulas break to, while "Break long equations
     /// onto lines" is on (0 when off): a new width builds them again.
     breaks: u32,
@@ -2634,6 +2639,7 @@ impl NoteView {
             web: crate::youtube::landed(),
             media: crate::media::generation(),
             cells: self.cells_generation,
+            embeds: crate::embeds::stamp(self.pane(kind).embed_files.iter()),
             // In 16 px steps, so a window drag does not rebuild every frame.
             // Counted at 100 %, so a zoom keeps each equation's breaks.
             breaks: if read::breaks_equations() { (width / self.zoom.max(0.01) / 16.0).floor().max(0.0) as u32 * 16 } else { 0 },
@@ -2679,6 +2685,8 @@ impl NoteView {
             if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = container {
                 cx.assets = Some(&document.assets);
             }
+            cx.note = path.clone();
+            cx.workspace = self.workspace_root.clone();
             cx.zoom = self.zoom;
             cx.presenting = self.presenter_owner.is_some().then_some(self.stage.1 as f32);
             // Figures and web cards fill the column as it is now; equations
@@ -2692,6 +2700,14 @@ impl NoteView {
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
             let started = Instant::now();
+            // Live keeps parts, which read nothing again: an embedded note
+            // that changed builds them all, listing its files afresh.
+            if pane.built.as_ref().is_none_or(|old| old.embeds != key.embeds) {
+                if pane.built.is_some() {
+                    pane.embed_changes += 1;
+                }
+                pane.embed_files.clear();
+            }
             // Everything the build reads besides the text and the caret: a
             // change keeps nothing. A cleared key (`invalidate_reading`)
             // means something else changed: start afresh too.
@@ -2701,7 +2717,7 @@ impl NoteView {
                 // Not the drawings landed: that would reshape the whole note
                 // for each one. Read matches its items (images by identity),
                 // Live rebuilds the parts that were waiting.
-                (key.toggles, key.palette, key.settings, key.stage, key.size, key.scale, key.web, key.media, key.cells, key.breaks).hash(&mut hasher);
+                (key.toggles, key.palette, key.settings, key.stage, key.size, key.scale, key.web, key.media, key.cells, key.breaks, pane.embed_changes).hash(&mut hasher);
                 // Read matches its blocks one by one, so a turned deck keeps
                 // the rest of the note; Live's parts are cached whole.
                 flavor.map(|_| key.steps).hash(&mut hasher);
@@ -2750,6 +2766,11 @@ impl NoteView {
                 self.code = std::mem::take(&mut cx.code);
                 self.read_math = std::mem::take(&mut cx.math);
             }
+            if flavor.is_none() {
+                pane.embed_files.clear();
+            }
+            pane.embed_files.append(&mut cx.embed_files);
+            key.embeds = crate::embeds::stamp(pane.embed_files.iter());
             key.pictures = cx.waiting.then_some(pictures);
             if cx.waiting || crate::youtube::pending() || crate::web_images::pending()
                 || key.web != crate::youtube::landed() {
@@ -2839,6 +2860,8 @@ impl NoteView {
             }
             if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
                 let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
+                sizing.note = path.clone();
+                sizing.workspace = self.workspace_root.clone();
                 sizing.zoom = self.zoom;
                 sizing.presenting = self.presenter_owner.is_some().then_some(self.stage.1 as f32);
                 sizing.column = if key.breaks > 0 { key.breaks as f32 * self.zoom } else { width.floor().max(0.0) };
