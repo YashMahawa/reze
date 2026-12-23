@@ -2563,9 +2563,9 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                         Text(statusLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
                     }
                     // Another note changed on disk: its badge waits in the menu.
-                    if (tabs.isNotEmpty() && !fullscreen) BadgedBox(modifier = Modifier.padding(start = 8.dp), badge = {
+                    if (tabs.isNotEmpty() && !fullscreen) BadgedBox(modifier = Modifier.padding(start = 4.dp), badge = {
                         if (backgroundConflicts > 0) Badge(Modifier.semantics { contentDescription = otherConflicted }, containerColor = palette.error, contentColor = palette.onError)
-                    }) { OpenNotesGlyph(tabs.size) }
+                    }) { OpenNotesGlyph() }
                 }
                 DropdownMenu(containerColor = themeInk().menu, expanded = tabMenu, onDismissRequest = { tabMenu = false }) {
                     tabs.forEach { note ->
@@ -2658,17 +2658,10 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
 /** Below this window width the top bar moves Save and Export into the More menu. */
 internal const val TOP_BAR_NARROW_DP = 360
 
-/** How many notes are open, as browsers show their tabs: a sheet with the count, drawn like the bar's icons. */
+/** The open-notes dropdown's arrow. No count: the menu lists the notes. */
 @Composable
-internal fun OpenNotesGlyph(count: Int) {
-    val ink = MaterialTheme.colorScheme.onSurfaceVariant
-    if (count < 2) return Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(22.dp), tint = ink)
-    // The number belongs to the glyph: it keeps the glyph's size at any font scale.
-    val size = with(LocalDensity.current) { 11.dp.toSp() }
-    Box(Modifier.height(22.dp).widthIn(min = 22.dp).border(1.75.dp, ink, RoundedCornerShape(6.dp)).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-        Text(if (count > 99) "99+" else "$count", color = ink, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold, maxLines = 1,
-            style = LocalTextStyle.current.copy(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)))
-    }
+internal fun OpenNotesGlyph() {
+    Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 

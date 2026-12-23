@@ -116,7 +116,9 @@ jobs:
       - name: Android Python also runs on 3.11 (the 32-bit ARM APK's Python)
         run: |
           "${{ steps.py311.outputs.python-path }}" -m compileall -q android/app/src/main/python
-          "${{ steps.py311.outputs.python-path }}" -m unittest discover -s android/app/src/test/python
+          "${{ steps.py311.outputs.python-path }}" -m venv "$RUNNER_TEMP/py311"
+          "$RUNNER_TEMP/py311/bin/pip" install --disable-pip-version-check -q --require-hashes -r "$RUNNER_TEMP/packaging.txt"
+          "$RUNNER_TEMP/py311/bin/python" -m unittest discover -s android/app/src/test/python
 
   core:
     name: smd-core and smd-document
