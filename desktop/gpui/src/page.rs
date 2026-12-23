@@ -309,11 +309,13 @@ pub struct Item {
     /// Drawing this item waits for, submitted once it is near the screen
     /// (`read::Context::defer`).
     pub jobs: Vec<crate::render_cache::Job>,
+    /// A drawing of it was still to be made when the page was built.
+    pub awaits: bool,
 }
 
 impl Item {
     pub fn new(kind: ItemKind, source: Range<usize>) -> Self {
-        Self { kind, source, above: 0.0, below: 0.0, left: 0.0, right: 0.0, card: None, underline: None, anchor: None, scrolls: false, jobs: Vec::new() }
+        Self { kind, source, above: 0.0, below: 0.0, left: 0.0, right: 0.0, card: None, underline: None, anchor: None, scrolls: false, jobs: Vec::new(), awaits: false }
     }
 }
 

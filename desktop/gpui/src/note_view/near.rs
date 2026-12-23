@@ -16,6 +16,8 @@ use crate::page::{Page, Placed};
 const FILL_DELAY: Duration = Duration::from_millis(250);
 const FILL_TICK: Duration = Duration::from_millis(16);
 const FILL_SLICE: Duration = Duration::from_millis(4);
+/// The scroll rests once it has not moved for this long.
+const HOLD: Duration = Duration::from_millis(200);
 
 /// A scroll that waits for its item to be shaped.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,6 +92,14 @@ impl Pane {
         self.keep_at_end(ended);
     }
 
+    /// Whether drawings landed since the last build can wait: the scroll is
+    /// moving and nothing on or just past the screen was built without one.
+    pub(super) fn holds_drawings(&self, height: f32) -> bool {
+        self.moved.is_some_and(|at| at.elapsed() < HOLD)
+            && self.layout.items.len() == self.page.items.len()
+            && !self.page.items[self.layout.visible_items(self.scroll - height * 0.25 - TOP_PAD, self.scroll + height * 1.25)].iter().any(|item| item.awaits)
+    }
+
     /// Shape anything unshaped on or near a screen `height` tall.
     pub(super) fn shape_near(&mut self, height: f32, window: &mut Window) {
         // Heights change as items are shaped, so the screen may then reach
@@ -113,6 +123,9 @@ impl Pane {
         // While scrolling, further ahead the faster it goes, so what is
         // coming is drawn before it shows.
         let lead = ((self.scroll - self.near_at) * 10.0).clamp(-height * 3.0, height * 3.0);
+        if self.scroll != self.near_at {
+            self.moved = Some(Instant::now());
+        }
         self.near_at = self.scroll;
         let near = self.layout.visible_items(self.scroll - height - TOP_PAD + lead.min(0.0), self.scroll + height * 2.0 + lead.max(0.0));
         let mut jobs = Vec::new();
@@ -164,6 +177,17 @@ impl NoteView {
         }
         if unshaped {
             self.fill_when_idle(window, cx);
+        }
+        let held = kind == PaneKind::Reader
+            && self.reader.built.as_ref().and_then(|key| key.pictures).is_some_and(|seen| seen != crate::render_cache::landed());
+        if held && self._held.is_none() {
+            self._held = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(HOLD).await;
+                let _ = this.update(cx, |view, cx| {
+                    view._held = None;
+                    cx.notify();
+                });
+            }));
         }
     }
 

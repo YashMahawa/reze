@@ -108,6 +108,8 @@ pub struct Pane {
     pub scroll: f32,
     /// The scroll when drawing was last asked for (`near`).
     near_at: f32,
+    /// When the scroll last moved.
+    moved: Option<Instant>,
     /// Where the column sat on screen when last painted.
     origin: Point<Pixels>,
     viewport: Bounds<Pixels>,
@@ -405,6 +407,8 @@ pub struct NoteView {
     /// Shaping the rest of a page while idle (`near`), and a scroll waiting
     /// for its place to be shaped.
     _fill: Option<Task<()>>,
+    /// Looks again once the scroll rests, for drawings Read has not taken in.
+    _held: Option<Task<()>>,
     reveal_later: Option<near::Reveal>,
     _disk_watch: Option<Task<()>>,
     /// The tab is in the background (`release_large_layout` until it is
@@ -630,6 +634,7 @@ impl NoteView {
             _blink: None,
             _pictures: None,
             _fill: None,
+            _held: None,
             reveal_later: None,
             _disk_watch: None,
             hidden: false,
@@ -2569,7 +2574,12 @@ impl NoteView {
             stage: self.stage,
             size: (size * 100.0) as u32,
             scale: scale.to_bits(),
-            pictures: self.pane(kind).built.as_ref().and_then(|old| old.pictures).map(|_| pictures),
+            // Read takes in every drawing landed by building all its blocks:
+            // while scrolling it waits until one is wanted (`holds_drawings`).
+            pictures: self.pane(kind).built.as_ref().and_then(|old| old.pictures).map(|seen| {
+                let held = kind == PaneKind::Reader && self.presenter_owner.is_none() && self.reader.holds_drawings(f32::from(window.viewport_size().height));
+                if held { seen } else { pictures }
+            }),
             web: crate::youtube::landed(),
             media: crate::media::generation(),
             cells: self.cells_generation,

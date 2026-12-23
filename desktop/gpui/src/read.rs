@@ -336,6 +336,7 @@ impl<'a> Context<'a> {
     pub fn claim(&mut self, item: &mut Item) {
         if self.defer {
             item.jobs.extend(self.take_jobs());
+            item.awaits |= !item.jobs.is_empty();
         }
     }
 
