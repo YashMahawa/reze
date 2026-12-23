@@ -8,6 +8,7 @@
 
 mod a11y;
 mod actions;
+mod agent_cli;
 mod agent_clients;
 mod agents;
 mod agents_page;
@@ -44,7 +45,6 @@ mod incremental;
 mod instance;
 mod live;
 mod material;
-mod mcp;
 mod media;
 mod memory;
 mod migrate08;

@@ -52,13 +52,16 @@ spellbook = "0.4.2"
 ttf-parser = "0.25"
 tempfile = "3"
 toml_edit = "0.25"
-rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io", "transport-streamable-http-server"] }
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 subtle = "2.6"
-schemars = "1"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt", "time", "net"] }
 unicode-bidi = "0.3"
+# The agent tools' heading slugs, word boundaries and note links.
+unicode-general-category = "1"
+unicode-normalization = "0.1"
+pulldown-cmark = { version = "0.13", default-features = false }
 
 # macOS's own spelling dictionaries (NSSpellChecker), as the AppKit app uses.
 [target.'cfg(target_os = "macos")'.dependencies]

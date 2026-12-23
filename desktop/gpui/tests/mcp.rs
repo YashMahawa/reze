@@ -47,28 +47,15 @@ fn local_mcp_starts_without_a_display_or_open_session() {
     exchange(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
     let list = exchange(json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}));
     for name in [
-        "list_tabs",
-        "get_source",
-        "render_tab",
-        "set_source",
-        "save_document",
-        "activate_document",
-        "get_context",
+        "list_sessions", "view_current", "document_inspect", "document_read", "document_search",
+        "document_action", "document_patch", "document_assets", "document_attach_asset", "document_view",
     ] {
-        assert!(
-            list["tools"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|tool| tool["name"] == name),
-            "{name}"
-        );
+        assert!(list["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == name), "{name}");
     }
     let result = exchange(
-        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_tabs","arguments":{}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_sessions","arguments":{}}}),
     );
-    let tabs: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert_eq!(tabs, json!({"tabs":[]}));
+    assert_eq!(result["structuredContent"]["count"], 0, "{result}");
     drop(child.stdin.take());
     let _ = child.kill();
     child.wait().unwrap();

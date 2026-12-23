@@ -65,6 +65,29 @@ pub fn command(args: &[String]) -> i32 {
     0
 }
 
+/// `reze remove-user-install`: move a per-user install (AppImage, command,
+/// menu entry and icons in `~/.local`) aside, so the system package is the
+/// one that runs. Returns the exit code.
+pub fn remove_user_install() -> i32 {
+    #[cfg(target_os = "linux")]
+    {
+        match linux::remove_user_install() {
+            Ok(Some(backup)) => println!("Moved the user install of Reze to {}.", backup.display()),
+            Ok(None) => println!("There is no user install of Reze in ~/.local."),
+            Err(error) => {
+                eprintln!("reze: {error}");
+                return 1;
+            }
+        }
+        0
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        eprintln!("reze: remove-user-install is for the Linux packages.");
+        1
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::fs;
@@ -78,6 +101,52 @@ mod linux {
     const MIME: &str = include_str!("../../../packaging/linux/files/dev.agichaos.Reze.xml");
     const ICON: &[u8] = include_bytes!("../../brand/icon-source.png");
     const TYPES: [&str; 3] = ["application/vnd.reze", "application/vnd.supermd.smd", "application/vnd.supermd.fmd"];
+
+    /// Where the per-user install was moved to, `None` when there is none.
+    /// Every file keeps its place under the home folder.
+    pub fn remove_user_install() -> std::io::Result<Option<PathBuf>> {
+        let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute())
+            .ok_or_else(|| std::io::Error::other("no home folder"))?;
+        let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute())
+            .unwrap_or_else(|| home.join(".local/share"));
+        let mut files: Vec<PathBuf> = [".local/bin/reze", ".local/bin/super-md", ".local/lib/reze/Reze.AppImage",
+            ".local/lib/reze/Reze.AppImage.previous", ".local/lib/super-md/Super-MD.AppImage",
+            ".local/lib/super-md/Super-MD.AppImage.previous"]
+            .iter().map(|path| home.join(path)).collect();
+        for id in [APP_ID, OLD_APP_ID] {
+            files.push(data.join(format!("applications/{id}.desktop")));
+            files.push(data.join(format!("mime/packages/{id}.xml")));
+        }
+        for size in fs::read_dir(data.join("icons/hicolor")).into_iter().flatten().flatten() {
+            for icon in fs::read_dir(size.path().join("apps")).into_iter().flatten().flatten() {
+                let name = icon.file_name().to_string_lossy().into_owned();
+                let ours = [APP_ID, OLD_APP_ID].iter().any(|id| name.starts_with(&format!("{id}.")))
+                    || name == format!("{APP_ID}-symbolic.svg");
+                if ours {
+                    files.push(icon.path());
+                }
+            }
+        }
+        let backup = data.join(format!("reze/old-user-install-{}", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+        let mut moved = false;
+        for file in files {
+            if file.symlink_metadata().is_err() {
+                continue;
+            }
+            let to = backup.join(file.strip_prefix(&home).unwrap_or_else(|_| file.strip_prefix("/").unwrap_or(&file)));
+            fs::create_dir_all(to.parent().expect("inside the backup"))?;
+            fs::rename(&file, &to)?;
+            moved = true;
+        }
+        let _ = fs::remove_file(data.join("reze/desktop-integration"));
+        let _ = fs::remove_dir(home.join(".local/lib/reze"));
+        let _ = fs::remove_dir(home.join(".local/lib/super-md"));
+        if !moved {
+            return Ok(None);
+        }
+        refresh(&Places { config: data.clone(), data, system: Vec::new(), tools: true });
+        Ok(Some(backup))
+    }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub enum Mode {

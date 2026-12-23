@@ -70,7 +70,7 @@ pub fn config_text(client: Client) -> Option<String> {
     })
 }
 
-fn config_path(client: Client) -> PathBuf {
+pub(crate) fn config_path(client: Client) -> PathBuf {
     let home = home();
     let gemini = env_path("GEMINI_CLI_HOME", home.clone()).join(".gemini");
     let claude = if cfg!(windows) {
@@ -87,6 +87,14 @@ fn config_path(client: Client) -> PathBuf {
         Client::Antigravity => gemini.join("antigravity/mcp_config.json"),
         Client::Gemini => gemini.join("settings.json"),
         Client::Cursor => env_path("CURSOR_HOME", home.join(".cursor")).join("mcp.json"),
+    }
+}
+
+/// The client's own settings folder, where its skills folder lives.
+pub(crate) fn client_home(client: Client) -> PathBuf {
+    match client {
+        Client::ClaudeCode => env_path("CLAUDE_CONFIG_DIR", home().join(".claude")),
+        _ => config_path(client).parent().map(Path::to_path_buf).unwrap_or_default(),
     }
 }
 
@@ -198,7 +206,7 @@ fn install_config(path: &Path, client: Client, exe: &str) -> anyhow::Result<()> 
 
 /// Keep the file as it was before Reze's first edit, under the name
 /// `agent_integrations.py` uses.
-fn backup_once(path: &Path) -> std::io::Result<()> {
+pub(crate) fn backup_once(path: &Path) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".before-super-md");
     let backup = path.with_file_name(name);
@@ -231,7 +239,7 @@ const PREFERENCES: &str = "references/local-preferences.md";
 
 /// Put the bundled skill at `destination`, whole or not at all, keeping the
 /// person's local preferences. Links are never followed.
-fn replace_skill(destination: &Path) -> anyhow::Result<()> {
+pub(crate) fn replace_skill(destination: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(!destination.is_symlink(), "The skill folder is a link; left alone");
     let folder = destination
         .parent()
@@ -270,7 +278,7 @@ fn replace_skill(destination: &Path) -> anyhow::Result<()> {
 }
 
 /// The bundled skill's hash, as `agent_integrations.py`'s `skill_hash`.
-fn skill_hash() -> String {
+pub(crate) fn skill_hash() -> String {
     let mut digest = Sha256::new();
     for &(name, bytes) in skill::SKILL_FILES {
         digest.update(name.as_bytes());
@@ -283,13 +291,13 @@ fn skill_hash() -> String {
 
 /// Where installed skills are noted (shared with GTK and the `reze agent
 /// integrations` commands).
-fn record_path() -> PathBuf {
+pub(crate) fn record_path() -> PathBuf {
     env_path("XDG_CONFIG_HOME", home().join(".config")).join("super-md/agent-integrations.json")
 }
 
 /// The record, an empty one when there is none, `None` when it can't be
 /// read (and so must not be written over).
-fn read_record(path: &Path) -> Option<serde_json::Value> {
+pub(crate) fn read_record(path: &Path) -> Option<serde_json::Value> {
     let record = match fs::read_to_string(path) {
         Ok(text) => serde_json::from_str::<serde_json::Value>(&text).ok()?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -300,7 +308,7 @@ fn read_record(path: &Path) -> Option<serde_json::Value> {
     record["clients"].is_object().then_some(record)
 }
 
-fn write_record(path: &Path, record: serde_json::Value) -> anyhow::Result<()> {
+pub(crate) fn write_record(path: &Path, record: serde_json::Value) -> anyhow::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Invalid record path"))?;
