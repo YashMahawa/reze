@@ -113,7 +113,8 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         .dialog(crate::i18n::tr("Settings"))
         .when(crate::i18n::rtl(), |d| d.text_right())
         .w(px(1062.0))
-        .h(px(742.0))
+        // Tall enough for the whole list of pages, About included.
+        .h(crate::theme::ui(808.0))
         .max_w(gpui::relative(0.94))
         .max_h(gpui::relative(0.92))
         .ui_row()
