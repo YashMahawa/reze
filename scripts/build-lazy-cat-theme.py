@@ -24,7 +24,7 @@ def build(source, output):
     theme['assets']={'cats':'data:image/webp;base64,'+base64.b64encode(data.getvalue()).decode()}
     for mode,variant in theme['variants'].items():
         variant['colors']=palettes[mode]
-        variant['artwork']={area:{'image':'asset:cats','fit':'cover','opacity':opacity} for area,opacity in [('reader',.24 if mode=='light' else .14),('sidebar',.12),('toolbar',.08)]}
+        variant['artwork']={area:{'image':'asset:cats','fit':'cover','opacity':opacity} for area,opacity in [('reader',.06 if mode=='light' else .05),('sidebar',.045 if mode=='light' else .035),('toolbar',.03 if mode=='light' else .025)]}
     output.mkdir(parents=True,exist_ok=True)
     (output/'lazy-sunday-cats.webp').write_bytes(data.getvalue())
     target=output/'lazy-sunday-cats.supermd-theme.json'

@@ -52,8 +52,14 @@ pub const ACCENT_SEEDS: &[(&str, &str)] = &[
 /// Reze red: the accent when nothing else gives one.
 pub const DEFAULT_SEED: &str = "#c42424";
 
-/// Multicolour palettes and the one preset theme, Lazy Sunday.
-const PALETTE_SOURCES: [(&str, &str); 5] = [
+/// Every named swatch's colours for light, dark and Pure black, shared with
+/// Android: the accents, the multicolour palettes and the one preset theme,
+/// Lazy Sunday.
+const PALETTE_SOURCES: [(&str, &str); 9] = [
+    ("red", include_str!("../../../public/palettes/red.json")),
+    ("blue", include_str!("../../../public/palettes/blue.json")),
+    ("green", include_str!("../../../public/palettes/green.json")),
+    ("violet", include_str!("../../../public/palettes/violet.json")),
     ("blueprint", include_str!("../../../public/palettes/blueprint.json")),
     ("lagoon", include_str!("../../../public/palettes/lagoon.json")),
     ("fuchsia", include_str!("../../../public/palettes/fuchsia.json")),
@@ -63,25 +69,28 @@ const PALETTE_SOURCES: [(&str, &str); 5] = [
 
 /// A palette's document, parsed the first time it is asked for.
 pub fn palette(id: &str) -> Option<&'static Value> {
-    static DOCS: [OnceLock<Value>; 5] = [const { OnceLock::new() }; 5];
+    static DOCS: [OnceLock<Value>; 9] = [const { OnceLock::new() }; 9];
     let index = PALETTE_SOURCES.iter().position(|(name, _)| *name == id)?;
     let doc = DOCS[index].get_or_init(|| serde_json::from_str(PALETTE_SOURCES[index].1).unwrap_or(Value::Null));
     doc.is_object().then_some(doc)
 }
 
-/// Qt's Pure black palette, which overrides every source.
-fn black_role(role: &str) -> Option<&'static str> {
+/// Pure black for a theme without colours of its own for it: neutral
+/// surfaces and ink, bright enough to read but short of white, which glares
+/// on black. An accent keeps its hue; an imported theme gets a grey one
+/// (docs/THEMING.md).
+fn black_role(role: &str, imported: bool) -> Option<&'static str> {
     Some(match role {
-        "surface" => "#080808",
-        "surface-low" => "#101010",
-        "surface-high" => "#1c1c1c",
-        "primary" => "#d4d4d4",
-        "on-primary" => "#151515",
-        "primary-container" => "#303030",
-        "on-primary-container" => "#eeeeee",
-        "text" => "#e5e5e5",
-        "muted" => "#bdbdbd",
-        "outline" => "#454545",
+        "surface" => "#000000",
+        "surface-low" => "#0f0f0f",
+        "surface-high" => "#212121",
+        "text" => "#d6d6d6",
+        "muted" => "#adadad",
+        "outline" => "#484848",
+        "primary" if imported => "#d4d4d4",
+        "on-primary" if imported => "#151515",
+        "primary-container" if imported => "#303030",
+        "on-primary-container" if imported => "#eeeeee",
         _ => return None,
     })
 }
@@ -471,16 +480,42 @@ pub const GUIDE: &str = include_str!("../../../docs/THEMING.md");
 /// The theme in use when it is a theme document, else the template.
 pub fn document(value: &Value) -> Value {
     let current = theme(value);
-    if current["variants"].is_object() {
+    if imported(value) {
         current.clone()
+    } else if current["variants"].is_object() {
+        // A built-in palette, in the form themes are shared in: a base
+        // accent, not a seed.
+        let mut document = current.clone();
+        if let Some(fields) = document.as_object_mut() {
+            fields.remove("seed");
+            let base = match accent(value) {
+                "red" | "fuchsia" => "rose",
+                "violet" | "lazy-sunday" => "violet",
+                "marigold" => "amber",
+                _ => "blue",
+            };
+            fields.insert("accent".into(), json!(base));
+        }
+        document
     } else {
         serde_json::from_str(TEMPLATE).unwrap_or_default()
     }
 }
 
+/// Whether a theme document is chosen, not one of the built-in colours.
+pub fn imported(value: &Value) -> bool {
+    value["theme"]["variants"].is_object()
+}
+
+/// Whether every colour comes from the built-in palettes, which are chosen
+/// for reading as they are.
+pub fn designed(value: &Value, scheme: &str) -> bool {
+    !imported(value) && (palette(accent(value)).is_some() || accent(value) == "system" && system_role(scheme, "primary").is_none())
+}
+
 /// The custom theme when one is chosen, else the chosen palette's.
 pub fn theme(value: &Value) -> &Value {
-    if value["theme"]["variants"].is_object() {
+    if imported(value) {
         &value["theme"]
     } else {
         palette(accent(value)).unwrap_or(&value["theme"])
@@ -501,12 +536,15 @@ fn hex(color: &str) -> Option<Rgb> {
     seed::seed_of(color)
 }
 
-/// A role's colour for `scheme`, in the GTK app's order: Pure black, the
+/// A role's colour for `scheme`: the theme's own Pure black, the neutral one, the
 /// theme's own colour, the seed, the named accent, the palette's seed. `None`
 /// means "the system's colour": macOS's own for the System accent.
 pub fn role(value: &Value, scheme: &str, role: &str) -> Option<Rgb> {
     if scheme == "black" {
-        if let Some(color) = black_role(role) {
+        if let Some(color) = theme(value)["variants"]["black"]["colors"][role].as_str().and_then(hex) {
+            return Some(color);
+        }
+        if let Some(color) = black_role(role, imported(value)) {
             return hex(color);
         }
     }
@@ -583,8 +621,8 @@ fn parse_system_palette(bytes: &[u8]) -> Option<SystemPalette> {
 }
 
 /// A role from `palette`, when its mode is the scheme painted (GTK: the
-/// desktop palette applies only to the matching light or dark scheme, and
-/// never to Pure black).
+/// desktop palette applies only to the matching light or dark scheme). Pure
+/// black takes a dark palette's accent, on its own surfaces.
 fn palette_role(palette: &SystemPalette, scheme: &str, role: &str) -> Option<Rgb> {
     let name = match role {
         "surface" => "surface",
@@ -607,7 +645,7 @@ fn palette_role(palette: &SystemPalette, scheme: &str, role: &str) -> Option<Rgb
     };
     let (mode, colors) = palette;
     let wanted = if scheme == "light" { "light" } else { "dark" };
-    if scheme == "black" || mode != wanted {
+    if mode != wanted {
         return None;
     }
     colors.iter().find(|(key, _)| key == name).map(|(_, color)| *color)
@@ -630,6 +668,10 @@ pub fn code_background(value: &Value, scheme: &str) -> Option<Rgb> {
     let surface = role(value, scheme, "surface")?;
     if luminance(surface) > 0.5 {
         return role(value, scheme, "surface-high");
+    }
+    if scheme == "black" {
+        // Nothing is darker than the page.
+        return role(value, scheme, "surface-low");
     }
     let [r, g, b] = rgb(surface).map(|c| (f64::from(c) * 0.86).round() as u32);
     Some((r << 16) | (g << 8) | b)
@@ -665,6 +707,20 @@ mod tests {
     }
 
     #[test]
+    fn every_palette_has_each_scheme_and_can_be_shared() {
+        for (id, _) in PALETTE_SOURCES {
+            let doc = palette(id).unwrap();
+            for scheme in ["light", "dark", "black"] {
+                for role in ["surface", "surface-low", "surface-high", "text", "muted", "outline", "primary", "on-primary", "heading", "link"] {
+                    assert!(doc["variants"][scheme]["colors"][role].as_str().and_then(hex).is_some(), "{id} {scheme} {role}");
+                }
+            }
+            let shared = document(&json!({ "accent": id })).to_string();
+            assert!(smd_core::theme::parse(&shared).is_ok(), "{id}: {:?}", smd_core::theme::parse(&shared).err());
+        }
+    }
+
+    #[test]
     fn first_run_is_reze_red_following_the_system() {
         let value = json!({});
         assert_eq!(scheme(&value, false), "light");
@@ -678,16 +734,24 @@ mod tests {
     fn palettes_use_their_own_colours() {
         let value = json!({"scheme": "dark", "accent": "fuchsia"});
         assert_eq!(scheme(&value, false), "dark");
-        assert_eq!(role(&value, "dark", "surface"), Some(0x1f0e18));
-        assert_eq!(role(&value, "light", "text"), Some(0x2e0f20));
+        assert_eq!(role(&value, "dark", "surface"), Some(0x191217));
+        assert_eq!(role(&value, "light", "surface"), Some(0xfbf5f8));
         let cats = json!({"accent": "lazy-sunday"});
-        assert_eq!(role(&cats, "light", "surface"), Some(0xf0e6f2));
+        assert_eq!(role(&cats, "light", "surface"), Some(0xf9f5fa));
     }
 
     #[test]
     fn black_overrides_and_falls_back_to_dark() {
         let value = json!({"scheme": "black", "accent": "marigold"});
-        assert_eq!(role(&value, "black", "surface"), Some(0x080808));
+        assert_eq!(role(&value, "black", "surface"), Some(0x000000));
+        // A swatch keeps its accent on black; an imported theme without a
+        // black variant takes the neutral one.
+        assert_eq!(role(&value, "black", "primary"), role(&value, "dark", "primary"));
+        let imported = json!({"theme": {"variants": {"dark": {"colors": {"primary": "#ff0000", "surface": "#222222"}}}}});
+        assert_eq!(role(&imported, "black", "primary"), Some(0xd4d4d4));
+        assert_eq!(role(&imported, "black", "surface"), Some(0x000000));
+        let own = json!({"theme": {"variants": {"black": {"colors": {"surface": "#010203"}}}}});
+        assert_eq!(role(&own, "black", "surface"), Some(0x010203));
         assert!(role(&value, "black", "on-tertiary").is_some());
     }
 
@@ -710,7 +774,7 @@ mod tests {
         assert_eq!(palette_role(&palette, "dark", "surface-low"), Some(0x19120b));
         assert_eq!(palette_role(&palette, "dark", "text"), Some(0xf5e2d2));
         assert_eq!(palette_role(&palette, "light", "primary"), None);
-        assert_eq!(palette_role(&palette, "black", "primary"), None);
+        assert_eq!(palette_role(&palette, "black", "primary"), Some(0xffb4a9));
         assert_eq!(palette_role(&palette, "dark", "heading"), None);
         assert!(parse_system_palette(br#"{"colours":{}}"#).is_none());
         assert!(parse_system_palette(br#"{"mode":"light","colors":{"primary":"c42424"}}"#).is_some());
@@ -720,16 +784,17 @@ mod tests {
     fn custom_theme_and_seed_win() {
         let custom = json!({"accent": "fuchsia", "theme": {"variants": {"light": {"colors": {"surface": "#123456"}}}}});
         assert_eq!(role(&custom, "light", "surface"), Some(0x123456));
-        let seeded = json!({"accent": "#386aaf"});
-        assert_eq!(role(&seeded, "light", "primary"), role(&json!({"accent": "blue"}), "light", "primary"));
+        let seeded = json!({"accent": "#a34569"});
+        assert_eq!(role(&seeded, "light", "primary"), role(&json!({"accent": "rose"}), "light", "primary"));
     }
 
     #[test]
     fn code_background_is_a_step_from_the_paper() {
         let value = json!({"accent": "fuchsia"});
-        assert_eq!(code_background(&value, "light"), Some(0xfad3e7));
+        assert_eq!(code_background(&value, "light"), role(&value, "light", "surface-high"));
         let [r, g, b] = rgb(code_background(&value, "dark").unwrap());
-        assert_eq!([r, g, b], [27, 12, 21]);
+        assert_eq!([r, g, b], [22, 15, 20]);
+        assert_eq!(code_background(&value, "black"), role(&value, "black", "surface-low"));
     }
 
     #[test]

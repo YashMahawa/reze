@@ -413,8 +413,8 @@ internal fun validateAgentSavePrecheck(
         base=accentColors(base,accent,dark)
         // Material 3 TonalSpot as on Linux: calm near-neutral pages, the hue in the primary roles.
         if (namedSeed(accent) != null) base = keepSeedReadable(base, dark)
-        if (theme == "black") base = manualAccent("neutral",true).copy(primary=Color(0xffdedede),onPrimary=Color(0xff1a1a1a),primaryContainer=Color(0xff343434),onPrimaryContainer=Color(0xfff0f0f0),background=Color.Black,surface=Color.Black,surfaceContainer=Color(0xff171717),surfaceContainerLow=Color(0xff101010),surfaceContainerHigh=Color(0xff242424))
-        customThemeColors(base,custom,theme,dark)
+        if (theme == "black") base = pureBlack(base, imported = state.customTheme.isNotBlank())
+        customThemeColors(base,custom,theme,dark).let {if(custom!=null&&state.customTheme.isBlank())calmContainers(it,dark)else it}
     }
     val systemMotion = isSystemMotionEnabled(context)
     val shown = fadedScheme(colors, themeAccent(custom, state.accent), dark, state.motion && systemMotion)
@@ -436,7 +436,10 @@ internal fun validateAgentSavePrecheck(
     LaunchedEffect(colors.surface) { activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colors.surface.toArgb())) }
     MaterialExpressiveTheme(colorScheme = shown, shapes=shapes, motionScheme = if (state.motion && systemMotion) MotionScheme.expressive() else NoMotionScheme) {
         Surface(Modifier.fillMaxSize(), color = shown.surface, contentColor = shown.onSurface) {
-            StudioContent(model, state, activity, dark, state.motion && systemMotion)
+            val ink=remember(custom,theme,dark,colors.surface){readInk(custom,theme,dark,colors.surface)}
+            androidx.compose.runtime.CompositionLocalProvider(LocalReadInk provides ink) {
+                StudioContent(model, state, activity, dark, state.motion && systemMotion)
+            }
         }
     }
 }

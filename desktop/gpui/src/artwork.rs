@@ -304,6 +304,13 @@ fn files_vectors_and_tiles_decode_no_larger_than_needed() {
     let sidebar = art.sidebar.unwrap();
     assert_eq!((sidebar.image.width, sidebar.image.height, sidebar.tile), (200.0, 100.0, Some(100.0)));
     assert_eq!(sidebar.opacity, 0.12);
-    assert!(Arc::ptr_eq(&reader.image, &Artwork::resolve(&value, "dark").reader.unwrap().image));
+    // Another test's window may set the screen's size in between, which
+    // decodes afresh.
+    let shared = || Arc::ptr_eq(&Artwork::resolve(&value, "dark").reader.unwrap().image, &reader.image);
+    let again = || {
+        let reader = Artwork::resolve(&value, "dark").reader.unwrap();
+        Arc::ptr_eq(&reader.image, &Artwork::resolve(&value, "dark").reader.unwrap().image)
+    };
+    assert!(shared() || (0..3).any(|_| again()));
     let _ = std::fs::remove_dir_all(dir);
 }

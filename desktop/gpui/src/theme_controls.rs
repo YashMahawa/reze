@@ -55,7 +55,7 @@ fn colors(id: &str, kind: Kind, dark: bool, p: &Palette) -> Vec<Rgb> {
     };
     match kind {
         Kind::Reze => seeded(crate::theme::DEFAULT_SEED, &["primary", "secondary-container", "tertiary", "surface-high"]),
-        Kind::Mono => crate::theme::ACCENT_SEEDS.iter().find(|(name, _)| *name == id).map(|(_, seed_hex)| seeded(seed_hex, &["primary"])).unwrap_or_default(),
+        Kind::Mono => crate::theme::role(&json!({ "accent": id }), if dark { "dark" } else { "light" }, "primary").into_iter().collect(),
         Kind::System => {
             let sample = Palette::resolve(&json!({ "accent": "system", "scheme": if dark { "dark" } else { "light" } }), dark);
             vec![to_rgb(sample.primary), to_rgb(sample.primary_container)]

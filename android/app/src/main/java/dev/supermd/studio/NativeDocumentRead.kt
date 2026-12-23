@@ -636,10 +636,14 @@ private fun ReadBlock(block: NativeReadBlock, context: ReadContext) {
         "code" -> ReadCode(block, context)
         "heading" -> {
             val scale = headingScale[(block.level - 1).coerceIn(0, 5)]
+            val ink = LocalReadInk.current.heading
+            val own = remember(context, ink) { if (ink == null) context else context.copy(ink = ink) }
             // Headings get room above them, as on the desktop apps, so sections read apart.
             Column(Modifier.semantics { heading() }) {
-                Paragraph(block.runs, context, context.size * scale, Modifier,
-                    weight = if (block.level == 1) FontWeight.ExtraBold else FontWeight.Bold, leading = 1.23f, align = textAlignFor(block.align))
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides (ink ?: androidx.compose.material3.LocalContentColor.current)) {
+                    Paragraph(block.runs, own, context.size * scale, Modifier,
+                        weight = if (block.level == 1) FontWeight.ExtraBold else FontWeight.Bold, leading = 1.23f, align = textAlignFor(block.align))
+                }
                 // A second-level heading is ruled off, as on GTK: a hairline .36em below.
                 if (block.level == 2) HorizontalDivider(Modifier.padding(top = (context.size * scale * 0.36f).dp), color = palette.outlineVariant)
             }
@@ -802,7 +806,8 @@ private fun Paragraph(
     val columnPx = with(density) { (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 88.dp).toPx() }
     // Built once per paragraph and look, not on every recomposition (scrolling,
     // formulas arriving and zoom recompose items that did not change).
-    val built = remember(runs, drawn, context, size, keepFormulasWhole, density, columnPx) {
+    val linkInk = LocalReadInk.current.link ?: context.accent
+    val built = remember(runs, drawn, context, size, keepFormulasWhole, density, columnPx, linkInk) {
     val inline = HashMap<String, InlineTextContent>()
     // Compose sizes a paragraph's minimum line height from its first line only,
     // so a tall formula on a later line would paint over the line above. The
@@ -844,7 +849,7 @@ private fun Paragraph(
                     appendInlineContent(id, run.link ?: ("$" + run.text + "$"))
                 }
                 run.target != null && run.kind != "math" -> {
-                    pushLink(LinkAnnotation.Clickable(run.target, TextLinkStyles(SpanStyle(color = context.accent, textDecoration = TextDecoration.Underline))) { context.openLink(run.target) })
+                    pushLink(LinkAnnotation.Clickable(run.target, TextLinkStyles(SpanStyle(color = linkInk, textDecoration = TextDecoration.Underline))) { context.openLink(run.target) })
                     withStyle(style) { append(run.text) }
                     pop()
                 }
@@ -1277,7 +1282,8 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
         if (dark) Color(0xFFF2B866) else Color(0xFFA0570B), palette.onSurfaceVariant, dark) }
     val highlighted = remember(code, language, colours) { highlightCode(code, language, colours) }
     // GTK's code card: rounded 16 dp with an outline hairline (it shows the card on a dark page).
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainerHigh)
+    // The tables' two fills, as on the desktop: the header row's and the body's.
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainer)
         .border(1.dp, palette.outline.copy(alpha = .6f), RoundedCornerShape(16.dp))) {
         // The header GTK and Windows draw: language, line count, copy, fold.
         Row(Modifier.fillMaxWidth().background(palette.surfaceContainerHighest).padding(start = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

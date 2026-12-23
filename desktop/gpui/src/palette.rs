@@ -83,6 +83,9 @@ impl Palette {
                 .or_else(|| theme::role(&fallback, scheme, name))
         };
         let pick = |name: &str, default: u32| color(role(name).unwrap_or(default));
+        // Its headings and links too, unless the desktop gives the accent.
+        let designed = theme::designed(value, scheme);
+        let extra = |name: &str| if designed { role(name) } else { theme::role(value, scheme, name) }.map(color);
         let surface = pick("surface", if dark { 0x1a1111 } else { 0xfff8f7 });
         let text = pick("text", if dark { 0xf1dedc } else { 0x231918 });
         let primary = pick("primary", if dark { 0xffb4a9 } else { 0xc42424 });
@@ -115,10 +118,10 @@ impl Palette {
             tertiary: pick("tertiary", if dark { 0xe2c28c } else { 0x705c2e }),
             tertiary_container: pick("tertiary-container", if dark { 0x574419 } else { 0xfcdfa6 }),
             on_tertiary_container: pick("on-tertiary-container", if dark { 0xfcdfa6 } else { 0x261900 }),
-            heading: role("heading").map(color).unwrap_or(text),
-            link: role("link").map(color).unwrap_or(primary),
+            heading: extra("heading").unwrap_or_else(|| if theme::imported(value) { text } else { text.blend(Self::alpha(primary, 0.5)) }),
+            link: extra("link").unwrap_or(primary),
             code_bg,
-            code_text: role("code-text").map(color).unwrap_or(text),
+            code_text: extra("code-text").unwrap_or(text),
             code_body: surface,
             code_head: surface,
             code_line: surface,
@@ -132,8 +135,13 @@ impl Palette {
             pattern,
             artwork: crate::artwork::Artwork::resolve(value, scheme),
         };
-        if !dark {
-            palette.soften(value);
+        if designed {
+            // Tonal buttons and chosen rows: the raised surface with a touch
+            // of the accent, so only the main button is a strong colour.
+            palette.secondary_container = surface_high.blend(Self::alpha(primary, if dark { 0.12 } else { 0.1 }));
+            palette.on_secondary_container = text;
+        } else {
+            palette.soften();
         }
         palette.separate();
         palette.settle_code(value);
@@ -146,7 +154,7 @@ impl Palette {
         let colors = &theme::variant(value, self.scheme)["colors"];
         // Only an imported theme's: the built-in palettes' own code fills
         // would leave their code a different shade from their tables.
-        let custom = value["theme"]["variants"].is_object();
+        let custom = theme::imported(value);
         let own = |name: &str| colors[name].as_str().filter(|_| custom).and_then(crate::seed::seed_of).map(color);
         self.code_body = own("code-bg").unwrap_or(self.surface_low);
         self.code_text = legible(self.code_text, self.code_body, TEXT_CONTRAST);
@@ -207,36 +215,17 @@ impl Palette {
         (fill, legible(red, fill, TEXT_CONTRAST))
     }
 
-    /// Light pages without glare: ink a step off black, a pattern that can
-    /// be seen, and warm neutral paper for the default theme.
-    fn soften(&mut self, value: &Value) {
-        let custom = value["theme"]["variants"].is_object();
-        if theme::accent(value) == "red" && !custom {
-            // Warm cream rather than pink or white.
-            self.surface = color(0xf5ece3);
-            self.surface_low = color(0xeee2d8);
-            self.surface_high = color(0xe6d6ca);
-            self.outline = color(0xd3c1b6);
-            self.code_bg = color(0xece1d8);
-            self.secondary_container = color(0xf3d3cb);
-            self.selection = Self::alpha(self.primary, selection_alpha(self.surface, self.primary, self.text));
-        } else if !custom && self.surface.l > 0.94 {
-            // A near-white paper takes its theme's colour: the page a clear
-            // tint, the bars and cards a step deeper.
-            let (paper, deep, ink) = (self.surface, self.surface_high, self.text);
-            let shade = |under: Hsla, tint: f32, dim: f32| under.blend(Self::alpha(deep, tint)).blend(Self::alpha(ink, dim));
-            self.surface = shade(paper, 0.45, 0.025);
-            self.surface_low = shade(self.surface_low, 0.6, 0.03);
-            self.surface_high = shade(deep, 0.0, 0.05);
-            self.code_bg = shade(paper, 0.75, 0.025);
-            self.selection = Self::alpha(self.primary, selection_alpha(self.surface, self.primary, self.text));
-        }
+    /// A seed's, the desktop's or an imported theme's colours without glare:
+    /// ink a step off black (or white on a dark page), and on light paper a
+    /// pattern that can be seen. The built-in palettes are chosen this way.
+    fn soften(&mut self) {
+        let most = if self.dark { 13.5 } else { 11.0 };
         for ink in [&mut self.text, &mut self.heading, &mut self.code_text] {
-            if crate::svg_theme::contrast(Self::bytes(*ink).map(f64::from), Self::bytes(self.surface).map(f64::from)) > 11.0 {
+            if contrast(*ink, self.surface) > most {
                 *ink = self.surface.blend(Self::alpha(*ink, 0.9));
             }
         }
-        if let Some(pattern) = &mut self.pattern {
+        if let Some(pattern) = self.pattern.as_mut().filter(|_| !self.dark) {
             // Small dots cover far less than lines, so they need more.
             let boost = if pattern.kind == "dots" { 3.0 } else { 1.8 };
             pattern.color.a = (pattern.color.a * boost).min(0.25);
@@ -329,7 +318,7 @@ fn code_reads_comfortably_in_every_theme() {
     // A light theme with dark code.
     let night = serde_json::json!({"accent": "green", "theme": {"variants": {"light": {"colors": {"code-bg": "#1d2430", "code-text": "#333333"}}}}});
     let mut themes = vec![("cats".to_owned(), serde_json::json!({"theme": cats})), ("murky".to_owned(), murky), ("night".to_owned(), night)];
-    for accent in ["red", "blue", "green", "purple", "fuchsia", "marigold", "amber", "teal", "#808080", "#00ff00", "#ffff00"] {
+    for accent in ["system", "red", "blue", "green", "violet", "blueprint", "lagoon", "fuchsia", "marigold", "lazy-sunday", "amber", "teal", "#808080", "#00ff00", "#ffff00"] {
         themes.push((accent.to_owned(), serde_json::json!({ "accent": accent })));
     }
     for (name, value) in themes {
@@ -356,10 +345,38 @@ fn code_reads_comfortably_in_every_theme() {
     }
 }
 
+/// Paper light enough to read on for hours, with only a hint of colour, and
+/// tables, header rows and lines that can each be told from it.
+#[test]
+fn built_in_pages_are_calm_and_their_parts_distinct() {
+    for (accent, _) in theme::ACCENTS.iter().filter(|(id, _)| *id != "system" && *id != "custom") {
+        for scheme in ["light", "dark", "black"] {
+            let p = Palette::with_scheme(&serde_json::json!({ "accent": accent }), scheme);
+            let name = format!("{accent} {scheme}");
+            for ground in [p.surface, p.surface_low, p.surface_high] {
+                for (what, ink) in [("text", p.text), ("muted", p.muted), ("heading", p.heading), ("link", p.link), ("primary", p.primary)] {
+                    assert!(contrast(ink, ground) >= TEXT_CONTRAST - 0.01, "{name} {what}: {:.2}", contrast(ink, ground));
+                }
+            }
+            assert!(contrast(p.on_primary, p.primary) >= TEXT_CONTRAST && contrast(p.on_primary_container, p.primary_container) >= TEXT_CONTRAST, "{name} buttons");
+            assert!(contrast(p.on_secondary_container, p.secondary_container) >= TEXT_CONTRAST, "{name} tonal buttons");
+            assert!((11.0..=15.0).contains(&contrast(p.text, p.surface)), "{name} body text");
+            assert!(contrast(p.surface, p.surface_low) >= 1.07 && contrast(p.surface_low, p.surface_high) >= 1.12, "{name} surfaces");
+            let paper = Palette::bytes(p.surface);
+            let tint = paper.iter().max().unwrap() - paper.iter().min().unwrap();
+            match scheme {
+                "light" => assert!(tint <= 14 && paper.iter().all(|c| *c >= 238), "{name} paper {paper:?}"),
+                "black" => assert_eq!(paper, [0, 0, 0], "{name}"),
+                _ => assert!(tint <= 28, "{name} paper {paper:?}"),
+            }
+        }
+    }
+}
+
 #[test]
 fn code_cards_take_the_tables_colours_unless_the_theme_has_its_own() {
     for scheme in ["light", "dark", "black"] {
-        for accent in ["red", "blue", "marigold"] {
+        for accent in ["red", "blue", "marigold", "lazy-sunday"] {
             let p = Palette::with_scheme(&serde_json::json!({ "accent": accent }), scheme);
             assert_eq!((p.code_head, p.code_body, p.code_line, p.code_ring), (p.surface_high, p.surface_low, Palette::alpha(p.outline, 0.8), None));
         }
@@ -386,8 +403,8 @@ fn stand_out(color: Hsla, ink: Hsla, grounds: &[Hsla], least: f64) -> Hsla {
 
 #[test]
 fn fills_and_outlines_stand_out_in_every_theme() {
-    for accent in ["red", "blue", "green", "purple", "fuchsia", "marigold"] {
-        for scheme in ["light", "dark"] {
+    for accent in ["red", "blue", "green", "violet", "blueprint", "lagoon", "fuchsia", "marigold", "lazy-sunday", "#808080"] {
+        for scheme in ["light", "dark", "black"] {
             let p = Palette::with_scheme(&serde_json::json!({ "accent": accent }), scheme);
             let channels = |color: Hsla| Palette::bytes(color).map(f64::from);
             for ground in [p.surface, p.surface_low] {
@@ -424,8 +441,7 @@ fn selections_keep_text_readable() {
 }
 
 fn theme_pattern(value: &Value, scheme: &str) -> Option<Pattern> {
-    let document = theme::theme(value);
-    let variant = &document["variants"][if scheme == "light" { "light" } else { "dark" }]["background"];
+    let variant = &theme::variant(value, scheme)["background"];
     let kind = variant["pattern"].as_str()?.to_owned();
     if !matches!(kind.as_str(), "dots" | "grid" | "diagonal" | "gradient" | "paws") {
         return None;

@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -74,11 +76,14 @@ internal val SWATCHES = listOf(
 
 internal fun isPalette(accent: String) = SWATCHES.any { it.id == accent && (it.kind == SwatchKind.Multi || it.kind == SwatchKind.Cat) }
 
+/** The swatches with colours of their own in the bundled palettes: all but System and Custom. */
+internal fun hasPaletteDocument(accent: String) = SWATCHES.any { it.id == accent && it.kind != SwatchKind.System && it.kind != SwatchKind.Custom }
+
 private val paletteDocs = HashMap<String, JSONObject?>()
 
-/** A multicolour palette's theme document, read once from the bundled assets. */
+/** A named swatch's theme document, read once from the bundled assets. */
 @Synchronized internal fun paletteDocument(assets: AssetManager?, accent: String): JSONObject? {
-    if (!isPalette(accent) || assets == null) return null
+    if (!hasPaletteDocument(accent) || assets == null) return null
     return paletteDocs.getOrPut(accent) {
         val path = if (accent == "lazy-sunday") "bundled/themes/lazy-sunday-cats.supermd-theme.json" else "bundled/palettes/$accent.json"
         runCatching { JSONObject(assets.open(path).use(::readBoundedThemeStream)) }.getOrNull()
@@ -97,7 +102,8 @@ private fun hex(value: String?): Color? = value?.takeIf { Regex("#[0-9a-fA-F]{6}
 
 /** The colours a swatch shows for the scheme on screen. */
 internal fun swatchColors(swatch: Swatch, dark: Boolean, system: Pair<Color, Color>?, assets: AssetManager?): List<Color> = when (swatch.kind) {
-    SwatchKind.Mono -> listOfNotNull(namedSeed(swatch.id)?.let { seedColors(it, dark).primary })
+    SwatchKind.Mono -> listOfNotNull(hex(themeVariant(paletteDocument(assets, swatch.id), if (dark) "dark" else "light", dark)?.optJSONObject("colors")?.optString("primary"))
+        ?: namedSeed(swatch.id)?.let { seedColors(it, dark).primary })
     // Reze red is a whole palette from one seed, shown as four of its tones (as Linux and Windows).
     SwatchKind.Reze -> seedColors(seedOf(DEFAULT_SEED)!!, dark).let { listOf(it.primary, it.secondaryContainer, it.tertiary, it.surfaceContainerHigh) }
     SwatchKind.System -> system?.toList() ?: seedColors(seedOf(DEFAULT_SEED)!!, dark).let { listOf(it.primary, it.primaryContainer) }
@@ -235,11 +241,12 @@ internal fun patternOf(background: JSONObject?): ThemePattern? {
                 // repeating-linear-gradient(angle): a 1 px line every `spacing` px.
                 val angle = if (pattern.angle == 0f) 45f else pattern.angle
                 val step = pattern.spacing * density
-                val reach = hypot(size.width, size.height)
-                rotate(angle - 90f) {
-                    var x = -reach
-                    while (x < reach) { drawLine(ink, Offset(center.x + x, center.y - reach), Offset(center.x + x, center.y + reach), density); x += step }
-                }
+                // Counted from the page's corner, as on the desktop, so the keyboard or
+                // a bar that changes the page's height doesn't move the lines.
+                val count = ceil(hypot(size.width, size.height) / step).toInt()
+                clipRect { rotate(angle - 90f, Offset.Zero) {
+                    for (line in -count..count) drawLine(ink, Offset(line * step, -count * step), Offset(line * step, count * step), density)
+                } }
             }
             "gradient" -> {
                 // CSS linear-gradient(angle, transparent, ink): 0deg runs bottom to top.

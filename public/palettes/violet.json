@@ -1,0 +1,71 @@
+{
+ "format": "supermd-theme",
+ "version": 1,
+ "name": "Violet",
+ "seed": "#7255a5",
+ "variants": {
+  "light": {
+   "colors": {
+    "surface": "#f9f5fa",
+    "surface-low": "#f0ecf3",
+    "surface-high": "#e1daec",
+    "text": "#302c35",
+    "muted": "#5e5866",
+    "outline": "#c0bbca",
+    "heading": "#553a86",
+    "link": "#6a48a8",
+    "primary": "#6c4fa0",
+    "on-primary": "#ffffff",
+    "primary-container": "#ebdcff",
+    "on-primary-container": "#240e45",
+    "code-bg": "#ece8f0",
+    "code-text": "#302c35",
+    "code-border": "#c0bbca",
+    "callout-tip": "#1b6948",
+    "callout-warning": "#7d520d"
+   }
+  },
+  "dark": {
+   "colors": {
+    "surface": "#141318",
+    "surface-low": "#1f1d23",
+    "surface-high": "#312d39",
+    "text": "#e1dee4",
+    "muted": "#bab5c0",
+    "outline": "#54505e",
+    "heading": "#dccdf4",
+    "link": "#cbb5f2",
+    "primary": "#c9b5ee",
+    "on-primary": "#36225a",
+    "primary-container": "#4e3b73",
+    "on-primary-container": "#ebdcff",
+    "code-bg": "#24222a",
+    "code-text": "#e1dee4",
+    "code-border": "#54505e",
+    "callout-tip": "#7fd6ac",
+    "callout-warning": "#ecc07f"
+   }
+  },
+  "black": {
+   "colors": {
+    "surface": "#000000",
+    "surface-low": "#100f13",
+    "surface-high": "#232028",
+    "text": "#d6d3d8",
+    "muted": "#ada9b2",
+    "outline": "#494650",
+    "heading": "#dccdf4",
+    "link": "#cbb5f2",
+    "primary": "#c9b5ee",
+    "on-primary": "#36225a",
+    "primary-container": "#4e3b73",
+    "on-primary-container": "#ebdcff",
+    "code-bg": "#17151a",
+    "code-text": "#d6d3d8",
+    "code-border": "#494650",
+    "callout-tip": "#7fd6ac",
+    "callout-warning": "#ecc07f"
+   }
+  }
+ }
+}
