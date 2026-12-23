@@ -248,7 +248,7 @@
     <string name="motion_description">Sprężyste przejścia i responsywne elementy sterujące</string>
     <string name="custom_theme">Motyw własny</string>
     <string name="builtin_appearance">Wbudowany wygląd</string>
-    <string name="custom_theme_intro">Wybierz dołączony motyw albo zaimportuj własny motyw JSON, aby dostosować elementy sterujące, kolory, typografię i wzory tła. Czcionka do czytania i rozmiar tekstu pozostają Twoje.</string>
+    <string name="custom_theme_intro">Wybierz dołączony zestaw lub zaimportuj własny motyw (JSON albo ZIP z obrazami), aby dostosować kontrolki, kolory, typografię i tła. Czcionka i rozmiar tekstu pozostają Twoje.</string>
     <string name="theme_preset">Gotowy motyw</string>
     <string name="saved_imported_themes">Zapisane zaimportowane motywy</string>
     <string name="linked_external_file">Połączony plik zewnętrzny</string>
@@ -547,4 +547,8 @@
     <string name="quick_link_paste">Wklej go jako własny konektor w claude.ai lub ChatGPT. Zawiera Twój token, więc zachowaj go w tajemnicy. Adres zmienia się przy każdym nowym linku.</string>
     <string name="quick_link_header_only">Sam link jest odrzucany: agenci muszą wysłać token dostępu w nagłówku (Authorization: Bearer).</string>
     <string name="token_in_link_help">Szybki link jest publiczny, więc każde żądanie musi zawierać Twój prywatny token. W linku działa z claude.ai i ChatGPT; po wyłączeniu agenci muszą wysyłać go w nagłówku.</string>
+    <string name="rename_item">Zmień nazwę %1$s</string>
+    <string name="remove_item_question">Usunąć %1$s?</string>
+    <string name="theme_name">Nazwa motywu</string>
+    <string name="theme_exported">Wyeksportowano motyw</string>
 </resources>

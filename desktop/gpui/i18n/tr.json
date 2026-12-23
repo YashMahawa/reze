@@ -804,5 +804,14 @@
  "Code": "Kod",
  "Output": "Çıktı",
  "Error": "Hata",
- "Running…": "Çalışıyor…"
+ "Running…": "Çalışıyor…",
+ "Export theme…": "Temayı dışa aktar…",
+ "Theme name": "Tema adı",
+ "Rename {name}": "{name} adını değiştir",
+ "Remove {name}": "{name} temasını kaldır",
+ "Remove {name}?": "{name} kaldırılsın mı?",
+ "Your themes": "Temalarınız",
+ "Theme not imported. {error}": "Tema içe aktarılmadı. {error}",
+ "Imported {name}": "{name} içe aktarıldı",
+ "Could not export the theme. {error}": "Tema dışa aktarılamadı. {error}"
 }

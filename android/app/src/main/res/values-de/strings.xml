@@ -246,7 +246,7 @@
     <string name="motion_description">Federnde Übergänge und reaktionsfreudige Steuerelemente</string>
     <string name="custom_theme">Eigenes Design</string>
     <string name="builtin_appearance">Integrierte Darstellung</string>
-    <string name="custom_theme_intro">Wähle eine mitgelieferte Vorlage oder importiere dein eigenes JSON-Design, um Steuerelemente, Farben, Lesetypografie und Hintergrundmuster anzupassen. Leseschrift und Textgröße bleiben deine Wahl.</string>
+    <string name="custom_theme_intro">Wähle eine mitgelieferte Vorlage oder importiere dein eigenes Design (JSON, oder ZIP mit Bildern), um Steuerelemente, Farben, Lesetypografie und Hintergründe anzupassen. Leseschrift und Textgröße bleiben deine Wahl.</string>
     <string name="theme_preset">Designvorlage</string>
     <string name="saved_imported_themes">Gespeicherte importierte Designs</string>
     <string name="linked_external_file">Verknüpfte externe Datei</string>
@@ -541,4 +541,8 @@
     <string name="quick_link_paste">Füge ihn in claude.ai oder ChatGPT als benutzerdefinierten Connector ein. Er enthält dein Token, halte ihn also privat. Die Adresse ändert sich bei jedem neuen Link.</string>
     <string name="quick_link_header_only">Dieser Link allein wird abgelehnt: Agenten müssen das Zugriffstoken als Header senden (Authorization: Bearer).</string>
     <string name="token_in_link_help">Ein Quick-Link ist öffentlich, daher muss jede Anfrage dein privates Token tragen. Im Link funktioniert er mit claude.ai und ChatGPT; ausgeschaltet müssen Agenten es als Header senden.</string>
+    <string name="rename_item">%1$s umbenennen</string>
+    <string name="remove_item_question">%1$s entfernen?</string>
+    <string name="theme_name">Name des Designs</string>
+    <string name="theme_exported">Design exportiert</string>
 </resources>

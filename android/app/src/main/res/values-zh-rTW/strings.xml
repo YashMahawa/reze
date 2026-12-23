@@ -245,7 +245,7 @@
     <string name="motion_description">彈性轉場和靈敏的控制項</string>
     <string name="custom_theme">自訂主題</string>
     <string name="builtin_appearance">內建外觀</string>
-    <string name="custom_theme_intro">選擇內建預設主題或匯入你自己的 JSON 主題，自訂控制項、顏色、閱讀字體排印和背景圖樣。閱讀字型和文字大小維持不變。</string>
+    <string name="custom_theme_intro">選擇內建預設，或匯入你自己的主題（JSON，或含圖片的 ZIP），以自訂控制項、顏色、閱讀排版和背景。閱讀字型和字級仍由你決定。</string>
     <string name="theme_preset">主題預設集</string>
     <string name="saved_imported_themes">已儲存的匯入主題</string>
     <string name="linked_external_file">連結的外部檔案</string>
@@ -538,4 +538,8 @@
     <string name="quick_link_paste">在 claude.ai 或 ChatGPT 中將它貼上為自訂連接器。它包含你的權杖，請妥善保密。每次取得連結時位址都會改變。</string>
     <string name="quick_link_header_only">僅憑此連結會被拒絕：代理必須在標頭中傳送存取權杖（Authorization: Bearer）。</string>
     <string name="token_in_link_help">快速連結是公開的，因此每個請求都必須帶有你的私人權杖。放在連結中可用於 claude.ai 和 ChatGPT；關閉後，代理必須在標頭中傳送它。</string>
+    <string name="rename_item">重新命名 %1$s</string>
+    <string name="remove_item_question">要移除 %1$s 嗎？</string>
+    <string name="theme_name">主題名稱</string>
+    <string name="theme_exported">主題已匯出</string>
 </resources>

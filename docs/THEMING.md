@@ -1,6 +1,6 @@
 # Custom themes
 
-Reze themes are small, editable JSON files. A single file styles native desktop and Android controls and the reading pane: light/dark palettes, typography, code blocks, callouts, corners and background patterns. You can write one yourself or give this guide and an exported template to an AI.
+Reze themes are small, editable JSON files, zipped together with their pictures when they have any. A single file styles native desktop and Android controls and the reading pane: light/dark palettes, typography, code blocks, callouts, corners and background patterns. You can write one yourself or give this guide and an exported template to an AI.
 
 Themes never change a note, its images, or its portable assets. Reading font, text size, width, zoom and PDF layout remain normal user settings. Themes do not execute CSS, JavaScript, Python or QML, and cannot fetch fonts, pictures or other network resources.
 
@@ -8,16 +8,64 @@ Image appearance remains a separate, opt-in viewing setting. **Auto adapt** adap
 
 The lock immediately after the fullscreen button keeps the document horizontally centered while scrolling and zooming. It starts enabled, is remembered across launches, and can be unlocked for free horizontal movement. It does not lock graph or image-viewer cameras. Pinned recent notes use a small indicator only; pin/unpin via right-click on desktop or long press on Android.
 
+## Export, import and share
+
+A theme always travels as **one file**, and the same file opens on the desktop and on Android.
+
+| Theme | File |
+|---|---|
+| Colours, metrics and built-in patterns only | `Name.json` |
+| With pictures (background art, tiles, sidebar or toolbar art) | `Name.zip`: `theme.json` plus the pictures, named by relative path |
+
+- **Export:** Settings → Appearance → Custom theme → **Export theme…** (**Export template…** when no theme is active). Reze picks `.json` or `.zip` itself.
+- **Import:** **Import theme…** and choose either file. The theme is copied into Reze's own data folder, so the original can be moved or deleted.
+- **Name:** an imported theme is named after its file (`Night ink.zip` → "Night ink"). A name already in use gets a number ("Night ink 2"); nothing is ever overwritten. Importing exactly the same theme again just selects it.
+- **Your themes:** every imported theme is listed there, to choose, rename or remove.
+
 ## Start with a template
 
-Settings → Custom theme → Theme authoring guide opens this reference inside the app, even offline. The popup follows the current theme, supports scrolling and has **Copy guide** plus individual code-block copy buttons. Copy guide includes the full Markdown reference so it can be pasted into an AI assistant. Close it with the close button, Escape or Android Back to return to the same reading position.
+Settings → Custom theme → Theme authoring guide opens this reference inside the app, even offline.
 
-1. Open Settings → Custom theme → Export template. When a custom theme is active this exports that theme instead.
+1. Export a template (or the active theme).
 2. Edit the JSON in any text editor, or ask an AI to edit it using this reference.
-3. Choose Import theme and select the edited `.json` file.
-4. Change the workspace/fullscreen appearance to preview its light, dark and pure-black variants.
+3. To add pictures, put `theme.json` and the pictures in a folder and zip it (see below).
+4. Choose **Import theme…**, then switch workspace and fullscreen appearance to check the light, dark and pure-black variants.
 
-Example files are in [`public/themes`](../public/themes) and can be selected directly from Settings → Appearance → Custom theme or from this guide. File extensions are descriptive; the required format marker is authoritative. UTF-8 with or without a BOM is accepted. Files are limited to 2 MiB, including embedded artwork. Unknown properties, invalid colors, unsupported versions and out-of-range values are rejected, rather than silently ignored.
+Example files are in [`public/themes`](../public/themes). The `format` field is authoritative, not the file name. UTF-8 with or without a BOM is accepted. A JSON theme is limited to 2 MiB, including any embedded artwork. Unknown properties, invalid colors, unsupported versions and out-of-range values are rejected, rather than silently ignored.
+
+## Theme packages (.zip)
+
+```text
+Paper forest.zip
+├── theme.json
+└── images/
+    ├── forest.jpg
+    └── leaf.svg
+```
+
+```json
+{
+  "format": "supermd-theme",
+  "version": 1,
+  "name": "Paper forest",
+  "assets": { "forest": "images/forest.jpg", "leaf": "images/leaf.svg" },
+  "variants": {
+    "light": {
+      "colors": { "surface": "#f4efe2", "text": "#263026" },
+      "artwork": {
+        "reader": { "image": "asset:forest", "fit": "cover", "opacity": 0.18, "position": "bottom" },
+        "sidebar": { "image": "asset:leaf", "fit": "tile", "tileSize": 96, "opacity": 0.08 }
+      }
+    }
+  }
+}
+```
+
+- Paths are relative to `theme.json`. `image` may name a path directly or an `asset:` entry.
+- The JSON is `theme.json` (or the only `.json` in the zip), at the top or inside the single folder everything is in, so zipping a folder by hand works.
+- Only `.json`, `.svg`, `.png`, `.jpg`, `.jpeg` and `.webp` files are allowed. macOS and Windows clutter (`__MACOSX`, `.DS_Store`, `Thumbs.db`) is ignored. Pictures the theme does not use are not kept.
+- Limits: zip 32 MiB, 48 MiB unpacked, 64 files; up to eight different pictures; raster pictures 8 MiB, 24 megapixels and 8192 px per side; SVG 1 MiB.
+- A zip with absolute paths, `..`, links or encrypted entries is rejected.
 
 ```json
 {
@@ -67,7 +115,7 @@ Example files are in [`public/themes`](../public/themes) and can be selected dir
 | `accent` | Optional base palette: `blue` (default), `violet`, `rose`, or `amber`. |
 | `variants` | Optional object containing any of `light`, `dark`, `black`. |
 | `metrics` | Optional layout/style values from the table below. |
-| `assets` | Optional reusable embedded SVG/PNG/JPEG/WebP images; up to eight named entries. |
+| `assets` | Optional reusable pictures, up to eight named entries: a path inside the zip, or an embedded `data:` URI in a JSON theme. |
 
 The base palette supplies every unspecified role. Workspace and fullscreen settings still choose the appearance mode. System mode selects the variant using the OS's light/dark preference. An omitted `black` variant retains the built-in neutral pure-black palette, not the dark variant. Your manual/system accent preference is remembered but an imported theme's `accent` takes priority until Reset to built-in.
 
@@ -166,7 +214,7 @@ Reading fonts and sizes are deliberately not overridden by theme files; import/s
 
 ## Background patterns
 
-`background` belongs to a variant and affects the reading area's background, not images, native toolbars or export output.
+`background` draws one of Reze's own patterns (for a pattern from your own picture, use artwork with `"fit": "tile"`). It belongs to a variant and affects the reading area's background, not images, native toolbars or export output.
 
 Omit it or set it to `null` to leave the paper undecorated. Unspecified colors and metrics keep their normal app styling.
 
@@ -203,7 +251,7 @@ Each variant can carry different artwork for the reading pane, sidebar and toolb
 }
 ```
 
-Replace the placeholder with the base64-encoded image bytes. Both vector art (static SVG) and raster artwork (PNG, JPEG and WebP) are supported. Each decoded raster image is limited to 512 KiB, four megapixels and 4096 pixels per side. SVG is limited to 128 KiB and 5000 XML nodes. The complete theme is limited to 2 MiB. SVG scripts, events, HTML, text/font loading, links, embedded sub-images, CSS, filters, animation and external resources are rejected. SVG gradients, shapes and local clipping paths are allowed. Animated PNG/WebP and other animated formats are not supported. Image types must match their bytes; renaming an extension is not enough. URLs are not fetched. Unsupported or invalid themes leave the last valid appearance active.
+A zip is the easy way to add pictures. A single JSON file can instead embed small ones, as above: replace the placeholder with the base64-encoded image bytes. Vector art (static SVG) and raster artwork (PNG, JPEG and WebP) are supported. An embedded raster picture is limited to 512 KiB, four megapixels and 4096 pixels per side, an embedded SVG to 128 KiB and 5000 XML nodes; packaged pictures have the larger limits above. SVG scripts, events, HTML, text/font loading, links, embedded sub-images, CSS, filters, animation and external resources are rejected. SVG gradients, shapes and local clipping paths are allowed. Animated PNG/WebP and other animated formats are not supported. Image types must match their bytes; renaming an extension is not enough. URLs are not fetched. Unsupported or invalid themes leave the last valid appearance active.
 
 For detailed artwork reused across areas or modes, add an optional top-level `assets` dictionary (up to eight images). The artwork's `image` then references `asset:` followed by the dictionary key:
 
@@ -225,15 +273,13 @@ For detailed artwork reused across areas or modes, add an optional top-level `as
 
 Asset keys use 1–64 letters, numbers, hyphens or underscores. Missing references are rejected. Assets are stored once in exported/shared theme files and work offline after importing on either platform. Include only artwork you have permission to redistribute; bundled fan-style vector examples do not grant rights to third-party franchise illustrations.
 
-`fit` is `cover` (fills and crops) or `contain` (fits the whole composition). Optional `position` is `center` (default), `left`, `right`, `top`, `bottom`, `top-left`, `top-right`, `bottom-left` or `bottom-right`. `opacity` is 0–0.25, default 0.06; native sidebar/toolbar artwork is additionally capped at 0.12 to keep controls readable. The reading pattern visibility slider adjusts only repeating background patterns and leaves reader and native artwork opacity untouched. No SVG markup enters the interactive document DOM. Native drawing commands and small repeat tiles are cached; Android downsamples native raster decorations to at most 1024 pixels on the longest edge and shares a bounded drawing cache across areas. There are no wallpaper timers, full-size note screenshots, or additional WebViews. Background art remains outside portable notes and PDFs but travels with an exported/shared theme file. Artwork/asset extensions require the updated app; older releases reject them safely.
+`fit` is `cover` (fills and crops), `contain` (fits the whole composition) or `tile` (repeats it; optional `tileSize`, 48–512 logical px wide, default the picture's own width). Optional `position` is `center` (default), `left`, `right`, `top`, `bottom`, `top-left`, `top-right`, `bottom-left` or `bottom-right`. `opacity` is 0–0.25, default 0.06; sidebar and toolbar artwork is additionally capped at 0.12 to keep controls readable. A low ceiling keeps text readable over any picture. The reading pattern visibility slider adjusts only repeating background patterns and leaves reader and native artwork opacity untouched. Pictures are decoded once, no larger than the screen shows them, and cached; nothing animates, so a background costs nothing while the app is idle. Artwork stays outside notes and PDFs, but travels with the exported theme.
 
 ## Editing, persistence and recovery
 
-Desktop and Android save each imported theme as its own entry so you can switch among multiple imported themes, bundled presets and built-in appearance without re-importing files, or remove saved entries you no longer want. When an imported theme with an external source file is active, desktop watches the selected source file and its parent using filesystem notifications, with a short debounce for editor saves. Atomic-save editors are supported. Changes are validated off the UI thread. Malformed/partial edits leave the last valid appearance active. The app retains a private validated copy across restarts, including when the original file is temporarily missing. Edit theme file opens the original source in its associated editor; Reload retries it. Live watching and manual reload pause automatically when built-in appearance or a bundled preset is active.
+Imported themes are Reze's own copies. To change one, edit your file and import it again: the changed theme is added beside the old one, which you can then remove. On Android, a JSON theme whose document provider announces changes also reloads by itself while it is active (or with **Reload file**); a moved or deleted original changes nothing.
 
-Android keeps validated saved themes in private storage and remembers each imported theme's document provider URI where permission permits, releasing that URI permission when the saved theme is removed. Providers supporting notifications can reload edits to the active external theme automatically. Others can use Reload file or re-import the updated file. Unavailable/denied sources do not discard the saved theme. Active theme selection is shared across the app's windows independently of light, dark, black and system modes.
-
-Reset to built-in removes the app's theme selection and private cached copy/preferences. It does not delete the original theme file, exported templates, notes, fonts or assets. Palette-only edits update CSS variables/native colors without reparsing Markdown or replacing cached math trees. Typography changes necessarily remeasure text and use the existing reading-anchor restoration.
+Removing a theme, or choosing Built-in appearance, never touches your files, notes or fonts.
 
 ## PDF and portable notes
 
@@ -243,7 +289,7 @@ Themes are viewing preferences, not part of `.reze` (or old `.smd`/`.fmd`) docum
 
 Give an AI this guide plus a template, then describe your desired palette and pattern. For example:
 
-> Produce one valid Reze version-1 theme JSON file, with no commentary or code fences. Use only the documented fields, color roles and ranges. Make coherent light and dark palettes with readable controls, a subtle background pattern, restrained heading typography, and a neutral pure-black mode by omitting its variant. Keep reading fonts and sizes under the user's control. Do not add CSS, scripts, URLs or unsupported fields.
+> Produce one valid Reze version-1 theme JSON file, with no commentary or code fences. If I give you picture file names, list them under `assets` as relative paths (I will zip them with the JSON as theme.json). Use only the documented fields, color roles and ranges. Make coherent light and dark palettes with readable controls, a subtle background pattern, restrained heading typography, and a neutral pure-black mode by omitting its variant. Keep reading fonts and sizes under the user's control. Do not add CSS, scripts, URLs or unsupported fields.
 
 Validation errors identify the unsupported field/range. Fix the file and retry; there is no need to alter the application or a document. Developers can validate without launching the GUI:
 

@@ -247,7 +247,7 @@
     <string name="motion_description">Transiciones elásticas y controles con respuesta inmediata</string>
     <string name="custom_theme">Tema personalizado</string>
     <string name="builtin_appearance">Apariencia integrada</string>
-    <string name="custom_theme_intro">Elige un tema incluido o importa tu propio tema JSON para personalizar controles, colores, tipografía de lectura y patrones de fondo. La fuente de lectura y el tamaño del texto siguen siendo tuyos.</string>
+    <string name="custom_theme_intro">Elige un preajuste incluido o importa tu propio tema (JSON, o ZIP con imágenes) para personalizar controles, colores, tipografía de lectura y fondos. La fuente y el tamaño del texto siguen siendo tuyos.</string>
     <string name="theme_preset">Tema predefinido</string>
     <string name="saved_imported_themes">Temas importados guardados</string>
     <string name="linked_external_file">Archivo externo vinculado</string>
@@ -544,4 +544,8 @@
     <string name="quick_link_paste">Pégalo como conector personalizado en claude.ai o ChatGPT. Contiene tu token, así que mantenlo en privado. La dirección cambia cada vez que obtienes un enlace.</string>
     <string name="quick_link_header_only">Este enlace solo se rechaza: los agentes deben enviar el token de acceso como encabezado (Authorization: Bearer).</string>
     <string name="token_in_link_help">Un enlace rápido es público, así que cada solicitud debe llevar tu token privado. En el enlace funciona con claude.ai y ChatGPT; desactivado, los agentes deben enviarlo como encabezado.</string>
+    <string name="rename_item">Cambiar nombre de %1$s</string>
+    <string name="remove_item_question">¿Quitar %1$s?</string>
+    <string name="theme_name">Nombre del tema</string>
+    <string name="theme_exported">Tema exportado</string>
 </resources>

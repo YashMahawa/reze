@@ -804,5 +804,14 @@
  "Code": "Kode",
  "Output": "Keluaran",
  "Error": "Kesalahan",
- "Running…": "Menjalankan…"
+ "Running…": "Menjalankan…",
+ "Export theme…": "Ekspor tema…",
+ "Theme name": "Nama tema",
+ "Rename {name}": "Ubah nama {name}",
+ "Remove {name}": "Hapus {name}",
+ "Remove {name}?": "Hapus {name}?",
+ "Your themes": "Tema Anda",
+ "Theme not imported. {error}": "Tema tidak diimpor. {error}",
+ "Imported {name}": "{name} diimpor",
+ "Could not export the theme. {error}": "Tidak dapat mengekspor tema. {error}"
 }

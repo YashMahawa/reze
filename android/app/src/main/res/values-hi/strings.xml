@@ -246,7 +246,7 @@
     <string name="motion_description">स्प्रिंग ट्रांज़िशन और तुरंत प्रतिक्रिया देने वाले नियंत्रण</string>
     <string name="custom_theme">कस्टम थीम</string>
     <string name="builtin_appearance">बिल्ट-इन रूप-रंग</string>
-    <string name="custom_theme_intro">नियंत्रण, रंग, पढ़ने की टाइपोग्राफ़ी और बैकग्राउंड पैटर्न बदलने के लिए कोई बंडल्ड प्रीसेट चुनें या अपनी JSON थीम इम्पोर्ट करें। पढ़ने का फ़ॉन्ट और टेक्स्ट आकार आपके ही रहेंगे।</string>
+    <string name="custom_theme_intro">कंट्रोल, रंग, पढ़ने की टाइपोग्राफ़ी और पृष्ठभूमि बदलने के लिए साथ आया प्रीसेट चुनें या अपनी थीम आयात करें (JSON, या चित्रों सहित ZIP)। पढ़ने का फ़ॉन्ट और टेक्स्ट आकार आपके ही रहते हैं।</string>
     <string name="theme_preset">थीम प्रीसेट</string>
     <string name="saved_imported_themes">सहेजी गई इम्पोर्ट की गई थीम</string>
     <string name="linked_external_file">लिंक की गई बाहरी फ़ाइल</string>
@@ -541,4 +541,8 @@
     <string name="quick_link_paste">इसे claude.ai या ChatGPT में कस्टम कनेक्टर के रूप में पेस्ट करें। इसमें आपका टोकन है, इसलिए इसे निजी रखें। हर बार लिंक लेने पर पता बदल जाता है।</string>
     <string name="quick_link_header_only">सिर्फ़ यह लिंक अस्वीकार होता है: एजेंटों को एक्सेस टोकन हेडर में भेजना होगा (Authorization: Bearer)।</string>
     <string name="token_in_link_help">क्विक लिंक सार्वजनिक है, इसलिए हर अनुरोध में आपका निजी टोकन होना चाहिए। लिंक में रहने पर यह claude.ai और ChatGPT के साथ काम करता है; बंद होने पर एजेंटों को इसे हेडर में भेजना होगा।</string>
+    <string name="rename_item">%1$s का नाम बदलें</string>
+    <string name="remove_item_question">%1$s हटाएँ?</string>
+    <string name="theme_name">थीम का नाम</string>
+    <string name="theme_exported">थीम निर्यात हो गई</string>
 </resources>

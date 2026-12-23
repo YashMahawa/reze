@@ -1,8 +1,8 @@
 //! Settings › Appearance pieces from GTK's `appearance.rs`: theme colour
 //! swatches drawn by kind (the desktop's accent split on the diagonal, Reze
 //! red's four tones, Material's palette swatch, the Lazy Sunday cat, a hue
-//! wheel for Custom), and the Custom theme card: presets, the active theme,
-//! Import theme…, Export template… and the authoring guide.
+//! wheel for Custom), and the Custom theme card's presets and authoring
+//! guide.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -376,29 +376,6 @@ pub fn presets() -> &'static [Value] {
     })
 }
 
-/// A theme file under 2 MB, checked by the shared engine's validator, as
-/// GTK's `import` runs `smd-engine validate-theme`.
-pub fn import(path: &std::path::Path) -> Result<Value, String> {
-    const LIMIT: u64 = 2 * 1024 * 1024;
-    let text = std::fs::metadata(path)
-        .ok()
-        .filter(|meta| meta.len() <= LIMIT)
-        .and_then(|_| std::fs::read_to_string(path).ok())
-        .ok_or_else(|| crate::i18n::tr("Choose a theme JSON file under 2 MB.").to_owned())?;
-    let response: Value = serde_json::from_str(&smd_core::theme::response(&text)).map_err(|_| crate::i18n::tr("Could not validate the theme.").to_owned())?;
-    if response["theme"].is_object() {
-        return Ok(response["theme"].clone());
-    }
-    Err(response["error"].as_str().map_or_else(|| crate::i18n::tr("Could not validate the theme.").to_owned(), str::to_owned))
-}
-
-/// Where Export template… suggests saving, and the name.
-pub fn export_target(value: &Value) -> (Value, String) {
-    let theme = crate::theme::document(value);
-    let name = format!("{}.json", theme["name"].as_str().unwrap_or("My theme").replace(['/', '\\'], "-"));
-    (theme, name)
-}
-
 /// The authoring guide, written where GTK writes it, to open as a note.
 pub fn guide_path() -> std::io::Result<PathBuf> {
     let folder = crate::youtube::cache_root().ok_or_else(|| std::io::Error::other("no cache folder"))?.join(if cfg!(target_os = "macos") { "Reze" } else { "reze" });
@@ -432,17 +409,5 @@ mod tests {
                 assert!(!colors(id, kind, dark, &p).is_empty(), "{id}");
             }
         }
-    }
-
-    #[test]
-    fn the_bundled_preset_validates() {
-        let dir = std::env::temp_dir().join(format!("reze-theme-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("cats.json");
-        std::fs::write(&file, include_str!("../../../public/themes/lazy-sunday-cats.supermd-theme.json")).unwrap();
-        assert!(import(&file).unwrap()["variants"].is_object());
-        std::fs::write(&file, "{\"format\":\"nope\"}").unwrap();
-        assert!(import(&file).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

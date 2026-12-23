@@ -804,5 +804,14 @@
  "Code": "कोड",
  "Output": "आउटपुट",
  "Error": "त्रुटि",
- "Running…": "चल रहा है…"
+ "Running…": "चल रहा है…",
+ "Export theme…": "थीम निर्यात करें…",
+ "Theme name": "थीम का नाम",
+ "Rename {name}": "{name} का नाम बदलें",
+ "Remove {name}": "{name} हटाएँ",
+ "Remove {name}?": "{name} हटाएँ?",
+ "Your themes": "आपकी थीम",
+ "Theme not imported. {error}": "थीम आयात नहीं हुई। {error}",
+ "Imported {name}": "{name} आयात हो गई",
+ "Could not export the theme. {error}": "थीम निर्यात नहीं हो सकी। {error}"
 }

@@ -3,6 +3,7 @@ pub mod portable;
 #[doc(hidden)]
 pub mod slug;
 pub mod theme;
+pub mod theme_library;
 pub mod pdf_assets;
 pub mod frontmatter;
 #[cfg(not(target_os = "android"))]
@@ -1689,6 +1690,21 @@ pub extern "system" fn Java_dev_supermd_studio_PdfEngine_validateTheme(
         }
     }))
     .unwrap_or_else(|_| "{\"error\":\"Theme validation failed\"}".into());
+    jni_string(env, &result)
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_supermd_studio_PdfEngine_themeLibrary(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,
+) -> jni::sys::jstring {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        match env.get_string(&request) {
+            Ok(value) => theme_library::request(&String::from(value)),
+            Err(_) => "{\"error\":\"Invalid theme request\"}".into(),
+        }
+    }))
+    .unwrap_or_else(|_| "{\"error\":\"The theme could not be read\"}".into());
     jni_string(env, &result)
 }
 

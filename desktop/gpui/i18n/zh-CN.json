@@ -804,5 +804,14 @@
  "Code": "代码",
  "Output": "输出",
  "Error": "错误",
- "Running…": "正在运行…"
+ "Running…": "正在运行…",
+ "Export theme…": "导出主题…",
+ "Theme name": "主题名称",
+ "Rename {name}": "重命名 {name}",
+ "Remove {name}": "移除 {name}",
+ "Remove {name}?": "要移除 {name} 吗？",
+ "Your themes": "你的主题",
+ "Theme not imported. {error}": "未能导入主题。{error}",
+ "Imported {name}": "已导入 {name}",
+ "Could not export the theme. {error}": "无法导出主题。{error}"
 }

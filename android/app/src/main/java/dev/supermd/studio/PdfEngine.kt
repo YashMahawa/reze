@@ -30,6 +30,8 @@ object PdfEngine {
     @JvmStatic external fun imageSources(markdown: String): String
     @JvmStatic external fun fontFamilies(path: String): String
     @JvmStatic external fun validateTheme(input:String):String
+    /** The shared theme library (`smd_core::theme_library::request`). */
+    @JvmStatic external fun themeLibrary(request:String):String
 }
 
 /** Match GTK's PDF accent adjustment for light paper, including dark themes. */

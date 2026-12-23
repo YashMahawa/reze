@@ -804,5 +804,14 @@
  "Code": "Code",
  "Output": "Uitvoer",
  "Error": "Fout",
- "Running…": "Wordt uitgevoerd…"
+ "Running…": "Wordt uitgevoerd…",
+ "Export theme…": "Thema exporteren…",
+ "Theme name": "Themanaam",
+ "Rename {name}": "{name} hernoemen",
+ "Remove {name}": "{name} verwijderen",
+ "Remove {name}?": "{name} verwijderen?",
+ "Your themes": "Je thema’s",
+ "Theme not imported. {error}": "Thema niet geïmporteerd. {error}",
+ "Imported {name}": "{name} geïmporteerd",
+ "Could not export the theme. {error}": "Kan het thema niet exporteren. {error}"
 }

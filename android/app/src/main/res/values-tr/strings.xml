@@ -246,7 +246,7 @@
     <string name="motion_description">Yaylanan geçişler ve duyarlı denetimler</string>
     <string name="custom_theme">Özel tema</string>
     <string name="builtin_appearance">Yerleşik görünüm</string>
-    <string name="custom_theme_intro">Denetimleri, renkleri, okuma tipografisini ve arka plan desenlerini özelleştirmek için hazır bir tema seçin veya kendi JSON temanızı içe aktarın. Okuma yazı tipiniz ve metin boyutunuz seçtiğiniz gibi kalır.</string>
+    <string name="custom_theme_intro">Denetimleri, renkleri, okuma tipografisini ve arka planları özelleştirmek için hazır bir ön ayar seçin veya kendi temanızı içe aktarın (JSON ya da görselli ZIP). Okuma yazı tipi ve metin boyutu sizin kalır.</string>
     <string name="theme_preset">Hazır tema</string>
     <string name="saved_imported_themes">Kayıtlı içe aktarılmış temalar</string>
     <string name="linked_external_file">Bağlı harici dosya</string>
@@ -541,4 +541,8 @@
     <string name="quick_link_paste">claude.ai veya ChatGPT’de özel bağlayıcı olarak yapıştırın. Belirtecinizi içerdiği için gizli tutun. Adres, her bağlantı aldığınızda değişir.</string>
     <string name="quick_link_header_only">Yalnızca bu bağlantı reddedilir: ajanlar erişim belirtecini başlık olarak göndermelidir (Authorization: Bearer).</string>
     <string name="token_in_link_help">Hızlı bağlantı herkese açıktır, bu yüzden her istek özel belirtecinizi taşımalıdır. Bağlantının içinde claude.ai ve ChatGPT ile çalışır; kapalıyken ajanlar onu başlık olarak göndermelidir.</string>
+    <string name="rename_item">%1$s adını değiştir</string>
+    <string name="remove_item_question">%1$s kaldırılsın mı?</string>
+    <string name="theme_name">Tema adı</string>
+    <string name="theme_exported">Tema dışa aktarıldı</string>
 </resources>

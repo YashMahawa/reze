@@ -88,6 +88,7 @@ mod switcher;
 mod text_field;
 mod theme;
 mod theme_controls;
+mod theme_shelf;
 mod toast;
 mod tooltip;
 mod updater;

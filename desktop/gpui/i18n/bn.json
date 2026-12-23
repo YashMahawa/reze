@@ -804,5 +804,14 @@
  "Code": "কোড",
  "Output": "আউটপুট",
  "Error": "ত্রুটি",
- "Running…": "চলছে…"
+ "Running…": "চলছে…",
+ "Export theme…": "থিম এক্সপোর্ট করুন…",
+ "Theme name": "থিমের নাম",
+ "Rename {name}": "{name}-এর নাম বদলান",
+ "Remove {name}": "{name} সরান",
+ "Remove {name}?": "{name} সরাবেন?",
+ "Your themes": "আপনার থিম",
+ "Theme not imported. {error}": "থিম ইমপোর্ট হয়নি। {error}",
+ "Imported {name}": "{name} ইমপোর্ট হয়েছে",
+ "Could not export the theme. {error}": "থিম এক্সপোর্ট করা যায়নি। {error}"
 }

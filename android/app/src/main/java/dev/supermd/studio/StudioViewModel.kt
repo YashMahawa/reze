@@ -253,6 +253,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
     private val windowPrefs = app.getSharedPreferences("studio-window-$workspaceKey", 0)
     private val themesDir = File(app.filesDir, "themes")
     internal var themeValidator: (String) -> String = { PdfEngine.validateTheme(it) }
+    internal var themeLibrary: (String) -> String = { PdfEngine.themeLibrary(it) }
     internal var bundledThemeReader: ((BundledThemePreset) -> String)? = null
     internal var isObservingCustomTheme: Boolean = false
         private set
@@ -650,6 +651,39 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
             }
         }
     }
+    private fun themeRequest(vararg fields: Pair<String, Any>): JSONObject {
+        val request = JSONObject().put("root", themesDir.absolutePath)
+        fields.forEach { request.put(it.first, it.second) }
+        val reply = JSONObject(themeLibrary(request.toString()))
+        require(!reply.has("error")) { reply.optString("error") }
+        return reply
+    }
+    /** A saved theme as it is drawn; one with pictures has them as files. */
+    private fun readSavedTheme(id: String): String {
+        val file = File(themesDir, "$id.json")
+        require(file.isFile) { "Saved theme file is missing" }
+        if (File(themesDir, id).isDirectory) return themeRequest("op" to "load", "id" to id).getJSONObject("theme").toString()
+        return validateThemeRaw(file.inputStream().use(::readBoundedThemeStream), themeValidator)
+    }
+    fun renameSavedTheme(entryId: String, wanted: String) {
+        val saved = parseSavedThemes(prefs.getString("savedThemes", null), themesDir)
+        val entry = saved.firstOrNull { it.id == entryId } ?: return
+        val clean = wanted.filterNot { it.isISOControl() || it == '<' || it == '>' }.trim().take(80).trim()
+        if (clean.isEmpty()) return
+        val name = uniqueThemeName(saved.filterNot { it.id == entryId }, clean)
+        runCatching {
+            val file = File(themesDir, "${entry.id}.json")
+            val stored = JSONObject(file.inputStream().use(::readBoundedThemeStream)).put("name", name)
+            writeSavedThemeFile(themesDir, entry.id, stored.toString())
+        }.onFailure { fail(t(R.string.theme_not_applied, it.message.orEmpty())); return }
+        val active = prefs.getString("activeThemeKind", null) == "saved" && prefs.getString("activeThemeId", null) == entryId
+        prefs.edit()
+            .putString("savedThemes", encodeSavedThemes(saved.map { if (it.id == entryId) it.copy(name = name) else it }))
+            .apply { if (active) themeDocument(mutable.value.customTheme)?.let { putString("customTheme", JSONObject(it.toString()).put("name", name).toString()) } }
+            .apply()
+        mutable.value = themePreferences(readingPreferences(mutable.value))
+    }
+
     fun selectSavedTheme(entryId: String) {
         themeReloadPending = false
         themeJob?.cancel()
@@ -657,11 +691,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
             try {
                 val entry = parseSavedThemes(prefs.getString("savedThemes", null), themesDir).firstOrNull { it.id == entryId }
                     ?: error("Saved theme is unavailable")
-                val canonical = withContext(Dispatchers.IO) {
-                    val file = File(themesDir, "${entry.id}.json")
-                    require(file.isFile) { "Saved theme file is missing" }
-                    validateThemeRaw(file.inputStream().use(::readBoundedThemeStream), themeValidator)
-                }
+                val canonical = withContext(Dispatchers.IO) { readSavedTheme(entry.id) }
                 val name = JSONObject(canonical).getString("name")
                 prefs.edit()
                     .putString("customTheme", canonical)
@@ -687,6 +717,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         val removed = saved.firstOrNull { it.id == entryId } ?: return
         val remaining = saved.filterNot { it.id == entryId }
         File(themesDir, "${removed.id}.json").delete()
+        File(themesDir, removed.id).deleteRecursively()
         val wasActive = prefs.getString("activeThemeKind", null) == "saved" && prefs.getString("activeThemeId", null) == entryId
         if (wasActive) {
             themeReloadPending = false
@@ -715,72 +746,126 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         themeJob=viewModelScope.launch {
             if(!remember)delay(250)
             try {
-                val canonical=withContext(Dispatchers.IO){
-                    val raw = resolver.openGuardedInputStream(uri)?.use(::readBoundedThemeStream) ?: error("Cannot read theme")
-                    validateThemeRaw(raw, themeValidator)
-                }
-                val name = JSONObject(canonical).getString("name")
-                if (remember) {
-                    runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                    val saved = parseSavedThemes(prefs.getString("savedThemes", null), themesDir)
-                    val existing = saved.firstOrNull { it.sourceUri.isNotBlank() && sameDocumentUri(it.sourceUri, uri.toString()) }
-                    val entryId = existing?.id ?: UUID.randomUUID().toString().replace("-", "")
-                    withContext(Dispatchers.IO) { writeSavedThemeFile(themesDir, entryId, canonical) }
-                    val updatedSaved = if (existing != null) {
-                        saved.map { if (it.id == entryId) SavedThemeEntry(entryId, name, uri.toString()) else it }
-                    } else {
-                        saved + SavedThemeEntry(entryId, name, uri.toString())
+                val incoming = File(getApplication<Application>().cacheDir, "theme-import-${UUID.randomUUID()}")
+                try {
+                    val fileName = withContext(Dispatchers.IO) {
+                        val input = resolver.openGuardedInputStream(uri) ?: error("Cannot read theme")
+                        input.use { copyThemeStream(it, incoming) }
+                        themeFileName(uri)
                     }
-                    prefs.edit()
-                        .putBoolean("themeLibraryMigrated", true)
-                        .putString("savedThemes", encodeSavedThemes(updatedSaved))
-                        .putString("activeThemeKind", "saved")
-                        .putString("activeThemeId", entryId)
-                        .putString("customTheme", canonical)
-                        .putString("customThemeSource", uri.toString())
-                        .clearBackgroundOverrides()
-                        .apply()
-                    observeCustomTheme()
-                    mutable.value = themePreferences(readingPreferences(mutable.value)).copy(message = t(R.string.applied_theme, name))
-                } else {
-                    val changed = canonical != mutable.value.customTheme
-                    val activeId = prefs.getString("activeThemeId", "") ?: ""
-                    val saved = parseSavedThemes(prefs.getString("savedThemes", null), themesDir)
-                    val updatedSaved = if (activeId.isNotBlank() && saved.any { it.id == activeId }) {
-                        withContext(Dispatchers.IO) { writeSavedThemeFile(themesDir, activeId, canonical) }
-                        saved.map { if (it.id == activeId) it.copy(name = name) else it }
-                    } else saved
-                    prefs.edit()
-                        .putString("customTheme", canonical)
-                        .apply { if (updatedSaved != saved) putString("savedThemes", encodeSavedThemes(updatedSaved)) }
-                        .clearBackgroundOverrides()
-                        .apply()
-                    val next = themePreferences(readingPreferences(mutable.value))
-                    mutable.value = if (changed) next.copy(message = t(R.string.applied_theme, name)) else next
+                    if (withContext(Dispatchers.IO) { isZip(incoming) }) {
+                        if (remember) importThemePackage(incoming, fileName)
+                        return@launch
+                    }
+                    importThemeJson(uri, fileName, withContext(Dispatchers.IO) {
+                        validateThemeRaw(incoming.inputStream().use(::readBoundedThemeStream), themeValidator)
+                    }, remember)
+                } finally {
+                    incoming.delete()
                 }
             }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+            // The app keeps its own copy: an original since moved or deleted is no news.
+            catch(error:java.io.FileNotFoundException){if(remember)fail(t(R.string.theme_not_applied, error.message.orEmpty()))}
             catch(error:Exception){val message=t(R.string.theme_not_applied, error.message.orEmpty());if(remember)fail(message)else mutable.value=mutable.value.copy(message=message)}
         }
         themeJob?.invokeOnCompletion {viewModelScope.launch {if(themeReloadPending){themeReloadPending=false;reloadCustomTheme()}}}
     }
+    private fun themeFileName(uri: Uri): String = runCatching {
+        resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull()?.takeIf(String::isNotBlank) ?: uri.lastPathSegment.orEmpty()
+
+    private fun activateSavedTheme(entry: SavedThemeEntry, saved: List<SavedThemeEntry>, canonical: String) {
+        prefs.edit()
+            .putBoolean("themeLibraryMigrated", true)
+            .putString("savedThemes", encodeSavedThemes(saved))
+            .putString("activeThemeKind", "saved")
+            .putString("activeThemeId", entry.id)
+            .putString("customTheme", canonical)
+            .apply { if (entry.sourceUri.isNotBlank()) putString("customThemeSource", entry.sourceUri) else remove("customThemeSource") }
+            .clearBackgroundOverrides()
+            .apply()
+        observeCustomTheme()
+        mutable.value = themePreferences(readingPreferences(mutable.value)).copy(message = t(R.string.applied_theme, entry.name))
+    }
+
+    /** A zip: the shared library checks it and keeps its pictures. */
+    private suspend fun importThemePackage(source: File, fileName: String) {
+        val reply = withContext(Dispatchers.IO) {
+            themeRequest("op" to "install", "source" to source.absolutePath, "fileName" to fileName)
+        }
+        val saved = parseSavedThemes(prefs.getString("savedThemes", null), themesDir)
+        val id = reply.getString("id")
+        val entry = saved.firstOrNull { it.id == id } ?: SavedThemeEntry(id, reply.getString("name"))
+        activateSavedTheme(entry, if (entry in saved) saved else saved + entry, reply.getJSONObject("theme").toString())
+    }
+
+    private suspend fun importThemeJson(uri: Uri, fileName: String, validated: String, remember: Boolean) {
+        val saved = parseSavedThemes(prefs.getString("savedThemes", null), themesDir)
+        fun named(name: String) = JSONObject(validated).put("name", name).toString()
+        fun sameTheme(left: String, right: String) = JSONObject(left).apply { remove("name") }.toString() == JSONObject(right).apply { remove("name") }.toString()
+        if (!remember) {
+            // The linked file changed: the theme keeps the name it has here.
+            val activeId = prefs.getString("activeThemeId", "") ?: ""
+            val active = saved.firstOrNull { it.id == activeId } ?: return
+            val canonical = named(active.name)
+            val current = mutable.value.customTheme
+            if (current.isNotBlank() && sameTheme(canonical, current)) return
+            withContext(Dispatchers.IO) { writeSavedThemeFile(themesDir, activeId, canonical) }
+            prefs.edit().putString("customTheme", canonical).clearBackgroundOverrides().apply()
+            mutable.value = themePreferences(readingPreferences(mutable.value)).copy(message = t(R.string.applied_theme, active.name))
+            return
+        }
+        runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val base = themeNameFromFile(fileName).ifBlank { JSONObject(validated).getString("name") }
+        // The very same file again is the theme already there; a changed one
+        // is a new entry, never written over the old.
+        val existing = withContext(Dispatchers.IO) {
+            saved.firstOrNull { it.name == base && runCatching { sameTheme(readSavedTheme(it.id), validated) }.getOrDefault(false) }
+        }
+        val entry = (existing ?: SavedThemeEntry(UUID.randomUUID().toString().replace("-", ""), uniqueThemeName(saved, base))).copy(sourceUri = uri.toString())
+        val canonical = named(entry.name)
+        withContext(Dispatchers.IO) { writeSavedThemeFile(themesDir, entry.id, canonical) }
+        // Only the newest import follows the file.
+        val others = saved.map { if (it.sourceUri.isNotBlank() && sameDocumentUri(it.sourceUri, uri.toString())) it.copy(sourceUri = "") else it }
+        val updated = if (existing != null) others.map { if (it.id == entry.id) entry else it } else others + entry
+        activateSavedTheme(entry, updated, canonical)
+    }
+
+    /** The one file carrying `raw`: JSON, or a zip with its pictures. */
+    private fun themeFile(raw: String): File {
+        val theme = JSONObject(raw)
+        val zip = themeHasPictures(theme)
+        val name = theme.optString("name").replace(Regex("[/\\\\:]"), "-").ifBlank { "My theme" }
+        val folder = File(getApplication<Application>().cacheDir, "share/${UUID.randomUUID()}").apply { mkdirs() }
+        val file = File(folder, "$name.${if (zip) "zip" else "json"}")
+        if (zip) themeRequest("op" to "export", "theme" to theme, "destination" to file.absolutePath)
+        else file.writeText(raw, Charsets.UTF_8)
+        return file
+    }
+
     fun exportCustomTheme(uri:Uri)=viewModelScope.launch {
         val raw=themeForSharing(mutable.value)
-        try{withContext(Dispatchers.IO){resolver.openGuardedOutputStream(uri,"wt")?.use {it.write(raw.toByteArray(Charsets.UTF_8))}?:error("Cannot write theme")};mutable.value=mutable.value.copy(message="Theme exported. Edit the JSON and import it to apply.")}
+        try{
+            withContext(Dispatchers.IO){
+                val file=themeFile(raw)
+                try{resolver.openGuardedOutputStream(uri,"wt")?.use {output->file.inputStream().use {it.copyTo(output)}}?:error("Cannot write theme")}finally{file.parentFile?.deleteRecursively()}
+            }
+            mutable.value=mutable.value.copy(message=t(R.string.theme_exported))
+        }
         catch(error:Exception){fail(t(R.string.could_not_export_theme, error.message.orEmpty()))}
     }
-    private var metadataJob:Job?=null
     fun shareCustomTheme(ready:(Intent)->Unit)=viewModelScope.launch {
         try {
             val raw=themeForSharing(mutable.value)
-            val file=withContext(Dispatchers.IO) {
-                val folder=File(getApplication<Application>().cacheDir,"share/${UUID.randomUUID()}").apply {mkdirs()}
-                File(folder,"Reze theme.supermd-theme.json").apply {writeText(raw,Charsets.UTF_8)}
-            }
+            val file=withContext(Dispatchers.IO) { themeFile(raw) }
             val app=getApplication<Application>()
             val uri=androidx.core.content.FileProvider.getUriForFile(app,"${app.packageName}.share",file)
-            ready(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply {clipData=android.content.ClipData.newUri(resolver,file.name,uri)})
+            ready(Intent(Intent.ACTION_SEND).setType(if(file.extension=="zip")"application/zip" else "application/json").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply {clipData=android.content.ClipData.newUri(resolver,file.name,uri)})
         } catch(error:Exception){fail(t(R.string.could_not_share_theme, error.message.orEmpty()))}
     }
+    private var metadataJob:Job?=null
     private val deletedDrafts=DeletedDraftStore(File(app.filesDir,"deleted-drafts/$workspaceKey"))
     private val documentObserver=object:android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
         override fun onChange(selfChange:Boolean){readerFolderIndex.clear();refreshMetadata();refreshExternal()}

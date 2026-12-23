@@ -13,6 +13,7 @@ import java.nio.charset.CodingErrorAction
 import java.util.UUID
 
 internal const val MAX_THEME_BYTES=2*1024*1024
+internal const val MAX_THEME_PACKAGE_BYTES=32*1024*1024
 
 data class BundledThemePreset(
     val id: String,
@@ -183,6 +184,39 @@ internal fun themeStyle(theme:JSONObject?,mode:String,dark:Boolean,kind:String="
     }
     return JSONObject().put("colors",selected?.optJSONObject("colors")?:JSONObject()).put("background",background?:JSONObject.NULL).put("artwork",artwork).put("metrics",theme?.optJSONObject("metrics")?:JSONObject())
 }
+/** Whether a theme travels as a zip with its pictures, not as JSON alone. */
+internal fun themeHasPictures(theme:JSONObject?):Boolean {
+    if((theme?.optJSONObject("assets")?.length()?:0)>0)return true
+    val variants=theme?.optJSONObject("variants")?:return false
+    return variants.keys().asSequence().any {(variants.optJSONObject(it)?.optJSONObject("artwork")?.length()?:0)>0}
+}
+/** The name a theme file suggests: its own, without `.zip` or `.json`. */
+internal fun themeNameFromFile(fileName:String):String {
+    var name=fileName.substringAfterLast('/')
+    for(suffix in listOf(".zip",".json",".supermd-theme",".reze-theme"))if(name.endsWith(suffix,ignoreCase=true))name=name.dropLast(suffix.length)
+    return name.filterNot {it.isISOControl()||it=='<'||it=='>'}.trim().take(80).trim()
+}
+/** `name`, numbered until no other saved theme has it. */
+internal fun uniqueThemeName(others:List<SavedThemeEntry>,name:String):String {
+    fun taken(candidate:String)=others.any {it.name.equals(candidate,ignoreCase=true)}
+    if(!taken(name))return name
+    return generateSequence(2){it+1}.map {"${name.take(80-" $it".length).trim()} $it"}.first {!taken(it)}
+}
+/** Copy a theme file to `target`, refusing one over the package limit. */
+internal fun copyThemeStream(input:InputStream,target:File) {
+    target.outputStream().use {output->
+        val buffer=ByteArray(16384);var total=0L
+        while(true) {
+            val count=input.read(buffer)
+            if(count<0)break
+            if(count==0)error("Theme provider returned no data")
+            total+=count
+            require(total<=MAX_THEME_PACKAGE_BYTES) {"The theme file is larger than 32 MB"}
+            output.write(buffer,0,count)
+        }
+    }
+}
+internal fun isZip(file:File):Boolean=file.inputStream().use {it.read()=='P'.code&&it.read()=='K'.code}
 internal fun themeForSharing(state:StudioState):String = JSONObject(state.customTheme.ifBlank {themeTemplate}).toString()
 internal fun customThemeColors(base:ColorScheme,theme:JSONObject?,mode:String,dark:Boolean):ColorScheme {
     val roles=themeVariant(theme,mode,dark)?.optJSONObject("colors")?:return base

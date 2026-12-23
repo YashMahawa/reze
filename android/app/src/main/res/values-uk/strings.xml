@@ -248,7 +248,7 @@
     <string name="motion_description">Пружні переходи й чутливі елементи керування</string>
     <string name="custom_theme">Власна тема</string>
     <string name="builtin_appearance">Вбудований вигляд</string>
-    <string name="custom_theme_intro">Виберіть вбудовану тему або імпортуйте свою тему JSON, щоб налаштувати елементи керування, кольори, типографіку й фонові візерунки. Шрифт для читання й розмір тексту залишаються вашими.</string>
+    <string name="custom_theme_intro">Виберіть вбудований набір або імпортуйте власну тему (JSON чи ZIP із зображеннями), щоб налаштувати елементи керування, кольори, шрифтове оформлення та тло. Шрифт читання й розмір тексту лишаються вашими.</string>
     <string name="theme_preset">Готова тема</string>
     <string name="saved_imported_themes">Збережені імпортовані теми</string>
     <string name="linked_external_file">Пов’язаний зовнішній файл</string>
@@ -547,4 +547,8 @@
     <string name="quick_link_paste">Вставте його як власний конектор у claude.ai або ChatGPT. Воно містить ваш токен, тож тримайте його в таємниці. Адреса змінюється щоразу, коли ви отримуєте посилання.</string>
     <string name="quick_link_header_only">Саме посилання відхиляється: агенти мають надсилати токен доступу в заголовку (Authorization: Bearer).</string>
     <string name="token_in_link_help">Швидке посилання публічне, тож кожен запит має містити ваш приватний токен. У посиланні це працює з claude.ai і ChatGPT; якщо вимкнено, агенти мають надсилати його в заголовку.</string>
+    <string name="rename_item">Перейменувати «%1$s»</string>
+    <string name="remove_item_question">Вилучити «%1$s»?</string>
+    <string name="theme_name">Назва теми</string>
+    <string name="theme_exported">Тему експортовано</string>
 </resources>

@@ -804,5 +804,14 @@
  "Code": "Código",
  "Output": "Saída",
  "Error": "Erro",
- "Running…": "Executando…"
+ "Running…": "Executando…",
+ "Export theme…": "Exportar tema…",
+ "Theme name": "Nome do tema",
+ "Rename {name}": "Renomear {name}",
+ "Remove {name}": "Remover {name}",
+ "Remove {name}?": "Remover {name}?",
+ "Your themes": "Seus temas",
+ "Theme not imported. {error}": "Tema não importado. {error}",
+ "Imported {name}": "{name} importado",
+ "Could not export the theme. {error}": "Não foi possível exportar o tema. {error}"
 }

@@ -452,7 +452,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
 
 /// GTK's Custom theme: a preset or an imported theme document, which wins
 /// over the theme colour, and the files to make one.
-fn custom_theme(p: &Palette, workspace: &Workspace, value: &serde_json::Value, cx: &mut Context<Workspace>) -> AnyElement {
+fn custom_theme(p: &Palette, workspace: &mut Workspace, value: &serde_json::Value, cx: &mut Context<Workspace>) -> AnyElement {
     let presets = crate::theme_controls::presets();
     let theme = &value["theme"];
     let active = theme.is_object() && theme["variants"].is_object();
@@ -462,7 +462,7 @@ fn custom_theme(p: &Palette, workspace: &Workspace, value: &serde_json::Value, c
     }
     let chosen = if !active {
         "builtin".to_owned()
-    } else if let Some(index) = presets.iter().position(|preset| preset == theme) {
+    } else if let Some(index) = presets.iter().position(|preset| preset == theme).filter(|_| value["themeId"].is_null()) {
         format!("preset-{index}")
     } else {
         // An imported theme shows as its own choice, as GTK's show_custom.
@@ -475,8 +475,7 @@ fn custom_theme(p: &Palette, workspace: &Workspace, value: &serde_json::Value, c
             "imported" => return,
             other => other.strip_prefix("preset-").and_then(|n| n.parse::<usize>().ok()).and_then(|n| presets.get(n)).cloned().unwrap_or_default(),
         };
-        let _ = crate::theme::save("theme", next);
-        this.settings_changed(window, cx);
+        this.choose_theme(next, None, window, cx);
     }, cx);
     let active_name = if active { crate::theme_controls::name(theme).to_owned() } else { crate::i18n::tr("Built-in appearance").to_owned() };
     let actions = div()
@@ -484,7 +483,7 @@ fn custom_theme(p: &Palette, workspace: &Workspace, value: &serde_json::Value, c
         .flex_wrap()
         .gap(px(8.0))
         .child(crate::chrome::text_button("theme-import", crate::i18n::tr("Import theme…"), p, crate::chrome::act(cx, |this, window, cx| this.import_theme(window, cx))))
-        .child(crate::chrome::text_button("theme-export", crate::i18n::tr("Export template…"), p, crate::chrome::act(cx, |this, window, cx| this.export_theme(window, cx))))
+        .child(crate::chrome::text_button("theme-export", crate::i18n::tr(if active { "Export theme…" } else { "Export template…" }), p, crate::chrome::act(cx, |this, window, cx| this.export_theme(window, cx))))
         .child(crate::chrome::text_button("theme-guide", crate::i18n::tr("Authoring guide"), p, crate::chrome::act(cx, |this, window, cx| this.open_theme_guide(window, cx))));
     div()
         .w_full()
@@ -506,6 +505,7 @@ fn custom_theme(p: &Palette, workspace: &Workspace, value: &serde_json::Value, c
                 )
                 .done(),
         )
+        .children(crate::theme_shelf::list(p, workspace, value, cx))
         .child(actions)
         .into_any_element()
 }

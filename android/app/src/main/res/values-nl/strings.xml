@@ -246,7 +246,7 @@
     <string name="motion_description">Verende overgangen en snel reagerende bediening</string>
     <string name="custom_theme">Eigen thema</string>
     <string name="builtin_appearance">Ingebouwde weergave</string>
-    <string name="custom_theme_intro">Kies een meegeleverd thema of importeer je eigen JSON-thema om bediening, kleuren, leestypografie en achtergrondpatronen aan te passen. Leeslettertype en tekstgrootte blijven van jou.</string>
+    <string name="custom_theme_intro">Kies een meegeleverde voorinstelling of importeer je eigen thema (JSON, of ZIP met afbeeldingen) om bediening, kleuren, leestypografie en achtergronden aan te passen. Leeslettertype en tekstgrootte blijven van jou.</string>
     <string name="theme_preset">Themavoorinstelling</string>
     <string name="saved_imported_themes">Opgeslagen geïmporteerde thema\'s</string>
     <string name="linked_external_file">Gekoppeld extern bestand</string>
@@ -541,4 +541,8 @@
     <string name="quick_link_paste">Plak hem als aangepaste connector in claude.ai of ChatGPT. Hij bevat je token, dus houd hem privé. Het adres verandert elke keer dat je een link ophaalt.</string>
     <string name="quick_link_header_only">Deze link alleen wordt geweigerd: agents moeten het toegangstoken als header meesturen (Authorization: Bearer).</string>
     <string name="token_in_link_help">Een snelle link is openbaar, dus elk verzoek moet je privétoken bevatten. In de link werkt het met claude.ai en ChatGPT; uitgeschakeld moeten agents het als header meesturen.</string>
+    <string name="rename_item">%1$s hernoemen</string>
+    <string name="remove_item_question">%1$s verwijderen?</string>
+    <string name="theme_name">Themanaam</string>
+    <string name="theme_exported">Thema geëxporteerd</string>
 </resources>

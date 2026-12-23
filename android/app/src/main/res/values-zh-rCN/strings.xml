@@ -245,7 +245,7 @@
     <string name="motion_description">弹性过渡和灵敏的控件</string>
     <string name="custom_theme">自定义主题</string>
     <string name="builtin_appearance">内置外观</string>
-    <string name="custom_theme_intro">选择内置预设或导入您自己的 JSON 主题，自定义控件、颜色、阅读排版和背景图案。阅读字体和文字大小保持不变。</string>
+    <string name="custom_theme_intro">选择内置预设，或导入你自己的主题（JSON，或带图片的 ZIP），以自定义控件、颜色、阅读排版和背景。阅读字体和字号仍由你决定。</string>
     <string name="theme_preset">主题预设</string>
     <string name="saved_imported_themes">已保存的导入主题</string>
     <string name="linked_external_file">链接的外部文件</string>
@@ -538,4 +538,8 @@
     <string name="quick_link_paste">在 claude.ai 或 ChatGPT 中将其粘贴为自定义连接器。它包含你的令牌，请妥善保密。每次获取链接时地址都会改变。</string>
     <string name="quick_link_header_only">仅凭此链接会被拒绝：智能体必须在请求头中发送访问令牌（Authorization: Bearer）。</string>
     <string name="token_in_link_help">快速链接是公开的，因此每个请求都必须携带你的私人令牌。放在链接中可用于 claude.ai 和 ChatGPT；关闭后，智能体必须在请求头中发送它。</string>
+    <string name="rename_item">重命名 %1$s</string>
+    <string name="remove_item_question">要移除 %1$s 吗？</string>
+    <string name="theme_name">主题名称</string>
+    <string name="theme_exported">主题已导出</string>
 </resources>

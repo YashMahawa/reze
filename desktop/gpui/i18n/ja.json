@@ -804,5 +804,14 @@
  "Code": "コード",
  "Output": "出力",
  "Error": "エラー",
- "Running…": "実行中…"
+ "Running…": "実行中…",
+ "Export theme…": "テーマを書き出す…",
+ "Theme name": "テーマ名",
+ "Rename {name}": "{name} の名前を変更",
+ "Remove {name}": "{name} を削除",
+ "Remove {name}?": "{name} を削除しますか？",
+ "Your themes": "マイテーマ",
+ "Theme not imported. {error}": "テーマを読み込めませんでした。{error}",
+ "Imported {name}": "{name} を読み込みました",
+ "Could not export the theme. {error}": "テーマを書き出せませんでした。{error}"
 }

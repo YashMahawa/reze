@@ -250,7 +250,7 @@
     <string name="motion_description">انتقالات نابضة وعناصر تحكم سريعة الاستجابة</string>
     <string name="custom_theme">سمة مخصصة</string>
     <string name="builtin_appearance">المظهر المدمج</string>
-    <string name="custom_theme_intro">اختر سمة جاهزة مرفقة أو استورد سمة JSON خاصة بك لتخصيص عناصر التحكم والألوان وطباعة القراءة وأنماط الخلفية. يبقى خط القراءة وحجم النص كما اخترتهما.</string>
+    <string name="custom_theme_intro">اختر إعدادًا مسبقًا مضمّنًا أو استورد سمة خاصة بك (JSON، أو ZIP مع الصور) لتخصيص عناصر التحكم والألوان والخطوط والخلفيات. يبقى خط القراءة وحجم النص من اختيارك.</string>
     <string name="theme_preset">سمة جاهزة</string>
     <string name="saved_imported_themes">السمات المستوردة المحفوظة</string>
     <string name="linked_external_file">ملف خارجي مرتبط</string>
@@ -553,4 +553,8 @@
     <string name="quick_link_paste">الصقه كموصّل مخصص في claude.ai أو ChatGPT. يحتوي على رمزك، فاحتفظ به خاصًا. يتغير العنوان في كل مرة تحصل فيها على رابط.</string>
     <string name="quick_link_header_only">يُرفض هذا الرابط وحده: يجب أن يرسل الوكلاء رمز الوصول في ترويسة (Authorization: Bearer).</string>
     <string name="token_in_link_help">الرابط السريع عام، لذا يجب أن يحمل كل طلب رمزك الخاص. داخل الرابط يعمل مع claude.ai وChatGPT؛ وعند إيقافه يجب أن يرسله الوكلاء في ترويسة.</string>
+    <string name="rename_item">إعادة تسمية %1$s</string>
+    <string name="remove_item_question">هل تريد إزالة %1$s؟</string>
+    <string name="theme_name">اسم السمة</string>
+    <string name="theme_exported">تم تصدير السمة</string>
 </resources>

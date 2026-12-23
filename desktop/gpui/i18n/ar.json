@@ -804,5 +804,14 @@
  "Code": "كود",
  "Output": "الناتج",
  "Error": "خطأ",
- "Running…": "جارٍ التشغيل…"
+ "Running…": "جارٍ التشغيل…",
+ "Export theme…": "تصدير السمة…",
+ "Theme name": "اسم السمة",
+ "Rename {name}": "إعادة تسمية {name}",
+ "Remove {name}": "إزالة {name}",
+ "Remove {name}?": "هل تريد إزالة {name}؟",
+ "Your themes": "سماتك",
+ "Theme not imported. {error}": "لم يتم استيراد السمة. {error}",
+ "Imported {name}": "تم استيراد {name}",
+ "Could not export the theme. {error}": "تعذّر تصدير السمة. {error}"
 }

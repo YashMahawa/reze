@@ -50,48 +50,72 @@ pub struct Artwork {
     pub fit: String,
     #[serde(default = "art_position", skip_serializing_if = "centered")]
     pub position: String,
+    /// The width of one repeat for `fit: "tile"`, in logical px.
+    #[serde(default, rename = "tileSize", skip_serializing_if = "Option::is_none")]
+    pub tile_size: Option<f64>,
 }
 fn art_fit()->String {"cover".into()}
 fn art_position()->String {"center".into()}
 fn centered(value:&str)->bool {value=="center"}
-fn asset_id(value:&str)->bool { !value.is_empty()&&value.len()<=64&&value.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-') }
-fn validate_art(art:&Artwork,assets:&BTreeMap<String,String>)->Result<()> {
-    if !art.opacity.is_finite()||art.opacity<0.||art.opacity>0.25||!["cover","contain"].contains(&art.fit.as_str())||!["center","left","right","top","bottom","top-left","top-right","bottom-left","bottom-right"].contains(&art.position.as_str()) {bail!("Invalid artwork visibility, fit or position");}
+pub(crate) fn asset_id(value:&str)->bool { !value.is_empty()&&value.len()<=64&&value.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-') }
+/// Says whether a value names a picture file inside the package being read.
+pub(crate) type Packaged<'a> = &'a dyn Fn(&str) -> bool;
+fn validate_art(art:&Artwork,assets:&BTreeMap<String,String>,packaged:Packaged)->Result<()> {
+    if art.tile_size.is_some_and(|size|!size.is_finite()||!(48.0..=512.0).contains(&size)) {bail!("tileSize must be between 48 and 512");}
+    if !art.opacity.is_finite()||art.opacity<0.||art.opacity>0.25||!["cover","contain","tile"].contains(&art.fit.as_str())||!["center","left","right","top","bottom","top-left","top-right","bottom-left","bottom-right"].contains(&art.position.as_str()) {bail!("Invalid artwork visibility, fit or position");}
     if let Some(id)=art.image.strip_prefix("asset:") {
         if !asset_id(id)||!assets.contains_key(id) {bail!("Unknown artwork asset: {id}");}
         return Ok(());
     }
+    if packaged(&art.image) {return Ok(());}
     validate_image(&art.image)
+}
+/// Size limits for one picture.
+pub(crate) struct Limits { pub bytes: usize, pub vector: usize, pub nodes: usize, pub side: usize, pub pixels: usize, pub too_large: &'static str, pub too_big_vector: &'static str, pub too_many_pixels: &'static str }
+/// Pictures written as `data:` URIs inside a theme's JSON.
+const EMBEDDED: Limits = Limits { bytes: MAX_IMAGE, vector: 128 * 1024, nodes: 5000, side: 4096, pixels: 4_194_304,
+    too_large: "Artwork must be at most 512 KB per image", too_big_vector: "Vector artwork must be at most 128 KB", too_many_pixels: "Artwork exceeds four megapixels or 4096 pixels per side" };
+/// Pictures kept as files of a theme package.
+pub(crate) const PACKAGED: Limits = Limits { bytes: 8 * 1024 * 1024, vector: 1024 * 1024, nodes: 20_000, side: 8192, pixels: 24_000_000,
+    too_large: "Artwork must be at most 8 MB per image", too_big_vector: "Vector artwork must be at most 1 MB", too_many_pixels: "Artwork exceeds 24 megapixels or 8192 pixels per side" };
+
+/// The MIME type and bytes of a `data:` picture.
+pub(crate) fn data_image(image:&str)->Result<(&str,Vec<u8>)> {
+    let Some((prefix,data))=image.split_once(',') else {bail!("Artwork must be an embedded image");};
+    let Some(kind)=prefix.strip_prefix("data:").and_then(|p|p.strip_suffix(";base64")) else {bail!("Artwork accepts embedded static SVG, PNG, JPEG or WebP only");};
+    Ok((kind,STANDARD.decode(data)?))
 }
 fn validate_image(image:&str)->Result<()> {
     if image.len()>MAX_IMAGE*4/3+128 {bail!("Artwork must be at most 512 KB per image");}
-    let Some((prefix,data))=image.split_once(',') else {bail!("Artwork must be an embedded image");};
-    let bytes=STANDARD.decode(data)?;
-    if bytes.len()>MAX_IMAGE {bail!("Artwork must be at most 512 KB per image");}
-    match prefix {
-        "data:image/svg+xml;base64"=>{
-            if bytes.len()>128*1024 {bail!("Vector artwork must be at most 128 KB");}
-            let source=std::str::from_utf8(&bytes)?;
+    let (kind,bytes)=data_image(image)?;
+    validate_bytes(kind,&bytes,&EMBEDDED)
+}
+pub(crate) fn validate_bytes(kind:&str,bytes:&[u8],limits:&Limits)->Result<()> {
+    if bytes.len()>limits.bytes {bail!("{}",limits.too_large);}
+    match kind {
+        "image/svg+xml"=>{
+            if bytes.len()>limits.vector {bail!("{}",limits.too_big_vector);}
+            let source=std::str::from_utf8(bytes)?;
             let doc=roxmltree::Document::parse(source)?;
             if doc.root_element().tag_name().name()!="svg" {bail!("Expected SVG artwork");}
-            if doc.descendants().count()>5000 {bail!("Artwork contains too many elements");}
+            if doc.descendants().count()>limits.nodes {bail!("Artwork contains too many elements");}
             for node in doc.descendants().filter(|node|node.is_element()) {
                 if !["svg","g","path","rect","circle","ellipse","line","polyline","polygon","defs","linearGradient","radialGradient","stop","clipPath","title","desc"].contains(&node.tag_name().name()) {bail!("Artwork supports static vector geometry only");}
                 for a in node.attributes() {
-                    if !["id","viewBox","width","height","x","y","x1","y1","x2","y2","cx","cy","r","rx","ry","d","points","fill","stroke","stroke-width","stroke-linecap","stroke-linejoin","stroke-dasharray","fill-rule","clip-rule","opacity","fill-opacity","stroke-opacity","transform","offset","stop-color","stop-opacity","gradientUnits","gradientTransform","clip-path","preserveAspectRatio"].contains(&a.name()) {bail!("Unsupported artwork attribute: {}",a.name());}
+                    if !["id","viewBox","width","height","x","y","x1","y1","x2","y2","cx","cy","r","rx","ry","d","points","fill","stroke","stroke-width","stroke-linecap","stroke-linejoin","stroke-dasharray","fill-rule","clip-rule","opacity","fill-opacity","stroke-opacity","transform","offset","stop-color","stop-opacity","gradientUnits","gradientTransform","clip-path","preserveAspectRatio","version","baseProfile","stroke-miterlimit","stroke-dashoffset","vector-effect","color","space"].contains(&a.name()) {bail!("Unsupported artwork attribute: {}",a.name());}
                     let v=a.value();
                     let internal_url=v.strip_prefix("url(#").and_then(|s|s.strip_suffix(')')).is_some_and(|s|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'));
                     if v.contains('\\')||v.to_lowercase().contains("url(")&&!internal_url||v.contains("://")||v.contains("data:") {bail!("Artwork cannot load resources");}
                 }
             }
         },
-        "data:image/png;base64"|"data:image/jpeg;base64"|"data:image/webp;base64"=>{
+        "image/png"|"image/jpeg"|"image/webp"=>{
             let png=bytes.starts_with(b"\x89PNG\r\n\x1a\n");
             let jpeg=bytes.starts_with(b"\xff\xd8\xff");
             let webp=bytes.len()>=16&&&bytes[..4]==b"RIFF"&&&bytes[8..12]==b"WEBP";
-            if !(prefix=="data:image/png;base64"&&png||prefix=="data:image/jpeg;base64"&&jpeg||prefix=="data:image/webp;base64"&&webp) {bail!("Artwork type does not match its image bytes");}
-            let size=imagesize::blob_size(&bytes)?;
-            if size.width==0||size.height==0||size.width>4096||size.height>4096||size.width.saturating_mul(size.height)>4_194_304 {bail!("Artwork exceeds four megapixels or 4096 pixels per side");}
+            if !(kind=="image/png"&&png||kind=="image/jpeg"&&jpeg||kind=="image/webp"&&webp) {bail!("Artwork type does not match its image bytes");}
+            let size=imagesize::blob_size(bytes)?;
+            if size.width==0||size.height==0||size.width>limits.side||size.height>limits.side||size.width.saturating_mul(size.height)>limits.pixels {bail!("{}",limits.too_many_pixels);}
             // Inspect container chunks, not arbitrary compressed pixel bytes.
             if png {
                 let mut pos=8;
@@ -136,6 +160,11 @@ fn motif_size() -> f64 { 24. }
 fn default_motif_size(value: &f64) -> bool { *value == 24. }
 fn color(value: &str) -> bool { value.len()==7 && value.starts_with('#') && value[1..].bytes().all(|c| c.is_ascii_hexdigit()) }
 pub fn parse(input: &str) -> Result<Theme> {
+    parse_with(input, &|_| false)
+}
+/// `parse`, also accepting pictures named by the files of a theme package
+/// (their bytes are checked by the package reader).
+pub(crate) fn parse_with(input: &str, packaged: Packaged) -> Result<Theme> {
     if input.len()>MAX_THEME { bail!("Theme exceeds 2 MB"); }
     let theme:Theme=serde_json::from_str(input.trim_start_matches('\u{feff}'))?;
     if theme.format!="supermd-theme" || theme.version!=1 { bail!("Expected supermd-theme version 1"); }
@@ -144,7 +173,7 @@ pub fn parse(input: &str) -> Result<Theme> {
     if theme.assets.len()>8 {bail!("A theme supports at most eight reusable assets");}
     for (id,image) in &theme.assets {
         if !asset_id(id) {bail!("Asset names must use 1–64 letters, numbers, hyphens or underscores");}
-        validate_image(image)?;
+        if !packaged(image) {validate_image(image)?;}
     }
     for (key,value) in &theme.metrics {
         let Some((_,min,max))=METRICS.iter().find(|(name,_,_)| *name==key) else { bail!("Unknown metric: {key}"); };
@@ -154,7 +183,7 @@ pub fn parse(input: &str) -> Result<Theme> {
         if !["light","dark","black"].contains(&mode.as_str()) { bail!("Unknown theme variant: {mode}"); }
         for (area,art) in &variant.artwork {
             if !["reader","sidebar","toolbar"].contains(&area.as_str()) {bail!("Unknown artwork area: {area}");}
-            validate_art(art,&theme.assets)?;
+            validate_art(art,&theme.assets,packaged)?;
         }
         for (key,value) in &variant.colors {
             if !COLORS.contains(&key.as_str()) || !color(value) { bail!("Invalid color role: {key}; use #RRGGBB"); }
@@ -231,14 +260,14 @@ mod tests {
     #[test] fn embedded_art_refuses_active_content_resources_and_oversized_images() {
         for body in ["<script/>","<rect onclick='x()'/>","<image href='https://example.com/a.png'/>","<rect style='fill:red'/>","<animate/>","<path fill='url(#a) url(https://example.com)'/>"] {
             let svg=format!("<svg xmlns='http://www.w3.org/2000/svg'>{body}</svg>");
-            let art=Artwork{image:format!("data:image/svg+xml;base64,{}",STANDARD.encode(svg)),opacity:0.1,fit:"cover".into(),position:art_position()};
-            assert!(validate_art(&art,&BTreeMap::new()).is_err(),"{body}");
+            let art=Artwork{image:format!("data:image/svg+xml;base64,{}",STANDARD.encode(svg)),opacity:0.1,fit:"cover".into(),position:art_position(),tile_size:None};
+            assert!(validate_art(&art,&BTreeMap::new(),&|_|false).is_err(),"{body}");
         }
         let svg="<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 500 400'><path d='M0 0L100 100' stroke='#123456'/></svg>";
-        let art=Artwork{image:format!("data:image/svg+xml;base64,{}",STANDARD.encode(svg)),opacity:0.1,fit:"contain".into(),position:art_position()};
-        assert!(validate_art(&art,&BTreeMap::new()).is_ok());
-        assert!(validate_art(&Artwork{image:"https://example.com/art.svg".into(),..art.clone()},&BTreeMap::new()).is_err());
-        assert!(validate_art(&Artwork{image:format!("data:image/svg+xml;base64,{}",STANDARD.encode(" ".repeat(128*1024+1))),..art},&BTreeMap::new()).is_err());
+        let art=Artwork{image:format!("data:image/svg+xml;base64,{}",STANDARD.encode(svg)),opacity:0.1,fit:"contain".into(),position:art_position(),tile_size:None};
+        assert!(validate_art(&art,&BTreeMap::new(),&|_|false).is_ok());
+        assert!(validate_art(&Artwork{image:"https://example.com/art.svg".into(),..art.clone()},&BTreeMap::new(),&|_|false).is_err());
+        assert!(validate_art(&Artwork{image:format!("data:image/svg+xml;base64,{}",STANDARD.encode(" ".repeat(128*1024+1))),..art},&BTreeMap::new(),&|_|false).is_err());
     }
     #[test] fn refuses_code_urls_unknown_fields_and_unbounded_layouts() {
         for (path,value) in [("/format",serde_json::json!("other")),("/version",serde_json::json!(2)),("/name",serde_json::json!("\n")),("/accent",serde_json::json!("url(https://example.com)")),("/metrics/controlRadius",serde_json::json!(999)),("/variants/dark/colors/surface",serde_json::json!("url(file:///etc/passwd)")),("/variants/dark/background/opacity",serde_json::json!(0.9)),("/variants/dark/background/pattern",serde_json::json!("javascript"))] {

@@ -804,5 +804,14 @@
  "Code": "Kod",
  "Output": "Wynik",
  "Error": "Błąd",
- "Running…": "Uruchamianie…"
+ "Running…": "Uruchamianie…",
+ "Export theme…": "Eksportuj motyw…",
+ "Theme name": "Nazwa motywu",
+ "Rename {name}": "Zmień nazwę {name}",
+ "Remove {name}": "Usuń {name}",
+ "Remove {name}?": "Usunąć {name}?",
+ "Your themes": "Twoje motywy",
+ "Theme not imported. {error}": "Nie zaimportowano motywu. {error}",
+ "Imported {name}": "Zaimportowano {name}",
+ "Could not export the theme. {error}": "Nie udało się wyeksportować motywu. {error}"
 }

@@ -124,7 +124,7 @@ class CustomThemeUnitTest {
         model.themeBackgroundPreference("patternSpacing", 96f)
 
         model.importCustomTheme(alphaUri)
-        await { activeThemeName(model) == "Theme Alpha" }
+        await { activeThemeName(model) == "alpha" }
         assertEquals("saved", model.state.value.activeThemeKind)
         assertEquals("", model.state.value.patternKind)
         assertEquals(-1f, model.state.value.patternOpacity, 0.001f)
@@ -134,8 +134,8 @@ class CustomThemeUnitTest {
         model.readingPreference("patternKind", "grid")
         model.themeBackgroundPreference("patternSpacing", 64f)
         model.importCustomTheme(betaUri)
-        await { activeThemeName(model) == "Theme Beta" }
-        assertEquals(listOf("Theme Alpha", "Theme Beta"), model.state.value.savedThemes.map { it.name })
+        await { activeThemeName(model) == "beta" }
+        assertEquals(listOf("alpha", "beta"), model.state.value.savedThemes.map { it.name })
         assertEquals("", model.state.value.patternKind)
         assertEquals(0f, model.state.value.patternSpacing, 0.001f)
         assertTrue(model.isObservingCustomTheme)
@@ -153,11 +153,11 @@ class CustomThemeUnitTest {
 
         // Restarting ViewModel preserves both saved themes and switches back cleanly
         val restarted = newModel()
-        assertEquals(listOf("Theme Alpha", "Theme Beta"), restarted.state.value.savedThemes.map { it.name })
-        val alphaId = restarted.state.value.savedThemes.single { it.name == "Theme Alpha" }.id
+        assertEquals(listOf("alpha", "beta"), restarted.state.value.savedThemes.map { it.name })
+        val alphaId = restarted.state.value.savedThemes.single { it.name == "alpha" }.id
         restarted.readingPreference("patternKind", "paws")
         restarted.selectSavedTheme(alphaId)
-        await { activeThemeName(restarted) == "Theme Alpha" }
+        await { activeThemeName(restarted) == "alpha" }
         assertEquals("saved", restarted.state.value.activeThemeKind)
         assertEquals(alphaUri.toString(), restarted.state.value.customThemeSource)
         assertEquals("", restarted.state.value.patternKind)
@@ -168,7 +168,7 @@ class CustomThemeUnitTest {
         restarted.deleteSavedTheme(alphaId)
         await { restarted.state.value.activeThemeKind == "builtin" }
         assertTrue(restarted.state.value.customTheme.isBlank())
-        assertEquals(listOf("Theme Beta"), restarted.state.value.savedThemes.map { it.name })
+        assertEquals(listOf("beta"), restarted.state.value.savedThemes.map { it.name })
         assertEquals(-1f, restarted.state.value.patternOpacity, 0.001f)
         assertFalse(restarted.isObservingCustomTheme)
         assertFalse("Unreferenced theme URI permission must be released", hasPersistedReadGrant(alphaUri))
@@ -178,7 +178,7 @@ class CustomThemeUnitTest {
     @Test fun deletingSavedThemeKeepsUriGrantWhenReferencedByAnOpenNote() {
         val model = newModel()
         model.importCustomTheme(alphaUri)
-        await { activeThemeName(model) == "Theme Alpha" }
+        await { activeThemeName(model) == "alpha" }
         val alphaId = model.state.value.savedThemes.single().id
 
         val field = StudioViewModel::class.java.getDeclaredField("mutable").apply { isAccessible = true }
@@ -189,6 +189,35 @@ class CustomThemeUnitTest {
         model.deleteSavedTheme(alphaId)
         await { model.state.value.savedThemes.isEmpty() }
         assertTrue("Grant must not be revoked while an open tab still references the document", hasPersistedReadGrant(alphaUri))
+    }
+
+    @Test fun importsAreNamedByFileNeverOverwriteAndCanBeRenamed() {
+        val model = newModel()
+        model.importCustomTheme(alphaUri)
+        await { activeThemeName(model) == "alpha" }
+        // The same file unchanged is the same theme.
+        model.importCustomTheme(betaUri)
+        await { activeThemeName(model) == "beta" }
+        model.importCustomTheme(alphaUri)
+        await { activeThemeName(model) == "alpha" }
+        assertEquals(listOf("alpha", "beta"), model.state.value.savedThemes.map { it.name })
+        // Changed, it is a second theme and the first keeps its colours.
+        val first = model.state.value.savedThemes.first().id
+        provider.alphaFile.writeText(provider.alphaFile.readText().replace("#191524", "#222222"))
+        model.importCustomTheme(alphaUri)
+        await { activeThemeName(model) == "alpha 2" }
+        assertTrue(File(app.filesDir, "themes/$first.json").readText().contains("#191524"))
+        model.renameSavedTheme(model.state.value.activeThemeId, "BETA")
+        assertEquals("BETA 2", activeThemeName(model))
+        assertEquals("BETA 2", model.state.value.savedThemes.last().name)
+    }
+
+    @Test fun themeFileNamesAndPictureDetection() {
+        assertEquals("Night ink", themeNameFromFile("Night ink.supermd-theme.json"))
+        assertEquals("Paper", themeNameFromFile("dir/Paper.ZIP"))
+        assertFalse(themeHasPictures(JSONObject(themeTemplate)))
+        assertTrue(themeHasPictures(JSONObject("""{"assets":{"a":"data:image/png;base64,AA"}}""")))
+        assertTrue(themeHasPictures(JSONObject("""{"variants":{"dark":{"artwork":{"reader":{"image":"x"}}}}}""")))
     }
 
     private fun activeThemeName(model: StudioViewModel): String =

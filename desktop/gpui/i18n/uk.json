@@ -804,5 +804,14 @@
  "Code": "Код",
  "Output": "Вивід",
  "Error": "Помилка",
- "Running…": "Виконується…"
+ "Running…": "Виконується…",
+ "Export theme…": "Експортувати тему…",
+ "Theme name": "Назва теми",
+ "Rename {name}": "Перейменувати «{name}»",
+ "Remove {name}": "Вилучити «{name}»",
+ "Remove {name}?": "Вилучити «{name}»?",
+ "Your themes": "Ваші теми",
+ "Theme not imported. {error}": "Тему не імпортовано. {error}",
+ "Imported {name}": "«{name}» імпортовано",
+ "Could not export the theme. {error}": "Не вдалося експортувати тему. {error}"
 }

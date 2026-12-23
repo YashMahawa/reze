@@ -1057,6 +1057,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {it?.let(model::importFont)}
     val themePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {it?.let {uri->model.importCustomTheme(uri)}}
     val themeExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {it?.let {uri->model.exportCustomTheme(uri)}}
+    val themePackageExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {it?.let {uri->model.exportCustomTheme(uri)}}
     var noteLocation by remember {mutableStateOf(model.noteLocation())}
     val noteFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {it?.let {uri->runCatching{model.noteLocation(uri);noteLocation=uri.toString()}.onFailure{model.fail(activity.getString(R.string.could_not_remember_folder, it.message.orEmpty()))}}}
     val save = rememberLauncherForActivityResult(NoteDestination("text/markdown", model::noteLocation)) { uri -> if (uri != null) model.save(uri) else model.cancelSaveAs() }
@@ -1854,7 +1855,11 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         BackHandler { if (settingsSection != null) settingsSection = null else { settings = false; settingsSection = null } }
         Surface(Modifier.fillMaxSize(), color = palette.surface) { Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             TopAppBar(title = { Text(settingsSection?.let { stringResource(settingsSectionTitle(it)) } ?: stringResource(R.string.settings), Modifier.semantics { heading() }) }, navigationIcon = { IconButton(onClick = { if (settingsSection != null) settingsSection = null else { settings = false; settingsSection = null } }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } })
-            Settings(state, model, activity, noteLocation, settingsSection, { settingsSection = it }, {noteFolder.launch(noteLocation.takeIf{it.isNotBlank()}?.let(android.net.Uri::parse))}, {model.recoverDeletedDraft();settings=false;settingsSection=null}, {themePicker.launch(arrayOf("application/json","text/plain","application/octet-stream"))}, {themeExport.launch("My theme.supermd-theme.json")}, {settings=false;settingsSection=null;scope.launch {
+            Settings(state, model, activity, noteLocation, settingsSection, { settingsSection = it }, {noteFolder.launch(noteLocation.takeIf{it.isNotBlank()}?.let(android.net.Uri::parse))}, {model.recoverDeletedDraft();settings=false;settingsSection=null}, {themePicker.launch(arrayOf("application/json","application/zip","application/x-zip-compressed","text/plain","application/octet-stream"))}, {
+                val theme=themeDocument(state.customTheme)
+                val name=theme?.optString("name")?.replace(Regex("[/\\\\:]"),"-")?.takeIf {it.isNotBlank()}?:"My theme"
+                if(themeHasPictures(theme))themePackageExport.launch("$name.zip")else themeExport.launch("$name.json")
+            }, {settings=false;settingsSection=null;scope.launch {
                 runCatching { withContext(Dispatchers.IO) { activity.assets.open("bundled/THEMING.md").bufferedReader().use { it.readText() } } }
                     .onSuccess { model.newNote(activity.getString(R.string.theme_guide), it) }.onFailure { model.fail(activity.getString(R.string.theme_guide_missing)) }
             }}) {fontPicker.launch(arrayOf("font/ttf","font/otf","application/x-font-ttf","application/vnd.ms-opentype","application/octet-stream"))}
@@ -2883,6 +2888,26 @@ internal const val TOP_BAR_NARROW_DP = 360
                     choices = presetChoices,
                     change = model::selectBundledTheme,
                 )
+                var renamingTheme by remember { mutableStateOf<SavedThemeEntry?>(null) }
+                var removingTheme by remember { mutableStateOf<SavedThemeEntry?>(null) }
+                renamingTheme?.let { entry ->
+                    var name by remember(entry.id) { mutableStateOf(entry.name) }
+                    AlertDialog(
+                        onDismissRequest = { renamingTheme = null },
+                        title = { Text(stringResource(R.string.rename_item, entry.name)) },
+                        text = { OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(R.string.theme_name)) }, singleLine = true) },
+                        confirmButton = { TextButton(onClick = { model.renameSavedTheme(entry.id, name); renamingTheme = null }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save)) } },
+                        dismissButton = { TextButton(onClick = { renamingTheme = null }) { Text(stringResource(R.string.cancel)) } },
+                    )
+                }
+                removingTheme?.let { entry ->
+                    AlertDialog(
+                        onDismissRequest = { removingTheme = null },
+                        title = { Text(stringResource(R.string.remove_item_question, entry.name)) },
+                        confirmButton = { TextButton(onClick = { model.deleteSavedTheme(entry.id); removingTheme = null }) { Text(stringResource(R.string.remove_item, entry.name)) } },
+                        dismissButton = { TextButton(onClick = { removingTheme = null }) { Text(stringResource(R.string.cancel)) } },
+                    )
+                }
                 if (state.savedThemes.isNotEmpty()) {
                     Text(stringResource(R.string.saved_imported_themes), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2922,7 +2947,14 @@ internal const val TOP_BAR_NARROW_DP = 360
                                             )
                                         }
                                     }
-                                    IconButton(onClick = { model.deleteSavedTheme(entry.id) }) {
+                                    IconButton(onClick = { renamingTheme = entry }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = stringResource(R.string.rename_item, entry.name),
+                                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    IconButton(onClick = { removingTheme = entry }) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
                                             contentDescription = stringResource(R.string.remove_item, entry.name),

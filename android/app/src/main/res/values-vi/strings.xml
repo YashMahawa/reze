@@ -245,7 +245,7 @@
     <string name="motion_description">Chuyển cảnh đàn hồi và điều khiển phản hồi nhanh</string>
     <string name="custom_theme">Chủ đề tùy chỉnh</string>
     <string name="builtin_appearance">Giao diện có sẵn</string>
-    <string name="custom_theme_intro">Chọn một chủ đề có sẵn hoặc nhập chủ đề JSON của riêng bạn để tùy chỉnh điều khiển, màu sắc, kiểu chữ đọc và họa tiết nền. Phông chữ đọc và cỡ chữ vẫn giữ như bạn đã chọn.</string>
+    <string name="custom_theme_intro">Chọn thiết lập có sẵn hoặc nhập chủ đề của riêng bạn (JSON, hoặc ZIP kèm hình ảnh) để tùy chỉnh điều khiển, màu sắc, kiểu chữ đọc và hình nền. Phông đọc và cỡ chữ vẫn do bạn chọn.</string>
     <string name="theme_preset">Chủ đề có sẵn</string>
     <string name="saved_imported_themes">Chủ đề đã nhập</string>
     <string name="linked_external_file">Tệp bên ngoài được liên kết</string>
@@ -538,4 +538,8 @@
     <string name="quick_link_paste">Dán nó làm trình kết nối tùy chỉnh trong claude.ai hoặc ChatGPT. Liên kết chứa mã thông báo của bạn, nên hãy giữ kín. Địa chỉ thay đổi mỗi lần bạn lấy liên kết.</string>
     <string name="quick_link_header_only">Chỉ liên kết này sẽ bị từ chối: tác nhân phải gửi mã truy cập trong tiêu đề (Authorization: Bearer).</string>
     <string name="token_in_link_help">Liên kết nhanh là công khai, nên mọi yêu cầu phải mang mã riêng của bạn. Khi nằm trong liên kết, nó hoạt động với claude.ai và ChatGPT; khi tắt, tác nhân phải gửi nó trong tiêu đề.</string>
+    <string name="rename_item">Đổi tên %1$s</string>
+    <string name="remove_item_question">Gỡ %1$s?</string>
+    <string name="theme_name">Tên chủ đề</string>
+    <string name="theme_exported">Đã xuất chủ đề</string>
 </resources>

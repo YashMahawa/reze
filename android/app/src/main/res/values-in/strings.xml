@@ -245,7 +245,7 @@
     <string name="motion_description">Transisi pegas dan kontrol responsif</string>
     <string name="custom_theme">Tema kustom</string>
     <string name="builtin_appearance">Tampilan bawaan</string>
-    <string name="custom_theme_intro">Pilih tema siap pakai atau impor tema JSON Anda sendiri untuk menyesuaikan kontrol, warna, tipografi bacaan, dan pola latar. Font bacaan dan ukuran teks tetap seperti yang Anda pilih.</string>
+    <string name="custom_theme_intro">Pilih preset bawaan atau impor tema Anda sendiri (JSON, atau ZIP berisi gambar) untuk menyesuaikan kontrol, warna, tipografi baca, dan latar. Font baca dan ukuran teks tetap pilihan Anda.</string>
     <string name="theme_preset">Tema siap pakai</string>
     <string name="saved_imported_themes">Tema impor tersimpan</string>
     <string name="linked_external_file">File eksternal tertaut</string>
@@ -538,4 +538,8 @@
     <string name="quick_link_paste">Tempelkan sebagai konektor kustom di claude.ai atau ChatGPT. Tautan ini berisi token Anda, jadi jaga kerahasiaannya. Alamatnya berubah setiap kali Anda mendapatkan tautan.</string>
     <string name="quick_link_header_only">Tautan ini saja ditolak: agen harus mengirim token akses sebagai header (Authorization: Bearer).</string>
     <string name="token_in_link_help">Tautan cepat bersifat publik, jadi setiap permintaan harus membawa token pribadi Anda. Di dalam tautan, ini berfungsi dengan claude.ai dan ChatGPT; jika dimatikan, agen harus mengirimnya sebagai header.</string>
+    <string name="rename_item">Ubah nama %1$s</string>
+    <string name="remove_item_question">Hapus %1$s?</string>
+    <string name="theme_name">Nama tema</string>
+    <string name="theme_exported">Tema diekspor</string>
 </resources>

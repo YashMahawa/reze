@@ -247,7 +247,7 @@
     <string name="motion_description">Transitions à ressort et commandes réactives</string>
     <string name="custom_theme">Thème personnalisé</string>
     <string name="builtin_appearance">Apparence intégrée</string>
-    <string name="custom_theme_intro">Choisissez un thème fourni ou importez votre propre thème JSON pour personnaliser les commandes, les couleurs, la typographie de lecture et les motifs d\'arrière-plan. La police de lecture et la taille du texte restent les vôtres.</string>
+    <string name="custom_theme_intro">Choisissez un préréglage fourni ou importez votre propre thème (JSON, ou ZIP avec images) pour personnaliser les commandes, les couleurs, la typographie de lecture et les fonds. La police et la taille du texte restent les vôtres.</string>
     <string name="theme_preset">Thème prédéfini</string>
     <string name="saved_imported_themes">Thèmes importés enregistrés</string>
     <string name="linked_external_file">Fichier externe lié</string>
@@ -544,4 +544,8 @@
     <string name="quick_link_paste">Collez-le comme connecteur personnalisé dans claude.ai ou ChatGPT. Il contient votre jeton : gardez-le privé. L’adresse change à chaque nouveau lien.</string>
     <string name="quick_link_header_only">Ce lien seul est refusé : les agents doivent envoyer le jeton d’accès en en-tête (Authorization: Bearer).</string>
     <string name="token_in_link_help">Un lien rapide est public : chaque requête doit porter votre jeton privé. Dans le lien, il fonctionne avec claude.ai et ChatGPT ; désactivé, les agents doivent l’envoyer en en-tête.</string>
+    <string name="rename_item">Renommer %1$s</string>
+    <string name="remove_item_question">Retirer %1$s ?</string>
+    <string name="theme_name">Nom du thème</string>
+    <string name="theme_exported">Thème exporté</string>
 </resources>

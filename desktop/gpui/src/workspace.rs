@@ -88,6 +88,8 @@ pub struct Workspace {
     pub palette: Palette,
     focus: FocusHandle,
     settings_open: bool,
+    /// Settings' list of imported themes.
+    pub theme_shelf: crate::theme_shelf::Shelf,
     /// Whether a modal layer was up at the last render (`follow_modal`).
     modal_shown: bool,
     /// The modal layers' container: the keyboard rests there while one is
@@ -250,6 +252,16 @@ impl Workspace {
             cx.subscribe_in(&find, window, Self::find_event),
             cx.subscribe_in(&replace, window, Self::replace_event),
         ];
+        // A control that held focus can leave the tree (a Settings switch
+        // whose page is rebuilt): keys would then reach no one, Escape
+        // included.
+        subscriptions.push(cx.on_focus_lost(window, |this: &mut Self, window, cx| {
+            if this.modal_open() {
+                window.focus(&this.modal_focus, cx);
+            } else {
+                this.focus_note(window, cx);
+            }
+        }));
         subscriptions.shrink_to_fit();
         let updater = crate::updater::shared(cx);
         subscriptions.push(cx.observe(&updater, |_, _, cx| cx.notify()));
@@ -283,6 +295,7 @@ impl Workspace {
             palette,
             focus: cx.focus_handle(),
             settings_open: false,
+            theme_shelf: Default::default(),
             modal_shown: false,
             modal_focus: cx.focus_handle(),
             last_focus: None,
@@ -373,8 +386,19 @@ impl Workspace {
     fn refresh_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let value = crate::theme::load();
         let scheme = crate::theme::window_scheme(&value, is_dark(window.appearance()), self.study);
+        if let Some(display) = window.display(cx) {
+            let size = display.bounds().size;
+            crate::artwork::set_screen(f32::from(size.width).max(f32::from(size.height)) * window.scale_factor());
+        }
         let palette = Palette::with_scheme(&value, scheme);
         if palette != self.palette {
+            // Give back the graphics memory of artwork no longer shown.
+            let kept = palette.artwork.frames();
+            for frame in self.palette.artwork.frames() {
+                if !kept.iter().any(|each| std::sync::Arc::ptr_eq(each, &frame)) {
+                    cx.drop_image(frame, Some(window));
+                }
+            }
             self.palette = palette.clone();
             for tab in &self.tabs {
                 tab.update(cx, |view, cx| view.set_palette(palette.clone(), cx));
@@ -2912,6 +2936,7 @@ impl Workspace {
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.recording = None;
         self.settings_open = false;
+        self.theme_shelf = Default::default();
         cx.notify();
     }
 
@@ -2965,21 +2990,16 @@ impl Workspace {
         .detach();
     }
 
-    /// Import theme…: a theme file checked by the shared validator.
+    /// Import theme…: a theme's JSON or zip, copied into the library.
     pub fn import_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(crate::i18n::tr("Import Reze theme").into()) });
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(mut paths))) = paths.await else { return };
             let Some(path) = paths.pop() else { return };
+            let imported = cx.background_executor().spawn(async move { crate::theme_shelf::import(&path) }).await;
             let _ = handle.update(cx, |_, window, cx| {
-                let _ = this.update(cx, |this, cx| match crate::theme_controls::import(&path) {
-                    Ok(theme) => {
-                        let _ = crate::theme::save("theme", theme);
-                        this.settings_changed(window, cx);
-                    }
-                    Err(message) => this.notify_text(message, window, cx),
-                });
+                let _ = this.update(cx, |this, cx| this.imported_theme(imported, window, cx));
             });
         })
         .detach();
@@ -3008,18 +3028,19 @@ impl Workspace {
         }).detach();
     }
 
-    /// Export template…: the active theme, or a starter file.
+    /// Export theme…: the active theme (else a starter one) as one file.
     pub fn export_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (theme, name) = crate::theme_controls::export_target(&crate::theme::load());
+        let (theme, name) = crate::theme_shelf::export_target(&crate::theme::load());
         let directory = self.folder.clone().or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
         let chosen = cx.prompt_for_new_path(&directory, Some(&name));
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = chosen.await else { return };
-            let text = serde_json::to_string_pretty(&theme).unwrap_or_default() + "\n";
-            let message = match std::fs::write(&path, text) {
+            let target = path.clone();
+            let written = cx.background_executor().spawn(async move { crate::theme_shelf::export(&theme, &target) }).await;
+            let message = match written {
                 Ok(()) => crate::i18n::trf("Exported {name}", &[("name", &path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())]),
-                Err(error) => crate::i18n::trf("Could not export the note. {error}", &[("error", &error.to_string())]),
+                Err(error) => crate::i18n::trf("Could not export the theme. {error}", &[("error", &error)]),
             };
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |this, cx| this.notify_text(message, window, cx));
@@ -3066,6 +3087,7 @@ impl Workspace {
         let settings = crate::theme::load();
         window.set_low_power_frame_interval(crate::settings::saver_interval(crate::settings::saver_rate(&settings)));
         crate::reading::apply(&settings);
+        self.theme_shelf.stale();
         self.palette.scheme = "";
         self.refresh_palette(window, cx);
         for tab in &self.tabs {

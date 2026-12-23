@@ -804,5 +804,14 @@
  "Code": "코드",
  "Output": "출력",
  "Error": "오류",
- "Running…": "실행 중…"
+ "Running…": "실행 중…",
+ "Export theme…": "테마 내보내기…",
+ "Theme name": "테마 이름",
+ "Rename {name}": "{name} 이름 바꾸기",
+ "Remove {name}": "{name} 삭제",
+ "Remove {name}?": "{name}을(를) 삭제할까요?",
+ "Your themes": "내 테마",
+ "Theme not imported. {error}": "테마를 가져오지 못했습니다. {error}",
+ "Imported {name}": "{name} 가져옴",
+ "Could not export the theme. {error}": "테마를 내보낼 수 없습니다. {error}"
 }

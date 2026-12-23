@@ -804,5 +804,14 @@
  "Code": "Mã",
  "Output": "Đầu ra",
  "Error": "Lỗi",
- "Running…": "Đang chạy…"
+ "Running…": "Đang chạy…",
+ "Export theme…": "Xuất chủ đề…",
+ "Theme name": "Tên chủ đề",
+ "Rename {name}": "Đổi tên {name}",
+ "Remove {name}": "Gỡ {name}",
+ "Remove {name}?": "Gỡ {name}?",
+ "Your themes": "Chủ đề của bạn",
+ "Theme not imported. {error}": "Chưa nhập được chủ đề. {error}",
+ "Imported {name}": "Đã nhập {name}",
+ "Could not export the theme. {error}": "Không thể xuất chủ đề. {error}"
 }

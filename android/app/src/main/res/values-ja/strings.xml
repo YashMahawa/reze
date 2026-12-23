@@ -245,7 +245,7 @@
     <string name="motion_description">スプリングの遷移と反応の良いコントロール</string>
     <string name="custom_theme">カスタムテーマ</string>
     <string name="builtin_appearance">内蔵の外観</string>
-    <string name="custom_theme_intro">同梱のプリセットを選ぶか、独自の JSON テーマを読み込んで、コントロール、色、閲覧時の文字組み、背景パターンをカスタマイズできます。閲覧用フォントと文字サイズは変わりません。</string>
+    <string name="custom_theme_intro">内蔵プリセットを選ぶか、独自のテーマ（JSON、または画像を含む ZIP）を読み込んで、操作部品・色・本文の書式・背景を変更できます。読書用フォントと文字サイズはそのままです。</string>
     <string name="theme_preset">テーマのプリセット</string>
     <string name="saved_imported_themes">保存済みの読み込んだテーマ</string>
     <string name="linked_external_file">リンクされた外部ファイル</string>
@@ -538,4 +538,8 @@
     <string name="quick_link_paste">claude.ai または ChatGPT にカスタムコネクタとして貼り付けてください。トークンを含むので公開しないでください。アドレスはリンクを取得するたびに変わります。</string>
     <string name="quick_link_header_only">このリンクだけでは拒否されます。エージェントはアクセストークンをヘッダー（Authorization: Bearer）で送る必要があります。</string>
     <string name="token_in_link_help">クイックリンクは公開されるため、すべてのリクエストに非公開のトークンが必要です。リンクに含めると claude.ai と ChatGPT で使えます。オフにすると、エージェントはヘッダーで送る必要があります。</string>
+    <string name="rename_item">%1$s の名前を変更</string>
+    <string name="remove_item_question">%1$s を削除しますか？</string>
+    <string name="theme_name">テーマ名</string>
+    <string name="theme_exported">テーマを書き出しました</string>
 </resources>
