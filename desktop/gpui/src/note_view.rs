@@ -4951,7 +4951,8 @@ impl Element for PageElement {
             let (column, zoomed_limit) = if preview.is_some() {
                 zoom_geometry(pane_width, share, settled, magnify(view.shown_zoom()), refit)
             } else { (column, limit) };
-            let column = beside_gutter(pane_width, column, gutter).0;
+            // A zoom in progress centres its own, magnified column.
+            let (column, lead) = beside_gutter(pane_width, column, gutter);
             limit = zoomed_limit;
             // Unwrapped Source pans from its line starts to its longest
             // line's end, on the zoomed page's own scrollbar and gestures.
@@ -5484,7 +5485,8 @@ fn gutter_width(lines: usize, size: f32) -> f32 {
 /// that leaves less than `gutter` on the left.
 fn beside_gutter(width: f32, column: f32, gutter: f32) -> (f32, f32) {
     let lead = (width - column) / 2.0;
-    if lead >= gutter {
+    // No numbers to fit: a magnified column wider than the pane stays so.
+    if gutter <= 0.0 || lead >= gutter {
         return (column, lead);
     }
     (column.min(width - gutter - SIDE_PAD).max(120.0), gutter)
@@ -5497,6 +5499,8 @@ fn a_narrow_pane_keeps_the_line_numbers_whole() {
     assert_eq!(lead, gutter);
     assert!(lead + column <= 600.0);
     assert_eq!(beside_gutter(1600.0, 900.0, gutter), (900.0, 350.0));
+    // Zoomed past the pane, as a PDF: the same width, off both sides.
+    assert_eq!(beside_gutter(600.0, 900.0, 0.0), (900.0, -150.0));
 }
 
 fn column_geometry(width: f32, share: f32, zoom: f32) -> (f32, f32) {
