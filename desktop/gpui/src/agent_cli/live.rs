@@ -82,8 +82,7 @@ impl Session {
         );
         stream.write_all(head.as_bytes()).map_err(unavailable)?;
         stream.write_all(&body).map_err(unavailable)?;
-        let mut response = Vec::new();
-        (&mut stream).take(MAX_RESPONSE + 1).read_to_end(&mut response).map_err(unavailable)?;
+        let response = read_response(&mut stream).map_err(unavailable)?;
         if response.len() as u64 > MAX_RESPONSE {
             return Err(failed("Live tab response exceeds the 12 MB limit"));
         }
@@ -114,6 +113,33 @@ impl Session {
             _ => Err(failed("Live desktop returned an invalid result")),
         }
     }
+}
+
+/// The reply up to the length it declares, without waiting for the close:
+/// Windows may report the app's close as a reset. At most `MAX_RESPONSE` + 1.
+fn read_response(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
+    let (mut response, mut buffer, mut end) = (Vec::new(), [0u8; 16 * 1024], None);
+    while response.len() as u64 <= MAX_RESPONSE && end.is_none_or(|end| response.len() < end) {
+        let read = stream.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        response.extend_from_slice(&buffer[..read]);
+        if end.is_none() {
+            end = declared_end(&response);
+        }
+    }
+    Ok(response)
+}
+
+/// Where a response with these headers ends, once they have all arrived.
+fn declared_end(response: &[u8]) -> Option<usize> {
+    let split = response.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let length: usize = std::str::from_utf8(&response[..split]).ok()?.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("content-length").then(|| value.trim().parse().ok())?
+    })?;
+    Some(split.saturating_add(4).saturating_add(length))
 }
 
 /// A rendered or embedded picture from the app.
