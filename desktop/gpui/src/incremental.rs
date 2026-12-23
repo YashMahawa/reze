@@ -30,11 +30,57 @@ use std::ops::Range;
 use crate::live::{self, Flavor};
 use crate::page::{self, Item, ItemKind, Page};
 use crate::read::Context;
-use crate::richtext::{Paragraph, Piece};
+use crate::richtext::{BoxContent, Paragraph, Piece};
 
 /// Where an item's layout can come from: the last layout's item and how
 /// far its text offsets moved.
 pub type Reuse = Option<(usize, isize)>;
+
+/// Each block formula's and diagram's last drawing in Live, by where its
+/// source starts, with the zoom it was made at: it stands in, at its size,
+/// while an edited one is drawn.
+#[derive(Default)]
+pub struct Drawn(HashMap<usize, (ItemKind, f32)>);
+
+impl Drawn {
+    /// Keep the drawings on their blocks over an edit that turned `removed`
+    /// into `added` bytes; a block replaced whole loses its.
+    pub fn shift(&mut self, removed: &Range<usize>, added: usize) {
+        if self.0.is_empty() {
+            return;
+        }
+        self.0 = std::mem::take(&mut self.0)
+            .into_iter()
+            .filter_map(|(start, drawn)| {
+                if start < removed.start {
+                    Some((start, drawn))
+                } else {
+                    (start >= removed.end).then(|| (start - removed.len() + added, drawn))
+                }
+            })
+            .collect();
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Note the drawings `page` has, and give each figure still waiting the
+    /// one its block last showed.
+    pub fn hold(&mut self, page: &mut Page) {
+        for item in &mut page.items {
+            let ItemKind::Figure { content, .. } = &item.kind else { continue };
+            let blank = matches!(content, BoxContent::Empty | BoxContent::Image(None));
+            if !blank && !item.awaits {
+                self.0.insert(item.source.start, (item.kind.clone(), page.zoom));
+            } else if blank && item.awaits {
+                if let Some((kind, _)) = self.0.get(&item.source.start).filter(|(_, zoom)| *zoom == page.zoom) {
+                    item.kind = kind.clone();
+                }
+            }
+        }
+    }
+}
 
 /// Parts are at least this long (bytes), so a note of short paragraphs is
 /// not a part per line.
@@ -568,7 +614,6 @@ mod tests {
     use super::*;
     use crate::page::{Card, CardKind};
     use crate::palette::Palette;
-    use crate::richtext::BoxContent;
 
     fn palette() -> Palette {
         Palette::resolve(&serde_json::json!({}), true)
@@ -760,6 +805,32 @@ mod tests {
         assert_eq!(part_starts("Unclosed\n\n```\ncode\n\nmore\n\nend", 0), vec![0, 10]);
         assert_eq!(part_starts("One\n\nTwo\n\n<pre>\n\nx\n\n</pre>\n\nThree", 0), vec![0, 5, 10, 28]);
         assert_eq!(part_starts("One\n\n<!-- note -->\n\nTwo", 0), vec![0, 5, 20]);
+    }
+
+    #[test]
+    fn a_waiting_figure_keeps_its_old_drawing_and_size() {
+        let figure = |content: BoxContent, side: f32, awaits: bool| {
+            let mut item = Item::new(ItemKind::Figure { content, natural: (side, side), caption: None, link: None, view: None, frame: None }, 10..20);
+            item.awaits = awaits;
+            Page { items: vec![item], zoom: 1.0, ..Page::default() }
+        };
+        let side = |page: &Page| match &page.items[0].kind {
+            ItemKind::Figure { natural, .. } => natural.0,
+            _ => 0.0,
+        };
+        // Any drawn content stands for a picture here.
+        let ink = gpui::black();
+        let mut drawn = Drawn::default();
+        drawn.hold(&mut figure(BoxContent::Bullet(ink, 1), 300.0, false));
+        let mut edited = figure(BoxContent::Empty, 200.0, true);
+        drawn.hold(&mut edited);
+        assert_eq!(side(&edited), 300.0);
+        // Typing above moves the block; its drawing moves with it.
+        drawn.shift(&(0..0), 5);
+        assert!(drawn.0.contains_key(&15));
+        // Replaced whole: another block's drawing is not shown for it.
+        drawn.shift(&(12..30), 1);
+        assert!(drawn.0.is_empty());
     }
 
     #[test]

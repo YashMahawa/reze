@@ -110,6 +110,8 @@ pub struct Pane {
     near_at: f32,
     /// When the scroll last moved.
     moved: Option<Instant>,
+    /// Live's figures as last drawn.
+    drawn: crate::incremental::Drawn,
     /// Where the column sat on screen when last painted.
     origin: Point<Pixels>,
     viewport: Bounds<Pixels>,
@@ -1744,6 +1746,7 @@ impl NoteView {
         self.revision += 1;
         self.active_deck = None;
         self.marked = None;
+        self.editor.drawn.shift(&range, new.len());
         self.find_after_edit(range, new.len(), kind, cx);
         self.schedule_autosave(cx);
         cx.emit(NoteEvent::Edited);
@@ -1762,6 +1765,7 @@ impl NoteView {
             self.reversed = false;
             self.revision += 1;
             self.last_edit = None;
+            self.editor.drawn.clear();
             self.refresh_find();
             self.schedule_autosave(cx);
             cx.emit(NoteEvent::Edited);
@@ -1776,6 +1780,7 @@ impl NoteView {
             self.reversed = false;
             self.revision += 1;
             self.last_edit = None;
+            self.editor.drawn.clear();
             self.refresh_find();
             self.schedule_autosave(cx);
             cx.emit(NoteEvent::Edited);
@@ -2664,7 +2669,10 @@ impl NoteView {
                     if fresh {
                         pane.live_cache.clear();
                     }
-                    let (page, reuse, stats) = pane.live_cache.build(&self.text, flavor, key.active.clone().unwrap_or(0..0), settings, old, &mut cx);
+                    let (mut page, reuse, stats) = pane.live_cache.build(&self.text, flavor, key.active.clone().unwrap_or(0..0), settings, old, &mut cx);
+                    if flavor == Flavor::Live {
+                        pane.drawn.hold(&mut page);
+                    }
                     if debug_edit() {
                         eprintln!("reze: {flavor:?} build {:?}: {} of {} parts built, {} of {} items keep their layout", started.elapsed(), stats.built, stats.parts, stats.kept, stats.items);
                     }
