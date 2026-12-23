@@ -22,8 +22,13 @@ execute Python, or return image/SVG payloads in normal responses.
 
 Where `reze` is: the Linux packages and installer put it on `PATH`; the Windows
 setup program adds it to your `PATH` (open a new terminal afterwards); on macOS
-it is `/Applications/Reze.app/Contents/Resources/bin/reze`, which you can link
-into a folder on your `PATH`.
+it is `/Applications/Reze.app/Contents/Resources/bin/reze`. The disk image
+cannot add it to `PATH` for you; link it once:
+
+```sh
+sudo mkdir -p /usr/local/bin
+sudo ln -sf /Applications/Reze.app/Contents/Resources/bin/reze /usr/local/bin/reze
+```
 
 ## Headless CLI
 
