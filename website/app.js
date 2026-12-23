@@ -8,15 +8,17 @@
   const toggle = $('[data-theme-toggle]');
   const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : !matchMedia('(prefers-color-scheme: light)').matches;
   const label = () => toggle.setAttribute('aria-label', isDark() ? 'Switch to light theme' : 'Switch to dark theme');
-  label();
+  // The browser's own bar follows a theme chosen on the page.
+  const tint = () => { if (root.dataset.theme) $$('meta[name="theme-color"]').forEach(m => { m.content = isDark() ? '#171312' : '#f7f1ef'; }); };
+  label(); tint();
   toggle.addEventListener('click', () => {
     root.dataset.theme = isDark() ? 'light' : 'dark';
     localStorage.setItem('smd-theme', root.dataset.theme);
-    label();
+    label(); tint();
   });
 
   /* Section entrances: parts rise in turn, once. */
-  const riseTargets = 'h1, h2, .lead, .actions, .statement, .why h3, .why-not, .gains > li, .bars > li, .plat-foot, .diagram-demo > *, .theme-demo > *, .pdf-points, .agents-demo > figure, .agents-foot > *, .steps-copy > *, .deck, .band, .exchange, .tabs, .install-body, .faq-list > details, .tile';
+  const riseTargets = 'h1, h2, .lead, .actions, .statement, .why h3, .why-not, .gains > li, .bars > li, .plat-foot, .contrast-bar, .contrast-stage, .contrast-rules > li, .files > li, .theme-demo > *, .pdf-points, .agents-demo > figure, .agents-foot > *, .steps-copy > *, .deck, .band, .exchange, .tabs, .install-body, .faq-list > details, .tile';
   $$('main > section:not(.hero), footer').forEach(section => {
     $$(riseTargets, section).forEach((el, i) => { el.dataset.rise = ''; el.style.setProperty('--i', Math.min(i, 6)); });
   });
@@ -25,8 +27,46 @@
   }, { rootMargin: '0px 0px -10% 0px' });
   $$('[data-rise]').forEach(el => seen.observe(el));
 
-  // The benchmarks page only needs the theme switch and the entrances.
+  /* Copy buttons */
+  $$('.copy').forEach(btn => btn.addEventListener('click', async () => {
+    const text = btn.dataset.copy ?? btn.parentElement.querySelector('pre').innerText;
+    try { await navigator.clipboard.writeText(text); } catch { return; }
+    btn.classList.add('done'); btn.textContent = 'Copied';
+    setTimeout(() => { btn.classList.remove('done'); btn.textContent = 'Copy'; }, 1800);
+  }));
+
+  /* Benchmarks and downloads: one tab per platform. Without script every platform is listed. */
+  const platNav = $('.plat-nav');
+  if (platNav) {
+    const links = $$('a', platNav), panels = $$('.plat');
+    platNav.setAttribute('role', 'tablist');
+    links.forEach(a => { a.setAttribute('role', 'tab'); a.id = 'tab-' + a.hash.slice(1); a.setAttribute('aria-controls', a.hash.slice(1)); });
+    panels.forEach(p => { p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', 'tab-' + p.id); });
+    const select = id => {
+      links.forEach(a => { const on = a.hash === '#' + id; a.setAttribute('aria-selected', String(on)); a.tabIndex = on ? 0 : -1; });
+      panels.forEach(p => { p.classList.toggle('is-on', p.id === id); if (p.id === id) $$('[data-rise]', p).concat(p).forEach(el => el.classList.add('is-in')); });
+    };
+    const known = id => panels.some(p => p.id === id);
+    const choose = a => { select(a.hash.slice(1)); history.replaceState(null, '', a.hash); };
+    links.forEach((a, i) => {
+      a.addEventListener('click', e => { e.preventDefault(); choose(a); });
+      a.addEventListener('keydown', e => {
+        const n = links.length, to = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault(); choose(links[to]); links[to].focus();
+      });
+    });
+    const ua = navigator.userAgent, system = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    const mine = /Android/i.test(ua) ? 'android' : /Mac|iPhone|iPad/i.test(system) ? 'macos' : /Win/i.test(system) ? 'windows' : 'linux';
+    const pending = known(mine) && 'pending' in document.getElementById(mine).dataset;
+    const asked = location.hash.slice(1);
+    select(known(asked) ? asked : pending ? 'linux' : mine);
+    addEventListener('hashchange', () => { if (known(location.hash.slice(1))) select(location.hash.slice(1)); });
+  }
+
+  // The rest belongs to the main page.
   if (!$('.hero-stage')) return;
+  if (location.hash === '#install') { location.replace('/download'); return; }
 
   /* Hero: the mode bar switches real captures with a circular reveal from the chosen tab. */
   const bar = $('.mode-bar');
@@ -57,7 +97,7 @@
       const on = s.dataset.shot === mode;
       if (on) visibleImgs(s).forEach(img => { img.loading = 'eager'; });
       s.classList.toggle('is-on', on);
-      if (on) { s.style.setProperty('--ox', ox); s.style.setProperty('--oy', '100%'); void s.offsetWidth; s.classList.add('is-entering'); }
+      if (on) { s.style.setProperty('--ox', ox); s.style.setProperty('--oy', '0%'); void s.offsetWidth; s.classList.add('is-entering'); }
     });
     if (prev && prev.dataset.shot !== mode) {
       prev.classList.add('is-prev');
@@ -106,22 +146,33 @@
     });
   }, { threshold: 0.35 }).observe(speed);
 
-  /* Diagram theming: the file, or how Reze shows it in each theme. Follows the page theme until chosen. */
-  const dButtons = $$('[data-view]'), dViews = $$('[data-dview]');
-  let dChosen = false;
-  const showView = v => {
-    dButtons.forEach(b => { const on = b.dataset.view === v; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
-    dViews.forEach(d => d.classList.toggle('is-on', d.dataset.dview === v));
+  /* Contrast: one note in each reading theme. Follows the page theme until chosen. */
+  const cPicks = $$('[data-cpick]'), cViews = $$('[data-cview]'), cReads = $$('[data-cread]');
+  let cChosen = false;
+  const showTheme = (t, from) => {
+    const old = cViews.find(v => v.classList.contains('is-on')), next = cViews.find(v => v.dataset.cview === t);
+    cPicks.forEach(b => { const on = b.dataset.cpick === t; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+    cReads.forEach(r => r.classList.toggle('is-on', r.dataset.cread === t));
+    if (old === next) return;
+    if (from) {
+      const box = next.parentElement.getBoundingClientRect(), r = from.getBoundingClientRect();
+      next.style.setProperty('--ox', ((r.left + r.width / 2 - box.left) / box.width * 100).toFixed(1) + '%');
+    }
+    $$('img', next).forEach(img => { img.loading = 'eager'; });
+    cViews.forEach(v => { v.classList.toggle('is-prev', v === old); v.classList.toggle('is-on', v === next); });
   };
-  dButtons.forEach(b => b.addEventListener('click', () => { dChosen = true; showView(b.dataset.view); }));
-  dButtons.forEach((b, i) => b.addEventListener('keydown', e => {
-    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (!d) return;
-    e.preventDefault();
-    const n = dButtons[(i + d + dButtons.length) % dButtons.length];
-    dChosen = true; showView(n.dataset.view); n.focus();
-  }));
-  const followTheme = () => { if (!dChosen) showView(isDark() ? 'dark' : 'light'); };
+  const pickTheme = b => { cChosen = true; showTheme(b.dataset.cpick, b); };
+  cPicks.forEach((b, i) => {
+    b.addEventListener('click', () => pickTheme(b));
+    b.addEventListener('keydown', e => {
+      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      const n = cPicks[(i + d + cPicks.length) % cPicks.length];
+      pickTheme(n); n.focus();
+    });
+  });
+  const followTheme = () => { if (!cChosen) showTheme(isDark() ? 'dark' : 'light'); };
   followTheme();
   toggle.addEventListener('click', followTheme);
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', followTheme);
@@ -297,14 +348,6 @@
     });
   });
 
-  /* Copy buttons */
-  $$('.copy').forEach(btn => btn.addEventListener('click', async () => {
-    const text = btn.dataset.copy ?? btn.parentElement.querySelector('pre').innerText;
-    try { await navigator.clipboard.writeText(text); } catch { return; }
-    btn.classList.add('done'); btn.textContent = 'Copied';
-    setTimeout(() => { btn.classList.remove('done'); btn.textContent = 'Copy'; }, 1800);
-  }));
-
   /* Platform tabs */
   const tabs = $$('[role="tab"]', $('[data-tabs]'));
   const selectTab = t => {
@@ -325,20 +368,4 @@
       selectTab(n); n.focus();
     });
   });
-
-  /* Install: pick the visitor's system. */
-  const pick = $('[data-os-pick]');
-  const panels = $$('[data-os]');
-  const names = { linux: 'Linux', arch: 'Arch', debian: 'Debian', fedora: 'Fedora', android: 'Android', mac: 'macOS', windows: 'Windows' };
-  const showOs = os => { pick.value = os; panels.forEach(p => { p.hidden = p.dataset.os !== os; }); };
-  const ua = navigator.userAgent;
-  const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
-  let os = 'linux';
-  if (/Android/i.test(ua)) os = 'android';
-  else if (/Mac|iPhone|iPad/i.test(platform) || /Macintosh/.test(ua)) os = 'mac';
-  else if (/Win/i.test(platform)) os = 'windows';
-  showOs(os);
-  const cta = $('[data-install-cta]');
-  if (cta) cta.textContent = `Install for ${names[os]}`;
-  pick.addEventListener('change', () => showOs(pick.value));
 })();

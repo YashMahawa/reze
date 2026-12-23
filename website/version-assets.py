@@ -7,7 +7,7 @@ site = pathlib.Path(__file__).resolve().parent
 # styles.css first: its font URLs must carry the same ?v as the pages'
 # preload (else the browser fetches the font twice and warns), and its own
 # hash must include them.
-for page in ['styles.css', 'index.html', 'benchmarks.html']:
+for page in ['styles.css', 'index.html', 'benchmarks.html', 'download.html']:
     p = site / page
     s = p.read_text()
 

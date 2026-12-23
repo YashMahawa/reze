@@ -6,8 +6,8 @@
 <title>Reze — beautiful, native Markdown notes with no web engine</title>
 <meta name="description" content="Reze (formerly Super MD) is a free, open-source Markdown notes app with LaTeX, diagrams, step cards and typeset PDF export. A Material 3 Expressive design with no web engine: one GPU-drawn Rust app for Linux, Windows and macOS, and Jetpack Compose on Android. It uses a fraction of Obsidian’s memory.">
 <link rel="canonical" href="https://reze.vexlor.dev/">
-<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171312" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f1ef" media="(prefers-color-scheme: light)">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="/assets/favicon.svg?v=988aa8df" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-32.png?v=962ba378" type="image/png" sizes="32x32">
@@ -27,7 +27,7 @@
 <meta name="twitter:image" content="https://reze.vexlor.dev/assets/og.png?v=9a78d44c">
 <link rel="preload" href="/assets/fonts/manrope.woff2?v=bb530151" as="font" type="font/woff2" crossorigin>
 <link rel="preload" as="image" href="/assets/media/read-light-1440.webp?v=3da5a18b" imagesrcset="/assets/media/read-light-960.webp?v=561b497a 960w, /assets/media/read-light-1440.webp?v=3da5a18b 1440w, /assets/media/read-light-2160.webp?v=ca740b87 2160w, /assets/media/read-light-2880.webp?v=8e4e3b61 2880w" imagesizes="(min-width: 1460px) 1400px, (max-width: 700px) 175vw, 96vw" fetchpriority="high">
-<link rel="stylesheet" href="/styles.css?v=a26e3a18">
+<link rel="stylesheet" href="/styles.css?v=b1415a7f">
 <script>
   (function () {
     document.documentElement.classList.add('js');
@@ -50,7 +50,7 @@
   "license": "https://opensource.org/licenses/MIT",
   "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-  "downloadUrl": "https://github.com/YashMahawa/reze/releases",
+  "downloadUrl": "https://reze.vexlor.dev/download",
   "softwareVersion": "0.9.0-beta.1",
   "image": "https://reze.vexlor.dev/assets/og.png?v=9a78d44c",
   "screenshot": "https://reze.vexlor.dev/assets/media/read-light-1440.webp?v=3da5a18b",
@@ -92,7 +92,7 @@
    "name": "How were the numbers measured?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "A script in the repository starts each app with a fresh profile, opens the same generated note and reads memory and CPU for every process of the app. Linux has the full run; macOS and Android have shorter, earlier ones, and Windows is not measured yet. Every run is published, and you can run it yourself."
+    "text": "A script in the repository starts each app with a fresh profile, opens the same generated note and reads memory and CPU for every process of the app. The benchmarks page gives the date, version, machine and number of runs for each platform. Every run is published, and you can run it yourself."
    }
   },
   {
@@ -116,7 +116,7 @@
    "name": "Which Linux distributions work?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Most x86-64 distributions from the last few years: Ubuntu 22.04, Debian 11, Fedora, AlmaLinux 9, Arch, or newer, with a Vulkan or GL driver. The one-line installer adds the signed repository for your distribution, or an AppImage elsewhere."
+    "text": "Most x86-64 distributions from the last few years: Ubuntu 22.04, Debian 11, Fedora, AlmaLinux 9, Arch, or newer, with a Vulkan or GL driver."
    }
   },
   {
@@ -156,6 +156,7 @@
   <nav aria-label="Sections">
     <a href="#why">Why Reze</a>
     <a href="/benchmarks">Benchmarks</a>
+    <a href="#contrast">Themes</a>
     <a href="#reading">Reading</a>
     <a href="#pdf">PDF</a>
     <a href="#agents">Agents</a>
@@ -165,7 +166,7 @@
   <button class="theme-toggle" type="button" aria-label="Switch to dark theme" data-theme-toggle>
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path class="sun" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1m0-14.2-2.1 2.1m-10 10-2.1 2.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="moon" d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" fill="currentColor"/></svg>
   </button>
-  <a class="btn btn-small" href="#install">Install</a>
+  <a class="btn btn-small" href="/download">Download</a>
 </header>
 
 <main id="main">
@@ -176,21 +177,10 @@
     <div class="hero-side">
       <p class="lead">A Markdown app for notes full of maths, diagrams and worked steps. Material 3 Expressive from edge to edge, drawn on the GPU in pure Rust on Linux, Windows and macOS, and in Jetpack Compose on Android.</p>
       <!-- bench:hero --><p class="hero-proof"><b>73%</b> less memory than Obsidian with the same note open. <a class="link" href="/benchmarks">See the benchmarks <span aria-hidden="true">→</span></a></p><!-- /bench:hero -->
-      <div class="actions">
-        <a class="btn" href="#install" data-install-cta>Install for Linux</a>
-        <a class="link" href="https://github.com/YashMahawa/reze">Source on GitHub <span aria-hidden="true">→</span></a>
-      </div>
     </div>
   </div>
 
   <figure class="hero-stage" data-ui aria-label="Reze showing a Fourier series note">
-    <div class="shots" data-shots>
-      <div class="shot" data-shot="live" id="shot-live" role="tabpanel" aria-labelledby="mode-live"><img src="/assets/media/live-light-1440.webp?v=9b169714" srcset="/assets/media/live-light-960.webp?v=24d3404e 960w, /assets/media/live-light-1440.webp?v=9b169714 1440w, /assets/media/live-light-2160.webp?v=84a0354c 2160w, /assets/media/live-light-2880.webp?v=6f2f5f74 2880w" sizes="(min-width: 1460px) 1400px, (max-width: 700px) 175vw, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Live mode: the equation under the caret shows its LaTeX source while the rest of the note stays typeset"></div>
-      <div class="shot" data-shot="source" id="shot-source" role="tabpanel" aria-labelledby="mode-source"><img src="/assets/media/source-light-1440.webp?v=0b9214c5" srcset="/assets/media/source-light-960.webp?v=12703135 960w, /assets/media/source-light-1440.webp?v=0b9214c5 1440w, /assets/media/source-light-2160.webp?v=9cb387dd 2160w, /assets/media/source-light-2880.webp?v=0e37ffcb 2880w" sizes="(min-width: 1460px) 1400px, (max-width: 700px) 175vw, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Source mode: the Markdown with highlighted LaTeX, callouts and line numbers"></div>
-      <div class="shot is-on" data-shot="read" id="shot-read" role="tabpanel" aria-labelledby="mode-read"><img src="/assets/media/read-light-1440.webp?v=3da5a18b" srcset="/assets/media/read-light-960.webp?v=561b497a 960w, /assets/media/read-light-1440.webp?v=3da5a18b 1440w, /assets/media/read-light-2160.webp?v=ca740b87 2160w, /assets/media/read-light-2880.webp?v=8e4e3b61 2880w" sizes="(min-width: 1460px) 1400px, (max-width: 700px) 175vw, 96vw" width="1920" height="1080" fetchpriority="high" decoding="async" alt="Read mode in light Reze red: a Fourier series note with a callout, a typeset equation and a chart of partial sums, beside the folder of notes"></div>
-      <div class="shot" data-shot="split" id="shot-split" role="tabpanel" aria-labelledby="mode-split"><img src="/assets/media/split-light-1440.webp?v=e221764b" srcset="/assets/media/split-light-960.webp?v=f2697e3a 960w, /assets/media/split-light-1440.webp?v=e221764b 1440w, /assets/media/split-light-2160.webp?v=46d0d55f 2160w, /assets/media/split-light-2880.webp?v=11dd4378 2880w" sizes="(min-width: 1460px) 1400px, (max-width: 700px) 175vw, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Split mode: Markdown source on the left and the typeset page on the right"></div>
-    </div>
-    <div class="stage-foot">
     <div class="mode-bar" role="tablist" aria-label="Editing mode">
       <span class="mode-pill" aria-hidden="true"></span>
       <button role="tab" type="button" id="mode-live" aria-controls="shot-live" data-mode="live" aria-selected="false">Live</button>
@@ -198,13 +188,18 @@
       <button role="tab" type="button" id="mode-read" aria-controls="shot-read" data-mode="read" aria-selected="true">Read</button>
       <button role="tab" type="button" id="mode-split" aria-controls="shot-split" data-mode="split" aria-selected="false">Split</button>
     </div>
+    <div class="shots" data-shots>
+      <div class="shot" data-shot="live" id="shot-live" role="tabpanel" aria-labelledby="mode-live"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-live-light-760.webp?v=886a4f79 760w, /assets/media/narrow-live-light-1140.webp?v=2037065e 1140w, /assets/media/narrow-live-light-1520.webp?v=7ed3ecf5 1520w" sizes="92vw" width="760" height="860"><img class="t-light" src="/assets/media/live-light-1440.webp?v=1b9d3d86" srcset="/assets/media/live-light-960.webp?v=c23ed8d7 960w, /assets/media/live-light-1440.webp?v=1b9d3d86 1440w, /assets/media/live-light-2160.webp?v=f706e8c6 2160w, /assets/media/live-light-2880.webp?v=140cb145 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Live mode: the equation under the caret shows its LaTeX source while the rest of the note stays typeset"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-live-dark-760.webp?v=52480c36 760w, /assets/media/narrow-live-dark-1140.webp?v=daddc193 1140w, /assets/media/narrow-live-dark-1520.webp?v=39da772d 1520w" sizes="92vw" width="760" height="860"><img class="t-dark" src="/assets/media/live-dark-1440.webp?v=c8be7c3d" srcset="/assets/media/live-dark-960.webp?v=54ed226f 960w, /assets/media/live-dark-1440.webp?v=c8be7c3d 1440w, /assets/media/live-dark-2160.webp?v=c0ec589a 2160w, /assets/media/live-dark-2880.webp?v=2a568f3a 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Live mode: the equation under the caret shows its LaTeX source while the rest of the note stays typeset"></picture></div>
+      <div class="shot" data-shot="source" id="shot-source" role="tabpanel" aria-labelledby="mode-source"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-source-light-760.webp?v=ff245284 760w, /assets/media/narrow-source-light-1140.webp?v=d5118ea1 1140w, /assets/media/narrow-source-light-1520.webp?v=0a2dae58 1520w" sizes="92vw" width="760" height="860"><img class="t-light" src="/assets/media/source-light-1440.webp?v=0b9214c5" srcset="/assets/media/source-light-960.webp?v=12703135 960w, /assets/media/source-light-1440.webp?v=0b9214c5 1440w, /assets/media/source-light-2160.webp?v=9cb387dd 2160w, /assets/media/source-light-2880.webp?v=0e37ffcb 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Source mode: the Markdown with highlighted LaTeX, callouts and line numbers"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-source-dark-760.webp?v=84cc8064 760w, /assets/media/narrow-source-dark-1140.webp?v=6a7021d0 1140w, /assets/media/narrow-source-dark-1520.webp?v=bbced853 1520w" sizes="92vw" width="760" height="860"><img class="t-dark" src="/assets/media/source-dark-1440.webp?v=fb08f0cd" srcset="/assets/media/source-dark-960.webp?v=286c9ced 960w, /assets/media/source-dark-1440.webp?v=fb08f0cd 1440w, /assets/media/source-dark-2160.webp?v=c34fc01d 2160w, /assets/media/source-dark-2880.webp?v=704ad8f1 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Source mode: the Markdown with highlighted LaTeX, callouts and line numbers"></picture></div>
+      <div class="shot is-on" data-shot="read" id="shot-read" role="tabpanel" aria-labelledby="mode-read"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-read-light-760.webp?v=47f61cae 760w, /assets/media/narrow-read-light-1140.webp?v=17166292 1140w, /assets/media/narrow-read-light-1520.webp?v=e891b0a1 1520w" sizes="92vw" width="760" height="860"><img class="t-light" src="/assets/media/read-light-1440.webp?v=3da5a18b" srcset="/assets/media/read-light-960.webp?v=561b497a 960w, /assets/media/read-light-1440.webp?v=3da5a18b 1440w, /assets/media/read-light-2160.webp?v=ca740b87 2160w, /assets/media/read-light-2880.webp?v=8e4e3b61 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" fetchpriority="high" decoding="async" alt="Read mode in Reze red: a Fourier series note with a callout, a typeset equation and a chart of partial sums"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-read-dark-760.webp?v=d68addc7 760w, /assets/media/narrow-read-dark-1140.webp?v=24d604a7 1140w, /assets/media/narrow-read-dark-1520.webp?v=b2914b40 1520w" sizes="92vw" width="760" height="860"><img class="t-dark" src="/assets/media/read-dark-1440.webp?v=498f6f5e" srcset="/assets/media/read-dark-960.webp?v=b9ca46bc 960w, /assets/media/read-dark-1440.webp?v=498f6f5e 1440w, /assets/media/read-dark-2160.webp?v=a9de63af 2160w, /assets/media/read-dark-2880.webp?v=41658eac 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" fetchpriority="high" decoding="async" alt="Read mode in Reze red: a Fourier series note with a callout, a typeset equation and a chart of partial sums"></picture></div>
+      <div class="shot" data-shot="split" id="shot-split" role="tabpanel" aria-labelledby="mode-split"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-split-light-760.webp?v=610b4991 760w, /assets/media/narrow-split-light-1140.webp?v=78b85172 1140w, /assets/media/narrow-split-light-1520.webp?v=6b3c2bb7 1520w" sizes="92vw" width="760" height="860"><img class="t-light" src="/assets/media/split-light-1440.webp?v=e221764b" srcset="/assets/media/split-light-960.webp?v=f2697e3a 960w, /assets/media/split-light-1440.webp?v=e221764b 1440w, /assets/media/split-light-2160.webp?v=46d0d55f 2160w, /assets/media/split-light-2880.webp?v=11dd4378 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Split mode: Markdown source on the left and the typeset page on the right"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-split-dark-760.webp?v=063ee082 760w, /assets/media/narrow-split-dark-1140.webp?v=e08c9446 1140w, /assets/media/narrow-split-dark-1520.webp?v=e0757cf9 1520w" sizes="92vw" width="760" height="860"><img class="t-dark" src="/assets/media/split-dark-1440.webp?v=202a5096" srcset="/assets/media/split-dark-960.webp?v=09479bdb 960w, /assets/media/split-dark-1440.webp?v=202a5096 1440w, /assets/media/split-dark-2160.webp?v=24c0c72a 2160w, /assets/media/split-dark-2880.webp?v=63241d61 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Split mode: Markdown source on the left and the typeset page on the right"></picture></div>
+    </div>
     <figcaption class="mode-say" aria-live="polite">
       <span data-say="live">Live keeps the maths typeset; only the equation under the caret shows its LaTeX.</span>
       <span data-say="source">Source is the plain Markdown, with highlighted LaTeX and line numbers.</span>
       <span data-say="read" class="is-on">Read is a quiet page for revising, with nothing to edit by accident.</span>
       <span data-say="split">Split puts the source beside the typeset page and keeps them in step.</span>
     </figcaption>
-    </div>
   </figure>
 </section>
 
@@ -240,26 +235,38 @@
   <p class="why-not"><b>Obsidian is the better choice</b> if you rely on its community plugins, graph view or built-in sync. Reze has none of those.</p>
 </section>
 
+<section class="contrast" id="contrast" aria-labelledby="contrast-title">
+  <div class="reading-head">
+    <h2 id="contrast-title">Readable in every theme</h2>
+    <p class="statement">A theme here is more than a background colour. Text, maths, tables, code and diagrams each get ink chosen for the paper behind them, so a note reads as well in pure black at night as it does in daylight.</p>
+  </div>
+  <div class="contrast-bar">
+    <div class="metric-switch" role="radiogroup" aria-label="Show the note in" data-ui data-contrast>
+      <button type="button" role="radio" aria-checked="true" data-cpick="light">Light</button>
+      <button type="button" role="radio" aria-checked="false" data-cpick="dark">Dark</button>
+      <button type="button" role="radio" aria-checked="false" data-cpick="black">Pure black</button>
+    </div>
+    <!-- bench:contrast --><div class="creads" aria-live="polite"><dl class="cread is-on" data-cread="light"><div><dt>Body text</dt><dd>12.7:1</dd></div><div><dt>Headings</dt><dd>8.4:1</dd></div><div><dt>Links</dt><dd>6.0:1</dd></div><div><dt>Faintest code colour</dt><dd>5.2:1</dd></div></dl><dl class="cread" data-cread="dark"><div><dt>Body text</dt><dd>13.8:1</dd></div><div><dt>Headings</dt><dd>12.0:1</dd></div><div><dt>Links</dt><dd>9.7:1</dd></div><div><dt>Faintest code colour</dt><dd>8.2:1</dd></div></dl><dl class="cread" data-cread="black"><div><dt>Body text</dt><dd>14.1:1</dd></div><div><dt>Headings</dt><dd>13.6:1</dd></div><div><dt>Links</dt><dd>11.1:1</dd></div><div><dt>Faintest code colour</dt><dd>8.2:1</dd></div></dl></div><!-- /bench:contrast -->
+  </div>
+  <figure class="contrast-stage" data-ui>
+    <div class="cviews">
+      <div class="cview is-on" data-cview="light"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-contrast-light-760.webp?v=693b1e27 760w, /assets/media/narrow-contrast-light-1140.webp?v=e99e50f2 1140w, /assets/media/narrow-contrast-light-1520.webp?v=743aac53 1520w" sizes="92vw" width="760" height="860"><img class="c-img" src="/assets/media/contrast-light-1440.webp?v=eeb64ec4" srcset="/assets/media/contrast-light-960.webp?v=f0624f48 960w, /assets/media/contrast-light-1440.webp?v=eeb64ec4 1440w, /assets/media/contrast-light-2160.webp?v=c05e2686 2160w, /assets/media/contrast-light-2880.webp?v=c57cc17b 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="The same note in a light theme: dark ink on warm paper, with a callout, an equation, a diagram, a table and code"></picture></div>
+      <div class="cview" data-cview="dark"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-contrast-dark-760.webp?v=7f17844d 760w, /assets/media/narrow-contrast-dark-1140.webp?v=05a73f1b 1140w, /assets/media/narrow-contrast-dark-1520.webp?v=4c76287e 1520w" sizes="92vw" width="760" height="860"><img class="c-img" src="/assets/media/contrast-dark-1440.webp?v=0c4dfd5c" srcset="/assets/media/contrast-dark-960.webp?v=c4958dd7 960w, /assets/media/contrast-dark-1440.webp?v=0c4dfd5c 1440w, /assets/media/contrast-dark-2160.webp?v=c6d862d1 2160w, /assets/media/contrast-dark-2880.webp?v=97cfc1ea 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="The same note in a dark theme: light ink on near-black paper, with a callout, an equation, a diagram, a table and code"></picture></div>
+      <div class="cview" data-cview="black"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-contrast-black-760.webp?v=173b8a06 760w, /assets/media/narrow-contrast-black-1140.webp?v=60c3a54a 1140w, /assets/media/narrow-contrast-black-1520.webp?v=71e7c357 1520w" sizes="92vw" width="760" height="860"><img class="c-img" src="/assets/media/contrast-black-1440.webp?v=ec518af6" srcset="/assets/media/contrast-black-960.webp?v=e1b0f802 960w, /assets/media/contrast-black-1440.webp?v=ec518af6 1440w, /assets/media/contrast-black-2160.webp?v=66f44716 2160w, /assets/media/contrast-black-2880.webp?v=c9e071b7 2880w" sizes="(min-width: 1460px) 1400px, 96vw" width="1920" height="1080" loading="lazy" decoding="async" alt="The same note in the pure black theme, with a callout, an equation, a diagram, a table and code"></picture></div>
+    </div>
+    <figcaption>One note in Reze red, captured in the app. The contrast figures come from the colour table the app is tested against.</figcaption>
+  </figure>
+  <ul class="contrast-rules">
+    <li><h3>Text you can read for hours</h3><p>In every built-in theme body text stays between 11:1 and 15:1 against the page: clear, without the glare of white on black.</p></li>
+    <li><h3>Nothing fades out</h3><p>Headings, links, quiet text and every colour in highlighted code keep at least 4.5:1, the WCAG AA level. Your selection stays see-through enough to read.</p></li>
+    <li><h3>Diagrams keep their colours</h3><p>Black lines and white paper follow the theme while coloured strokes stay coloured. Each label is checked against the shape it sits on, so dark text on a yellow box stays dark.</p></li>
+  </ul>
+</section>
+
 <section class="reading" id="reading" aria-labelledby="reading-title">
   <div class="reading-head">
     <h2 id="reading-title">Made for reading</h2>
     <p class="statement">Notes are set like a printed page: Manrope for prose, real TeX layout for maths, callouts you can scan. Zoom magnifies the page like a PDF instead of reflowing it, and Read mode cannot change a character.</p>
-  </div>
-  <div class="diagram-demo" data-diagram>
-    <div class="diagram-copy">
-      <h3>Diagrams follow your theme</h3>
-      <p>A figure drawn in black on white turns into light ink on dark paper when you read at night. Coloured strokes keep their colour. The file on disk never changes, and the PDF uses the original.</p>
-      <div class="metric-switch" role="radiogroup" aria-label="Show the diagram as" data-ui>
-        <button type="button" role="radio" aria-checked="false" data-view="file">The SVG file</button>
-        <button type="button" role="radio" aria-checked="true" data-view="light">Light theme</button>
-        <button type="button" role="radio" aria-checked="false" data-view="dark">Dark theme</button>
-      </div>
-    </div>
-    <div class="diagram-views" data-ui>
-      <div class="dview" data-dview="file"><img src="/assets/media/sampling-chain.svg?v=a7fa8683" width="760" height="260" loading="lazy" alt="The original SVG: a sampling chain drawn in dark ink on white"></div>
-      <div class="dview is-on" data-dview="light"><img src="/assets/media/diagram-light-1320.webp?v=2b9402d1" srcset="/assets/media/diagram-light-880.webp?v=410e1f2b 880w, /assets/media/diagram-light-1320.webp?v=2b9402d1 1320w, /assets/media/diagram-light-1600.webp?v=86e6a802 1600w" sizes="(min-width: 1100px) 56vw, 100vw" width="1320" height="469" loading="lazy" decoding="async" alt="Reze in its light theme showing the diagram on the page"></div>
-      <div class="dview" data-dview="dark"><img src="/assets/media/diagram-dark-1320.webp?v=53c1b224" srcset="/assets/media/diagram-dark-880.webp?v=edd9738b 880w, /assets/media/diagram-dark-1320.webp?v=53c1b224 1320w, /assets/media/diagram-dark-1600.webp?v=afe40d5c 1600w" sizes="(min-width: 1100px) 56vw, 100vw" width="1320" height="469" loading="lazy" decoding="async" alt="Reze in its dark theme: the same diagram with light ink on dark paper, the coloured curve and samples kept"></div>
-    </div>
   </div>
   <div class="theme-demo">
     <div class="theme-copy">
@@ -271,16 +278,16 @@
         <button type="button" role="radio" aria-checked="false" data-pal="marigold"><span class="sw sw-marigold" aria-hidden="true"></span>Marigold</button>
       </div>
     <figure class="settings-shot" data-ui>
-      <div class="set-view is-on" data-set-view="reze"><img class="t-light" src="/assets/media/settings-reze-light-1060.webp?v=3c8ac39c" srcset="/assets/media/settings-reze-light-700.webp?v=aa0454fe 700w, /assets/media/settings-reze-light-1060.webp?v=3c8ac39c 1060w, /assets/media/settings-reze-light-1600.webp?v=706e470f 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"><img class="t-dark" src="/assets/media/settings-reze-dark-1060.webp?v=306b2279" srcset="/assets/media/settings-reze-dark-700.webp?v=c6b369ce 700w, /assets/media/settings-reze-dark-1060.webp?v=306b2279 1060w, /assets/media/settings-reze-dark-1600.webp?v=a3048b4e 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"></div>
-      <div class="set-view" data-set-view="fuchsia"><img class="t-light" src="/assets/media/settings-fuchsia-light-1060.webp?v=6465fbe5" srcset="/assets/media/settings-fuchsia-light-700.webp?v=ec7eb7e5 700w, /assets/media/settings-fuchsia-light-1060.webp?v=6465fbe5 1060w, /assets/media/settings-fuchsia-light-1600.webp?v=3fe1da23 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"><img class="t-dark" src="/assets/media/settings-fuchsia-dark-1060.webp?v=f2cd3de9" srcset="/assets/media/settings-fuchsia-dark-700.webp?v=6afa7ba2 700w, /assets/media/settings-fuchsia-dark-1060.webp?v=f2cd3de9 1060w, /assets/media/settings-fuchsia-dark-1600.webp?v=ce006b87 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"></div>
-      <div class="set-view" data-set-view="marigold"><img class="t-light" src="/assets/media/settings-marigold-light-1060.webp?v=83b3b54d" srcset="/assets/media/settings-marigold-light-700.webp?v=4cfbb722 700w, /assets/media/settings-marigold-light-1060.webp?v=83b3b54d 1060w, /assets/media/settings-marigold-light-1600.webp?v=99ff4332 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"><img class="t-dark" src="/assets/media/settings-marigold-dark-1060.webp?v=24f53256" srcset="/assets/media/settings-marigold-dark-700.webp?v=a41be42b 700w, /assets/media/settings-marigold-dark-1060.webp?v=24f53256 1060w, /assets/media/settings-marigold-dark-1600.webp?v=82b3842c 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"></div>
+      <div class="set-view is-on" data-set-view="reze"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-settings-reze-light-713.webp?v=2a1306a2 713w, /assets/media/narrow-settings-reze-light-1070.webp?v=33c98011 1070w, /assets/media/narrow-settings-reze-light-1426.webp?v=83c2b85d 1426w" sizes="92vw" width="713" height="789"><img class="t-light" src="/assets/media/settings-reze-light-1060.webp?v=a2a7bea7" srcset="/assets/media/settings-reze-light-700.webp?v=281fc345 700w, /assets/media/settings-reze-light-1060.webp?v=a2a7bea7 1060w, /assets/media/settings-reze-light-1600.webp?v=5921acc6 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-settings-reze-dark-713.webp?v=5fd0483c 713w, /assets/media/narrow-settings-reze-dark-1070.webp?v=c9bfe1ec 1070w, /assets/media/narrow-settings-reze-dark-1426.webp?v=f4eba297 1426w" sizes="92vw" width="713" height="789"><img class="t-dark" src="/assets/media/settings-reze-dark-1060.webp?v=21d14de3" srcset="/assets/media/settings-reze-dark-700.webp?v=6f4761c7 700w, /assets/media/settings-reze-dark-1060.webp?v=21d14de3 1060w, /assets/media/settings-reze-dark-1600.webp?v=8d21c9c2 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"></picture></div>
+      <div class="set-view" data-set-view="fuchsia"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-settings-fuchsia-light-713.webp?v=05adcb99 713w, /assets/media/narrow-settings-fuchsia-light-1070.webp?v=559a4cd7 1070w, /assets/media/narrow-settings-fuchsia-light-1426.webp?v=a30c335a 1426w" sizes="92vw" width="713" height="789"><img class="t-light" src="/assets/media/settings-fuchsia-light-1060.webp?v=15896b02" srcset="/assets/media/settings-fuchsia-light-700.webp?v=a0a1a0a6 700w, /assets/media/settings-fuchsia-light-1060.webp?v=15896b02 1060w, /assets/media/settings-fuchsia-light-1600.webp?v=72610ede 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-settings-fuchsia-dark-713.webp?v=3566e1fd 713w, /assets/media/narrow-settings-fuchsia-dark-1070.webp?v=fecb2bb3 1070w, /assets/media/narrow-settings-fuchsia-dark-1426.webp?v=798ca837 1426w" sizes="92vw" width="713" height="789"><img class="t-dark" src="/assets/media/settings-fuchsia-dark-1060.webp?v=ef7bbda5" srcset="/assets/media/settings-fuchsia-dark-700.webp?v=baec421f 700w, /assets/media/settings-fuchsia-dark-1060.webp?v=ef7bbda5 1060w, /assets/media/settings-fuchsia-dark-1600.webp?v=cbabf27d 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"></picture></div>
+      <div class="set-view" data-set-view="marigold"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-settings-marigold-light-713.webp?v=201ffd8b 713w, /assets/media/narrow-settings-marigold-light-1070.webp?v=37e1eb03 1070w, /assets/media/narrow-settings-marigold-light-1426.webp?v=e6637259 1426w" sizes="92vw" width="713" height="789"><img class="t-light" src="/assets/media/settings-marigold-light-1060.webp?v=f471f6a2" srcset="/assets/media/settings-marigold-light-700.webp?v=96c2b5d0 700w, /assets/media/settings-marigold-light-1060.webp?v=f471f6a2 1060w, /assets/media/settings-marigold-light-1600.webp?v=b64dec5d 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-settings-marigold-dark-713.webp?v=7496377a 713w, /assets/media/narrow-settings-marigold-dark-1070.webp?v=1bb1a53e 1070w, /assets/media/narrow-settings-marigold-dark-1426.webp?v=e3da4083 1426w" sizes="92vw" width="713" height="789"><img class="t-dark" src="/assets/media/settings-marigold-dark-1060.webp?v=497cf1eb" srcset="/assets/media/settings-marigold-dark-700.webp?v=8770f20a 700w, /assets/media/settings-marigold-dark-1060.webp?v=497cf1eb 1060w, /assets/media/settings-marigold-dark-1600.webp?v=b68b2cf7 1600w" sizes="(min-width: 1100px) 34vw, 92vw" width="1060" height="808" loading="lazy" decoding="async" alt="Reze Settings, Appearance: workspace and fullscreen themes and the theme colour swatches"></picture></div>
       <figcaption>Settings › Appearance.</figcaption>
     </figure>
     </div>
     <figure class="pal-frame" data-ui data-pal-frame>
-      <div class="pal-view is-on" data-pal-view="reze"><img class="t-light" src="/assets/media/theme-reze-light-1440.webp?v=8efdd6c2" srcset="/assets/media/theme-reze-light-960.webp?v=23fbb684 960w, /assets/media/theme-reze-light-1440.webp?v=8efdd6c2 1440w, /assets/media/theme-reze-light-2160.webp?v=54ed60c6 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="Reze red, the default"><img class="t-dark" src="/assets/media/theme-reze-dark-1440.webp?v=1b64830e" srcset="/assets/media/theme-reze-dark-960.webp?v=8c532828 960w, /assets/media/theme-reze-dark-1440.webp?v=1b64830e 1440w, /assets/media/theme-reze-dark-2160.webp?v=b9b25f3f 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="Reze red, the default"></div>
-      <div class="pal-view" data-pal-view="fuchsia"><img class="t-light" src="/assets/media/theme-fuchsia-light-1440.webp?v=39211b6b" srcset="/assets/media/theme-fuchsia-light-960.webp?v=a4823cd7 960w, /assets/media/theme-fuchsia-light-1440.webp?v=39211b6b 1440w, /assets/media/theme-fuchsia-light-2160.webp?v=1e49878e 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="The Fuchsia palette, with fine diagonal lines on pink paper"><img class="t-dark" src="/assets/media/theme-fuchsia-dark-1440.webp?v=f87111c4" srcset="/assets/media/theme-fuchsia-dark-960.webp?v=a26d718e 960w, /assets/media/theme-fuchsia-dark-1440.webp?v=f87111c4 1440w, /assets/media/theme-fuchsia-dark-2160.webp?v=bdc48995 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="The Fuchsia palette, with fine diagonal lines on pink paper"></div>
-      <div class="pal-view" data-pal-view="marigold"><img class="t-light" src="/assets/media/theme-marigold-light-1440.webp?v=e38004b1" srcset="/assets/media/theme-marigold-light-960.webp?v=3be7514e 960w, /assets/media/theme-marigold-light-1440.webp?v=e38004b1 1440w, /assets/media/theme-marigold-light-2160.webp?v=3cf5f98c 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="The Marigold palette, warm orange with a faint grid"><img class="t-dark" src="/assets/media/theme-marigold-dark-1440.webp?v=c5168d27" srcset="/assets/media/theme-marigold-dark-960.webp?v=e69c4c11 960w, /assets/media/theme-marigold-dark-1440.webp?v=c5168d27 1440w, /assets/media/theme-marigold-dark-2160.webp?v=2e260e85 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="The Marigold palette, warm orange with a faint grid"></div>
+      <div class="pal-view is-on" data-pal-view="reze"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-theme-reze-light-760.webp?v=57410bd6 760w, /assets/media/narrow-theme-reze-light-1140.webp?v=be020f00 1140w, /assets/media/narrow-theme-reze-light-1520.webp?v=77446258 1520w" sizes="92vw" width="760" height="860"><img class="t-light" src="/assets/media/theme-reze-light-1440.webp?v=89ed0cf6" srcset="/assets/media/theme-reze-light-960.webp?v=a47a50f7 960w, /assets/media/theme-reze-light-1440.webp?v=89ed0cf6 1440w, /assets/media/theme-reze-light-2160.webp?v=1c0bc96c 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="Reze red, the default"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-theme-reze-dark-760.webp?v=694a2b80 760w, /assets/media/narrow-theme-reze-dark-1140.webp?v=e6267d7b 1140w, /assets/media/narrow-theme-reze-dark-1520.webp?v=1fa311af 1520w" sizes="92vw" width="760" height="860"><img class="t-dark" src="/assets/media/theme-reze-dark-1440.webp?v=32bbdf82" srcset="/assets/media/theme-reze-dark-960.webp?v=1302efa1 960w, /assets/media/theme-reze-dark-1440.webp?v=32bbdf82 1440w, /assets/media/theme-reze-dark-2160.webp?v=7941f029 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="Reze red, the default"></picture></div>
+      <div class="pal-view" data-pal-view="fuchsia"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-theme-fuchsia-light-760.webp?v=b681a150 760w, /assets/media/narrow-theme-fuchsia-light-1140.webp?v=e68b1376 1140w, /assets/media/narrow-theme-fuchsia-light-1520.webp?v=223a12f5 1520w" sizes="92vw" width="760" height="860"><img class="t-light" src="/assets/media/theme-fuchsia-light-1440.webp?v=0e05a15b" srcset="/assets/media/theme-fuchsia-light-960.webp?v=23c96a51 960w, /assets/media/theme-fuchsia-light-1440.webp?v=0e05a15b 1440w, /assets/media/theme-fuchsia-light-2160.webp?v=f21b2a29 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="The Fuchsia palette, with fine diagonal lines on pink paper"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-theme-fuchsia-dark-760.webp?v=09fab8da 760w, /assets/media/narrow-theme-fuchsia-dark-1140.webp?v=621bf96f 1140w, /assets/media/narrow-theme-fuchsia-dark-1520.webp?v=337abaa1 1520w" sizes="92vw" width="760" height="860"><img class="t-dark" src="/assets/media/theme-fuchsia-dark-1440.webp?v=647d7f86" srcset="/assets/media/theme-fuchsia-dark-960.webp?v=4cae00dd 960w, /assets/media/theme-fuchsia-dark-1440.webp?v=647d7f86 1440w, /assets/media/theme-fuchsia-dark-2160.webp?v=56a4a65f 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="The Fuchsia palette, with fine diagonal lines on pink paper"></picture></div>
+      <div class="pal-view" data-pal-view="marigold"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-theme-marigold-light-760.webp?v=4eb97d3a 760w, /assets/media/narrow-theme-marigold-light-1140.webp?v=c520fe68 1140w, /assets/media/narrow-theme-marigold-light-1520.webp?v=c6a3a44b 1520w" sizes="92vw" width="760" height="860"><img class="t-light" src="/assets/media/theme-marigold-light-1440.webp?v=f0edfd7a" srcset="/assets/media/theme-marigold-light-960.webp?v=5fab2d6d 960w, /assets/media/theme-marigold-light-1440.webp?v=f0edfd7a 1440w, /assets/media/theme-marigold-light-2160.webp?v=bb38f83d 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="The Marigold palette, warm orange with a faint grid"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-theme-marigold-dark-760.webp?v=16389597 760w, /assets/media/narrow-theme-marigold-dark-1140.webp?v=f596d898 1140w, /assets/media/narrow-theme-marigold-dark-1520.webp?v=e6e2ec4b 1520w" sizes="92vw" width="760" height="860"><img class="t-dark" src="/assets/media/theme-marigold-dark-1440.webp?v=8d8c027f" srcset="/assets/media/theme-marigold-dark-960.webp?v=35ad5bc4 960w, /assets/media/theme-marigold-dark-1440.webp?v=8d8c027f 1440w, /assets/media/theme-marigold-dark-2160.webp?v=7fe7db79 2160w" sizes="(min-width: 1100px) 58vw, 92vw" width="1440" height="810" loading="lazy" decoding="async" alt="The Marigold palette, warm orange with a faint grid"></picture></div>
       <figcaption>Each palette in the app, following this page’s light or dark theme.</figcaption>
     </figure>
   </div>
@@ -297,7 +304,7 @@
     </ul>
   </div>
   <div class="pdf-stage" data-ui data-pdf>
-    <img class="pdf-dialog" src="/assets/media/export-light-644.webp?v=6abdb7bc" srcset="/assets/media/export-light-430.webp?v=7576b95e 430w, /assets/media/export-light-644.webp?v=6abdb7bc 644w, /assets/media/export-light-1000.webp?v=7f761bf6 1000w" sizes="(min-width: 1100px) 22vw, 44vw" width="640" height="796" loading="lazy" decoding="async" alt="The Export sheet: PDF, Portable, Markdown and ZIP, with page size, margins, font and spacing">
+    <img class="pdf-dialog t-light" src="/assets/media/export-light-644.webp?v=6abdb7bc" srcset="/assets/media/export-light-430.webp?v=7576b95e 430w, /assets/media/export-light-644.webp?v=6abdb7bc 644w, /assets/media/export-light-1000.webp?v=7f761bf6 1000w" sizes="(min-width: 1100px) 22vw, 44vw" width="640" height="796" loading="lazy" decoding="async" alt="The Export sheet: PDF, Portable, Markdown and ZIP, with page size, margins, font and spacing"><img class="pdf-dialog t-dark" src="/assets/media/export-dark-644.webp?v=854ce062" srcset="/assets/media/export-dark-430.webp?v=6989ccd9 430w, /assets/media/export-dark-644.webp?v=854ce062 644w, /assets/media/export-dark-1000.webp?v=689a90c3 1000w" sizes="(min-width: 1100px) 22vw, 44vw" width="640" height="796" loading="lazy" decoding="async" alt="The Export sheet: PDF, Portable, Markdown and ZIP, with page size, margins, font and spacing">
     <img class="pdf-page" src="/assets/media/pdf-page-827.webp?v=718c136f" srcset="/assets/media/pdf-page-560.webp?v=9e1a5cc4 560w, /assets/media/pdf-page-827.webp?v=718c136f 827w, /assets/media/pdf-page-1240.webp?v=2ccdd2f3 1240w" sizes="(min-width: 1100px) 30vw, 56vw" width="827" height="1169" loading="lazy" decoding="async" alt="Page one of the exported PDF: the Fourier series note with a callout, an equation, the chart and a table">
   </div>
 </section>
@@ -326,7 +333,7 @@
     </div>
     <figure class="ask-note" data-ui>
       <div class="ask-shot">
-      <img class="t-light" src="/assets/media/agent-light-1440.webp?v=57118b7a" srcset="/assets/media/agent-light-960.webp?v=f12ff1e3 960w, /assets/media/agent-light-1440.webp?v=57118b7a 1440w, /assets/media/agent-light-2160.webp?v=9070618c 2160w, /assets/media/agent-light-2880.webp?v=d122394c 2880w" sizes="(min-width: 1100px) 56vw, 92vw" width="1920" height="1080" loading="lazy" decoding="async" alt="The note the agent read: the coefficients table and the exam shortcut callout in Reze"><img class="t-dark" src="/assets/media/agent-dark-1440.webp?v=3a228de7" srcset="/assets/media/agent-dark-960.webp?v=93e06b0f 960w, /assets/media/agent-dark-1440.webp?v=3a228de7 1440w, /assets/media/agent-dark-2160.webp?v=aa627812 2160w, /assets/media/agent-dark-2880.webp?v=a4626f2b 2880w" sizes="(min-width: 1100px) 56vw, 92vw" width="1920" height="1080" loading="lazy" decoding="async" alt="The note the agent read: the coefficients table and the exam shortcut callout in Reze">
+      <picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-agent-light-760.webp?v=f468bbed 760w, /assets/media/narrow-agent-light-1140.webp?v=01b9e53d 1140w, /assets/media/narrow-agent-light-1520.webp?v=92c6f624 1520w" sizes="92vw" width="760" height="860"><img class="t-light" src="/assets/media/agent-light-1440.webp?v=57118b7a" srcset="/assets/media/agent-light-960.webp?v=f12ff1e3 960w, /assets/media/agent-light-1440.webp?v=57118b7a 1440w, /assets/media/agent-light-2160.webp?v=9070618c 2160w, /assets/media/agent-light-2880.webp?v=d122394c 2880w" sizes="(min-width: 1100px) 56vw, 92vw" width="1920" height="1080" loading="lazy" decoding="async" alt="The note the agent read: the coefficients table and the exam shortcut callout in Reze"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-agent-dark-760.webp?v=207caefb 760w, /assets/media/narrow-agent-dark-1140.webp?v=c2c851bb 1140w, /assets/media/narrow-agent-dark-1520.webp?v=b9c323b2 1520w" sizes="92vw" width="760" height="860"><img class="t-dark" src="/assets/media/agent-dark-1440.webp?v=3a228de7" srcset="/assets/media/agent-dark-960.webp?v=93e06b0f 960w, /assets/media/agent-dark-1440.webp?v=3a228de7 1440w, /assets/media/agent-dark-2160.webp?v=aa627812 2160w, /assets/media/agent-dark-2880.webp?v=a4626f2b 2880w" sizes="(min-width: 1100px) 56vw, 92vw" width="1920" height="1080" loading="lazy" decoding="async" alt="The note the agent read: the coefficients table and the exam shortcut callout in Reze"></picture>
       <span class="mark mark-row" aria-hidden="true"></span>
       <span class="mark mark-callout" aria-hidden="true"></span>
       </div>
@@ -414,7 +421,7 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
       <p class="band-more">Mermaid flowcharts render natively, without a browser, and export to PDF as vector graphics.</p>
     </div>
     <button class="switch" type="button" role="switch" aria-checked="true" aria-label="Show diagrams" data-ui><span></span></button>
-    <div class="band-media"><img class="t-light" src="/assets/media/mermaid-light-1176.webp?v=bdcbcbd3" srcset="/assets/media/mermaid-light-700.webp?v=05d35c1a 700w, /assets/media/mermaid-light-1176.webp?v=bdcbcbd3 1176w, /assets/media/mermaid-light-2000.webp?v=6da985fe 2000w" sizes="(min-width: 1100px) 50vw, 100vw" width="1176" height="253" loading="lazy" decoding="async" alt="A Mermaid flowchart of a sampling pipeline, rendered natively in the note"><img class="t-dark" src="/assets/media/mermaid-dark-1176.webp?v=86f81ce0" srcset="/assets/media/mermaid-dark-700.webp?v=8cc6767a 700w, /assets/media/mermaid-dark-1176.webp?v=86f81ce0 1176w, /assets/media/mermaid-dark-2000.webp?v=143fe69e 2000w" sizes="(min-width: 1100px) 50vw, 100vw" width="1176" height="253" loading="lazy" decoding="async" alt="A Mermaid flowchart of a sampling pipeline, rendered natively in the note"></div>
+    <div class="band-media"><img class="t-light" src="/assets/media/mermaid-light-1176.webp?v=47fab9d1" srcset="/assets/media/mermaid-light-700.webp?v=a48c588a 700w, /assets/media/mermaid-light-1176.webp?v=47fab9d1 1176w, /assets/media/mermaid-light-2000.webp?v=6c5faec9 2000w" sizes="(min-width: 1100px) 50vw, 100vw" width="1176" height="253" loading="lazy" decoding="async" alt="A Mermaid flowchart of a sampling pipeline, rendered natively in the note"><img class="t-dark" src="/assets/media/mermaid-dark-1176.webp?v=20c9e331" srcset="/assets/media/mermaid-dark-700.webp?v=5fb8429c 700w, /assets/media/mermaid-dark-1176.webp?v=20c9e331 1176w, /assets/media/mermaid-dark-2000.webp?v=a9388df5 2000w" sizes="(min-width: 1100px) 50vw, 100vw" width="1176" height="253" loading="lazy" decoding="async" alt="A Mermaid flowchart of a sampling pipeline, rendered natively in the note"></div>
   </div>
   <div class="band" data-band>
     <div class="band-text">
@@ -422,24 +429,19 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
       <p class="band-more">Notes are plain .md with images beside them. To share one, export a .reze: the note and its assets in a single file that opens ready to edit, and unpacks back to .md and its images in one step.</p>
     </div>
     <button class="switch" type="button" role="switch" aria-checked="false" aria-label="Show file formats" data-ui><span></span></button>
-    <div class="band-media"><img src="/assets/media/source-light-1440.webp?v=0b9214c5" srcset="/assets/media/source-light-960.webp?v=12703135 960w, /assets/media/source-light-1440.webp?v=0b9214c5 1440w" sizes="(min-width: 1100px) 50vw, 100vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Source mode showing the plain Markdown of the note"></div>
+    <div class="band-media"><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-source-light-760.webp?v=ff245284 760w, /assets/media/narrow-source-light-1140.webp?v=d5118ea1 1140w, /assets/media/narrow-source-light-1520.webp?v=0a2dae58 1520w" sizes="92vw" width="760" height="860"><img class="t-light" src="/assets/media/source-light-1440.webp?v=0b9214c5" srcset="/assets/media/source-light-960.webp?v=12703135 960w, /assets/media/source-light-1440.webp?v=0b9214c5 1440w" sizes="(min-width: 1100px) 50vw, 100vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Source mode showing the plain Markdown of the note"></picture><picture><source media="(max-width: 700px)" srcset="/assets/media/narrow-source-dark-760.webp?v=84cc8064 760w, /assets/media/narrow-source-dark-1140.webp?v=6a7021d0 1140w, /assets/media/narrow-source-dark-1520.webp?v=bbced853 1520w" sizes="92vw" width="760" height="860"><img class="t-dark" src="/assets/media/source-dark-1440.webp?v=fb08f0cd" srcset="/assets/media/source-dark-960.webp?v=286c9ced 960w, /assets/media/source-dark-1440.webp?v=fb08f0cd 1440w" sizes="(min-width: 1100px) 50vw, 100vw" width="1920" height="1080" loading="lazy" decoding="async" alt="Source mode showing the plain Markdown of the note"></picture></div>
   </div>
 </section>
 
 <section class="how" aria-labelledby="how-title">
-  <h2 id="how-title">From install to PDF</h2>
+  <h2 id="how-title">From the terminal</h2>
   <div class="exchange">
-    <p class="call-line">First, install it.</p>
-    <div class="call"><pre><code data-cmd-linux>curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh</code></pre><button class="copy" type="button" data-copy="curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh">Copy</button></div>
-    <p class="response">It adds the signed apt, dnf or pacman repository on Debian, Ubuntu, Fedora and Arch, or an AppImage elsewhere. AI agents are connected in Settings › AI agents.</p>
-  </div>
-  <div class="exchange">
-    <p class="call-line">Then export a note.</p>
+    <p class="call-line">Export a note.</p>
     <div class="call"><pre><code>reze engine export fourier-series.md fourier-series.pdf</code></pre><button class="copy" type="button" data-copy="reze engine export fourier-series.md fourier-series.pdf">Copy</button></div>
     <p class="response">A vector PDF, typeset offline by the built-in Typst engine. The Export dialog does the same with page size, margins and fonts.</p>
   </div>
   <div class="exchange">
-    <p class="call-line">Finally, let an agent in.</p>
+    <p class="call-line">Let an agent in.</p>
     <div class="call"><pre><code>reze agent mcp --quick-tunnel</code></pre><button class="copy" type="button" data-copy="reze agent mcp --quick-tunnel">Copy</button></div>
     <p class="response">Prints a private MCP link for claude.ai or ChatGPT. Or press Get a link in Settings.</p>
   </div>
@@ -448,7 +450,6 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
 <section class="platforms" id="platforms" aria-labelledby="platforms-title">
   <div class="platforms-head">
     <h2 id="platforms-title">One Rust engine, four systems</h2>
-    <a class="btn" href="https://github.com/YashMahawa/reze/releases">All releases</a>
   </div>
   <div class="tabs" data-tabs>
     <div class="tab-list" role="tablist" aria-label="Platform">
@@ -460,84 +461,28 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
     <div class="tab-panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux">
       <div class="row"><b>Interface</b><span>One desktop app in Rust, drawn on the GPU with GPUI. Material 3 Expressive, no web engine.</span></div>
       <div class="row"><b>Version</b><span>0.9.0 beta.1, x86-64. Ubuntu 22.04, Debian 11, Fedora, AlmaLinux 9, Arch, or newer, with a Vulkan or GL driver.</span></div>
-      <div class="row"><b>Install</b><span>One line, or the signed apt, dnf and pacman repositories. AppImage and tarball too.</span></div>
       <div class="row"><b>Status</b><span>Public beta. Back up notes you care about and report problems on GitHub.</span></div>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-android" aria-labelledby="tab-android" hidden>
       <div class="row"><b>Interface</b><span>Kotlin and Jetpack Compose, Material 3 Expressive.</span></div>
       <div class="row"><b>Version</b><span>0.9.0 beta.1. Android 8 or newer, ARM64 or 32-bit ARM.</span></div>
-      <div class="row"><b>Install</b><span>Signed APK from the GitHub releases.</span></div>
       <div class="row"><b>Status</b><span>Public beta. Back up notes you care about and report problems on GitHub.</span></div>
       <div class="android-shots">
-        <img src="/assets/media/android-reading-540.webp?v=002678d8" srcset="/assets/media/android-reading-360.webp?v=1322f7e2 360w, /assets/media/android-reading-540.webp?v=002678d8 540w" sizes="(min-width: 800px) 180px, 23vw" width="540" height="1200" loading="lazy" decoding="async" alt="Reze on Android in Read mode, Reze red palette: a callout, a display equation and a damping chart">
-        <img src="/assets/media/android-live-540.webp?v=0d47af3b" srcset="/assets/media/android-live-360.webp?v=595eeda4 360w, /assets/media/android-live-540.webp?v=0d47af3b 540w" sizes="(min-width: 800px) 180px, 23vw" width="540" height="1200" loading="lazy" decoding="async" alt="Live editing on Android in the Fuchsia palette: rendered maths, a callout and a table while you type">
-        <img src="/assets/media/android-sidebar-540.webp?v=5cb0b4b3" srcset="/assets/media/android-sidebar-360.webp?v=faf300f6 360w, /assets/media/android-sidebar-540.webp?v=5cb0b4b3 540w" sizes="(min-width: 800px) 180px, 23vw" width="540" height="1200" loading="lazy" decoding="async" alt="The Android folder sidebar in dark Marigold, with the open note highlighted">
-        <img src="/assets/media/android-settings-540.webp?v=7d6cc8ec" srcset="/assets/media/android-settings-360.webp?v=48d3df2e 360w, /assets/media/android-settings-540.webp?v=7d6cc8ec 540w" sizes="(min-width: 800px) 180px, 23vw" width="540" height="1200" loading="lazy" decoding="async" alt="Android Settings, Appearance: light and dark themes and the palette swatches, Reze red selected">
+        <img class="t-light" src="/assets/media/android-reading-light-540.webp?v=34a8414f" srcset="/assets/media/android-reading-light-360.webp?v=9c491e73 360w, /assets/media/android-reading-light-540.webp?v=34a8414f 540w, /assets/media/android-reading-light-810.webp?v=a121e117 810w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1200" loading="lazy" decoding="async" alt="Reze on Android in Read mode, Reze red: a callout, a display equation and a chart"><img class="t-dark" src="/assets/media/android-reading-dark-540.webp?v=361178cc" srcset="/assets/media/android-reading-dark-360.webp?v=606b7a2f 360w, /assets/media/android-reading-dark-540.webp?v=361178cc 540w, /assets/media/android-reading-dark-810.webp?v=a79b7371 810w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1200" loading="lazy" decoding="async" alt="Reze on Android in Read mode, Reze red: a callout, a display equation and a chart">
+        <img class="t-light" src="/assets/media/android-live-light-540.webp?v=1e02ed4d" srcset="/assets/media/android-live-light-360.webp?v=12d05048 360w, /assets/media/android-live-light-540.webp?v=1e02ed4d 540w, /assets/media/android-live-light-810.webp?v=ab4db167 810w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1200" loading="lazy" decoding="async" alt="Live mode on Android in the Fuchsia palette"><img class="t-dark" src="/assets/media/android-live-dark-540.webp?v=117de7b5" srcset="/assets/media/android-live-dark-360.webp?v=5b1b94d9 360w, /assets/media/android-live-dark-540.webp?v=117de7b5 540w, /assets/media/android-live-dark-810.webp?v=267d83d0 810w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1200" loading="lazy" decoding="async" alt="Live mode on Android in the Fuchsia palette">
+        <img class="t-light" src="/assets/media/android-sidebar-light-540.webp?v=20132328" srcset="/assets/media/android-sidebar-light-360.webp?v=511a69fc 360w, /assets/media/android-sidebar-light-540.webp?v=20132328 540w, /assets/media/android-sidebar-light-810.webp?v=c8b2dde5 810w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1200" loading="lazy" decoding="async" alt="The folder sidebar on Android in Marigold, with the open note highlighted"><img class="t-dark" src="/assets/media/android-sidebar-dark-540.webp?v=d4e99989" srcset="/assets/media/android-sidebar-dark-360.webp?v=b7e2d1d6 360w, /assets/media/android-sidebar-dark-540.webp?v=d4e99989 540w, /assets/media/android-sidebar-dark-810.webp?v=58f510f7 810w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1200" loading="lazy" decoding="async" alt="The folder sidebar on Android in Marigold, with the open note highlighted">
+        <img class="t-light" src="/assets/media/android-settings-light-540.webp?v=09ef69b2" srcset="/assets/media/android-settings-light-360.webp?v=a9ba05d2 360w, /assets/media/android-settings-light-540.webp?v=09ef69b2 540w, /assets/media/android-settings-light-810.webp?v=8f79e901 810w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1200" loading="lazy" decoding="async" alt="Android Settings, Appearance: themes and palette swatches, Reze red selected"><img class="t-dark" src="/assets/media/android-settings-dark-540.webp?v=cb4b2907" srcset="/assets/media/android-settings-dark-360.webp?v=327e198c 360w, /assets/media/android-settings-dark-540.webp?v=cb4b2907 540w, /assets/media/android-settings-dark-810.webp?v=14e79617 810w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1200" loading="lazy" decoding="async" alt="Android Settings, Appearance: themes and palette swatches, Reze red selected">
       </div>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-mac" aria-labelledby="tab-mac" hidden>
       <div class="row"><b>Interface</b><span>The same Rust and GPUI app as Linux and Windows, in the same Material 3 Expressive design.</span></div>
       <div class="row"><b>Version</b><span>0.9.0 beta.1, macOS 11 or newer. One DMG for Apple silicon and Intel.</span></div>
-      <div class="row"><b>Signing</b><span>Not notarized yet: open it the first time with right-click → Open.</span></div>
       <div class="row"><b>Status</b><span>Early public beta. Back up notes you care about and report problems on GitHub.</span></div>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-win" aria-labelledby="tab-win" hidden>
       <div class="row"><b>Interface</b><span>The same Rust and GPUI app as Linux and macOS, in the same Material 3 Expressive design.</span></div>
       <div class="row"><b>Version</b><span>0.9.0 beta.1, 64-bit Windows 10 and 11. Installer or portable ZIP.</span></div>
-      <div class="row"><b>Signing</b><span>Not code-signed yet; SmartScreen may ask once. Free signing through the SignPath Foundation is on the way.</span></div>
       <div class="row"><b>Status</b><span>Public beta. Back up notes you care about and report problems on GitHub.</span></div>
-    </div>
-  </div>
-</section>
-
-<section class="install" id="install" aria-labelledby="install-title">
-  <h2 id="install-title" class="install-line">Install Reze on
-    <label class="visually-hidden" for="os-pick">Operating system</label>
-    <select id="os-pick" data-os-pick>
-      <option value="linux">Linux</option>
-      <option value="arch">Arch</option>
-      <option value="debian">Debian · Ubuntu</option>
-      <option value="fedora">Fedora</option>
-      <option value="android">Android</option>
-      <option value="mac">macOS</option>
-      <option value="windows">Windows</option>
-    </select>
-  </h2>
-  <div class="install-body" data-install-body>
-    <div class="install-panel" data-os="linux">
-      <div class="call"><pre><code>curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh</code></pre><button class="copy" type="button" data-copy="curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh">Copy</button></div>
-      <p>Uses your package manager where Reze has a signed repository, otherwise an AppImage in <span class="path">~/.local</span>. Remove it with <span class="path">… | sh -s -- --uninstall</span>.</p>
-    </div>
-    <div class="install-panel" data-os="arch" hidden>
-      <div class="call"><pre><code>curl -fsSLo reze.asc https://yashmahawa.github.io/reze/reze.asc
-sudo pacman-key --add reze.asc
-sudo pacman-key --lsign-key 7F2F4DE0749FCB6CF258F571E10363086D934BF4
-printf '\n[reze]\nSigLevel = Required\nServer = https://yashmahawa.github.io/reze/arch/$arch\n' | sudo tee -a /etc/pacman.conf
-sudo pacman -Syu reze</code></pre><button class="copy" type="button" data-copy-from-pre>Copy</button></div>
-      <p>The repository and packages are signed with key 7F2F 4DE0 749F CB6C F258 F571 E103 6308 6D93 4BF4.</p>
-    </div>
-    <div class="install-panel" data-os="debian" hidden>
-      <div class="call"><pre><code>sudo curl -fsSLo /usr/share/keyrings/reze-archive-keyring.gpg https://yashmahawa.github.io/reze/apt/reze-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/reze.sources https://yashmahawa.github.io/reze/apt/reze.sources
-sudo apt update && sudo apt install reze</code></pre><button class="copy" type="button" data-copy-from-pre>Copy</button></div>
-      <p>Ubuntu 22.04, Debian 11 and newer.</p>
-    </div>
-    <div class="install-panel" data-os="fedora" hidden>
-      <div class="call"><pre><code>sudo curl -fsSLo /etc/yum.repos.d/reze.repo https://yashmahawa.github.io/reze/rpm/reze.repo
-sudo dnf install reze</code></pre><button class="copy" type="button" data-copy-from-pre>Copy</button></div>
-      <p>Fedora and AlmaLinux 9 or newer. dnf asks once to import the signing key.</p>
-    </div>
-    <div class="install-panel" data-os="android" hidden>
-      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.9.0-beta.1/Reze-0.9.0-beta.1-arm64-release.apk">Download the APK</a></p>
-      <p>Reze 0.9.0 beta.1 for Android 8 and newer on ARM64 (older 32-bit phones: the <a href="https://github.com/YashMahawa/reze/releases/download/v0.9.0-beta.1/Reze-0.9.0-beta.1-armeabi-v7a-release.apk">armeabi-v7a APK</a>). Android asks you to allow the install once. It installs beside the older Super MD app rather than replacing it. The last stable release is the <a href="https://github.com/YashMahawa/reze/releases/download/v0.6.34/Super-MD-0.6.34-arm64-release.apk">0.6.34 APK</a>.</p>
-    </div>
-    <div class="install-panel" data-os="mac" hidden>
-      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.9.0-beta.1/Reze-0.9.0-beta.1-macos-universal.dmg">Download the DMG</a></p>
-      <p>Reze 0.9.0 beta.1, for macOS 11 and newer, Apple silicon and Intel in one. Drag Reze to Applications. It is not notarized yet, so open it the first time with right-click → Open. The old Qt build stays on the <a href="https://github.com/YashMahawa/reze/releases/tag/v0.6.34">0.6.34 release</a>.</p>
-    </div>
-    <div class="install-panel" data-os="windows" hidden>
-      <p><a class="btn" href="https://github.com/YashMahawa/reze/releases/download/v0.9.0-beta.1/Reze-0.9.0-beta.1-windows-x64-setup.exe">Download the installer</a> <a class="link" href="https://github.com/YashMahawa/reze/releases/download/v0.9.0-beta.1/Reze-0.9.0-beta.1-windows-x64.zip">Portable ZIP <span aria-hidden="true">→</span></a></p>
-      <p>Reze 0.9.0 beta.1, for 64-bit Windows 10 and 11. Not code-signed yet, so SmartScreen may ask once: choose More info, then Run anyway.</p>
     </div>
   </div>
 </section>
@@ -559,7 +504,7 @@ sudo dnf install reze</code></pre><button class="copy" type="button" data-copy-f
     </details>
     <details name="faq">
       <summary>How were the numbers measured?</summary>
-      <p>A script in the repository starts each app with a fresh profile, opens the same generated note and reads memory and CPU for every process of the app. Linux has the full run; macOS and Android have shorter, earlier ones, and Windows is not measured yet. Every run is published, and you can run it yourself.</p>
+      <p>A script in the repository starts each app with a fresh profile, opens the same generated note and reads memory and CPU for every process of the app. The benchmarks page gives the date, version, machine and number of runs for each platform. Every run is published, and you can run it yourself.</p>
     </details>
     <details name="faq">
       <summary>Is there a Mac app?</summary>
@@ -571,7 +516,7 @@ sudo dnf install reze</code></pre><button class="copy" type="button" data-copy-f
     </details>
     <details name="faq">
       <summary>Which Linux distributions work?</summary>
-      <p>Most x86-64 distributions from the last few years: Ubuntu 22.04, Debian 11, Fedora, AlmaLinux 9, Arch, or newer, with a Vulkan or GL driver. The one-line installer adds the signed repository for your distribution, or an AppImage elsewhere.</p>
+      <p>Most x86-64 distributions from the last few years: Ubuntu 22.04, Debian 11, Fedora, AlmaLinux 9, Arch, or newer, with a Vulkan or GL driver.</p>
     </details>
     <details name="faq">
       <summary>Is Reze the app that was called Super MD?</summary>
@@ -603,12 +548,12 @@ sudo dnf install reze</code></pre><button class="copy" type="button" data-copy-f
 
 <footer class="foot">
   <div class="tile t-statement"><p>Study notes that look good and stay light, on every system.</p><small>Formerly Super MD · MIT licence · Manrope under the SIL Open Font License</small></div>
-  <nav class="tile t-nav" aria-label="Footer"><a href="/benchmarks">Benchmarks</a><a href="https://github.com/YashMahawa/reze">GitHub</a><a href="https://github.com/YashMahawa/reze/releases">Releases</a><a href="https://github.com/YashMahawa/reze/blob/main/docs/AUTHORING.md">Authoring guide</a><a href="https://github.com/YashMahawa/reze/issues">Report a problem</a><a href="https://github.com/sponsors/YashMahawa">Sponsor</a></nav>
+  <nav class="tile t-nav" aria-label="Footer"><a href="/benchmarks">Benchmarks</a><a href="/download">Download</a><a href="https://github.com/YashMahawa/reze">GitHub</a><a href="https://github.com/YashMahawa/reze/releases">Releases</a><a href="https://github.com/YashMahawa/reze/blob/main/docs/AUTHORING.md">Authoring guide</a><a href="https://github.com/YashMahawa/reze/issues">Report a problem</a><a href="https://github.com/sponsors/YashMahawa">Sponsor</a></nav>
   <div class="tile t-version"><p>Linux, Windows, macOS and Android<br>0.9.0 beta 1</p></div>
   <div class="tile t-word" aria-hidden="true">Reze</div>
-  <a class="tile t-cta" href="#install"><span>Install it</span><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><path d="M12 44 44 12M20 12h24v24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+  <a class="tile t-cta" href="/download"><span>Install it</span><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><path d="M12 44 44 12M20 12h24v24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
 </footer>
 
-<script src="/app.js?v=67f9b999" defer></script>
+<script src="/app.js?v=038fe33d" defer></script>
 </body>
 </html>

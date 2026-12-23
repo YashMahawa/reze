@@ -73,6 +73,7 @@ extra=
 
 # One note with every kind of content, in the three reading themes.
 if want contrast; then
+  extra=',"textSize":58'
   for scheme in light dark black; do start $scheme red "$notes/Physics/Diffraction grating.md"; shot contrast-$scheme; done
 fi
 
@@ -80,7 +81,7 @@ fi
 if want phone; then
   msg 'output HEADLESS-1 mode --custom 1520x1720'; right=740 bar=
   for scheme in light dark black; do
-    extra=; start $scheme red "$notes/Physics/Diffraction grating.md"; shot narrow-contrast-$scheme
+    extra=',"textSize":58'; start $scheme red "$notes/Physics/Diffraction grating.md"; shot narrow-contrast-$scheme
     [ $scheme = black ] && continue
     for mode in read live source split; do
       extra=",\"gpuiMode\":\"$mode\""; start $scheme red "$fourier"
@@ -89,6 +90,7 @@ if want phone; then
     done
     extra=; start $scheme red "$fourier"
     $d move 380 500 >/dev/null; $d scroll "${NARROW_AGENT_SCROLL:-3}" >/dev/null; sleep 1.5; park; sleep 1; shot narrow-agent-$scheme
+    $d move 380 500 >/dev/null; $d scroll 30 >/dev/null; sleep 1.5; park; sleep 1; shot narrow-end-$scheme
     for accent in red fuchsia marigold; do
       start $scheme $accent "$damped"
       $d move 380 500 >/dev/null; $d scroll "${THEME_SCROLL:-2}" >/dev/null; sleep 1.5; park; sleep 1; shot narrow-theme-$accent-$scheme

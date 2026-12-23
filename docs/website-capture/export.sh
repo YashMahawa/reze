@@ -8,20 +8,26 @@ q="-define webp:method=6 -quality 84"
 # out name, source, crop WxH+X+Y in 3840x2160 pixels, widths
 out() { name=$1 src=$2 crop=$3; shift 3
   for w in "$@"; do magick "$raw/$src.png" -crop "$crop" +repage -resize "${w}x" $q "$site/$name-$w.webp"; done; }
-full=3840x2160+0+0
+full=3840x2160+0+0 phone=1520x1720+0+0
+for s in light dark black; do
+  out contrast-$s contrast-$s $full 960 1440 2160 2880
+  out narrow-contrast-$s narrow-contrast-$s $phone 760 1140 1520
+done
 for s in light dark; do
   for m in read live source split; do
     out $m-$s $m-$s $full 960 1440 2160 2880
-    out narrow-$m-$s narrow-$m-$s 1520x1720+0+0 760 1140 1520
+    out narrow-$m-$s narrow-$m-$s $phone 760 1140 1520
   done
   out export-$s export-$s "${EXPORT:-1280x1592+1280+298}" 430 644 1000
   out agent-$s agent-$s $full 960 1440 2160 2880
-  out diagram-$s sampling-$s "${DIAGRAM:-1600x568+1454+656}" 880 1320 1600
+  out narrow-agent-$s narrow-agent-$s $phone 760 1140 1520
   out mermaid-$s sampling-$s "${MERMAID:-2600x560+912+1570}" 700 1176 2000
   for p in red fuchsia marigold; do
     n=$p; [ $p = red ] && n=reze
     out theme-$n-$s theme-$p-$s $full 960 1440 2160
     out settings-$n-$s settings-$p-$s "${SETTINGS:-2120x1616+860+272}" 700 1060 1600
+    out narrow-theme-$n-$s narrow-theme-$p-$s $phone 760 1140 1520
+    out narrow-settings-$n-$s narrow-settings-$p-$s "${NARROW_SETTINGS:-1426x1578+47+70}" 713 1070 1426
   done
 done
 "$app" engine export "$work/Study notes/Signals/Fourier series.md" "$work/page.pdf"

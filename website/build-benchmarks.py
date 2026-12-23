@@ -1,4 +1,5 @@
-"""Fill the benchmark figures of the website and the README from data/benchmarks.json.
+"""Fill the benchmark figures of the website and the README from data/benchmarks.json, and the
+contrast figures from test-fixtures/theme-colours.json.
 
     python3 website/build-benchmarks.py                                          rebuild
     python3 website/build-benchmarks.py benchmarks/results/summary-DATE.json     import a run, then rebuild
@@ -24,6 +25,7 @@ METRICS = {
 }
 SHORT = {"memory_mb": "less memory", "memory_total_mb": "less memory", "ready_s": "sooner to a fully drawn note",
          "window_s": "sooner to a window", "scroll_cpu_pct": "less CPU while scrolling"}
+ORDER = ["linux", "macos", "windows", "android"]
 MONTHS = "January February March April May June July August September October November December".split()
 esc = html.escape
 
@@ -115,14 +117,15 @@ def table(p):
         rows = [m for m in METRICS if m in note]
         for i, m in enumerate(rows):
             first = f'<th scope="rowgroup" rowspan="{len(rows)}">{NOTES[key][0]}<small>{NOTES[key][1]}</small></th>' if i == 0 else ""
-            old = f"<td>{value(also['notes'][key], m, 1)}</td>" if also else ""
-            body += f"<tr>{first}<td>{METRICS[m][0]}</td><td>{value(note, m, 0)}</td><td>{value(note, m, 1)}</td>{old}<td>{verdict(note[m], m)}</td></tr>"
+            old = f'<td data-label="Obsidian {also["obsidian"]}">{value(also["notes"][key], m, 1)}</td>' if also else ""
+            body += (f'<tr>{first}<td class="what">{METRICS[m][0]}</td><td data-label="Reze">{value(note, m, 0)}</td><td data-label="Obsidian {p["obsidian"]}">{value(note, m, 1)}</td>'
+                     f'{old}<td data-label="Reze against {p["obsidian"]}">{verdict(note[m], m)}</td></tr>')
         body = f"{body}</tbody><tbody>"
     return f'<div class="table-wrap" tabindex="0" role="region" aria-label="Every {p["name"]} figure"><table><thead><tr>{head}</tr></thead><tbody>{body.removesuffix("<tbody>")}</table></div>'
 
 
 def platform(p):
-    top = f'<section class="plat" id="{p["id"]}" aria-labelledby="{p["id"]}-title"><div class="plat-head"><h2 id="{p["id"]}-title">{p["name"]}</h2>'
+    top = f'<section class="plat{" is-on" if p["id"] == ORDER[0] else ""}" id="{p["id"]}"{" data-pending" if p.get("pending") else ""} aria-labelledby="{p["id"]}-title"><div class="plat-head"><h2 id="{p["id"]}-title">{p["name"]}</h2>'
     if p.get("pending"):
         return top + f'<p class="statement">{esc(p["pending"])}</p></div></section>'
     note = p["notes"]["large"]
@@ -141,8 +144,32 @@ def platform(p):
             + f'<details class="all"><summary>Every {p["name"]} figure</summary>{table(p)}</details></section>')
 
 
+def contrast_figures():
+    themes = json.loads((SITE.parent / "test-fixtures/theme-colours.json").read_text())["red"]
+
+    def light(colour):
+        channels = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def ratio(a, b):
+        a, b = sorted((light(a), light(b)))
+        return (b + 0.05) / (a + 0.05)
+
+    out = ""
+    for name in ("light", "dark", "black"):
+        t = themes[name]
+        code = min(ratio(t[k], t["code-body"]) for k in t if k.startswith("syntax-"))
+        rows = [("Body text", ratio(t["text"], t["surface"])), ("Headings", ratio(t["heading"], t["surface"])),
+                ("Links", ratio(t["link"], t["surface"])), ("Faintest code colour", code)]
+        cells = "".join(f"<div><dt>{k}</dt><dd>{int(v * 10) / 10}:1</dd></div>" for k, v in rows)
+        out += f'<dl class="cread{" is-on" if name == "light" else ""}" data-cread="{name}">{cells}</dl>'
+    return f'<div class="creads" aria-live="polite">{out}</div>'
+
+
 def regions(data):
     by_id = {p["id"]: p for p in data["platforms"]}
+    platforms = sorted(data["platforms"], key=lambda q: ORDER.index(q["id"]))
     head = data["headline"]
     p = by_id[head["platform"]]
     note = p["notes"][head["note"]]
@@ -153,10 +180,10 @@ def regions(data):
     rows = "\n".join(f"| {METRICS[m][0]} | {num(note[m][0], m)}{gpu(note, m, 0)} | {num(note[m][1], m)}{gpu(note, m, 1)} | {verdict(note[m], m)} |" for m in METRICS if m in note)
     readme = (f'\n| {NOTES[head["note"]][0]} ({size}), {p["name"]} | Reze {p["reze"]} | Obsidian {p["obsidian"]} | Reze |\n|---|---:|---:|---:|\n{rows}\n\n'
               + f'{p["run"]}, {day(p["date"])}, on an {p["machine"]}. Memory is {p["memory"]}, without GPU memory, which is in brackets. ' + " ".join(p["caveats"]) + "\n")
-    nav = "".join(f'<a href="#{q["id"]}">{q["name"]}</a>' for q in data["platforms"])
+    nav = "".join(f'<a href="#{q["id"]}">{q["name"]}</a>' for q in platforms)
     return {"gains": f'<ul class="gains">{gains}</ul>', "foot": f'<p class="bench-foot">{foot}</p>',
             "hero": f'<p class="hero-proof"><b>{percent(note[first])}%</b> {SHORT[first]} than Obsidian with the same note open. <a class="link" href="/benchmarks">See the benchmarks <span aria-hidden="true">→</span></a></p>',
-            "nav": f'<nav class="plat-nav" aria-label="Platforms">{nav}</nav>', "platforms": "\n".join(map(platform, data["platforms"])), "readme": readme}
+            "nav": f'<nav class="plat-nav" aria-label="Platforms">{nav}</nav>', "platforms": "\n".join(map(platform, platforms)), "readme": readme, "contrast": contrast_figures()}
 
 
 def gpu(note, metric, side):

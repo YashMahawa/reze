@@ -283,7 +283,7 @@ background pattern.
   <tr>
     <td width="33%"><strong>Reze red</strong> · light</td>
     <td width="33%"><strong>Fuchsia</strong> · light</td>
-    <td width="33%"><strong>Marigold</strong> · dark</td>
+    <td width="33%"><strong>Marigold</strong> · light</td>
   </tr>
   <tr>
     <td><img src="docs/assets/readme/palette-reze-light.webp" width="100%" alt="The Reze red palette in light mode"></td>
