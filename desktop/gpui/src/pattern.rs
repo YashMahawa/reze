@@ -17,7 +17,8 @@ use gpui::{point, px, size, Bounds, ContentMask, Hsla, Pixels, RenderImage, Wind
 
 use crate::palette::Pattern;
 
-/// Paint `pattern` over `bounds`, moving with the page's `scroll`.
+/// Paint `pattern` over `bounds`, offset by `scroll`. The page passes 0: a
+/// background stays put while the note scrolls and zooms over it.
 pub fn paint(pattern: &Pattern, bounds: Bounds<Pixels>, scroll: f32, window: &mut Window) {
     window.with_content_mask(Some(ContentMask { bounds }), |window| match pattern.kind.as_str() {
         "dots" => dots(pattern, bounds, scroll, window),

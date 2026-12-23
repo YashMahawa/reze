@@ -5270,7 +5270,7 @@ impl Element for PageElement {
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
             if let Some(layer) = &palette.artwork.reader { layer.paint(bounds, palette.surface, window); }
             if let Some(pattern) = &palette.pattern {
-                paint_pattern(pattern, bounds, scroll, window);
+                paint_pattern(pattern, bounds, 0.0, window);
             }
             // The items on screen: all that marks need to look at.
             let top = f32::from(bounds.top() - origin.y);

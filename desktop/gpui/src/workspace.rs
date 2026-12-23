@@ -1795,8 +1795,8 @@ impl Render for Workspace {
             parts::Parts::view(&self.parts.bars, style)
         });
         let study_bar = (study && !covered_by_deck).then(|| self.study_bar(window, cx));
-        // In study full screen the sidebar only ever overlays the page.
-        let docked = !study && self.sidebar && window.viewport_size().width >= px(800.0);
+        // In study full screen too: the page stands beside the sidebar.
+        let docked = self.sidebar && window.viewport_size().width >= px(800.0);
         let sidebar = (slide > 0.0).then(|| {
             let offset = self.pane_width() * (slide - 1.0);
             div().id("sidebar-drawer").occlude().absolute().top_0().bottom_0()
