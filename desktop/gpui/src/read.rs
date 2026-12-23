@@ -977,28 +977,40 @@ fn properties_card(builder: &mut Builder, properties: &crate::properties::Proper
         heading = true;
     }
     enum Value<'a> { Text(String), Pills(&'a [String], bool) }
-    let mut rows: Vec<(&str, Value)> = Vec::new();
+    let mut rows: Vec<(String, Value)> = Vec::new();
+    let named = |label: &'static str| crate::i18n::tr(label).to_owned();
     if !properties.authors.is_empty() {
-        rows.push(("Author", Value::Text(properties.authors.join(", "))));
+        rows.push((named("Author"), Value::Text(properties.authors.join(", "))));
     }
     if let Some(date) = &properties.date {
-        rows.push(("Date", Value::Text(date.clone())));
+        rows.push((named("Date"), Value::Text(date.clone())));
     }
     if let Some(description) = &properties.description {
-        rows.push(("Description", Value::Text(description.clone())));
+        rows.push((named("Description"), Value::Text(description.clone())));
     }
     if !properties.tags.is_empty() {
-        rows.push(("Tags", Value::Pills(&properties.tags, false)));
+        rows.push((named("Tags"), Value::Pills(&properties.tags, false)));
     }
     if !properties.aliases.is_empty() {
-        rows.push(("Aliases", Value::Pills(&properties.aliases, true)));
+        rows.push((named("Aliases"), Value::Pills(&properties.aliases, true)));
+    }
+    for (key, value) in &properties.others {
+        use crate::properties::Value as Held;
+        rows.push((key.clone(), match value {
+            Held::Text(text) if text.is_empty() => Value::Text("—".into()),
+            Held::Text(text) => Value::Text(text.clone()),
+            Held::Bool(value) => Value::Text(if *value { "☑" } else { "☐" }.into()),
+            Held::List(items) => Value::Pills(items, false),
+        }));
     }
     if heading && !rows.is_empty() {
         let at = builder.page.text.len();
         builder.item(ItemKind::Rule { color: Palette::alpha(palette.outline, 0.65) }, at..at, 10.0 * builder.cx.zoom, 10.0 * builder.cx.zoom, 0.0);
     }
-    // GTK's 76 px label column and 10 px gap, scaled with the text.
-    let column = (76.0 + 10.0) * base / 15.5;
+    // GTK's 76 px label column and 10 px gap, scaled with the text, wider
+    // for a longer key (to a point: past it the value starts after its key).
+    let longest = rows.iter().map(|(label, _)| label.chars().count()).max().unwrap_or(0).min(20) as f32;
+    let column = (76.0f32.max(longest * 9.6) + 10.0) * base / 15.5;
     let count = rows.len();
     let mut lines = Vec::with_capacity(count);
     for (label, value) in rows {
@@ -1006,13 +1018,20 @@ fn properties_card(builder: &mut Builder, properties: &crate::properties::Proper
         look.size = base * 0.9;
         look.weight = FontWeight(650.0);
         look.color = palette.muted;
-        let mut pieces = vec![builder.text_piece(&format!("{} ", crate::i18n::tr(label).to_uppercase()), look, None)];
+        let mut pieces = vec![builder.text_piece(&format!("{} ", label.to_uppercase()), look, None)];
         match value {
             Value::Text(text) => {
-                let mut look = builder.cx.body();
-                look.size = base;
-                look.color = palette.text;
-                pieces.push(builder.text_piece(&text, look, None));
+                for (words, link) in crate::properties::links(&text) {
+                    let mut look = builder.cx.body();
+                    look.size = base;
+                    look.color = palette.text;
+                    if link.is_some() {
+                        look.color = palette.link;
+                        look.underline = true;
+                    }
+                    // A block value's lines stay on one row.
+                    pieces.push(builder.text_piece(&words.replace('\n', " "), look, link.map(Into::into)));
+                }
             }
             Value::Pills(items, subtle) => {
                 for (at, item) in items.iter().enumerate() {
@@ -1023,7 +1042,13 @@ fn properties_card(builder: &mut Builder, properties: &crate::properties::Proper
                     // aliases the tertiary pill too; only their weight differs.
                     look.color = palette.on_tertiary_container;
                     look.chip = Some(Chip { fill: palette.tertiary_container, pad: 10.0 * base / 15.5, scale: builder.cx.zoom });
-                    pieces.push(builder.text_piece(item, look, None));
+                    let parts = crate::properties::links(item);
+                    let (words, link) = match parts.as_slice() {
+                        [(words, Some(link))] => (words.clone(), Some(SharedString::from(link.clone()))),
+                        _ => (item.clone(), None),
+                    };
+                    look.underline = link.is_some();
+                    pieces.push(builder.text_piece(&words, look, link));
                     if at + 1 < items.len() {
                         // GTK's 6 px between pills; a space when copied.
                         let source = builder.push_text(" ");
@@ -2532,4 +2557,16 @@ fn measuring_hidden_steps_neither_copies_the_deck_nor_loses_their_figures() {
     assert!(page.text.contains("Second"));
     assert!(page.items.iter().any(|item| matches!(&item.kind, ItemKind::StepHead(head) if head.source.is_empty())));
     assert!(!cx.take_jobs().is_empty());
+}
+
+#[test]
+fn every_property_is_on_the_card() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("---\ncourse: CSL2020\ndone: true\nweeks: [1, 2]\nsee: \"[[Index|home]]\"\n---\n\nBody\n", &mut cx);
+    for shown in ["COURSE CSL2020", "DONE ☑", "WEEKS 1 2", "SEE home"] {
+        assert!(page.text.contains(shown), "{shown}: {}", page.text);
+    }
+    let linked = page.items.iter().any(|item| matches!(&item.kind, ItemKind::Text(lines) if lines.iter().flat_map(|line| &line.pieces).any(|piece| matches!(piece, Piece::Text { link: Some(link), .. } if &**link == "Index"))));
+    assert!(linked);
 }
