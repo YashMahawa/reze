@@ -800,5 +800,9 @@
  "Notes": "노트",
  "Tools": "도구",
  "App": "앱",
- "{current} of {total}": "{total}개 중 {current}"
+ "{current} of {total}": "{total}개 중 {current}",
+ "Code": "코드",
+ "Output": "출력",
+ "Error": "오류",
+ "Running…": "실행 중…"
 }

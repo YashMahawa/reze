@@ -800,5 +800,9 @@
  "Notes": "Notities",
  "Tools": "Hulpmiddelen",
  "App": "App",
- "{current} of {total}": "{current} van {total}"
+ "{current} of {total}": "{current} van {total}",
+ "Code": "Code",
+ "Output": "Uitvoer",
+ "Error": "Fout",
+ "Running…": "Wordt uitgevoerd…"
 }

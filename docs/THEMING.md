@@ -82,7 +82,7 @@ Each variant accepts `colors`, `background` and `artwork`. Colors must be opaque
 | `surface`, `surface-low`, `surface-high` | Reading paper, surrounding chrome/sidebar, raised controls. |
 | `text`, `muted`, `outline` | Shared foreground, secondary text and separators. |
 | `heading`, `link` | Reading headings and links. Visited links remain visually distinct. |
-| `code-bg`, `code-text`, `code-border` | Rendered code blocks. Source syntax highlighting keeps the editor's normal theme. |
+| `code-bg`, `code-text`, `code-border` | Rendered code blocks. Left out, code cards take the tables' colours: `surface-high` for the header, `surface-low` for the body, `outline` between them. Syntax colours are moved just enough to stay readable on the fill. |
 | `callout-tip`, `callout-warning`, `callout-danger`, `callout-info`, `callout-example` | Reader callout accents. Related types share each family: success/check; caution; error/failure; question; abstract/summary. |
 
 ### Independent component styling

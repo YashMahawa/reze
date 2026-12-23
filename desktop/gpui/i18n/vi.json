@@ -800,5 +800,9 @@
  "Notes": "Ghi chú",
  "Tools": "Công cụ",
  "App": "Ứng dụng",
- "{current} of {total}": "{current} trên {total}"
+ "{current} of {total}": "{current} trên {total}",
+ "Code": "Mã",
+ "Output": "Đầu ra",
+ "Error": "Lỗi",
+ "Running…": "Đang chạy…"
 }

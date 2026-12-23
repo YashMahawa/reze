@@ -800,5 +800,9 @@
  "Notes": "Catatan",
  "Tools": "Alat",
  "App": "Aplikasi",
- "{current} of {total}": "{current} dari {total}"
+ "{current} of {total}": "{current} dari {total}",
+ "Code": "Kode",
+ "Output": "Keluaran",
+ "Error": "Kesalahan",
+ "Running…": "Menjalankan…"
 }

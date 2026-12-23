@@ -13,7 +13,7 @@ use std::sync::Arc;
 use gpui::{FontWeight, Hsla, SharedString, TextAlign};
 use smd_document::{Block, BlockKind, Run, RunKind, BOLD, ITALIC, KBD, STRIKE, SUB, SUP};
 
-use crate::page::{Card, CardKind, Cell, EquationTag, Item, ItemKind, Page, Table};
+use crate::page::{Card, CardKind, Cell, CodeShape, EquationTag, Item, ItemKind, Page, Table};
 use crate::palette::Palette;
 use crate::render_cache::{self, FormulaKey, Got, Job};
 use crate::richtext::{BoxContent, Chip, Look, Paragraph, Piece};
@@ -1408,13 +1408,19 @@ fn code_block(builder: &mut Builder, block: &Block) {
             return;
         }
     }
-    let fill = palette.code_bg;
     let card_was = builder.card;
-    builder.page.cards.push(Card { kind: CardKind::Code { fill, border: palette.code_border }, fill, parent: card_was });
+    // A step card is painted in the tables' body colour too, so code on one
+    // takes the page's, or its card would have no edge.
+    let on_step = palette.code_body == palette.surface_low && builder.cx.presenting.is_none() && {
+        let up = |card: usize| builder.page.cards.get(card).and_then(|card| card.parent);
+        std::iter::successors(card_was, |card| up(*card)).any(|card| matches!(builder.page.cards[card].kind, CardKind::StepDeck { .. }))
+    };
+    let fill = if on_step { palette.surface } else { palette.code_body };
+    let shape = CodeShape::Block { open: true, joined: false };
+    builder.page.cards.push(Card { kind: CardKind::Code { fill, ring: palette.code_ring, shape }, fill, parent: card_was });
     builder.card = Some(builder.page.cards.len() - 1);
     let mut look = builder.cx.mono(0.88);
-    look.color = palette.code_text;
-    let dark = palette.dark;
+    look.color = palette.legible_on(palette.code_text, fill);
     let spans = smd_document::syntax::spans(&language, &body);
     let start = builder.page.text.len();
     let mut lines = Vec::new();
@@ -1426,14 +1432,13 @@ fn code_block(builder: &mut Builder, block: &Block) {
     let line_count = body.strip_suffix('\n').unwrap_or(&body).split('\n').count();
     // Short blocks start open, long ones folded (GTK: up to 12 lines).
     let open = (line_count <= 12) != builder.cx.toggled.contains(&(CODE_TOGGLE + number));
+    let has_output = cell.is_some();
+    if let Some(CardKind::Code { shape, .. }) = builder.page.cards.last_mut().map(|card| &mut card.kind) {
+        *shape = CodeShape::Block { open, joined: has_output };
+    }
     {
         // Reze's own fences show by their Reze names (`smd-tree` → `reze-tree`).
-        let mut name = if language.is_empty() {
-            "code".to_owned()
-        } else {
-            let name = language.to_lowercase();
-            name.strip_prefix("smd-").map_or(name.clone(), |rest| format!("reze-{rest}"))
-        };
+        let mut name = language_name(&language);
         // A visual fence that reaches here could not be drawn and shows as
         // its code (GTK marks the chip).
         if crate::visual::kind(&language).is_some() {
@@ -1448,12 +1453,15 @@ fn code_block(builder: &mut Builder, block: &Block) {
             python,
             running: matches!(cell, Some(PyCell::Running)),
             em,
-            accent: palette.primary,
-            text: palette.text,
-            muted: palette.muted,
+            fill: palette.code_head,
+            line: palette.code_line,
+            accent: palette.code_head_accent(),
+            text: palette.code_head_text,
+            muted: palette.code_label,
         };
         let at = builder.page.text.len();
-        builder.item(ItemKind::CodeHead(head), at..at, 1.1 * em, if open { 0.2 * em } else { 0.0 }, 4.0 * builder.cx.zoom);
+        builder.item(ItemKind::CodeHead(head), at..at, 1.1 * em, 0.0, CODE_LEFT * builder.cx.zoom);
+        step_in_right(builder);
     }
     let mut offset = 0usize;
     let body = body.strip_suffix('\n').unwrap_or(&body).to_owned();
@@ -1469,12 +1477,8 @@ fn code_block(builder: &mut Builder, block: &Block) {
                 pieces.push(builder.text_piece(&body[at..s], look.clone(), None));
             }
             let mut colored = look.clone();
-            let hex = smd_document::syntax::rgb(smd_document::syntax::color(kind, dark));
-            colored.color = gpui::rgb(u32::from(hex[0]) << 16 | u32::from(hex[1]) << 8 | u32::from(hex[2])).into();
-            if kind == smd_document::syntax::Kind::Comment {
-                colored.italic = true;
-                colored.color = palette.muted;
-            }
+            colored.color = palette.syntax(kind, on_step);
+            colored.italic = kind == smd_document::syntax::Kind::Comment;
             pieces.push(builder.text_piece(&body[s..e], colored, None));
             at = e;
         }
@@ -1483,23 +1487,115 @@ fn code_block(builder: &mut Builder, block: &Block) {
         }
         builder.newline();
         let mut paragraph = para(pieces, 1.5, look.size);
-        // GTK's `CODE_HANG`: wrapped rows step in under their line.
-        paragraph.indent = 20.0 * builder.cx.zoom;
+        paragraph.indent = code_hang(line, look.size);
         lines.push(paragraph);
         offset = line_end + 1;
     }
     let end = builder.page.text.len();
-    let has_output = cell.is_some();
     if open {
         let k = builder.cx.zoom;
-        builder.item(ItemKind::Text(lines), start..end, 0.2 * em, if has_output { 0.4 * em } else { 1.1 * em }, 4.0 * k);
+        builder.item(ItemKind::Text(lines), start..end, 0.65 * em, 1.1 * em, CODE_LEFT * k);
+        step_in_right(builder);
     } else if let Some(last) = builder.page.items.last_mut() {
-        last.below = if has_output { 0.4 * em } else { 1.1 * em };
+        last.below = 1.1 * em;
     }
     if let Some(cell) = cell {
+        builder.card = card_was;
         cell_output(builder, number, &cell, &look);
     }
     builder.card = card_was;
+}
+
+/// What `Builder::item` adds inside a card is a callout's inset; code sits
+/// `CODE_PAD` in, so its card lines up with the text around it.
+const CODE_LEFT: f32 = crate::page::CODE_PAD - crate::page::CALLOUT_INSET;
+
+/// The same on the right, for the item just added.
+fn step_in_right(builder: &mut Builder) {
+    let k = builder.cx.zoom;
+    if let Some(item) = builder.page.items.last_mut() {
+        item.right += (crate::page::CODE_PAD - 8.0) * k;
+    }
+}
+
+/// Where a code line's wrapped rows start: two characters inside the line's
+/// own indentation (JetBrains Mono's are .6em wide). Deep nesting stops
+/// pushing at 24 characters, so narrow columns keep room for words.
+pub(crate) fn code_hang(line: &str, size: f32) -> f32 {
+    let depth: usize = line.chars().take_while(|c| matches!(c, ' ' | '\t')).map(|c| if c == '\t' { 4 } else { 1 }).sum();
+    (depth.min(24) + 2) as f32 * 0.6 * size
+}
+
+/// A fence's language as its header names it. One not known here shows as
+/// written, and Reze's own fences by their Reze names (`smd-tree` →
+/// `reze-tree`).
+fn language_name(language: &str) -> String {
+    let lower = language.to_lowercase();
+    let known = match lower.as_str() {
+        "" => crate::i18n::tr("Code"),
+        "py" | "python" | "python3" => "Python",
+        "sh" | "shell" | "console" => "Shell",
+        "bash" => "Bash",
+        "zsh" => "Zsh",
+        "fish" => "Fish",
+        "ps1" | "powershell" => "PowerShell",
+        "js" | "javascript" | "mjs" => "JavaScript",
+        "ts" | "typescript" => "TypeScript",
+        "jsx" => "JSX",
+        "tsx" => "TSX",
+        "rs" | "rust" => "Rust",
+        "c" => "C",
+        "h" | "cc" | "cpp" | "c++" | "cxx" | "hpp" => "C++",
+        "cs" | "csharp" | "c#" => "C#",
+        "java" => "Java",
+        "kt" | "kotlin" => "Kotlin",
+        "swift" => "Swift",
+        "go" | "golang" => "Go",
+        "rb" | "ruby" => "Ruby",
+        "php" => "PHP",
+        "html" => "HTML",
+        "css" => "CSS",
+        "scss" => "SCSS",
+        "json" | "jsonc" => "JSON",
+        "yaml" | "yml" => "YAML",
+        "toml" => "TOML",
+        "ini" => "INI",
+        "xml" => "XML",
+        "csv" => "CSV",
+        "sql" => "SQL",
+        "md" | "markdown" => "Markdown",
+        "tex" | "latex" => "LaTeX",
+        "typst" | "typ" => "Typst",
+        "r" => "R",
+        "jl" | "julia" => "Julia",
+        "m" | "matlab" => "MATLAB",
+        "lua" => "Lua",
+        "dart" => "Dart",
+        "scala" => "Scala",
+        "hs" | "haskell" => "Haskell",
+        "pl" | "perl" => "Perl",
+        "zig" => "Zig",
+        "nix" => "Nix",
+        "diff" | "patch" => "Diff",
+        "dockerfile" | "docker" => "Dockerfile",
+        "make" | "makefile" => "Makefile",
+        "graphql" => "GraphQL",
+        "asm" | "assembly" => "Assembly",
+        "txt" | "text" | "plaintext" => "Text",
+        _ => return lower.strip_prefix("smd-").map_or_else(|| language.to_owned(), |rest| format!("reze-{rest}")),
+    };
+    known.to_owned()
+}
+
+#[test]
+fn code_names_and_wrapped_rows() {
+    assert_eq!(language_name("py"), "Python");
+    assert_eq!(language_name("C++"), "C++");
+    assert_eq!(language_name("Brainfuck"), "Brainfuck");
+    assert_eq!(language_name("smd-tree"), "reze-tree");
+    assert_eq!(code_hang("x", 10.0), 12.0);
+    assert_eq!(code_hang("    return x", 10.0), 36.0);
+    assert_eq!(code_hang(&" ".repeat(90), 10.0), code_hang(&" ".repeat(24), 10.0));
 }
 
 /// Render a single inactive Live widget through the same builder as Read.
@@ -1677,7 +1773,12 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     builder.item(ItemKind::StepNav(nav), builder.page.text.len()..builder.page.text.len(), 0.15 * em, 0.2 * em, 0.0);
     for item in &mut builder.page.items[first_item..] {
-        if item.card != card {
+        let code = item.card.and_then(|at| builder.page.cards.get(at)).is_some_and(|at| at.parent == card && matches!(at.kind, CardKind::Code { .. }));
+        if code {
+            // Its card lines up with the step's text.
+            item.left += 26.0 * k;
+            item.right += 26.0 * k;
+        } else if item.card != card {
             item.left += 22.0 * k;
             item.right = 44.0 * k;
         } else {
@@ -1720,56 +1821,93 @@ fn python_setup_is_offered_only_for_actionable_output() {
 fn cell_output(builder: &mut Builder, number: usize, cell: &PyCell, code_look: &Look) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
-    let error: Hsla = if palette.dark { gpui::rgb(0xffb4ab).into() } else { gpui::rgb(0xba1a1a).into() };
+    let (error_fill, error) = palette.code_error();
+    let wrong = match cell {
+        PyCell::Done(result) => match result.as_ref() {
+            Ok(output) => !output.ok,
+            Err(_) => true,
+        },
+        PyCell::Running => false,
+    };
+    // Its own card, joined under the code's.
+    let card_was = builder.card;
+    let (plain_fill, plain_ink, quiet) = palette.code_output();
+    let fill = if wrong { error_fill } else { plain_fill };
+    builder.page.cards.push(Card { kind: CardKind::Code { fill, ring: palette.code_ring, shape: CodeShape::Output }, fill, parent: card_was });
+    builder.card = Some(builder.page.cards.len() - 1);
     let mut out = code_look.clone();
-    out.color = palette.text;
+    // Printed before an error, on the error's card.
+    out.color = if wrong { palette.legible_on(plain_ink, error_fill) } else { plain_ink };
+    let quiet = palette.legible_on(quiet, fill);
     let mut failed = code_look.clone();
     failed.color = error;
-    let mut texts: Vec<(String, Look)> = Vec::new();
+    // Each part's label, words and look.
+    let mut texts: Vec<(bool, String, Look)> = Vec::new();
     let mut figures: Vec<String> = Vec::new();
     match cell {
         PyCell::Running => {
             let mut look = builder.cx.body();
-            look.color = palette.muted;
+            look.color = quiet;
             look.italic = true;
-            texts.push((crate::i18n::tr("Running…").to_owned(), look));
+            texts.push((false, crate::i18n::tr("Running…").to_owned(), look));
         }
         PyCell::Done(result) => match result.as_ref() {
             Ok(output) => {
                 if !output.stdout.trim_end().is_empty() {
-                    texts.push((output.stdout.trim_end().to_owned(), out.clone()));
+                    texts.push((false, output.stdout.trim_end().to_owned(), out.clone()));
                 }
                 if !output.stderr.trim_end().is_empty() {
-                    texts.push((output.stderr.trim_end().to_owned(), if output.ok { out.clone() } else { failed.clone() }));
+                    texts.push((!output.ok, output.stderr.trim_end().to_owned(), if output.ok { out.clone() } else { failed.clone() }));
                 }
                 figures = output.figures.clone();
                 if texts.is_empty() && figures.is_empty() && output.missing.is_none() {
                     let mut look = builder.cx.body();
-                    look.color = palette.muted;
-                    texts.push((crate::i18n::tr("The cell ran without output.").to_owned(), look));
+                    look.color = quiet;
+                    texts.push((false, crate::i18n::tr("The cell ran without output.").to_owned(), look));
                 }
             }
             Err(reason) => {
                 let mut look = builder.cx.body();
                 look.color = error;
                 let message = reason.clone();
-                texts.push((message, look));
+                texts.push((true, message, look));
             }
         },
     }
-    for (text, look) in texts {
+    let part = |builder: &mut Builder, failed: bool| {
+        let mut look = builder.cx.body();
+        look.size = 0.9 * em;
+        look.weight = gpui::FontWeight(500.0);
+        look.color = if failed { error } else { quiet };
+        let label = crate::i18n::tr(if failed { "Error" } else { "Output" });
+        let piece = builder.text_piece(label, look.clone(), None);
+        let source = piece.source();
+        builder.newline();
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.3, look.size)]), source, 0.5 * em, 0.0, CODE_LEFT * builder.cx.zoom);
+        step_in_right(builder);
+    };
+    if texts.is_empty() {
+        part(builder, wrong);
+    }
+    let mut labelled = None;
+    for (failed, text, look) in texts {
+        if labelled != Some(failed) {
+            part(builder, failed);
+            labelled = Some(failed);
+        }
         let start = builder.page.text.len();
         let mut lines = Vec::new();
         for line in text.split('\n').take(2000) {
             let piece = builder.text_piece(line, look.clone(), None);
             builder.newline();
             let mut paragraph = para(vec![piece], 1.45, look.size);
-            paragraph.indent = 16.0 * builder.cx.zoom;
+            paragraph.indent = code_hang(line, look.size);
             lines.push(paragraph);
         }
         let end = builder.page.text.len();
         let k = builder.cx.zoom;
-        builder.item(ItemKind::Text(lines), start..end, 0.3 * em, 0.3 * em, 4.0 * k);
+        builder.item(ItemKind::Text(lines), start..end, 0.3 * em, 0.3 * em, CODE_LEFT * k);
+        step_in_right(builder);
     }
     if let Some(package) = cell.setup() {
         let label = if package.is_empty() {
@@ -1783,19 +1921,22 @@ fn cell_output(builder: &mut Builder, number: usize, cell: &PyCell, code_look: &
         let source = piece.source();
         builder.newline();
         let k = builder.cx.zoom;
-        builder.item(ItemKind::Text(vec![para(vec![piece], 1.5, look.size)]), source, 0.2 * em, 0.4 * em, 16.0 * k);
+        builder.item(ItemKind::Text(vec![para(vec![piece], 1.5, look.size)]), source, 0.2 * em, 0.4 * em, CODE_LEFT * k);
+        step_in_right(builder);
     }
     for svg in figures {
         if let Some((content, natural)) = builder.cx.figure("svg", &svg, 680.0) {
             let source = builder.push_text("Figure\n");
             let view = builder.cx.viewable.take();
             let frame = framed(builder.cx.palette, (natural.0 / builder.cx.zoom, natural.1 / builder.cx.zoom));
-            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, source, 0.6 * em, 0.6 * em, 0.0);
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, source, 0.6 * em, 0.6 * em, CODE_LEFT * builder.cx.zoom);
+            step_in_right(builder);
         }
     }
     if let Some(last) = builder.page.items.last_mut() {
         last.below = 1.1 * em;
     }
+    builder.card = card_was;
 }
 
 fn table(builder: &mut Builder, rows: &[Block]) {
@@ -2334,10 +2475,10 @@ fn nested_cards_and_quotes_step_in_within_their_parent() {
     let card = |kind: CardKind, parent: Option<usize>| Card { kind, fill: ink, parent };
     let cards = vec![
         card(CardKind::Callout { accent: ink, icon: None, icon_size: 0.0, tight: false }, None),
-        card(CardKind::Code { fill: ink, border: ink }, Some(0)),
+        card(CardKind::Code { fill: ink, ring: None, shape: CodeShape::Plain }, Some(0)),
         card(CardKind::StepDeck { fill: ink, border: ink }, None),
         card(CardKind::Quote { accent: ink }, Some(2)),
-        card(CardKind::Code { fill: ink, border: ink }, Some(3)),
+        card(CardKind::Code { fill: ink, ring: None, shape: CodeShape::Plain }, Some(3)),
     ];
     assert_eq!(card_nesting(&cards, 0), 0);
     assert_eq!(card_nesting(&cards, 1), 1, "a code well in a callout");
@@ -2358,7 +2499,7 @@ fn nested_cards_and_quotes_step_in_within_their_parent() {
     let (body, code) = (find("Body text"), find("code"));
     let code_card = code.card.expect("code has its well");
     assert_eq!(page.cards[code_card].parent, body.card, "the well sits in the callout");
-    assert!(code.left > body.left + 22.0 && code.right >= body.right + crate::page::CARD_PAD, "{} {} {} {}", code.left, body.left, code.right, body.right);
+    assert!(code.left >= body.left + crate::page::CODE_PAD && code.right >= body.right + crate::page::CARD_PAD, "{} {} {} {}", code.left, body.left, code.right, body.right);
     assert_eq!(find("Inner quote").left, find("Outer quote").left + 20.0);
 }
 

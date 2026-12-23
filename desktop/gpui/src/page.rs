@@ -18,8 +18,8 @@ pub enum CardKind {
     Callout { accent: Hsla, icon: Option<&'static str>, icon_size: f32, tight: bool },
     /// A plain quote, drawn as a muted callout without an icon.
     Quote { accent: Hsla },
-    /// A code block's well.
-    Code { fill: Hsla, border: Hsla },
+    /// A code block's card, or its output's. `ring`: a theme's own border.
+    Code { fill: Hsla, ring: Option<Hsla>, shape: CodeShape },
     /// The properties (front matter) card.
     Properties { fill: Hsla, border: Hsla },
     /// A step deck (`smd-steps`) slide card.
@@ -187,9 +187,9 @@ pub struct StepHeadPlaced {
     pub(crate) edit: Option<(f32, f32, f32, f32)>,
 }
 
-/// GTK's code header (`.code-header`): a caret in a tonal circle, the
-/// language as a tonal monospace chip, the line count, and round Run (a
-/// Python cell) and Copy buttons. The caret row folds the block.
+/// A code card's header: the language as a quiet label with its fold caret
+/// (and, folded, the line count), then Run (a Python cell) and Copy as one
+/// joined pair. The label and the caret fold the block.
 #[derive(Clone)]
 pub struct CodeHead {
     pub number: usize,
@@ -200,6 +200,9 @@ pub struct CodeHead {
     pub running: bool,
     /// The reading text size the header is sized from.
     pub em: f32,
+    /// The header's band and the line under it, as a table's header row.
+    pub fill: Hsla,
+    pub line: Hsla,
     pub accent: Hsla,
     pub text: Hsla,
     pub muted: Hsla,
@@ -207,10 +210,11 @@ pub struct CodeHead {
 
 pub struct CodeHeadPlaced {
     pub(crate) language: gpui::ShapedLine,
-    pub(crate) lines: gpui::ShapedLine,
+    pub(crate) language_x: f32,
+    /// The line count and its place: folded, and only where there is room.
+    pub(crate) lines: Option<(gpui::ShapedLine, f32)>,
+    /// The caret's round target.
     pub(crate) well: (f32, f32, f32, f32),
-    pub(crate) chip: (f32, f32, f32, f32),
-    pub(crate) count_x: f32,
     pub(crate) run: Option<(f32, f32, f32, f32)>,
     pub(crate) copy: (f32, f32, f32, f32),
 }
@@ -226,7 +230,35 @@ pub enum CodeHit {
 }
 
 pub fn code_head_height(em: f32) -> f32 {
-    2.5 * em
+    2.4 * em
+}
+
+/// How a code card meets its neighbours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CodeShape {
+    /// Live's: the bare lines, fences and all.
+    Plain,
+    /// Read's: a header band on top, the code under it when `open`, and an
+    /// output card right below when `joined`.
+    Block { open: bool, joined: bool },
+    /// A cell's output, joined to the code card above it.
+    Output,
+}
+
+/// The corner where two joined cards or buttons meet, and the gap there.
+pub(crate) const JOINED_RADIUS: f32 = 4.5;
+const JOINED_GAP: f32 = 3.0;
+
+impl CodeShape {
+    /// The card's top and bottom corners: a table's, small where joined.
+    pub(crate) fn corners(self, k: f32) -> (f32, f32) {
+        let (outer, inner) = (TABLE_RADIUS * k, JOINED_RADIUS * k);
+        match self {
+            Self::Block { joined: true, .. } => (outer, inner),
+            Self::Output => (inner, outer),
+            _ => (outer, outer),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -775,6 +807,8 @@ pub const CARD_PAD: f32 = 16.0;
 /// How far a callout's or quote's text sits inside its box (GTK's 24 px
 /// margin), so the box lines up with the reading column.
 pub const CALLOUT_INSET: f32 = 24.0;
+/// The same for code, on both sides, and the room below it.
+pub const CODE_PAD: f32 = 24.0;
 
 /// A card's padding above and below its content: GTK's `close_callout`
 /// (13 and 14 px, plus the callout's last child's .3em), else `CARD_PAD`.
@@ -784,6 +818,9 @@ pub fn card_pads(kind: &CardKind, k: f32) -> (f32, f32) {
         CardKind::Callout { tight: true, .. } => (13.0 * k, 6.0 * k),
         CardKind::Callout { icon_size, .. } => (13.0 * k, 14.0 * k + 0.3 * icon_size / (1.15 * 0.89)),
         CardKind::Quote { .. } => (13.0 * k, 14.0 * k),
+        // The header band is the card's own top.
+        CardKind::Code { shape: CodeShape::Block { open, .. }, .. } => (0.0, if *open { 20.0 * k } else { 0.0 }),
+        CardKind::Code { shape: CodeShape::Output, .. } => (12.0 * k, 18.0 * k),
         _ => (CARD_PAD * k, CARD_PAD * k),
     }
 }
@@ -857,6 +894,9 @@ impl Page {
             if opens || closes {
                 gap = gap.max(12.0 * k);
             }
+            if opens && item.card.is_some_and(|card| matches!(self.cards[card].kind, CardKind::Code { shape: CodeShape::Output, .. })) {
+                gap = JOINED_GAP * k;
+            }
             if closes {
                 if let Some(prev) = previous_card {
                     y += card_pads(&self.cards[prev].kind, k).1;
@@ -870,6 +910,12 @@ impl Page {
             y += gap;
             if opens {
                 y += item.card.map_or(CARD_PAD * k, |card| card_pads(&self.cards[card].kind, k).0);
+                // A card that starts with another opens above both.
+                if let Some(parent) = item.card.and_then(|card| self.cards[card].parent) {
+                    if previous_card != Some(parent) && !is_child_of(previous_card, Some(parent)) {
+                        y += card_pads(&self.cards[parent].kind, k).0;
+                    }
+                }
             }
             let x = item.left;
             let inner = (width - item.left - item.right).max(40.0 * k);
@@ -932,17 +978,32 @@ impl Page {
         for (card, span) in bounds.into_iter().enumerate() {
             let Some((first, last, min_left, min_right)) = span else { continue };
             let (pad_top, pad_bottom) = card_pads(&self.cards[card].kind, k);
-            let top = out.items[first].y - pad_top;
-            let bottom = out.items[last].y + out.items[last].height + pad_bottom;
-            let side = match self.cards[card].kind {
-                CardKind::Callout { .. } | CardKind::Quote { .. } => CALLOUT_INSET,
-                _ => CARD_PAD,
+            let top = out.items[first].y - pad_top - self.nested_pads(first, card, k).0;
+            let bottom = out.items[last].y + out.items[last].height + pad_bottom + self.nested_pads(last, card, k).1;
+            let (left_side, right_side) = match self.cards[card].kind {
+                CardKind::Callout { .. } | CardKind::Quote { .. } => (CALLOUT_INSET, CARD_PAD),
+                CardKind::Code { .. } => (CODE_PAD, CODE_PAD),
+                _ => (CARD_PAD, CARD_PAD),
             };
-            let left = (min_left - side * k).max(0.0);
-            let right_margin = (min_right - CARD_PAD * k).max(0.0);
+            let left = (min_left - left_side * k).max(0.0);
+            let right_margin = (min_right - right_side * k).max(0.0);
             out.cards.push((card, left, top, (width - left - right_margin).max(0.0), bottom - top));
         }
         out
+    }
+
+    /// The padding, above and below, of the cards between an item and the
+    /// `card` that holds them: a callout ends below the code it ends with.
+    fn nested_pads(&self, item: usize, card: usize, k: f32) -> (f32, f32) {
+        let mut pads = (0.0, 0.0);
+        let mut cursor = self.items[item].card;
+        for _ in 0..self.cards.len() {
+            let Some(inner) = cursor.filter(|inner| *inner != card) else { break };
+            let (top, bottom) = card_pads(&self.cards[inner].kind, k);
+            pads = (pads.0 + top, pads.1 + bottom);
+            cursor = self.cards[inner].parent;
+        }
+        pads
     }
 
     /// Whether `item` may be shaped later: words and headers, not pictures
@@ -1163,27 +1224,44 @@ fn layout_step_head(head: &StepHead, width: f32, k: f32, window: &mut Window) ->
 fn layout_code_head(head: &CodeHead, width: f32, k: f32, window: &mut Window) -> CodeHeadPlaced {
     let fs = 0.9 * head.em;
     let height = code_head_height(head.em);
-    let shape = |text: SharedString, family: &'static str, weight: f32, color: Hsla| {
-        let font = gpui::Font { family: family.into(), features: Default::default(), fallbacks: None, weight: gpui::FontWeight(weight), style: gpui::FontStyle::Normal };
+    let shape = |text: SharedString, weight: f32, color: Hsla| {
+        let font = gpui::Font { family: crate::fonts::READING.into(), features: Default::default(), fallbacks: None, weight: gpui::FontWeight(weight), style: gpui::FontStyle::Normal };
         let run = gpui::TextRun { len: text.len(), font, color, background_color: None, underline: None, strikethrough: None };
         window.text_system().shape_line(text, px(fs), &[run], None)
     };
-    let language = shape(head.language.clone(), crate::fonts::MONO, 700.0, head.accent);
-    let lines = shape(head.lines.clone(), crate::fonts::READING, 500.0, head.muted);
+    let em = head.em;
     let mid = height / 2.0;
-    let start = 0.3 * head.em + 0.15 * fs;
-    let well_d = 1.75 * fs;
-    let well = (start, mid - well_d / 2.0, well_d, well_d);
-    let chip_h = 1.6 * fs;
-    let chip_w = f32::from(language.width) + 1.4 * fs;
-    let chip = (well.0 + well_d + 10.0 * k, mid - chip_h / 2.0, chip_w, chip_h);
-    let count_x = chip.0 + chip_w + 10.0 * k;
-    let button = 2.1 * fs;
-    let copy = (width - 0.3 * head.em - button, mid - button / 2.0, button, button);
-    let run = head.python.then(|| (copy.0 - 8.0 * k - button, copy.1, button, button));
+    // The buttons end near the card's own edge, past the code's.
+    let (button_w, button_h) = (1.95 * em, 1.75 * em);
+    let copy = (width + CODE_PAD * k - (height - button_h) / 2.0 - button_w, mid - button_h / 2.0, button_w, button_h);
+    let run = head.python.then(|| (copy.0 - JOINED_GAP * k - button_w, copy.1, button_w, button_h));
+    let caret = 1.6 * fs;
+    let room = run.unwrap_or(copy).0 - 0.4 * em - caret;
+    let mut language = shape(head.language.clone(), 500.0, head.muted);
+    if f32::from(language.width) > room {
+        // A long name keeps its start beside the buttons.
+        let mut kept: Vec<char> = head.language.chars().collect();
+        while kept.len() > 1 && f32::from(language.width) > room {
+            kept.pop();
+            language = shape(format!("{}…", kept.iter().collect::<String>()).into(), 500.0, head.muted);
+        }
+    }
+    let mut end = f32::from(language.width);
+    let lines = (!head.open).then(|| shape(head.lines.clone(), 400.0, head.muted)).filter(|lines| end + 0.6 * em + f32::from(lines.width) <= room);
+    let lines = lines.map(|lines| {
+        let x = end + 0.6 * em;
+        end = x + f32::from(lines.width);
+        (lines, x)
+    });
+    let well = (end + 0.05 * em, mid - caret / 2.0, caret, caret);
     let mirror = |r: (f32, f32, f32, f32)| if crate::i18n::rtl() { (width - r.0 - r.2, r.1, r.2, r.3) } else { r };
-    let count_x = if crate::i18n::rtl() { width - count_x - f32::from(lines.width) } else { count_x };
-    CodeHeadPlaced { language, lines, well: mirror(well), chip: mirror(chip), count_x, run: run.map(mirror), copy: mirror(copy) }
+    let flip = |x: f32, line: &gpui::ShapedLine| if crate::i18n::rtl() { width - x - f32::from(line.width) } else { x };
+    let language_x = flip(0.0, &language);
+    let lines = lines.map(|(line, x)| {
+        let x = flip(x, &line);
+        (line, x)
+    });
+    CodeHeadPlaced { language, language_x, lines, well: mirror(well), run: run.map(mirror), copy: mirror(copy) }
 }
 
 fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> StepNavPlaced {
@@ -1569,9 +1647,9 @@ impl PageLayout {
         if head.run.is_some_and(inside) {
             return Some(CodeHit::Run(spec.number));
         }
-        // The summary: from the caret to the end of the line count.
-        let (left, right) = (head.well.0.min(head.count_x), (head.chip.0 + head.chip.2).max(head.count_x + f32::from(head.lines.width)));
-        (at.x >= placed.x + left - 4.0 && at.x <= placed.x + right + 8.0).then_some(CodeHit::Fold(spec.number))
+        // The summary: from the language to the caret.
+        let (left, right) = (head.language_x.min(head.well.0), (head.language_x + f32::from(head.language.width)).max(head.well.0 + head.well.2));
+        (at.x >= placed.x + left - 8.0 && at.x <= placed.x + right + 8.0).then_some(CodeHit::Fold(spec.number))
     }
 
     /// The step counter under `at`.
@@ -1822,8 +1900,12 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 window.paint_quad(gpui::fill(bounds, card.fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(Hsla { a: 0.3, ..*accent }));
                 paint_callout_bar(bounds, Hsla { a: 0.5, ..*accent }, window);
             }
-            CardKind::Code { fill, border } => {
-                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(14.0)).border_widths(px(1.0)).border_color(*border));
+            CardKind::Code { fill, ring, shape } => {
+                let card = gpui::fill(bounds, *fill).corner_radii(code_corners(*shape, page.k()));
+                window.paint_quad(match ring {
+                    Some(ring) => card.border_widths(px(1.0)).border_color(*ring),
+                    None => card,
+                });
             }
             CardKind::Properties { fill, border } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
@@ -1918,52 +2000,67 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let fs = 0.9 * head.em;
                 let look = wide.code;
                 let folding = look.hover == Some(CodeHit::Fold(head.number));
-                let well = rect(placed_head.well);
-                // Android's header: a strip across the card's top.
-                let pad = CARD_PAD * page.k();
-                // As wide as the card itself.
-                let (left, width) = layout
+                let wash = |alpha: f32| Hsla { a: alpha, ..head.text };
+                let k = page.k();
+                // The band across the card's top, as a table's header row.
+                let (left, width, shape) = layout
                     .cards
                     .iter()
                     .find(|(card, ..)| Some(*card) == item.card)
-                    .map_or((placed.x - pad, placed.width + 2.0 * pad), |&(_, x, _, w, _)| (x, w));
-                let strip = Bounds::new(at(left, placed.y - pad), size(px(width), px(placed.height + pad)));
-                let corner = if head.open { px(0.0) } else { px(14.0) };
-                window.paint_quad(gpui::fill(strip, Hsla { a: 0.05, ..head.text }).corner_radii(gpui::Corners { top_left: px(14.0), top_right: px(14.0), bottom_left: corner, bottom_right: corner }));
+                    .and_then(|&(card, x, _, w, _)| match page.cards[card].kind {
+                        CardKind::Code { shape, .. } => Some((x, w, shape)),
+                        _ => None,
+                    })
+                    .unwrap_or((placed.x, placed.width, CodeShape::Plain));
+                let ring = item.card.is_some_and(|card| matches!(page.cards[card].kind, CardKind::Code { ring: Some(_), .. }));
+                // Inside the theme's own border, where it has one.
+                let inset = if ring { 1.0 } else { 0.0 };
+                let mut corners = code_corners(shape, k);
+                if head.open {
+                    (corners.bottom_left, corners.bottom_right) = (px(0.0), px(0.0));
+                }
+                let band = Bounds::new(at(left + inset, placed.y + inset), size(px(width - 2.0 * inset), px(placed.height - if head.open { inset } else { 2.0 * inset })));
+                window.paint_quad(gpui::fill(band, head.fill).corner_radii(corners));
+                if head.open {
+                    window.paint_quad(gpui::fill(Bounds::new(point(band.origin.x, band.bottom()), size(band.size.width, px(k.max(1.0)))), head.line));
+                }
+                let well = rect(placed_head.well);
                 if folding {
-                    window.paint_quad(gpui::fill(well, Hsla { a: 0.14, ..head.accent }).corner_radii(px(placed_head.well.2 / 2.0)));
+                    window.paint_quad(gpui::fill(well, wash(0.08)).corner_radii(px(placed_head.well.2 / 2.0)));
                 }
                 let caret = 1.25 * fs;
                 let glyph = Bounds::new(point(well.origin.x + (well.size.width - px(caret)) / 2.0, well.origin.y + (well.size.height - px(caret)) / 2.0), size(px(caret), px(caret)));
                 // Folded, the caret points along the line (towards the text's end).
                 let caret_icon = if head.open { "icons/CaretDown.svg" } else if crate::i18n::rtl() { "icons/CaretLeft.svg" } else { "icons/CaretRight.svg" };
-                let _ = window.paint_svg(glyph, caret_icon.into(), None, gpui::TransformationMatrix::unit(), head.text, cx);
-                let chip = rect(placed_head.chip);
+                let _ = window.paint_svg(glyph, caret_icon.into(), None, gpui::TransformationMatrix::unit(), if folding { head.text } else { head.muted }, cx);
                 let line_height = px(fs * 1.3);
-                let text_y = chip.origin.y + (chip.size.height - line_height) / 2.0;
-                let _ = placed_head.language.paint(point(chip.origin.x + px(0.7 * fs), text_y), line_height, gpui::TextAlign::Left, None, window, cx);
-                let _ = placed_head.lines.paint(point(at(placed.x + placed_head.count_x, 0.0).x, text_y), line_height, gpui::TextAlign::Left, None, window, cx);
-                let mut button = |r: (f32, f32, f32, f32), icon: &'static str, fill: Hsla, ink: Hsla, pressed: bool| {
+                let text_y = at(0.0, placed.y + placed.height / 2.0).y - line_height / 2.0;
+                let _ = placed_head.language.paint(point(at(placed.x + placed_head.language_x, 0.0).x, text_y), line_height, gpui::TextAlign::Left, None, window, cx);
+                if let Some((lines, x)) = &placed_head.lines {
+                    let _ = lines.paint(point(at(placed.x + x, 0.0).x, text_y), line_height, gpui::TextAlign::Left, None, window, cx);
+                }
+                let paired = placed_head.run.is_some();
+                // `first`: the pair's left button. Joined sides stay tight.
+                let mut button = |r: (f32, f32, f32, f32), icon: &'static str, first: bool, hover: bool, ink: Hsla| {
                     let b = rect(r);
-                    // Pressed, the circle squares off (GTK's shape morph).
-                    let radius = if pressed { 0.6 * fs } else { r.2 / 2.0 };
-                    window.paint_quad(gpui::fill(b, fill).corner_radii(px(radius)));
-                    let d = r.2 * 0.52;
+                    // Pressed, the round end squares off (GTK's shape morph).
+                    let outer = px(if hover && look.pressed { 0.5 * r.3 * 0.6 } else { r.3 / 2.0 });
+                    let inner = if paired { px(JOINED_RADIUS * k) } else { outer };
+                    let (l, r_) = if first { (outer, inner) } else { (inner, outer) };
+                    let fill = wash(if hover { 0.15 } else { 0.08 });
+                    window.paint_quad(gpui::fill(b, fill).corner_radii(gpui::Corners { top_left: l, bottom_left: l, top_right: r_, bottom_right: r_ }));
+                    let d = 0.97 * head.em;
                     let glyph = Bounds::new(point(b.origin.x + px((r.2 - d) / 2.0), b.origin.y + px((r.3 - d) / 2.0)), size(px(d), px(d)));
-                    let _ = window.paint_svg(glyph, SharedString::from(format!("icons/{icon}.svg")), None, gpui::TransformationMatrix::unit(), ink, cx);
+                    let _ = window.paint_svg(glyph, SharedString::from(icon), None, gpui::TransformationMatrix::unit(), ink, cx);
                 };
+                let rtl = crate::i18n::rtl();
                 let running = look.hover == Some(CodeHit::Run(head.number));
                 if let Some(run) = placed_head.run {
-                    let fill = Hsla { a: if head.running || running { 0.22 } else { 0.12 }, ..head.accent };
-                    button(run, if head.running { "Stop" } else { "PlayArrow" }, fill, head.accent, running && look.pressed);
+                    button(run, if head.running { "icons/Stop.svg" } else { "icons/PlayArrow.svg" }, !rtl, running, head.text);
                 }
                 let copying = look.hover == Some(CodeHit::Copy(head.number));
                 let copied = look.copied == Some(head.number);
-                if copied {
-                    button(placed_head.copy, "Check", head.accent, look.on_accent, copying && look.pressed);
-                } else {
-                    button(placed_head.copy, "ContentCopy", Hsla { a: if copying { 0.16 } else { 0.0 }, ..head.accent }, head.text, copying && look.pressed);
-                }
+                button(placed_head.copy, if copied { "icons/Check.svg" } else { "icons/ContentCopy.svg" }, rtl, copying, if copied { head.accent } else { head.text });
                 if look.tip {
                     if copying {
                         code_tip = Some((crate::i18n::tr(if copied { "Copied" } else { "Copy code" }).into(), rect(placed_head.copy)));
@@ -2271,7 +2368,7 @@ fn nested_card_keeps_parent_step_deck_single_and_behind_child() {
     let mut page = Page::default();
     page.cards = vec![
         Card { kind: CardKind::StepDeck { fill, border }, fill, parent: None },
-        Card { kind: CardKind::Code { fill, border }, fill, parent: Some(0) },
+        Card { kind: CardKind::Code { fill, ring: None, shape: CodeShape::Plain }, fill, parent: Some(0) },
     ];
     let item = |card: usize, left: f32, right: f32| {
         let mut it = Item::new(ItemKind::Rule { color: border }, 0..0);
@@ -2284,6 +2381,12 @@ fn nested_card_keeps_parent_step_deck_single_and_behind_child() {
     let bounds = page.card_spans();
     assert_eq!(bounds[0], Some((0, 2, 22.0, 16.0)));
     assert_eq!(bounds[1], Some((1, 1, 38.0, 32.0)));
+}
+
+/// A code card's corners on screen.
+fn code_corners(shape: CodeShape, k: f32) -> gpui::Corners<Pixels> {
+    let (top, bottom) = shape.corners(k);
+    gpui::Corners { top_left: px(top), top_right: px(top), bottom_left: px(bottom), bottom_right: px(bottom) }
 }
 
 /// GTK's `.callout::before`: a 4 px bar on the box's left edge, 12 px short
@@ -2311,5 +2414,8 @@ fn callouts_and_quotes_take_gtk_padding() {
     assert_eq!(top, 13.0);
     assert!((bottom - (14.0 + 0.3 * em)).abs() < 1e-4);
     assert_eq!(card_pads(&CardKind::Quote { accent: ink }, 1.0), (13.0, 14.0));
-    assert_eq!(card_pads(&CardKind::Code { fill: ink, border: ink }, 1.0), (CARD_PAD, CARD_PAD));
+    let code = |shape| card_pads(&CardKind::Code { fill: ink, ring: None, shape }, 1.0);
+    assert_eq!(code(CodeShape::Plain), (CARD_PAD, CARD_PAD));
+    assert_eq!(code(CodeShape::Block { open: true, joined: false }), (0.0, 20.0));
+    assert_eq!(code(CodeShape::Block { open: false, joined: true }), (0.0, 0.0), "folded, only the header");
 }

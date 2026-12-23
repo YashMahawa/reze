@@ -800,5 +800,9 @@
  "Notes": "ノート",
  "Tools": "ツール",
  "App": "アプリ",
- "{current} of {total}": "{current}/{total}"
+ "{current} of {total}": "{current}/{total}",
+ "Code": "コード",
+ "Output": "出力",
+ "Error": "エラー",
+ "Running…": "実行中…"
 }

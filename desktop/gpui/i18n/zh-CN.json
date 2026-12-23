@@ -800,5 +800,9 @@
  "Notes": "笔记",
  "Tools": "工具",
  "App": "应用",
- "{current} of {total}": "{current}/{total}"
+ "{current} of {total}": "{current}/{total}",
+ "Code": "代码",
+ "Output": "输出",
+ "Error": "错误",
+ "Running…": "正在运行…"
 }

@@ -13,7 +13,7 @@ use std::ops::Range;
 use gpui::{FontWeight, Hsla, SharedString, TextAlign};
 use smd_document::{LiveDecoration, LiveElement, LiveStyle};
 
-use crate::page::{Card, CardKind, Item, ItemKind, Page};
+use crate::page::{Card, CardKind, CodeShape, Item, ItemKind, Page};
 use crate::palette::Palette;
 use crate::read::{self, Context, HEADINGS};
 use crate::richtext::{BoxContent, Look, Paragraph, Piece};
@@ -517,7 +517,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 look.color = source_color(smd_document::syntax::source_ink(palette.dark).code);
             }
             if let Some(kind) = syntax_at(&syntax, from, to) {
-                syntax_look(&mut look, kind, palette);
+                syntax_look(&mut look, kind, flavor, palette);
             } else if quiet_fence {
                 look.color = Palette::alpha(palette.muted, 0.8);
             }
@@ -544,6 +544,15 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             }
         } else if prefix > 0 {
             paragraph.indent = em * 0.55 * text[line.start..line.start + prefix].chars().count() as f32;
+        }
+        if in_code && flavor == Flavor::Live {
+            paragraph.indent = read::code_hang(line_text, em * 0.9);
+            // Its card is the background; only inline code has its own.
+            for piece in &mut paragraph.pieces {
+                if let Piece::Text { look, .. } = piece {
+                    look.background = None;
+                }
+            }
         }
         if let Some(end) = hang_end {
             paragraph.hang = paragraph.pieces.iter().take_while(|piece| piece.source().end <= end).count();
@@ -647,7 +656,7 @@ fn code_wells(page: &mut Page, code: &[Range<usize>], palette: &Palette) {
             Some((block, card, nested)) if block == at => (card, nested),
             _ => {
                 let parent = item.card;
-                page.cards.push(Card { kind: CardKind::Code { fill: palette.code_bg, border: palette.code_border }, fill: palette.code_bg, parent });
+                page.cards.push(Card { kind: CardKind::Code { fill: palette.code_body, ring: palette.code_ring, shape: CodeShape::Plain }, fill: palette.code_body, parent });
                 let card = page.cards.len() - 1;
                 open = Some((at, card, parent.is_some()));
                 (card, parent.is_some())
@@ -660,7 +669,8 @@ fn code_wells(page: &mut Page, code: &[Range<usize>], palette: &Palette) {
             item.left += crate::page::CARD_PAD * k;
             item.right += crate::page::CARD_PAD * k;
         } else {
-            item.left = 4.0 * k;
+            item.left = crate::page::CODE_PAD * k;
+            item.right = crate::page::CODE_PAD * k;
         }
     }
 }
@@ -769,14 +779,11 @@ fn syntax_at(syntax: &[(Range<usize>, smd_document::syntax::Kind)], from: usize,
 
 /// Code colours as GTK's Live and Source tag them (`LiveEditor::colour`):
 /// Read's highlight.js colours, comments quiet and italic.
-fn syntax_look(look: &mut Look, kind: smd_document::syntax::Kind, palette: &Palette) {
+fn syntax_look(look: &mut Look, kind: smd_document::syntax::Kind, flavor: Flavor, palette: &Palette) {
     if kind == smd_document::syntax::Kind::Comment {
         look.italic = true;
-        look.color = if palette.dark { palette.muted } else { gpui::rgb(0x5d6675).into() };
-        return;
     }
-    let [r, g, b] = smd_document::syntax::rgb(smd_document::syntax::color(kind, palette.dark));
-    look.color = gpui::rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).into();
+    look.color = palette.syntax(kind, flavor == Flavor::Source);
 }
 
 fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
@@ -1161,9 +1168,9 @@ fn live_and_source_paint_code_tokens_and_live_quiets_fences() {
         }
         out
     };
-    let mut keyword = Look::new(crate::fonts::MONO, 10.0, palette.text);
-    syntax_look(&mut keyword, smd_document::syntax::Kind::Keyword, &palette);
     for flavor in [Flavor::Live, Flavor::Source] {
+        let mut keyword = Look::new(crate::fonts::MONO, 10.0, palette.text);
+        syntax_look(&mut keyword, smd_document::syntax::Kind::Keyword, flavor, &palette);
         let mut cx = Context::new(&palette, 18.0, 1.0, None);
         let page = build(text, flavor, 0..0, &mut cx);
         let all = pieces(&page);
@@ -1257,6 +1264,8 @@ fn code_wells_follow_the_parser_through_quotes_lists_and_long_fences() {
     };
     assert!(in_well("x = 1"));
     assert!(in_well("inner"));
+    let boxed = |item: &Item| matches!(&item.kind, ItemKind::Text(rows) if rows.iter().flat_map(|row| &row.pieces).any(|piece| matches!(piece, Piece::Text { look, .. } if look.background.is_some())));
+    assert!(!page.items.iter().filter(|item| item.card.is_some_and(|card| matches!(page.cards[card].kind, CardKind::Code { .. }))).any(boxed), "code on its card has no second background");
     assert!(!in_well("After"));
     assert!(!in_well("item"));
     // The quoted block's well sits inside the quote's card.

@@ -42,6 +42,34 @@ fn rect(svg: &mut String, x: f32, y: f32, w: f32, h: f32, fill: Hsla, radius: f3
     let _ = write!(svg, r#"<rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" rx="{radius}" fill="{fill}" fill-opacity="{alpha:.3}"/>"#);
 }
 
+/// A bundled icon `side` big, centred on (`x`, `mid`).
+fn glyph(svg: &mut String, icon: &str, x: f32, mid: f32, side: f32, ink: Hsla) {
+    use gpui::AssetSource;
+    let Ok(Some(bytes)) = crate::assets::Assets.load(icon) else { return };
+    let (fill, alpha) = color(ink);
+    let Ok(body) = std::str::from_utf8(&bytes) else { return };
+    let body = body
+        .replacen("<svg ", &format!(r#"<svg x="{:.1}" y="{:.1}" "#, x - side / 2.0, mid - side / 2.0), 1)
+        .replacen(r#"width="24""#, &format!(r#"width="{side:.1}""#), 1)
+        .replacen(r#"height="24""#, &format!(r#"height="{side:.1}""#), 1)
+        .replace(r##"stroke="#000""##, &format!(r#"stroke="{fill}""#));
+    let _ = write!(svg, r#"<g fill="{fill}" opacity="{alpha:.3}">{body}</g>"#);
+}
+
+/// A box with its own corners: top left, top right, bottom right, bottom left.
+fn slab(svg: &mut String, x: f32, y: f32, w: f32, h: f32, fill: Hsla, corners: [f32; 4]) {
+    let (fill, alpha) = color(fill);
+    let _ = write!(svg, r#"<path d="{}" fill="{fill}" fill-opacity="{alpha:.3}"/>"#, slab_path(x, y, w, h, corners));
+}
+
+fn slab_path(x: f32, y: f32, w: f32, h: f32, corners: [f32; 4]) -> String {
+    let [a, b, c, d] = corners.map(|r| r.min(w / 2.0).min(h / 2.0).max(0.0));
+    format!(
+        "M{:.1} {y:.1}H{:.1}A{b:.1} {b:.1} 0 0 1 {:.1} {:.1}V{:.1}A{c:.1} {c:.1} 0 0 1 {:.1} {:.1}H{:.1}A{d:.1} {d:.1} 0 0 1 {x:.1} {:.1}V{:.1}A{a:.1} {a:.1} 0 0 1 {:.1} {y:.1}Z",
+        x + a, x + w - b, x + w, y + b, y + h - c, x + w - c, y + h, x + d, y + h - d, y + a, x + a
+    )
+}
+
 fn image(svg: &mut String, x: f32, y: f32, w: f32, h: f32, picture: &Arc<RenderImage>) {
     if let Some(url) = data_url(picture) {
         let _ = write!(svg, r#"<image x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" preserveAspectRatio="none" href="{url}"/>"#);
@@ -187,7 +215,15 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="14" fill="none" stroke="{stroke}" stroke-opacity="0.3"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
                 rect(&mut svg, x, *y + 12.0, 4.0, (*h - 24.0).max(1.0), Hsla { a: 0.5, ..*accent }, 2.0);
             }
-            CardKind::Code { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 14.0),
+            CardKind::Code { fill, ring, shape } => {
+                let (top, bottom) = shape.corners(page.k());
+                slab(&mut svg, x, *y, *w, *h, *fill, [top, top, bottom, bottom]);
+                if let Some(ring) = ring {
+                    let (stroke, _) = color(*ring);
+                    let d = slab_path(x + 0.5, *y + 0.5, *w - 1.0, *h - 1.0, [top, top, bottom, bottom]);
+                    let _ = write!(svg, r#"<path d="{d}" fill="none" stroke="{stroke}"/>"#);
+                }
+            }
             CardKind::Properties { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),
             CardKind::StepDeck { fill, border } => {
                 rect(&mut svg, x, *y, *w, *h, *fill, 16.0);
@@ -237,22 +273,6 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 let left = if *w > placed.width { 0.0 } else { (placed.width - w) / 2.0 };
                 image(&mut svg, x + left, placed.y, *w, *h, picture);
             }
-            (Placed::CodeHead(head), ItemKind::CodeHead(spec)) => {
-                let wash = |a: f32| Hsla { a, ..spec.accent };
-                let y = placed.y;
-                let (wx, wy, wd, _) = head.well;
-                rect(&mut svg, x + wx, y + wy, wd, wd, wash(0.14), wd / 2.0);
-                header_text(&mut svg, if spec.open { "▾" } else { "▸" }, x + wx + wd / 2.0, y + wy + wd / 2.0, wd * 0.6, spec.accent);
-                let (cx, cy, cw, ch) = head.chip;
-                rect(&mut svg, x + cx, y + cy, cw, ch, wash(0.12), ch / 2.0);
-                let size = 0.9 * spec.em;
-                header_text(&mut svg, &spec.language, x + cx + cw / 2.0, y + cy + ch / 2.0, size, spec.accent);
-                let count = f32::from(head.lines.width);
-                header_text(&mut svg, &spec.lines, x + head.count_x + count / 2.0, y + cy + ch / 2.0, size, spec.muted);
-                for (bx, by, bw, bh) in head.run.into_iter().chain(std::iter::once(head.copy)) {
-                    rect(&mut svg, x + bx, y + by, bw, bh, wash(0.12), bh / 2.0);
-                }
-            }
             (Placed::Rule, ItemKind::Rule { color: line }) => rect(&mut svg, x, placed.y, placed.width, 1.0, *line, 0.0),
             (Placed::StepHead(row), ItemKind::StepHead(head)) => {
                 let (dx, dy, w, h) = row.pill;
@@ -263,16 +283,35 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 header_text(&mut svg, "▣", x + dx + w / 2.0, placed.y + dy + h / 2.0, head.font_size, head.icon);
             }
             (Placed::CodeHead(row), ItemKind::CodeHead(head)) => {
-                let mid = placed.y + placed.height * 0.5;
-                let (dx, dy, w, h) = row.chip;
-                rect(&mut svg, x + dx, placed.y + dy, w, h, Hsla { a: 0.12, ..head.accent }, h / 2.0);
-                header_text(&mut svg, &row.language.text, x + dx + w / 2.0, mid, row.language.font_size.into(), head.accent);
-                header_text(&mut svg, &row.lines.text, x + row.count_x + f32::from(row.lines.width) / 2.0, mid, row.lines.font_size.into(), head.muted);
-                for (slot, label) in [(Some(row.well), if head.open { "▾" } else { "›" }), (row.run, if head.running { "■" } else { "▶" }), (Some(row.copy), "⧉")] {
-                    if let Some((dx, dy, w, h)) = slot {
-                        rect(&mut svg, x + dx, placed.y + dy, w, h, Hsla { a: 0.1, ..head.accent }, h / 2.0);
-                        header_text(&mut svg, label, x + dx + w / 2.0, mid, head.em * 0.8, head.text);
+                let k = page.k();
+                let card = item.card.and_then(|at| layout.cards.iter().find(|card| card.0 == at)).and_then(|&(at, x, _, w, _)| match page.cards[at].kind {
+                    CardKind::Code { shape, .. } => Some((x + offset, w, shape)),
+                    _ => None,
+                });
+                if let Some((left, w, shape)) = card {
+                    let (top, bottom) = shape.corners(k);
+                    let bottom = if head.open { 0.0 } else { bottom };
+                    slab(&mut svg, left, placed.y, w, placed.height, head.fill, [top, top, bottom, bottom]);
+                    if head.open {
+                        rect(&mut svg, left, placed.y + placed.height, w, k.max(1.0), head.line, 0.0);
                     }
+                }
+                let mid = placed.y + placed.height * 0.5;
+                let size = f32::from(row.language.font_size);
+                header_text(&mut svg, &row.language.text, x + row.language_x + f32::from(row.language.width) / 2.0, mid, size, head.muted);
+                if let Some((lines, at)) = &row.lines {
+                    header_text(&mut svg, &lines.text, x + at + f32::from(lines.width) / 2.0, mid, size, head.muted);
+                }
+                header_text(&mut svg, if head.open { "▾" } else { "▸" }, x + row.well.0 + row.well.2 / 2.0, mid, size, head.muted);
+                let wash = Hsla { a: 0.08, ..head.text };
+                let rtl = crate::i18n::rtl();
+                for (slot, icon, first) in [(row.run, if head.running { "icons/Stop.svg" } else { "icons/PlayArrow.svg" }, !rtl), (Some(row.copy), "icons/ContentCopy.svg", rtl)] {
+                    let Some((dx, dy, w, h)) = slot else { continue };
+                    let outer = h / 2.0;
+                    let inner = if row.run.is_some() { crate::page::JOINED_RADIUS * k } else { outer };
+                    let (l, r) = if first { (outer, inner) } else { (inner, outer) };
+                    slab(&mut svg, x + dx, placed.y + dy, w, h, wash, [l, r, r, l]);
+                    glyph(&mut svg, icon, x + dx + w / 2.0, mid, 0.97 * head.em, head.text);
                 }
             }
             (Placed::StepNav(layout), ItemKind::StepNav(nav)) => {

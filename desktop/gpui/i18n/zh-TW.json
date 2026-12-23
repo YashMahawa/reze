@@ -800,5 +800,9 @@
  "Notes": "筆記",
  "Tools": "工具",
  "App": "應用程式",
- "{current} of {total}": "{current}/{total}"
+ "{current} of {total}": "{current}/{total}",
+ "Code": "程式碼",
+ "Output": "輸出",
+ "Error": "錯誤",
+ "Running…": "正在執行…"
 }

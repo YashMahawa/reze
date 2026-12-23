@@ -800,5 +800,9 @@
  "Notes": "नोट",
  "Tools": "टूल",
  "App": "ऐप",
- "{current} of {total}": "{total} में से {current}"
+ "{current} of {total}": "{total} में से {current}",
+ "Code": "कोड",
+ "Output": "आउटपुट",
+ "Error": "त्रुटि",
+ "Running…": "चल रहा है…"
 }

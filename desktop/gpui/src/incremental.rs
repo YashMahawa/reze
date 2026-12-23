@@ -623,7 +623,7 @@ mod tests {
         let kind = match &card.kind {
             CardKind::Callout { accent, icon, icon_size, tight } => format!("callout {accent:?} {} {icon_size} {tight}", icon.is_some()),
             CardKind::Quote { accent } => format!("quote {accent:?}"),
-            CardKind::Code { fill, border } => format!("code {fill:?} {border:?}"),
+            CardKind::Code { fill, ring, shape } => format!("code {fill:?} {ring:?} {shape:?}"),
             CardKind::Properties { fill, border } => format!("properties {fill:?} {border:?}"),
             CardKind::StepDeck { fill, border } => format!("deck {fill:?} {border:?}"),
         };
@@ -688,7 +688,7 @@ mod tests {
                 ItemKind::Rule { color } => format!("rule {color:?}"),
                 ItemKind::StepNav(nav) => format!("nav {} {} {} {} {} {}", nav.deck, nav.current, nav.count, nav.prev, nav.next, nav.font_size),
                 ItemKind::StepHead(head) => format!("head {} {:?} {} {} {}", head.deck, head.source, head.label, head.font_size, head.overlay),
-                ItemKind::CodeHead(head) => format!("code {} {} {} {} {} {} {}", head.number, head.language, head.lines, head.open, head.python, head.running, head.em),
+                ItemKind::CodeHead(head) => format!("code {} {} {} {} {} {} {} {:?} {:?} {:?} {:?}", head.number, head.language, head.lines, head.open, head.python, head.running, head.em, head.fill, head.line, head.text, head.muted),
             };
             out.push(format!(
                 "{:?} above {} below {} left {} right {} card [{}] underline {:?} anchor {:?} scrolls {} :: {kind}",

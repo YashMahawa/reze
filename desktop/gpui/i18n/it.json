@@ -800,5 +800,9 @@
  "Notes": "Note",
  "Tools": "Strumenti",
  "App": "App",
- "{current} of {total}": "{current} di {total}"
+ "{current} of {total}": "{current} di {total}",
+ "Code": "Codice",
+ "Output": "Output",
+ "Error": "Errore",
+ "Running…": "In esecuzione…"
 }

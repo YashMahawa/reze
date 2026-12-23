@@ -800,5 +800,9 @@
  "Notes": "Заметки",
  "Tools": "Инструменты",
  "App": "Приложение",
- "{current} of {total}": "{current} из {total}"
+ "{current} of {total}": "{current} из {total}",
+ "Code": "Код",
+ "Output": "Вывод",
+ "Error": "Ошибка",
+ "Running…": "Выполняется…"
 }

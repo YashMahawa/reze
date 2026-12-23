@@ -800,5 +800,9 @@
  "Notes": "الملاحظات",
  "Tools": "الأدوات",
  "App": "التطبيق",
- "{current} of {total}": "{current} من {total}"
+ "{current} of {total}": "{current} من {total}",
+ "Code": "كود",
+ "Output": "الناتج",
+ "Error": "خطأ",
+ "Running…": "جارٍ التشغيل…"
 }

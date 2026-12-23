@@ -30,7 +30,21 @@ pub struct Palette {
     pub link: Hsla,
     pub code_bg: Hsla,
     pub code_text: Hsla,
-    pub code_border: Hsla,
+    /// Code cards take the tables' colours, so the two read as one family:
+    /// `code_head` is the header row, `code_body` the rows under it and
+    /// `code_line` the line between. A theme's own code roles win.
+    pub code_body: Hsla,
+    pub code_head: Hsla,
+    pub code_line: Hsla,
+    /// A theme's own `code-border`, drawn round the card.
+    pub code_ring: Option<Hsla>,
+    /// The header's icons, and its quieter language and line count.
+    pub code_head_text: Hsla,
+    pub code_label: Hsla,
+    /// Syntax colours by `syntax::KINDS`, readable on `code_body`, and the
+    /// same for Source's plain page.
+    syntax: [Hsla; 7],
+    source_syntax: [Hsla; 7],
     pub selection: Hsla,
     pub find: Hsla,
     /// The page's background pattern, when the palette has one.
@@ -105,7 +119,14 @@ impl Palette {
             link: role("link").map(color).unwrap_or(primary),
             code_bg,
             code_text: role("code-text").map(color).unwrap_or(text),
-            code_border: role("code-border").map(color).unwrap_or(surface_high),
+            code_body: surface,
+            code_head: surface,
+            code_line: surface,
+            code_ring: None,
+            code_head_text: text,
+            code_label: text,
+            syntax: [text; 7],
+            source_syntax: [text; 7],
             selection,
             find,
             pattern,
@@ -115,7 +136,75 @@ impl Palette {
             palette.soften(value);
         }
         palette.separate();
+        palette.settle_code(value);
         palette
+    }
+
+    /// The code cards' colours, from the ones the tables paint with
+    /// (`read::table`) or the theme's own, and inks that read on them.
+    fn settle_code(&mut self, value: &Value) {
+        let colors = &theme::variant(value, self.scheme)["colors"];
+        // Only an imported theme's: the built-in palettes' own code fills
+        // would leave their code a different shade from their tables.
+        let custom = value["theme"]["variants"].is_object();
+        let own = |name: &str| colors[name].as_str().filter(|_| custom).and_then(crate::seed::seed_of).map(color);
+        self.code_body = own("code-bg").unwrap_or(self.surface_low);
+        self.code_text = legible(self.code_text, self.code_body, TEXT_CONTRAST);
+        self.code_head = own("code-header-bg").unwrap_or_else(|| match own("code-bg") {
+            Some(body) => body.blend(Self::alpha(self.code_text, 0.07)),
+            None => self.surface_high,
+        });
+        self.code_ring = own("code-border");
+        self.code_line = self.code_ring.unwrap_or(Self::alpha(self.outline, 0.8));
+        self.code_head_text = legible(own("code-header-text").unwrap_or(self.text), self.code_head, TEXT_CONTRAST);
+        self.code_label = legible(own("code-header-text").unwrap_or(self.muted), self.code_head, TEXT_CONTRAST);
+        self.syntax = self.syntax_on(self.code_body);
+        self.source_syntax = self.syntax_on(self.surface);
+    }
+
+    /// The syntax colours for a dark or light `ground`, each moved just far
+    /// enough from it to be read comfortably. Comments keep the theme's tint.
+    fn syntax_on(&self, ground: Hsla) -> [Hsla; 7] {
+        use smd_document::syntax::{self, Kind};
+        let dark = !is_light(ground);
+        syntax::KINDS.map(|kind| {
+            let ink = if kind == Kind::Comment {
+                self.muted
+            } else {
+                let [r, g, b] = syntax::rgb(syntax::color(kind, dark));
+                color(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b))
+            };
+            legible(ink, ground, TEXT_CONTRAST)
+        })
+    }
+
+    /// A syntax colour on a code card, or (`page`) on the bare page.
+    pub fn syntax(&self, kind: smd_document::syntax::Kind, page: bool) -> Hsla {
+        let at = smd_document::syntax::KINDS.iter().position(|known| *known == kind).unwrap_or(0);
+        if page { self.source_syntax[at] } else { self.syntax[at] }
+    }
+
+    pub fn legible_on(&self, ink: Hsla, ground: Hsla) -> Hsla {
+        legible(ink, ground, TEXT_CONTRAST)
+    }
+
+    /// The header's Copied check.
+    pub fn code_head_accent(&self) -> Hsla {
+        legible(self.primary, self.code_head, 3.0)
+    }
+
+    /// A cell's output card (between the code's two fills), its words and
+    /// its quieter label.
+    pub fn code_output(&self) -> (Hsla, Hsla, Hsla) {
+        let fill = self.code_body.blend(Self::alpha(self.code_head, 0.5));
+        (fill, legible(self.code_text, fill, TEXT_CONTRAST), legible(self.muted, fill, TEXT_CONTRAST))
+    }
+
+    /// A failed cell's card and its words.
+    pub fn code_error(&self) -> (Hsla, Hsla) {
+        let red = color(if is_light(self.code_body) { 0xba1a1a } else { 0xffb4ab });
+        let fill = self.code_body.blend(Self::alpha(red, 0.12));
+        (fill, legible(red, fill, TEXT_CONTRAST))
     }
 
     /// Light pages without glare: ink a step off black, a pattern that can
@@ -129,7 +218,6 @@ impl Palette {
             self.surface_high = color(0xe6d6ca);
             self.outline = color(0xd3c1b6);
             self.code_bg = color(0xece1d8);
-            self.code_border = color(0xdccbc0);
             self.secondary_container = color(0xf3d3cb);
             self.selection = Self::alpha(self.primary, selection_alpha(self.surface, self.primary, self.text));
         } else if !custom && self.surface.l > 0.94 {
@@ -141,7 +229,6 @@ impl Palette {
             self.surface_low = shade(self.surface_low, 0.6, 0.03);
             self.surface_high = shade(deep, 0.0, 0.05);
             self.code_bg = shade(paper, 0.75, 0.025);
-            self.code_border = shade(deep, 0.0, 0.09);
             self.selection = Self::alpha(self.primary, selection_alpha(self.surface, self.primary, self.text));
         }
         for ink in [&mut self.text, &mut self.heading, &mut self.code_text] {
@@ -206,6 +293,81 @@ impl Palette {
         let rgba = color.to_rgb();
         [(rgba.r * 255.0).round() as u8, (rgba.g * 255.0).round() as u8, (rgba.b * 255.0).round() as u8]
     }
+}
+
+/// The least contrast code, its comments and its labels keep (WCAG AA).
+const TEXT_CONTRAST: f64 = 4.5;
+
+fn contrast(a: Hsla, b: Hsla) -> f64 {
+    crate::svg_theme::contrast(Palette::bytes(a).map(f64::from), Palette::bytes(b).map(f64::from))
+}
+
+fn is_light(ground: Hsla) -> bool {
+    contrast(ground, gpui::black()) > contrast(ground, gpui::white())
+}
+
+/// `ink`, lighter on a dark `ground` or darker on a light one until it has
+/// `least` contrast with it. Its hue stays, and it stops short of pure black
+/// and white.
+fn legible(ink: Hsla, ground: Hsla, least: f64) -> Hsla {
+    let step = if is_light(ground) { -0.02 } else { 0.02 };
+    let mut out = ink;
+    while contrast(out, ground) < least && (0.08..=0.94).contains(&(out.l + step)) {
+        out.l += step;
+    }
+    out
+}
+
+#[test]
+fn code_reads_comfortably_in_every_theme() {
+    use smd_document::syntax::KINDS;
+    let cats: Value = serde_json::from_str(include_str!("../../../public/themes/lazy-sunday-cats.supermd-theme.json")).unwrap();
+    // A theme whose own code roles are all too close to one another.
+    let murky = serde_json::json!({"accent": "blue", "theme": {"variants": {
+        "light": {"colors": {"code-bg": "#8fa8b8", "code-text": "#7d95a5", "code-header-bg": "#7f98a8", "code-header-text": "#90a0b0"}},
+        "dark": {"colors": {"code-bg": "#4a3a5a", "code-text": "#6a5a7a"}}}}});
+    // A light theme with dark code.
+    let night = serde_json::json!({"accent": "green", "theme": {"variants": {"light": {"colors": {"code-bg": "#1d2430", "code-text": "#333333"}}}}});
+    let mut themes = vec![("cats".to_owned(), serde_json::json!({"theme": cats})), ("murky".to_owned(), murky), ("night".to_owned(), night)];
+    for accent in ["red", "blue", "green", "purple", "fuchsia", "marigold", "amber", "teal", "#808080", "#00ff00", "#ffff00"] {
+        themes.push((accent.to_owned(), serde_json::json!({ "accent": accent })));
+    }
+    for (name, value) in themes {
+        for scheme in ["light", "dark", "black"] {
+            let p = Palette::with_scheme(&value, scheme);
+            let reads = |ink: Hsla, ground: Hsla, what: &str| {
+                let found = contrast(ink, ground);
+                assert!(found >= TEXT_CONTRAST - 0.01, "{name} {scheme} {what}: {found:.2}");
+                assert!(!matches!(Palette::bytes(ink), [0, 0, 0] | [255, 255, 255]), "{name} {scheme} {what} is harsh");
+            };
+            for kind in KINDS {
+                reads(p.syntax(kind, false), p.code_body, &format!("{kind:?}"));
+                reads(p.syntax(kind, true), p.surface, &format!("Source {kind:?}"));
+            }
+            reads(p.code_text, p.code_body, "code");
+            reads(p.code_head_text, p.code_head, "header");
+            reads(p.code_label, p.code_head, "label");
+            let (fill, ink) = p.code_error();
+            reads(ink, fill, "error");
+            let (fill, ink, quiet) = p.code_output();
+            reads(ink, fill, "output");
+            reads(quiet, fill, "output label");
+        }
+    }
+}
+
+#[test]
+fn code_cards_take_the_tables_colours_unless_the_theme_has_its_own() {
+    for scheme in ["light", "dark", "black"] {
+        for accent in ["red", "blue", "marigold"] {
+            let p = Palette::with_scheme(&serde_json::json!({ "accent": accent }), scheme);
+            assert_eq!((p.code_head, p.code_body, p.code_line, p.code_ring), (p.surface_high, p.surface_low, Palette::alpha(p.outline, 0.8), None));
+        }
+    }
+    let own = serde_json::json!({"theme": {"variants": {"dark": {"colors": {"code-bg": "#112233", "code-border": "#445566"}}}}});
+    let p = Palette::with_scheme(&own, "dark");
+    assert_eq!((p.code_body, p.code_ring, p.code_line), (color(0x112233), Some(color(0x445566)), color(0x445566)));
+    assert_ne!(p.code_head, p.code_body);
 }
 
 const FILL_CONTRAST: f64 = 1.3;
