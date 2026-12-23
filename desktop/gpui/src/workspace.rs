@@ -985,8 +985,10 @@ impl Workspace {
         let term = self.find.read(cx).text.clone();
         let options = self.find_options;
         if let Some(view) = self.current().cloned() {
-            view.update(cx, |view, cx| view.set_find(term, options, cx));
+            view.update(cx, |view, cx| view.set_find(term.clone(), options, cx));
         }
+        // Typing replaces the last search, as GTK's find entry.
+        self.find.update(cx, |field, cx| field.select(0..term.len(), cx));
         let focus = self.find.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         cx.notify();
