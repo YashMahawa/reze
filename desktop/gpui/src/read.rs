@@ -2251,7 +2251,8 @@ fn a_local_svg_picture_keeps_its_file_for_the_viewer() {
 fn zoom_changes_figure_layout_without_decoding_a_second_base_image() {
     let palette = Palette::resolve(&serde_json::json!({}), true);
     let mut cx = Context::new(&palette, 18.0, 1.0, None);
-    let source = r#"<svg xmlns="http://www.w3.org/2000/svg" width="360" height="90"><circle cx="45" cy="45" r="40"/></svg>"#;
+    // A drawing no other test makes: the picture cache is shared between them.
+    let source = r#"<svg xmlns="http://www.w3.org/2000/svg" width="360" height="90"><circle cx="45" cy="45" r="39"/></svg>"#;
     for _ in 0..2 {
         cx.figure("svg", source, 720.0).unwrap();
         render_cache::run_now(std::mem::take(&mut cx.jobs));
