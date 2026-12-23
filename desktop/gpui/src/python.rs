@@ -1180,6 +1180,36 @@ pub fn resolve(python: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    /// What Settings › Python and a cell do, against this computer's Python.
+    /// Run alone, with a throwaway home (`cargo test python_end_to_end --
+    /// --ignored`): it makes an environment there and downloads a package.
+    #[test]
+    #[ignore = "needs Python and the network"]
+    fn python_end_to_end() {
+        let found = discover(None);
+        println!("found: {:?}", found.iter().map(|item| (&item.path, &item.version, item.managed, item.pip)).collect::<Vec<_>>());
+        let stop = AtomicBool::new(false);
+        // A computer without one gets Reze's own, as the button does.
+        let base = interpreter().unwrap_or_else(|| install_python(&stop, &|_| {}).unwrap());
+        let output = run(Some(&base), "import sys\nprint(sys.version_info[0] * 14)", None, &stop).unwrap();
+        assert!(output.ok && output.stdout.trim() == "42", "{output:?}");
+        let missing = run(Some(&base), "import no_such_module_here", None, &stop).unwrap();
+        assert_eq!(missing.missing.as_deref(), Some("no_such_module_here"), "{missing:?}");
+        let python = private_env(&base).unwrap();
+        ensure_pip(&python).unwrap();
+        pip(&python, &["install", "six"], &stop, &|step| {
+            if let Progress::Line(line) = step {
+                println!("{line}");
+            }
+        })
+        .unwrap();
+        assert!(packages(&python).iter().any(|(name, _)| name == "six"));
+        let used = run(Some(&python), "import six\nprint('ok')", None, &stop).unwrap();
+        assert!(used.ok, "{used:?}");
+        remove_own().unwrap();
+        assert!(!python.is_file());
+    }
+
     #[test]
     fn parses_runner_results() {
         let output = parse(r#"{"stdout":"4\n","stderr":"","images":["data:image/svg+xml;base64,PHN2Zy8+","data:image/png;base64,AA=="],"ok":true,"missing":null}"#).unwrap();
