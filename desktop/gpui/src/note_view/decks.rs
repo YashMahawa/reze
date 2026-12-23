@@ -191,9 +191,14 @@ fn approach(position: f32, to: usize) -> f32 {
 }
 
 /// One frame of the glide: the new position and speed, and whether it has
-/// arrived.
+/// arrived. It stops at its step: a fast flick (macOS accelerates swipes)
+/// would otherwise run past it, show the one after and come back.
 fn advance(position: f32, velocity: f32, to: usize, dt: f32) -> (f32, f32, bool) {
-    let (away, velocity) = crate::motion::pager_spring(position - to as f32, velocity, dt);
+    let was = position - to as f32;
+    let (away, velocity) = crate::motion::pager_spring(was, velocity, dt);
+    if was * away < 0.0 {
+        return (to as f32, 0.0, true);
+    }
     (to as f32 + away, velocity, away.abs() < 0.002 && velocity.abs() < 0.05)
 }
 
@@ -308,7 +313,8 @@ impl NoteView {
         if slide.pane == PaneKind::Reader {
             self.active_deck = Some(slide.deck);
         }
-        slide.velocity = speed;
+        // Never carried away from where it is going (a flick past the end).
+        slide.velocity = if (to as f32 - slide.position) * speed < 0.0 { 0.0 } else { speed };
         slide.target = to;
         slide.last = None;
         if crate::theme::expressive() {
@@ -432,4 +438,6 @@ fn a_new_target_keeps_the_movement_and_a_far_one_starts_beside_it() {
     assert_eq!(approach(0.0, 7), 6.0);
     assert_eq!(approach(9.0, 1), 2.0);
     assert!(advance(0.999_5, 0.01, 1, 0.008).2);
+    let (position, velocity, arrived) = advance(0.7, 30.0, 1, 0.033);
+    assert_eq!((position, velocity, arrived), (1.0, 0.0, true));
 }
