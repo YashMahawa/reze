@@ -2364,11 +2364,15 @@ impl NoteView {
         let Some(window) = self.zoom_window else { return };
         let Some((count, change)) = crate::zoom::share(window, zoom) else { return };
         self.zoom_generation = count;
-        cx.refresh_windows();
+        // Only this window shows the zoom: the note, and through `observe`
+        // its bars. Nothing else is redrawn.
+        cx.notify();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(Duration::from_millis(700)).await;
+            cx.update(|_| crate::zoom::save_if_still(change));
+            // The trim redraws the window once: well clear of the zoom.
+            cx.background_executor().timer(Duration::from_millis(2300)).await;
             cx.update(|cx| {
-                crate::zoom::save_if_still(change);
                 // The sizes the zoom passed through: glyphs on the GPU,
                 // pictures and layouts in the heap.
                 if crate::zoom::last_change().1 == change {
