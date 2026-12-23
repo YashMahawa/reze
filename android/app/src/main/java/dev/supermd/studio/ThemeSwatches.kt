@@ -104,8 +104,9 @@ private fun hex(value: String?): Color? = value?.takeIf { Regex("#[0-9a-fA-F]{6}
 internal fun swatchColors(swatch: Swatch, dark: Boolean, system: Pair<Color, Color>?, assets: AssetManager?): List<Color> = when (swatch.kind) {
     SwatchKind.Mono -> listOfNotNull(hex(themeVariant(paletteDocument(assets, swatch.id), if (dark) "dark" else "light", dark)?.optJSONObject("colors")?.optString("primary"))
         ?: namedSeed(swatch.id)?.let { seedColors(it, dark).primary })
-    // Reze red is a whole palette from one seed, shown as four of its tones (as Linux and Windows).
-    SwatchKind.Reze -> seedColors(seedOf(DEFAULT_SEED)!!, dark).let { listOf(it.primary, it.secondaryContainer, it.tertiary, it.surfaceContainerHigh) }
+    // Reze red is a whole palette, shown as the accent it gives and three of its seed's tones (as the desktop).
+    SwatchKind.Reze -> seedColors(seedOf(DEFAULT_SEED)!!, dark).let { listOf(hex(themeVariant(paletteDocument(assets, swatch.id), if (dark) "dark" else "light", dark)
+        ?.optJSONObject("colors")?.optString("primary")) ?: it.primary, it.secondaryContainer, it.tertiary, it.surfaceContainerHigh) }
     SwatchKind.System -> system?.toList() ?: seedColors(seedOf(DEFAULT_SEED)!!, dark).let { listOf(it.primary, it.primaryContainer) }
     SwatchKind.Multi, SwatchKind.Cat -> {
         val colors = themeVariant(paletteDocument(assets, swatch.id), if (dark) "dark" else "light", dark)?.optJSONObject("colors")

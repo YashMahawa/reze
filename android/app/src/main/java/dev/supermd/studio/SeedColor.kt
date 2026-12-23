@@ -219,10 +219,10 @@ internal const val DEFAULT_SEED = "#c42424"
 internal const val DEFAULT_ACCENT = "red"
 internal fun namedSeed(accent: String): Int? = seedOf(accent) ?: NAMED_SEEDS[accent]?.let(::seedOf)
 
-/** Seed tone moved toward legibility: light primaries against tone 90 surfaces, dark against tone 22. */
+/** Seed tone moved only as far as legibility needs: light primaries against tone 90 surfaces, dark against tone 22. */
 internal fun seedPrimaryTone(tone: Double, dark: Boolean): Double {
     if (!dark) { var t = tone.coerceIn(10.0, 60.0); while (toneContrast(t, 90.0) < 4.5) t -= 0.5; return t }
-    var t = (tone + 40).coerceIn(60.0, 95.0); while (toneContrast(t, 22.0) < 4.5 || toneContrast(t, 20.0) < 4.5) t += 0.5; return t
+    var t = tone.coerceIn(20.0, 95.0); while (toneContrast(t, 22.0) < 4.5 || toneContrast(t, 20.0) < 4.5) t += 0.5; return t
 }
 
 /** Keeps a seed's primary and on-primary at 4.5:1 on every surface. */

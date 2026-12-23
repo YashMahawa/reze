@@ -54,7 +54,11 @@ fn colors(id: &str, kind: Kind, dark: bool, p: &Palette) -> Vec<Rgb> {
             .unwrap_or_default()
     };
     match kind {
-        Kind::Reze => seeded(crate::theme::DEFAULT_SEED, &["primary", "secondary-container", "tertiary", "surface-high"]),
+        // The palette's own accent, the one it applies, and three of its seed's tones.
+        Kind::Reze => {
+            let own = crate::theme::role(&json!({ "accent": id }), if dark { "dark" } else { "light" }, "primary");
+            own.into_iter().chain(seeded(crate::theme::DEFAULT_SEED, &["secondary-container", "tertiary", "surface-high"])).collect()
+        }
         Kind::Mono => crate::theme::role(&json!({ "accent": id }), if dark { "dark" } else { "light" }, "primary").into_iter().collect(),
         Kind::System => {
             let sample = Palette::resolve(&json!({ "accent": "system", "scheme": if dark { "dark" } else { "light" } }), dark);

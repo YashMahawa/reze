@@ -257,15 +257,18 @@ impl SeedPicker {
         let p = &self.palette;
         let stops = self.stops(part);
         let mut track = div().absolute().left_0().right_0().top(px((36.0 - TRACK) / 2.0)).h(px(TRACK)).rounded_full().overflow_hidden().ui_row();
-        let last = stops.len().saturating_sub(2);
+        // The thumb stops half its width short of each end, so the colours
+        // do too: the one under the thumb is the one it picks.
+        let cap = |stop: u32| div().flex_none().w(px(THUMB / 2.0)).h_full().bg(color(stop));
         let rtl = crate::i18n::rtl();
-        for (index, pair) in stops.windows(2).enumerate() {
-            // Content isn't clipped to the rounded track, so the ends round themselves.
+        track = track.child(cap(stops[0]).map(|d| if rtl { d.rounded_r_full() } else { d.rounded_l_full() }));
+        for pair in stops.windows(2) {
             // Right to left, the row is reversed and each gradient with it.
             let segment = div().flex_1().h_full().bg(linear_gradient(if rtl { 270.0 } else { 90.0 }, linear_color_stop(color(pair[0]), 0.0), linear_color_stop(color(pair[1]), 1.0)));
-            let (leftmost, rightmost) = if rtl { (last, 0) } else { (0, last) };
-            track = track.child(segment.when(index == leftmost, |d| d.rounded_l_full()).when(index == rightmost, |d| d.rounded_r_full()));
+            track = track.child(segment);
         }
+        // Content isn't clipped to the rounded track, so the ends round themselves.
+        track = track.child(cap(stops[stops.len() - 1]).map(|d| if rtl { d.rounded_l_full() } else { d.rounded_r_full() }));
         let fraction = (self.value(part) / SLIDERS[part].1).clamp(0.0, 1.0) as f32;
         let (scale, moving) = self.scale(part);
         if moving {
@@ -392,7 +395,7 @@ impl SeedPicker {
 impl Render for SeedPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette.clone();
-        let adjusted = seed::primary_tone(self.hct.tone, false);
+        let adjusted = seed::primary_tone(self.hct.tone, p.dark);
         let moved = (adjusted - self.hct.tone).abs() >= 1.0;
         let mut swatches = div().ui_row().flex_wrap().gap(px(6.0));
         for (index, hex) in seed::SUGGESTED.iter().enumerate() {

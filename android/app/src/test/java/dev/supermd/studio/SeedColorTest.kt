@@ -37,7 +37,8 @@ class SeedColorTest {
         for (dark in listOf(false, true)) {
             // Secondary and tertiary follow Linux b57cb50f (Vibrant turn, chroma 20/28) and three
             // surface containers carry the 2025 chroma lift, so those roles differ from the old table.
-            val changed = (5..12).toSet() + setOf(31, 32, 34) + (40..47)
+            // The primary keeps a seed's own tone where it reads, not TonalSpot's fixed 80 on dark.
+            val changed = (5..12).toSet() + setOf(31, 32, 34) + (40..47) + (if (dark) setOf(0, 19) else setOf(4))
             rolesOf(seedScheme(seed, dark)).zip(rolesOf(manualAccent("blue", dark))).forEachIndexed { index, (got, want) ->
                 if (index in changed) return@forEachIndexed
                 val a = got.toArgb(); val b = want.toArgb()
@@ -61,6 +62,18 @@ class SeedColorTest {
             check("onSecondaryContainer", s.onSecondaryContainer, s.secondaryContainer)
         }
         assertTrue(problems.take(20).joinToString("\n"), problems.isEmpty())
+    }
+
+    @Test fun theAppliedPrimaryIsRecognisablyTheChosenColour() {
+        for (chosen in listOf("#ff5722", "#ffc107", "#e91e63", "#2196f3", "#4caf50", "#9c27b0", "#00bcd4", "#c42424", "#386aaf")) for (dark in listOf(false, true)) {
+            val seed = Hct.of(seedOf(chosen)!!)
+            val applied = Hct.of(seedColors(seedOf(chosen)!!, dark).primary.toArgb())
+            val turn = abs(applied.hue - seed.hue)
+            assertTrue("$chosen dark=$dark hue ${seed.hue} -> ${applied.hue}", minOf(turn, 360 - turn) < 4)
+            // Its own tone where that reads, else no further than text needs.
+            assertTrue("$chosen dark=$dark tone ${seed.tone} -> ${applied.tone}",
+                abs(applied.tone - seed.tone) < 1.5 || (if (dark) applied.tone < 66 else applied.tone > 40))
+        }
     }
 
     @Test fun seedAccentsAreSixDigitHexOnly() {

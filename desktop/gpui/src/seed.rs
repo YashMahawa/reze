@@ -282,8 +282,8 @@ pub(super) fn hex(rgb: Rgb) -> String {
     format!("#{:06x}", rgb & 0xff_ffff)
 }
 
-/// Seed tone moved toward legibility: light primaries against tone 90
-/// surfaces, dark against tone 22.
+/// Seed tone moved only as far as legibility needs: light primaries against
+/// tone 90 surfaces, dark against tone 22.
 pub(super) fn primary_tone(tone: f64, dark: bool) -> f64 {
     if !dark {
         let mut t = tone.clamp(10.0, 60.0);
@@ -292,7 +292,7 @@ pub(super) fn primary_tone(tone: f64, dark: bool) -> f64 {
         }
         return t;
     }
-    let mut t = (tone + 40.0).clamp(60.0, 95.0);
+    let mut t = tone.clamp(20.0, 95.0);
     while tone_contrast(t, 22.0) < 4.5 || tone_contrast(t, 20.0) < 4.5 {
         t += 0.5;
     }
@@ -617,7 +617,23 @@ mod tests {
         }
         // A seed that is already legible keeps its tone.
         assert_eq!(primary_tone(40.0, false), 40.0);
-        assert_eq!(primary_tone(40.0, true), 80.0);
+        assert_eq!(primary_tone(75.0, true), 75.0);
+        // One that isn't moves no further than it must: an orange stays
+        // orange on a dark page, not a pale cream.
+        assert!((60.0..66.0).contains(&primary_tone(40.0, true)));
+    }
+
+    #[test]
+    fn the_applied_primary_is_recognisably_the_chosen_colour() {
+        for chosen in [0xff5722, 0xffc107, 0xe91e63, 0x2196f3, 0x4caf50, 0x9c27b0, 0x00bcd4, 0xc42424, 0x386aaf] {
+            let seed = Hct::of(chosen);
+            for dark in [false, true] {
+                let applied = Hct::of(colors(chosen, dark).primary);
+                let turn = (applied.hue - seed.hue).abs();
+                assert!(turn.min(360.0 - turn) < 4.0, "{chosen:06x} dark={dark}: hue {} -> {}", seed.hue, applied.hue);
+                assert!((applied.tone - seed.tone).abs() < 1.5 || (applied.tone < 66.0 && dark) || (applied.tone > 40.0 && !dark), "{chosen:06x} dark={dark}: tone {} -> {}", seed.tone, applied.tone);
+            }
+        }
     }
 
     #[test]
