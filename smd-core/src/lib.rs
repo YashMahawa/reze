@@ -1474,7 +1474,7 @@ impl<'a> Renderer<'a> {
                             match tag {
                                 // "The result:" stays on the page of the picture, table or code it introduces.
                                 Tag::Paragraph if self.footnote_depth == 0 && self.link_depth == 0 && introduces && body.len() < 600 => out.push_str(&format!("#block(sticky: true)[{body}]\n\n")),
-                                Tag::Paragraph => { if self.footnote_depth == 0 && body.starts_with("#strong[") && body.ends_with(']') { out.push_str(&format!("#block(sticky: true, below: .35em)[{body}]\n\n")); } else { out.push_str(&format!("{body}\n\n")); } },
+                                Tag::Paragraph => { if self.footnote_depth == 0 && body.starts_with("#strong[") && body.ends_with(']') { out.push_str(&format!("#block(sticky: true, above: 1.6em, below: .85em)[{body}]\n\n")); } else { out.push_str(&format!("{body}\n\n")); } },
                                 Tag::Heading { level, .. } => out.push_str(&format!("\n#heading(level: {})[{body}] <smd-{}>\n\n", level as u8, heading.unwrap())),
                                 Tag::Emphasis => out.push_str(&format!("#emph[{body}]")),
                                 Tag::Strong => out.push_str(&format!("#strong[{body}]")),
@@ -1664,7 +1664,7 @@ pub fn source(markdown: &str, options: &PdfOptions, assets: &HashMap<String, Vec
     let palette = format!("{palette}#let smd-margin = {}mm\n#let smd-pictures = ({})\n", options.margin, if pictures.is_empty() { ":".into() } else { pictures.concat() });
     // Typst collapses paragraph spacing against leading. Add leading so the
     // export control specifies the visible gap instead of disappearing below it.
-    Ok(format!("#import \"/mitex/standard.typ\": scope as mitex-scope\n#let smd-math-scope = mitex-scope + (sect: sym.inter,)\n{palette}{doc_metadata}#set page(paper: {}, margin: {}mm, fill: smd-paper)\n#set text(font: ({}, \"Libertinus Serif\", \"New Computer Modern\"), size: {}pt)\n#set par(leading: {}em, spacing: {}em)\n{template}\n{body}", string(paper), options.margin, string(&options.font_family), options.font_size, options.line_height - 0.7, options.line_height - 0.7 + options.paragraph_spacing))
+    Ok(format!("#import \"/mitex/standard.typ\": scope as mitex-scope\n#let smd-math-scope = mitex-scope + (sect: sym.inter,)\n{palette}{doc_metadata}#set page(paper: {}, margin: {}mm, fill: smd-paper)\n#set text(font: ({}, \"Libertinus Serif\", \"New Computer Modern\"), size: {}pt)\n#set par(leading: {}em, spacing: {}em)\n{template}\n#set list(spacing: {items}em)\n#set enum(spacing: {items}em)\n{body}", string(paper), options.margin, string(&options.font_family), options.font_size, options.line_height - 0.7, options.line_height - 0.7 + options.paragraph_spacing, items = options.line_height - 0.7 + 0.3))
 }
 
 pub fn export(markdown: &str, options: &PdfOptions, assets: &HashMap<String, Vec<u8>>) -> Result<Vec<u8>> {

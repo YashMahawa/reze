@@ -168,8 +168,9 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         .ui_row()
         .items_center()
         .justify_center()
-        // macOS: the sheet stays below the window buttons in a small window.
-        .when(cfg!(target_os = "macos"), |d| d.pt(px(56.0)).pb(px(12.0)))
+        // macOS: the sheet stays below the window buttons in a small window,
+        // with the same room underneath so it sits in the middle.
+        .when(cfg!(target_os = "macos"), |d| d.py(px(44.0)))
         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.close_settings(cx)))
         .child(dialog);
     crate::glass::frosted(scrimmed, 0.0, gpui::hsla(0.0, 0.0, 0.0, 0.32), 1.0).into_any_element()
