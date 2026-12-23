@@ -294,7 +294,7 @@ Give an AI this guide plus a template, then describe your desired palette and pa
 Validation errors identify the unsupported field/range. Fix the file and retry; there is no need to alter the application or a document. Developers can validate without launching the GUI:
 
 ```sh
-smd-engine validate-theme < "My theme.supermd-theme.json"
+reze engine validate-theme < "My theme.supermd-theme.json"
 ```
 
 The result contains either `theme` (canonical, default-filled JSON) or `error`. Both desktop and Android use this same native validator.

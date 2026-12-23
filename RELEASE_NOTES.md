@@ -20,8 +20,8 @@
 
 ## Changes for AI agent users
 
-- The app registers itself as `reze --live-mcp` (Settings › AI agents); `reze agent mcp`, `reze agent mcp --quick-tunnel` and `reze engine …` still work.
-- The other 0.8 `reze agent` commands (headless note reading and editing under `--root`, `live`, `integrations`, `install-skill`) are no longer in the packages.
+- The `reze agent` command line is built in: headless note reading, editing and export under `--root`, `mcp` (with 0.8's tools), `live`, `integrations`, `install-skill`, `runtime-status`, and `remove-user-install` on Linux. No Python is needed.
+- On Windows the setup program puts `reze` on your PATH.
 
 ## Known gaps
 

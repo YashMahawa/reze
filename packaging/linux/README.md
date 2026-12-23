@@ -4,8 +4,8 @@ Every format installs the same tree, staged by `stage.py`:
 `/usr/bin/reze` → `/usr/lib/reze/bin/reze` (the GPUI app, `desktop/gpui`)
 plus the desktop entry, `.reze` (and old `.smd`/`.fmd`) MIME types, AppStream
 metadata and hicolor icons. `install-kind` tells the in-app updater who
-installs updates. There are no command-line tools: AI agents start the MCP
-server with `reze --live-mcp`.
+installs updates. `reze` is also the command line: `reze agent …` (notes, MCP server, AI
+client setup; see `docs/AGENT-INTERFACE.md`) and `reze engine …`.
 
 | Format | Built by | Updates |
 | --- | --- | --- |

@@ -27,4 +27,6 @@ export HOME
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' |
     timeout 20 reze --live-mcp | grep -q protocolVersion || fail "reze --live-mcp did not answer"
 reze engine doctor | grep -q typst || fail "reze engine did not answer"
+[ "$(reze agent runtime-status)" = ready ] || fail "reze agent did not answer"
+reze agent --root "$HOME" create check.md --content '# check' | grep -q '"ok":true' || fail "reze agent cannot write a note"
 echo "OK: $kind package works"

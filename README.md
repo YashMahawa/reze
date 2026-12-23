@@ -315,17 +315,18 @@ your agent, or copy the configuration. Agents start `reze --live-mcp` and see
 only the notes open in Reze. **Get a link** publishes the same server on a free
 Cloudflare tunnel for claude.ai or ChatGPT, and the skill .zip on the same page
 teaches an agent Reze's note format. From a terminal, `reze agent mcp`
-serves the open notes, `reze agent mcp --quick-tunnel` publishes them, and
-`reze engine` reads, packs and exports notes without the app. The headless
-editing CLI in [the agent interface](docs/AGENT-INTERFACE.md) runs from a
-source checkout (`python desktop/agent_cli.py`).
+serves the open notes, `reze agent mcp --quick-tunnel` publishes them,
+`reze agent --root DIR …` reads, edits and exports notes on disk, and
+`reze engine` reads, packs and exports them without the app. See
+[the agent interface](docs/AGENT-INTERFACE.md).
 
 ## Build and contribute
 
 Every Reze app is native; there is no web engine. The repository holds the
 desktop app for Linux, Windows and macOS (`desktop/gpui`, Rust and GPUI), the
-Android app (`android/`, Kotlin and Compose) and the shared Rust core and PDF engine (`smd-core/`). The Python
-in `desktop/` is the agent CLI and MCP server, and `agent-relay/` (TypeScript)
+Android app (`android/`, Kotlin and Compose) and the shared Rust core and PDF engine (`smd-core/`). The agent CLI
+and MCP server are part of the desktop app (`desktop/gpui/src/agent_cli`), and
+`agent-relay/` (TypeScript)
 is the small relay server for agent connections. Start with the [development guide](docs/DEVELOPMENT.md), the
 [note format](FORMAT.md) and the [authoring reference](docs/AUTHORING.md).
 Changes to rendering should be checked on a desktop and Android; changes to PDF

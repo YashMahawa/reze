@@ -35,6 +35,7 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ChangesAssociations=yes
+ChangesEnvironment=yes
 CloseApplications=yes
 
 [Tasks]
@@ -46,6 +47,8 @@ Name: mdassoc; Description: "Add Reze to ""Open with"" for .md files"
 Source: "{#Source}\Reze.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\install-kind"; DestDir: "{app}"; Flags: ignoreversion
+; `reze` for terminals: a console program that runs Reze.exe and waits.
+Source: "{#Source}\bin\reze.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 
 [Icons]
 ; The id the app gives its windows, so a pinned shortcut and they are one.
@@ -67,3 +70,66 @@ Root: HKA; Subkey: "Software\Classes\Applications\Reze.exe\SupportedTypes"; Valu
 
 [Run]
 Filename: "{app}\Reze.exe"; Description: "Open Reze"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// {app}\bin on the PATH of whoever Reze is installed for, and off it again.
+procedure EditPath(Add: Boolean);
+var
+  Root, P: Integer;
+  Key, Path, Folder, Rest, Entry, Kept: String;
+begin
+  if IsAdminInstallMode then
+  begin
+    Root := HKEY_LOCAL_MACHINE;
+    Key := 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
+  end
+  else
+  begin
+    Root := HKEY_CURRENT_USER;
+    Key := 'Environment';
+  end;
+  Folder := ExpandConstant('{app}\bin');
+  if not RegQueryStringValue(Root, Key, 'Path', Path) then
+  begin
+    // Never write over a Path that is there but could not be read.
+    if RegValueExists(Root, Key, 'Path') then exit;
+    Path := '';
+  end;
+  Rest := Path;
+  Kept := '';
+  while Rest <> '' do
+  begin
+    P := Pos(';', Rest);
+    if P = 0 then
+    begin
+      Entry := Rest;
+      Rest := '';
+    end
+    else
+    begin
+      Entry := Copy(Rest, 1, P - 1);
+      Rest := Copy(Rest, P + 1, Length(Rest));
+    end;
+    if (Entry <> '') and (CompareText(RemoveBackslashUnlessRoot(Entry), Folder) <> 0) then
+    begin
+      if Kept <> '' then Kept := Kept + ';';
+      Kept := Kept + Entry;
+    end;
+  end;
+  if Add then
+  begin
+    if Kept <> '' then Kept := Kept + ';';
+    Kept := Kept + Folder;
+  end;
+  if Kept <> Path then RegWriteExpandStringValue(Root, Key, 'Path', Kept);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then EditPath(True);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then EditPath(False);
+end;

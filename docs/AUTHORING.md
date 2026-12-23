@@ -39,12 +39,12 @@ replace individual assets, and work with open unsaved tabs. See the
 [CLI and MCP guide](AGENT-INTERFACE.md). The lower-level engine also packs notes:
 
 ```sh
-smd-engine pack ./lesson.md ./lesson.reze
-smd-engine inspect ./lesson.reze
-smd-engine read ./lesson.reze --offset 0 --limit 16000
-smd-engine assets ./lesson.reze
-smd-engine extract ./lesson.reze assets/image-1.svg ./figure.svg
-smd-engine unpack ./lesson.reze ./unpacked
+reze engine pack ./lesson.md ./lesson.reze
+reze engine inspect ./lesson.reze
+reze engine read ./lesson.reze --offset 0 --limit 16000
+reze engine assets ./lesson.reze
+reze engine extract ./lesson.reze assets/image-1.svg ./figure.svg
+reze engine unpack ./lesson.reze ./unpacked
 ```
 
 `read` emits bounded Markdown, with continuation information on stderr. `inspect`
@@ -257,7 +257,7 @@ It paginates tables and code, repeats table headers, fits wide equations, and
 supports page-number toggling, paper size, margins, text size and embedded fonts.
 Run a smoke export of unfamiliar LaTeX before treating it as a finished handout.
 GUI export prepares Mermaid, charts and previously run Python output first.
-Headless `smd-engine export lesson.md lesson.pdf` exports standard Markdown,
+Headless `reze engine export lesson.md lesson.pdf` exports standard Markdown,
 LaTeX and local images but does not run diagram/Python generation. Prepared
 content/images/options may be passed to `export-json` through stdin by a tool;
 keep those bytes out of the conversational context.

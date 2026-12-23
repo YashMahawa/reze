@@ -14,18 +14,20 @@ private connector URL is built into the app. Host the service in `agent-relay/`
 or use a compatible server you control. The public origin alone grants no access.
 Keep the pairing file and connector URL private. Access is off until enabled.
 
-The agent interface reads and edits notes through one Qt-free Python operation
-layer. It supports plain Markdown and portable `.reze` notes, and still opens
-older text or portable `.smd` and `.fmd` notes. The portable note reader/writer
-is shared with the desktop app, so Markdown source and embedded assets are preserved on edits. It does not render
-HTML, execute Python, evaluate charts, or return image/SVG payloads in normal
-responses.
+The agent interface is built into the `reze` program (`reze agent …`); it needs
+no Python and no other runtime. It supports plain Markdown and portable `.reze`
+notes, and still opens older text or portable `.smd` and `.fmd` notes. Markdown
+source and embedded assets are preserved on edits. It does not render HTML,
+execute Python, or return image/SVG payloads in normal responses.
+
+Where `reze` is: the Linux packages and installer put it on `PATH`; the Windows
+setup program adds it to your `PATH` (open a new terminal afterwards); on macOS
+it is `/Applications/Reze.app/Contents/Resources/bin/reze`, which you can link
+into a folder on your `PATH`.
 
 ## Headless CLI
 
-The CLI uses the standard library and `desktop/documents.py`; it does not load
-Qt, WebEngine, the browser, or scientific packages. Run it with Python 3.11 or
-newer and an explicit allowed root:
+Every command on files takes at least one explicit `--root` before its name:
 
 ```sh
 reze agent --root /path/to/notes inspect chapter.reze
@@ -47,9 +49,6 @@ reze agent --root /path/to/notes export chapter.reze obsidian chapter-obsidian.z
 0-based index, an exact title or slug, or an unambiguous numbered heading such
 as `7.4`. A selected read includes nested headings up to the next heading at
 the same or higher level; use its `next_offset` to page through that section.
-
-For a source checkout without the packaged launcher, replace `reze agent`
-with `python desktop/agent_cli.py`.
 
 Success and failure both return one JSON object on stdout. Image extraction
 writes to an explicit output file instead of printing binary data. Reads are limited to 12,000 characters
@@ -90,7 +89,7 @@ files use an atomic same-directory replacement. A stale revision fails without
 writing anything.
 
 ```sh
-python desktop/agent_cli.py --root /path/to/notes patch chapter.md \
+reze agent --root /path/to/notes patch chapter.md \
   --revision 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
   --operations-json '[{"type":"replace","old":"old phrase","new":"new phrase"}]'
 ```
@@ -121,35 +120,45 @@ an existing output. `obsidian` writes a ZIP of one plain `.md` and an `assets/`
 folder: step cards become collapsible `[!example]-` callouts, Reze diagram,
 tree and chart blocks become SVG images (their source kept in an HTML comment),
 and maths, Mermaid, callouts, wikilinks and frontmatter stay as Obsidian reads
-them. Links to other `.reze` (or old `.smd`) notes point at `.md`. PDF export uses the native `smd-engine` and accepts the
-desktop page controls: `pageSize`, `margin`, `fontSize`, `lineHeight`,
-`paragraphSpacing`, `fontFamily`, `pageNumbers`, `themed`, and `themeAccent`.
-The engine is found automatically beside the installed launchers (the install
-folder, `/usr/lib/reze`, the AppImage's `$APPDIR`), from `SUPERMD_ENGINE` or
-on `PATH`; `--engine` overrides it with another executable named `smd-engine`
-that only you or the system can change. Its fonts are built in; `--font-dir` (a
-folder inside the roots, or a `fonts` folder beside the engine) adds bounded
-TTF/OTF assets. Local images are loaded only from inside the note's folder,
-never from hidden folders or through symlinks. Agent edits never leave a file
-executable. Mermaid diagrams and `reze-chart`
-blocks are drawn as static snapshots (sliders at their saved values).
+them. Links to other `.reze` (or old `.smd`) notes point at `.md`. PDF export
+uses the engine built into `reze` and accepts the desktop page controls:
+`pageSize`, `margin`, `fontSize`, `lineHeight`, `paragraphSpacing`,
+`fontFamily`, `pageNumbers`, `themed`, and `themeAccent`. Its fonts are built
+in; `--font-dir` (a folder inside the roots) adds bounded TTF/OTF assets.
+(`--engine`, which 0.8 needed, is accepted and ignored.) Local images are
+loaded only from inside the note's folder, never from hidden folders or through
+symlinks. Agent edits never leave a file executable. Mermaid diagrams and
+`reze-chart` blocks are drawn as static snapshots (sliders at their saved
+values).
+
+`reze agent --root ROOT call TOOL --arguments-json JSON` runs one MCP tool with
+the same arguments and result; give `--output NEW.png` when it returns an image,
+and `--live-sessions-dir DIR` to reach open tabs.
+
+## Setting up AI clients
+
+```sh
+reze agent integrations detect
+reze agent integrations install --all-detected      # or --client codex --client cursor
+reze agent integrations uninstall
+reze agent install-skill --agent claude             # codex, cursor, gemini, agents, or --destination DIR
+reze agent runtime-status
+```
+
+`install` adds the `super-md` skill and MCP server entry to Claude Code, Claude
+Desktop, Codex, Antigravity, Gemini CLI or Cursor. A settings file that does not
+parse is left alone, an entry Reze did not write is kept, each edited file gets
+a one-time `.before-super-md` backup, and `uninstall` removes only what was
+added (your `local-preferences.md` is kept beside the removed skill).
+On Linux, `reze remove-user-install` moves a per-user install in `~/.local`
+aside so that the system package is the one that runs.
 
 ## MCP server
 
-Install the pinned optional dependency in the Python environment used for the
-MCP server. This does not change the desktop application's scientific or GUI
-dependencies:
-
-```sh
-python -m pip install -r desktop/requirements-agent.txt
-```
-
-The MCP server uses the official Python SDK v2 stable Streamable HTTP and stdio
-transports. Local desktop hosts should use stdio, with each workspace passed as
-an explicit root in the host's MCP server command. On Windows, use the
-packaged `super-md-cli.exe` console launcher so MCP can access stdin/stdout;
-on Linux and macOS, use `reze` (inside `Reze.app/Contents/MacOS` on
-macOS). Example command and args:
+`reze agent mcp` speaks stdio and Streamable HTTP. Local desktop hosts should
+use stdio. With neither `--root` nor `--live-sessions-dir` (`reze mcp` is the
+same) it serves the notes open in Reze; name a workspace with `--root` to serve
+files on disk. Example command and args:
 
 ```json
 {
@@ -163,9 +172,6 @@ macOS). Example command and args:
   ]
 }
 ```
-
-In a source checkout, use `python desktop/agent_cli.py mcp ...` and install
-`desktop/requirements-agent.txt` into that Python environment.
 
 Omit `--live-sessions-dir` for a filesystem-only server. The directory is
 created and protected by the desktop app when Live Agent Access is enabled;
@@ -238,39 +244,29 @@ replacement path, and current revision. Create calls are create-only. Patch and 
 `expected_revision`; after a revision conflict, inspect again and rebuild the
 edit from current text.
 
-The optional live adapter passed to `build_mcp_server(roots, live_client=...)`
-is synchronous so the SDK can run filesystem and bridge calls in its worker
-pool. Its methods are `list_tabs()`, `read_tab(tab_id, offset=0, limit=...)`,
-`search_tab(tab_id, query=..., limit=..., context=..., offset=...,
-case_sensitive=..., whole_word=..., regex=..., exclude_diagrams=...)`,
-`patch_tab(tab_id, expected_revision=..., operations=...)`, and
-`render_tab(tab_id, width=...)`. Read responses include the current revision;
-patch receives the caller's unchanged revision and operation list. Render
-returns raw `data: bytes` plus `mime_type`; the MCP layer accepts only verified
-PNG/JPEG bytes up to 8 MB. Optional `get_tab_image(tab_id, asset_name=...,
-expected_revision=...)` can provide explicitly requested image assets, and
-`attach_tab(tab_id, asset_path=..., expected_revision=..., name=...)` can add a
-bounded file through the app's editor operation. Its `document_action` dispatch
-supports `get_context`, `latex_review`, `latex_apply`, `export_document`,
-`list_diagrams`, `get_diagram`, and `get_diagram_image`; `list_devices` returns
-host/device metadata. The adapter owns app-specific
-thread marshaling and must return an error rather than fall back to disk when
-the tab is missing or stale.
+What the desktop app serves to live tabs in this edition: listing tabs, reading,
+outline, search and revision-checked patches, the reading context and
+selection, rendered viewport images, LaTeX review and apply (apply not on
+Windows), activating a tab and saving it. Diagram listings and images, live-tab
+exports and jobs, creating or closing tabs and live-tab asset actions answer
+"not available in this edition"; use the file tools for those.
 
 For an HTTP endpoint on the same machine, generate a random token in a protected
 file, then bind only to loopback:
 
 ```sh
 umask 077
-python -c 'import secrets; print(secrets.token_urlsafe(48))' > "$HOME/.config/supermd-mcp-token"
-python desktop/mcp_server.py --root /path/to/notes --transport streamable-http \
-  --host 127.0.0.1 --port 8765 --token-file "$HOME/.config/supermd-mcp-token"
+openssl rand -hex 32 > "$HOME/.config/reze-mcp-token"
+reze agent mcp --root /path/to/notes --transport streamable-http \
+  --host 127.0.0.1 --port 8765 --token-file "$HOME/.config/reze-mcp-token"
 ```
 
-The endpoint is `http://127.0.0.1:8765/mcp` and all HTTP requests require that
-file's token as a bearer token. The SDK enforces its localhost Host/Origin
-DNS-rebinding checks; request bodies are capped at 2 MB and the server uses one
-worker. Token contents are never accepted on the command line or printed.
+The endpoint is `http://127.0.0.1:8765/mcp` and every HTTP request needs that
+token (at least 32 characters) as a bearer token, read from `--token-file` or
+`SUPERMD_MCP_TOKEN`. A token file that others can read, or that is a symbolic
+link, is refused. Host and Origin headers are checked against DNS rebinding and
+request bodies are capped at 2 MB. `--quick-tunnel` publishes the server through
+a free Cloudflare quick tunnel and prints the links.
 
 ## Remote and cloud use
 
@@ -404,9 +400,9 @@ needs.
 Example for an isolated container whose TLS proxy serves `notes.example.net`:
 
 ```sh
-SUPERMD_MCP_TOKEN_FILE=/run/secrets/supermd-mcp-token
-python desktop/mcp_server.py --root /workspace/notes --transport streamable-http \
-  --host 0.0.0.0 --port 8765 --token-file "$SUPERMD_MCP_TOKEN_FILE" \
+TOKEN_FILE=/run/secrets/reze-mcp-token
+reze agent mcp --root /workspace/notes --transport streamable-http \
+  --host 0.0.0.0 --port 8765 --token-file "$TOKEN_FILE" \
   --allow-host notes.example.net --allow-host notes.example.net:8765
 ```
 
@@ -433,9 +429,6 @@ live devices, the paired relay above avoids configuring an inbound tunnel.
   requests. They do not lock out manual edits made by the desktop editor or
   another program during the tiny interval between the final hash check and
   filesystem replacement.
-
-The optional server targets Python 3.11+. The stdlib CLI and operation layer
-remain usable without the MCP package.
 
 ## Slider-frame diagram retrieval
 
