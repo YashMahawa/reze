@@ -136,6 +136,10 @@ pub struct Context<'a> {
     /// What of the note Live shows as source beyond the caret's own line
     /// (`None`: every widget the active range touches).
     pub reveal: Option<crate::live::Reveal>,
+    /// What the drawing being built stands on (its box), else the page.
+    pub figure_paper: Option<Hsla>,
+    /// Building a step's body on its own, ahead of its deck.
+    in_deck: bool,
     /// The bytes Source's folds hide (`source_chrome`).
     pub folded: Vec<std::ops::Range<usize>>,
     /// The note's file and the workspace folder, which `![[embeds]]` are
@@ -232,12 +236,13 @@ pub fn reveal_sections(blocks: &[Block], target: usize, toggled: &mut std::colle
     changed
 }
 
-/// A foldable callout's title runs with its chevron, folded to the title.
+/// A foldable callout's title runs with its chevron's place (see
+/// `fold_carets`), folded to the title.
 fn fold_callout_title(runs: &[smd_document::Run], open: bool) -> Vec<smd_document::Run> {
-    let chevron = if open { "\u{2002}▾" } else { "\u{2002}▸" };
+    let chevron = if open { '▾' } else { '▸' };
     let mut out = Vec::with_capacity(runs.len() + 1);
     for (index, run) in runs.iter().enumerate() {
-        if let Some(at) = run.text.find('\n') {
+        if let Some(at) = run.text.find('\n').filter(|_| run.kind == RunKind::Text) {
             let mut title = run.clone();
             title.text = format!("{}{chevron}", &run.text[..at]);
             out.push(title);
@@ -251,10 +256,43 @@ fn fold_callout_title(runs: &[smd_document::Run], open: bool) -> Vec<smd_documen
         }
         out.push(run.clone());
     }
-    if let Some(last) = out.last_mut() {
-        last.text.push_str(chevron);
+    if let Some(last) = runs.last() {
+        // After a formula too, which cannot hold it.
+        let mut mark = last.clone();
+        (mark.text, mark.kind) = (chevron.to_string(), RunKind::Text);
+        (mark.marks, mark.target, mark.link) = (0, None, None);
+        out.push(mark);
     }
     out
+}
+
+/// Draw the fold mark (▾ or ▸) that ends a callout's title, or starts a
+/// `<details>` summary, as the caret of a code block's header.
+fn fold_carets(items: &mut [Item], color: Option<Hsla>) {
+    let Some(paragraph) = items.iter_mut().find_map(|item| match &mut item.kind {
+        ItemKind::Text(paragraphs) => paragraphs.first_mut(),
+        _ => None,
+    }) else { return };
+    let mark = |text: &str, first: bool| if first { text.chars().next() } else { text.chars().last() }.filter(|mark| matches!(mark, '▾' | '▸'));
+    let first = color.is_some();
+    let Some(at) = (if first { (!paragraph.pieces.is_empty()).then_some(0) } else { paragraph.pieces.iter().rposition(|piece| matches!(piece, Piece::Text { .. })) }) else { return };
+    let Piece::Text { text, source, look, replaced: false, link } = paragraph.pieces[at].clone() else { return };
+    let Some(mark) = mark(&text, first) else { return };
+    let cut = if first { mark.len_utf8() } else { text.len() - mark.len_utf8() };
+    let side = 1.25 * look.size;
+    let (lead, trail) = (source.start..source.start + cut, source.start + cut..source.end);
+    let caret = |source| Piece::Box {
+        width: side,
+        height: look.size,
+        descent: look.size * 0.18,
+        source,
+        content: BoxContent::Fold { open: mark == '▾', color: color.unwrap_or(look.color) },
+        link: link.clone(),
+    };
+    let words = |text: &str, source| Piece::Text { text: text.to_owned().into(), source, look: look.clone(), replaced: false, link: link.clone() };
+    let mut pieces = if first { vec![caret(lead), words(&text[cut..], trail)] } else { vec![words(&text[..cut], lead), caret(trail)] };
+    pieces.retain(|piece| !matches!(piece, Piece::Text { text, .. } if text.is_empty()));
+    paragraph.pieces.splice(at..=at, pieces);
 }
 
 /// Make the first line of the items from `from` on follow `link`.
@@ -274,8 +312,8 @@ fn link_title(builder: &mut Builder, from: usize, link: &str) {
     }
 }
 
-/// GTK's `summary_tag` and `chevron_tag`: a `<details>` summary at weight
-/// 650, its triangle in the primary colour at .9.
+/// GTK's `summary_tag`: a `<details>` summary at weight 650, its caret in
+/// the primary colour.
 fn style_summary(items: &mut [Item], primary: Hsla) {
     let Some(paragraph) = items.iter_mut().find_map(|item| match &mut item.kind {
         ItemKind::Text(paragraphs) => paragraphs.first_mut(),
@@ -286,15 +324,7 @@ fn style_summary(items: &mut [Item], primary: Hsla) {
             look.weight = FontWeight(650.0);
         }
     }
-    let Some(Piece::Text { text, source, look, replaced: false, link }) = paragraph.pieces.first().cloned() else { return };
-    let Some(mark) = text.chars().next().filter(|mark| matches!(mark, '▾' | '▸')) else { return };
-    let cut = mark.len_utf8();
-    let mut small = look.clone();
-    small.color = primary;
-    small.size *= 0.9;
-    let triangle = Piece::Text { text: text[..cut].to_owned().into(), source: source.start..source.start + cut, look: small, replaced: false, link: link.clone() };
-    let rest = Piece::Text { text: text[cut..].to_owned().into(), source: source.start + cut..source.end, look, replaced: false, link };
-    paragraph.pieces.splice(0..1, [triangle, rest]);
+    fold_carets(items, Some(primary));
 }
 
 #[test]
@@ -306,8 +336,23 @@ fn a_details_summary_is_semibold_with_a_primary_triangle() {
         ItemKind::Text(lines) => Some(lines[0].pieces.clone()),
         _ => None,
     }).unwrap();
-    let Piece::Text { text, look, .. } = &pieces[0] else { panic!() };
-    assert_eq!((&**text, look.color, look.weight), ("▸", palette.primary, FontWeight(650.0)));
+    let Piece::Box { content: BoxContent::Fold { open: false, color }, .. } = &pieces[0] else { panic!() };
+    assert_eq!(*color, palette.primary);
+    let Piece::Text { text, look, .. } = &pieces[1] else { panic!() };
+    assert_eq!((text.trim(), look.weight), ("More", FontWeight(650.0)));
+}
+
+#[test]
+fn a_foldable_callouts_title_ends_with_the_code_headers_caret() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    for (note, shown) in [("> [!answer]-\n> Hidden", false), ("> [!tip]+ Sum $x^2$\n> Shown", true), ("> [!tip]- Bold **end**\n> Hidden", false)] {
+        let mut cx = Context::new(&palette, 18.0, 1.0, None);
+        let page = build(note, &mut cx);
+        let ItemKind::Text(lines) = &page.items[0].kind else { panic!() };
+        let Some(Piece::Box { content: BoxContent::Fold { open, .. }, link: Some(link), .. }) = lines[0].pieces.last() else { panic!("{note}") };
+        assert_eq!((*open, link.starts_with(DETAILS_LINK)), (shown, true), "{note}");
+        assert_eq!(page.text.contains("Hidden") || page.text.contains("Shown"), shown, "{note}");
+    }
 }
 
 impl<'a> Context<'a> {
@@ -338,6 +383,8 @@ impl<'a> Context<'a> {
             image_uses: Default::default(),
             column: 0.0,
             reveal: None,
+            figure_paper: None,
+            in_deck: false,
             folded: Vec::new(),
             note: None,
             workspace: None,
@@ -503,7 +550,7 @@ impl<'a> Context<'a> {
         };
         let svg = key.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
         let palette = self.palette;
-        let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark);
+        let look = crate::visual::Look::new(Palette::bytes(self.figure_paper.unwrap_or(palette.surface)), Palette::bytes(palette.primary), palette.dark);
         // Shown at most the column's width (any width full screen, or
         // before the column is known).
         let (column, zoom, scale) = (self.column, self.zoom, self.scale);
@@ -576,7 +623,7 @@ impl<'a> Context<'a> {
     fn figure_as(&mut self, language: &str, source: &str, width: f32, mode: crate::media::Mode, title: &str) -> Option<(BoxContent, (f32, f32))> {
         self.viewable = None;
         let palette = self.palette;
-        let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark).with_mode(mode);
+        let look = crate::visual::Look::new(Palette::bytes(self.figure_paper.unwrap_or(palette.surface)), Palette::bytes(palette.primary), palette.dark).with_mode(mode);
         let pass = Some(crate::media::Look::new(look, true));
         let key = render_cache::SvgKey::Block { language: language.to_owned(), source: source.to_owned(), look };
         match render_cache::lookup_svg(&key) {
@@ -954,7 +1001,7 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
                 let mut runs = block.runs.clone();
                 let number = match (details, fold) {
                     (Some((number, open, _)), _) => {
-                        let chevron = if open { "▾\u{2002}" } else { "▸\u{2002}" };
+                        let chevron = if open { "▾ " } else { "▸ " };
                         if let Some(first) = runs.first_mut() {
                             first.text.insert_str(0, chevron);
                         }
@@ -967,6 +1014,9 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
                     _ => unreachable!(),
                 };
                 paragraph_runs(builder, block, &runs);
+                if fold.is_some() {
+                    fold_carets(&mut builder.page.items[from..], None);
+                }
                 link_title(builder, from, &format!("{DETAILS_LINK}{number}"));
                 if details.is_some() {
                     let primary = builder.cx.palette.primary;
@@ -1429,13 +1479,16 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     let text_end = source.start;
                     segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
                     let number = run.tag.as_ref().map(|tag| EquationTag { text: tag.clone().into(), color: ink, size: em });
-                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em, k), true, number, false));
+                    segments.push(Segment::Figure(content, (w, h), None, source.clone(), None, display_gap(em, k), true, number, false, false));
                     text_start = source.end;
                 }
             }
             RunKind::Image => {
                 let target = run.target.clone().unwrap_or_default();
+                let drawing = is_drawing(&target) && run.link.is_none();
+                builder.cx.figure_paper = drawing.then(|| diagram_fill(builder));
                 let picture = builder.cx.picture_titled(&target, &run.text);
+                builder.cx.figure_paper = None;
                 let label = if run.text.is_empty() { "[Image]".to_owned() } else { format!("[{}]", run.text) };
                 let source = builder.push_text(&format!("{label}\n"));
                 // `<img width height>`, found by the picture's place among
@@ -1453,7 +1506,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                         natural = sized.unwrap_or(natural);
                         let text_end = source.start;
                         segments.push(Segment::Text(std::mem::replace(&mut lines, vec![para(Vec::new(), leading, base.size)]), text_start..text_end));
-                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em, false, None, sized_bare(sized.map(|(w, h)| (w / k, h / k)))));
+                        segments.push(Segment::Figure(content, natural, run.link.clone().map(Into::into), source.clone(), builder.cx.viewable.take(), 0.8 * em, false, None, sized_bare(sized.map(|(w, h)| (w / k, h / k))), drawing));
                         text_start = source.end;
                     }
                     None => {
@@ -1601,8 +1654,17 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                     item.underline = Some(palette.outline);
                 }
             }
-            Segment::Figure(content, natural, link, source, view, gap, scrolls, number, bare) => {
+            Segment::Figure(content, natural, link, source, view, gap, scrolls, number, bare, drawing) => {
                 first_segment = false;
+                if drawing && !bare && boxes_drawing(natural, k) {
+                    let (outer, fill) = (builder.card, diagram_fill(builder));
+                    builder.page.cards.push(diagram_card(palette, fill, outer));
+                    builder.card = Some(builder.page.cards.len() - 1);
+                    builder.item(ItemKind::Figure { content, natural, caption: number, link, view, frame: None }, source, gap, gap, left + CODE_LEFT * k);
+                    step_in_right(builder);
+                    builder.card = outer;
+                    continue;
+                }
                 // Only photos are framed, and display maths never, however
                 // wide (`scrolls` marks display maths here).
                 let frame = if scrolls || bare { None } else { framed(builder.cx.palette, &content, view.as_deref(), (natural.0 / k, natural.1 / k)) };
@@ -1616,9 +1678,10 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
 /// display formula or picture between them.
 enum Segment {
     Text(Vec<Paragraph>, std::ops::Range<usize>),
-    /// The last field: whether it keeps its size and scrolls when wide
-    /// (a display formula) rather than fitting the column (a picture).
-    Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32, bool, Option<EquationTag>, bool),
+    /// The first flag: whether it keeps its size and scrolls when wide (a
+    /// display formula) rather than fitting the column (a picture). Then its
+    /// number, whether it goes without a frame, and whether it is a drawing.
+    Figure(BoxContent, (f32, f32), Option<SharedString>, std::ops::Range<usize>, Option<std::sync::Arc<crate::page::Viewable>>, f32, bool, Option<EquationTag>, bool, bool),
 }
 
 fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: &Look, palette: &Palette, k: f32) -> Vec<Piece> {
@@ -1659,21 +1722,25 @@ fn code_block(builder: &mut Builder, block: &Block) {
     // Figures: SVG, Mermaid and the engine's charts, trees and diagrams.
     if crate::visual::kind(&language).is_some_and(|kind| kind != crate::visual::Kind::Steps) {
         let column = 720.0;
-        if let Some((content, natural)) = builder.cx.figure(&language, &body, column) {
+        let fill = diagram_fill(builder);
+        builder.cx.figure_paper = Some(fill);
+        let figure = builder.cx.figure(&language, &body, column);
+        builder.cx.figure_paper = None;
+        if let Some((content, natural)) = figure {
             let label = if language == "mermaid" { "Mermaid diagram" } else { "Diagram" };
             let source = builder.push_text(&format!("{label}\n"));
             let view = builder.cx.viewable.take();
-            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: None }, source, 1.2 * em, 1.2 * em, 0.0);
+            let outer = builder.card;
+            builder.page.cards.push(diagram_card(palette, fill, outer));
+            builder.card = Some(builder.page.cards.len() - 1);
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: None }, source, 1.2 * em, 1.2 * em, CODE_LEFT * builder.cx.zoom);
+            step_in_right(builder);
+            builder.card = outer;
             return;
         }
     }
     let card_was = builder.card;
-    // A step card is painted in the tables' body colour too, so code on one
-    // takes the page's, or its card would have no edge.
-    let on_step = palette.code_body == palette.surface_low && builder.cx.presenting.is_none() && {
-        let up = |card: usize| builder.page.cards.get(card).and_then(|card| card.parent);
-        std::iter::successors(card_was, |card| up(*card)).any(|card| matches!(builder.page.cards[card].kind, CardKind::StepDeck { .. }))
-    };
+    let on_step = on_step_card(builder);
     let fill = if on_step { palette.surface } else { palette.code_body };
     let shape = CodeShape::Block { open: true, joined: false };
     builder.page.cards.push(Card { kind: CardKind::Code { fill, ring: palette.code_ring, shape }, fill, parent: card_was });
@@ -1763,6 +1830,37 @@ fn code_block(builder: &mut Builder, block: &Block) {
         cell_output(builder, number, &cell, &look);
     }
     builder.card = card_was;
+}
+
+/// A step card is painted in the tables' body colour too, so a card on one
+/// takes the page's, or it would have no edge.
+fn on_step_card(builder: &Builder) -> bool {
+    let palette = builder.cx.palette;
+    let up = |card: usize| builder.page.cards.get(card).and_then(|card| card.parent);
+    palette.code_body == palette.surface_low
+        && builder.cx.presenting.is_none()
+        && (builder.cx.in_deck || std::iter::successors(builder.card, |card| up(*card)).any(|card| matches!(builder.page.cards[card].kind, CardKind::StepDeck { .. })))
+}
+
+/// The surface a drawing's box has here.
+fn diagram_fill(builder: &Builder) -> Hsla {
+    if on_step_card(builder) { builder.cx.palette.surface } else { builder.cx.palette.surface_low }
+}
+
+/// The box around a drawing on `fill`, in the card `parent`.
+pub fn diagram_card(palette: &Palette, fill: Hsla, parent: Option<usize>) -> Card {
+    Card { kind: CardKind::Diagram { fill, border: palette.outline }, fill, parent }
+}
+
+/// Whether a picture's address is a drawing's (an SVG file).
+pub fn is_drawing(target: &str) -> bool {
+    let target = target.split(['?', '#']).next().unwrap_or(target).to_ascii_lowercase();
+    target.ends_with(".svg") || target.starts_with("data:image/svg")
+}
+
+/// Whether a drawing this size gets a box: an icon or a badge stands bare.
+pub fn boxes_drawing(natural: (f32, f32), zoom: f32) -> bool {
+    natural.0 >= 120.0 * zoom && natural.1 >= 60.0 * zoom
 }
 
 /// What `Builder::item` adds inside a card is a callout's inset; code sits
@@ -1875,6 +1973,7 @@ fn preload_step(cx: &mut Context, body: &str) {
     scratch.assets = cx.assets;
     scratch.zoom = cx.zoom;
     scratch.preloading = true;
+    scratch.in_deck = cx.presenting.is_none();
     let blocks = smd_document::rich_presentation_html(body);
     build_blocks(body, &blocks, &mut scratch);
     cx.preloads.append(&mut scratch.jobs);
@@ -2032,7 +2131,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     builder.item(ItemKind::StepNav(nav), builder.page.text.len()..builder.page.text.len(), 0.15 * em, 0.2 * em, 0.0);
     for item in &mut builder.page.items[first_item..] {
-        let code = item.card.and_then(|at| builder.page.cards.get(at)).is_some_and(|at| at.parent == card && matches!(at.kind, CardKind::Code { .. }));
+        let code = item.card.and_then(|at| builder.page.cards.get(at)).is_some_and(|at| at.parent == card && matches!(at.kind, CardKind::Code { .. } | CardKind::Diagram { .. }));
         if code {
             // Its card lines up with the step's text.
             item.left += 26.0 * k;

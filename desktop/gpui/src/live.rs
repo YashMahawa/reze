@@ -328,7 +328,16 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             // Only quote markers may come before it: a quoted table or
             // formula is drawn too.
             if line.start == element.range.start || line_text[..element.range.start - line.start].trim_start_matches([' ', '\t', '>']).is_empty() {
-                if let Some(mut item) = widget_item(&element.element, element.range.clone(), text, cx) {
+                // A drawing stands in a box, as in Read.
+                let drawing = match &element.element {
+                    LiveElement::Diagram { .. } => true,
+                    LiveElement::Image { target, .. } => read::is_drawing(target),
+                    _ => false,
+                };
+                cx.figure_paper = drawing.then_some(palette.surface_low);
+                let widget = widget_item(&element.element, element.range.clone(), text, cx);
+                cx.figure_paper = None;
+                if let Some(mut item) = widget {
                     // Keep blank source lines clickable without adding them
                     // on top of the figure's margins.
                     let blank = 0.55 * em * cx.leading;
@@ -341,6 +350,13 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     item.card = card_ranges.iter().find(|(r, _)| r.start <= line.start && r.end >= line.start).map(|(_, c)| *c);
                     if item.card.is_some() {
                         item.left = crate::page::CALLOUT_INSET * k;
+                    }
+                    let small = |natural: (f32, f32)| !read::boxes_drawing(natural, k) || text[element.range.clone()].starts_with('<') && natural.0 < 200.0 * k;
+                    if drawing && matches!(&item.kind, ItemKind::Figure { natural, .. } if !small(*natural)) {
+                        page.cards.push(read::diagram_card(palette, palette.surface_low, item.card));
+                        item.card = Some(page.cards.len() - 1);
+                        item.left += crate::page::CODE_PAD * k;
+                        item.right += crate::page::CODE_PAD * k;
                     }
                     cx.claim(&mut item);
                     page.items.push(item);
@@ -1054,7 +1070,10 @@ fn rendered_fences_do_not_open_code_cards_on_following_text() {
     let mut cx = Context::new(&palette, 18.0, 1.0, None);
     let page = build(text, Flavor::Live, 0..5, &mut cx);
     assert!(page.items.iter().any(|item| matches!(item.kind, ItemKind::Figure { .. })));
-    assert!(page.items.iter().all(|item| item.card.is_none()));
+    // The drawing's own box is the only card.
+    let boxed: Vec<_> = page.items.iter().filter_map(|item| item.card).map(|card| &page.cards[card].kind).collect();
+    assert!(boxed.len() <= 1 && boxed.iter().all(|kind| matches!(kind, CardKind::Diagram { .. })));
+    assert!(page.items.iter().all(|item| item.card.is_none() || matches!(item.kind, ItemKind::Figure { .. })));
 }
 
 #[test]

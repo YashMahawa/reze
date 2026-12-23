@@ -150,6 +150,12 @@ fn paragraph(svg: &mut String, layout: &Layout, paragraph: Option<&Paragraph>, x
                                 crate::richtext::BulletShape::Square => write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{d:.1}" height="{d:.1}" rx="{:.1}" fill="{fill}"/>"#, cx - d / 2.0, cy - d / 2.0, d * 0.12),
                             };
                         }
+                        BoxContent::Fold { open, color: ink } => {
+                            let side = fragment.width;
+                            if let Some(picture) = crate::pictures::icon(crate::richtext::fold_caret(*open), crate::palette::Palette::bytes(*ink), (side * 2.0) as u32) {
+                                image(svg, left, top + (height - side) / 2.0, side, side, &picture);
+                            }
+                        }
                         BoxContent::Task { done, color: tick } => {
                             let d = fragment.width.min(*height) * 0.78;
                             let (cx, cy) = (left + fragment.width / 2.0, top + height / 2.0);
@@ -225,7 +231,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 }
             }
             CardKind::Properties { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),
-            CardKind::StepDeck { fill, border } => {
+            CardKind::StepDeck { fill, border } | CardKind::Diagram { fill, border } => {
                 rect(&mut svg, x, *y, *w, *h, *fill, 16.0);
                 let (stroke, _) = color(*border);
                 let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="16" fill="none" stroke="{stroke}"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);

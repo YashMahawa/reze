@@ -625,6 +625,7 @@ mod tests {
             CardKind::Quote { accent } => format!("quote {accent:?}"),
             CardKind::Code { fill, ring, shape } => format!("code {fill:?} {ring:?} {shape:?}"),
             CardKind::Properties { fill, border } => format!("properties {fill:?} {border:?}"),
+            CardKind::Diagram { fill, border } => format!("diagram {fill:?} {border:?}"),
             CardKind::StepDeck { fill, border } => format!("deck {fill:?} {border:?}"),
         };
         format!("{kind} {:?}", card.fill)
@@ -665,6 +666,7 @@ mod tests {
             BoxContent::Image(image) => format!("image {}", image.is_some()),
             BoxContent::Bullet(color, depth) => format!("bullet {color:?} {depth}"),
             BoxContent::Task { done, color } => format!("task {done} {color:?}"),
+            BoxContent::Fold { open, color } => format!("fold {open} {color:?}"),
             BoxContent::Empty => "empty".into(),
         }
     }

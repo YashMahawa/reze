@@ -125,6 +125,9 @@ pub enum BoxContent {
     Bullet(Hsla, u8),
     /// A task box, ticked or not.
     Task { done: bool, color: Hsla },
+    /// A section's fold caret, as on a code block's header: down when open,
+    /// else along the line.
+    Fold { open: bool, color: Hsla },
     /// Room only (a placeholder the size of a picture not drawn yet).
     Empty,
 }
@@ -1014,7 +1017,27 @@ pub fn paint_box(content: &BoxContent, bounds: Bounds<Pixels>, window: &mut Wind
                 window.paint_quad(gpui::outline(square, *color, gpui::BorderStyle::Solid).corner_radii(d * 0.25));
             }
         }
+        BoxContent::Fold { open, color } => {
+            let side = f32::from(bounds.size.width);
+            let pixels = (side * window.scale_factor() * 2.0).round() as u32;
+            if let Some(image) = crate::pictures::icon(fold_caret(*open), crate::palette::Palette::bytes(*color), pixels) {
+                let square = Bounds::new(point(bounds.origin.x, bounds.center().y - px(side / 2.0)), size(px(side), px(side)));
+                let _ = window.paint_image(square, square, Default::default(), image, 0, false);
+            }
+        }
         BoxContent::Image(None) | BoxContent::Empty => {}
+    }
+}
+
+/// The caret a code block's header shows, folded pointing towards the
+/// text's end.
+pub(crate) fn fold_caret(open: bool) -> &'static str {
+    if open {
+        include_str!("../icons/CaretDown.svg")
+    } else if crate::i18n::rtl() {
+        include_str!("../icons/CaretLeft.svg")
+    } else {
+        include_str!("../icons/CaretRight.svg")
     }
 }
 

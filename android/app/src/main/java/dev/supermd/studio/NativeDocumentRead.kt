@@ -1050,10 +1050,54 @@ internal object PictureSizes {
     fun raster(source: String): Boolean = rasters[source] ?: false
 }
 
+/** Whether a picture's address is a drawing's (an SVG file), as the desktop's `is_drawing`. */
+internal fun isDrawing(source: String): Boolean = source.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+    .let { it.endsWith(".svg") || it.startsWith("data:image/svg") }
+
+/** The size an SVG's opening tag asks for, in CSS px: its width and height, else its viewBox. */
+internal fun svgSize(head: String): Pair<Float, Float>? {
+    val tag = Regex("<svg\\b[^>]*").find(head)?.value ?: return null
+    fun length(name: String) = Regex("\\s$name\\s*=\\s*[\"']\\s*([0-9.]+)\\s*(px|pt)?\\s*[\"']").find(tag)
+        ?.let { it.groupValues[1].toFloatOrNull()?.times(if (it.groupValues[2] == "pt") 4f / 3f else 1f) }
+    val box = Regex("\\sviewBox\\s*=\\s*[\"']([^\"']*)").find(tag)?.groupValues?.get(1)?.trim()?.split(Regex("[\\s,]+"))?.mapNotNull { it.toFloatOrNull() }
+    return (length("width") ?: box?.getOrNull(2) ?: return null) to (length("height") ?: box?.getOrNull(3) ?: return null)
+}
+
+/** Drawings already measured as icons, so they start without a box. */
+private object DrawingSizes {
+    private val small = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    fun remember(source: String, isSmall: Boolean) { small[source] = isSmall }
+    fun isSmall(source: String): Boolean = small[source] ?: false
+}
+
 /** A note picture (local, portable or SVG) or a Mermaid diagram, fitted to the column. */
 @Composable
 private fun ReadPicture(source: String, alt: String, context: ReadContext, mermaid: String? = null, link: String? = null, svg: String? = null,
-    htmlSize: NativeImageSize? = null, align: String = "start", webChecked: Boolean = false) {
+    htmlSize: NativeImageSize? = null, align: String = "start", webChecked: Boolean = false, boxed: Boolean = true) {
+    // A drawing sits in a box like the step cards' and tables', as on the desktop; an icon or a badge, a
+    // linked picture and the presenter's stand bare.
+    if (boxed && link == null && context.sizeByLabels && (mermaid != null || svg != null || isDrawing(source))) {
+        val density = LocalDensity.current.density
+        val small = if (htmlSize != null) (htmlSize.widthFor(1f) ?: 120f) < 120f
+            else remember(source) { mutableStateOf(DrawingSizes.isSmall(source)) }.let { state ->
+                if (mermaid == null && svg == null) LaunchedEffect(source, density) {
+                    val size = withContext(Dispatchers.IO) { runCatching { context.openAsset(source)?.let { it.open().use { stream -> svgSize(ByteArray(4096).let { head -> String(head, 0, stream.read(head).coerceAtLeast(0), Charsets.UTF_8) }) } } }.getOrNull() }
+                    if (size != null) { DrawingSizes.remember(source, size.first < 120f || size.second < 60f); state.value = DrawingSizes.isSmall(source) }
+                }
+                state.value
+            }
+        if (!small) {
+            val colors = MaterialTheme.colorScheme
+            val fill = if (context.onCard) colors.surface else colors.surfaceContainerLow
+            val inside = remember(context, fill) { context.copy(paper = fill) }
+            return Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(16.dp), color = fill,
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    ReadPicture(source, alt, inside, mermaid, svg = svg, htmlSize = htmlSize, align = align, webChecked = webChecked, boxed = false)
+                }
+            }
+        }
+    }
     // A YouTube thumbnail inside a link is a video card (when the setting is on).
     val vector = mermaid ?: svg
     val video = remember(source, link) { link?.let { MarkdownEditing.youtubeThumbnailId(source) } }
@@ -1514,16 +1558,18 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
         // `[!kind]-` starts folded and `[!kind]+` open, as Obsidian; the title folds it.
         val fold = item.blocks.firstOrNull()?.calloutFold?.takeIf { kind != null }
         var open by androidx.compose.runtime.saveable.rememberSaveable(item.blocks.firstOrNull()?.source) { mutableStateOf(fold != "folded") }
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = if (open) (14f + context.size * 0.3f).dp else 10.dp)
-            .animateContentSize()) {
+        // The whole header row folds it, out to the card's edges (all of a folded card), as a code block's header does.
+        val sides = Modifier.padding(start = 20.dp, end = 16.dp)
+        Column(Modifier.fillMaxWidth().padding(bottom = if (open) (14f + context.size * 0.3f).dp else 0.dp).animateContentSize()) {
             item.blocks.forEachIndexed { index, block ->
                 if (index == 0 && kind != null) {
                     val title = block.plainText.substringBefore('\n')
                     val name = title.ifBlank { kind.replaceFirstChar { it.titlecase(Locale.ROOT) } }
                     val stateText = stringResource(if (open) R.string.callout_expanded else R.string.callout_collapsed)
-                    Row(Modifier.fillMaxWidth().padding(bottom = if (open) (context.size * 0.49f).dp else 0.dp)
+                    Row(Modifier.fillMaxWidth()
                         .then(if (fold != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button,
-                            onClickLabel = name) { open = !open }.semantics { stateDescription = stateText } else Modifier),
+                            onClickLabel = name) { open = !open }.semantics { stateDescription = stateText } else Modifier)
+                        .then(sides).padding(top = 12.dp, bottom = if (open) (context.size * 0.49f).dp else 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(calloutIcon(kind), null, Modifier.size((context.size * 1.15f).dp), tint = accent)
                         // The title's own runs, so inline maths is typeset as in the body.
@@ -1538,13 +1584,12 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
                             Modifier.size((context.size * 1.3f).dp).graphicsLayer { rotationZ = if (open) 180f else 0f }, tint = accent)
                     }
                     val rest = block.runs.dropTitle(title.length)
-                    if (open && rest.isNotEmpty()) ReadBlock(block.copy(runs = rest), context)
+                    if (open && rest.isNotEmpty()) Column(sides) { ReadBlock(block.copy(runs = rest), context) }
                 } else if (open) {
                     if (index > 0) ReadGap(ReadItem.Single(item.blocks[index - 1]), ReadItem.Single(block), context.size)
                     // Each deeper level of a nested quote steps in again (20 dp, as the desktops).
                     val nested = block.quoteDepth - 1
-                    if (nested > 0) Box(Modifier.padding(start = (20 * nested.coerceAtMost(8)).dp)) { ReadBlock(block, context) }
-                    else ReadBlock(block, context)
+                    Column(sides.padding(start = (20 * nested.coerceIn(0, 8)).dp, top = if (index == 0) 12.dp else 0.dp)) { ReadBlock(block, context) }
                 }
             }
         }
@@ -1794,7 +1839,7 @@ private fun PythonCell(code: String, context: ReadContext, cell: CellRun, run: s
             } }
         }
         val plot = remember(context, fill) { context.copy(paper = fill, dark = false, svgMode = "original") }
-        plots.forEach { ReadPicture("", stringResource(R.string.python_plot), plot, svg = it) }
+        plots.forEach { ReadPicture("", stringResource(R.string.python_plot), plot, svg = it, boxed = false) }
     }
 }
 

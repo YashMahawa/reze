@@ -22,6 +22,9 @@ pub enum CardKind {
     Code { fill: Hsla, ring: Option<Hsla>, shape: CodeShape },
     /// The properties (front matter) card.
     Properties { fill: Hsla, border: Hsla },
+    /// The box a drawing (a diagram, tree, chart or SVG) stands in: a step
+    /// card's surface and edge.
+    Diagram { fill: Hsla, border: Hsla },
     /// A step deck (`smd-steps`) slide card.
     StepDeck { fill: Hsla, border: Hsla },
 }
@@ -552,6 +555,7 @@ fn same_content(a: &BoxContent, b: &BoxContent) -> bool {
         (BoxContent::Image(None), BoxContent::Image(None)) | (BoxContent::Empty, BoxContent::Empty) => true,
         (BoxContent::Bullet(a, d1), BoxContent::Bullet(b, d2)) => a == b && d1 == d2,
         (BoxContent::Task { done: d1, color: c1 }, BoxContent::Task { done: d2, color: c2 }) => d1 == d2 && c1 == c2,
+        (BoxContent::Fold { open: o1, color: c1 }, BoxContent::Fold { open: o2, color: c2 }) => o1 == o2 && c1 == c2,
         _ => false,
     }
 }
@@ -708,7 +712,7 @@ fn backdrop(page: &Page, item: &Item, paper: Hsla) -> Hsla {
     }
     chain.iter().rev().fold(paper, |under, card| {
         let fill = match &card.kind {
-            CardKind::Code { fill, .. } | CardKind::Properties { fill, .. } | CardKind::StepDeck { fill, .. } => *fill,
+            CardKind::Code { fill, .. } | CardKind::Properties { fill, .. } | CardKind::Diagram { fill, .. } | CardKind::StepDeck { fill, .. } => *fill,
             CardKind::Callout { .. } | CardKind::Quote { .. } => card.fill,
         };
         under.blend(fill)
@@ -822,6 +826,7 @@ pub fn card_pads(kind: &CardKind, k: f32) -> (f32, f32) {
         // The header band is the card's own top.
         CardKind::Code { shape: CodeShape::Block { open, .. }, .. } => (0.0, if *open { 20.0 * k } else { 0.0 }),
         CardKind::Code { shape: CodeShape::Output, .. } => (12.0 * k, 18.0 * k),
+        CardKind::Diagram { .. } => (CODE_PAD * k, CODE_PAD * k),
         _ => (CARD_PAD * k, CARD_PAD * k),
     }
 }
@@ -983,7 +988,7 @@ impl Page {
             let bottom = out.items[last].y + out.items[last].height + pad_bottom + self.nested_pads(last, card, k).1;
             let (left_side, right_side) = match self.cards[card].kind {
                 CardKind::Callout { .. } | CardKind::Quote { .. } => (CALLOUT_INSET, CARD_PAD),
-                CardKind::Code { .. } => (CODE_PAD, CODE_PAD),
+                CardKind::Code { .. } | CardKind::Diagram { .. } => (CODE_PAD, CODE_PAD),
                 _ => (CARD_PAD, CARD_PAD),
             };
             let left = (min_left - left_side * k).max(0.0);
@@ -1546,6 +1551,9 @@ impl PageLayout {
 
     /// The link at page point `at`.
     pub fn link_at(&self, page: &Page, at: Point<f32>) -> Option<SharedString> {
+        if let Some(link) = self.fold_at(page, at) {
+            return Some(link);
+        }
         let index = self.item_at_point(at)?;
         let placed = &self.items[index];
         if at.y < placed.y || at.y > placed.y + placed.height {
@@ -1664,6 +1672,38 @@ impl PageLayout {
         })
     }
 
+    /// The fold link of the header row under `at`, as wide as its card or
+    /// column: a foldable callout's title (all of the box while folded) or
+    /// a `<details>` summary.
+    fn fold_at(&self, page: &Page, at: Point<f32>) -> Option<SharedString> {
+        let header = |index: usize| {
+            let (Placed::Text(shaped), ItemKind::Text(lines)) = (&self.items.get(index)?.placed, &page.items.get(index)?.kind) else { return None };
+            let link = lines.first()?.pieces.iter().find_map(|piece| match piece {
+                richtext::Piece::Text { link, .. } | richtext::Piece::Box { link, .. } => link.clone(),
+                richtext::Piece::Hidden { .. } => None,
+            })?;
+            let (top, title) = shaped.first()?;
+            link.starts_with(crate::read::DETAILS_LINK).then(|| (link, self.items[index].y + top + title.height))
+        };
+        let card = self.cards.iter().rev().find(|&&(_, x, y, w, h)| at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h);
+        if let Some(&(card, _, y, _, h)) = card.filter(|(card, ..)| matches!(page.cards[*card].kind, CardKind::Callout { .. })) {
+            let first = self.items.partition_point(|item| item.y < y);
+            if let Some((link, bottom)) = header(first).filter(|_| page.items[first].card == Some(card)) {
+                // Folded, nothing but the title is in the box.
+                let alone = page.items.get(first + 1).is_none_or(|next| next.card.is_none_or(|inner| {
+                    !std::iter::successors(Some(inner), |inner| page.cards[*inner].parent).any(|inner| inner == card)
+                })) && matches!(&page.items[first].kind, ItemKind::Text(lines) if lines.len() == 1);
+                if at.y <= if alone { y + h } else { bottom } {
+                    return Some(link);
+                }
+            }
+        }
+        let index = self.item_at_point(at)?;
+        let placed = &self.items[index];
+        let (link, bottom) = header(index)?;
+        (at.x >= placed.x && at.x <= placed.x + placed.width && at.y >= placed.y && at.y <= bottom).then_some(link)
+    }
+
     /// The code header control under `at`: Copy, Run, or else the fold.
     pub fn code_head_at(&self, page: &Page, at: Point<f32>) -> Option<CodeHit> {
         let index = self.item_at_point(at)?;
@@ -1736,6 +1776,14 @@ impl PageLayout {
 
     /// The picture or diagram (one the viewer opens) under `at`, by index.
     pub fn figure_index_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
+        // Anywhere in a drawing's box is the drawing.
+        let boxed = self.cards.iter().find(|&&(card, x, y, w, h)| {
+            matches!(page.cards.get(card).map(|card| &card.kind), Some(CardKind::Diagram { .. })) && at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h
+        });
+        if let Some(&(card, _, y, ..)) = boxed {
+            let index = self.items.partition_point(|item| item.y < y);
+            return page.items.get(index).filter(|item| item.card == Some(card) && matches!(item.kind, ItemKind::Figure { link: None, view: Some(_), .. })).map(|_| index);
+        }
         let index = self.item_at_point(at)?;
         let placed = &self.items[index];
         if at.y < placed.y || at.y > placed.y + placed.height {
@@ -1760,6 +1808,11 @@ impl PageLayout {
         };
         if *width < 48.0 || *height < 32.0 || placed.overflow() > 0.0 {
             return None;
+        }
+        // In the corner of a drawing's box, clear of its title.
+        let own = page.items[index].card.filter(|card| matches!(page.cards[*card].kind, CardKind::Diagram { .. }));
+        if let Some(&(_, x, y, w, _)) = self.cards.iter().find(|(card, ..)| Some(*card) == own) {
+            return Some((x + w - FIGURE_COPY - FIGURE_COPY_INSET, y + FIGURE_COPY_INSET, FIGURE_COPY));
         }
         let x = self.figure_x(index, *width) + width - FIGURE_COPY - FIGURE_COPY_INSET;
         Some((x, placed.y + FIGURE_COPY_INSET, FIGURE_COPY))
@@ -1941,6 +1994,15 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             }
             CardKind::Properties { fill, border } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
+            }
+            CardKind::Diagram { fill, border } => {
+                // On whole device pixels, so every side is as clear.
+                let scale = window.scale_factor();
+                let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
+                let (left, top) = (snap(bounds.origin.x), snap(bounds.origin.y));
+                let bounds = Bounds::new(point(left, top), size(snap(bounds.right()) - left, snap(bounds.bottom()) - top));
+                let edge = px(scale.round().max(1.0) / scale);
+                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(edge).border_color(*border));
             }
             CardKind::StepDeck { fill, border } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
