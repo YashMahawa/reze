@@ -17,6 +17,14 @@ flowchart LR
     D --> E{Peak above -40 dB?}
     E -- yes --> F[Mark the tone]
     E -- no --> G[Discard the frame]
+    classDef blue fill:#d6e4ff,stroke:#2f6fe0,color:#0d2a5e
+    classDef gold fill:#ffe5a8,stroke:#c98a00,color:#4a3200
+    classDef red fill:#ffd2cc,stroke:#d2322a,color:#5c0f0a
+    classDef green fill:#c9f0d6,stroke:#1f9d55,color:#0c4425
+    class A,B blue
+    class C,D gold
+    class E red
+    class F,G green
 ```
 
 ## Aliasing in one line

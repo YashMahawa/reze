@@ -288,7 +288,7 @@ background pattern.
   <tr>
     <td><img src="docs/assets/readme/palette-reze-light.webp" width="100%" alt="The Reze red palette in light mode"></td>
     <td><img src="docs/assets/readme/palette-fuchsia-light.webp" width="100%" alt="The Fuchsia palette in light mode: pink paper with fine diagonal lines"></td>
-    <td><img src="docs/assets/readme/palette-marigold-dark.webp" width="100%" alt="The Marigold palette in dark mode: deep brown paper with orange accents and a faint grid"></td>
+    <td><img src="docs/assets/readme/palette-marigold-light.webp" width="100%" alt="The Marigold palette: warm cream paper with orange accents and a faint grid"></td>
   </tr>
 </table>
 

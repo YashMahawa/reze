@@ -1,17 +1,19 @@
 #!/bin/sh
 # Re-shoot the website and README pictures on the private agent desktop:
-#   capture.sh PATH/TO/AppRun WORKDIR
+#   capture.sh PATH/TO/AppRun WORKDIR [desktop|edit|contrast|phone ...]   (default: all)
 # Raw 3840x2160 PNGs (a 1920x1080 window at scale 2) land in WORKDIR/raw; then run export.sh.
 set -eu
-app=$1 work=$2 here=$(cd "$(dirname "$0")" && pwd)
+app=$1 work=$2 here=$(cd "$(dirname "$0")" && pwd); shift 2; parts=${*:-desktop edit contrast phone}
+want() { case " $parts " in *" $1 "*) ;; *) return 1 ;; esac; }
 d=caelestia-agent-desktop
 notes="$work/Study notes"
-rm -rf "$notes" "$work/raw"; mkdir -p "$work/raw" "$notes/Signals"
+rm -rf "$notes"; mkdir -p "$work/raw" "$notes/Signals"
 cp -r "$here/android/." "$notes/"; rm -rf "$notes/Maths"; mkdir "$notes/Linear algebra"
 cp "$here/android/Maths/Eigenvalues.md" "$notes/Linear algebra/"
 cp -r "$here/figures" "$notes/Signals/"
 cp "$here/fourier-series.md" "$notes/Signals/Fourier series.md"
 cp "$here/diagram-theming.md" "$notes/Signals/Sampling.md"
+cp "$here/diffraction.md" "$notes/Physics/Diffraction grating.md"; cp -r "$here/figures" "$notes/Physics/"
 cp "$here/signals-showcase.md" "$notes/Signals/Signals in one page.md"
 
 msg() { $d exec -- swaymsg "$@" >/dev/null; }
@@ -32,44 +34,65 @@ shot() { $d screenshot "$work/raw/$1.png" >/dev/null; }
 msg 'output HEADLESS-1 mode --custom 3840x2160'; msg 'output HEADLESS-1 scale 2'
 trap 'quit; msg "output HEADLESS-1 scale 1"; msg "output HEADLESS-1 mode --custom 1920x1080"' EXIT
 fourier="$notes/Signals/Fourier series.md" damped="$notes/Physics/Damped oscillations.md"
-for scheme in light dark; do
-  start $scheme red "$damped" "$fourier"; shot read-$scheme
-  $d move 1100 700 >/dev/null; $d scroll "${AGENT_SCROLL:-3}" >/dev/null; sleep 1.5; park; sleep 1; shot agent-$scheme
-  $d move 1100 700 >/dev/null; $d scroll 30 >/dev/null; sleep 1.5; park; sleep 1; shot end-$scheme
-  $d move 1100 700 >/dev/null; $d scroll -40 >/dev/null; sleep 1.5
-  click 1806 83 2; shot export-$scheme; $d key escape >/dev/null; sleep 1
-  click 276 83; park; sleep 2; shot split-$scheme
-  click 117 83; park; sleep 1.5; shot source-$scheme
-  click 41 83; park; sleep 1.5; click 1146 520 2; park; sleep 1.5; shot live-$scheme
-  start $scheme red "$notes/Signals/Sampling.md"; shot sampling-$scheme
-  for accent in red fuchsia marigold; do
-    start $scheme $accent "$fourier" "$damped"; shot theme-$accent-$scheme
-    click 1840 29 1.8; shot settings-$accent-$scheme
+if want desktop; then
+  for scheme in light dark; do
+    start $scheme red "$damped" "$fourier"; shot read-$scheme
+    $d move 1100 700 >/dev/null; $d scroll "${AGENT_SCROLL:-3}" >/dev/null; sleep 1.5; park; sleep 1; shot agent-$scheme
+    $d move 1100 700 >/dev/null; $d scroll 30 >/dev/null; sleep 1.5; park; sleep 1; shot end-$scheme
+    $d move 1100 700 >/dev/null; $d scroll -40 >/dev/null; sleep 1.5
+    click 1806 83 2; shot export-$scheme; $d key escape >/dev/null; sleep 1
+    click 276 83; park; sleep 2; shot split-$scheme
+    click 117 83; park; sleep 1.5; shot source-$scheme
+    click 41 83; park; sleep 1.5; click 1146 520 2; park; sleep 1.5; shot live-$scheme
+    start $scheme red "$notes/Signals/Sampling.md"; shot sampling-$scheme
+    for accent in red fuchsia marigold; do
+      start $scheme $accent "$fourier" "$damped"
+      $d move 1100 700 >/dev/null; $d scroll "${THEME_SCROLL:-2}" >/dev/null; sleep 1.5; park; sleep 1; shot theme-$accent-$scheme
+      click 1840 29 1.8; shot settings-$accent-$scheme
+    done
   done
-done
+fi
 
 # An agent's edit, made live in the open note through the app's own agent interface.
-extra=',"agentAccess":true'; start light red "$damped" "$fourier"
-agent() { "$app" agent live --sessions-dir "$work/home/d/SuperMD/super-md/qt-studio/agent-sessions" "$@"; }
-tab=$(agent list | python3 -c 'import json,sys; t=[t for t in json.load(sys.stdin)["result"]["tabs"] if t["active"]][0]; print(t["id"], t["revision"])')
-python3 - >"$work/edit.json" <<'P'
+if want edit; then
+  extra=',"agentAccess":true'; start light red "$damped" "$fourier"
+  agent() { "$app" agent live --sessions-dir "$work/home/d/SuperMD/super-md/qt-studio/agent-sessions" "$@"; }
+  tab=$(agent list | python3 -c 'import json,sys; t=[t for t in json.load(sys.stdin)["result"]["tabs"] if t["active"]][0]; print(t["id"], t["revision"])')
+  python3 - >"$work/edit.json" <<'P'
 import json
 old = "> [!note] Exam shortcut"
 new = "> [!tip] Why every $a_k$ is zero for the square wave\n> The square wave is odd and $\\cos k\\omega_0 t$ is even, so their product is odd and integrates to zero over a period.\n\n"
 print(json.dumps([{"type": "replace", "old": old, "new": new + old}]))
 P
-$d move 1100 700 >/dev/null; $d scroll "${AGENT_SCROLL:-3}" >/dev/null; sleep 1.5
-agent patch "${tab% *}" --revision "${tab#* }" --operations-file "$work/edit.json"
-park; sleep 2.5; shot edit-light
-cp "$here/fourier-series.md" "$fourier"
-
-# The same note in a narrow window, for phones: the whole window stays readable at 360 px.
+  $d move 1100 700 >/dev/null; $d scroll "${AGENT_SCROLL:-3}" >/dev/null; sleep 1.5
+  agent patch "${tab% *}" --revision "${tab#* }" --operations-file "$work/edit.json"
+  park; sleep 2.5; shot edit-light
+  cp "$here/fourier-series.md" "$fourier"
+fi
 extra=
-msg 'output HEADLESS-1 mode --custom 1520x1720'; right=740 bar=
-for scheme in light dark; do
-  for mode in read live source split; do
-    extra=",\"gpuiMode\":\"$mode\""; start $scheme red "$fourier"
-    [ $mode = live ] && { click 380 "${LIVE_Y:-500}" 2; park; sleep 1.5; }
-    shot narrow-$mode-$scheme
+
+# One note with every kind of content, in the three reading themes.
+if want contrast; then
+  for scheme in light dark black; do start $scheme red "$notes/Physics/Diffraction grating.md"; shot contrast-$scheme; done
+fi
+
+# Narrow windows, for phones: the whole window stays readable at 360 px.
+if want phone; then
+  msg 'output HEADLESS-1 mode --custom 1520x1720'; right=740 bar=
+  for scheme in light dark black; do
+    extra=; start $scheme red "$notes/Physics/Diffraction grating.md"; shot narrow-contrast-$scheme
+    [ $scheme = black ] && continue
+    for mode in read live source split; do
+      extra=",\"gpuiMode\":\"$mode\""; start $scheme red "$fourier"
+      [ $mode = live ] && { click 380 "${LIVE_Y:-500}" 2; park; sleep 1.5; }
+      shot narrow-$mode-$scheme
+    done
+    extra=; start $scheme red "$fourier"
+    $d move 380 500 >/dev/null; $d scroll "${NARROW_AGENT_SCROLL:-3}" >/dev/null; sleep 1.5; park; sleep 1; shot narrow-agent-$scheme
+    for accent in red fuchsia marigold; do
+      start $scheme $accent "$damped"
+      $d move 380 500 >/dev/null; $d scroll "${THEME_SCROLL:-2}" >/dev/null; sleep 1.5; park; sleep 1; shot narrow-theme-$accent-$scheme
+      click 680 29 1.8; park; sleep 1; shot narrow-settings-$accent-$scheme
+    done
   done
-done
+fi

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Noto Sans, sans-serif">
+  <rect width="760" height="210" fill="#ffffff"/>
+  <rect x="20" y="80" width="120" height="50" rx="10" fill="none" stroke="#111111" stroke-width="2"/>
+  <text x="80" y="111" text-anchor="middle" font-size="17" fill="#111111">White lamp</text>
+  <path d="M140 105H300" stroke="#111111" stroke-width="2.5"/>
+  <path d="M310 30V180" stroke="#111111" stroke-width="7" stroke-dasharray="7 5"/>
+  <text x="310" y="202" text-anchor="middle" font-size="15" fill="#444444">300 lines per mm</text>
+  <g stroke-width="3.5" fill="none">
+    <path d="M316 105L640 62" stroke="#2563eb"/><path d="M316 105L640 44" stroke="#16a34a"/><path d="M316 105L640 26" stroke="#dc2626"/>
+    <path d="M316 105L640 148" stroke="#2563eb"/><path d="M316 105L640 166" stroke="#16a34a"/><path d="M316 105L640 184" stroke="#dc2626"/>
+  </g>
+  <path d="M316 105H640" stroke="#111111" stroke-width="2.5"/>
+  <path d="M644 14V196" stroke="#111111" stroke-width="3"/>
+  <text x="658" y="50" font-size="16" fill="#111111">m = +1</text>
+  <text x="658" y="111" font-size="16" fill="#111111">m = 0</text>
+  <text x="658" y="172" font-size="16" fill="#111111">m = −1</text>
+</svg>

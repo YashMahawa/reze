@@ -55,4 +55,12 @@ flowchart LR
   A[Fourier series] --> B[Fourier transform]
   B --> C[Laplace transform]
   B --> D[DFT and FFT]
+  classDef blue fill:#d6e4ff,stroke:#2f6fe0,color:#0d2a5e
+  classDef gold fill:#ffe5a8,stroke:#c98a00,color:#4a3200
+  classDef red fill:#ffd2cc,stroke:#d2322a,color:#5c0f0a
+  classDef green fill:#c9f0d6,stroke:#1f9d55,color:#0c4425
+  class A red
+  class B gold
+  class C blue
+  class D green
 ```
