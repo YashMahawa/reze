@@ -813,5 +813,8 @@
  "Your themes": "Deine Designs",
  "Theme not imported. {error}": "Design nicht importiert. {error}",
  "Imported {name}": "{name} importiert",
- "Could not export the theme. {error}": "Das Design konnte nicht exportiert werden. {error}"
+ "Could not export the theme. {error}": "Das Design konnte nicht exportiert werden. {error}",
+ "Python plot appearance": "Darstellung von Python-Plots",
+ "Theme": "Design",
+ "Plot": "Plot"
 }

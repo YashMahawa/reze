@@ -16,12 +16,10 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -44,9 +42,10 @@ internal object PythonCellRunner {
         val output = File(app.cacheDir, "python-$token.json")
         var remote: Messenger? = null
         var connection: ServiceConnection? = null
+        val gone = kotlinx.coroutines.CompletableDeferred<Unit>()
         try {
             input.writeText(code)
-            withTimeout(limit) {
+            withTimeoutOrNull(limit) {
                 suspendCancellableCoroutine<JSONObject> { continuation ->
                     val reply = Messenger(Handler(Looper.getMainLooper()) { message ->
                         if (continuation.isActive) {
@@ -86,6 +85,7 @@ internal object PythonCellRunner {
                         }
 
                         override fun onServiceDisconnected(name: ComponentName?) {
+                            gone.complete(Unit)
                             if (continuation.isActive) {
                                 continuation.resumeWith(Result.failure(IllegalStateException("Python worker stopped")))
                             }
@@ -96,17 +96,16 @@ internal object PythonCellRunner {
                         continuation.resumeWith(Result.failure(IllegalStateException("Cannot start Python worker")))
                     }
                 }
-            }
+            } ?: throw IllegalStateException("Python stopped after ${limit / 1000} seconds.")
         } finally {
             withContext(NonCancellable) {
                 // Release worker resources before another window can bind. Even
                 // cancellation must complete this barrier and unlock the queue.
                 runCatching { remote?.send(Message.obtain(null, 2)) }
-                remote?.binder?.let { binder ->
-                    withTimeoutOrNull(2000) {
-                        while (binder.isBinderAlive) delay(10)
-                    }
-                }
+                // Wait until Android has seen the worker go, not only this process:
+                // a bind in between lands on the dead worker, and what was just
+                // installed seems not to be there.
+                if (remote != null) withTimeoutOrNull(2000) { gone.await() }
                 connection?.let { runCatching { app.unbindService(it) } }
                 input.delete()
                 output.delete()

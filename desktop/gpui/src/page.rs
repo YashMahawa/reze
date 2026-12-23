@@ -211,7 +211,8 @@ pub struct CodeHead {
 pub struct CodeHeadPlaced {
     pub(crate) language: gpui::ShapedLine,
     pub(crate) language_x: f32,
-    /// The line count and its place: folded, and only where there is room.
+    /// The line count and its place, only where there is room. Shown open
+    /// too, so folding never moves the caret.
     pub(crate) lines: Option<(gpui::ShapedLine, f32)>,
     /// The caret's round target.
     pub(crate) well: (f32, f32, f32, f32),
@@ -267,7 +268,7 @@ pub enum ItemKind {
     Text(Vec<Paragraph>),
     /// A picture as wide as `natural` allows (scaled down to the column),
     /// centred. `None` while it is drawn.
-    /// `frame`: GTK's photo frame for a picture or diagram, a 12 px rounded
+    /// `frame`: GTK's photo frame for a picture, a 12 px rounded
     /// clip with a 1 px outline in this colour (not for formulas or small
     /// sized pictures such as badges).
     Figure { content: BoxContent, natural: (f32, f32), caption: Option<EquationTag>, link: Option<SharedString>, view: Option<std::sync::Arc<Viewable>>, frame: Option<Hsla> },
@@ -1247,7 +1248,7 @@ fn layout_code_head(head: &CodeHead, width: f32, k: f32, window: &mut Window) ->
         }
     }
     let mut end = f32::from(language.width);
-    let lines = (!head.open).then(|| shape(head.lines.clone(), 400.0, head.muted)).filter(|lines| end + 0.6 * em + f32::from(lines.width) <= room);
+    let lines = Some(shape(head.lines.clone(), 400.0, head.muted)).filter(|lines| end + 0.6 * em + f32::from(lines.width) <= room);
     let lines = lines.map(|lines| {
         let x = end + 0.6 * em;
         end = x + f32::from(lines.width);
@@ -1262,6 +1263,37 @@ fn layout_code_head(head: &CodeHead, width: f32, k: f32, window: &mut Window) ->
         (line, x)
     });
     CodeHeadPlaced { language, language_x, lines, well: mirror(well), run: run.map(mirror), copy: mirror(copy) }
+}
+
+#[test]
+fn a_press_anywhere_on_a_code_header_folds_it_but_its_buttons_keep_theirs() {
+    let palette = crate::palette::Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = crate::read::Context::new(&palette, 18.0, 1.0, None);
+    let page = crate::read::build("```python\nprint(1)\n```\n", &mut cx);
+    let mut layout = PageLayout::default();
+    for item in &page.items {
+        let y = layout.items.last().map_or(0.0, |last: &PlacedItem| last.y + last.height);
+        let placed = match &item.kind {
+            ItemKind::CodeHead(_) => Placed::CodeHead(Box::new(CodeHeadPlaced {
+                language: Default::default(),
+                language_x: 0.0,
+                lines: None,
+                well: (60.0, 0.0, 30.0, 40.0),
+                run: Some((500.0, 0.0, 30.0, 40.0)),
+                copy: (540.0, 0.0, 30.0, 40.0),
+            })),
+            _ => Placed::Rule,
+        };
+        layout.items.push(PlacedItem { x: 20.0, y, width: 580.0, height: 40.0, placed });
+    }
+    layout.cards.push((page.items[0].card.unwrap(), 0.0, 0.0, 620.0, 80.0));
+    let hit = |x: f32| layout.code_head_at(&page, point(x, 20.0));
+    for x in [2.0, 30.0, 75.0, 300.0, 555.0, 615.0] {
+        assert_eq!(hit(x), Some(CodeHit::Fold(0)), "{x}");
+    }
+    assert_eq!((hit(535.0), hit(575.0)), (Some(CodeHit::Run(0)), Some(CodeHit::Copy(0))));
+    assert_eq!((hit(-5.0), hit(630.0)), (None, None));
+    assert_eq!(layout.code_head_at(&page, point(300.0, 60.0)), None);
 }
 
 fn layout_step_nav(nav: &StepNav, width: f32, k: f32, window: &mut Window) -> StepNavPlaced {
@@ -1632,7 +1664,7 @@ impl PageLayout {
         })
     }
 
-    /// The code header control under `at`: Copy, Run, or the fold row.
+    /// The code header control under `at`: Copy, Run, or else the fold.
     pub fn code_head_at(&self, page: &Page, at: Point<f32>) -> Option<CodeHit> {
         let index = self.item_at_point(at)?;
         let (placed, item) = (&self.items[index], &page.items[index]);
@@ -1647,9 +1679,9 @@ impl PageLayout {
         if head.run.is_some_and(inside) {
             return Some(CodeHit::Run(spec.number));
         }
-        // The summary: from the language to the caret.
-        let (left, right) = (head.language_x.min(head.well.0), (head.language_x + f32::from(head.language.width)).max(head.well.0 + head.well.2));
-        (at.x >= placed.x + left - 8.0 && at.x <= placed.x + right + 8.0).then_some(CodeHit::Fold(spec.number))
+        // Anywhere else on the band, which is as wide as the card.
+        let (left, width) = self.cards.iter().find(|(card, ..)| Some(*card) == item.card).map_or((placed.x, placed.width), |&(_, x, _, w, _)| (x, w));
+        (at.x >= left && at.x <= left + width).then_some(CodeHit::Fold(spec.number))
     }
 
     /// The step counter under `at`.

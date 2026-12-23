@@ -813,5 +813,8 @@
  "Your themes": "내 테마",
  "Theme not imported. {error}": "테마를 가져오지 못했습니다. {error}",
  "Imported {name}": "{name} 가져옴",
- "Could not export the theme. {error}": "테마를 내보낼 수 없습니다. {error}"
+ "Could not export the theme. {error}": "테마를 내보낼 수 없습니다. {error}",
+ "Python plot appearance": "Python 플롯 모양",
+ "Theme": "테마",
+ "Plot": "플롯"
 }

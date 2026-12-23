@@ -51,6 +51,46 @@ class Installer(unittest.TestCase):
         self.assertEqual(meta["Name"], "demo")
         self.assertTrue(os.path.isfile(os.path.join(self.site, "demo", "__init__.py")))
 
+    def test_removing_a_package_takes_its_compiled_files(self):
+        self.install(wheel(dict(GOOD, **{"demo-1.0.dist-info/RECORD": "demo/__init__.py,,\ndemo-1.0.dist-info/METADATA,,\n"})))
+        os.makedirs(os.path.join(self.site, "demo", "__pycache__"))
+        open(os.path.join(self.site, "demo", "__pycache__", "x.pyc"), "w").close()
+        reze_packages.remove("demo", self.site)
+        self.assertEqual(os.listdir(self.site), [])
+
+    def test_an_install_cut_off_half_way_does_not_count_as_installed(self):
+        entries = {"demo-1.0.dist-info/METADATA": "Name: demo\nVersion: 1.0\n", "demo/__init__.py": "x = 1\n", "demo/late.py": "y = 2\n"}
+        copy = shutil.copyfileobj
+
+        def fails(source, out):
+            if out.name.endswith("late.py"):
+                raise OSError("No space left on device")
+            copy(source, out)
+        with unittest.mock.patch.object(reze_packages.shutil, "copyfileobj", fails), self.assertRaises(OSError):
+            self.install(wheel(entries))
+        self.assertEqual(reze_packages.installed(self.site), {})
+
+    def test_installing_again_brings_what_an_earlier_install_missed(self):
+        entries = dict(GOOD, **{"demo-1.0.dist-info/METADATA": "Name: demo\nVersion: 1.0\nRequires-Dist: helper\n"})
+        wheels = {"demo": wheel(entries), "helper": wheel({"helper.py": "", "helper-2.0.dist-info/METADATA": "Name: helper\nVersion: 2.0\n"})}
+        offline = {"helper"}
+
+        def fetch(url, limit=0):
+            name = url.rsplit("/", 1)[-1]
+            if name in offline:
+                raise urllib.error.URLError("offline")
+            return wheels[name]
+        entry = lambda name, _: {"url": "https://pypi.org/" + name, "file": name, "sha256": hashlib.sha256(wheels[name]).hexdigest()}
+        with unittest.mock.patch.object(reze_packages, "_fetch", fetch), unittest.mock.patch.object(reze_packages, "_pypi_wheel", entry), \
+                unittest.mock.patch.object(reze_packages, "_chaquopy_wheel", return_value=None):
+            resolve = lambda: reze_packages._resolve("demo", self.site, self.home, "arm64-v8a", 36, set(), [])
+            with self.assertRaises(ConnectionError):
+                resolve()
+            self.assertIn("demo", reze_packages.installed(self.site))
+            offline.clear()
+            resolve()
+        self.assertIn("helper", reze_packages.installed(self.site))
+
     def test_a_wheel_without_a_checksum_or_with_a_wrong_one_is_refused(self):
         with self.assertRaisesRegex(ValueError, "no checksum"):
             self.install(wheel(GOOD), sha256="")

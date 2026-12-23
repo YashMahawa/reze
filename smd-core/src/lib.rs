@@ -12,6 +12,7 @@ pub mod reader_plan;
 pub mod agent_ops;
 pub mod android_native;
 pub mod chart;
+pub mod plot;
 pub fn render_visual_block(kind: &str, source: &str) -> anyhow::Result<String> {
     match kind {
         "smd-chart" => chart::render_svg(source).and_then(|svg| diagram::validate_svg(&svg)),

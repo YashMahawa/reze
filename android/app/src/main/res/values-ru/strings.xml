@@ -520,6 +520,13 @@
     <string name="note_properties">Свойства</string>
     <string name="python_stop">Остановить</string>
     <string name="python_stopped">Остановлено.</string>
+    <string name="python_output">Вывод</string>
+    <string name="python_error">Ошибка</string>
+    <string name="python_running">Выполняется…</string>
+    <string name="python_no_output">Ячейка выполнилась без вывода.</string>
+    <string name="plot_appearance">Вид графиков Python</string>
+    <string name="plot_theme">Тема</string>
+    <string name="python_plot">График</string>
     <string name="find_options">Параметры поиска</string>
     <string name="whole_word">Слово целиком</string>
     <string name="use_regex">Регулярное выражение</string>

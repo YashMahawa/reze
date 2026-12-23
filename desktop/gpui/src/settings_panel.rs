@@ -521,9 +521,15 @@ fn media_card(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -
             this.settings_changed(window, cx);
         }, cx)
     };
+    let plots = [("Theme", "theme"), ("Original", "original")].map(|(label, id)| (SharedString::from(id), SharedString::from(crate::i18n::tr(label)))).to_vec();
+    let plots = choice(p, workspace, "media-plots", crate::i18n::tr("Python plot appearance"), plots, if crate::media::plots_themed() { "theme" } else { "original" }.to_owned(), |this, id, window, cx| {
+        crate::media::set_plots(id.as_ref() == "theme");
+        this.settings_changed(window, cx);
+    }, cx);
     let tiles = Rows::new(p)
         .child(tile(false, "media-images", crate::i18n::tr("Image appearance"), cx))
         .child(tile(true, "media-diagrams", crate::i18n::tr("Diagram appearance"), cx))
+        .child(plots)
         .done();
     div()
         .w_full()

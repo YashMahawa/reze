@@ -84,7 +84,7 @@ internal fun FolderDrawerHeader(
                     IconButton(onClick = { createMenuOpen = true }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.create_in_folder))
                     }
-                    DropdownMenu(expanded = createMenuOpen, onDismissRequest = { createMenuOpen = false }) {
+                    DropdownMenu(containerColor = themeInk().menu, expanded = createMenuOpen, onDismissRequest = { createMenuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.new_md_note_menu)) },
                             leadingIcon = { Icon(Icons.Rounded.Description, null) },
@@ -171,7 +171,7 @@ internal fun LazyListScope.folderFileItems(
                         else Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                 },
-                colors = ListItemDefaults.colors(containerColor = if (isActive) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f) else androidx.compose.ui.graphics.Color.Transparent),
+                colors = ListItemDefaults.colors(containerColor = if (isActive) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
                     .semantics { if (entry.directory) stateDescription = if (row.expanded) expandedLabel else collapsedLabel }
                     .combinedClickable(
@@ -182,7 +182,7 @@ internal fun LazyListScope.folderFileItems(
                 Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal)
             }
 
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+            DropdownMenu(containerColor = themeInk().menu, expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
                     text = { Text(stringResource(if (entry.directory) R.string.open_folder else R.string.open_note)) },
                     leadingIcon = { Icon(if (entry.directory) Icons.Rounded.FolderOpen else Icons.AutoMirrored.Rounded.MenuBook, null) },

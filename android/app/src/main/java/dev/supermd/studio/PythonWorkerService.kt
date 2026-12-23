@@ -34,7 +34,10 @@ class PythonWorkerService : Service() {
                     ).toString()
                 } else {
                     python.getModule("supermd_runner").callAttr(
-                        "run", request.readText(), File(cacheDir, "matplotlib").apply { mkdirs() }.absolutePath,
+                        "run", request.readText(), File(home, "matplotlib").apply { mkdirs() }.also { settings ->
+                            // Matplotlib reads its defaults here: marks the reader paints in the theme's colours.
+                            File(settings, "matplotlibrc").writeText(org.json.JSONTokener(NativeRender.edit("""{"op":"plotDefaults"}""")).nextValue() as String)
+                        }.absolutePath,
                         File(home, "site").apply { mkdirs() }.absolutePath,
                     ).toString()
                 }

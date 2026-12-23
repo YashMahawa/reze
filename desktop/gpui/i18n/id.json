@@ -813,5 +813,8 @@
  "Your themes": "Tema Anda",
  "Theme not imported. {error}": "Tema tidak diimpor. {error}",
  "Imported {name}": "{name} diimpor",
- "Could not export the theme. {error}": "Tidak dapat mengekspor tema. {error}"
+ "Could not export the theme. {error}": "Tidak dapat mengekspor tema. {error}",
+ "Python plot appearance": "Tampilan plot Python",
+ "Theme": "Tema",
+ "Plot": "Plot"
 }

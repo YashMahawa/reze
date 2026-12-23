@@ -526,6 +526,13 @@
     <string name="note_properties">الخصائص</string>
     <string name="python_stop">إيقاف</string>
     <string name="python_stopped">تم الإيقاف.</string>
+    <string name="python_output">الناتج</string>
+    <string name="python_error">خطأ</string>
+    <string name="python_running">جارٍ التشغيل…</string>
+    <string name="python_no_output">عملت الخلية دون مخرجات.</string>
+    <string name="plot_appearance">مظهر رسوم Python</string>
+    <string name="plot_theme">السمة</string>
+    <string name="python_plot">رسم بياني</string>
     <string name="find_options">خيارات البحث</string>
     <string name="whole_word">الكلمة كاملة</string>
     <string name="use_regex">تعبير نمطي</string>

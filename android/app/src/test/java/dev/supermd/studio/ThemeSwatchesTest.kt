@@ -44,11 +44,11 @@ class ThemeSwatchesTest {
                 // The palette's own colours, none replaced for contrast.
                 assertEquals("${swatch.id} $mode", colors.getString("text"), "#%06x".format(scheme.onSurface.toArgb() and 0xffffff))
                 assertEquals("${swatch.id} $mode", colors.getString("primary"), "#%06x".format(scheme.primary.toArgb() and 0xffffff))
-                val ink = readInk(doc, mode, dark, scheme.surface)
+                val ink = themeInk(scheme, doc, mode, dark, imported = false)
                 assertEquals(colors.getString("heading"), "#%06x".format(ink.heading!!.toArgb() and 0xffffff))
-                assertNotNull(ink.link)
-                val calm = calmContainers(scheme, dark)
-                assertTrue("${swatch.id} $mode", contrast(calm.onSecondaryContainer, calm.secondaryContainer) >= 4.5f)
+                assertEquals(colors.getString("link"), "#%06x".format(ink.link.toArgb() and 0xffffff))
+                val built = builtInScheme(scheme, swatch.id, doc, dark)
+                assertTrue("${swatch.id} $mode", contrast(built.onSecondaryContainer, built.secondaryContainer) >= 4.5f)
                 for (ground in listOf(scheme.surface, scheme.surfaceContainer, scheme.surfaceContainerHighest))
                     for (ink in listOf(scheme.onSurface, scheme.onSurfaceVariant, scheme.primary)) assertTrue("${swatch.id} $mode", contrast(ink, ground) >= 4.5f)
             }

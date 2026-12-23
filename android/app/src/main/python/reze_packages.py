@@ -230,6 +230,9 @@ def _install_file(wheel, target, home):
                 if destination == root or os.path.commonpath([root, destination]) != root:
                     raise ValueError("unsafe wheel: {} leaves the package folder".format(member.filename))
                 plan.append((member, destination))
+            # What says the package is installed comes last, so one cut off
+            # half-way is installed again rather than taken as whole.
+            plan.sort(key=lambda entry: (os.path.dirname(entry[1]).endswith(".dist-info"), os.path.basename(entry[1]) == "METADATA"))
             for member, destination in plan:
                 if member.is_dir():
                     os.makedirs(destination, exist_ok=True)
@@ -268,6 +271,9 @@ def _resolve(requirement, site, home, abi, sdk, done, log):
     done.add(key)
     have = installed(site).get(key)
     if have and (not wanted.specifier or wanted.specifier.contains(Version(have[1]), prereleases=True)):
+        # Its own needs may still be missing, if an install stopped at one.
+        with open(os.path.join(site, have[2], "METADATA"), encoding="utf-8", errors="replace") as file:
+            _needs(email.parser.Parser().parse(file, headersonly=True), site, home, abi, sdk, done, log)
         return
     from packaging.specifiers import SpecifierSet
     specifier = wanted.specifier & SpecifierSet(CONSTRAINTS.get(key, "")) if key in CONSTRAINTS else wanted.specifier
@@ -281,6 +287,11 @@ def _resolve(requirement, site, home, abi, sdk, done, log):
     meta = _install_file(wheel, site, home)
     import importlib
     importlib.invalidate_caches()
+    _needs(meta, site, home, abi, sdk, done, log)
+
+
+def _needs(meta, site, home, abi, sdk, done, log):
+    from packaging.requirements import Requirement
     for dependency in meta.get_all("Requires-Dist") or []:
         needed = Requirement(dependency)
         if needed.marker is not None and not needed.marker.evaluate({"extra": ""}):
@@ -311,6 +322,10 @@ def remove(name, site):
             pass
     shutil.rmtree(info, ignore_errors=True)
     for folder in sorted(folders, key=len, reverse=True):
+        # Its compiled files would keep the folder, and `import` would then
+        # find an empty package there instead of saying it is missing.
+        if folder != root:
+            shutil.rmtree(os.path.join(folder, "__pycache__"), ignore_errors=True)
         while folder.startswith(root + os.sep):
             try:
                 os.rmdir(folder)

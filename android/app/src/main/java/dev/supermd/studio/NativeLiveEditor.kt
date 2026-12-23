@@ -44,10 +44,25 @@ private fun taskAfterMarker(text: CharSequence, start: Int): Int {
 }
 
 internal data class LiveLook(val ink: Int, val faint: Int, val accent: Int, val surface: Int, val tint: Int, val dark: Boolean,
-    val paper: Int = 0xffffffff.toInt(), val imageMode: String = "auto", val svgMode: String = "auto") {
+    val paper: Int = 0xffffffff.toInt(), val imageMode: String = "auto", val svgMode: String = "auto",
+    val theme: LiveInk = LiveInk(null, accent, ink, surface, surface, faint, faint, (TOKEN_KEYWORD..TOKEN_COMMENT).map { syntaxColor(it, dark) ?: faint })) {
     /** A picture as Settings › Images & diagrams asks, as Read shows it. */
     fun adapt(bitmap: android.graphics.Bitmap, svg: Boolean): android.graphics.Bitmap =
         runCatching { adaptPicture(bitmap, if (svg) svgMode else imageMode, dark, paper, ink) }.getOrDefault(bitmap)
+}
+
+/** The theme's [ThemeInk] as the editors paint it; [line] is the hairline under a heading,
+ * [mark] the Markdown the caret's line shows, [syntax] by token kind. */
+internal data class LiveInk(val heading: Int?, val link: Int, val codeText: Int, val codeBg: Int, val codeBody: Int, val line: Int,
+    val mark: Int, val syntax: List<Int>) {
+    // Every span's key asks for it.
+    private val hash = listOf(heading, link, codeText, codeBg, codeBody, line, mark, syntax).hashCode()
+    override fun hashCode() = hash
+
+    companion object {
+        fun of(ink: ThemeInk, scheme: androidx.compose.material3.ColorScheme) = LiveInk(ink.heading?.toArgb(), ink.link.toArgb(), ink.codeText.toArgb(),
+            ink.codeBg.toArgb(), ink.codeBody.toArgb(), scheme.outlineVariant.toArgb(), scheme.onSurfaceVariant.copy(alpha = .8f).toArgb(), ink.syntax.map { it.toArgb() })
+    }
 }
 
 /**
@@ -491,7 +506,7 @@ internal class NativeLiveEditor(
                 while (mark < opening && source[mark].isWhitespace()) mark++
                 var end = mark
                 while (end < opening && (source[end] == '`' || source[end] == '~')) end++
-                if (end > mark) { want(Hidden(), mark, end); want(Faint(look.faint), end, opening) }
+                if (end > mark) { want(Hidden(), mark, end); want(Faint(look.theme.mark), end, opening) }
                 val last = closing + 1
                 if (closing > opening && last < fence.last + 1 && source.substring(last, fence.last + 1).trimStart().let { it.startsWith("```") || it.startsWith("~~~") })
                     want(Hidden(), last, fence.last + 1)
@@ -702,13 +717,14 @@ internal class NativeLiveEditor(
             if (onCaretLine(start, end) || viewed(start) || inFence(start)) return@forEach
             want(Hidden(), start + 1, start + 2)
             if (end < source.length && source[end] == ':' && (start == 0 || source[start - 1] == '\n')) want(Hidden(), end, end + 1)
-            else want(Faint(look.accent, underline = true), start, end)
+            else want(Faint(look.theme.link, underline = true), start, end)
         }
         var iconEnd = 0
         layout.markers.forEach { item ->
             if (item.start < iconEnd) return@forEach
             if (sourceMode) { if (valid(item.start, item.end)) want(Faint(sourceInk(look.dark).marker), item.start, item.end) }
-            else if (valid(item.start, item.end) && !revealed(item) && drawnRanges.none { item.start in it }) {
+            else if (valid(item.start, item.end) && revealed(item)) want(Faint(look.theme.mark), item.start, item.end)
+            else if (valid(item.start, item.end) && drawnRanges.none { item.start in it }) {
                 // A callout's `[!NOTE]` shows as its icon, as in Read and on GTK.
                 val close = if (source.startsWith("[!", item.start)) source.indexOf(']', item.start) else -1
                 // With no title the brackets are marked on their own and the kind
@@ -956,11 +972,11 @@ internal class NativeLiveEditor(
             // Read's card: rounded all round, a hairline, the bar inset 12 dp.
             val path = android.graphics.Path().apply { addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW) }
             if (card.first in codeCards) {
-                cardPaint.style = Paint.Style.FILL; cardPaint.color = look.surface
+                cardPaint.style = Paint.Style.FILL; cardPaint.color = look.theme.codeBody
                 canvas.drawPath(path, cardPaint)
                 // GTK's outline hairline, which shows the card on a dark page.
                 cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = density
-                cardPaint.color = (look.faint and 0x00ffffff) or (0x66 shl 24)
+                cardPaint.color = (look.theme.line and 0x00ffffff) or (0xcc shl 24)
                 canvas.drawPath(path, cardPaint)
                 return@forEach
             }
@@ -972,7 +988,7 @@ internal class NativeLiveEditor(
             else cardPaint.color = (ink and 0x00ffffff) or (0x14 shl 24) // Read's 8% wash, in light and dark
             canvas.drawPath(path, cardPaint)
             cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = density
-            cardPaint.color = (ink and 0x00ffffff) or ((if (quiet) 0x4d else 0x59) shl 24)
+            cardPaint.color = (ink and 0x00ffffff) or ((if (quiet) 0x4d else 0x5c) shl 24)
             canvas.drawPath(path, cardPaint)
             cardPaint.style = Paint.Style.FILL
             cardPaint.color = if (quiet) (ink and 0x00ffffff) or (0x80 shl 24) else ink
@@ -1020,7 +1036,7 @@ internal class NativeLiveEditor(
         if (spans.isEmpty()) return
         paint.getFontMetrics(codeMetrics)
         cardPaint.style = Paint.Style.FILL
-        cardPaint.color = look.surface
+        cardPaint.color = look.theme.codeBg
         spans.forEach { span ->
             if (span.kind != "code" || span.level != 0) return@forEach
             val start = content.getSpanStart(span); val end = content.getSpanEnd(span)
@@ -1043,7 +1059,7 @@ internal class NativeLiveEditor(
         val layout = layout ?: return
         val length = text?.length ?: return
         cardPaint.style = Paint.Style.FILL
-        cardPaint.color = (look.faint and 0x00ffffff) or (0x4d shl 24)
+        cardPaint.color = look.theme.line
         ruleLines.forEach { at ->
             if (at >= length) return@forEach
             // Under the heading's last line, when it wraps.
@@ -1816,7 +1832,7 @@ internal class NativeLiveEditor(
                 c.drawPath(path, paint)
             } else {
                 val border = g.border(em)
-                paint.style = Paint.Style.STROKE; paint.color = look.faint; paint.strokeWidth = border
+                paint.style = Paint.Style.STROKE; paint.color = look.accent; paint.strokeWidth = border
                 box.inset(border / 2, border / 2)
                 c.drawRoundRect(box, radius, radius, paint)
             }
@@ -1848,7 +1864,7 @@ internal class NativeLiveEditor(
                 "strike" -> paint.isStrikeThruText = true
                 "link" -> { paint.color = ink.link; paint.isUnderlineText = true }
                 "math" -> paint.color = if (level == 1) ink.command else ink.math
-                "code" -> { paint.color = ink.code; if (level == 0) paint.bgColor = look.surface }
+                "code" -> paint.color = ink.code
                 "properties" -> paint.color = ink.marker
             }
             if (kind == "calloutTitle") paint.color = look.accent
@@ -1859,8 +1875,8 @@ internal class NativeLiveEditor(
     private class CodeToken(val kind: Int, val look: LiveLook) : android.text.style.CharacterStyle(), LiveMark {
         override val key = "k$kind${look.hashCode()}"
         override fun updateDrawState(paint: TextPaint) {
-            val colour = syntaxColor(kind, look.dark)
-            if (colour == null) { paint.color = look.faint; paint.textSkewX = -0.2f } else paint.color = colour
+            paint.color = look.theme.syntax[kind]
+            if (kind == TOKEN_COMMENT) paint.textSkewX = -0.2f
         }
     }
 
@@ -1870,8 +1886,9 @@ internal class NativeLiveEditor(
         override fun updateDrawState(paint: TextPaint) {
             style(paint)
             when (kind) {
-                "heading" -> if (source) paint.color = look.accent
-                "link" -> { paint.color = look.accent; paint.isUnderlineText = true }
+                "heading" -> if (source) paint.color = look.accent else look.theme.heading?.let { paint.color = it }
+                "code" -> if (!source && level == 0) paint.color = look.theme.codeText
+                "link" -> { paint.color = look.theme.link; paint.isUnderlineText = true }
                 "math", "calloutTitle" -> paint.color = look.accent
                 // Inline code's tint is drawn in onDraw, as tall as the text
                 // only (a background colour fills the line and card padding).
@@ -1935,7 +1952,7 @@ internal class NativeLiveEditor(
                 // depth (dot, ring, square) is drawn in its column.
                 val style = p.style; val width = p.strokeWidth; val aa = p.isAntiAlias
                 p.isAntiAlias = true
-                p.color = (look.ink and 0x00ffffff) or (0xd9 shl 24)
+                p.color = look.ink
                 val cx = x + dir * (margin - column + p.textSize * 0.22f)
                 val cy = baseline - p.textSize * 0.3f
                 val r = p.textSize * 0.15f
@@ -2034,8 +2051,8 @@ internal class NativeLiveEditor(
         override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?) = 0
         override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
             val previous = paint.color
-            // Read's divider: the hairline of the heading rules.
-            paint.color = (look.faint and 0x00ffffff) or (0x4d shl 24)
+            // Read's divider.
+            paint.color = (look.ink and 0x00ffffff) or (0xb8 shl 24)
             c.drawRect(x, (top + bottom) / 2f, c.width.toFloat(), (top + bottom) / 2f + 2f, paint)
             paint.color = previous
         }

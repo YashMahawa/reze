@@ -108,7 +108,7 @@ internal fun StepPresenter(request: StepPresentation, motion: Boolean, onClose: 
     val dark = colors.surface.luminance() < .5f
     val context = remember(request.context, motion, colors.surface, colors.onSurface, colors.primary) {
         request.context.copy(motion = request.context.motion && motion, dark = dark, ink = colors.onSurface, accent = colors.primary, paper = colors.surface,
-            sizeByLabels = false)
+            sizeByLabels = false, onCard = false)
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         StepDeckContent(request.deck, context, request.page, onClose, motion)
@@ -118,12 +118,13 @@ internal fun StepPresenter(request: StepPresentation, motion: Boolean, onClose: 
 @Composable
 private fun StepDeckContent(
     deck: StepDeck,
-    context: ReadContext,
+    readContext: ReadContext,
     initialPage: Int = 0,
     onClose: (() -> Unit)? = null,
     motion: Boolean = true,
 ) {
     val presenting = onClose != null
+    val context = if (presenting) readContext else remember(readContext) { readContext.copy(onCard = true) }
     val pager = rememberPagerState(initialPage = initialPage) { deck.steps.size }
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme

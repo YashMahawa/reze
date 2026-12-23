@@ -563,16 +563,25 @@ impl<'a> Context<'a> {
 
     /// A fenced figure (SVG, Mermaid, chart): its image and size at `width`.
     pub fn figure(&mut self, language: &str, source: &str, width: f32) -> Option<(BoxContent, (f32, f32))> {
+        let title = crate::i18n::tr(if language.eq_ignore_ascii_case("mermaid") { "Mermaid diagram" } else { "Diagram" });
+        self.figure_as(language, source, width, crate::media::mode(true), title)
+    }
+
+    /// A Python cell's plot, on its output card.
+    fn plot(&mut self, svg: &str) -> Option<(BoxContent, (f32, f32))> {
+        let ink = crate::media::plots_themed().then(|| self.palette.plot_ink());
+        self.figure_as("svg", &smd_core::plot::paint(svg, ink.as_ref()), 680.0, crate::media::Mode::Original, crate::i18n::tr("Plot"))
+    }
+
+    fn figure_as(&mut self, language: &str, source: &str, width: f32, mode: crate::media::Mode, title: &str) -> Option<(BoxContent, (f32, f32))> {
         self.viewable = None;
         let palette = self.palette;
-        let mode = crate::media::mode(true);
         let look = crate::visual::Look::new(Palette::bytes(palette.surface), Palette::bytes(palette.primary), palette.dark).with_mode(mode);
         let pass = Some(crate::media::Look::new(look, true));
         let key = render_cache::SvgKey::Block { language: language.to_owned(), source: source.to_owned(), look };
         match render_cache::lookup_svg(&key) {
             Got::Ready(svg) => {
-                let title = crate::i18n::tr(if language.eq_ignore_ascii_case("mermaid") { "Mermaid diagram" } else { "Diagram" });
-                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: title.into(), svg: Some(svg.clone()), pass, path: None, target: None }));
+                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: title.to_owned().into(), svg: Some(svg.clone()), pass, path: None, target: None }));
                 let natural = (svg.natural.0, svg.natural.1);
                 // The caller's width, or the column when that is wider: the
                 // page narrows a figure that does not fit.
@@ -977,7 +986,7 @@ fn render_blocks(builder: &mut Builder, blocks: &[Block], base: Option<usize>) {
     builder.quote_inset = quote_inset_was;
 }
 
-fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
+pub(crate) fn callout_accent(palette: &Palette, kind: &str) -> Hsla {
     // GTK's callout colours, by family (`decorations::callout_color`).
     let (dark, light): (u32, u32) = match callout_family(kind) {
         "tip" | "success" => (0x39aa7a, 0x1b6948),
@@ -1594,9 +1603,9 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
             }
             Segment::Figure(content, natural, link, source, view, gap, scrolls, number, bare) => {
                 first_segment = false;
-                // Only pictures are framed: GTK draws display maths bare,
-                // however wide (`scrolls` marks display maths here).
-                let frame = if scrolls || bare { None } else { framed(builder.cx.palette, (natural.0 / k, natural.1 / k)) };
+                // Only photos are framed, and display maths never, however
+                // wide (`scrolls` marks display maths here).
+                let frame = if scrolls || bare { None } else { framed(builder.cx.palette, &content, view.as_deref(), (natural.0 / k, natural.1 / k)) };
                 builder.item(ItemKind::Figure { content, natural, caption: number, link, view, frame }, source, gap, gap, left).scrolls = scrolls;
             }
         }
@@ -1654,8 +1663,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
             let label = if language == "mermaid" { "Mermaid diagram" } else { "Diagram" };
             let source = builder.push_text(&format!("{label}\n"));
             let view = builder.cx.viewable.take();
-            let frame = framed(builder.cx.palette, (natural.0 / builder.cx.zoom, natural.1 / builder.cx.zoom));
-            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, source, 1.2 * em, 1.2 * em, 0.0);
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: None }, source, 1.2 * em, 1.2 * em, 0.0);
             return;
         }
     }
@@ -2176,10 +2184,11 @@ fn cell_output(builder: &mut Builder, number: usize, cell: &PyCell, code_look: &
         step_in_right(builder);
     }
     for svg in figures {
-        if let Some((content, natural)) = builder.cx.figure("svg", &svg, 680.0) {
+        if let Some((content, natural)) = builder.cx.plot(&svg) {
             let source = builder.push_text("Figure\n");
             let view = builder.cx.viewable.take();
-            let frame = framed(builder.cx.palette, (natural.0 / builder.cx.zoom, natural.1 / builder.cx.zoom));
+            // Rounded like a photo, for the ones with a ground of their own.
+            let frame = Some(gpui::transparent_black());
             builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, source, 0.6 * em, 0.6 * em, CODE_LEFT * builder.cx.zoom);
             step_in_right(builder);
         }
@@ -2418,10 +2427,12 @@ pub fn folder_of(path: Option<&Path>) -> Option<PathBuf> {
 #[allow(dead_code)]
 fn keep(_: Arc<()>) {}
 
-/// GTK frames a picture or diagram (the outline colour) unless it is 24 px
-/// or less across, or was sized small by its `<img>` (`sized_bare`).
-pub fn framed(palette: &Palette, natural: (f32, f32)) -> Option<Hsla> {
-    (natural.0 > 24.0 && natural.1 > 24.0).then_some(palette.outline)
+/// A photo or screenshot is framed (the outline colour) unless it is 24 px
+/// or less across, or was sized small by its `<img>` (`sized_bare`). A
+/// drawing (SVG) never is: it lies on the page itself.
+pub fn framed(palette: &Palette, content: &BoxContent, view: Option<&crate::page::Viewable>, natural: (f32, f32)) -> Option<Hsla> {
+    let photo = matches!(content, BoxContent::Image(_)) && view.is_none_or(|view| view.svg.is_none());
+    (photo && natural.0 > 24.0 && natural.1 > 24.0).then_some(palette.outline)
 }
 
 /// A small sized picture (a logo, a badge) is drawn as it is, without the
@@ -2626,6 +2637,23 @@ fn a_visual_fence_that_fails_is_marked_on_its_header() {
         _ => None,
     });
     assert_eq!(name.as_deref(), Some("reze-steps ⚠"));
+}
+
+#[test]
+fn photos_are_framed_and_drawings_are_not() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let image = BoxContent::Image(None);
+    let view = |svg: Option<&str>| crate::page::Viewable {
+        title: "".into(),
+        svg: svg.map(|text| Arc::new(render_cache::Svg { text: text.into(), natural: (90.0, 90.0), id: 1 })),
+        pass: None,
+        path: None,
+        target: None,
+    };
+    let framed = |view: &crate::page::Viewable, size| framed(&palette, &image, Some(view), size).is_some();
+    assert!(framed(&view(None), (90.0, 90.0)));
+    assert!(!framed(&view(None), (20.0, 90.0)));
+    assert!(!framed(&view(Some("<svg/>")), (90.0, 90.0)));
 }
 
 #[test]

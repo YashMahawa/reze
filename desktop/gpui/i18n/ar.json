@@ -813,5 +813,8 @@
  "Your themes": "سماتك",
  "Theme not imported. {error}": "لم يتم استيراد السمة. {error}",
  "Imported {name}": "تم استيراد {name}",
- "Could not export the theme. {error}": "تعذّر تصدير السمة. {error}"
+ "Could not export the theme. {error}": "تعذّر تصدير السمة. {error}",
+ "Python plot appearance": "مظهر رسوم Python",
+ "Theme": "السمة",
+ "Plot": "رسم بياني"
 }

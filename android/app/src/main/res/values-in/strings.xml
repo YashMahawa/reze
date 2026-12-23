@@ -511,6 +511,13 @@
     <string name="note_properties">Properti</string>
     <string name="python_stop">Hentikan</string>
     <string name="python_stopped">Dihentikan.</string>
+    <string name="python_output">Keluaran</string>
+    <string name="python_error">Kesalahan</string>
+    <string name="python_running">Menjalankan…</string>
+    <string name="python_no_output">Sel berjalan tanpa keluaran.</string>
+    <string name="plot_appearance">Tampilan plot Python</string>
+    <string name="plot_theme">Tema</string>
+    <string name="python_plot">Plot</string>
     <string name="find_options">Opsi pencarian</string>
     <string name="whole_word">Seluruh kata</string>
     <string name="use_regex">Ekspresi reguler</string>

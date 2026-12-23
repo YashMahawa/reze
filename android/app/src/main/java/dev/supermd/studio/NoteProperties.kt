@@ -75,11 +75,11 @@ internal fun PropertiesCard(properties: List<NoteProperty>, size: Float) {
     val title = properties.firstOrNull { it.key.equals("title", ignoreCase = true) }?.values?.firstOrNull()
     val rows = properties.filterNot { it.key.equals("title", ignoreCase = true) }
     val shape = RoundedCornerShape(14.dp)
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(shape).background(palette.surfaceContainerLow)
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(shape).background(palette.surface)
         .border(1.dp, palette.outlineVariant, shape).padding(horizontal = 14.dp, vertical = 10.dp)) {
         if (title != null) {
             Text(title, fontWeight = FontWeight.SemiBold, fontSize = (size * 0.95f).sp, color = palette.onSurface)
-            if (rows.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 8.dp), color = palette.outlineVariant)
+            if (rows.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 8.dp), color = palette.outlineVariant.copy(alpha = .65f))
         }
         rows.forEach { property ->
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
@@ -87,8 +87,8 @@ internal fun PropertiesCard(properties: List<NoteProperty>, size: Float) {
                     style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
                 if (property.list) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     property.values.forEach { value ->
-                        Text(value, Modifier.clip(RoundedCornerShape(50)).background(palette.secondaryContainer).padding(horizontal = 10.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelMedium, color = palette.onSecondaryContainer)
+                        Text(value, Modifier.clip(RoundedCornerShape(50)).background(palette.tertiaryContainer).padding(horizontal = 10.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelMedium, color = palette.onTertiaryContainer)
                     }
                 } else Text(property.values.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = palette.onSurface)
             }

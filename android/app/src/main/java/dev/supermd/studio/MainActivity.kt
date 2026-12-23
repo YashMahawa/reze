@@ -25,6 +25,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -414,7 +415,7 @@ internal fun validateAgentSavePrecheck(
         // Material 3 TonalSpot as on Linux: calm near-neutral pages, the hue in the primary roles.
         if (namedSeed(accent) != null) base = keepSeedReadable(base, dark)
         if (theme == "black") base = pureBlack(base, imported = state.customTheme.isNotBlank())
-        customThemeColors(base,custom,theme,dark).let {if(custom!=null&&state.customTheme.isBlank())calmContainers(it,dark)else it}
+        customThemeColors(base,custom,theme,dark).let {if(custom!=null&&state.customTheme.isBlank())builtInScheme(it,state.accent,custom,dark)else it}
     }
     val systemMotion = isSystemMotionEnabled(context)
     val shown = fadedScheme(colors, themeAccent(custom, state.accent), dark, state.motion && systemMotion)
@@ -436,8 +437,8 @@ internal fun validateAgentSavePrecheck(
     LaunchedEffect(colors.surface) { activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colors.surface.toArgb())) }
     MaterialExpressiveTheme(colorScheme = shown, shapes=shapes, motionScheme = if (state.motion && systemMotion) MotionScheme.expressive() else NoMotionScheme) {
         Surface(Modifier.fillMaxSize(), color = shown.surface, contentColor = shown.onSurface) {
-            val ink=remember(custom,theme,dark,colors.surface){readInk(custom,theme,dark,colors.surface)}
-            androidx.compose.runtime.CompositionLocalProvider(LocalReadInk provides ink) {
+            val ink=remember(custom,theme,dark,colors){themeInk(colors,custom,theme,dark,state.customTheme.isNotBlank())}
+            androidx.compose.runtime.CompositionLocalProvider(LocalThemeInk provides ink) {
                 StudioContent(model, state, activity, dark, state.motion && systemMotion)
             }
         }
@@ -1166,6 +1167,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         }
     }
     val palette = MaterialTheme.colorScheme
+    val inks = themeInk()
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.surface)) {
         // A phone in landscape is wide but still short. Keep its three single
@@ -1428,7 +1430,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 onHide = { model.hideConflictBanner(conflictId) },
                             )
                         }
-                        HorizontalDivider(color = palette.outlineVariant.copy(alpha = .55f))
+                        HorizontalDivider(color = palette.outlineVariant.copy(alpha = .5f))
                     }
                 // The reading surface is edge-to-edge in BOTH chrome states.
                 // Only controls receive safe insets, not the document width.
@@ -1513,7 +1515,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         val liveSize = with(density) { (maxOf(16f, state.size) * state.zoom / 100f).sp.toPx() }
                         val look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), palette.primary.toArgb(),
                             palette.surfaceContainerHigh.toArgb(), palette.primaryContainer.copy(alpha = .45f).toArgb(), dark,
-                            palette.surface.toArgb(), state.imageAppearance, state.svgAppearance)
+                            palette.surface.toArgb(), state.imageAppearance, state.svgAppearance, LiveInk.of(inks, palette))
                         // Full screen: a plain tap on Live's text shows the toolbar, as in Read.
                         val plainTap = rememberUpdatedState<() -> Unit> { if (state.fullscreen) { readingChromeVisible = true; chromeRevealTick++ } }
                         val onOffset = rememberUpdatedState<(Int) -> Unit> { offset ->
@@ -1530,6 +1532,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         }
                         // Read's own step card, drawn by Compose over its source lines.
                         val deckColors = rememberUpdatedState(palette)
+                        val deckInk = rememberUpdatedState(inks)
                         val deckType = rememberUpdatedState(MaterialTheme.typography to MaterialTheme.shapes)
                         val deckFont = rememberUpdatedState(remember(state.font, state.customFonts) { readingFontFamily(state.font) { model.importedFontFile(it) } })
                         val deckContext = rememberUpdatedState(ReadContext(
@@ -1547,7 +1550,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                         androidx.compose.ui.platform.ComposeView(context).apply {
                                             setContent {
                                                 MaterialExpressiveTheme(colorScheme = deckColors.value, typography = deckType.value.first, shapes = deckType.value.second) {
-                                                    androidx.compose.material3.ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = deckFont.value, color = deckColors.value.onSurface)) {
+                                                    androidx.compose.runtime.CompositionLocalProvider(LocalThemeInk provides deckInk.value,
+                                                        LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = deckFont.value, color = deckColors.value.onSurface)) {
                                                         when (deck) {
                                                             is StepDeck -> ReadStepDeck(deck, deckContext.value)
                                                             is PropertiesDeck -> PropertiesCard(deck.properties, deckContext.value.size)
@@ -1589,7 +1593,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 editor.youtubeCards = state.youtubeCards
                                 editor.repairPastes = state.latexAutofix
                                 // An accent tint that keeps text, maths and code readable under a selection.
-                                editor.highlightColor = palette.primary.copy(alpha = if (dark) .34f else .26f).toArgb()
+                                editor.highlightColor = inks.selection.toArgb()
+                                editor.findColor = inks.findCurrent.toArgb()
                                 editor.look = look
                                 editor.useReadingFont(NativeLiveEditor.readingTypeface(editor.context, state.font) { model.importedFontFile(it) })
                                 editor.bind(state.active.content, palette.onSurface.toArgb(), liveSize, state.lineHeight, chromeHeight + gutter, gutter)
@@ -1636,10 +1641,11 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 editor.youtubeCards = state.youtubeCards
                                 editor.repairPastes = state.latexAutofix
                                 // An accent tint that keeps text, maths and code readable under a selection.
-                                editor.highlightColor = palette.primary.copy(alpha = if (dark) .34f else .26f).toArgb()
+                                editor.highlightColor = inks.selection.toArgb()
                                 editor.look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.copy(alpha = .85f).toArgb(), palette.primary.toArgb(),
                                     palette.surfaceContainerHigh.toArgb(), palette.primaryContainer.copy(alpha = .45f).toArgb(), dark,
-                                    palette.surface.toArgb())
+                                    palette.surface.toArgb(), theme = LiveInk.of(inks, palette))
+                                editor.findColor = inks.findCurrent.toArgb()
                                 editor.bind(state.active.content, palette.onSurface.toArgb(),
                                     sourceSize, state.lineHeight, chromeHeight + gutter, gutter)
                             },
@@ -1662,6 +1668,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             centerLock = state.centerLock,
                             imageAppearance = state.imageAppearance,
                             svgAppearance = state.svgAppearance,
+                            plotsThemed = state.plotAppearance == "theme",
                             onZoom = { model.readerZoom(it * 100f, state.fullscreen) },
                             lineHeight = state.lineHeight,
                             fontFamily = remember(state.font, state.customFonts) { readingFontFamily(state.font) { model.importedFontFile(it) } },
@@ -1794,7 +1801,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             VerticalDivider(Modifier.fillMaxHeight(), color = palette.outlineVariant)
             Box(Modifier.weight(1f).fillMaxHeight()) { page() }
         } else ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen && !state.fullscreen, drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.widthIn(max = 340.dp)) { drawerBody() }
+            ModalDrawerSheet(modifier = Modifier.widthIn(max = 340.dp), drawerContainerColor = palette.surface) { drawerBody() }
         }) { page() }
     }
     // The modal folder drawer covers the page, so the find bar (drawn above
@@ -2163,7 +2170,7 @@ internal fun buildHighlightedSnippet(
         append(snippet.substring(0, safeStart))
         withStyle(
             SpanStyle(
-                background = Color(0xFFF6C945).copy(alpha = 0.55f),
+                background = highlightColor,
                 fontWeight = FontWeight.SemiBold,
             ),
         ) {
@@ -2230,7 +2237,7 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
     if (state.matches.isNotEmpty() && selectedIndex != activeSelectedIndex) {
         selectedIndex = activeSelectedIndex
     }
-    val highlightColor = MaterialTheme.colorScheme.primary
+    val highlightColor = themeInk().find
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
     LaunchedEffect(state.query, state.caseSensitive, state.includeDiagrams) {
         if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
@@ -2535,30 +2542,31 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
         windowInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.captionBar).union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         title = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (onRestoreAccess != null) {
-                            Modifier.heightIn(min = 48.dp).clickable(onClick = onRestoreAccess)
-                        } else if (tabs.isNotEmpty() && !fullscreen) {
-                            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { tabMenu = true }
-                        } else {
-                            Modifier
-                        },
-                    ),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(noteName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
-                    if (tabs.size > 1 && !fullscreen) Text("  ${tabs.size}", style = MaterialTheme.typography.labelMedium, color = palette.primary)
+            // One target around the name, its status and the open notes' count.
+            val switches = tabs.isNotEmpty() && !fullscreen && onRestoreAccess == null
+            Box {
+                Row(
+                    // The pressed shape reaches into the room beside the icon before it, so the name stays where it was.
+                    Modifier.heightIn(min = 48.dp).then(if (!switches && onRestoreAccess == null) Modifier else Modifier
+                        .layout { row, limits ->
+                            val lead = 8.dp.roundToPx()
+                            val placed = row.measure(limits.copy(maxWidth = limits.maxWidth + lead))
+                            layout(placed.width - lead, placed.height) { placed.placeRelative(-lead, 0) }
+                        }
+                        .clip(RoundedCornerShape(16.dp)).clickable { if (onRestoreAccess != null) onRestoreAccess() else tabMenu = true }
+                        .padding(start = 8.dp, end = 6.dp)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(noteName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        Text(statusLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
+                    }
                     // Another note changed on disk: its badge waits in the menu.
-                    if (backgroundConflicts > 0) Badge(Modifier.padding(start = 4.dp).semantics { contentDescription = otherConflicted },
-                        containerColor = palette.error, contentColor = palette.onError)
-                    if (tabs.isNotEmpty() && !fullscreen) Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(20.dp), tint = palette.onSurfaceVariant)
+                    if (tabs.isNotEmpty() && !fullscreen) BadgedBox(modifier = Modifier.padding(start = 8.dp), badge = {
+                        if (backgroundConflicts > 0) Badge(Modifier.semantics { contentDescription = otherConflicted }, containerColor = palette.error, contentColor = palette.onError)
+                    }) { OpenNotesGlyph(tabs.size) }
                 }
-                Text(statusLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
-                DropdownMenu(expanded = tabMenu, onDismissRequest = { tabMenu = false }) {
+                DropdownMenu(containerColor = themeInk().menu, expanded = tabMenu, onDismissRequest = { tabMenu = false }) {
                     tabs.forEach { note ->
                         val badge = tabBadge(note, conflictedTabIds)
                         val badgeDescription = tabBadgeDescription(context, badge)
@@ -2608,7 +2616,7 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                 // Capped below the bar, so in a short window (a pop-up, a third of a
                 // split) the menu scrolls instead of sliding up under the caption bar.
                 val menuMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 120).coerceAtLeast(160).dp
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }, modifier = Modifier.heightIn(max = menuMax)) {
+                DropdownMenu(containerColor = themeInk().menu, expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }, modifier = Modifier.heightIn(max = menuMax)) {
                     if (tinyBar) DropdownMenuItem(text = { Text(stringResource(R.string.find_in_note)) }, enabled = readerReady,
                         onClick = { onMenuExpandedChange(false); onFind() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_search), null) })
                     if (narrowBar) {
@@ -2648,6 +2656,20 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
 
 /** Below this window width the top bar moves Save and Export into the More menu. */
 internal const val TOP_BAR_NARROW_DP = 360
+
+/** How many notes are open, as browsers show their tabs: a sheet with the count, drawn like the bar's icons. */
+@Composable
+internal fun OpenNotesGlyph(count: Int) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    if (count < 2) return Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(22.dp), tint = ink)
+    // The number belongs to the glyph: it keeps the glyph's size at any font scale.
+    val size = with(LocalDensity.current) { 11.dp.toSp() }
+    Box(Modifier.height(22.dp).widthIn(min = 22.dp).border(1.75.dp, ink, RoundedCornerShape(6.dp)).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+        Text(if (count > 99) "99+" else "$count", color = ink, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold, maxLines = 1,
+            style = LocalTextStyle.current.copy(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)))
+    }
+}
+
 
 @Composable internal fun StudioModeBar(
     wide: Boolean,
@@ -2807,7 +2829,7 @@ internal const val TOP_BAR_NARROW_DP = 360
                         Text(stringResource(R.string.recent_notes), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
                         Box {
                             TextButton(onClick = { recentMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.clear_recent)) }
-                            DropdownMenu(expanded = recentMenu, onDismissRequest = { recentMenu = false }) {
+                            DropdownMenu(containerColor = themeInk().menu, expanded = recentMenu, onDismissRequest = { recentMenu = false }) {
                                 if (recent.any { !it.pinned }) DropdownMenuItem(text = { Text(stringResource(R.string.clear_unpinned)) }, onClick = { recentMenu = false; onClearRecent() })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.clear_all_recent)) }, onClick = { recentMenu = false; onClearAllRecent() })
                             }
@@ -3003,6 +3025,7 @@ internal const val TOP_BAR_NARROW_DP = 360
                 // Five long choices read better as menus than as a sideways-scrolling row.
                 DropdownChoice(stringResource(R.string.image_appearance),state.imageAppearance,choices){model.readingPreference("imageAppearance",it)}
                 DropdownChoice(stringResource(R.string.diagram_appearance),state.svgAppearance,choices){model.readingPreference("svgAppearance",it)}
+                DropdownChoice(stringResource(R.string.plot_appearance),state.plotAppearance,listOf("theme" to stringResource(R.string.plot_theme),"original" to stringResource(R.string.image_original))){model.readingPreference("plotAppearance",it)}
                 StudySlider(label={v->Text(stringResource(R.string.separation_strength, "%.2f".format(v)))},value=state.imageContrast,onCommit=model::imageContrast,valueRange=1f..2f)
                 Text(stringResource(R.string.images_desc),style=MaterialTheme.typography.bodySmall)
                 // What Read and Live fetch from the web, as GTK's and the Mac's Reading page.
@@ -3389,7 +3412,7 @@ internal const val TOP_BAR_NARROW_DP = 360
 }
 
 @Composable private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(shape = RoundedCornerShape(28.dp), color = themeInk().panel) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 4.dp).semantics { heading() })
             content()
@@ -3405,7 +3428,8 @@ internal const val TOP_BAR_NARROW_DP = 360
 }
 
 /** Unchecked buttons on a tinted container, so the group reads as one control on any surface. */
-@Composable internal fun connectedColors() = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+@Composable internal fun connectedColors() = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
 
 @Composable internal fun Choice(label: String, value: String, choices: List<Pair<String,String>>, change: (String) -> Unit) {
     Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
@@ -3441,7 +3465,7 @@ internal const val TOP_BAR_NARROW_DP = 360
         OutlinedTextField(choices.find { it.first == value }?.second ?: value, {}, readOnly = true, singleLine = true, label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable))
-        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ExposedDropdownMenu(containerColor = themeInk().menu, expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { (key, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { open = false; change(key) }) }
         }
     }

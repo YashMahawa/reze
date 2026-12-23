@@ -813,5 +813,8 @@
  "Your themes": "Temalarınız",
  "Theme not imported. {error}": "Tema içe aktarılmadı. {error}",
  "Imported {name}": "{name} içe aktarıldı",
- "Could not export the theme. {error}": "Tema dışa aktarılamadı. {error}"
+ "Could not export the theme. {error}": "Tema dışa aktarılamadı. {error}",
+ "Python plot appearance": "Python grafiği görünümü",
+ "Theme": "Tema",
+ "Plot": "Grafik"
 }

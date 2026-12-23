@@ -90,7 +90,7 @@ import androidx.compose.ui.semantics.selected
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val badge = tabBadge(note, conflictedTabIds)
                     val badgeDescription = tabBadgeDescription(context, badge)
-                    TextButton(onClick = { select(note.id) }, contentPadding = PaddingValues(start = 16.dp, end = 4.dp), modifier = Modifier.widthIn(max = 220.dp).heightIn(min = 48.dp).semantics { selected = note.id == active; if (badgeDescription != null) stateDescription = badgeDescription }) {
+                    TextButton(onClick = { select(note.id) }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = if (note.id == active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant), contentPadding = PaddingValues(start = 16.dp, end = 4.dp), modifier = Modifier.widthIn(max = 220.dp).heightIn(min = 48.dp).semantics { selected = note.id == active; if (badgeDescription != null) stateDescription = badgeDescription }) {
                         // A file changed on disk and not yet resolved: an error badge, even on a background tab.
                         if (badge == TabBadge.CONFLICT) Badge(Modifier.padding(end = 6.dp), containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
                         Text((if (badge == TabBadge.UNSAVED) "• " else "") + note.name, maxLines = 1, overflow = TextOverflow.Ellipsis)

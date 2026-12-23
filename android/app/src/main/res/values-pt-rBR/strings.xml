@@ -517,6 +517,13 @@
     <string name="note_properties">Propriedades</string>
     <string name="python_stop">Parar</string>
     <string name="python_stopped">Interrompido.</string>
+    <string name="python_output">Saída</string>
+    <string name="python_error">Erro</string>
+    <string name="python_running">Executando…</string>
+    <string name="python_no_output">A célula rodou sem saída.</string>
+    <string name="plot_appearance">Aparência dos gráficos do Python</string>
+    <string name="plot_theme">Tema</string>
+    <string name="python_plot">Gráfico</string>
     <string name="find_options">Opções de busca</string>
     <string name="whole_word">Palavra inteira</string>
     <string name="use_regex">Expressão regular</string>

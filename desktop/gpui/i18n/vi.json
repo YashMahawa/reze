@@ -813,5 +813,8 @@
  "Your themes": "Chủ đề của bạn",
  "Theme not imported. {error}": "Chưa nhập được chủ đề. {error}",
  "Imported {name}": "Đã nhập {name}",
- "Could not export the theme. {error}": "Không thể xuất chủ đề. {error}"
+ "Could not export the theme. {error}": "Không thể xuất chủ đề. {error}",
+ "Python plot appearance": "Giao diện biểu đồ Python",
+ "Theme": "Chủ đề",
+ "Plot": "Biểu đồ"
 }

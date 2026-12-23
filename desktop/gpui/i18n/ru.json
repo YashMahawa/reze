@@ -813,5 +813,8 @@
  "Your themes": "Ваши темы",
  "Theme not imported. {error}": "Тема не импортирована. {error}",
  "Imported {name}": "«{name}» импортирована",
- "Could not export the theme. {error}": "Не удалось экспортировать тему. {error}"
+ "Could not export the theme. {error}": "Не удалось экспортировать тему. {error}",
+ "Python plot appearance": "Вид графиков Python",
+ "Theme": "Тема",
+ "Plot": "График"
 }

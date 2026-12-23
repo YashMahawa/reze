@@ -77,7 +77,7 @@ internal fun outlineChevronAnimationSpec(motion:Boolean):AnimationSpec<Float> = 
                 Modifier.fillMaxWidth().padding(start=(minOf(row.depth,5)*16).dp,end=8.dp).heightIn(min=48.dp),
                 verticalAlignment=Alignment.CenterVertically,
             ) {
-                if(row.depth>0)Box(Modifier.padding(end=4.dp).width(2.dp).height(18.dp).clip(RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.outlineVariant))
+                if(row.depth>0)Box(Modifier.padding(end=4.dp).width(2.dp).height(18.dp).clip(RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha=.18f)))
                 if(row.collapsible) {
                     IconButton(onClick=toggle,modifier=Modifier.size(48.dp)) {
                         Icon(

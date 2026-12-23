@@ -53,7 +53,7 @@ import sys
 # puts the working directory first on sys.path); the cell's code may.
 _cell_path = [entry for entry in sys.path if entry in ("", ".")]
 sys.path[:] = [entry for entry in sys.path if entry not in ("", ".")]
-import json, io, base64, contextlib, traceback
+import json, io, base64, contextlib, traceback, warnings
 source_path, result_path = sys.argv[-2], sys.argv[-1]
 with open(source_path, encoding="utf-8") as handle:
     payload = json.load(handle)
@@ -63,8 +63,18 @@ try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
+        # Defaults only: the reader's own matplotlibrc and the cell win.
+        rc = matplotlib.rcParams
+        for line in payload["plot"].splitlines():
+            key, value = line.split(": ", 1)
+            try:
+                if rc[key] == matplotlib.rcParamsDefault[key]: rc[key] = value
+            except Exception:
+                pass
     except ImportError:
         plt = None
+    # plt.show() has no window to open, and needs none: Reze shows the figures.
+    warnings.filterwarnings("ignore", message=".*non-interactive, and thus cannot be shown")
     sys.path[:0] = _cell_path
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         exec(compile(payload["code"], "<Reze cell>", "exec"), {"__name__": "__main__"})
@@ -806,7 +816,7 @@ pub fn run(python: Option<&Path>, code: &str, cwd: Option<&Path>, stop: &AtomicB
     let Some(python) = python else { return Err(NOT_SET_UP.to_owned()) };
     let scratch = Scratch::new().map_err(|error| format!("Could not prepare the cell: {error}"))?;
     let (source, result) = (scratch.0.join("cell.json"), scratch.0.join("result.json"));
-    std::fs::write(&source, serde_json::json!({ "code": code }).to_string()).map_err(|error| format!("Could not prepare the cell: {error}"))?;
+    std::fs::write(&source, serde_json::json!({ "code": code, "plot": smd_core::plot::DEFAULTS }).to_string()).map_err(|error| format!("Could not prepare the cell: {error}"))?;
     let cwd = cwd.filter(|path| path.is_dir()).unwrap_or(&scratch.0);
     let spawned = command(python)
         .arg("-c")

@@ -264,8 +264,8 @@ private fun patternTile(pattern: ThemePattern, density: Float): android.graphics
     val canvas = android.graphics.Canvas(bitmap)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = pattern.color.copy(alpha = pattern.opacity).toArgb() }
     when (pattern.kind) {
-        // radial-gradient(circle, ink 1.3px, transparent 1.8px), centred in each tile.
-        "dots" -> canvas.drawCircle(side / 2f, side / 2f, 1.55f * density, paint)
+        // A 1.3 dp dot in the middle of each tile, as the desktop.
+        "dots" -> canvas.drawCircle(side / 2f, side / 2f, 1.3f * density, paint)
         // 1 px lines along each tile's top and left edge.
         "grid" -> { canvas.drawRect(0f, 0f, side.toFloat(), density, paint); canvas.drawRect(0f, 0f, density, side.toFloat(), paint) }
         "paws" -> {

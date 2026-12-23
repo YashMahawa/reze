@@ -561,6 +561,13 @@
     <string name="note_properties">Properties</string>
     <string name="python_stop">Stop</string>
     <string name="python_stopped">Stopped.</string>
+    <string name="python_output">Output</string>
+    <string name="python_error">Error</string>
+    <string name="python_running">Running…</string>
+    <string name="python_no_output">The cell ran without output.</string>
+    <string name="plot_appearance">Python plot appearance</string>
+    <string name="plot_theme">Theme</string>
+    <string name="python_plot">Plot</string>
     <string name="find_options">Find options</string>
     <string name="whole_word">Whole word</string>
     <string name="use_regex">Regular expression</string>

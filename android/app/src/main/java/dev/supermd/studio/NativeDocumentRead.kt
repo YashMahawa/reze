@@ -100,6 +100,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
@@ -338,6 +339,10 @@ internal data class ReadContext(
     val pictureMaxHeight: Float = Float.POSITIVE_INFINITY,
     /** Labelled diagrams are sized to the text, as in the PDF; not in the presenter. */
     val sizeByLabels: Boolean = true,
+    /** On a step card, not the page. */
+    val onCard: Boolean = false,
+    /** A cell's plots take the theme's colours, not Matplotlib's own. */
+    val plotsThemed: Boolean = true,
 )
 
 @Composable
@@ -376,6 +381,7 @@ internal fun NativeDocumentRead(
     centerLock: Boolean = true,
     imageAppearance: String = "auto",
     svgAppearance: String = "auto",
+    plotsThemed: Boolean = true,
     onZoom: (Float) -> Unit = {},
     /** Counts the times this pane is shown: a new one goes to [initialReadingOffset]. */
     visit: Int = 0,
@@ -517,6 +523,7 @@ internal fun NativeDocumentRead(
         onMatches(hits.take(hit).sumOf { it.second } + 1, hits.sumOf { it.second })
     }
     val palette = MaterialTheme.colorScheme
+    val inks = themeInk()
     val openLink by rememberUpdatedState(onLink)
     val tickTask by rememberUpdatedState(onToggleTask)
     val ticks = onToggleTask != null
@@ -525,9 +532,9 @@ internal fun NativeDocumentRead(
     // coming up does not redraw them all.
     val pictureRoom = ((androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height - chromeHeightPx) * PICTURE_SHARE)
         .let { if (it > 0f) it else Float.POSITIVE_INFINITY }
-    val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance, ticks, pictureRoom) {
+    val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, inks, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance, plotsThemed, ticks, pictureRoom) {
         ReadContext(size, lineHeight, dark, palette.onSurface, palette.primary, { openLink(it) }, openAsset, runPython, openViewer, peekLink, presentSteps, motion,
-            query.trim(), Color(0xFFF6C945).copy(alpha = if (dark) .4f else .6f), imageAppearance, svgAppearance, palette.surface,
+            query.trim(), inks.find, imageAppearance, svgAppearance, palette.surface,
             toggleDetails = { number -> toggledDetails = if (number in toggledDetails) toggledDetails - number else toggledDetails + number },
             toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null,
             pictureMaxHeight = pictureRoom)
@@ -538,7 +545,7 @@ internal fun NativeDocumentRead(
         if (!magnified) kotlinx.coroutines.delay(500)
         Pictures.magnify(magnified)
     }
-    val selection = androidx.compose.foundation.text.selection.TextSelectionColors(palette.primary, palette.primary.copy(alpha = if (dark) .34f else .26f))
+    val selection = androidx.compose.foundation.text.selection.TextSelectionColors(palette.primary, inks.selection)
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) { SelectionContainer { ZoomablePage(zoom, onZoom, list, chromeHeight, centerLock, onTap = onPageTap) { androidx.compose.runtime.CompositionLocalProvider(LocalFormulaSharpness provides formulaSharpness(zoom)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         // The reading width setting sets the column; the rest is even margins.
@@ -632,11 +639,11 @@ private fun ReadBlock(block: NativeReadBlock, context: ReadContext) {
     val palette = MaterialTheme.colorScheme
     if (block.summary >= 0) return DetailsSummary(block, context)
     when (block.kind) {
-        "rule" -> HorizontalDivider(Modifier.padding(vertical = (context.size * 0.75f).dp), color = palette.outlineVariant)
+        "rule" -> HorizontalDivider(Modifier.padding(vertical = (context.size * 0.75f).dp), color = context.ink.copy(alpha = .72f))
         "code" -> ReadCode(block, context)
         "heading" -> {
             val scale = headingScale[(block.level - 1).coerceIn(0, 5)]
-            val ink = LocalReadInk.current.heading
+            val ink = themeInk().heading
             val own = remember(context, ink) { if (ink == null) context else context.copy(ink = ink) }
             // Headings get room above them, as on the desktop apps, so sections read apart.
             Column(Modifier.semantics { heading() }) {
@@ -669,7 +676,7 @@ private fun ReadBlock(block: NativeReadBlock, context: ReadContext) {
                     Row(Modifier.padding(start = ((depth - 1) * step).dp, bottom = bottom)) {
                         // A tap on the box ticks it in the note, as on the desktops.
                         val tick = context.toggleTask?.takeIf { block.source >= 0 }
-                        TaskBox(checked, marker, context.size, muted, context.accent, palette.onPrimary,
+                        TaskBox(checked, marker, context.size, context.accent, context.accent, palette.onPrimary,
                             Modifier.alignBy { boxBaseline }.then(if (tick == null) Modifier else Modifier.clickable(
                                 role = androidx.compose.ui.semantics.Role.Checkbox, onClickLabel = block.plainText) { tick(block.source) }))
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (checked) muted else androidx.compose.material3.LocalContentColor.current) {
@@ -691,7 +698,7 @@ private fun ReadBlock(block: NativeReadBlock, context: ReadContext) {
                         Text(marker, Modifier.widthIn(min = step.dp).padding(end = (context.size * 0.3f).dp).alignBy(androidx.compose.ui.layout.FirstBaseline),
                             fontSize = context.size.sp, lineHeight = (context.size * context.lineHeight).sp, color = context.ink,
                             style = LocalTextStyle.current.copy(lineHeightStyle = GROWING_LINES, fontFeatureSettings = "tnum"))
-                        TaskBox(checked, if (checked) "☑" else "☐", context.size, muted, context.accent, palette.onPrimary,
+                        TaskBox(checked, if (checked) "☑" else "☐", context.size, context.accent, context.accent, palette.onPrimary,
                             Modifier.alignBy { boxBaseline }.then(if (tick == null) Modifier else Modifier.clickable(
                                 role = androidx.compose.ui.semantics.Role.Checkbox, onClickLabel = block.plainText) { tick(block.source) }))
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (checked) muted else androidx.compose.material3.LocalContentColor.current) {
@@ -706,7 +713,7 @@ private fun ReadBlock(block: NativeReadBlock, context: ReadContext) {
                         buildAnnotatedString { if (bullet) withStyle(SpanStyle(fontSize = 1.4.em)) { append(marker) } else append(marker) },
                         Modifier.widthIn(min = step.dp).padding(end = (context.size * 0.3f).dp),
                         fontSize = context.size.sp, lineHeight = (context.size * context.lineHeight).sp,
-                        color = context.ink.copy(alpha = if (bullet) 0.85f else 1f),
+                        color = context.ink,
                         style = LocalTextStyle.current.copy(lineHeightStyle = GROWING_LINES, fontFeatureSettings = "tnum"),
                     )
                     Segments(rest, context, Modifier.weight(1f))
@@ -806,8 +813,8 @@ private fun Paragraph(
     val columnPx = with(density) { (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 88.dp).toPx() }
     // Built once per paragraph and look, not on every recomposition (scrolling,
     // formulas arriving and zoom recompose items that did not change).
-    val linkInk = LocalReadInk.current.link ?: context.accent
-    val built = remember(runs, drawn, context, size, keepFormulasWhole, density, columnPx, linkInk) {
+    val inks = themeInk()
+    val built = remember(runs, drawn, context, size, keepFormulasWhole, density, columnPx, inks) {
     val inline = HashMap<String, InlineTextContent>()
     // Compose sizes a paragraph's minimum line height from its first line only,
     // so a tall formula on a later line would paint over the line above. The
@@ -821,7 +828,9 @@ private fun Paragraph(
                 fontStyle = FontStyle.Italic.takeIf { run.marks and 2 != 0 },
                 textDecoration = TextDecoration.LineThrough.takeIf { run.marks and 4 != 0 },
                 fontFamily = FontFamily.Monospace.takeIf { run.kind == "code" },
-                background = if (run.kind == "code") context.ink.copy(alpha = 0.08f) else Color.Unspecified,
+                // A table's code is monospaced words only, as on the desktop.
+                background = if (run.kind == "code" && !keepFormulasWhole) inks.codeBg else Color.Unspecified,
+                color = if (run.kind == "code" && !keepFormulasWhole && run.target == null) inks.codeText else Color.Unspecified,
                 // `<sub>`/`<sup>` from raw HTML, at GTK's 0.75 scale.
                 baselineShift = when {
                     run.marks and 8 != 0 -> BaselineShift.Subscript
@@ -849,7 +858,7 @@ private fun Paragraph(
                     appendInlineContent(id, run.link ?: ("$" + run.text + "$"))
                 }
                 run.target != null && run.kind != "math" -> {
-                    pushLink(LinkAnnotation.Clickable(run.target, TextLinkStyles(SpanStyle(color = linkInk, textDecoration = TextDecoration.Underline))) { context.openLink(run.target) })
+                    pushLink(LinkAnnotation.Clickable(run.target, TextLinkStyles(SpanStyle(color = inks.link, textDecoration = TextDecoration.Underline))) { context.openLink(run.target) })
                     withStyle(style) { append(run.text) }
                     pop()
                 }
@@ -1143,7 +1152,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         }
         val density = LocalDensity.current
         val title = alt.ifBlank { if (source.startsWith("data:", ignoreCase = true)) "" else source.substringAfterLast('/') }
-        val viewerTitle = if (vector != null) stringResource(R.string.viewer_diagram) else title
+        val viewerTitle = if (mermaid != null || svg != null && alt.isEmpty()) stringResource(R.string.viewer_diagram) else title
         (fitted ?: drawn)?.let { picture ->
             // `<img width height>`: that size (CSS px at the reading size), never wider than the column.
             val asked = htmlSize?.widthFor(picture.bitmap.width.toFloat() / picture.bitmap.height.coerceAtLeast(1))
@@ -1277,52 +1286,58 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
     val cellScope = rememberCoroutineScope()
     val failed = stringResource(R.string.python_failed)
     val lines = code.count { it == '\n' } + 1
-    val dark = context.dark
-    val colours = remember(dark, palette.primary) { CodeColours(palette.primary, if (dark) Color(0xFF8BD5A0) else Color(0xFF1E7A3C),
-        if (dark) Color(0xFFF2B866) else Color(0xFFA0570B), palette.onSurfaceVariant, dark) }
-    val highlighted = remember(code, language, colours) { highlightCode(code, language, colours) }
+    val inks = themeInk()
+    // A step card is painted in the tables' body colour too, so code on one takes the page's.
+    val onCard = context.onCard && inks.codeBody == palette.surfaceContainerLow
+    val syntax = if (onCard) inks.pageSyntax else inks.syntax
+    val highlighted = remember(code, language, syntax) { highlightCode(code, language, syntax) }
+    val runner = context.runPython?.takeIf { language == "python" }
     // GTK's code card: rounded 16 dp with an outline hairline (it shows the card on a dark page).
-    // The tables' two fills, as on the desktop: the header row's and the body's.
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainer)
-        .border(1.dp, palette.outline.copy(alpha = .6f), RoundedCornerShape(16.dp))) {
-        // The header GTK and Windows draw: language, line count, copy, fold.
-        Row(Modifier.fillMaxWidth().background(palette.surfaceContainerHighest).padding(start = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val joined = runner != null && (cell.running || cell.output != null)
+    val shape = if (joined) RoundedCornerShape(16.dp, 16.dp, JOINED_CORNER, JOINED_CORNER) else RoundedCornerShape(16.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.fillMaxWidth().clip(shape).background(if (onCard) palette.surface else inks.codeBody)
+        .border(1.dp, inks.codeRing ?: inks.codeLine, shape)) {
+        // The header GTK and Windows draw: language, line count, copy, fold. A tap anywhere on it folds.
+        Row(Modifier.fillMaxWidth().background(inks.codeHead).clickable(
+            onClickLabel = stringResource(if (folded) R.string.expand_code else R.string.collapse_code)) { folded = !folded }.padding(start = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // Collapse on the left, as on the desktop apps.
             IconButton({ folded = !folded }) {
                 Icon(if (folded) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                    stringResource(if (folded) R.string.expand_code else R.string.collapse_code), Modifier.size(20.dp), tint = palette.onSurfaceVariant)
+                    stringResource(if (folded) R.string.expand_code else R.string.collapse_code), Modifier.size(20.dp), tint = inks.codeLabel)
             }
             Text(language.ifEmpty { "text" }.let { if (it.startsWith("smd-")) "reze-" + it.removePrefix("smd-") else it },
-                color = palette.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                color = inks.codeHeadText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Text(pluralStringResource(R.plurals.code_lines, lines, lines), Modifier.padding(start = 10.dp).weight(1f),
-                color = palette.onSurfaceVariant, fontSize = 12.sp)
+                color = inks.codeLabel, fontSize = 12.sp)
             // Run is a triangle beside Copy.
-            val runner = context.runPython?.takeIf { language == "python" }
             // While it runs, the same button stops it (the worker is killed).
             val stopped = stringResource(R.string.python_stopped)
             if (runner != null) IconButton({ if (cell.running) cell.stop(stopped) else cell.start(cellScope, block.plainText, failed, runner) }) {
                 if (cell.running) Box(contentAlignment = Alignment.Center) {
                     androidx.compose.material3.CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
-                    Icon(Icons.Rounded.Stop, stringResource(R.string.python_stop), Modifier.size(14.dp), tint = palette.primary)
+                    Icon(Icons.Rounded.Stop, stringResource(R.string.python_stop), Modifier.size(14.dp), tint = inks.codeHeadText)
                 }
-                else Icon(Icons.Rounded.PlayArrow, stringResource(R.string.run), Modifier.size(22.dp), tint = palette.primary)
+                else Icon(Icons.Rounded.PlayArrow, stringResource(R.string.run), Modifier.size(22.dp), tint = inks.codeHeadText)
             }
             IconButton({ clipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
                 android.widget.Toast.makeText(toast, R.string.code_copied, android.widget.Toast.LENGTH_SHORT).show() }) {
-                Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_code), Modifier.size(18.dp), tint = palette.onSurfaceVariant)
+                Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_code), Modifier.size(18.dp), tint = inks.codeHeadText)
             }
         }
         if (!folded) Column(Modifier.padding(14.dp, 10.dp, 14.dp, 14.dp)) {
         val sideways = rememberScrollState()
-        Text(highlighted, Modifier.sidewaysFade(sideways).horizontalScroll(sideways),
+        Text(highlighted, Modifier.sidewaysFade(sideways).horizontalScroll(sideways), color = inks.codeText,
             fontFamily = FontFamily.Monospace, fontSize = (context.size * 0.88f).sp, lineHeight = (context.size * 1.4f).sp, softWrap = false,
             style = LocalTextStyle.current.copy(textDirection = TextDirection.Content))
-        context.runPython?.takeIf { language == "python" }?.let { PythonCell(block.plainText, context, cell, it) }
         }
+    }
+    if (runner != null && joined) PythonCell(block.plainText, context, cell, runner)
     }
 }
 
-internal data class CodeColours(val keyword: Color, val string: Color, val number: Color, val comment: Color, val dark: Boolean = false)
+/** Where a cell's output card meets its code card. */
+private val JOINED_CORNER = 4.5.dp
 
 
 /** Token kinds, as the shared lexer's `syntax::KINDS`. */
@@ -1355,13 +1370,11 @@ internal fun syntaxColor(kind: Int, dark: Boolean): Int? = when (kind) {
     else -> null
 }?.toInt()
 
-/** Read's code, coloured by the shared lexer. */
-internal fun highlightCode(code: String, language: String, colours: CodeColours): androidx.compose.ui.text.AnnotatedString = buildAnnotatedString {
+/** Read's code, coloured by the shared lexer in [colours], one for each token kind. */
+internal fun highlightCode(code: String, language: String, colours: List<Color>): androidx.compose.ui.text.AnnotatedString = buildAnnotatedString {
     append(code)
     codeTokens(code, language).forEach { (kind, start, end) ->
-        val colour = syntaxColor(kind, colours.dark)
-        val style = if (colour == null) SpanStyle(color = colours.comment, fontStyle = FontStyle.Italic) else SpanStyle(color = Color(colour))
-        addStyle(style, start, end)
+        addStyle(SpanStyle(color = colours[kind], fontStyle = FontStyle.Italic.takeIf { kind == TOKEN_COMMENT }), start, end)
     }
 }
 
@@ -1492,7 +1505,7 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
     val kind = item.callout?.lowercase(Locale.ROOT)
     // As on Linux: the page surface with an 8% accent wash, a 36% hairline,
     // a 4 px accent bar inset 12 px, and the kind's icon before the title.
-    val accent = if (kind == null) palette.outline else calloutColor(kind, context.dark, palette.primary)
+    val accent = if (kind == null) palette.onSurfaceVariant else calloutColor(kind, context.dark, palette.primary)
     val shape = RoundedCornerShape(14.dp)
     Box(Modifier.fillMaxWidth().clip(shape).background(palette.surface).background(accent.copy(alpha = if (kind == null) 0.05f else 0.08f))
         .border(1.dp, accent.copy(alpha = if (kind == null) 0.3f else 0.36f), shape)) {
@@ -1538,14 +1551,15 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
     }
 }
 
-/** Callout accents shared with Linux (light pages get the deeper shade). */
+/** Callout accents, by the desktop's families (light pages get the deeper shade). */
 internal fun calloutColor(kind: String, dark: Boolean, primary: Color): Color = when (kind) {
     "tip", "hint", "success", "check", "done" -> if (dark) Color(0xff39aa7a) else Color(0xff1b6948)
     "warning", "caution", "attention" -> if (dark) Color(0xffd49a3d) else Color(0xff7d520d)
     "error", "danger", "failure", "fail", "missing", "bug" -> if (dark) Color(0xffdf6f72) else Color(0xffa52b30)
-    "info", "question", "faq", "help" -> if (dark) Color(0xff65a7e6) else Color(0xff245d92)
     "example", "abstract", "summary", "tldr" -> if (dark) Color(0xffad8be3) else Color(0xff6b3998)
-    else -> primary
+    "answer", "solution", "quote", "cite" -> primary
+    // Info, a question, a note and any kind of the writer's own.
+    else -> if (dark) Color(0xff65a7e6) else Color(0xff245d92)
 }
 
 internal fun calloutIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
@@ -1615,7 +1629,7 @@ private fun ReadTable(rows: List<NativeReadBlock>, context: ReadContext) {
     // drawn full row height and width, never per cell (cells differ in height).
     val bands = remember(rows) { mutableListOf<Int>() }
     val headerRows = remember(rows) { rows.takeWhile { it.tableHeader }.size }
-    val rule = palette.outlineVariant.copy(alpha = .55f)
+    val rule = themeInk().rowLine
     val band = palette.surfaceContainerHighest
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val toast = androidx.compose.ui.platform.LocalContext.current
@@ -1635,7 +1649,7 @@ private fun ReadTable(rows: List<NativeReadBlock>, context: ReadContext) {
         Layout(modifier = Modifier.drawBehind {
             if (headerRows > 0 && bands.size >= headerRows) drawRect(band, size = androidx.compose.ui.geometry.Size(size.width, bands[headerRows - 1].toFloat()))
             val stroke = 1.dp.toPx()
-            for (index in headerRows until bands.size - 1) {
+            for (index in 0 until bands.size - 1) {
                 val y = bands[index].toFloat()
                 drawLine(rule, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), stroke)
             }
@@ -1713,48 +1727,74 @@ private fun CellRun.stop(message: String) {
     output = JSONObject().put("stderr", message)
 }
 
-/** Runs a Python cell in the app's Python worker; shows text and SVG figures. */
+/** What a Python cell printed and plotted: its own card, joined under the code's as on the desktop. */
 @Composable
 private fun PythonCell(code: String, context: ReadContext, cell: CellRun, run: suspend (String) -> JSONObject) {
-    var output by cell::output
-    var running by cell::running
     val scope = rememberCoroutineScope()
     val failed = stringResource(R.string.python_failed)
-    val result = output ?: return
-    val printed = (result.optString("stdout") + result.optString("stderr")).trimEnd()
-    if (printed.isNotEmpty()) Text(printed, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
-    // A missing package installs right here, then the cell runs again.
-    result.optString("missing").takeIf { it.isNotEmpty() && it != "null" }?.let { missing ->
-        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application
-        val packages by PythonPackages.state.collectAsState()
-        val installing = packages.busy?.second == missing
-        Text(stringResource(R.string.python_missing_module, missing))
-        androidx.compose.material3.FilledTonalButton(enabled = packages.busy == null && !running, onClick = {
-            PythonPackages.run(app, PythonPackages.Job.Install, missing) { ok ->
-                if (ok) scope.launch {
-                    running = true
-                    output = runCatching { run(code) }.getOrElse { JSONObject().put("stderr", it.message ?: failed) }
-                    running = false
-                }
+    val inks = themeInk()
+    val result = cell.output.takeIf { !cell.running }
+    val wrong = result != null && !result.optBoolean("ok", false)
+    val fill = if (wrong) inks.errorFill else inks.outputFill
+    val shape = RoundedCornerShape(JOINED_CORNER, JOINED_CORNER, 16.dp, 16.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(fill).border(1.dp, inks.codeRing ?: inks.codeLine, shape)
+        .padding(14.dp, 10.dp, 14.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (result == null) {
+            Text(stringResource(R.string.python_running), color = inks.outputLabel, fontSize = 14.sp, fontStyle = FontStyle.Italic)
+            return@Column
+        }
+        @Composable fun label(error: Boolean) = Text(stringResource(if (error) R.string.python_error else R.string.python_output),
+            color = if (error) inks.errorText else if (wrong) inks.codeText else inks.outputLabel, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        @Composable fun printed(text: String, error: Boolean) {
+            val sideways = rememberScrollState()
+            Text(text, Modifier.sidewaysFade(sideways).horizontalScroll(sideways),
+                color = if (error) inks.errorText else if (wrong) inks.codeText else inks.outputText,
+                fontFamily = FontFamily.Monospace, fontSize = (context.size * 0.84f).sp, lineHeight = (context.size * 1.3f).sp, softWrap = false)
+        }
+        val stdout = result.optString("stdout").trimEnd()
+        val stderr = result.optString("stderr").trimEnd()
+        val figures = remember(result) {
+            result.optJSONArray("images")?.let { images -> (0 until images.length()).mapNotNull { index ->
+                runCatching { String(android.util.Base64.decode(images.getString(index).substringAfter(','), 0)) }.getOrNull()
+            } }.orEmpty()
+        }
+        val missing = result.optString("missing").takeIf { it.isNotEmpty() && it != "null" }
+        // Warnings of a run that worked are part of its output.
+        if (stdout.isNotEmpty() || figures.isNotEmpty() || !wrong) label(false)
+        if (stdout.isNotEmpty()) printed(stdout, false)
+        if (stderr.isNotEmpty()) { if (wrong) label(true); printed(stderr, wrong) }
+        if (stdout.isEmpty() && stderr.isEmpty() && figures.isEmpty() && missing == null && !wrong)
+            Text(stringResource(R.string.python_no_output), color = inks.outputLabel, fontSize = 14.sp)
+        // A missing package installs right here, then the cell runs again.
+        if (missing != null) {
+            val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application
+            val packages by PythonPackages.state.collectAsState()
+            val installing = packages.busy?.second == missing
+            Text(stringResource(R.string.python_missing_module, missing), color = if (wrong) inks.codeText else inks.outputText)
+            androidx.compose.material3.FilledTonalButton(enabled = packages.busy == null && !cell.running, onClick = {
+                PythonPackages.run(app, PythonPackages.Job.Install, missing) { ok -> if (ok) cell.start(scope, code, failed, run) }
+            }) { Text(stringResource(if (installing) R.string.python_installing else R.string.python_install_module, missing)) }
+            // A failed install says so here (offline, no Android build, a bad download), as Settings › Python does.
+            packages.outcome?.takeIf { !it.ok && it.job == PythonPackages.Job.Install && it.name.equals(missing, ignoreCase = true) }?.let { outcome ->
+                Text(stringResource(R.string.python_install_failed, missing), color = inks.errorText)
+                if (outcome.details.isNotBlank()) Text(outcome.details, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = inks.errorText)
             }
-        }) { Text(stringResource(if (installing) R.string.python_installing else R.string.python_install_module, missing)) }
-        // A failed install says so here (offline, no Android build, a bad download), as Settings › Python does.
-        packages.outcome?.takeIf { !it.ok && it.job == PythonPackages.Job.Install && it.name.equals(missing, ignoreCase = true) }?.let { outcome ->
-            Text(stringResource(R.string.python_install_failed, missing), color = MaterialTheme.colorScheme.error)
-            if (outcome.details.isNotBlank()) Text(outcome.details, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
         }
-    }
-    val figures = result.optJSONArray("images") ?: return
-    for (index in 0 until figures.length()) {
-        val svg = remember(figures, index) {
-            runCatching { String(android.util.Base64.decode(figures.getString(index).substringAfter(','), 0)) }.getOrNull()
-        } ?: continue
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val width = constraints.maxWidth
-            val body = if (context.sizeByLabels) with(LocalDensity.current) { context.size.sp.toDp().value } else 0f
-            val drawn by produceState<Drawn?>(null, svg, width, body) { value = Pictures.vector(svg, false, context.dark, width, body = body) }
-            drawn?.let { with(LocalDensity.current) { Image(it.bitmap.asImageBitmap(), stringResource(R.string.figure), Modifier.size(it.bitmap.width.toDp(), it.bitmap.height.toDp())) } }
+        // Plots lie on this card in its colours, up to its width; a tap opens the viewer.
+        val primary = MaterialTheme.colorScheme.primary
+        val line = inks.codeLine.compositeOver(fill)
+        val plots by produceState(emptyList<String>(), figures, context.plotsThemed, inks, primary) {
+            value = withContext(Dispatchers.Default) { figures.map { svg ->
+                val request = JSONObject().put("op", "plotSvg").put("text", svg)
+                fun rgb(color: Color) = color.toArgb().let { JSONArray(listOf(it shr 16 and 255, it shr 8 and 255, it and 255)) }
+                if (context.plotsThemed) request.put("theme", JSONObject().put("paper", rgb(fill)).put("text", rgb(inks.outputText))
+                    .put("axis", rgb(inks.outputLabel)).put("line", rgb(line)).put("primary", rgb(primary))
+                    .put("others", JSONArray(inks.syntax.filterIndexed { kind, _ -> kind != TOKEN_COMMENT }.map(::rgb))))
+                org.json.JSONTokener(NativeRender.edit(request.toString())).nextValue() as? String ?: svg
+            } }
         }
+        val plot = remember(context, fill) { context.copy(paper = fill, dark = false, svgMode = "original") }
+        plots.forEach { ReadPicture("", stringResource(R.string.python_plot), plot, svg = it) }
     }
 }
 
@@ -1852,7 +1892,7 @@ internal fun FindOptionsButton() {
             Icon(Icons.Outlined.Tune, stringResource(R.string.find_options),
                 tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        androidx.compose.material3.DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp)) {
+        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = themeInk().menu, shape = RoundedCornerShape(16.dp)) {
             listOf(
                 Triple(R.string.match_case, FindOptions.matchCase) { v: Boolean -> FindOptions.matchCase = v },
                 Triple(R.string.whole_word, FindOptions.wholeWord) { v: Boolean -> FindOptions.wholeWord = v },

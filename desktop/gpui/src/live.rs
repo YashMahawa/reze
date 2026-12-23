@@ -937,7 +937,7 @@ fn widget_item(element: &LiveElement, range: Range<usize>, text: &str, cx: &mut 
             natural = asked.unwrap_or(natural);
             let k = cx.zoom;
             let bare = crate::read::sized_bare(asked.map(|(w, h)| (w / k, h / k)));
-            let frame = if bare { None } else { crate::read::framed(cx.palette, (natural.0 / k, natural.1 / k)) };
+            let frame = if bare { None } else { crate::read::framed(cx.palette, &content, view.as_deref(), (natural.0 / k, natural.1 / k)) };
             Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame }, range.clone())
         }
         LiveElement::Diagram { source, mermaid } => {
@@ -946,7 +946,7 @@ fn widget_item(element: &LiveElement, range: Range<usize>, text: &str, cx: &mut 
             let language = if *mermaid { "mermaid" } else { "svg" };
             let (content, natural) = cx.figure(language, source, 720.0)?;
             let view = cx.viewable.take();
-            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: crate::read::framed(cx.palette, (natural.0 / cx.zoom, natural.1 / cx.zoom)) }, range.clone())
+            Item::new(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: None }, range.clone())
         }
         LiveElement::Table(_) => {
             // The table as Read draws it, from the note's own words, so

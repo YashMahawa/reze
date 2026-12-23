@@ -511,6 +511,13 @@
     <string name="note_properties">属性</string>
     <string name="python_stop">停止</string>
     <string name="python_stopped">已停止。</string>
+    <string name="python_output">输出</string>
+    <string name="python_error">错误</string>
+    <string name="python_running">正在运行…</string>
+    <string name="python_no_output">单元格已运行，没有输出。</string>
+    <string name="plot_appearance">Python 绘图外观</string>
+    <string name="plot_theme">主题</string>
+    <string name="python_plot">绘图</string>
     <string name="find_options">查找选项</string>
     <string name="whole_word">全字匹配</string>
     <string name="use_regex">正则表达式</string>

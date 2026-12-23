@@ -55,6 +55,11 @@ def run(code, cache, site):
     import warnings
     warnings.filterwarnings("ignore", category=DeprecationWarning)
     warnings.filterwarnings("ignore", category=PendingDeprecationWarning)
+    # plt.show() has no window to open, and needs none: Reze shows the figures.
+    warnings.filterwarnings("ignore", message=".*non-interactive, and thus cannot be shown")
+    # The first plot lists the phone's fonts, once, which is not worth a warning.
+    import logging
+    logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
     try:
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             exec(compile(code, "<reze-cell>", "exec"), namespace, namespace)

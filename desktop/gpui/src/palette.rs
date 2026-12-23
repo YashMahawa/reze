@@ -215,6 +215,16 @@ impl Palette {
         (fill, legible(red, fill, TEXT_CONTRAST))
     }
 
+    /// A cell's plot on its output card.
+    pub fn plot_ink(&self) -> smd_core::plot::Ink {
+        let (paper, text, axis) = self.code_output();
+        let others = smd_document::syntax::KINDS.iter().filter(|kind| **kind != smd_document::syntax::Kind::Comment);
+        let others: Vec<_> = others.map(|kind| Self::bytes(self.syntax(*kind, false))).collect();
+        let line = Self::bytes(paper.blend(Self::alpha(self.outline, 0.8)));
+        let [paper, text, axis, primary] = [paper, text, axis, self.primary].map(Self::bytes);
+        smd_core::plot::Ink { paper, text, axis, line, cycle: smd_core::plot::cycle(primary, &others) }
+    }
+
     /// A seed's, the desktop's or an imported theme's colours without glare:
     /// ink a step off black (or white on a dark page), and on light paper a
     /// pattern that can be seen. The built-in palettes are chosen this way.
@@ -385,6 +395,67 @@ fn code_cards_take_the_tables_colours_unless_the_theme_has_its_own() {
     let p = Palette::with_scheme(&own, "dark");
     assert_eq!((p.code_body, p.code_ring, p.code_line), (color(0x112233), Some(color(0x445566)), color(0x445566)));
     assert_ne!(p.code_head, p.code_body);
+}
+
+/// Android draws the same palettes in Kotlin: its ThemeColoursTest compares
+/// what it paints with this file, and this test keeps the file to what the
+/// desktop paints. After changing a colour on purpose, run it with
+/// `REZE_UPDATE_FIXTURES=1` and follow in `StudyPalette.kt`.
+#[test]
+fn android_is_checked_against_these_colours() {
+    let hex = |ink: Hsla| {
+        let [r, g, b] = Palette::bytes(ink);
+        format!("#{r:02x}{g:02x}{b:02x}{:02x}", (ink.a * 255.0).round() as u8)
+    };
+    let mut themes = serde_json::Map::new();
+    // System follows the wallpaper on Android, and Custom is any seed.
+    for (accent, _) in theme::ACCENTS.iter().filter(|(id, _)| *id != "system" && *id != "custom") {
+        let mut schemes = serde_json::Map::new();
+        for scheme in ["light", "dark", "black"] {
+            let p = Palette::with_scheme(&serde_json::json!({ "accent": accent }), scheme);
+            let (output, output_text, output_label) = p.code_output();
+            let (error, error_text) = p.code_error();
+            let mut colors = serde_json::Map::new();
+            for (name, ink) in [
+                ("surface", p.surface), ("surface-low", p.surface_low), ("surface-high", p.surface_high),
+                ("text", p.text), ("muted", p.muted), ("outline", p.outline),
+                ("primary", p.primary), ("on-primary", p.on_primary),
+                ("primary-container", p.primary_container), ("on-primary-container", p.on_primary_container),
+                ("secondary-container", p.secondary_container), ("on-secondary-container", p.on_secondary_container),
+                ("tertiary", p.tertiary), ("tertiary-container", p.tertiary_container), ("on-tertiary-container", p.on_tertiary_container),
+                ("heading", p.heading), ("link", p.link),
+                ("inline-code", p.code_bg), ("code-text", p.code_text), ("code-body", p.code_body), ("code-head", p.code_head),
+                ("code-line", p.code_line), ("code-head-text", p.code_head_text), ("code-label", p.code_label),
+                ("output", output), ("output-text", output_text), ("output-label", output_label), ("error", error), ("error-text", error_text),
+                ("table-line", Palette::alpha(p.outline, 0.8)), ("selection", p.selection),
+                ("find", crate::read_find::wash(&p, false, false)), ("find-current", crate::read_find::wash(&p, true, false)),
+                ("settings-card", p.surface_mid()), ("menu", p.glass_low()),
+            ] {
+                colors.insert(name.into(), hex(ink).into());
+            }
+            for (at, kind) in smd_document::syntax::KINDS.into_iter().enumerate() {
+                colors.insert(format!("syntax-{at}"), hex(p.syntax(kind, false)).into());
+                colors.insert(format!("page-syntax-{at}"), hex(p.syntax(kind, true)).into());
+            }
+            for kind in ["note", "tip", "warning", "danger", "question", "answer", "example"] {
+                let ink = crate::read::callout_accent(&p, kind);
+                colors.insert(format!("callout-{kind}"), hex(ink).into());
+                colors.insert(format!("callout-{kind}-fill"), hex(crate::read::callout_fill(&p, ink)).into());
+            }
+            if let Some(pattern) = &p.pattern {
+                colors.insert("pattern".into(), serde_json::json!([pattern.kind, hex(pattern.color), pattern.spacing, pattern.angle, pattern.size]));
+            }
+            schemes.insert(scheme.into(), colors.into());
+        }
+        themes.insert((*accent).into(), schemes.into());
+    }
+    let found = serde_json::to_string_pretty(&Value::Object(themes)).unwrap() + "\n";
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-fixtures/theme-colours.json");
+    if std::env::var_os("REZE_UPDATE_FIXTURES").is_some() {
+        std::fs::write(path, &found).unwrap();
+    }
+    let kept = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
+    assert!(kept == found, "test-fixtures/theme-colours.json is out of date; see this test's comment");
 }
 
 const FILL_CONTRAST: f64 = 1.3;

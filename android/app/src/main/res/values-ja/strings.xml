@@ -511,6 +511,13 @@
     <string name="note_properties">プロパティ</string>
     <string name="python_stop">停止</string>
     <string name="python_stopped">停止しました。</string>
+    <string name="python_output">出力</string>
+    <string name="python_error">エラー</string>
+    <string name="python_running">実行中…</string>
+    <string name="python_no_output">セルは出力なしで実行されました。</string>
+    <string name="plot_appearance">Python プロットの外観</string>
+    <string name="plot_theme">テーマ</string>
+    <string name="python_plot">プロット</string>
     <string name="find_options">検索オプション</string>
     <string name="whole_word">単語単位</string>
     <string name="use_regex">正規表現</string>

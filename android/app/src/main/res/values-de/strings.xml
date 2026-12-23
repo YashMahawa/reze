@@ -514,6 +514,13 @@
     <string name="note_properties">Eigenschaften</string>
     <string name="python_stop">Stopp</string>
     <string name="python_stopped">Gestoppt.</string>
+    <string name="python_output">Ausgabe</string>
+    <string name="python_error">Fehler</string>
+    <string name="python_running">Wird ausgeführt…</string>
+    <string name="python_no_output">Die Zelle lief ohne Ausgabe.</string>
+    <string name="plot_appearance">Darstellung von Python-Plots</string>
+    <string name="plot_theme">Design</string>
+    <string name="python_plot">Plot</string>
     <string name="find_options">Suchoptionen</string>
     <string name="whole_word">Ganzes Wort</string>
     <string name="use_regex">Regulärer Ausdruck</string>

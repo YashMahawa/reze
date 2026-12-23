@@ -813,5 +813,8 @@
  "Your themes": "你的主题",
  "Theme not imported. {error}": "未能导入主题。{error}",
  "Imported {name}": "已导入 {name}",
- "Could not export the theme. {error}": "无法导出主题。{error}"
+ "Could not export the theme. {error}": "无法导出主题。{error}",
+ "Python plot appearance": "Python 绘图外观",
+ "Theme": "主题",
+ "Plot": "绘图"
 }

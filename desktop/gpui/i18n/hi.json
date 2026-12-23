@@ -813,5 +813,8 @@
  "Your themes": "आपकी थीम",
  "Theme not imported. {error}": "थीम आयात नहीं हुई। {error}",
  "Imported {name}": "{name} आयात हो गई",
- "Could not export the theme. {error}": "थीम निर्यात नहीं हो सकी। {error}"
+ "Could not export the theme. {error}": "थीम निर्यात नहीं हो सकी। {error}",
+ "Python plot appearance": "Python प्लॉट का रूप",
+ "Theme": "थीम",
+ "Plot": "प्लॉट"
 }

@@ -34,7 +34,7 @@ import androidx.compose.ui.res.stringResource
                 }
             }
         }
-        DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+        DropdownMenu(containerColor=themeInk().menu,expanded=menu,onDismissRequest={menu=false}) {
             DropdownMenuItem(text={Text(stringResource(if(note.pinned)R.string.unpin_note else R.string.pin_note))},onClick={menu=false;onPin()})
             if(onRemove!=null)DropdownMenuItem(text={Text(stringResource(R.string.remove_from_recent))},onClick={menu=false;onRemove()})
         }

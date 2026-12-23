@@ -267,6 +267,21 @@ pub fn edit_json(request: &str) -> String {
         "assetName" => json!(edit::asset_file_name(&text("stem"), &text("stamp"), &text("extension"))),
         "repairPaste" => json!(smd_document::repair::repair_pasted(&text("text"), &text("before"))),
         "steps" => steps_json(&text("text")),
+        "plotDefaults" => json!(crate::plot::DEFAULTS),
+        // A Python cell's figure; `theme` (absent: Matplotlib's own colours)
+        // has `[r, g, b]` colours.
+        "plotSvg" => {
+            let theme = &request["theme"];
+            let rgb = |value: &Value| [0, 1, 2].map(|at| value[at].as_u64().unwrap_or(0).min(255) as u8);
+            let ink = theme.is_object().then(|| crate::plot::Ink {
+                paper: rgb(&theme["paper"]),
+                text: rgb(&theme["text"]),
+                axis: rgb(&theme["axis"]),
+                line: rgb(&theme["line"]),
+                cycle: crate::plot::cycle(rgb(&theme["primary"]), &theme["others"].as_array().into_iter().flatten().map(rgb).collect::<Vec<_>>()),
+            });
+            json!(crate::plot::paint(&text("text"), ink.as_ref()))
+        }
         "diagramSvg" => {
             let kind = text("kind");
             if matches!(kind.as_str(), "svg" | "smd-tree" | "smd-diagram") {

@@ -79,7 +79,8 @@ private val artworkPictures=android.util.LruCache<String,ArtworkPicture>(3)
             android.graphics.BitmapShader(bitmap,android.graphics.Shader.TileMode.REPEAT,android.graphics.Shader.TileMode.REPEAT)
         }
     }
-    val opacity=(art?.optDouble("opacity",.06)?:.06).toFloat().coerceIn(0f,.12f)
+    // The bars and the drawer hold controls: fainter art there, as on the desktop.
+    val opacity=(art?.optDouble("opacity",.06)?:.06).toFloat().coerceIn(0f,if(area=="reader").25f else .12f)
     val contain=art?.optString("fit")=="contain"
     val position=art?.optString("position","center").orEmpty()
     // The art keeps the tallest height seen at this width, so the keyboard
@@ -94,7 +95,7 @@ private val artworkPictures=android.util.LruCache<String,ArtworkPicture>(3)
             val sx=size.width/picture.width
             val sy=height/picture.height
             val scale=if(contain)minOf(sx,sy)else maxOf(sx,sy)
-            val paint=android.graphics.Paint().apply {alpha=(opacity*255).toInt()}
+            val paint=android.graphics.Paint().apply {alpha=Math.round(opacity*255)}
             native.saveLayer(0f,0f,size.width,size.height,paint)
             native.clipRect(0f,0f,size.width,size.height)
             if(tile!=null) {

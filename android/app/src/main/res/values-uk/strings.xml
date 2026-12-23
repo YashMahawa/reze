@@ -520,6 +520,13 @@
     <string name="note_properties">Властивості</string>
     <string name="python_stop">Зупинити</string>
     <string name="python_stopped">Зупинено.</string>
+    <string name="python_output">Вивід</string>
+    <string name="python_error">Помилка</string>
+    <string name="python_running">Виконується…</string>
+    <string name="python_no_output">Комірка виконалася без виводу.</string>
+    <string name="plot_appearance">Вигляд графіків Python</string>
+    <string name="plot_theme">Тема</string>
+    <string name="python_plot">Графік</string>
     <string name="find_options">Параметри пошуку</string>
     <string name="whole_word">Ціле слово</string>
     <string name="use_regex">Регулярний вираз</string>

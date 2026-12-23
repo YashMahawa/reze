@@ -514,6 +514,13 @@
     <string name="note_properties">বৈশিষ্ট্য</string>
     <string name="python_stop">থামান</string>
     <string name="python_stopped">থামানো হয়েছে।</string>
+    <string name="python_output">আউটপুট</string>
+    <string name="python_error">ত্রুটি</string>
+    <string name="python_running">চলছে…</string>
+    <string name="python_no_output">সেলটি কোনো আউটপুট ছাড়াই চলেছে।</string>
+    <string name="plot_appearance">Python প্লটের চেহারা</string>
+    <string name="plot_theme">থিম</string>
+    <string name="python_plot">প্লট</string>
     <string name="find_options">খোঁজার বিকল্প</string>
     <string name="whole_word">পুরো শব্দ</string>
     <string name="use_regex">রেগুলার এক্সপ্রেশন</string>

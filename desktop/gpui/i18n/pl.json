@@ -813,5 +813,8 @@
  "Your themes": "Twoje motywy",
  "Theme not imported. {error}": "Nie zaimportowano motywu. {error}",
  "Imported {name}": "Zaimportowano {name}",
- "Could not export the theme. {error}": "Nie udało się wyeksportować motywu. {error}"
+ "Could not export the theme. {error}": "Nie udało się wyeksportować motywu. {error}",
+ "Python plot appearance": "Wygląd wykresów Pythona",
+ "Theme": "Motyw",
+ "Plot": "Wykres"
 }

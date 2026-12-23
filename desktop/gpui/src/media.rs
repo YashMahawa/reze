@@ -61,6 +61,25 @@ pub fn set_mode(vector: bool, mode: Mode) {
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether a Python cell's plots take the theme's colours (`plots`), as
+/// unless chosen otherwise, or Matplotlib's own.
+pub fn plots_themed() -> bool {
+    PLOTS.load(std::sync::atomic::Ordering::Relaxed) == 1 || {
+        let themed = crate::theme::load()["plots"].as_str() != Some("original");
+        PLOTS.store(u8::from(themed), std::sync::atomic::Ordering::Relaxed);
+        themed
+    }
+}
+
+/// 1 when known to be themed.
+static PLOTS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_plots(themed: bool) {
+    let _ = crate::theme::save("plots", if themed { "theme" } else { "original" }.into());
+    PLOTS.store(u8::from(themed), std::sync::atomic::Ordering::Relaxed);
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Bumped by each new choice.

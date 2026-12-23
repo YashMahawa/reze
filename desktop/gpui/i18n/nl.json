@@ -813,5 +813,8 @@
  "Your themes": "Je thema’s",
  "Theme not imported. {error}": "Thema niet geïmporteerd. {error}",
  "Imported {name}": "{name} geïmporteerd",
- "Could not export the theme. {error}": "Kan het thema niet exporteren. {error}"
+ "Could not export the theme. {error}": "Kan het thema niet exporteren. {error}",
+ "Python plot appearance": "Weergave van Python-plots",
+ "Theme": "Thema",
+ "Plot": "Plot"
 }

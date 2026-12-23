@@ -813,5 +813,8 @@
  "Your themes": "Vos thèmes",
  "Theme not imported. {error}": "Thème non importé. {error}",
  "Imported {name}": "{name} importé",
- "Could not export the theme. {error}": "Impossible d’exporter le thème. {error}"
+ "Could not export the theme. {error}": "Impossible d’exporter le thème. {error}",
+ "Python plot appearance": "Apparence des graphiques Python",
+ "Theme": "Thème",
+ "Plot": "Graphique"
 }

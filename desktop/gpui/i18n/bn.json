@@ -813,5 +813,8 @@
  "Your themes": "আপনার থিম",
  "Theme not imported. {error}": "থিম ইমপোর্ট হয়নি। {error}",
  "Imported {name}": "{name} ইমপোর্ট হয়েছে",
- "Could not export the theme. {error}": "থিম এক্সপোর্ট করা যায়নি। {error}"
+ "Could not export the theme. {error}": "থিম এক্সপোর্ট করা যায়নি। {error}",
+ "Python plot appearance": "Python প্লটের চেহারা",
+ "Theme": "থিম",
+ "Plot": "প্লট"
 }

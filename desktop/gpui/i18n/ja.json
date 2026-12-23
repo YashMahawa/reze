@@ -813,5 +813,8 @@
  "Your themes": "マイテーマ",
  "Theme not imported. {error}": "テーマを読み込めませんでした。{error}",
  "Imported {name}": "{name} を読み込みました",
- "Could not export the theme. {error}": "テーマを書き出せませんでした。{error}"
+ "Could not export the theme. {error}": "テーマを書き出せませんでした。{error}",
+ "Python plot appearance": "Python プロットの外観",
+ "Theme": "テーマ",
+ "Plot": "プロット"
 }

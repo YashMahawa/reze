@@ -1105,7 +1105,20 @@ internal open class NativeSourceEditor(
     /** The find bar's shown match (null: none), for Live to open whatever hides it. */
     protected open fun onFound(match: IntRange?) = Unit
 
-    private val findMark = android.text.style.BackgroundColorSpan(0x99F6C945.toInt())
+    private var findMark = android.text.style.BackgroundColorSpan(0x6bc42424)
+    /** The shown match's wash. */
+    var findColor: Int
+        get() = findMark.backgroundColor
+        set(value) {
+            if (value == findColor) return
+            val next = android.text.style.BackgroundColorSpan(value)
+            text?.let { source ->
+                val at = source.getSpanStart(findMark); val end = source.getSpanEnd(findMark)
+                source.removeSpan(findMark)
+                if (at in 0 until end) source.setSpan(next, at, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            findMark = next
+        }
     private var findAt = -1
     private var findLength = 0
 

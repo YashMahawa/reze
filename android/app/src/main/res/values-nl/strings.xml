@@ -514,6 +514,13 @@
     <string name="note_properties">Eigenschappen</string>
     <string name="python_stop">Stoppen</string>
     <string name="python_stopped">Gestopt.</string>
+    <string name="python_output">Uitvoer</string>
+    <string name="python_error">Fout</string>
+    <string name="python_running">Wordt uitgevoerd…</string>
+    <string name="python_no_output">De cel draaide zonder uitvoer.</string>
+    <string name="plot_appearance">Weergave van Python-plots</string>
+    <string name="plot_theme">Thema</string>
+    <string name="python_plot">Plot</string>
     <string name="find_options">Zoekopties</string>
     <string name="whole_word">Heel woord</string>
     <string name="use_regex">Reguliere expressie</string>

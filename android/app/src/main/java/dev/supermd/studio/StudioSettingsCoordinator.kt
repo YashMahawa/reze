@@ -70,11 +70,13 @@ internal class StudioSettingsCoordinator(
         startup = prefs.getString("startup", "restore") ?: "restore",
         imageAppearance = prefs.getString("imageAppearance", "auto") ?: "auto",
         svgAppearance = prefs.getString("svgAppearance", "auto") ?: "auto",
+        plotAppearance = prefs.getString("plotAppearance", "theme") ?: "theme",
         imageContrast = prefs.getFloat("imageContrast", 1.25f),
     )
 
     fun readingPreference(key: String, value: String) {
         if (key == "patternKind" && value in listOf("", "none", "paws", "dots", "grid", "diagonal", "gradient")) prefs.edit().putString(key, value).apply()
+        if (key == "plotAppearance" && value in listOf("theme", "original")) prefs.edit().putString(key, value).apply()
         if (key in listOf("imageAppearance", "svgAppearance") && value in listOf("original", "invert-dark", "auto", "monochrome", "contrast") || key == "startup" && value in listOf("restore", "new")) prefs.edit().putString(key, value).apply()
     }
 

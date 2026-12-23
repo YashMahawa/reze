@@ -514,6 +514,13 @@
     <string name="note_properties">Özellikler</string>
     <string name="python_stop">Durdur</string>
     <string name="python_stopped">Durduruldu.</string>
+    <string name="python_output">Çıktı</string>
+    <string name="python_error">Hata</string>
+    <string name="python_running">Çalışıyor…</string>
+    <string name="python_no_output">Hücre çıktı vermeden çalıştı.</string>
+    <string name="plot_appearance">Python grafiği görünümü</string>
+    <string name="plot_theme">Tema</string>
+    <string name="python_plot">Grafik</string>
     <string name="find_options">Bulma seçenekleri</string>
     <string name="whole_word">Tam sözcük</string>
     <string name="use_regex">Düzenli ifade</string>
