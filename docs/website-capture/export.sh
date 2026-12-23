@@ -22,6 +22,7 @@ for s in light dark; do
   out agent-$s agent-$s $full 960 1440 2160 2880
   out narrow-agent-$s narrow-agent-$s $phone 760 1140 1520
   out mermaid-$s sampling-$s "${MERMAID:-2600x560+912+1570}" 700 1176 2000
+  out narrow-mermaid-$s narrow-end-$s "${NARROW_MERMAID:-1140x420+190+1214}" 570 1140
   for p in red fuchsia marigold; do
     n=$p; [ $p = red ] && n=reze
     out theme-$n-$s theme-$p-$s $full 960 1440 2160

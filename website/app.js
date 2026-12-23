@@ -39,6 +39,7 @@
   const platNav = $('.plat-nav');
   if (platNav) {
     const links = $$('a', platNav), panels = $$('.plat');
+    root.classList.add('has-tabs');
     platNav.setAttribute('role', 'tablist');
     links.forEach(a => { a.setAttribute('role', 'tab'); a.id = 'tab-' + a.hash.slice(1); a.setAttribute('aria-controls', a.hash.slice(1)); });
     panels.forEach(p => { p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', 'tab-' + p.id); });

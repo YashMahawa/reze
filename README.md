@@ -53,8 +53,8 @@ The same 241 KB maths note, open in both apps in reading view:
 Median of 5 runs, 24 December 2026, on an Intel Core i3-1315U laptop, 16 GB, Arch Linux, 1920×1080. Memory is PSS over every process of the app, without GPU memory, which is in brackets. Obsidian 1.16.2 shows the large note’s text after about 1.2 s, but its maths is not typeset until 4 s. The older 1.15.1 finished in 1.37 s. “Fully drawn” waits for the last change on screen. Scrolling is CPU use only, not smoothness. Obsidian animates each wheel step over several frames, and part of its higher figure pays for that motion.
 <!-- /bench:readme -->
 
-[Full benchmarks](https://reze.vexlor.dev/benchmarks) cover Linux, macOS and
-Android; Windows is not measured yet. The notes, the scripts, every raw run and
+[Full benchmarks](https://reze.vexlor.dev/benchmarks) have a tab for each
+platform, with the date and machine of every run. The notes, the scripts, every raw run and
 the known limits are in [`benchmarks/`](benchmarks/README.md), and you can run
 them on your own machine.
 

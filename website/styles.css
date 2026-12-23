@@ -736,7 +736,7 @@ details p { padding: 0 24px 24px; max-width: 52ch; }
 /* One tab per platform, on the benchmarks and download pages. */
 .plat-nav a { transition: border-radius 0.5s var(--spring), background-color 0.25s, color 0.25s; }
 .plat-nav a[aria-selected="true"] { border-radius: 22px; background: var(--accent); color: var(--accent-ink); }
-.js .plat:not(.is-on):not(:target) { display: none; }
+.js:not(.has-tabs) .plat:not(.is-on):not(:target), .has-tabs .plat:not(.is-on) { display: none; }
 .bench-page .bench-intro + .plat, .bench-page .plat + .plat { margin-top: clamp(48px, 6vw, 88px); }
 .js .bench-page > .plat { scroll-margin-top: 140px; }
 
