@@ -1550,7 +1550,7 @@ impl Workspace {
             .flex_col()
             .rounded(px(31.0))
             .text_color(p.text)
-            .text_size(crate::theme::ui(17.0))
+            .text_size(crate::theme::ui(crate::theme::MENU))
             .child(
                 div()
                     .h(px(62.0))
@@ -1873,7 +1873,7 @@ impl Render for Workspace {
             .when(!cfg!(windows), |d| d.bg(Palette::window_paper(p.surface)))
             .text_color(p.text)
             .font(crate::fonts::interface())
-            .text_size(crate::theme::ui(16.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .on_action(cx.listener(|this, _: &NewNote, window, cx| this.new_note(window, cx)))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder_dialog(window, cx)))
@@ -2360,7 +2360,7 @@ impl Workspace {
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .text_size(crate::theme::ui(15.0))
+                        .text_size(crate::theme::ui(crate::theme::LABEL))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text)
                         .child(title),

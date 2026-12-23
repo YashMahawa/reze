@@ -1562,7 +1562,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     // each of N height measurements grows quadratically with deck size.
     let source: SharedString = if builder.cx.preloading { "".into() } else { deck.to_markdown().into() };
     let k = builder.cx.zoom;
-    let head_size = f32::from(crate::theme::ui(13.0)).clamp(11.0, 18.0) * k;
+    let head_size = f32::from(crate::theme::ui(crate::theme::CAPTION)).clamp(12.0, 20.0) * k;
     let mut room = crate::page::step_head_room(label.chars().count() as f32 * head_size * 0.62, k);
     if builder.live {
         room += (crate::page::STEP_HEAD + 8.0) * k;
@@ -1653,7 +1653,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         count,
         prev: SharedString::from(crate::i18n::tr("Previous")),
         next: SharedString::from(crate::i18n::tr("Next")),
-        font_size: f32::from(crate::theme::ui(16.0)).clamp(13.0, 21.0) * k,
+        font_size: f32::from(crate::theme::ui(crate::theme::LABEL)).clamp(13.0, 21.0) * k,
         primary: palette.primary,
         muted: palette.muted,
         dot: palette.outline,

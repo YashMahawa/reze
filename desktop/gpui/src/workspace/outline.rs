@@ -162,7 +162,7 @@ impl Workspace {
                 let level = heading.level.min(3);
                 let here = marked == Some(row);
                 let weight = if here { 650.0 } else if level == 1 { 700.0 } else { 450.0 };
-                let size = crate::theme::ui(15.0);
+                let size = crate::theme::ui(crate::theme::LABEL);
                 let indent = 16.0 * depth.min(5) as f32;
                 let guide = if depth > 0 { 6.0 } else { 0.0 };
                 let cut = truncated(window, &title, size, weight, width - indent - guide);

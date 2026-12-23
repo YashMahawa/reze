@@ -54,7 +54,7 @@ impl Dropdown<'_> {
             .bg(ground)
             .hover(move |s| s.bg(hover))
             .cursor_pointer()
-            .text_size(crate::theme::ui(16.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .font_weight(FontWeight(600.0))
             .child(div().min_w(px(0.0)).truncate().child(label))
             .child(crate::chrome::icon("CaretDown", 20.0).flex_none().text_color(p.text))

@@ -222,7 +222,7 @@ fn marked_name(name: &str, letters: &[usize], p: &Palette) -> impl IntoElement {
         run.push(letter);
     }
     row = flush(row, &mut run, bold);
-    row.text_color(p.text).text_size(crate::theme::ui(16.5))
+    row.text_color(p.text).text_size(crate::theme::ui(crate::theme::MENU))
 }
 
 impl Render for QuickSwitcher {
@@ -275,11 +275,11 @@ impl Render for QuickSwitcher {
                         .gap(px(12.0))
                         .child(marked_name(name, letters, &p))
                         .when(!folder.is_empty(), |d| {
-                            d.child(div().min_w(px(0.0)).text_size(crate::theme::ui(15.0)).font_weight(FontWeight::NORMAL).text_color(p.muted).truncate().child(folder.clone()))
+                            d.child(div().min_w(px(0.0)).text_size(crate::theme::ui(crate::theme::LABEL)).font_weight(FontWeight::NORMAL).text_color(p.muted).truncate().child(folder.clone()))
                         }),
                 )
                 .when(!trailing.is_empty(), |d| {
-                    d.child(div().flex_none().text_size(crate::theme::ui(15.0)).font_weight(FontWeight(600.0)).text_color(ink).child(trailing.clone()))
+                    d.child(div().flex_none().text_size(crate::theme::ui(crate::theme::LABEL)).font_weight(FontWeight(600.0)).text_color(ink).child(trailing.clone()))
                 })
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(row, cx)));
             // A note's full path on hover, as GTK.
@@ -320,9 +320,9 @@ impl Render for QuickSwitcher {
                     .child(div().flex_1().child(self.field.clone()))
                     .child(crate::focus_ring::field(&self.field, 26.0, cx)),
             )
-            .children(status.map(|status| div().px(px(8.0)).text_size(crate::theme::ui(15.0)).text_color(p.muted).child(status)))
+            .children(status.map(|status| div().px(px(8.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(status)))
             .child(list)
-            .child(div().px(px(8.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(hint))
+            .child(div().px(px(8.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(hint))
             .with_animation(
                 "switcher-in",
                 Animation::new(Duration::from_millis(motion::MEDIUM)).with_easing(motion::emphasized_decelerate),

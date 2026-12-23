@@ -338,7 +338,7 @@ impl FolderSearch {
             .border_1()
             .border_color(if on { p.secondary_container } else { p.outline })
             .when(on, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
-            .text_size(crate::theme::ui(14.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .cursor_pointer()
             .when(on, |d| d.child(svg().path("icons/Check.svg").size(px(16.0)).text_color(p.on_secondary_container)))
             .child(label)
@@ -379,8 +379,8 @@ impl Render for FolderSearch {
                         .pb(px(6.0))
                         .cursor_pointer()
                         .child(svg().path("icons/File.svg").size(px(22.0)).text_color(p.primary))
-                        .child(div().font_weight(FontWeight(700.0)).text_size(crate::theme::ui(15.0)).child(name))
-                        .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(count))
+                        .child(div().font_weight(FontWeight(700.0)).text_size(crate::theme::ui(crate::theme::LABEL)).child(name))
+                        .child(div().text_size(crate::theme::ui(crate::theme::CAPTION)).text_color(p.muted).child(count))
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SearchEvent::Open(first.clone())))),
                 );
             }
@@ -399,7 +399,7 @@ impl Render for FolderSearch {
                     .rounded(px(14.0))
                     .cursor_pointer()
                     .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
-                    .child(div().w(px(34.0)).flex_none().text_right().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(hit.line.to_string()))
+                    .child(div().w(crate::theme::ui(40.0)).flex_none().text_right().text_size(crate::theme::ui(crate::theme::CAPTION)).text_color(p.muted).child(hit.line.to_string()))
                     .child(
                         div()
                             .ui_row()
@@ -407,7 +407,7 @@ impl Render for FolderSearch {
                             .min_w(px(0.0))
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .text_size(crate::theme::ui(14.0))
+                            .text_size(crate::theme::ui(crate::theme::LABEL))
                             .child(div().text_color(p.muted).child(before))
                             .child(
                                 div()
@@ -435,7 +435,7 @@ impl Render for FolderSearch {
             .border_1()
             .border_color(p.outline)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(20.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Search across notes")))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(crate::theme::TITLE)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Search across notes")))
             .child(
                 div()
                     .ui_row()
@@ -459,7 +459,7 @@ impl Render for FolderSearch {
                     .child(self.chip("search-case", crate::i18n::tr("Match case"), self.case, cx, |this| this.case = !this.case))
                     .child(self.chip("search-diagrams", crate::i18n::tr("Diagram source"), self.diagrams, cx, |this| this.diagrams = !this.diagrams)),
             )
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(p.muted).child(SharedString::from(status)))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(SharedString::from(status)))
             .child(list)
             .with_animation(
                 "search-in",

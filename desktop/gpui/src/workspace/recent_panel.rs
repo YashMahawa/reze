@@ -91,7 +91,7 @@ impl Workspace {
                 .items_center()
                 .rounded_full()
                 .cursor_pointer()
-                .text_size(crate::theme::ui(15.0))
+                .text_size(crate::theme::ui(crate::theme::LABEL))
                 .font_weight(FontWeight(600.0))
                 .text_color(p.muted)
                 .hover(|s| s.bg(p.surface_high))

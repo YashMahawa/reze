@@ -270,7 +270,7 @@ impl Workspace {
                     .border_1()
                     .border_color(p.outline)
                     .text_color(p.text)
-                    .text_size(crate::theme::ui(15.0))
+                    .text_size(crate::theme::ui(crate::theme::LABEL))
                     .w(px(300.0))
                     .child(div().font_weight(FontWeight(650.0)).child(title.clone()))
                     .child(

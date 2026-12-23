@@ -551,7 +551,7 @@ impl Workspace {
         let clicked = path.clone();
         let entry = path.clone();
         let name = name.clone();
-        let size = crate::theme::ui(16.0);
+        let size = crate::theme::ui(crate::theme::LABEL);
         let indent = 8.0 + 20.0 * depth as f32;
         let width = f32::from(self.list_width()) - 16.0;
         let cut = super::outline::truncated(window, &name, size, if selected { 600.0 } else { 400.0 }, width - indent - 6.0 - 20.0 - 16.0 - 18.0);

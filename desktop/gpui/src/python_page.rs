@@ -631,7 +631,7 @@ impl PythonPage {
         packages = packages
             .child(div().px(px(8.0)).pt(px(4.0)).text_color(p.muted).child(crate::i18n::trf("Installed in {python}", &[("python", &current.label().0)])))
             .child(install_row)
-            .child(div().px(px(8.0)).text_size(crate::theme::ui(13.0)).font_weight(FontWeight(600.0)).text_color(p.muted).child(tr("Popular")))
+            .child(div().px(px(8.0)).text_size(crate::theme::ui(crate::theme::LABEL)).font_weight(FontWeight(600.0)).text_color(p.muted).child(tr("Popular")))
             .child(popular);
         if let Some(message) = &self.message {
             // While pip runs, its latest line follows the result line.
@@ -679,7 +679,7 @@ impl PythonPage {
                         .flex()
                         .flex_col()
                         .font_family(crate::fonts::MONO)
-                        .text_size(crate::theme::ui(12.5))
+                        .text_size(crate::theme::ui(crate::theme::CAPTION))
                         .children(lines.into_iter().map(|line| div().child(line))),
                 );
             }
@@ -688,7 +688,7 @@ impl PythonPage {
             None => packages.child(div().p(px(8.0)).text_color(p.muted).child(tr("Listing packages…"))),
             Some(list) => {
                 packages = packages.child(
-                    div().px(px(8.0)).pt(px(10.0)).text_size(crate::theme::ui(13.0)).font_weight(FontWeight(600.0)).text_color(p.muted).child(installed_label(list.len())),
+                    div().px(px(8.0)).pt(px(10.0)).text_size(crate::theme::ui(crate::theme::LABEL)).font_weight(FontWeight(600.0)).text_color(p.muted).child(installed_label(list.len())),
                 );
                 for (index, (name, version)) in list.iter().enumerate() {
                     let mut row = div()
@@ -760,7 +760,7 @@ fn panel(p: &Palette) -> gpui::Div {
 }
 
 fn heading(p: &Palette, text: &str) -> impl IntoElement {
-    div().pt(px(14.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(text.to_owned())
+    div().pt(px(14.0)).text_size(crate::theme::ui(crate::theme::BODY)).font_weight(FontWeight(700.0)).text_color(p.primary).child(text.to_owned())
 }
 
 impl Render for PythonPage {
@@ -821,7 +821,7 @@ impl Render for PythonPage {
                                     .flex_col()
                                     .gap(px(2.0))
                                     .child(div().font_weight(FontWeight(600.0)).truncate().child(title))
-                                    .child(div().text_size(crate::theme::ui(13.0)).text_color(if on { Palette::alpha(p.text, 0.78) } else { p.muted }).truncate().child(detail)),
+                                    .child(div().text_size(crate::theme::ui(crate::theme::CAPTION)).text_color(if on { Palette::alpha(p.text, 0.78) } else { p.muted }).truncate().child(detail)),
                             )
                             .key_focus(p.primary)
                             .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.choose(Some(path.clone()), cx))),

@@ -5512,7 +5512,7 @@ impl NoteView {
                 .bg(if primary { p.primary } else { p.secondary_container })
                 .text_color(if primary { p.on_primary } else { p.on_secondary_container })
                 .font_weight(gpui::FontWeight(650.0))
-                .text_size(crate::theme::ui(14.0))
+                .text_size(crate::theme::ui(crate::theme::LABEL))
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.9))
                 .child(label)
@@ -5540,8 +5540,8 @@ impl NoteView {
                     .flex_1()
                     .min_w(px(0.0))
                     .gap(px(2.0))
-                    .child(gpui::div().font_weight(gpui::FontWeight(700.0)).text_size(crate::theme::ui(15.0)).child(crate::i18n::tr("Changed on disk")))
-                    .child(gpui::div().text_size(crate::theme::ui(14.0)).child(
+                    .child(gpui::div().font_weight(gpui::FontWeight(700.0)).text_size(crate::theme::ui(crate::theme::LABEL)).child(crate::i18n::tr("Changed on disk")))
+                    .child(gpui::div().text_size(crate::theme::ui(crate::theme::LABEL)).child(
                         crate::i18n::tr("Another program changed this note while you were editing. Reload its version, or keep yours and save over it."),
                     )),
             )

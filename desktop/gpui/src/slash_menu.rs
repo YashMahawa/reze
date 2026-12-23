@@ -406,7 +406,7 @@ impl NoteView {
             .rounded(px(18.0))
             .border_1()
             .border_color(Palette::alpha(p.outline, 0.6))
-            .text_size(crate::theme::ui(15.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .text_color(p.text)
             .child(rows)
             .on_mouse_down_out(cx.listener(|view, _: &MouseDownEvent, _, cx| {

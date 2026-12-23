@@ -47,11 +47,11 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         .when(!crate::i18n::rtl(), |d| d.rounded_l(px(27.0)))
         .when(crate::i18n::rtl(), |d| d.rounded_r(px(27.0)));
     if !compact {
-        nav = nav.child(div().flex_none().px(px(14.0)).pt(px(4.0)).text_size(crate::theme::ui(28.0)).font_weight(FontWeight(800.0)).child(crate::i18n::tr("Settings")));
+        nav = nav.child(div().flex_none().px(px(14.0)).pt(px(4.0)).text_size(crate::theme::ui(crate::theme::DISPLAY)).font_weight(FontWeight(800.0)).child(crate::i18n::tr("Settings")));
     }
     for (group, pages) in GROUPS {
         if !compact {
-            nav = nav.child(div().flex_none().px(px(16.0)).pt(px(10.0)).pb(px(3.0)).text_size(crate::theme::ui(14.5)).font_weight(FontWeight(700.0)).text_color(p.muted).child(crate::i18n::tr(group)));
+            nav = nav.child(div().flex_none().px(px(16.0)).pt(px(10.0)).pb(px(3.0)).text_size(crate::theme::ui(crate::theme::LABEL)).font_weight(FontWeight(700.0)).text_color(p.muted).child(crate::i18n::tr(group)));
         }
         for &index in pages {
             let (label, icon) = PAGES[index];
@@ -70,7 +70,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                     .gap(px(14.0))
                     .rounded_full()
                     .cursor_pointer()
-                    .text_size(crate::theme::ui(16.5))
+                    .text_size(crate::theme::ui(crate::theme::MENU))
                     .font_weight(FontWeight(if on { 700.0 } else { 500.0 }))
                     .when(on, |d| d.bg(p.secondary_container).text_color(p.on_secondary_container))
                     .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
@@ -106,7 +106,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
     } else { content };
     let close = crate::chrome::icon_button("settings-close", "X", crate::i18n::tr("Close"), &p,
         crate::chrome::act(cx, |this, _, cx| this.close_settings(cx)));
-    let title = || div().flex_none().ui_padding(px(0.0), px(56.0)).text_size(crate::theme::ui(26.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr(PAGES[page].0));
+    let title = || div().flex_none().ui_padding(px(0.0), px(56.0)).text_size(crate::theme::ui(crate::theme::DISPLAY)).font_weight(FontWeight(700.0)).child(crate::i18n::tr(PAGES[page].0));
     let dialog = div()
         .id("settings")
         .dialog(crate::i18n::tr("Settings"))
@@ -185,7 +185,7 @@ fn section(p: &Palette, intro: &str, cards: Vec<AnyElement>) -> AnyElement {
 
 /// A section's name over its cards.
 fn heading(p: &Palette, text: &'static str) -> Div {
-    div().pt(px(8.0)).px(px(6.0)).text_size(crate::theme::ui(18.0)).font_weight(FontWeight(700.0)).text_color(p.primary).child(text)
+    div().pt(px(8.0)).px(px(6.0)).text_size(crate::theme::ui(crate::theme::BODY)).font_weight(FontWeight(700.0)).text_color(p.primary).child(text)
 }
 
 /// Settings rows as one segmented stack: round at its ends, 3 px apart.
@@ -248,13 +248,13 @@ fn choice(
         .gap(px(14.0))
         .px(px(18.0))
         .py(px(8.0))
-        .child(div().flex_1().min_w(px(0.0)).text_size(crate::theme::ui(17.0)).font_weight(FontWeight(600.0)).child(title))
+        .child(div().flex_1().min_w(px(0.0)).text_size(crate::theme::ui(crate::theme::BODY)).font_weight(FontWeight(600.0)).child(title))
         .child(pill)
 }
 
 /// A helper line inside a card, under its control (GTK's `settings::note`).
 fn note(p: &Palette, text: &'static str) -> Div {
-    div().px(px(20.0)).pb(px(16.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(text)
+    div().px(px(20.0)).pb(px(16.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(text)
 }
 
 /// A settings tile inside a rounded card. Its own square `Surface` fill
@@ -286,7 +286,7 @@ fn card(p: &Palette, title: &str, body: impl IntoElement) -> AnyElement {
         .py(px(14.0))
         .rounded(px(18.0))
         .bg(p.surface_mid())
-        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(600.0)).child(title.to_owned()))
+        .child(div().text_size(crate::theme::ui(crate::theme::BODY)).font_weight(FontWeight(600.0)).child(title.to_owned()))
         .child(body)
         .into_any_element()
 }
@@ -429,7 +429,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
         .child(swatches)
         .child(div().text_color(p.muted).child(caption))
         .children(picker)
-        .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
+        .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(crate::i18n::tr(
             "Each color tints the whole app, paper included. System follows your desktop accent; multicolor palettes add a quiet background pattern.",
         )));
     let custom = custom_theme(p, workspace, &value, cx);
@@ -499,8 +499,8 @@ fn custom_theme(p: &Palette, workspace: &Workspace, value: &serde_json::Value, c
                         .py(px(14.0))
                         .flex()
                         .flex_col()
-                        .child(div().text_size(crate::theme::ui(17.0)).font_weight(FontWeight(600.0)).child(crate::i18n::tr("Active theme")))
-                        .child(div().text_size(crate::theme::ui(15.0)).text_color(p.muted).child(active_name)),
+                        .child(div().text_size(crate::theme::ui(crate::theme::BODY)).font_weight(FontWeight(600.0)).child(crate::i18n::tr("Active theme")))
+                        .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(active_name)),
                 )
                 .done(),
         )
@@ -529,7 +529,7 @@ fn media_card(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -
         .flex_col()
         .gap(px(9.0))
         .child(heading(p, crate::i18n::tr("Images & diagrams")))
-        .child(div().px(px(6.0)).text_size(crate::theme::ui(15.0)).text_color(p.muted).child(
+        .child(div().px(px(6.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(
             crate::i18n::tr("Auto adapts neutral ink and paper, preserving readable colours. Theme monochrome recolours the whole image. Separation keeps original colours and adds a readable backing. Original files and PDF exports are unchanged."),
         ))
         .child(tiles)
@@ -823,7 +823,7 @@ fn accessibility(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Worksp
         p,
         crate::i18n::tr("Interface text size"),
         div().flex().flex_col().gap(px(10.0)).child(sizes).child(
-            div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr("Menus, buttons and settings grow with this. Note text follows Reading › Text size.")),
+            div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(crate::i18n::tr("Menus, buttons and settings grow with this. Note text follows Reading › Text size.")),
         ),
     );
     let weak = cx.entity().downgrade();
@@ -852,7 +852,7 @@ fn accessibility(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Worksp
             switches.into_any_element(),
             div()
                 .pt(px(6.0))
-                .text_size(crate::theme::ui(14.0))
+                .text_size(crate::theme::ui(crate::theme::LABEL))
                 .text_color(p.muted)
                 .child(crate::i18n::trf("{shortcut} opens Settings. Screen readers announce buttons, switches and messages where the platform lets GPUI apps take part.", &[("shortcut", shortcut)]))
                 .into_any_element(),
@@ -995,16 +995,16 @@ fn writing(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
         .gap(px(9.0))
         .child(list.done())
         .child(Rows::new(p).child(startup).done())
-        .child(div().px(px(4.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
+        .child(div().px(px(4.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(crate::i18n::tr(
             "Unsaved drafts are recovered in either mode. Welcome is shown only on first use.",
         )))
         .child(new_note_location(p, cx))
-        .child(div().px(px(4.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr(
+        .child(div().px(px(4.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(crate::i18n::tr(
             "New notes stay recoverable until you choose a file. Empty untitled notes are discarded.",
         )))
         .child(heading(p, crate::i18n::tr("Writing assistance")))
         .child(assistance.done())
-        .child(div().pt(px(6.0)).text_size(crate::theme::ui(14.0)).text_color(p.muted).child(
+        .child(div().pt(px(6.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(
             crate::i18n::tr("Review LaTeX repairs (the wrench button in the toolbar) lists every suggested fix in the open note before anything changes."),
         ))
         .into_any_element()
@@ -1015,15 +1015,34 @@ fn writing(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
 /// chosen), which opens a folder picker.
 fn new_note_location(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     use gpui_material_components::{button_composition::ButtonPart, ButtonColors, ButtonVariant};
-    let label: SharedString = crate::settings::new_note_location()
-        .map_or_else(|| crate::i18n::tr("Downloads").into(), |path| path.to_string_lossy().into_owned().into());
+    let chosen = crate::settings::new_note_location();
+    // The folder's own name, as "Downloads"; its tooltip has the whole path.
+    let label: SharedString = chosen.as_ref().map_or_else(
+        || crate::i18n::tr("Downloads").into(),
+        |path| {
+            let name = path.file_name().map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy());
+            let short: String = name.chars().take(32).collect();
+            SharedString::from(if short.len() < name.len() { format!("{short}…") } else { short })
+        },
+    );
+    let full = chosen.map(|path| SharedString::from(path.to_string_lossy().into_owned()));
     let button = ButtonPart::intrinsic("writing-new-note-location", label)
         .height(px(44.0))
         .variant(ButtonVariant::FilledTonal)
         .colors(ButtonColors { container: Some(p.secondary_container), content: Some(p.on_secondary_container), ..Default::default() })
         .leading_icon(crate::chrome::icon("FolderOpen", 20.0).text_color(p.on_secondary_container))
         .on_activate(crate::chrome::act(cx, |this, window, cx| this.choose_new_note_location(window, cx)));
-    card(p, crate::i18n::tr("New note location"), button)
+    let row = div()
+        .ui_row()
+        .items_center()
+        .gap(px(14.0))
+        .px(px(18.0))
+        .py(px(8.0))
+        .child(div().flex_1().min_w(px(0.0)).text_size(crate::theme::ui(crate::theme::BODY)).font_weight(FontWeight(600.0)).child(crate::i18n::tr("New note location")))
+        .child(div().id("new-note-location-tip").flex_none().child(button).when_some(full, |d, full| {
+            d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(full.clone())).into())
+        }));
+    Rows::new(p).child(row).done().into_any_element()
 }
 
 fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
@@ -1119,7 +1138,7 @@ fn battery(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
         p,
         crate::i18n::tr("Frame rate while saving power"),
         div().flex().flex_col().gap(px(10.0)).child(slider).child(
-            div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::tr("Applies when the system's power saver is on; otherwise Reze draws at the screen's full rate. Frames land on whole screen refreshes.")),
+            div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(crate::i18n::tr("Applies when the system's power saver is on; otherwise Reze draws at the screen's full rate. Frames land on whole screen refreshes.")),
         ),
     );
     section(p, crate::i18n::tr("How Reze behaves while the system saves power."), vec![rate_card])
@@ -1186,7 +1205,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
         let id = shortcut.id;
         let on = recording == Some(id);
         let message = note.as_ref().filter(|(row, _)| *row == id).map(|(_, text)| text.clone());
-        let mut keys = div().ui_row().flex_wrap().items_center().gap(px(6.0)).text_size(crate::theme::ui(13.0));
+        let mut keys = div().ui_row().flex_wrap().items_center().gap(px(6.0)).text_size(crate::theme::ui(crate::theme::CAPTION));
         if on {
             keys = keys.child(
                 div().px(px(12.0)).py(px(8.0)).rounded(px(12.0))
@@ -1225,7 +1244,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
                 .child(div().ui_row().flex_wrap().items_center().justify_between().gap(px(8.0)).min_h(px(40.0))
                     .child(div().child(crate::i18n::tr(shortcut.label)))
                     .child(keys))
-                .when_some(message, |d, text| d.child(div().pt(px(6.0)).text_size(crate::theme::ui(13.0)).text_color(p.primary).child(text)))
+                .when_some(message, |d, text| d.child(div().pt(px(6.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.primary).child(text)))
                 .key_focus(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.record_shortcut(id, cx))),
         );

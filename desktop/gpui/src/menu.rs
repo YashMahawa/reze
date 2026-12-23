@@ -37,7 +37,7 @@ pub fn row(id: impl Into<ElementId>, label: SharedString, icon: Option<&'static 
         .px(px(14.0))
         .rounded(px(13.0))
         .whitespace_nowrap()
-        .text_size(crate::theme::ui(16.5))
+        .text_size(crate::theme::ui(crate::theme::MENU))
         .font_weight(FontWeight(500.0))
         .when(!enabled, |d| d.opacity(0.4))
         .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
@@ -50,7 +50,7 @@ pub fn row(id: impl Into<ElementId>, label: SharedString, icon: Option<&'static 
             )
         })
         .child(div().flex_1().child(label))
-        .when_some(keys, |d, keys| d.child(div().flex_none().pl(px(10.0)).text_size(crate::theme::ui(15.5)).text_color(p.muted).child(keys)))
+        .when_some(keys, |d, keys| d.child(div().flex_none().pl(px(10.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(keys)))
 }
 
 /// The cards for `groups` of rows, under one shadow.

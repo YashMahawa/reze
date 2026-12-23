@@ -267,7 +267,7 @@ pub fn status_bar(
         .bg(Palette::alpha(p.surface, 0.72))
         .border_t_1()
         .border_color(Palette::alpha(p.outline, 0.6))
-        .text_size(crate::theme::ui(15.0))
+        .text_size(crate::theme::ui(crate::theme::LABEL))
         .text_color(p.muted)
         .child("Markdown")
         .when(line > 0, |bar| bar.child(place))

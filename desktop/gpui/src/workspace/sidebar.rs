@@ -74,7 +74,7 @@ impl Workspace {
                     .items_center()
                     .gap(px(2.0))
                     .h(px(40.0))
-                    .child(div().flex_1().min_w(px(0.0)).px(px(8.0)).truncate().text_size(crate::theme::ui(21.0)).font_weight(FontWeight(700.0)).text_color(p.text).child(title.into()))
+                    .child(div().flex_1().min_w(px(0.0)).px(px(8.0)).truncate().text_size(crate::theme::ui(crate::theme::TITLE)).font_weight(FontWeight(700.0)).text_color(p.text).child(title.into()))
                     .children(actions),
             )
             .child(div().flex_1().min_h(px(0.0)).child(list))
@@ -114,8 +114,8 @@ impl Workspace {
                     div()
                         .max_w_full()
                         .truncate()
-                        .text_size(crate::theme::ui(14.0))
-                        .line_height(crate::theme::ui(16.0))
+                        .text_size(crate::theme::ui(crate::theme::CAPTION))
+                        .line_height(crate::theme::ui(18.0))
                         .font_weight(FontWeight(if on { 700.0 } else { 500.0 }))
                         .text_color(if on { p.text } else { p.muted })
                         .child(label),

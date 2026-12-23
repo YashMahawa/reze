@@ -61,7 +61,7 @@ pub fn host(paint: Paint) -> SnackbarHost {
                 .border_color(line)
                 .bg(fill)
                 .shadow(Palette::drop_shadow(7.0, 26.0, 0.36))
-                .text_size(crate::theme::ui(16.0))
+                .text_size(crate::theme::ui(crate::theme::LABEL))
                 .font_weight(FontWeight(650.0))
                 .child(div().min_w(px(0.0)).max_w(px(520.0)).child(parts.message))
                 .children(action)

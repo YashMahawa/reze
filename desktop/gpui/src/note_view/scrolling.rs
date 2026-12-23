@@ -429,7 +429,7 @@ impl NoteView {
     /// raised pill left of the thumb, centred on it.
     fn paint_pill(&self, section: Option<&str>, fraction: f32, thumb: Thumb, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let palette = &self.palette;
-        let font_size = f32::from(crate::theme::ui(15.0));
+        let font_size = f32::from(crate::theme::ui(crate::theme::LABEL));
         let line = (font_size * 1.3).ceil();
         let font = gpui::Font {
             family: crate::fonts::READING.into(),

@@ -329,7 +329,7 @@ impl SeedPicker {
                 div()
                     .ui_row()
                     .justify_between()
-                    .text_size(crate::theme::ui(14.0))
+                    .text_size(crate::theme::ui(crate::theme::LABEL))
                     .child(div().text_color(p.text).child(tr(SLIDERS[part].0)))
                     .child(div().text_color(p.muted).child(self.label(part))),
             )
@@ -360,11 +360,11 @@ impl SeedPicker {
         let card = |dark: bool| {
             let s = seed::colors(shown, dark);
             let pill = |fill: Rgb, ink: Rgb| {
-                div().w(px(52.0)).h(px(30.0)).rounded_full().bg(color(fill)).ui_row().items_center().justify_center().text_size(px(14.0)).font_weight(FontWeight(600.0)).text_color(color(ink)).child("Aa")
+                div().w(px(52.0)).h(px(30.0)).rounded_full().bg(color(fill)).ui_row().items_center().justify_center().text_size(px(16.0)).font_weight(FontWeight(600.0)).text_color(color(ink)).child("Aa")
             };
             div()
                 .flex_1()
-                .h(px(112.0))
+                .min_h(px(112.0))
                 .p(px(14.0))
                 .flex()
                 .flex_col()
@@ -373,7 +373,7 @@ impl SeedPicker {
                 .bg(color(s.surface))
                 .border_1()
                 .border_color(color(s.outline_variant))
-                .child(div().text_size(px(15.0)).font_weight(FontWeight(600.0)).text_color(color(s.on_surface)).child(tr(if dark { "Dark" } else { "Light" })))
+                .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).font_weight(FontWeight(600.0)).text_color(color(s.on_surface)).child(tr(if dark { "Dark" } else { "Light" })))
                 .child(
                     div()
                         .ui_row()
@@ -383,7 +383,7 @@ impl SeedPicker {
                         .child(pill(s.secondary_container, s.on_secondary_container))
                         .child(div().ml(px(2.0)).size(px(16.0)).rounded_full().bg(color(s.tertiary))),
                 )
-                .child(div().text_size(px(17.0)).font_weight(FontWeight(600.0)).text_color(color(s.primary)).child("Aa"))
+                .child(div().text_size(px(18.0)).font_weight(FontWeight(600.0)).text_color(color(s.primary)).child("Aa"))
         };
         div().ui_row().gap(px(8.0)).child(card(false)).child(card(true))
     }
@@ -441,19 +441,19 @@ impl Render for SeedPicker {
             .child(self.preview())
             .children(sliders)
             .when(moved, |d| {
-                d.child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(crate::i18n::trf(
+                d.child(div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(crate::i18n::trf(
                     "Primary uses tone {tone} so text stays readable.",
                     &[("tone", &format!("{}", adjusted.round()))],
                 )))
             })
-            .child(div().text_size(crate::theme::ui(14.0)).child(tr("Suggested colors")))
+            .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).child(tr("Suggested colors")))
             .child(swatches)
             .child(
                 div()
                     .ui_row()
                     .items_center()
                     .gap(px(8.0))
-                    .child(div().text_size(crate::theme::ui(14.0)).child(tr("Hex color")))
+                    .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).child(tr("Hex color")))
                     .child(
                         div()
                             .flex_1()
@@ -470,7 +470,7 @@ impl Render for SeedPicker {
                     )
                     .child(reset),
             )
-            .when(self.hex_error, |d| d.child(div().text_size(crate::theme::ui(13.0)).text_color(rgb(0xed5c5c)).child(tr("Use six hex digits, like #386aaf"))))
+            .when(self.hex_error, |d| d.child(div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(rgb(0xed5c5c)).child(tr("Use six hex digits, like #386aaf"))))
     }
 }
 

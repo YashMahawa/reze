@@ -231,6 +231,30 @@ pub fn interface_scale() -> f64 {
     })
 }
 
+// The interface's type scale: Material 3's roles at 8/7 their size, for a
+// desktop read further away than a phone and, on a 1080p laptop at 100 %,
+// with no enlargement from the desktop. Every text in the interface takes
+// one of these through `ui`; the note's own text follows Reading.
+/// Counts, line numbers, key chips, paths, and the line under a `LABEL`
+/// title. Nothing in the interface is smaller.
+pub const CAPTION: f32 = 15.0;
+/// Buttons, tabs, bars, lists, fields, tooltips, descriptions and hints
+/// (label large, body medium, title small).
+pub const LABEL: f32 = 16.0;
+/// Menu items, the quick switcher, the find bar and Settings' page names.
+pub const MENU: f32 = 17.0;
+/// Settings rows and card titles, section names (body large, title medium).
+pub const BODY: f32 = 18.0;
+/// Titles of panels and dialogs (title large).
+pub const TITLE: f32 = 22.0;
+/// The export sheet's title (headline small).
+pub const HEADLINE: f32 = 24.0;
+/// Settings and its pages' titles (headline medium).
+pub const DISPLAY: f32 = 28.0;
+/// The Material controls' own roles (14 px button labels and supporting
+/// text, 16 px row titles), brought to `LABEL` and `BODY`.
+pub const CONTROLS: f32 = LABEL / 14.0;
+
 /// A chrome text size grown by the interface text size and the desktop's
 /// text scaling (GTK's `scale_css` scales every `font-size` in its
 /// stylesheet by both, never below 14 px).

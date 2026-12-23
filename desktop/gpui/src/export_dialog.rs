@@ -137,7 +137,7 @@ impl ExportDialog {
             .map(|d| if on { d.rounded_full() } else { crate::connected::shaped(d, index, Format::ALL.len()) })
             .relative()
             .text_color(ink)
-            .text_size(crate::theme::ui(16.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .font_weight(FontWeight(600.0))
             .cursor_pointer()
             .when(!on, |d| d.hover(move |s| s.bg(hover)))
@@ -163,7 +163,7 @@ impl ExportDialog {
                     .px(px(6.0))
                     .pt(px(4.0))
                     .pb(px(4.0))
-                    .text_size(crate::theme::ui(16.0))
+                    .text_size(crate::theme::ui(crate::theme::LABEL))
                     .font_weight(FontWeight(700.0))
                     .text_color(self.palette.primary)
                     .child(title),
@@ -179,7 +179,7 @@ impl ExportDialog {
             .gap(px(14.0))
             .min_h(px(52.0))
             .ui_padding(px(18.0), px(16.0))
-            .text_size(crate::theme::ui(16.5))
+            .text_size(crate::theme::ui(crate::theme::MENU))
             .font_weight(FontWeight(600.0))
             .child(div().flex_1().min_w(px(0.0)).child(title))
     }
@@ -214,7 +214,7 @@ impl ExportDialog {
                     .show_stop_indicators(false)
                     .format_value(move |value| SharedString::from(format!("{value:.digits$}{suffix}"))),
             )))
-            .child(div().flex_none().w(crate::theme::ui(64.0)).text_right().text_size(crate::theme::ui(16.0)).child(SharedString::from(format!("{value:.digits$}{suffix}"))))
+            .child(div().flex_none().w(crate::theme::ui(64.0)).text_right().text_size(crate::theme::ui(crate::theme::LABEL)).child(SharedString::from(format!("{value:.digits$}{suffix}"))))
     }
 
     /// A switch in its row; what it does is told on hover.
@@ -282,7 +282,7 @@ pub(crate) fn heading(title: impl Into<SharedString>, close: impl IntoElement) -
         .px(px(15.0))
         .py(px(10.0))
         .child(div().w(px(44.0)).flex_none())
-        .child(div().flex_1().min_w(px(0.0)).text_center().truncate().text_size(crate::theme::ui(19.0)).font_weight(FontWeight(650.0)).child(title.into()))
+        .child(div().flex_1().min_w(px(0.0)).text_center().truncate().text_size(crate::theme::ui(crate::theme::TITLE)).font_weight(FontWeight(650.0)).child(title.into()))
         .child(div().w(px(44.0)).flex_none().child(close))
 }
 
@@ -371,11 +371,11 @@ impl Render for ExportDialog {
                     .ui_row()
                     .items_center()
                     .h(px(40.0))
-                    .child(div().flex_1().min_w(px(0.0)).truncate().text_size(crate::theme::ui(23.0)).font_weight(FontWeight(700.0)).child(title))
+                    .child(div().flex_1().min_w(px(0.0)).truncate().text_size(crate::theme::ui(crate::theme::HEADLINE)).font_weight(FontWeight(700.0)).child(title))
                     .child(close),
             )
             .child(formats)
-            .child(div().px(px(6.0)).text_size(crate::theme::ui(16.0)).text_color(p.muted).child(hint))
+            .child(div().px(px(6.0)).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(hint))
             .children(pdf)
             .child(
                 div()
@@ -383,7 +383,7 @@ impl Render for ExportDialog {
                     .justify_end()
                     .gap(px(8.0))
                     .mt(px(4.0))
-                    .text_size(crate::theme::ui(16.5))
+                    .text_size(crate::theme::ui(crate::theme::MENU))
                     .child(
                         div()
                             .id("export-cancel")

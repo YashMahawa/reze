@@ -72,7 +72,7 @@ impl Render for Tooltip {
             .rounded(px(10.0))
             .bg(ground)
             .text_color(ink)
-            .text_size(crate::theme::ui(15.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .font(crate::fonts::interface())
             .font_weight(gpui::FontWeight(600.0))
             .child(div().child(SharedString::from(words.to_owned())))

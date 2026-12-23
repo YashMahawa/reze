@@ -232,7 +232,7 @@ impl AgentsPage {
             .rounded_full()
             .bg(fill)
             .text_color(ink)
-            .text_size(crate::theme::ui(14.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .font_weight(FontWeight(600.0))
             .when(!enabled, |d| d.opacity(0.45))
             .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)).key_focus(p.primary).on_click(cx.listener(move |page, _: &ClickEvent, window, cx| on(page, window, cx))))
@@ -287,7 +287,7 @@ impl AgentsPage {
             .flex_col()
             .gap(px(2.0))
             .child(div().font_weight(FontWeight(600.0)).child(title.into()))
-            .child(div().text_size(crate::theme::ui(13.0)).text_color(self.palette.muted).child(detail.into()))
+            .child(div().text_size(crate::theme::ui(crate::theme::CAPTION)).text_color(self.palette.muted).child(detail.into()))
     }
 
     fn card(&self) -> gpui::Div {
@@ -321,7 +321,7 @@ impl AgentsPage {
                 let text = command.clone();
                 column = column.child(
                     self.row()
-                        .child(div().flex_1().min_w(px(0.0)).px(px(10.0)).py(px(6.0)).rounded(px(8.0)).bg(Palette::alpha(p.text, 0.06)).font_family(crate::fonts::MONO).font_features(gpui::FontFeatures::disable_ligatures()).text_size(crate::theme::ui(13.0)).child(command))
+                        .child(div().flex_1().min_w(px(0.0)).px(px(10.0)).py(px(6.0)).rounded(px(8.0)).bg(Palette::alpha(p.text, 0.06)).font_family(crate::fonts::MONO).font_features(gpui::FontFeatures::disable_ligatures()).text_size(crate::theme::ui(crate::theme::CAPTION)).child(command))
                         .child(self.copy_pill(&id, move || Some(text.clone()), true, cx)),
                 );
             }
@@ -329,7 +329,7 @@ impl AgentsPage {
                 div()
                     .ui_row()
                     .gap(px(12.0))
-                    .child(div().size(px(24.0)).flex_none().rounded_full().bg(p.primary_container).text_color(p.on_primary_container).ui_row().items_center().justify_center().text_size(crate::theme::ui(13.0)).font_weight(FontWeight(700.0)).child((index + 1).to_string()))
+                    .child(div().size(px(24.0)).flex_none().rounded_full().bg(p.primary_container).text_color(p.on_primary_container).ui_row().items_center().justify_center().text_size(crate::theme::ui(crate::theme::CAPTION)).font_weight(FontWeight(700.0)).child((index + 1).to_string()))
                     .child(column),
             );
         }
@@ -357,7 +357,7 @@ impl AgentsPage {
                     .flex_col()
                     .gap(px(2.0))
                     .child(div().font_weight(FontWeight(600.0)).child(tr("MCP command")))
-                    .child(div().font_family(crate::fonts::MONO).font_features(gpui::FontFeatures::disable_ligatures()).text_size(crate::theme::ui(13.0)).text_color(p.muted).child(command_detail)),
+                    .child(div().font_family(crate::fonts::MONO).font_features(gpui::FontFeatures::disable_ligatures()).text_size(crate::theme::ui(crate::theme::CAPTION)).text_color(p.muted).child(command_detail)),
             ));
         let have = self.launcher.is_some();
         let mut agents = self.card();
@@ -386,7 +386,7 @@ impl AgentsPage {
             .child(self.guide(&LOCAL_GUIDE, TabKind::Local, cx))
             .child(agents)
             .child(skill)
-            .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(trf("MCP clients find this session in {folder}.", &[("folder", &short(&crate::agent_clients::sessions_dir().display().to_string()))])))
+            .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(trf("MCP clients find this session in {folder}.", &[("folder", &short(&crate::agent_clients::sessions_dir().display().to_string()))])))
             .into_any_element()
     }
 
@@ -453,7 +453,7 @@ impl AgentsPage {
             let shown = link.clone();
             hero = hero
                 .child(self.row().child(div().flex_1().min_w(px(0.0)).px(px(12.0)).py(px(8.0)).rounded(px(10.0)).border_1().border_color(p.outline).truncate().child(shown)).child(self.copy_pill("cloud-link", move || Some(link.clone()), true, cx)))
-                .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(note));
+                .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(note));
         }
         hero = hero.child(
             self.row()
@@ -549,7 +549,7 @@ impl AgentsPage {
             Mode::Quick => tr("Free, no account. A new trycloudflare.com address each time you turn Cloud MCP on, so agents need the new address.").to_owned(),
             Mode::Named => trf("Your own domain on a free Cloudflare account: a stable address. Point the tunnel’s public hostname at http://localhost:{port}.", &[("port", &cloud_mcp::NAMED_PORT.to_string())]),
         };
-        let mut tunnel = self.card().child(div().child(tr("Tunnel"))).child(modes).child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(describe));
+        let mut tunnel = self.card().child(div().child(tr("Tunnel"))).child(modes).child(div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(describe));
         if mode == Mode::Named {
             let peek = self.pill("tunnel-token-peek", tr(if self.tunnel_token_shown { "Hide" } else { "Show" }), true, false, |page, _, cx| {
                 page.tunnel_token_shown = !page.tunnel_token_shown;

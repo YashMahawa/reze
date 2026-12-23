@@ -67,7 +67,7 @@ impl RepairPanel {
             .bg(p.code_bg)
             .text_color(p.code_text)
             .font_family(crate::fonts::MONO)
-            .text_size(crate::theme::ui(14.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .child(text.to_owned())
     }
 
@@ -83,7 +83,7 @@ impl RepairPanel {
             .rounded_full()
             .bg(p.secondary_container)
             .text_color(p.on_secondary_container)
-            .text_size(crate::theme::ui(14.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .cursor_pointer()
             .hover(|s| s.opacity(0.9))
             .child(label)
@@ -135,8 +135,8 @@ impl Render for RepairPanel {
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.0))
-                                .child(div().font_weight(FontWeight(650.0)).text_size(crate::theme::ui(15.0)).child(crate::i18n::tr(repair.reason)))
-                                .child(div().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(crate::i18n::trf("Line {line}", &[("line", &line.to_string())]))),
+                                .child(div().font_weight(FontWeight(650.0)).text_size(crate::theme::ui(crate::theme::LABEL)).child(crate::i18n::tr(repair.reason)))
+                                .child(div().text_size(crate::theme::ui(crate::theme::CAPTION)).text_color(p.muted).child(crate::i18n::trf("Line {line}", &[("line", &line.to_string())]))),
                         ),
                 )
                 .child(self.code(&repair.after))
@@ -144,7 +144,7 @@ impl Render for RepairPanel {
                     div()
                         .id(("repair-original", index))
                         .named(gpui::Role::Button, if open { crate::i18n::tr("Hide original") } else { crate::i18n::tr("Original source") })
-                        .text_size(crate::theme::ui(13.0))
+                        .text_size(crate::theme::ui(crate::theme::LABEL))
                         .text_color(p.primary)
                         .font_weight(FontWeight(650.0))
                         .cursor_pointer()
@@ -182,9 +182,9 @@ impl Render for RepairPanel {
             .border_1()
             .border_color(p.outline)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(crate::theme::ui(22.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Review LaTeX repairs")))
-            .child(div().text_size(crate::theme::ui(14.0)).text_color(p.muted).child(crate::i18n::trf("{selected} of {total} selected", &[("selected", &selected.to_string()), ("total", &total.to_string())])))
-            .child(div().text_size(crate::theme::ui(15.0)).child(
+            .child(div().text_size(crate::theme::ui(crate::theme::TITLE)).font_weight(FontWeight(700.0)).child(crate::i18n::tr("Review LaTeX repairs")))
+            .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(crate::i18n::trf("{selected} of {total} selected", &[("selected", &selected.to_string()), ("total", &total.to_string())])))
+            .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).child(
                 crate::i18n::tr("Review validated formula, delimiter and Markdown changes before applying. Code, links and currency are protected."),
             ))
             .child(div().ui_row().gap(px(8.0)).child(self.pill("repair-all", crate::i18n::tr("Select all"), cx, true)).child(self.pill("repair-none", crate::i18n::tr("Select none"), cx, false)))
@@ -194,7 +194,7 @@ impl Render for RepairPanel {
                     .ui_row()
                     .items_center()
                     .gap(px(12.0))
-                    .child(div().flex_1().text_size(crate::theme::ui(13.0)).text_color(p.muted).child(crate::i18n::tr("No changes until you apply")))
+                    .child(div().flex_1().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(crate::i18n::tr("No changes until you apply")))
                     .child(
                         div()
                             .id("repair-cancel")

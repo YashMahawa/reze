@@ -119,7 +119,7 @@ impl Workspace {
                         cx.stop_propagation();
                         this.tab_menu(menu.clone(), event.position, window, cx);
                     }))
-                    .child(div().min_w(px(0.0)).truncate().text_size(crate::theme::ui(16.0)).when(active, |d| d.font_weight(gpui::FontWeight(600.0))).child(title))
+                    .child(div().min_w(px(0.0)).truncate().text_size(crate::theme::ui(crate::theme::LABEL)).when(active, |d| d.font_weight(gpui::FontWeight(600.0))).child(title))
                     // The active tab shows the banner instead of the dot.
                     .when(conflicted && !active, |d| {
                         let red = gpui::Hsla::from(gpui::rgb(0xd0473c));

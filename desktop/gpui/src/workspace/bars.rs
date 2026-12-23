@@ -183,7 +183,7 @@ impl Workspace {
                     .ui_row()
                     .items_center()
                     .map(|d| if active { d.rounded_full() } else { connected::shaped(d, index, count) })
-                    .text_size(crate::theme::ui(16.0))
+                    .text_size(crate::theme::ui(crate::theme::LABEL))
                     .font_weight(FontWeight(600.0))
                     .cursor_pointer()
                     // The ground is the group's, painted underneath.
@@ -225,7 +225,7 @@ impl Workspace {
                     .items_center()
                     .relative()
                     .rounded(px(12.0))
-                    .text_size(crate::theme::ui(16.0))
+                    .text_size(crate::theme::ui(crate::theme::LABEL))
                     .font_weight(FontWeight(600.0))
                     .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
                     .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Zoom percentage").into())).into())

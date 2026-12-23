@@ -229,7 +229,7 @@ impl NoteView {
         let (href, at) = self.link_hover.shown()?;
         let card = self.link_card(&href, cx)?;
         let p = &self.palette;
-        let text_size = crate::theme::ui(15.0);
+        let text_size = crate::theme::ui(crate::theme::LABEL);
         // GTK's `tooltip` node: a raised surface, a hairline and a soft shadow.
         let view = gpui::div()
             .max_w(px(MAX_WIDTH))
@@ -246,7 +246,7 @@ impl NoteView {
             .gap(px(2.0))
             .child(gpui::div().font_weight(gpui::FontWeight(700.0)).child(card.title))
             .children(card.body.lines().filter(|line| !line.trim().is_empty()).map(|line| gpui::div().line_height(gpui::relative(1.35)).child(line.to_owned())).collect::<Vec<_>>())
-            .children(card.address.map(|address| gpui::div().pt(px(2.0)).text_size(crate::theme::ui(13.0)).text_color(p.muted).truncate().child(address)));
+            .children(card.address.map(|address| gpui::div().pt(px(2.0)).text_size(crate::theme::ui(crate::theme::CAPTION)).text_color(p.muted).truncate().child(address)));
         let view = crate::glass::frosted(view, 10.0, Palette::alpha(p.surface_high, 0.97), crate::glass::panel_alpha(p.dark))
             .shadow(vec![gpui::BoxShadow::new(px(0.0), px(6.0), gpui::hsla(0.0, 0.0, 0.0, 0.3)).blur_radius(px(18.0))]);
         Some(

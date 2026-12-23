@@ -452,7 +452,7 @@ impl Viewer {
             .rounded(px(16.0))
             .border_1()
             .border_color(Palette::alpha(p.outline, 0.6))
-            .text_size(crate::theme::ui(14.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .text_color(p.text);
         for &what in copy_choices(self.vector(), is_gif(&self.view, self.image.as_ref())) {
             list = list.child(
@@ -556,7 +556,7 @@ impl Render for Viewer {
             .opacity(fade)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .bg(gpui::linear_gradient(180.0, gpui::linear_color_stop(Palette::alpha(p.surface, 0.82), 0.0), gpui::linear_color_stop(Palette::alpha(p.surface, 0.0), 1.0)))
-            .child(div().text_size(crate::theme::ui(15.0)).font_weight(FontWeight(600.0)).text_color(Palette::alpha(p.text, 0.86)).max_w(px(640.0)).truncate().child(self.view.title.clone()))
+            .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).font_weight(FontWeight(600.0)).text_color(Palette::alpha(p.text, 0.86)).max_w(px(640.0)).truncate().child(self.view.title.clone()))
             .child(
                 div()
                     .id("viewer-close")
@@ -594,7 +594,7 @@ impl Render for Viewer {
             .opacity(fade)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(self.button("viewer-out", tr("Zoom out (−)"), Some("Minus"), |this, _, cx| this.animate_to(this.zoom / 1.25, None, false, cx), cx))
-            .child(div().min_w(px(56.0)).ui_row().justify_center().text_size(crate::theme::ui(15.0)).font_weight(FontWeight(600.0)).child(self.percent(scale)))
+            .child(div().min_w(px(56.0)).ui_row().justify_center().text_size(crate::theme::ui(crate::theme::LABEL)).font_weight(FontWeight(600.0)).child(self.percent(scale)))
             .child(self.button("viewer-in", tr("Zoom in (+)"), Some("Plus"), |this, _, cx| this.animate_to(this.zoom * 1.25, None, false, cx), cx))
             .child(divider())
             .child(self.button("viewer-fit", tr("Fit"), None, |this, _, cx| this.fit(cx), cx))

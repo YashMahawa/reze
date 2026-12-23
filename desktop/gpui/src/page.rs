@@ -173,7 +173,7 @@ pub struct StepHead {
 }
 
 pub const STEP_HEAD: f32 = 32.0;
-const STEP_PILL_HEIGHT: f32 = 26.0;
+const STEP_PILL_HEIGHT: f32 = 28.0;
 
 /// The room a deck's title keeps free for its heading tools.
 pub fn step_head_room(label_width: f32, k: f32) -> f32 {
@@ -647,7 +647,7 @@ pub struct CodeLook {
 
 /// A small inverse pill naming a code header button or step dot, under it.
 fn paint_code_tip(label: SharedString, button: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-    let size_px = f32::from(crate::theme::ui(13.0));
+    let size_px = f32::from(crate::theme::ui(crate::theme::LABEL));
     let text = step_head_label(label, size_px, gpui::hsla(0.0, 0.0, 0.96, 1.0), window);
     let (width, height) = (f32::from(text.width) + 20.0, size_px * 1.25 + 12.0);
     // Kept inside the page: a long step name near an edge slides in.

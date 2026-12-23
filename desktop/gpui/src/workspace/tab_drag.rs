@@ -52,7 +52,7 @@ impl Render for DraggedTab {
             .bg(self.fill)
             .text_color(self.ink)
             .font(crate::fonts::interface())
-            .text_size(crate::theme::ui(16.0))
+            .text_size(crate::theme::ui(crate::theme::LABEL))
             .shadow_lg()
             .child(div().min_w(px(0.0)).truncate().child(self.title.clone()))
     }
