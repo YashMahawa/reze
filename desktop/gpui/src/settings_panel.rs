@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 
 use crate::motion;
 use crate::palette::Palette;
+use crate::switch_row::SwitchRow;
 use crate::workspace::Workspace;
 
 pub const ABOUT: usize = 11;
@@ -275,7 +276,7 @@ macro_rules! in_card {
         }
     )*};
 }
-in_card!(SwitchTile, SliderTile);
+in_card!(SliderTile);
 
 fn card(p: &Palette, title: &str, body: impl IntoElement) -> AnyElement {
     div()
@@ -413,7 +414,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
     let weak = cx.entity().downgrade();
     let motion_tile = Rows::new(p)
         .child(
-            gpui_material_components::SwitchTile::new("appearance-motion", crate::i18n::tr("Expressive motion"), crate::theme::motion_setting()).in_card()
+            SwitchRow::new(p, "appearance-motion", crate::i18n::tr("Expressive motion"), crate::theme::motion_setting())
                 .supporting(crate::i18n::tr("Springy transitions. Off when the desktop turns animations off."))
                 .on_change(move |next, window, cx| {
                     let _ = crate::theme::set_expressive(next);
@@ -611,7 +612,6 @@ fn updates(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
 /// update stands, how far a download is, and the button for the next step.
 fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, stage: crate::updater::Stage) -> AnyElement {
     use crate::updater::Stage;
-    use gpui_material_components::SwitchTile;
     let message = match &stage {
         Stage::Idle => None,
         Stage::Checking => Some(crate::i18n::tr("Asking GitHub for the latest release…").to_owned()),
@@ -629,7 +629,7 @@ fn self_update(p: &Palette, updater: &gpui::Entity<crate::updater::Updater>, sta
         .flex_col()
         .gap(px(10.0))
         .child(
-            SwitchTile::new("updates-automatic", crate::i18n::tr("Download and install updates automatically"), crate::updater::auto_update()).in_card()
+            SwitchRow::new(p, "updates-automatic", crate::i18n::tr("Download and install updates automatically"), crate::updater::auto_update())
                 .supporting(crate::i18n::tr("A downloaded version is installed when you close Reze."))
                 .on_change(move |on, _, cx| toggle.update(cx, |updater, cx| updater.set_auto_update(on, cx))),
         )
@@ -748,7 +748,6 @@ fn storage(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) 
 /// GTK's Language page: the interface language (after a restart) and the
 /// spell-check dictionaries, kept with GTK's (or the AppKit app's) keys.
 fn language(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
-    use gpui_material_components::SwitchTile;
     use crate::i18n::tr;
     let weak = cx.entity().downgrade();
     let system = crate::i18n::system_language();
@@ -780,7 +779,7 @@ fn language(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> 
             let key = tag.clone();
             let weak = weak.clone();
             dictionaries = dictionaries.child(
-                SwitchTile::new(SharedString::from(format!("dictionary-{index}")), crate::spell::dictionary_name(tag), on).in_card()
+                SwitchRow::new(p, SharedString::from(format!("dictionary-{index}")), crate::spell::dictionary_name(tag), on)
                     .supporting(tag.clone())
                     .on_change(move |next, _, cx| {
                         let mut list = crate::spell::effective();
@@ -811,7 +810,6 @@ fn language(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> 
 /// GTK's Accessibility page: interface text size, strong focus rings and
 /// reduce motion, kept in the same settings as GTK.
 fn accessibility(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
-    use gpui_material_components::SwitchTile;
     let current = crate::theme::interface_scale();
     let shown = crate::theme::TEXT_SCALES.iter().map(|(scale, label)| (crate::i18n::tr(label), (scale - current).abs() < 0.01)).collect();
     let group = workspace.group("text-scale");
@@ -827,7 +825,7 @@ fn accessibility(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Worksp
         ),
     );
     let weak = cx.entity().downgrade();
-    let focus = SwitchTile::new("a11y-focus", crate::i18n::tr("Strong focus rings"), crate::theme::strong_focus()).in_card()
+    let focus = SwitchRow::new(p, "a11y-focus", crate::i18n::tr("Strong focus rings"), crate::theme::strong_focus())
         .supporting(crate::i18n::tr("A thicker, fully opaque outline around whatever the keyboard focus is on."))
         .on_change({
             let weak = weak.clone();
@@ -836,7 +834,7 @@ fn accessibility(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Worksp
                 let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
             }
         });
-    let reduce = SwitchTile::new("a11y-motion", crate::i18n::tr("Reduce motion"), !crate::theme::motion_setting()).in_card()
+    let reduce = SwitchRow::new(p, "a11y-motion", crate::i18n::tr("Reduce motion"), !crate::theme::motion_setting())
         .supporting(crate::i18n::tr("Turns off springs, slides and fades."))
         .on_change(move |next, window, cx| {
             let _ = crate::theme::set_expressive(!next);
@@ -879,10 +877,9 @@ fn writing(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
         },
         cx,
     );
-    use gpui_material_components::SwitchTile;
     let tile = |id: &'static str, key: &'static str, title: &'static str, about: &'static str, on: bool, cx: &mut Context<Workspace>| {
         let weak = cx.entity().downgrade();
-        SwitchTile::new(id, crate::i18n::tr(title), on).in_card()
+        SwitchRow::new(p, id, crate::i18n::tr(title), on)
             .supporting(crate::i18n::tr(about))
             .on_change(move |next, window, cx| {
                 crate::settings::set_flag(key, next);
@@ -1053,7 +1050,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
     let family = window.use_keyed_state("reading-font", cx, |window, cx| crate::font_picker::FontPicker::new(owner, palette, window, cx));
     family.update(cx, |picker, _| picker.palette = p.clone());
     let weak = cx.entity().downgrade();
-    let lock = gpui_material_components::SwitchTile::new("center-lock", crate::i18n::tr("Lock document to centre"), crate::reading::center_lock(&value)).in_card()
+    let lock = SwitchRow::new(p, "center-lock", crate::i18n::tr("Lock document to centre"), crate::reading::center_lock(&value))
         .on_change(move |next, window, cx| {
             let _ = crate::theme::save("centerLock", json!(next));
             let _ = weak.update(cx, |this, cx| this.settings_changed(window, cx));
@@ -1092,7 +1089,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
     // GTK's Reading opt-in (`zoom::controls`), off by default: a wide
     // equation scrolls sideways unless chosen.
     let weak = cx.entity().downgrade();
-    let breaks = gpui_material_components::SwitchTile::new("break-equations", crate::i18n::tr("Break long equations onto lines"), crate::read::breaks_equations()).in_card()
+    let breaks = SwitchRow::new(p, "break-equations", crate::i18n::tr("Break long equations onto lines"), crate::read::breaks_equations())
         .supporting(crate::i18n::tr("Off: an equation wider than the page scrolls sideways (Left and Right arrows when focused). On: it is broken onto lines that fit."))
         .on_change(move |next, window, cx| {
             crate::settings::set_flag(crate::read::BREAK_EQUATIONS, next);
@@ -1101,7 +1098,7 @@ fn reading(p: &Palette, workspace: &mut Workspace, window: &mut Window, cx: &mut
     let breaks_card = div().w_full().rounded(px(18.0)).overflow_hidden().bg(p.surface_low).child(breaks).into_any_element();
     // GTK's other Reading opt-in (`zoom::controls`, `ZoomOutReflow`).
     let weak = cx.entity().downgrade();
-    let refit = gpui_material_components::SwitchTile::new("zoom-out-reflow", crate::i18n::tr("Re-fit the page when zoomed out"), crate::zoom::refits()).in_card()
+    let refit = SwitchRow::new(p, "zoom-out-reflow", crate::i18n::tr("Re-fit the page when zoomed out"), crate::zoom::refits())
         .supporting(crate::i18n::tr("Off: zoom magnifies the page like a PDF. On: a zoom below 100% lays the page out again at the wider width once it rests."))
         .on_change(move |next, window, cx| {
             crate::settings::set_flag(crate::zoom::REFIT, next);

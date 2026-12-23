@@ -7,6 +7,7 @@ use gpui::{div, px, uniform_list, Context, Entity, Focusable as _, FontWeight, S
 use gpui_material_components::{button_composition::ButtonPart, ButtonVariant};
 
 use crate::a11y::Named;
+use crate::i18n::UiLayout;
 use crate::palette::Palette;
 use crate::text_field::{FieldEvent, TextField};
 use crate::workspace::Workspace;
@@ -149,8 +150,15 @@ impl Render for FontPicker {
             .px(px(20.0))
             .py(px(14.0))
             .text_color(p.text)
-            .child(div().child(crate::i18n::tr("Reading font")))
-            .child(div().flex().child(button))
+            // The choice at the row's end, as Settings' other choices.
+            .child(
+                div()
+                    .ui_row()
+                    .items_center()
+                    .gap(px(14.0))
+                    .child(div().flex_1().min_w(px(0.0)).text_size(crate::theme::ui(crate::theme::BODY)).font_weight(FontWeight(600.0)).child(crate::i18n::tr("Reading font")))
+                    .child(div().flex_none().child(button)),
+            )
             .children(list)
     }
 }

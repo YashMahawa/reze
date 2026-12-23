@@ -81,6 +81,7 @@ mod split_sync;
 mod stand_in;
 mod spell;
 mod style;
+mod switch_row;
 mod switcher;
 mod text_field;
 mod theme;
