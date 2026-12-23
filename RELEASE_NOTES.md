@@ -8,6 +8,10 @@
 - **Diagram sizing.** A labelled diagram is shown with its labels about the size of the text around it, never stretched to the column, in the apps and on paper.
 - **PDF export.** One engine for every app, offline: pictures print at a readable size and are never enlarged, step decks sit side by side where they stay readable, and short tables and lead-in lines are not stranded across pages.
 - **Battery.** Settings › Battery sets the frame rate while the computer is saving power.
+- **Retuned themes.** Every built-in theme has calmer paper and text for long reading, in light, dark and pure black, on computers and Android. Background patterns stay still while the note scrolls and zooms.
+- **New code blocks.** A quiet Run and Copy pair in the theme's colours, output in its own card, and a header you can tap anywhere to fold.
+- **Links like Obsidian.** `[[Note#Heading#Subheading]]`, `![[Note]]` embeds, and every front matter property shown.
+- **Easier to read.** Larger interface text, search that also marks words in diagrams and step cards, and a fullscreen sidebar that no longer covers the page.
 
 ## Downloads
 
@@ -25,7 +29,7 @@
 
 ## Known gaps
 
-- The new design is not yet checked on every screen: expect rough edges in places, above all in light theme, at unusual display scales, in narrow windows, and on Windows and macOS.
+- The new design is not yet checked on every screen: expect rough edges in places, at unusual display scales, in narrow windows, and on Windows and macOS.
 - Screen reader support in the new desktop app has not been verified.
 - macOS is ad-hoc signed and not notarized (first open needs right-click, then Open).
 - Windows builds are not code-signed, so SmartScreen may ask you to confirm.
