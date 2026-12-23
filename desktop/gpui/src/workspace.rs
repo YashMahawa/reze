@@ -1783,12 +1783,14 @@ impl Render for Workspace {
         if self.sidebar_slide.is_some() { window.request_animation_frame(); }
         let study = self.study;
         self.slide = slide;
-        let bars = (!study).then(|| {
+        // A presented deck covers the window: nothing behind it is drawn.
+        let covered_by_deck = self.presenter.is_some();
+        let bars = (!study && !covered_by_deck).then(|| {
             let mut style = gpui::StyleRefinement::default().w_full().flex_none();
             style.size.height = Some(px(bars::WINDOW_BAR + bars::TOOL_BAR).into());
             parts::Parts::view(&self.parts.bars, style)
         });
-        let study_bar = study.then(|| self.study_bar(window, cx));
+        let study_bar = (study && !covered_by_deck).then(|| self.study_bar(window, cx));
         // In study full screen the sidebar only ever overlays the page.
         let docked = !study && self.sidebar && window.viewport_size().width >= px(800.0);
         let sidebar = (slide > 0.0).then(|| {
@@ -2033,7 +2035,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &FocusNext, window, cx| this.move_focus(true, window, cx)))
             .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| this.move_focus(false, window, cx)))
             .children(bars)
-            .child(
+            .children((!covered_by_deck).then(|| {
                 div()
                     .ui_row()
                     .flex_1()
@@ -2076,8 +2078,8 @@ impl Render for Workspace {
                                 cx.notify();
                             })),
                     ))
-                    .children(sidebar),
-            )
+                    .children(sidebar)
+            }))
             .children(study_bar)
             // The presenter under the modal layers: Settings or the viewer
             // opened while presenting show over the deck.
