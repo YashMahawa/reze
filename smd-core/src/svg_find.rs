@@ -74,7 +74,7 @@ fn text_rects(text: &usvg::Text, size: (f32, f32), find: Find, out: &mut Vec<[f3
 mod tests {
     #[test]
     fn a_match_is_placed_on_its_word() {
-        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><text x="20" y="50" font-size="10">left</text><text x="120" y="50" font-size="10">Right side</text></svg>"#;
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><text x="20" y="50" font-family="Noto Sans" font-size="10">left</text><text x="120" y="50" font-family="Noto Sans" font-size="10">Right side</text></svg>"#;
         let find = |more: &str| {
             let request = format!(r#"{{"op":"svgFind","text":{},"term":"right"{more}}}"#, serde_json::json!(svg));
             serde_json::from_str::<Vec<[f32; 4]>>(&crate::android_native::edit_json(&request)).unwrap()

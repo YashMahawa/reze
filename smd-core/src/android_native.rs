@@ -546,6 +546,9 @@ fn font_database() -> &'static std::sync::Arc<usvg::fontdb::Database> {
             fonts.load_system_fonts();
         }
         fonts.set_sans_serif_family("Roboto");
+        // Test machines may have no fonts at all: the tests bring their own.
+        #[cfg(test)]
+        fonts.load_font_data(include_bytes!("../fonts/NotoSans-Regular.ttf").to_vec());
         std::sync::Arc::new(fonts)
     })
 }
