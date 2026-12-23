@@ -1,9 +1,9 @@
 #!/bin/sh
 # Re-shoot the website and README pictures on the private agent desktop:
-#   capture.sh PATH/TO/AppRun WORKDIR [desktop|edit|contrast|phone ...]   (default: all)
+#   capture.sh PATH/TO/AppRun WORKDIR [desktop|readme|contrast|phone ...]   (default: all)
 # Raw 3840x2160 PNGs (a 1920x1080 window at scale 2) land in WORKDIR/raw; then run export.sh.
 set -eu
-app=$1 work=$2 here=$(cd "$(dirname "$0")" && pwd); shift 2; parts=${*:-desktop edit contrast phone}
+app=$1 work=$2 here=$(cd "$(dirname "$0")" && pwd); shift 2; parts=${*:-desktop readme contrast phone}
 want() { case " $parts " in *" $1 "*) ;; *) return 1 ;; esac; }
 d=caelestia-agent-desktop
 notes="$work/Study notes"
@@ -46,7 +46,7 @@ if want desktop; then
     click 41 83; park; sleep 1.5; click 1146 520 2; park; sleep 1.5; shot live-$scheme
     start $scheme red "$notes/Signals/Sampling.md"
     $d move 1100 700 >/dev/null; $d scroll 2 >/dev/null; sleep 1.5; park; sleep 1; shot sampling-$scheme
-    for accent in red fuchsia marigold; do
+    for accent in red fuchsia marigold lazy-sunday; do
       start $scheme $accent "$fourier" "$damped"
       $d move 1100 700 >/dev/null; $d scroll "${THEME_SCROLL:-2}" >/dev/null; sleep 1.5; park; sleep 1; shot theme-$accent-$scheme
       click 1840 29 1.8; shot settings-$accent-$scheme
@@ -54,8 +54,22 @@ if want desktop; then
   done
 fi
 
-# An agent's edit, made live in the open note through the app's own agent interface.
-if want edit; then
+# README: the first three pictures show one note in light, dark and black with the sidebar;
+# every later one has the sidebar closed. The agent's edit is made live through the app's own
+# agent interface.
+if want readme; then
+  extra=',"textSize":58'
+  for scheme in light dark black; do start $scheme "${README_THEME:-red}" "$notes/Physics/Diffraction grating.md"; shot trio-$scheme; done
+  extra= bar=
+  start light red "$damped" "$fourier"; shot plain-read
+  click 276 83; park; sleep 2; shot plain-split
+  click 117 83; park; sleep 1.5; shot plain-source
+  click 41 83; park; sleep 1.5; click 960 520 2; park; sleep 1.5; shot plain-live
+  start light red "$fourier"; $d move 960 700 >/dev/null; $d scroll 30 >/dev/null; sleep 1.5; park; sleep 1; shot plain-end
+  for accent in red fuchsia marigold lazy-sunday; do
+    start light $accent "$fourier" "$damped"
+    $d move 960 700 >/dev/null; $d scroll "${THEME_SCROLL:-2}" >/dev/null; sleep 1.5; park; sleep 1; shot plain-$accent
+  done
   extra=',"agentAccess":true'; start light red "$damped" "$fourier"
   agent() { "$app" agent live --sessions-dir "$work/home/d/SuperMD/super-md/qt-studio/agent-sessions" "$@"; }
   tab=$(agent list | python3 -c 'import json,sys; t=[t for t in json.load(sys.stdin)["result"]["tabs"] if t["active"]][0]; print(t["id"], t["revision"])')
@@ -67,8 +81,9 @@ print(json.dumps([{"type": "replace", "old": old, "new": new + old}]))
 P
   $d move 1100 700 >/dev/null; $d scroll "${AGENT_SCROLL:-3}" >/dev/null; sleep 1.5
   agent patch "${tab% *}" --revision "${tab#* }" --operations-file "$work/edit.json"
-  park; sleep 2.5; shot edit-light
+  park; sleep 2.5; shot plain-edit
   cp "$here/fourier-series.md" "$fourier"
+  bar=yes
 fi
 extra=
 
@@ -92,7 +107,7 @@ if want phone; then
     extra=; start $scheme red "$fourier"
     $d move 380 500 >/dev/null; $d scroll "${NARROW_AGENT_SCROLL:-3}" >/dev/null; sleep 1.5; park; sleep 1; shot narrow-agent-$scheme
     $d move 380 500 >/dev/null; $d scroll 30 >/dev/null; sleep 1.5; park; sleep 1; shot narrow-end-$scheme
-    for accent in red fuchsia marigold; do
+    for accent in red fuchsia marigold lazy-sunday; do
       start $scheme $accent "$damped"
       $d move 380 500 >/dev/null; $d scroll "${THEME_SCROLL:-2}" >/dev/null; sleep 1.5; park; sleep 1; shot narrow-theme-$accent-$scheme
       click 680 29 1.8; park; sleep 1; shot narrow-settings-$accent-$scheme

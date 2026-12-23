@@ -19,7 +19,11 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
-<img src="docs/assets/readme/read-light.webp" width="100%" alt="Reze in its light Reze red theme: a Fourier series note with a callout, a typeset equation and a chart, beside the folder of notes">
+<img src="docs/assets/readme/read-light.webp" width="100%" alt="Reze in its light theme: a Diffraction grating note with a callout, an equation, a diagram, a table and Python code, beside the folder of notes">
+
+<img src="docs/assets/readme/read-dark.webp" width="100%" alt="The same note in the dark theme, with the diagram’s ink recoloured to match">
+
+<img src="docs/assets/readme/read-black.webp" width="100%" alt="The same note in the pure black theme">
 
 Reze opens ordinary Markdown files and folders and renders the maths,
 tables, diagrams and images in them natively. Two things set it apart:
@@ -277,18 +281,24 @@ independent styles for code, output, tables and callouts.
 Theme colour starts on Reze red, a Material 3 palette like Android's (a main
 colour, a partner for tabs and selection, a third for highlights). Multicolour
 palettes such as Fuchsia and Marigold tint the paper and ink apart with a quiet
-background pattern.
+background pattern, and Lazy Sunday is for cat people.
 
 <table>
   <tr>
-    <td width="33%"><strong>Reze red</strong> · light</td>
-    <td width="33%"><strong>Fuchsia</strong> · light</td>
-    <td width="33%"><strong>Marigold</strong> · light</td>
+    <td width="50%"><strong>Reze red</strong> · light</td>
+    <td width="50%"><strong>Fuchsia</strong> · light</td>
   </tr>
   <tr>
     <td><img src="docs/assets/readme/palette-reze-light.webp" width="100%" alt="The Reze red palette in light mode"></td>
     <td><img src="docs/assets/readme/palette-fuchsia-light.webp" width="100%" alt="The Fuchsia palette in light mode: pink paper with fine diagonal lines"></td>
+  </tr>
+  <tr>
+    <td><strong>Marigold</strong> · light</td>
+    <td><strong>Lazy Sunday</strong> · light</td>
+  </tr>
+  <tr>
     <td><img src="docs/assets/readme/palette-marigold-light.webp" width="100%" alt="The Marigold palette: warm cream paper with orange accents and a faint grid"></td>
+    <td><img src="docs/assets/readme/palette-lazy-sunday-light.webp" width="100%" alt="The Lazy Sunday palette: sleepy cats drawn behind the note"></td>
   </tr>
 </table>
 

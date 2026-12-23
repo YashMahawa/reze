@@ -23,7 +23,7 @@ for s in light dark; do
   out narrow-agent-$s narrow-agent-$s $phone 760 1140 1520
   out mermaid-$s sampling-$s "${MERMAID:-2420x600+1054+736}" 700 1176 2000
   out narrow-mermaid-$s narrow-end-$s "${NARROW_MERMAID:-1150x494+186+1128}" 575 1150
-  for p in red fuchsia marigold; do
+  for p in red fuchsia marigold lazy-sunday; do
     n=$p; [ $p = red ] && n=reze
     out theme-$n-$s theme-$p-$s $full 960 1440 2160
     out settings-$n-$s settings-$p-$s "${SETTINGS:-2120x1616+860+272}" 700 1060 1600
@@ -37,13 +37,15 @@ for w in 560 827 1240; do magick "$work"/page-*1.png -resize ${w}x $q "$site/pdf
 cp "$site/pdf-page-827.webp" "$readme/pdf-page.webp"
 
 one() { magick "$raw/$2.png" -crop "${4:-$full}" +repage -resize "$3x" $q "$readme/$1.webp"; }
-one read-light read-light 1920
-one live-mode live-light 1920
-one step-card end-light 1920
+# The first three keep the sidebar; the rest are shot with it closed.
+for s in light dark black; do one read-$s trio-$s 1920; done
+one live-mode plain-live 1920
+one step-card plain-end 1920
 one settings-appearance settings-red-light 1600 "${SETTINGS:-2120x1616+860+272}"
-one palette-reze-light theme-red-light 1280
-one palette-fuchsia-light theme-fuchsia-light 1280
-one palette-marigold-light theme-marigold-light 1280
-[ -f "$raw/edit-light.png" ] && one agent-edit edit-light 1920
-magick -delay 200 "$raw/read-light.png" "$raw/live-light.png" "$raw/source-light.png" "$raw/split-light.png" \
+one palette-reze-light plain-red 1280
+one palette-fuchsia-light plain-fuchsia 1280
+one palette-marigold-light plain-marigold 1280
+one palette-lazy-sunday-light plain-lazy-sunday 1280
+one agent-edit plain-edit 1920
+magick -delay 200 "$raw/plain-read.png" "$raw/plain-live.png" "$raw/plain-source.png" "$raw/plain-split.png" \
   -resize 1280x -colors 160 -loop 0 -layers Optimize "$readme/modes.gif"
