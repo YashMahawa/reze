@@ -1073,6 +1073,35 @@ fn check_path(square: Bounds<Pixels>) -> Option<gpui::Path> {
     builder.build().ok()
 }
 
+/// Where `find` matches in the words `layout` shows, for text whose pieces
+/// stand for no bytes of their own (Live's table and step deck widgets).
+pub fn shown_rects(layout: &Layout, find: &dyn Fn(&str) -> Vec<Range<usize>>) -> Vec<(f32, f32, f32, f32)> {
+    let mut out = Vec::new();
+    for line in &layout.lines {
+        let mut words = String::new();
+        let mut parts = Vec::new();
+        for fragment in &line.fragments {
+            if let FragmentKind::Text { shaped, .. } = &fragment.kind {
+                parts.push((words.len(), fragment, shaped));
+                words.push_str(&shaped.text);
+            }
+        }
+        for found in find(&words) {
+            for (start, fragment, shaped) in &parts {
+                let from = found.start.max(*start);
+                let to = found.end.min(start + shaped.text.len());
+                if from >= to {
+                    continue;
+                }
+                let at = |offset: usize| fragment.x + text_inset(&fragment.kind) + x_in(shaped, fragment.right_to_left(), offset - start);
+                let (a, b) = (at(from), at(to));
+                out.push((a.min(b) + line.align_shift, line.y, (b - a).abs(), line.height));
+            }
+        }
+    }
+    out
+}
+
 /// Rectangles covering the text between `range` on each line (selection,
 /// find highlights).
 pub fn range_rects(layout: &Layout, range: Range<usize>) -> Vec<(f32, f32, f32, f32)> {

@@ -581,7 +581,19 @@ impl crate::page::Marks for Washes<'_> {
     }
 
     fn text(&self, window: &mut Window, text: &crate::richtext::Layout, origin: Point<Pixels>, source: &Range<usize>) {
-        for (index, range) in self.within(source) {
+        // Live's table and deck widgets carry no byte offsets: matches are
+        // found again in the words they show.
+        let mut within = self.within(source).peekable();
+        let Some(&(first, _)) = within.peek() else { return };
+        if let Some(finder) = self.finder.filter(|_| text.lines.iter().all(|line| line.source.is_empty())) {
+            // The shown match stays strong only where it is the item's one.
+            let index = if self.current == Some(first) && self.within(source).count() == 1 { first } else { usize::MAX };
+            for (x, y, w, h) in crate::richtext::shown_rects(text, &**finder) {
+                self.quad(window, index, point(origin.x + px(x), origin.y + px(y)), (w, h));
+            }
+            return;
+        }
+        for (index, range) in within {
             for (x, y, w, h) in crate::richtext::range_rects(text, range.clone()) {
                 self.quad(window, index, point(origin.x + px(x), origin.y + px(y)), (w, h));
             }
