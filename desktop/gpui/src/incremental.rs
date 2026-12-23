@@ -377,13 +377,13 @@ pub(crate) fn common_ends(old: &[u8], new: &[u8]) -> (usize, usize) {
 /// Live's own fence toggle see it), raw HTML that runs past empty lines
 /// (comments, `<pre>`, `<script>`, `<style>`, `<textarea>`, `<?`, `<!X`,
 /// CDATA) and front matter. Parts are at least `min` bytes. Only the
-/// start (0) when the note defines link references or footnotes (any
-/// `]:`), which resolve across the whole note.
+/// start (0) when the note defines link references or footnotes, which
+/// resolve across the whole note. A `]:` elsewhere (`a[1]:` in code or in a
+/// sentence) is not a definition (`defines`).
 pub fn part_starts(text: &str, min: usize) -> Vec<usize> {
     let mut starts = vec![0];
-    if text.contains("]:") {
-        return starts;
-    }
+    // Looked for line by line only where one could be.
+    let may_define = text.contains("]:");
     let mut lines = text.split_inclusive('\n');
     let mut at = 0usize;
     let mut toggle_in_front = false;
@@ -410,9 +410,9 @@ pub fn part_starts(text: &str, min: usize) -> Vec<usize> {
             return starts;
         }
     }
-    // Fenced code as the parser sees it (character, length), and Live's
-    // own toggle on any line starting with a fence.
-    let mut fence: Option<(u8, usize)> = None;
+    // Fenced code as the parser sees it (character, length, indent), and
+    // Live's own toggle on any line starting with a fence.
+    let mut fence: Option<(u8, usize, usize)> = None;
     let mut toggle = toggle_in_front;
     // The end marker of an open raw HTML block, lower case.
     let mut html: Option<&'static str> = None;
@@ -439,6 +439,11 @@ pub fn part_starts(text: &str, min: usize) -> Vec<usize> {
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             toggle = !toggle;
         }
+        // A line indented less than its fence may have left the list item,
+        // and the code, behind.
+        if may_define && fence.is_none_or(|(_, _, opened)| indent < opened) && defines(text, start, body) {
+            return vec![0];
+        }
         if let Some(marker) = html {
             if contains_lower(body, marker) {
                 html = None;
@@ -446,7 +451,7 @@ pub fn part_starts(text: &str, min: usize) -> Vec<usize> {
             continue;
         }
         match fence {
-            Some((mark, length)) => {
+            Some((mark, length, _)) => {
                 let run = rest.bytes().take_while(|byte| *byte == mark).count();
                 if indent <= 3 && run >= length && rest[run..].trim().is_empty() {
                     fence = None;
@@ -455,8 +460,9 @@ pub fn part_starts(text: &str, min: usize) -> Vec<usize> {
             None if indent <= 3 => {
                 let mark = rest.bytes().next().unwrap_or(0);
                 let run = rest.bytes().take_while(|byte| *byte == mark).count();
-                if (mark == b'`' || mark == b'~') && run >= 3 {
-                    fence = Some((mark, run));
+                // Backticks after the run make it inline code, not a fence.
+                if (mark == b'~' || (mark == b'`' && !rest.get(run..).unwrap_or_default().contains('`'))) && run >= 3 {
+                    fence = Some((mark, run, indent));
                 } else if mark == b'<' {
                     if let Some(marker) = html_end(rest) {
                         // Closed on its own line when the marker follows.
@@ -470,6 +476,45 @@ pub fn part_starts(text: &str, min: usize) -> Vec<usize> {
         }
     }
     starts
+}
+
+/// Whether the line at `start` opens a link reference or footnote
+/// definition: `[label]:` after any quote and list markers. The label may
+/// run over lines; it holds no bare brackets.
+fn defines(text: &str, start: usize, line: &str) -> bool {
+    let mut rest = line.trim_start();
+    loop {
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let marker = match rest.as_bytes().get(digits) {
+            Some(b'>') if digits == 0 => 1,
+            Some(b'-' | b'*' | b'+') if digits == 0 => 1,
+            Some(b'.' | b')') if (1..=9).contains(&digits) => digits + 1,
+            _ => break,
+        };
+        rest = rest[marker..].trim_start();
+    }
+    if !rest.starts_with('[') {
+        return false;
+    }
+    let open = start + line.len() - rest.len();
+    let mut bytes = text.as_bytes()[open + 1..].iter().copied().take(4000).peekable();
+    let mut newline = false;
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'\\' => {
+                bytes.next();
+                newline = false;
+            }
+            b'[' => return false,
+            b']' => return bytes.peek() == Some(&b':'),
+            // An empty line ends the block.
+            b'\n' if newline => return false,
+            b'\n' => newline = true,
+            b'\r' | b' ' | b'\t' => {}
+            _ => newline = false,
+        }
+    }
+    false
 }
 
 /// Whether a part may start with this line: a plain top-level block.
@@ -687,6 +732,31 @@ mod tests {
         assert!(!starts.iter().any(|&start| start > tildes && start < out));
         // References resolve across the note: one part.
         assert_eq!(part_starts(&format!("{text}\n\n[ref]: https://example.com"), 0), vec![0]);
+        for defined in [
+            "[^1]: A footnote.",
+            "> [ref]: https://example.com",
+            "- [ref]: <a b.png>",
+            "1. [ref]: x",
+            "[a long\nlabel]: x",
+            "[a\\]b]: x",
+            "- item\n\n    [ref]: x",
+            "- item\n  ```\n  code\n\n[ref]: x",
+            "``` not a `fence\n\n[ref]: x",
+        ] {
+            assert_eq!(part_starts(&format!("{text}\n\n{defined}"), 0), vec![0], "{defined}");
+        }
+        for plain in [
+            "Indexing a[1]: the second.",
+            "`[x]: y` inline.",
+            "```\n[ref]: x\n```",
+            "~~~py\n\n[ref]: x\n\n~~~",
+            "```\na[1]: x\n```",
+            "[see] and then: more",
+            "[[wiki]]: a note",
+            "- [ ] task]: odd",
+        ] {
+            assert!(part_starts(&format!("{text}\n\n{plain}"), 0).len() > 20, "{plain}");
+        }
         assert_eq!(part_starts("Unclosed\n\n```\ncode\n\nmore\n\nend", 0), vec![0, 10]);
         assert_eq!(part_starts("One\n\nTwo\n\n<pre>\n\nx\n\n</pre>\n\nThree", 0), vec![0, 5, 10, 28]);
         assert_eq!(part_starts("One\n\n<!-- note -->\n\nTwo", 0), vec![0, 5, 20]);
@@ -764,6 +834,15 @@ mod tests {
             edit(&mut text, &mut cache, &mut last, end, 0, "\n\n[ref]: https://example.com", "reference");
             let added = text.len() - end;
             edit(&mut text, &mut cache, &mut last, end, added, "", "no reference");
+            // `]:` that defines nothing leaves the parts apart.
+            let para = 0;
+            edit(&mut text, &mut cache, &mut last, para, 0, "Then a[1]: and `[x]: y`.\n\n```\nb[2]: z\n\n[c]: d\n```\n\n", "not a definition");
+            assert!(cache.parts.len() > 1);
+            // A footnote, used far from its definition.
+            edit(&mut text, &mut cache, &mut last, para, 0, "Noted[^n].\n\n", "footnote use");
+            let end = text.len();
+            edit(&mut text, &mut cache, &mut last, end, 0, "\n\n> [^n]: The note.", "footnote");
+            assert_eq!(cache.parts.len(), 1);
             let all = text.len();
             edit(&mut text, &mut cache, &mut last, 0, all, "", "empty");
             edit(&mut text, &mut cache, &mut last, 0, 0, base.as_str(), "pasted back");
