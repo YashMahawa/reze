@@ -1527,7 +1527,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 maxOf(16f, state.size) * state.zoom / 100f, state.lineHeight, dark, palette.onSurface, palette.primary,
                                 { followLink.value(it) }, { asset -> runCatching { model.resolveReaderAsset(id, asset).second }.getOrNull() },
                                 { code -> PythonCellRunner.run(activity.application, scope, code) }, { viewer = it }, { peekLink.value(it) },
-                                motion = motion, paper = palette.surface,
+                                motion = motion, paper = palette.surface, plotsThemed = state.plotAppearance == "theme",
                             ))
                         }
                         // Read's own step card, drawn by Compose over its source lines.
@@ -1540,6 +1540,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             { followLink.value(it) }, { asset -> runCatching { model.resolveReaderAsset(id, asset).second }.getOrNull() },
                             { code -> PythonCellRunner.run(activity.application, scope, code) }, { viewer = it }, { peekLink.value(it) },
                             { stepPresentation = it }, motion, imageMode = state.imageAppearance, svgMode = state.svgAppearance, paper = palette.surface,
+                            plotsThemed = state.plotAppearance == "theme",
                         ))
                         AndroidView(
                             factory = { context ->

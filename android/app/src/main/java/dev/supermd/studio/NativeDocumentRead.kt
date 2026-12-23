@@ -341,8 +341,8 @@ internal data class ReadContext(
     val sizeByLabels: Boolean = true,
     /** On a step card, not the page. */
     val onCard: Boolean = false,
-    /** A cell's plots take the theme's colours, not Matplotlib's own. */
-    val plotsThemed: Boolean = true,
+    /** A cell's plots take the theme's colours, not Matplotlib's own. No default: every page has to pass the setting on. */
+    val plotsThemed: Boolean,
 )
 
 @Composable
@@ -537,7 +537,7 @@ internal fun NativeDocumentRead(
             query.trim(), inks.find, imageAppearance, svgAppearance, palette.surface,
             toggleDetails = { number -> toggledDetails = if (number in toggledDetails) toggledDetails - number else toggledDetails + number },
             toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null,
-            pictureMaxHeight = pictureRoom)
+            pictureMaxHeight = pictureRoom, plotsThemed = plotsThemed)
     }
     val magnified = formulaSharpness(zoom) > 1f
     LaunchedEffect(magnified) {
@@ -599,7 +599,7 @@ internal fun ReadExcerpt(markdown: String, modifier: Modifier = Modifier) {
     val palette = MaterialTheme.colorScheme
     val dark = palette.surface.luminance() < 0.5f
     val context = remember(palette.onSurfaceVariant, palette.primary, palette.surface, dark) {
-        ReadContext(15f, 1.5f, dark, palette.onSurfaceVariant, palette.primary, {}, { null }, null, paper = palette.surface)
+        ReadContext(15f, 1.5f, dark, palette.onSurfaceVariant, palette.primary, {}, { null }, null, paper = palette.surface, plotsThemed = true)
     }
     val shown = items
     if (shown == null) Text(markdown, modifier, color = palette.onSurfaceVariant)
