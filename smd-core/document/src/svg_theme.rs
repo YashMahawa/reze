@@ -31,6 +31,11 @@ fn rgb(value: &str) -> Option<Rgb> {
     (color.alpha > 0).then_some([f64::from(color.red), f64::from(color.green), f64::from(color.blue)])
 }
 
+/// The colour's own alpha (`#153d4bf0`, `rgba(…)`).
+fn own_alpha(value: &str) -> f64 {
+    svgtypes::Color::from_str(value.trim()).map_or(1.0, |color| f64::from(color.alpha) / 255.0)
+}
+
 fn neutral(color: Rgb) -> bool {
     let high = color.iter().copied().fold(f64::MIN, f64::max);
     let low = color.iter().copied().fold(f64::MAX, f64::min);
@@ -233,8 +238,9 @@ impl Outline {
     }
 }
 
-/// Points of a path when it only has straight segments, plus a flattened
-/// outline when it is closed (curved or not).
+/// Points of a path when it only has straight segments, plus its flattened
+/// outline. A fill closes every subpath itself, so an outline needs no `Z`:
+/// Graphviz draws its rounded boxes without one.
 fn path_geometry(d: &str) -> (Option<Vec<f64>>, Option<Vec<Vec<(f64, f64)>>>) {
     if d.len() > 20_000 {
         return (None, None);
@@ -243,7 +249,6 @@ fn path_geometry(d: &str) -> (Option<Vec<f64>>, Option<Vec<Vec<(f64, f64)>>>) {
     let mut points = Vec::new();
     let mut rings: Vec<Vec<(f64, f64)>> = Vec::new();
     let mut ring: Vec<(f64, f64)> = Vec::new();
-    let mut closed = false;
     let mut last = (0.0, 0.0);
     for segment in svgtypes::SimplifyingPathParser::from(d) {
         let Ok(segment) = segment else { return (None, None) };
@@ -283,7 +288,6 @@ fn path_geometry(d: &str) -> (Option<Vec<f64>>, Option<Vec<Vec<(f64, f64)>>>) {
                 last = (x, y);
             }
             svgtypes::SimplePathSegment::ClosePath => {
-                closed = true;
                 if ring.len() > 2 {
                     rings.push(std::mem::take(&mut ring));
                 }
@@ -294,7 +298,7 @@ fn path_geometry(d: &str) -> (Option<Vec<f64>>, Option<Vec<Vec<(f64, f64)>>>) {
         rings.push(ring);
     }
     let points = (straight && points.len() >= 6).then_some(points);
-    let outline = (closed && !rings.is_empty()).then_some(rings);
+    let outline = (!rings.is_empty()).then_some(rings);
     (points, outline)
 }
 
@@ -430,7 +434,11 @@ struct Paint {
     label: bool,
     paper: bool,
     new_fill: String,
-    /// Fill opacity, group opacity included.
+    /// A filled path that never closes itself.
+    open: bool,
+    /// The colour a fill that is no plain colour paints, for the labels on it.
+    solid: Option<Rgb>,
+    /// Fill opacity, group opacity and the colour's own alpha included.
     alpha: f64,
     x: f64,
     y: f64,
@@ -460,6 +468,38 @@ impl Context<'_, '_> {
         Some(f64::clamp(number, 0.0, 1.0))
     }
 
+    /// The colour a gradient fill averages to, or what `currentColor` is
+    /// here: a `color` set inside the picture, else the theme's ink, which
+    /// the root element gets.
+    fn solid(&self, node: roxmltree::Node, fill: &str) -> Option<Rgb> {
+        if fill.trim().eq_ignore_ascii_case("currentColor") {
+            let own = node.ancestors().filter(|n| n.is_element() && *n != self.document.root_element()).find_map(|n| {
+                let style = inline_style(n).into_iter().find(|(key, _)| key == "color").map(|(_, value)| value);
+                style.or_else(|| n.attribute("color").map(str::to_owned)).and_then(|value| rgb(&value))
+            });
+            return Some(own.unwrap_or(self.ink));
+        }
+        let mut id = fill.trim().strip_prefix("url(")?.split(')').next()?.trim_matches(['"', '\'', ' ']).strip_prefix('#')?;
+        // A gradient may borrow its stops from another one.
+        for _ in 0..4 {
+            let gradient = self.document.descendants().find(|n| n.attribute("id") == Some(id) && n.tag_name().name().ends_with("Gradient"))?;
+            let stops: Vec<Rgb> = gradient
+                .children()
+                .filter(|n| n.tag_name().name() == "stop")
+                .filter_map(|n| {
+                    let style = inline_style(n).into_iter().find(|(key, _)| key == "stop-color").map(|(_, value)| value);
+                    rgb(style.as_deref().or(n.attribute("stop-color")).unwrap_or("#000000"))
+                })
+                .collect();
+            if !stops.is_empty() {
+                let count = stops.len() as f64;
+                return Some([0, 1, 2].map(|i| stops.iter().map(|c| c[i]).sum::<f64>() / count));
+            }
+            id = gradient.attributes().find(|a| a.name() == "href")?.value().strip_prefix('#')?;
+        }
+        None
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn visit(
         &mut self,
@@ -471,6 +511,7 @@ impl Context<'_, '_> {
         mut fill_opacity: f64,
         mut opacity: f64,
         mut clip: Option<Bounds>,
+        mut anchor: (f64, f64),
     ) {
         let name = node.tag_name().name();
         if SKIPPED.contains(&name) {
@@ -497,7 +538,18 @@ impl Context<'_, '_> {
             || name == "text"
             || name == "tspan"
             || node.attribute("id").is_some_and(|id| id.starts_with("text_") || id.starts_with("text-"));
+        // A line of a label (`<tspan x="…" dy="1.2em">`) starts from its text.
+        if matches!(name, "text" | "tspan") {
+            anchor = (
+                if node.has_attribute("x") { number(node, "x") } else { anchor.0 },
+                if node.has_attribute("y") { number(node, "y") } else { anchor.1 },
+            );
+        }
         if PAINTED.contains(&name) {
+            let solid = if rgb(&fill).is_none() { self.solid(node, &fill) } else { None };
+            if let (true, Some(c)) = (label && fill.trim().eq_ignore_ascii_case("currentColor"), solid) {
+                fill = hex(c);
+            }
             let shape = if label { None } else { bounds(node, matrix) };
             let area = shape.map_or(0.0, |b| (b[2] - b[0]) * (b[3] - b[1]));
             let color = rgb(&fill);
@@ -524,7 +576,7 @@ impl Context<'_, '_> {
             }
             // The filled area itself, not its bounding box: a diagonal band
             // must not count as the backdrop of labels beside it.
-            if !label && color.is_some() && matches!(name, "path" | "polygon") {
+            if !label && color.or(solid).is_some() && matches!(name, "path" | "polygon") {
                 let rings = if name == "polygon" {
                     bounds(node, IDENTITY).and_then(|_| {
                         let values: Vec<f64> = node
@@ -535,8 +587,7 @@ impl Context<'_, '_> {
                         Some(vec![values.chunks_exact(2).map(|pair| (pair[0], pair[1])).collect::<Vec<_>>()])
                     })
                 } else {
-                    let d = node.attribute("d").unwrap_or("");
-                    d.trim_end().ends_with(['z', 'Z']).then(|| path_geometry(d).1).flatten()
+                    path_geometry(node.attribute("d").unwrap_or("")).1
                 };
                 if let Some(rings) = rings {
                     let rings = rings
@@ -563,6 +614,7 @@ impl Context<'_, '_> {
             // sits on the page, not at the origin).
             let (x, y) = match (shape, extent, label) {
                 (Some(b), _, _) | (None, Some(b), false) => ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0),
+                _ if matches!(name, "text" | "tspan") => point(matrix, anchor.0, anchor.1),
                 _ => point(matrix, number(node, "x"), number(node, "y")),
             };
             self.paints.push(Paint {
@@ -576,13 +628,15 @@ impl Context<'_, '_> {
                 label,
                 paper: is_paper,
                 new_fill,
-                alpha: fill_opacity * opacity,
+                solid,
+                open: name == "path" && !node.attribute("d").is_some_and(|d| d.trim_end().ends_with(['z', 'Z'])),
+                alpha: fill_opacity * opacity * own_alpha(&fill),
                 x,
                 y,
             });
         }
         for child in node.children().filter(roxmltree::Node::is_element) {
-            self.visit(child, fill.clone(), stroke.clone(), matrix, label, fill_opacity, opacity, clip);
+            self.visit(child, fill.clone(), stroke.clone(), matrix, label, fill_opacity, opacity, clip, anchor);
         }
     }
 }
@@ -714,7 +768,7 @@ fn recolour(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool, labels
         has_drawing,
         document: &document,
     };
-    context.visit(root, "#000000".into(), "none".into(), IDENTITY, false, 1.0, 1.0, None);
+    context.visit(root, "#000000".into(), "none".into(), IDENTITY, false, 1.0, 1.0, None, (0.0, 0.0));
     let (paper, ink) = (context.paper, context.ink);
     let mut edits: HashMap<roxmltree::NodeId, Vec<(&'static str, String)>> = HashMap::new();
     // Keep pie slices and similar categories apart in monochrome.
@@ -739,7 +793,7 @@ fn recolour(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool, labels
     let shapes: Vec<usize> = (0..context.paints.len())
         .filter(|&i| {
             let p = &context.paints[i];
-            (p.bounds.is_some() || context.outlines.contains_key(&p.node)) && rgb(&p.fill).is_some()
+            (p.bounds.is_some() || context.outlines.contains_key(&p.node)) && rgb(&p.fill).or(p.solid).is_some()
         })
         .collect();
     let inside = |b: Bounds, x: f64, y: f64| x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
@@ -775,6 +829,10 @@ fn recolour(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool, labels
         let background = local
             .and_then(|p| painted.get(&p.index).map(|&c| mix(paper, c, p.alpha)))
             .unwrap_or(paper);
+        // Gradients and `currentColor` shapes stay as drawn.
+        if let (false, None, Some(c)) = (paint.label, rgb(&paint.fill), paint.solid) {
+            painted.insert(paint.index, c);
+        }
         // Whether a panel hides anything drawn before it.
         let hides = || {
             let Some(b) = paint.extent else { return true };
@@ -847,7 +905,7 @@ fn recolour(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool, labels
                 let fill = if paint.label {
                     // Neutral text is re-inked; coloured text keeps its hue
                     // and is only deepened as far as it must be to read.
-                    let minimum = if neutral(c) { 7.0 } else { 3.0 };
+                    let minimum = if neutral(c) { 7.0 } else if local.is_some() { 4.5 } else { 3.0 };
                     let fill = readable(&paint.fill, background, minimum);
                     report.push(Check::new("text", &fill, background, minimum.min(4.5)));
                     fill
@@ -928,7 +986,8 @@ fn recolour(source: &str, paper: [u8; 3], ink: [u8; 3], monochrome: bool, labels
                 // A node or box with an outline: a card tone just off the page.
                 card_tone.clone()
             } else if paint.label {
-                let minimum = if neutral(c) { 7.0 } else { 4.5 };
+                // The theme's own ink stays the ink on such a path's dark fill.
+                let minimum = if neutral(c) && !local.is_some_and(|p| p.open) { 7.0 } else { 4.5 };
                 let fill = readable(&intended, background, minimum);
                 report.push(Check::new("text", &fill, background, 4.5));
                 fill
@@ -1312,6 +1371,49 @@ mod tests {
         assert!(contrast(rgb(fill).unwrap(), [23.0, 18.0, 14.0]) < 1.5, "panel fill became {fill}");
         let stroke = rects[1].split("stroke:").nth(1).unwrap().split(' ').next().unwrap();
         assert!(luminance(rgb(stroke).unwrap()) < 0.15, "panel border became {stroke}");
+    }
+
+    /// Graphviz's rounded boxes are curves without a closing `Z`, its labels
+    /// light on dark teal: in a light theme the labels were darkened for the
+    /// page while the boxes stayed dark. However a node is filled, its label
+    /// reads on it in every theme.
+    #[test]
+    fn labels_contrast_with_their_node_however_it_is_filled() {
+        let rounded = "M112,-72C112,-72 42,-72 42,-72 36,-72 30,-66 30,-60 30,-60 30,-48 30,-48 30,-42 36,-36 42,-36 42,-36 112,-36 112,-36 118,-36 124,-42 124,-48 124,-48 124,-60 124,-60 124,-66 118,-72 112,-72";
+        let node = |fill: &str, label: &str, text: &str| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120"><defs><linearGradient id="a"><stop stop-color="#153d4b"/><stop offset="1" style="stop-color:#22505c"/></linearGradient><linearGradient id="g" href="#a"/></defs><g transform="translate(4 100)"><path fill="{fill}" stroke="#73e3e0" d="{rounded}"/><text text-anchor="middle" x="77" y="-50" font-family="Times,serif" fill="{label}">{text}</text><path fill="none" stroke="#a0bad8" d="M77,-36C77,-28 77,-18 77,-10"/></g></svg>"##
+            )
+        };
+        let lines = r##"3 8<tspan x="77" dy="1.1em">17 48</tspan>"##;
+        let themes = [([0xf6, 0xee, 0xe2], [0x9a, 0x43, 0x00]), ([0xd4, 0xe0, 0xfb], [0x3f, 0x5f, 0x90]), ([0x1a, 0x13, 0x16], [0xf4, 0xa6, 0xc8]), ([0, 0, 0], [0xa8, 0xc8, 0xff])];
+        for fill in ["#153d4b", "#153d4bf0", "rgba(21,61,75,0.95)", "url(#g)", "#fff3c4", "#808080", "currentColor"] {
+            for label in ["#f0f0f0", "#e9f3f9", "#000000", "#c93c3c", "currentColor"] {
+                for text in ["3 8 17 48", lines] {
+                    for (paper, ink) in themes {
+                        let out = adapt(&node(fill, label, text), paper, ink, false).unwrap();
+                        let doc = roxmltree::Document::parse(&out).unwrap();
+                        let painted = |tag: &str| {
+                            let node = doc.descendants().rfind(|n| n.has_tag_name(tag) && !inline_style(*n).iter().any(|(k, v)| k == "fill" && v.starts_with("none")) && n.attribute("fill") != Some("none")).unwrap();
+                            let style = inline_style(node).into_iter().find(|(key, _)| key == "fill").map(|(_, value)| value);
+                            style.unwrap_or_else(|| node.attribute("fill").unwrap().to_owned()).replace("!important", "").trim().to_owned()
+                        };
+                        let drawn = painted("path");
+                        let ground = match drawn.as_str() {
+                            "url(#g)" => [0x1b as f64, 0x46 as f64, 0x53 as f64],
+                            "currentColor" => ink.map(f64::from),
+                            other => mix(paper.map(f64::from), rgb(other).unwrap(), own_alpha(other)),
+                        };
+                        let label_now = painted(if text == lines { "tspan" } else { "text" });
+                        let got = contrast(rgb(&label_now).unwrap(), ground);
+                        assert!(got >= 4.4, "{label} on {fill} over {paper:?}: {label_now} on {drawn} is {got:.2}");
+                    }
+                }
+            }
+        }
+        // Drawn for a dark page, the box becomes a light tint on a light one.
+        let out = adapt(&node("#153d4b", "#f0f0f0", "3 8"), [0xf6, 0xee, 0xe2], [0x9a, 0x43, 0x00], false).unwrap();
+        assert!(luminance(rgb(style_of(&out, "path", 1, "fill")).unwrap()) > 0.5, "{out}");
     }
 
     #[test]
