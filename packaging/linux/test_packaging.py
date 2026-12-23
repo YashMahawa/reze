@@ -21,31 +21,6 @@ import package  # noqa: E402
 import stage  # noqa: E402
 
 
-class AgentBuildTools(unittest.TestCase):
-    """PyInstaller runs with full access to the frozen agent binaries, so
-    every release build installs it pinned and hash-checked."""
-
-    ROOT = HERE.parent.parent
-
-    def test_pyinstaller_is_only_installed_from_the_hashed_lock(self):
-        for workflow in (self.ROOT / ".github/workflows").glob("*.yml"):
-            for line in workflow.read_text().splitlines():
-                if "pip install" in line and "pyinstaller" in line.lower():
-                    self.fail(f"{workflow.name}: {line.strip()}")
-                if "pip install" in line and "agent-build-requirements.lock" in line:
-                    self.assertIn("--require-hashes", line, f"{workflow.name}: {line.strip()}")
-
-    def test_build_lock_pins_every_package_with_hashes(self):
-        lines = (HERE / "agent-build-requirements.lock").read_text().splitlines()
-        entries = [line for line in lines if line[:1].isalnum()]
-        names = {entry.split("==")[0] for entry in entries}
-        self.assertLessEqual({"pyinstaller", "pyinstaller-hooks-contrib", "altgraph"}, names)
-        for index, line in enumerate(lines):
-            if line[:1].isalnum():
-                self.assertRegex(line, r"^[A-Za-z0-9_.-]+==[^ ;*]+[ ;\\]")
-                self.assertIn("--hash=sha256:", lines[index + 1], line)
-
-
 class Templates(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())

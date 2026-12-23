@@ -7,7 +7,7 @@ Reze is native on every platform. There is no web engine and no Qt app any more.
 | Shared engine: Markdown model, maths, PDF export, portable notes | Rust | `smd-core/` |
 | Desktop app for Linux, Windows and macOS (GPUI) | Rust | `desktop/gpui/` |
 | Android app (Jetpack Compose) | Kotlin + Rust (JNI) | `android/` |
-| Agent CLI and MCP server (`reze agent …`) | Python | `desktop/agent_*.py`, `desktop/mcp_server.py`, `desktop/core/` |
+| Agent CLI and MCP server (`reze agent …`, built into the desktop app) | Rust | `desktop/gpui/src/agent_cli/` |
 | Agent relay server | TypeScript | `agent-relay/` |
 | Packaging and release scripts | Python, Node, shell | `packaging/`, `scripts/` |
 
@@ -27,13 +27,6 @@ cargo run --release --manifest-path desktop/gpui/Cargo.toml
 ```
 
 Release packages come from `packaging/linux/` (built on Ubuntu 20.04, see `packaging/linux/gpui/`), `packaging/windows/package.ps1` and `packaging/macos/make-dmg.sh`.
-
-The agent CLI uses only the standard library; the MCP server needs `desktop/requirements-agent.txt`:
-
-```sh
-python -m venv .venv && .venv/bin/pip install -r desktop/requirements-agent.txt
-cd desktop && ../.venv/bin/python -m unittest $(grep -v '^#' ../.github/agent-test-modules.txt)
-```
 
 Python cells in notes use the interpreter chosen in Settings. NumPy and Matplotlib are needed for plotting cells. Python execution is explicit and local, but is not a security sandbox.
 

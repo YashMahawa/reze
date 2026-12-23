@@ -1,8 +1,7 @@
 name: CI
 
 # Tests what this branch ships: the shared Rust core (smd-core, smd-document),
-# the desktop app on Linux, macOS and Windows (desktop.yml), the agent CLI and
-# MCP server, the Android app and the agent relay. Each family runs only when
+# the desktop app on Linux, macOS and Windows (desktop.yml), the Android app and the agent relay. Each family runs only when
 # its sources change (every family runs when this file changes), and the gate
 # treats a family skipped by its path filter as passing.
 
@@ -32,7 +31,6 @@ jobs:
     outputs:
       core: ${{ steps.filter.outputs.core }}
       desktop: ${{ steps.filter.outputs.desktop }}
-      agent: ${{ steps.filter.outputs.agent }}
       android: ${{ steps.filter.outputs.android }}
       relay: ${{ steps.filter.outputs.relay }}
     steps:
@@ -52,7 +50,6 @@ jobs:
               - .cargo/**
               - desktop/gpui/**
               - desktop/*.rs
-              - desktop/*.py
               - desktop/icons/**
               - desktop/brand/**
               - smd-core/**
@@ -62,15 +59,6 @@ jobs:
               - examples/**
               - packaging/keys/**
               - packaging/linux/files/**
-            agent:
-              - *ci
-              - desktop/*.py
-              - desktop/agent/**
-              - desktop/core/**
-              - desktop/tests/**
-              - packaging/linux/agent-requirements.lock
-              - smd-core/src/**
-              - docs/skills/**
             android:
               - *ci
               - android/**
@@ -104,7 +92,7 @@ jobs:
       - name: Android package installer and Linux packaging scripts (Python)
         run: |
           python3 -m venv "$RUNNER_TEMP/py"
-          sed -n '/^packaging==/,/# via/p' packaging/linux/agent-build-requirements.lock > "$RUNNER_TEMP/packaging.txt"
+          cp packaging/linux/test-requirements.lock "$RUNNER_TEMP/packaging.txt"
           "$RUNNER_TEMP/py/bin/pip" install --disable-pip-version-check -q --require-hashes -r "$RUNNER_TEMP/packaging.txt"
           "$RUNNER_TEMP/py/bin/python" -m unittest discover -s android/app/src/test/python
           # All of them: the release's Linux job runs these first.
@@ -152,42 +140,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yml
-
-  agent:
-    name: Agent CLI and MCP server
-    needs: changes
-    if: needs.changes.outputs.agent == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: smd-core -> target
-          shared-key: agent-engine
-      - name: Build the export engine
-        run: cargo build --locked --manifest-path smd-core/Cargo.toml --bin smd-engine
-      - name: Install the runtime the Linux packages ship (no Qt, no certifi)
-        run: |
-          python -m venv "$RUNNER_TEMP/agent"
-          "$RUNNER_TEMP/agent/bin/python" -m pip install --quiet --require-hashes -r packaging/linux/agent-requirements.lock
-      - name: Agent, MCP and quick-tunnel tests
-        working-directory: desktop
-        env:
-          SUPERMD_ENGINE: ${{ github.workspace }}/smd-core/target/debug/smd-engine
-        run: |
-          "$RUNNER_TEMP/agent/bin/python" -m unittest $(grep -v '^#' ../.github/agent-test-modules.txt)
-      - name: MCP initialize and tools/list against a local server
-        run: |
-          mkdir -p "$RUNNER_TEMP/bin"
-          printf '#!/bin/sh\n[ "$1" = agent ] && shift\nexec "%s" -s "%s/desktop/agent_cli.py" "$@"\n' \
-            "$RUNNER_TEMP/agent/bin/python" "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/bin/reze"
-          chmod 755 "$RUNNER_TEMP/bin/reze"
-          "$RUNNER_TEMP/agent/bin/python" desktop/check_packaged_mcp.py "$RUNNER_TEMP/bin/reze"
 
   relay:
     name: Agent relay
@@ -276,7 +228,7 @@ jobs:
   gate:
     name: All tests passed
     if: always()
-    needs: [changes, guards, core, desktop, agent, relay, android]
+    needs: [changes, guards, core, desktop, relay, android]
     runs-on: ubuntu-24.04
     steps:
       - name: Reject failures and cancellations (a path-filtered skip passes)

@@ -106,10 +106,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test the Windows MCP tunnel setup and authentication
-        env:
-          PYTHONPATH: desktop
-        run: python -m unittest desktop.test_windows_cloudflared_setup test_mcp_server.QuickTunnelTest test_mcp_server.BearerAuthTest
       - name: Unit tests
         run: cargo test --locked --manifest-path desktop/gpui/Cargo.toml
       - name: Release build
