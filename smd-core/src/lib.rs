@@ -630,6 +630,19 @@ fn normalize_obsidian_embeds(input: &str) -> String {
     out
 }
 
+/// Whether an image target names a note (`![[Note]]`, `![](note.md)`) rather
+/// than a picture: no extension, or a note's.
+pub fn is_note_target(target: &str) -> bool {
+    if target.contains("://") || target.starts_with("data:") || target.starts_with("//") {
+        return false;
+    }
+    let name = target.split('#').next().unwrap_or("").rsplit('/').next().unwrap_or("");
+    match name.rsplit_once('.') {
+        None => !target.is_empty(),
+        Some((_, extension)) => ["md", "markdown", "reze", "smd", "fmd"].iter().any(|note| extension.eq_ignore_ascii_case(note)),
+    }
+}
+
 pub fn image_sources(markdown: &str) -> Vec<String> {
     image_sources_at(markdown, 0)
 }
@@ -1323,6 +1336,11 @@ impl<'a> Renderer<'a> {
                                 }
                             }
                             let key = dest_url.to_string();
+                            // A note embed that was not written out is named.
+                            if is_note_target(&key) && !self.assets.contains_key(&key) {
+                                out.push_str(&text(&key));
+                                continue;
+                            }
                             validate_asset_path(&key).map_err(|_| anyhow::anyhow!("Invalid PDF asset path: {}", shown_target(&key)))?;
                             if is_font_asset(&key) || !self.assets.contains_key(&key) { bail!("Image unavailable for PDF: {}", shown_target(&key)); }
                             let (width, zoom, trailing) = consume_image_brace_attrs(&mut self.events);

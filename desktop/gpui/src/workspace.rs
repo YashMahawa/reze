@@ -1319,6 +1319,7 @@ impl Workspace {
                 text: view.text.clone(),
                 held,
                 folder: view.path.as_deref().and_then(Path::parent).map(Path::to_path_buf),
+                workspace: view.workspace_root.clone(),
                 stem: view.path.as_deref().and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Note").into()),
             }
         };

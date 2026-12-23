@@ -49,6 +49,8 @@ pub struct Source {
     pub text: String,
     pub held: BTreeMap<String, String>,
     pub folder: Option<PathBuf>,
+    /// The open folder, where embedded notes are looked for.
+    pub workspace: Option<PathBuf>,
     pub stem: String,
 }
 
@@ -148,7 +150,12 @@ fn pdf(source: &Source, options: &serde_json::Value, target: &Path, job: &Export
         }
         Ok(bytes)
     };
-    let bytes = smd_core::pdf_assets::export_note(&source.text, &parsed, HashMap::new(), &mut read, &|| job.cancelled()).map_err(|error| {
+    // Embedded notes print what they show.
+    let text = match &source.folder {
+        Some(folder) => crate::embeds::expand(&source.text, &folder.join(format!("{}.md", source.stem)), source.workspace.as_deref()),
+        None => source.text.clone(),
+    };
+    let bytes = smd_core::pdf_assets::export_note(&text, &parsed, HashMap::new(), &mut read, &|| job.cancelled()).map_err(|error| {
         if error.is::<smd_core::pdf_assets::TooManyPictures>() {
             anyhow::anyhow!("{}", crate::i18n::tr("The export contains too many images or exceeds the image size budget."))
         } else {
@@ -211,7 +218,7 @@ mod tests {
     fn markdown_export_takes_pictures_into_assets() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("cat.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>"#).unwrap();
-        let source = Source { text: "# Cat\n\n![a cat](cat.svg)\n".into(), held: BTreeMap::new(), folder: Some(dir.path().into()), stem: "Cat".into() };
+        let source = Source { text: "# Cat\n\n![a cat](cat.svg)\n".into(), held: BTreeMap::new(), folder: Some(dir.path().into()), workspace: None, stem: "Cat".into() };
         let out = dir.path().join("out");
         std::fs::create_dir(&out).unwrap();
         run(Format::Markdown, &source, &serde_json::json!({}), &out.join("Cat.md"), &ExportJob::default()).unwrap();

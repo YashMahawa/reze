@@ -486,6 +486,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
                 let bytes = if let Some(data) = note.as_ref().and_then(|n| n.assets.get(&source)) { portable::image_bytes(data)?.1 }
                 else if source.starts_with("data:") { portable::image_bytes(&source)?.1 }
                 else if let Some((_, bytes)) = cached_picture(&source) { bytes }
+                else if crate::is_note_target(&source) { continue; }
                 else {
                     if source.contains("://") || source.starts_with("//") { bail!("Remote image requires explicit download in the app: {source}"); }
                     let local_part = source.split('#').next().unwrap_or(&source).split('?').next().unwrap_or(&source);

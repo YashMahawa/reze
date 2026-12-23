@@ -267,6 +267,86 @@ pub fn rebase_link(link: &str, host: &Path, from: &Path, workspace: Option<&Path
     Some(out)
 }
 
+/// `text` (the note at `note`) with every embed on a line of its own replaced
+/// by what it shows, quoted under the note's name: what a PDF holds. Embeds
+/// inside a sentence or a fence stay as written.
+pub fn expand(text: &str, note: &Path, workspace: Option<&Path>) -> String {
+    let mut count = 0;
+    expand_in(text, note, workspace, &mut Vec::new(), &mut count)
+}
+
+fn expand_in(text: &str, note: &Path, workspace: Option<&Path>, seen: &mut Vec<(PathBuf, String)>, count: &mut usize) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut fence: Option<&str> = None;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if let Some(mark) = ["```", "~~~"].into_iter().find(|mark| trimmed.starts_with(mark)) {
+            match fence {
+                None => fence = Some(mark),
+                Some(open) if open == mark => fence = None,
+                Some(_) => {}
+            }
+        }
+        let found = trimmed
+            .strip_prefix("![[")
+            .and_then(|rest| rest.strip_suffix("]]"))
+            .filter(|inner| fence.is_none() && !inner.contains("]]") && !line.starts_with("    "))
+            .and_then(|inner| find(note, workspace, inner.split('|').next().unwrap_or(inner)));
+        let Some(found) = found else {
+            out.push_str(line);
+            continue;
+        };
+        out.push_str(&format!("\n> **{}**\n", found.title));
+        let path = found.path.canonicalize().unwrap_or_else(|_| found.path.clone());
+        let key = (path.clone(), found.fragment.clone());
+        let itself = found.fragment.is_empty() && note.canonicalize().ok().as_deref() == Some(path.as_path());
+        if !itself && !seen.contains(&key) && seen.len() < MAX_DEPTH && *count < MAX_NESTED {
+            if let Some((body, assets)) = load(&found.path) {
+                if let Some(part) = excerpt(&body, &found.fragment) {
+                    *count += 1;
+                    seen.push(key);
+                    let part = expand_in(&part, &found.path, workspace, seen, count);
+                    seen.pop();
+                    let part = rebase_targets(&part, note, &found.path, workspace, assets.as_deref());
+                    out.push_str(">\n");
+                    for line in part.trim_end().lines() {
+                        out.push_str("> ");
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// `](target)` destinations written for the note at `from`, pointed where
+/// they lead from `host`; a portable note's pictures travel as data.
+fn rebase_targets(text: &str, host: &Path, from: &Path, workspace: Option<&Path>, assets: Option<&BTreeMap<String, String>>) -> String {
+    let mut pieces = text.split("](");
+    let mut out = pieces.next().unwrap_or_default().to_owned();
+    for piece in pieces {
+        out.push_str("](");
+        let Some((target, rest)) = piece.split_once(')') else {
+            out.push_str(piece);
+            continue;
+        };
+        match assets.and_then(|assets| assets.get(target)) {
+            Some(data) => out.push_str(data),
+            None => match rebase_link(target, host, from, workspace) {
+                Some(moved) if moved.contains(' ') => out.push_str(&format!("<{moved}>")),
+                Some(moved) => out.push_str(&moved),
+                None => out.push_str(target),
+            },
+        }
+        out.push(')');
+        out.push_str(rest);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +372,20 @@ mod tests {
         assert_eq!(&code[block_range(code, "c").unwrap()], "```\na\n\nb\n```\n");
         assert_eq!(excerpt(NOTE, "").unwrap().lines().next(), Some("# Top"));
         assert!(excerpt(NOTE, "^none").is_none());
+    }
+
+    #[test]
+    fn a_pdf_holds_what_an_embed_shows() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub/inner.md"), "# Inner\n\n![dot](dot.svg)\n\n![[host]]\n").unwrap();
+        std::fs::write(root.join("sub/dot.svg"), "<svg/>").unwrap();
+        let host = "a\n\n![[inner]]\n\n```\n![[inner]]\n```\n";
+        std::fs::write(root.join("host.md"), host).unwrap();
+        let out = expand(host, &root.join("host.md"), Some(&root));
+        assert!(out.contains("> **inner**") && out.contains("> # Inner") && out.contains("](sub/dot.svg)"), "{out}");
+        assert!(out.contains("> > **host**") && out.ends_with("```\n![[inner]]\n```\n"), "{out}");
     }
 
     #[test]
