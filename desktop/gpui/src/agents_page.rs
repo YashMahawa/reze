@@ -321,7 +321,7 @@ impl AgentsPage {
                 let text = command.clone();
                 column = column.child(
                     self.row()
-                        .child(div().flex_1().min_w(px(0.0)).px(px(10.0)).py(px(6.0)).rounded(px(8.0)).bg(Palette::alpha(p.text, 0.06)).font_family(crate::fonts::MONO).text_size(crate::theme::ui(13.0)).child(command))
+                        .child(div().flex_1().min_w(px(0.0)).px(px(10.0)).py(px(6.0)).rounded(px(8.0)).bg(Palette::alpha(p.text, 0.06)).font_family(crate::fonts::MONO).font_features(gpui::FontFeatures::disable_ligatures()).text_size(crate::theme::ui(13.0)).child(command))
                         .child(self.copy_pill(&id, move || Some(text.clone()), true, cx)),
                 );
             }
@@ -348,8 +348,17 @@ impl AgentsPage {
         let status = self
             .card()
             .child(self.row().child(self.dot(if running { "on" } else { "off" })).child(self.text_block(tr("Live Agent Access"), tr("Share open tabs with MCP clients configured for Reze"))).child(self.toggle("live-access", running, |page, _, cx| page.switch_live(cx), cx)))
-            // No ligatures: "--live-mcp" must not read as a dash.
-            .child(self.row().child(self.text_block(tr("MCP command"), command_detail).font_features(gpui::FontFeatures::disable_ligatures())));
+            // Monospaced and unjoined: "--live-mcp" must not read as a dash.
+            .child(self.row().child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(div().font_weight(FontWeight(600.0)).child(tr("MCP command")))
+                    .child(div().font_family(crate::fonts::MONO).font_features(gpui::FontFeatures::disable_ligatures()).text_size(crate::theme::ui(13.0)).text_color(p.muted).child(command_detail)),
+            ));
         let have = self.launcher.is_some();
         let mut agents = self.card();
         for client in CLIENTS {

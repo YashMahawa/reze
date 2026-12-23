@@ -106,6 +106,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
     } else { content };
     let close = crate::chrome::icon_button("settings-close", "X", crate::i18n::tr("Close"), &p,
         crate::chrome::act(cx, |this, _, cx| this.close_settings(cx)));
+    let title = || div().flex_none().ui_padding(px(0.0), px(56.0)).text_size(crate::theme::ui(26.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr(PAGES[page].0));
     let dialog = div()
         .id("settings")
         .dialog(crate::i18n::tr("Settings"))
@@ -133,18 +134,20 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                         .ui_padding(px(18.0), px(68.0)).min_h(px(60.0))
                         .child(div().font_weight(FontWeight(650.0)).child(crate::i18n::tr("Settings"))),
                 ))
+                // The page's name stays put, the same size on every page, and
+                // what scrolls passes under it, never under Close.
+                .when(!compact, |d| d.child(div().flex_none().pt(px(26.0)).pb(px(9.0)).px(px(40.0)).child(title())))
                 .child(
                     div().id(("settings-scroll", page))
                         .w_full().flex_1().min_h(px(0.0)).overflow_y_scroll().overflow_x_hidden()
                         .when(compact, |d| d.px(px(18.0)).pt(px(8.0)))
-                        .when(!compact, |d| d.px(px(40.0)).pt(px(26.0)))
+                        .when(!compact, |d| d.px(px(40.0)))
                         .pb(px(24.0))
                         .flex().flex_col().gap(px(9.0))
-                        // One title, the same size on every page; clear of Close.
-                        .child(div().flex_none().ui_padding(px(0.0), px(56.0)).text_size(crate::theme::ui(26.0)).font_weight(FontWeight(700.0)).child(crate::i18n::tr(PAGES[page].0)))
+                        .when(compact, |d| d.child(title()))
                         .child(div().flex_none().w_full().min_w(px(0.0)).child(content)),
                 )
-                .child(div().absolute().top(px(if compact { 8.0 } else { 16.0 })).ui_end(px(16.0)).rounded_full().bg(p.surface).child(close)),
+                .child(div().absolute().top(px(if compact { 8.0 } else { 16.0 })).ui_end(px(16.0)).child(close)),
         );
     let dialog = if motion {
         dialog
