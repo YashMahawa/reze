@@ -1789,11 +1789,24 @@ impl InputRateTracker {
         Instant::now() < self.sustain_until
     }
 
+    /// As `is_high_rate`, but while saving power the sustain ends sooner.
+    fn sustains(&self, power_mode: crate::PowerMode) -> bool {
+        if power_mode != crate::PowerMode::LowPower {
+            return self.is_high_rate();
+        }
+        let cut = self.sustain_duration.saturating_sub(LOW_POWER_SUSTAIN);
+        Instant::now() + cut < self.sustain_until
+    }
+
     fn prune_old_timestamps(&mut self, now: Instant) {
         self.timestamps
             .retain(|&t| now.duration_since(t) <= self.window);
     }
 }
+
+/// How long unchanged frames are still presented after fast input while the
+/// system saves power (one second otherwise).
+const LOW_POWER_SUSTAIN: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum DrawPhase {
@@ -2328,7 +2341,9 @@ impl Window {
 
                 // Keep presenting briefly after high-rate input to prevent display
                 // underclocking, but subject to the same power limits as redraws.
-                let high_rate_input = input_rate_tracker.borrow_mut().is_high_rate();
+                let high_rate_input = input_rate_tracker
+                    .borrow()
+                    .sustains(power_state.as_ref().map_or(crate::PowerMode::Unknown, |state| state.1));
                 let has_next_frame_callbacks = !next_frame_callbacks.borrow().is_empty();
                 let has_demand_besides_animation = invalidator.is_dirty()
                     || force_render
