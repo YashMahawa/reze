@@ -559,8 +559,8 @@ details p { padding: 0 24px 24px; max-width: 52ch; }
 .ask-note figcaption { padding: 12px 16px; font-size: var(--step-small); }
 .mark { position: absolute; border-radius: 12px; box-shadow: 0 0 0 3px var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); opacity: 0; transform: scale(1.08); transition: opacity 0.35s var(--emph), transform 0.6s var(--spring), box-shadow 0.6s var(--emph); pointer-events: none; }
 /* Positions are the table row and callout in the 1920 x 1080 capture. */
-.mark-row { left: 27.9%; top: 35.4%; width: 30%; height: 5.7%; }
-.mark-callout { left: 27.9%; top: 55.6%; width: 62.4%; height: 10.1%; }
+.mark-row { left: 27.9%; top: 38.3%; width: 30%; height: 6%; }
+.mark-callout { left: 27.9%; top: 58.6%; width: 62.4%; height: 10.5%; }
 .mark.is-shown { opacity: 1; transform: none; }
 @media (max-width: 1000px) { .ask-demo { grid-template-columns: minmax(0, 1fr); } }
 .wave i:nth-child(1) { --h: 6px; } .wave i:nth-child(2) { --h: 12px; } .wave i:nth-child(3) { --h: 18px; } .wave i:nth-child(4) { --h: 10px; }
@@ -779,8 +779,8 @@ picture { display: contents; }
   .contrast-bar .metric-switch button, .plat-nav a { flex: 1 1 auto; padding: 0 8px; }
   .cread { display: grid; grid-template-columns: 1fr 1fr; }
   .creads { width: 100%; }
-  .mark-row { left: 13.4%; top: 19.4%; width: 62.8%; height: 6.2%; }
-  .mark-callout { left: 13.4%; top: 41.2%; width: 73.4%; height: 14.6%; }
+  .mark-row { left: 13.4%; top: 23.6%; width: 62.8%; height: 6.1%; }
+  .mark-callout { left: 13.4%; top: 45.3%; width: 73.4%; height: 14.6%; }
   .android-shots { display: grid; grid-template-columns: 1fr 1fr; }
   .android-shots img { width: 100%; border-radius: 16px; }
   .files li { padding: 16px; }

@@ -44,7 +44,8 @@ if want desktop; then
     click 276 83; park; sleep 2; shot split-$scheme
     click 117 83; park; sleep 1.5; shot source-$scheme
     click 41 83; park; sleep 1.5; click 1146 520 2; park; sleep 1.5; shot live-$scheme
-    start $scheme red "$notes/Signals/Sampling.md"; shot sampling-$scheme
+    start $scheme red "$notes/Signals/Sampling.md"
+    $d move 1100 700 >/dev/null; $d scroll 2 >/dev/null; sleep 1.5; park; sleep 1; shot sampling-$scheme
     for accent in red fuchsia marigold; do
       start $scheme $accent "$fourier" "$damped"
       $d move 1100 700 >/dev/null; $d scroll "${THEME_SCROLL:-2}" >/dev/null; sleep 1.5; park; sleep 1; shot theme-$accent-$scheme
