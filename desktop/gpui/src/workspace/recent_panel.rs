@@ -146,7 +146,8 @@ impl Workspace {
                     }))
                     .child(
                         div()
-                            .id(("recent-file", index))
+                            // Keyed by its note, so a tooltip leaves with it when the list reorders.
+                            .id(gpui::SharedString::from(format!("recent-file:{}", note.display())))
                             .flex_1()
                             .min_w(px(0.0))
                             .h(px(36.0))
