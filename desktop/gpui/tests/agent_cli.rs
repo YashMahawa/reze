@@ -223,7 +223,7 @@ fn live_tabs_over_the_bridge() {
     assert_eq!((tab.as_str(), &listed["result"]["tabs"][0]["format"]), ("s1:w:7", &json!("reze")));
     let (_, read) = live(&["read", &tab]);
     let revision = read["result"]["revision"].as_str().unwrap().to_owned();
-    let edit = json!([{"type":"replace","old":"Draft.","new":"Final."}]).to_string();
+    let edit = json!([{"type":"replace","old":"Draft.","new":"Finished."}]).to_string();
     let (code, patched) = live(&["patch", &tab, "--revision", &revision, "--operations-json", &edit]);
     assert_eq!((code, &patched["result"]["changed"]), (0, &json!(true)), "{patched}");
     let (code, stale) = live(&["patch", &tab, "--revision", &revision, "--operations-json", &edit]);

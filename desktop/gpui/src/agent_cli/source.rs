@@ -113,8 +113,6 @@ fn fence_language(info: &str) -> String {
 
 /// A fenced block: byte offsets of its body, and its body's lines.
 pub struct Fence {
-    start: usize,
-    end: usize,
     body_start: usize,
     body_end: usize,
     line_start: usize,
@@ -126,7 +124,6 @@ pub struct Fence {
 struct Open {
     mark: u8,
     size: usize,
-    start: usize,
     body_start: usize,
     line_start: usize,
     svg: bool,
@@ -136,11 +133,9 @@ struct Open {
 }
 
 impl Open {
-    fn close(self, end: usize, body_end: usize, line_end: usize) -> Fence {
+    fn close(self, body_end: usize, line_end: usize) -> Fence {
         let svg = self.svg || self.probe.trim_start().to_lowercase().starts_with("<svg");
         Fence {
-            start: self.start,
-            end,
             body_start: self.body_start,
             body_end,
             line_start: self.line_start,
@@ -180,7 +175,6 @@ fn scan(text: &str) -> (Vec<Heading>, Vec<Fence>) {
                         open = Some(Open {
                             mark,
                             size: marker.len(),
-                            start: offset,
                             body_start: next,
                             line_start: number + 1,
                             svg,
@@ -191,7 +185,7 @@ fn scan(text: &str) -> (Vec<Heading>, Vec<Fence>) {
                     }
                     Some(fence) if mark == fence.mark && marker.len() >= fence.size => {
                         let fence = open.take().expect("open");
-                        fences.push(fence.close(next, offset, number - 1));
+                        fences.push(fence.close(offset, number - 1));
                     }
                     Some(_) => {}
                 }
@@ -215,7 +209,7 @@ fn scan(text: &str) -> (Vec<Heading>, Vec<Fence>) {
         number += 1;
     }
     if let Some(fence) = open {
-        fences.push(fence.close(text.len(), text.len(), number - 1));
+        fences.push(fence.close(text.len(), number - 1));
     }
     let mut stack: Vec<usize> = Vec::new();
     for at in 0..headings.len() {
