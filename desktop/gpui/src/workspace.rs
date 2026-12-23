@@ -1746,7 +1746,12 @@ fn find_bar_width(toggles: usize) -> f32 {
 /// The Find bar's top edge, below the study bar's visible part when the
 /// window is in study full screen (`study` is how far the bar has slid in).
 fn find_top(study: Option<f32>) -> f32 {
-    FIND_GAP + STUDY_BAR * study.unwrap_or(0.0).clamp(0.0, 1.0)
+    FIND_GAP + study_cover(study)
+}
+
+/// How much of the page row's top the study bar covers.
+fn study_cover(study: Option<f32>) -> f32 {
+    STUDY_BAR * study.unwrap_or(0.0).clamp(0.0, 1.0)
 }
 const STUDY_SLIDE_MS: f32 = 220.0;
 
@@ -1821,9 +1826,11 @@ impl Render for Workspace {
         let study_bar = (study && !covered_by_deck).then(|| self.study_bar(window, cx));
         // In study full screen too: the page stands beside the sidebar.
         let docked = self.sidebar && window.viewport_size().width >= px(800.0);
+        // The rail and its list start below the study bar while it shows.
+        let sidebar_top = study_cover(study.then(|| self.study_position(std::time::Instant::now())));
         let sidebar = (slide > 0.0).then(|| {
             let offset = self.pane_width() * (slide - 1.0);
-            div().id("sidebar-drawer").occlude().absolute().top_0().bottom_0()
+            div().id("sidebar-drawer").occlude().absolute().top(px(sidebar_top)).bottom_0()
                 .when(crate::i18n::rtl(), |d| d.right(offset))
                 .when(!crate::i18n::rtl(), |d| d.left(offset))
                 .w(self.pane_width()).child(parts::Parts::view(&self.parts.sidebar, gpui::StyleRefinement::default().size_full()))
@@ -3228,6 +3235,13 @@ fn the_find_bar_covers_its_height() {
 fn the_find_card_grows_with_the_toggles_that_are_on() {
     assert_eq!(find_bar_width(0), 760.0);
     assert_eq!(find_bar_width(2), 852.0);
+}
+
+#[test]
+fn the_sidebar_starts_below_the_study_bar() {
+    assert_eq!(study_cover(None), 0.0);
+    assert_eq!(study_cover(Some(0.5)), 28.0);
+    assert_eq!(study_cover(Some(1.0)), 56.0);
 }
 
 #[test]
