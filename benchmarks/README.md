@@ -1,4 +1,76 @@
-# Super MD vs Obsidian: how the numbers are measured
+# Reze vs Obsidian: how the numbers are measured
+
+## Run of 24 December 2026 (Linux only so far)
+
+**Only the Linux figures below are new and complete.** macOS was started and
+discarded (another heavy job ran on the Mac); Windows and Android were not
+measured. Do not read the 23 December files as final: they are shortened passes.
+
+- Reze 0.9.0-beta.1 (GPUI), commit `6a5ca0de`, built with the release
+  pipeline's Linux builder image and script (`packaging/linux/gpui/build.sh`),
+  cross-compiled from arm64; the binary from the release tarball.
+- Obsidian 1.15.1 (Arch package, system Electron 43), and in the same
+  alternation the official 1.16.2 tarball, the latest release that day.
+- Intel i3-1315U, 16 GB, Intel UHD graphics, on mains, `performance` profile,
+  headless Sway at 1920x1080. A game-streaming client and the desktop stayed
+  open; a run started only once the machine was under 10 % busy.
+- One warm-up, then five runs per app and note, order rotated. Medians. Raw
+  runs: `results/2026-12-24-linux.json`; for the website:
+  `results/summary-2026-12-24.json` (`python3 benchmarks/summary.py 2026-12-24`).
+- Reze had a fresh settings folder in Read mode; Obsidian a fresh vault in
+  Reading view with updates off.
+
+Memory is PSS **without GPU memory**, then the GPU buffers (DRM fdinfo,
+resident) as "+ GPU". The difference column compares main memory.
+
+| Note | Measurement | Reze | Obsidian 1.15.1 | Obsidian 1.16.2 | Reze vs 1.15.1 |
+|---|---|---:|---:|---:|---:|
+| small | Memory (+ GPU) | 80 MB (+88) | 370 MB (+149) | 337 MB (+139) | -78 % |
+| small | Window shown | 0.16 s | 0.57 s | 0.52 s | -72 % |
+| small | Note fully drawn | 0.24 s | 1.08 s | 0.99 s | -78 % |
+| small | CPU while idle | 0.0 % | 0.8 % | 0.6 % | -100 % |
+| small | Idle wakeups | 0.0 /s | 22.2 /s | 23.3 /s | -100 % |
+| medium | Memory (+ GPU) | 86 MB (+90) | 408 MB (+140) | 373 MB (+140) | -79 % |
+| medium | Window shown | 0.20 s | 0.53 s | 0.51 s | -62 % |
+| medium | Note fully drawn | 0.26 s | 1.22 s | 1.65 s | -79 % |
+| medium | CPU while scrolling | 3.2 % | 49.3 % | 44.1 % | -94 % |
+| medium | CPU while idle | 0.0 % | 0.9 % | 0.9 % | -100 % |
+| medium | Idle wakeups | 0.0 /s | 26.4 /s | 29.6 /s | -100 % |
+| large | Memory (+ GPU) | 116 MB (+90) | 458 MB (+136) | 421 MB (+140) | -75 % |
+| large | Window shown | 0.22 s | 0.57 s | 0.53 s | -61 % |
+| large | Note fully drawn | 0.32 s | 1.37 s | 4.01 s | -77 % |
+| large | CPU while scrolling | 4.1 % | 59.9 % | 48.1 % | -93 % |
+| large | CPU while idle | 0.0 % | 1.5 % | 1.3 % | -100 % |
+| large | Idle wakeups | 0.0 /s | 29.7 /s | 29.1 /s | -100 % |
+
+CPU is a percentage of one core. Read with care:
+
+- **Scrolling is CPU only**, not frame rate. Obsidian animates each wheel step
+  over several frames, so part of its higher CPU buys smoother motion. The
+  small note fits on one screen and has no scroll figure.
+- **Obsidian 1.16.2's late "fully drawn" on the large note** (4.0 s) is real:
+  its text appears at about 1.2 s with the maths not yet typeset.
+- GPU buffers shared between processes may be counted once per DRM client.
+- The notes' front matter has an unquoted colon, which Obsidian shows as
+  "Invalid properties". The notes were left unchanged to stay comparable.
+
+### Against the old GTK app (7 and 8 December)
+
+Same notes and laptop, PSS without GPU memory (the GTK run did not record it).
+
+| Note | GTK | GPUI | Change |
+|---|---:|---:|---:|
+| small | 50 MB | 80 MB | +59 % (worse) |
+| medium | 56 MB | 86 MB | +54 % (worse) |
+| large | 73 MB | 116 MB | +58 % (worse) |
+
+**Reze now holds more memory than the GTK app did**, on every note. RSS is
+higher too (104/111/141 MB against 88/98/115 MB). Opening is faster (note fully
+drawn in 0.24/0.26/0.32 s against 0.37/0.52/0.65 s), scrolling takes less CPU
+(3.2 and 4.1 % on the medium and large notes against 7.4 and 8.7 %) and idle
+wakeups fell from about 0.5 a second to none measured.
+
+## Earlier run: the GTK app (7 and 8 December)
 
 > **Published run: 7–8 December 2026.** Super MD for Linux built from commit
 > `adf2b986` against Obsidian 1.15.1. Medians of five runs per app and note;
@@ -255,7 +327,11 @@ measure the current apps.
   includes graphics memory, so do not compare it with Linux PSS.
 - **Android**: `android/bench_android.py` (Reze against Obsidian: cold start,
   memory, scroll CPU and frames) and `android/measure.sh` (Reze in each mode).
-- **Windows**: `windows/` (added with the first Windows run).
+- **Windows**: `windows/bench_windows.ps1`, run inside the signed-in session.
+  Written for this run but **never executed yet**.
+
+The 24 December changes to `bench_android.py` (graphics memory, wakeups,
+warm-up) are also untested; `bench_mac.py` passed a one-run trial.
 
 ## Saved results
 

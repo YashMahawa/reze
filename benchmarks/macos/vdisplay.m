@@ -27,5 +27,5 @@ int main(void) { @autoreleasepool {
     CGRect r = CGDisplayBounds(v.displayID);
     printf("display %u at %.0f,%.0f %.0fx%.0f\n", v.displayID, r.origin.x, r.origin.y, r.size.width, r.size.height);
     fflush(stdout);
-    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1500]];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:5400]];
 } return 0; }

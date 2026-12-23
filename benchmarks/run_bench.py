@@ -349,7 +349,11 @@ class App:
             (root / sub).mkdir(parents=True, exist_ok=True)
             env[key] = str(root / sub)
         env["SMD_BENCH_TAG"] = tag
+        env.update(self.extra_env(root))
         return env
+
+    def extra_env(self, root: Path) -> dict:
+        return {}
 
     def prepare(self, note: Path) -> list[str]:
         raise NotImplementedError
@@ -359,7 +363,11 @@ class App:
 
 
 class SuperMD(App):
+    """Reze (GPUI), or the older GTK app: both settings layouts are written."""
     name = "supermd"
+
+    def extra_env(self, root: Path) -> dict:
+        return {"REZE_CONFIG_DIR": str(root / "config" / "reze")}
 
     def prepare(self, note: Path) -> list[str]:
         copy = self.work / "supermd-notes" / note.name
@@ -376,6 +384,12 @@ class SuperMD(App):
         # Read mode, like Obsidian's Reading view; no session restore.
         config.mkdir(parents=True, exist_ok=True)
         (config / "native-gtk.ini").write_text("[Session]\nStartup=blank\nMode=read\n")
+        reze = self.work / f"{self.name}-home" / "config" / "reze"
+        shutil.rmtree(reze, ignore_errors=True)
+        reze.mkdir(parents=True)
+        # updateLastCheck: as if today's update check had already run.
+        (reze / "settings.json").write_text(json.dumps(
+            {"gpuiMode": "read", "startup": "new", "updateLastCheck": int(time.time())}))
         return [self.binary, str(copy)]
 
     def version(self) -> str:
@@ -424,6 +438,8 @@ class Obsidian(App):
         return [self.binary]
 
     def version(self) -> str:
+        if Path(self.binary) != Path("/usr/bin/obsidian"):
+            return f"official tarball at {Path(self.binary).parent.name}"
         out = subprocess.run(["pacman", "-Q", "obsidian"], capture_output=True, text=True)
         return out.stdout.strip() or "unknown"
 
@@ -433,6 +449,7 @@ class Obsidian(App):
 def run_once(app: App, note: Path, shots: Path | None) -> dict:
     tag = uuid.uuid4().hex
     started_at = time.strftime("%H:%M:%S")
+    busy = wait_for_quiet()
     cmd = app.prepare(note)
     env = app.env(tag)
     ws = "smd-bench"
@@ -483,7 +500,8 @@ def run_once(app: App, note: Path, shots: Path | None) -> dict:
         c1, s1, w1 = cpu_ticks(pids), ctx_switches(pids), time.monotonic()
         require_workspace(ws, set(sum(tagged_pids(tag, proc.pid), [])))
         rss, pss = memory(pids)
-        print(f"BENCH_GPU {note.name} pss_mb={pss:.0f} gpu_mb={gpu_mb(pids):.0f}", flush=True)
+        gpu_idle = gpu_mb(pids)
+        unreadable = sum(1 for p in pids if not os.access(f"/proc/{p}/fdinfo", os.R_OK | os.X_OK))
         helper_rss, helper_pss = memory(helpers)
 
         win = windows_for(set(pids))[0]["rect"]
@@ -500,6 +518,7 @@ def run_once(app: App, note: Path, shots: Path | None) -> dict:
         if moved < 0.05 and note.stat().st_size > SCROLL_CHECK_BYTES:
             raise InvalidRun(f"the note did not scroll (changed {moved:.3f})")
         rss2, pss2 = memory(pids)
+        gpu_scrolled = gpu_mb(pids)
         names = proc_names(pids)
     finally:
         os.killpg(proc.pid, signal.SIGTERM)
@@ -516,6 +535,8 @@ def run_once(app: App, note: Path, shots: Path | None) -> dict:
 
     return {
         "started_at": started_at,
+        "busy_before_pct": round(busy, 1),
+        "on_ac": [p.read_text().strip() for p in Path("/sys/class/power_supply").glob("A*/online")],
         "finished_at": time.strftime("%H:%M:%S"),
         "load1_end": os.getloadavg()[0],
         "window_ms": round(t_window * 1000),
@@ -527,7 +548,9 @@ def run_once(app: App, note: Path, shots: Path | None) -> dict:
         "idle_wakeups_s": round(switches_between(s0, s1) / (w1 - w0), 1),
         "rss_mb": round(rss, 1),
         "pss_mb": round(pss, 1),
-        "gpu_mb": round(gpu_mb(pids), 1),
+        "gpu_mb": round(gpu_idle, 1),
+        "gpu_after_scroll_mb": round(gpu_scrolled, 1),
+        "fdinfo_unreadable_processes": unreadable,
         "scroll_cpu_pct": round(100 * (c3 - c2) / CLK_TCK / (w3 - w2), 1),
         "scroll_notches": notches,
         "scroll_changed_frac": round(moved, 3),
@@ -549,6 +572,34 @@ def run_with_retry(app: App, note: Path, shots: Path | None, tries: int = 3) -> 
 
 
 # ---------------------------------------------------------------- report
+
+def require_mains() -> None:
+    supplies = list(Path("/sys/class/power_supply").glob("A*/online"))
+    if supplies and not any(p.read_text().strip() == "1" for p in supplies):
+        sys.exit("refusing to run: on battery")
+    if subprocess.run(["pgrep", "-i", "blender"], capture_output=True).returncode == 0:
+        sys.exit("refusing to run: Blender is running and would skew the figures")
+
+
+def busy_pct(seconds: float = 3.0) -> float:
+    """Share of all CPUs busy over `seconds`."""
+    def read():
+        f = [int(x) for x in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:]]
+        return sum(f[:8]), f[3] + f[4]
+    t0, i0 = read()
+    time.sleep(seconds)
+    t1, i1 = read()
+    return 100 * (1 - (i1 - i0) / max(t1 - t0, 1))
+
+
+def wait_for_quiet(limit: float = float(os.environ.get("BENCH_QUIET_PCT", 10))) -> float:
+    """Wait (up to 10 minutes) until other work on the machine stops."""
+    end = time.monotonic() + 600
+    while (busy := busy_pct()) > limit and time.monotonic() < end:
+        print(f"  waiting: machine {busy:.0f}% busy", flush=True)
+        time.sleep(10)
+    return busy
+
 
 def system_info() -> dict:
     def sh(cmd: str) -> str:
@@ -581,17 +632,26 @@ def main() -> None:
     ap.add_argument("--apps", default="supermd,obsidian")
     ap.add_argument("--supermd", default="/usr/bin/super-md")
     ap.add_argument("--obsidian", default="/usr/bin/obsidian")
+    ap.add_argument("--obsidian-latest", default="",
+                    help="a second Obsidian (the official tarball), measured in the same alternation")
     ap.add_argument("--obsidian-mode", default="preview", choices=["preview", "source"],
                     help="preview = Reading view (default), source = Live Preview editing")
     ap.add_argument("--work", default=str(Path.home() / ".local/share/supermd-bench/work"))
     ap.add_argument("--shots", default="", help="folder for one screenshot per app and note")
+    ap.add_argument("--commit", default="", help="commit of the Reze build, recorded in the results")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
     require_private_desktop()
+    require_mains()
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
     apps = {"supermd": SuperMD(work, args.supermd), "obsidian": Obsidian(work, args.obsidian, args.obsidian_mode)}
+    if args.obsidian_latest:
+        latest = Obsidian(work, args.obsidian_latest, args.obsidian_mode)
+        latest.name = "obsidian_latest"
+        apps[latest.name] = latest
+        args.apps += ",obsidian_latest"
     chosen = [apps[a] for a in args.apps.split(",")]
     notes = {}
     for spec in args.note:
@@ -602,6 +662,7 @@ def main() -> None:
     previous_ws = next(w["name"] for w in json.loads(sway("-t", "get_workspaces")) if w["focused"])
     result = {"system": system_info(),
               "versions": {a.name: a.version() for a in chosen},
+              "commit": args.commit,
               "settings": {"runs": args.runs, "obsidian_mode": args.obsidian_mode, "idle_s": IDLE_S, "scroll_s": SCROLL_S,
                            "settle_s": SETTLE_S, "scroll_hz": SCROLL_HZ, "change_frac": CHANGE_FRAC,
                            "paint_frac": PAINT_FRAC},
@@ -611,16 +672,17 @@ def main() -> None:
         for label, paths in notes.items():
             for app in chosen:  # warm-up: first start of each app and note, discarded
                 print(f"warm-up {app.name} {label}", flush=True)
-                run_with_retry(app, paths[app.name], None)
+                run_with_retry(app, paths.get(app.name, paths["obsidian"]), None)
             runs = {a.name: [] for a in chosen}
             for i in range(args.runs):
-                order = chosen if i % 2 == 0 else list(reversed(chosen))
+                require_mains()
+                order = chosen[i % len(chosen):] + chosen[:i % len(chosen)]
                 for app in order:  # alternate the order to spread system noise
                     shot = None
                     if args.shots and i == 0:
                         Path(args.shots).mkdir(parents=True, exist_ok=True)
                         shot = Path(args.shots) / f"{app.name}-{label}.png"
-                    r = run_with_retry(app, paths[app.name], shot)
+                    r = run_with_retry(app, paths.get(app.name, paths["obsidian"]), shot)
                     print(f"{label} run {i + 1} {app.name}: "
                           + json.dumps({k: v for k, v in r.items() if k != "processes"}),
                           flush=True)

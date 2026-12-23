@@ -2,8 +2,9 @@
 """Reze vs Obsidian on one phone: cold start, memory, scroll CPU and frames.
 
 Before running, open the same note in both apps, in their reading view, so each
-restores it on launch. Usage: ANDROID_SERIAL=... python3 bench_android.py [runs]
-Obsidian's page lives in a separate WebView process, which is counted here."""
+restores it on launch. Usage:
+ANDROID_SERIAL=... python3 bench_android.py [runs] [--out FILE] [--commit HASH]
+One warm-up run per app is discarded. Obsidian's page lives in a separate WebView process, which is counted here."""
 import json, os, re, statistics, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -25,12 +26,24 @@ def pids(package, others):
     return [p for p, n in processes().items()
             if n == package or n.startswith(package + ":") or ("sandboxed_process" in n and "webview" in n and p not in others)]
 
-def pss_mb(ids):
-    total = 0
+def memory_mb(ids):
+    """(total PSS, its graphics part) from meminfo's App Summary, in MB."""
+    total = graphics = 0
     for p in ids:
-        found = re.search(r"TOTAL PSS:\s+(\d+)", sh(f"dumpsys meminfo {p}"))
+        report = sh(f"dumpsys meminfo {p}")
+        found = re.search(r"TOTAL PSS:\s+(\d+)", report)
         total += int(found.group(1)) if found else 0
-    return total / 1024
+        found = re.search(r"^\s*Graphics:\s+(\d+)", report, re.M)
+        graphics += int(found.group(1)) if found else 0
+    return total / 1024, graphics / 1024
+
+def switches(ids):
+    out = sh("cat " + " ".join(f"/proc/{p}/task/*/status" for p in ids) + " 2>/dev/null")
+    return sum(int(v) for v in re.findall(r"ctxt_switches:\s+(\d+)", out))
+
+def size():
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    return w, h
 
 def ticks(ids):
     total = 0
@@ -68,17 +81,23 @@ def run(name, work):
     time.sleep(6)
     focused(package)
     own = pids(package, others)
+    total, graphics = memory_mb(own)
     row = {"first_frame_ms": int(re.search(r"TotalTime: (\d+)", started).group(1)), "content_s": shown_after(video),
-           "processes": len(own), "pss_mb": round(pss_mb(own))}
-    c0, t0 = ticks(own), time.monotonic()
-    time.sleep(10)
-    row["idle_cpu_pct"] = round((ticks(own) - c0) / (time.monotonic() - t0), 1)
+           "processes": len(own), "pss_mb": round(total), "graphics_mb": round(graphics, 1),
+           "pss_without_graphics_mb": round(total - graphics)}
+    c0, s0, t0 = ticks(own), switches(own), time.monotonic()
+    time.sleep(30)
+    span = time.monotonic() - t0
+    row["idle_cpu_pct"] = round((ticks(own) - c0) / span, 2)
+    row["idle_wakeups_s"] = round((switches(own) - s0) / span, 1)
     sh(f"dumpsys gfxinfo {package} reset")
     c0, t0 = ticks(own), time.monotonic()
-    for start, end in ((1900, 700), (700, 1900)):
+    w, h = size()
+    x, low, high = w // 2, h * 19 // 24, h * 7 // 24
+    for start, end in ((low, high), (high, low)):
         for _ in range(6):
             focused(package)
-            sh(f"input swipe 540 {start} 540 {end} 180; sleep 0.6; input swipe 540 {start} 540 {end} 180; sleep 0.6")
+            sh(f"input swipe {x} {start} {x} {end} 180; sleep 0.6; input swipe {x} {start} {x} {end} 180; sleep 0.6")
     own = pids(package, others)
     row["scroll_cpu_pct"] = round((ticks(own) - c0) / (time.monotonic() - t0), 1)
     gfx = sh(f"dumpsys gfxinfo {package}")
@@ -86,17 +105,36 @@ def run(name, work):
                          ("frame_p99_ms", r"99th percentile: (\d+)ms"), ("frames", r"Total frames rendered: (\d+)")):
         found = re.search(pattern, gfx)
         row[key] = float(found.group(1)) if found else None
-    row["pss_after_scroll_mb"] = round(pss_mb(own))
+    total, graphics = memory_mb(own)
+    row["pss_after_scroll_mb"] = round(total)
+    row["graphics_after_scroll_mb"] = round(graphics, 1)
     return row
 
+def option(name, default):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+
+def version(package):
+    found = re.search(r"versionName=(\S+)", sh(f"dumpsys package {package}"))
+    return found.group(1) if found else "unknown"
+
 with tempfile.TemporaryDirectory() as work:
-    rows = {name: [] for name in APPS}
-    saved = Path(__file__).resolve().parents[1] / "results" / time.strftime("%Y-%m-%d-%H%M-android-vs-obsidian.json")
-    for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 3):
+    runs = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 5
+    saved = Path(option("--out", Path(__file__).resolve().parents[1] / "results"
+                        / time.strftime("%Y-%m-%d-%H%M-android-vs-obsidian.json")))
+    result = {"device": sh("getprop ro.product.model").strip(), "android": sh("getprop ro.build.version.release").strip(),
+              "abi": sh("getprop ro.product.cpu.abi").strip(), "screen": "x".join(map(str, size())),
+              "ram_kb": int(re.search(r"MemTotal:\s+(\d+)", sh("cat /proc/meminfo")).group(1)),
+              "renderer": sh("dumpsys SurfaceFlinger | grep -m1 GLES").strip(),
+              "versions": {name: version(package) for name, package in APPS.items()},
+              "commit": option("--commit", ""), "runs": {name: [] for name in APPS}}
+    for name in APPS:
+        run(name, work)  # warm-up, discarded
+    for i in range(runs):
         for name in (list(APPS) if i % 2 == 0 else list(APPS)[::-1]):
-            rows[name].append(run(name, work))
-            print(name, json.dumps(rows[name][-1]), flush=True)
-            saved.write_text(json.dumps({"device": sh("getprop ro.product.model").strip(), "runs": rows}, indent=1))
-    for name, r in rows.items():
-        print("MEDIAN", name, json.dumps({k: statistics.median(x[k] for x in r if x[k] is not None) for k in r[0]}))
+            result["runs"][name].append(run(name, work))
+            print(name, json.dumps(result["runs"][name][-1]), flush=True)
+            saved.write_text(json.dumps(result, indent=1))
+    for name, rows in result["runs"].items():
+        print("MEDIAN", name, json.dumps({k: statistics.median(x[k] for x in rows if x[k] is not None)
+                                          for k in rows[0] if any(x[k] is not None for x in rows)}))
     sh("input keyevent HOME")
