@@ -409,7 +409,7 @@ internal fun validateAgentSavePrecheck(
     // The custom theme when one is chosen, else the chosen multicolour palette's (as Linux).
     val custom=remember(state.customTheme,state.accent){activeThemeDocument(state.customTheme,state.accent,context.assets)}
     val colors = remember(context,dark,theme,state.accent,custom) {
-        var base = when { Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context); else -> seedScheme(Hct.of(seedOf(DEFAULT_SEED)!!), dark) }
+        var base = systemColors(context, dark)
         val accent=themeAccent(custom,state.accent)
         base=accentColors(base,accent,dark)
         // Material 3 TonalSpot as on Linux: calm near-neutral pages, the hue in the primary roles.
@@ -2882,7 +2882,7 @@ internal fun OpenNotesGlyph() {
                     val primary = MaterialTheme.colorScheme.primary
                     Text(stringResource(R.string.theme_color), style = MaterialTheme.typography.titleSmall)
                     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-                    val systemPair = if (Build.VERSION.SDK_INT >= 31) (if (dark) dynamicDarkColorScheme(activity) else dynamicLightColorScheme(activity)).let { it.primary to it.primaryContainer } else null
+                    val systemPair = systemColors(activity, dark).let { it.primary to it.primaryContainer }
                     ThemeSwatchRow(state.accent, dark, state.motion, systemPair) { swatch ->
                         if (swatch.kind == SwatchKind.Cat && state.accent != swatch.id) meow(activity)
                         if (swatch.kind == SwatchKind.Custom) { if (seedOf(state.accent) == null) model.appearance(accent = seedNear(primary)) } else model.appearance(accent = swatch.id)
