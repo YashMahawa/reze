@@ -20,6 +20,219 @@ pub struct ReadFind {
     pub ranges: Vec<Range<usize>>,
     pub current: Option<usize>,
     pub loose: bool,
+    /// The matches (by index) in steps a deck is not showing: their range
+    /// is empty, at the place the step comes in the deck's text.
+    pub turns: Vec<(usize, Turn)>,
+}
+
+/// The `nth` match of step `step` of deck `deck`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turn {
+    pub deck: usize,
+    pub step: usize,
+    pub nth: usize,
+}
+
+/// Any way of finding, as `matches_with` takes it.
+pub type Finder = std::rc::Rc<dyn Fn(&str) -> Vec<Range<usize>>>;
+
+/// How this search finds in a text: close matches when it fell back to
+/// them, else the term, else the term as pasted text.
+pub fn finder(term: &str, options: crate::find::Options, loose: bool) -> Option<Finder> {
+    if term.is_empty() {
+        return None;
+    }
+    if loose {
+        let close = crate::find::loose_ranges(term);
+        return Some(std::rc::Rc::new(move |text: &str| close(text).into_iter().map(|(start, end)| start..end).collect()));
+    }
+    let regex = crate::find::find_regex(term, options).ok()?;
+    let pasted = pasted_regex(term, options);
+    Some(std::rc::Rc::new(move |text: &str| {
+        let all = |regex: &regex::Regex| regex.find_iter(text).filter(|found| !found.is_empty()).map(|found| found.range()).collect::<Vec<_>>();
+        let found = all(&regex);
+        match &pasted {
+            Some(pasted) if found.is_empty() => all(pasted),
+            _ => found,
+        }
+    }))
+}
+
+/// A deck on the page: its number, the step shown, that step's text and the
+/// place of its controls, and every step's Markdown.
+struct Deck<'a> {
+    number: usize,
+    current: usize,
+    text: Range<usize>,
+    steps: &'a [String],
+}
+
+fn decks(page: &Page) -> impl Iterator<Item = Deck<'_>> {
+    page.items.iter().enumerate().filter_map(|(index, item)| {
+        let ItemKind::StepNav(nav) = &item.kind else { return None };
+        // The controls' unseen rule lies between the slide and them.
+        let first = page.items.get(index.checked_sub(nav.slide_items + 1)?)?;
+        Some(Deck { number: nav.deck, current: nav.current, text: first.source.start..item.source.start, steps: &nav.steps })
+    })
+}
+
+/// `ranges` with an entry for each match in the steps the decks hide, in
+/// reading order, and which entries those are.
+pub fn with_hidden(page: &Page, find: &dyn Fn(&str) -> Vec<Range<usize>>, ranges: Vec<Range<usize>>) -> (Vec<Range<usize>>, Vec<(usize, Turn)>) {
+    let mut hidden = Vec::new();
+    for deck in decks(page) {
+        for (step, source) in deck.steps.iter().enumerate().filter(|(step, _)| *step != deck.current) {
+            let at = if step < deck.current { deck.text.start } else { deck.text.end };
+            let count = find(&smd_document::shown_text(source)).iter().filter(|found| !found.is_empty()).count().min(1_000);
+            hidden.extend((0..count).map(|nth| (at, Turn { deck: deck.number, step, nth })));
+        }
+    }
+    if hidden.is_empty() {
+        return (ranges, Vec::new());
+    }
+    hidden.sort_by_key(|(at, turn)| (*at, turn.deck, turn.step, turn.nth));
+    let mut out = Vec::with_capacity(ranges.len() + hidden.len());
+    let mut turns = Vec::with_capacity(hidden.len());
+    let mut shown = ranges.into_iter().peekable();
+    for (at, turn) in hidden {
+        while shown.peek().is_some_and(|range| range.start < at) {
+            out.extend(shown.next());
+        }
+        turns.push((out.len(), turn));
+        out.push(at..at);
+    }
+    out.extend(shown);
+    (out, turns)
+}
+
+/// The match to show once `turn`'s step is on the page: its `nth` in that
+/// step (the last there is, else the next after it).
+pub fn landed(page: &Page, ranges: &[Range<usize>], turn: Turn) -> Option<Option<usize>> {
+    let deck = decks(page).find(|deck| deck.number == turn.deck && deck.current == turn.step)?;
+    let inside: Vec<usize> = (0..ranges.len()).filter(|&index| !ranges[index].is_empty() && deck.text.contains(&ranges[index].start)).collect();
+    Some(inside.get(turn.nth).or(inside.last()).copied().or_else(|| first_from(ranges, deck.text.end)))
+}
+
+/// Where each match shows in an SVG's words, as fractions of its size:
+/// left, top, width, height.
+pub fn word_rects(svg: &str, find: &dyn Fn(&str) -> Vec<Range<usize>>) -> Vec<[f32; 4]> {
+    let mut out = Vec::new();
+    if svg.len() <= 1_000_000 && svg.contains("<text") {
+        if let Some(tree) = crate::render_cache::parse(svg) {
+            let size = (tree.size().width(), tree.size().height());
+            group_rects(tree.root(), size, find, &mut out);
+        }
+    }
+    out
+}
+
+fn group_rects(group: &resvg::usvg::Group, size: (f32, f32), find: &dyn Fn(&str) -> Vec<Range<usize>>, out: &mut Vec<[f32; 4]>) {
+    for node in group.children() {
+        match node {
+            resvg::usvg::Node::Group(group) => group_rects(group, size, find, out),
+            resvg::usvg::Node::Text(text) => text_rects(text, size, find, out),
+            _ => {}
+        }
+    }
+}
+
+fn text_rects(text: &resvg::usvg::Text, size: (f32, f32), find: &dyn Fn(&str) -> Vec<Range<usize>>, out: &mut Vec<[f32; 4]>) {
+    // The glyphs by line: each one's text, left, baseline and size.
+    let mut lines: Vec<Vec<(&str, f32, f32, f32)>> = Vec::new();
+    for span in text.layouted().iter().filter(|span| span.visible) {
+        for glyph in &span.positioned_glyphs {
+            let origin = glyph.transform();
+            let glyph = (glyph.text.as_str(), origin.tx, origin.ty, glyph.font_size());
+            match lines.last_mut() {
+                Some(line) if line.last().is_some_and(|last| (last.2 - glyph.2).abs() < 0.5 * glyph.3 && glyph.1 >= last.1) => line.push(glyph),
+                _ => lines.push(vec![glyph]),
+            }
+        }
+    }
+    let right = text.bounding_box().right();
+    let widest = lines.iter().filter_map(|line| line.last()).map(|last| last.1).fold(f32::NEG_INFINITY, f32::max);
+    let to = text.abs_transform();
+    for line in &lines {
+        let words: String = line.iter().map(|glyph| glyph.0).collect();
+        for found in find(&words).into_iter().filter(|found| !found.is_empty()) {
+            let mut at = 0;
+            let (mut first, mut last) = (None, 0);
+            for (index, glyph) in line.iter().enumerate() {
+                let end = at + glyph.0.len();
+                if end > found.start && at < found.end {
+                    first.get_or_insert(index);
+                    last = index;
+                }
+                at = end;
+            }
+            let Some(first) = first else { continue };
+            let (_, left, baseline, em) = line[first];
+            let end = line.get(last + 1).map(|next| next.1).unwrap_or_else(|| {
+                let glyph = line[last];
+                // Only the longest line ends where the text's box does.
+                if glyph.1 >= widest { right } else { glyph.1 + 0.6 * glyph.3 }
+            });
+            let corners = [(left, baseline - 0.8 * em), (end, baseline - 0.8 * em), (left, baseline + 0.22 * em), (end, baseline + 0.22 * em)]
+                .map(|(x, y)| (to.sx * x + to.kx * y + to.tx, to.ky * x + to.sy * y + to.ty));
+            let min = corners.iter().fold((f32::INFINITY, f32::INFINITY), |a, b| (a.0.min(b.0), a.1.min(b.1)));
+            let max = corners.iter().fold((f32::NEG_INFINITY, f32::NEG_INFINITY), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+            out.push([min.0 / size.0, min.1 / size.1, (max.0 - min.0) / size.0, (max.1 - min.1) / size.1]);
+        }
+    }
+}
+
+/// Word places found in pictures, by SVG, for the search's life.
+pub type Places = std::cell::RefCell<std::collections::HashMap<u64, std::rc::Rc<[[f32; 4]]>>>;
+
+/// The matching words of item `index`'s picture, found once a search.
+fn rects_of(find: &Finder, places: &Places, page: &Page, index: usize) -> std::rc::Rc<[[f32; 4]]> {
+    let svg = page.items.get(index).and_then(|item| match &item.kind {
+        ItemKind::Figure { view: Some(view), .. } => view.svg.as_ref(),
+        _ => None,
+    });
+    let Some(svg) = svg else { return Vec::new().into() };
+    places.borrow_mut().entry(svg.id).or_insert_with(|| word_rects(&svg.text, &**find).into()).clone()
+}
+
+/// Wash the matching words of figure `index`; whether it showed any.
+fn paint_words(color: Hsla, find: &Finder, places: &Places, page: &Page, layout: &PageLayout, index: usize, origin: Point<Pixels>, window: &mut Window) -> bool {
+    let (Some(item), Some(placed)) = (page.items.get(index), layout.items.get(index)) else { return false };
+    let (ItemKind::Figure { .. }, Placed::Figure { width, height }) = (&item.kind, &placed.placed) else { return false };
+    let rects = rects_of(find, places, page, index);
+    if rects.is_empty() {
+        return false;
+    }
+    // The words stay readable under the wash.
+    let color = Hsla { a: color.a.min(0.4), ..color };
+    let left = layout.figure_x(index, *width);
+    let column = Bounds::new(point(origin.x + px(placed.x), origin.y + px(placed.y)), size(px(placed.width), px(*height)));
+    let mask = (placed.overflow() > 0.0).then_some(gpui::ContentMask { bounds: column });
+    window.with_content_mask(mask, |window| {
+        for [x, y, w, h] in rects.iter() {
+            let at = point(origin.x + px(left + x * width), origin.y + px(placed.y + y * height));
+            window.paint_quad(gpui::fill(Bounds::new(at, size(px(w * width), px(h * height))), color).corner_radii(px(3.0)));
+        }
+    });
+    true
+}
+
+/// Live's pictures (a diagram standing for its Markdown): the words found
+/// in one whose source holds a match.
+pub fn paint_live(ranges: &[Range<usize>], current: Option<usize>, loose: bool, find: &Finder, places: &Places, page: &Page, layout: &PageLayout, origin: Point<Pixels>, bounds: Bounds<Pixels>, palette: &Palette, window: &mut Window) {
+    let top = f32::from(bounds.top() - origin.y);
+    for index in layout.visible_items(top, top + f32::from(bounds.size.height)) {
+        let Some(item) = page.items.get(index) else { break };
+        if !matches!(item.kind, ItemKind::Figure { .. }) {
+            continue;
+        }
+        let first = ranges.partition_point(|range| range.end <= item.source.start);
+        let inside = ranges[first..].iter().take_while(|range| range.start < item.source.end).count();
+        if inside == 0 {
+            continue;
+        }
+        let shown = current.is_some_and(|current| (first..first + inside).contains(&current));
+        paint_words(wash(palette, shown, loose), find, places, page, layout, index, origin, window);
+    }
 }
 
 impl ReadFind {
@@ -320,7 +533,7 @@ pub fn reveal_scroll(scroll: f32, view: f32, top: f32, bottom: f32) -> Option<f3
 
 /// Wash the matches in sight under Read's text, the shown one stronger,
 /// as the editor's.
-pub fn paint(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pixels>, bounds: Bounds<Pixels>, palette: &Palette, window: &mut Window) {
+pub fn paint(find: &ReadFind, finder: Option<&Finder>, places: &Places, page: &Page, layout: &PageLayout, origin: Point<Pixels>, bounds: Bounds<Pixels>, palette: &Palette, window: &mut Window) {
     if find.ranges.is_empty() {
         return;
     }
@@ -336,8 +549,14 @@ pub fn paint(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pi
             break;
         }
         let color = wash(palette, Some(index) == find.current, find.loose);
-        for (x, y, w, h) in layout.range_rects_in(page, range.clone(), shown.clone()) {
-            window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
+        for item in shown.clone() {
+            // A picture whose words get marked is not washed whole.
+            if finder.is_some_and(|finder| !rects_of(finder, places, page, item).is_empty()) {
+                continue;
+            }
+            for (x, y, w, h) in layout.range_rects_in(page, range.clone(), item..item + 1) {
+                window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
+            }
         }
     }
 }
@@ -365,7 +584,7 @@ pub fn covering(ranges: &[Range<usize>], source: &Range<usize>) -> Option<usize>
 /// Over Read's page: the cell holding the shown match marked, as GTK's
 /// `.cell-match` (an accent ring, a light accent wash); found pictures
 /// outlined, the shown one in a 3 px accent ring as GTK's `set_found`.
-pub fn paint_over(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Point<Pixels>, bounds: Bounds<Pixels>, palette: &Palette, window: &mut Window) {
+pub fn paint_over(find: &ReadFind, finder: Option<&Finder>, places: &Places, page: &Page, layout: &PageLayout, origin: Point<Pixels>, bounds: Bounds<Pixels>, palette: &Palette, window: &mut Window) {
     if find.ranges.is_empty() {
         return;
     }
@@ -379,6 +598,12 @@ pub fn paint_over(find: &ReadFind, page: &Page, layout: &PageLayout, origin: Poi
         let (Some(item), Some(placed)) = (page.items.get(index), layout.items.get(index)) else { break };
         let (ItemKind::Figure { frame, .. }, Placed::Figure { width, height }) = (&item.kind, &placed.placed) else { continue };
         let Some(found) = covering(&find.ranges, &item.source) else { continue };
+        // Its words marked where they can be; else (paths for letters, a
+        // title or file name) the whole picture ringed.
+        let color = wash(palette, Some(found) == find.current, find.loose);
+        if finder.is_some_and(|finder| paint_words(color, finder, places, page, layout, index, origin, window)) {
+            continue;
+        }
         // Divergence: GTK rings only the shown picture; the others found
         // get a quieter ring, as the text's other matches get a wash.
         let (ring, color) = if Some(found) == find.current { (3.0, palette.primary) } else { (2.0, Palette::alpha(palette.primary, 0.45)) };

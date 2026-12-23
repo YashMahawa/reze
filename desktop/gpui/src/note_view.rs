@@ -501,6 +501,8 @@ pub struct NoteView {
     /// Ctrl or Cmd, from the key events: a streamed or bridged pointer can
     /// send scroll events that carry no modifiers while the key is held.
     zoom_key: bool,
+    /// A new search wants its deck turned, at the next frame.
+    want_turn: bool,
     /// Forgets `zoom_key` when focus leaves: the release goes elsewhere.
     zoom_blur: Option<gpui::Subscription>,
     /// How much of the page's top the floating Find bar covers: a match is
@@ -591,6 +593,11 @@ pub struct FindState {
     read_for: Option<BuildKey>,
     /// Words Read's pictures show, by SVG, while the bar is open.
     words: crate::read_find::Words,
+    /// Where the matching words lie in pictures.
+    places: crate::read_find::Places,
+    finder: Option<crate::read_find::Finder>,
+    /// A match in a hidden step, waiting for its deck to turn there.
+    turning: Option<crate::read_find::Turn>,
 }
 
 /// Caret toggles before it stops blinking: ten seconds at 530 ms.
@@ -682,6 +689,7 @@ impl NoteView {
             preview_zoom: None,
             wheel_settle: None,
             zoom_key: false,
+            want_turn: false,
             zoom_blur: None,
             find_cover: 0.0,
             zoom_glide: None,
@@ -2211,6 +2219,10 @@ impl NoteView {
         state.loose = found.loose;
         state.invalid = found.invalid;
         state.read_for = None;
+        state.places.borrow_mut().clear();
+        state.finder = crate::read_find::finder(&state.term, state.options, found.loose);
+        state.turning = None;
+        state.read.turns.clear();
         self.refresh_read_find();
     }
 
@@ -2235,8 +2247,18 @@ impl NoteView {
         if pane.built.is_none() || state.read_for == pane.built {
             return false;
         }
+        // A new search, not the same one in a page that changed.
+        let fresh = state.read_for.is_none();
         state.read_for = pane.built.clone();
         let (ranges, loose) = crate::read_find::search(&pane.page, &state.term, state.options, &mut state.words);
+        // Nothing shown: a hidden step may still hold it.
+        let finder = crate::read_find::finder(&state.term, state.options, loose);
+        let (ranges, turns) = match &finder {
+            Some(finder) => crate::read_find::with_hidden(&pane.page, &**finder, ranges),
+            None => (ranges, Vec::new()),
+        };
+        state.finder = finder;
+        state.places.borrow_mut().clear();
         let height = f32::from(pane.viewport.size.height);
         let span = crate::read_find::shown_span(&pane.page, &pane.layout, pane.scroll - TOP_PAD, pane.scroll - TOP_PAD + height);
         let from = match (state.read.current_range(), span) {
@@ -2246,9 +2268,23 @@ impl NoteView {
         };
         // The same matches (a picture or formula landed): the shown one
         // stays, even while the view is still on its way to it.
-        let current = if ranges == state.read.ranges { state.read.current } else { crate::read_find::first_from(&ranges, from) };
+        let mut current = if ranges == state.read.ranges { state.read.current } else { crate::read_find::first_from(&ranges, from) };
+        let mut landed = false;
+        if let Some(turn) = state.turning {
+            if let Some(found) = crate::read_find::landed(&pane.page, &ranges, turn) {
+                current = found;
+                state.turning = None;
+                landed = true;
+            }
+        }
         let changed = ranges != state.read.ranges || current != state.read.current || loose != state.read.loose;
-        state.read = crate::read_find::ReadFind { ranges, current, loose };
+        state.read = crate::read_find::ReadFind { ranges, current, loose, turns };
+        if landed {
+            self.reveal_read_match();
+        } else if fresh {
+            // The first match of a new search may be in a hidden step.
+            self.want_turn = true;
+        }
         changed
     }
 
@@ -2271,6 +2307,15 @@ impl NoteView {
         }
     }
 
+    /// Turn a deck to the shown match, when it is in a step not shown.
+    fn turn_to_match(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.find.as_mut() else { return };
+        let Some(current) = state.read.current else { return };
+        let Some(turn) = state.read.turns.iter().find(|(index, _)| *index == current).map(|(_, turn)| *turn) else { return };
+        state.turning = Some(turn);
+        self.turn(turn.deck, turn.step, cx);
+    }
+
     pub fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
         self.finish_find();
         if let Some(state) = self.find.as_mut() {
@@ -2282,6 +2327,7 @@ impl NoteView {
             let Some(state) = self.find.as_mut() else { return };
             let Some(next) = crate::read_find::step(state.read.ranges.len(), state.read.current, forward) else { return };
             state.read.current = Some(next);
+            self.turn_to_match(cx);
             self.reveal_read_match();
             cx.notify();
             return;
@@ -4641,6 +4687,9 @@ pub const TOP_PAD: f32 = 36.0;
 
 impl Render for NoteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.want_turn) {
+            self.turn_to_match(cx);
+        }
         if self.zoom_blur.is_none() {
             let focus = self.focus.clone();
             self.zoom_blur = Some(cx.on_focus_out(&focus, window, |view, _, _, _| view.zoom_key = false));
@@ -5057,6 +5106,10 @@ impl Element for PageElement {
             if kind == PaneKind::Reader && view.refresh_read_find() {
                 window.request_animation_frame();
             }
+            if kind == PaneKind::Reader && view.want_turn {
+                // Turned at the next render, which can notify.
+                window.request_animation_frame();
+            }
             let (column, zoomed_limit) = if preview.is_some() {
                 zoom_geometry(pane_width, share, settled, magnify(view.shown_zoom()), refit)
             } else { (column, limit) };
@@ -5199,22 +5252,6 @@ impl Element for PageElement {
             // The items on screen: all that marks need to look at.
             let top = f32::from(bounds.top() - origin.y);
             let shown = layout.visible_items(top, top + f32::from(bounds.size.height));
-            // Find matches under the text: Read's in its own text.
-            if kind == PaneKind::Reader && view.visible_mode() == Mode::Read && pane.preview.is_none() {
-                if let Some(find) = &view.find {
-                    crate::read_find::paint(&find.read, page, layout, origin, bounds, palette, window);
-                }
-            }
-            if kind == PaneKind::Editor {
-                if let Some(find) = &view.find {
-                    for (index, range) in find.ranges.iter().enumerate() {
-                        let color = crate::read_find::wash(palette, Some(index) == find.current, find.loose);
-                        for (x, y, w, h) in layout.range_rects_in(page, range.clone(), shown.clone()) {
-                            window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
-                        }
-                    }
-                }
-            }
             // GTK's active-line wash in Source, across the whole pane.
             if kind == PaneKind::Editor && view.visible_mode() != Mode::Live && view.caret_shown && view.selection.is_empty() && pane.preview.is_none() {
                 let caret = view.caret();
@@ -5265,7 +5302,23 @@ impl Element for PageElement {
                 on_accent: palette.on_primary,
             };
             let wide = crate::page::WideLook { paper: palette.surface, accent: palette.primary, indicator, code };
-            crate::page::paint(page, layout, origin, bounds, window, cx, &wide, |index| {
+            // Find matches, over the cards and under the text: Read's in
+            // its own text.
+            let marks = |window: &mut Window| {
+                let Some(find) = &view.find else { return };
+                if kind == PaneKind::Reader && view.visible_mode() == Mode::Read {
+                    crate::read_find::paint(&find.read, find.finder.as_ref(), &find.places, page, layout, origin, bounds, palette, window);
+                }
+                if kind == PaneKind::Editor {
+                    for (index, range) in find.ranges.iter().enumerate() {
+                        let color = crate::read_find::wash(palette, Some(index) == find.current, find.loose);
+                        for (x, y, w, h) in layout.range_rects_in(page, range.clone(), shown.clone()) {
+                            window.paint_quad(gpui::fill(Bounds::new(point(origin.x + px(x), origin.y + px(y)), size(px(w), px(h))), color).corner_radii(px(3.0)));
+                        }
+                    }
+                }
+            };
+            crate::page::paint(page, layout, origin, bounds, window, cx, &wide, marks, |index| {
                 // A drag lays out only a slice. Reuse its sharp pixels without
                 // launching new raster jobs or confusing local and page indices.
                 let Some(preview) = &pane.preview else {
@@ -5283,9 +5336,11 @@ impl Element for PageElement {
             crate::gif::pump(window, cx);
             crate::stand_in::pump(kind as u8, window, cx);
             // Read's shown match: its table cell (and picture) marked.
-            if kind == PaneKind::Reader && view.visible_mode() == Mode::Read && pane.preview.is_none() {
-                if let Some(find) = &view.find {
-                    crate::read_find::paint_over(&find.read, page, layout, origin, bounds, palette, window);
+            if let Some(find) = &view.find {
+                if kind == PaneKind::Reader && view.visible_mode() == Mode::Read {
+                    crate::read_find::paint_over(&find.read, find.finder.as_ref(), &find.places, page, layout, origin, bounds, palette, window);
+                } else if let (PaneKind::Editor, Mode::Live, Some(finder)) = (kind, view.visible_mode(), &find.finder) {
+                    crate::read_find::paint_live(&find.ranges, find.current, find.loose, finder, &find.places, page, layout, origin, bounds, palette, window);
                 }
             }
             // The picture or table under the pointer shows its Copy button at its

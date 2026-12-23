@@ -119,6 +119,8 @@ pub struct StepNav {
     pub next: SharedString,
     /// Each step's dot tooltip ("Step 2: label"), when the deck has dots.
     pub names: Vec<SharedString>,
+    /// Each step's label and Markdown, for Find in the hidden ones.
+    pub steps: std::sync::Arc<[String]>,
     pub font_size: f32,
     pub primary: Hsla,
     pub muted: Hsla,
@@ -1762,7 +1764,7 @@ impl PageLayout {
 /// column, with `wide`'s edge fades and indicator.
 #[allow(clippy::too_many_arguments)]
 pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: Bounds<Pixels>,
-    window: &mut Window, cx: &mut App, wide: &WideLook, detail: impl Fn(usize) -> Option<&'a crate::crisp::Sharp>) {
+    window: &mut Window, cx: &mut App, wide: &WideLook, marks: impl FnOnce(&mut Window), detail: impl Fn(usize) -> Option<&'a crate::crisp::Sharp>) {
     let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
     // A wide block's window: its column, content and indicator room.
     let window_of = |placed: &PlacedItem| Bounds::new(at(placed.x, placed.y), size(px(placed.width), px(placed.height)));
@@ -1819,6 +1821,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             }
         }
     }
+    marks(window);
     // Painted after everything, over the text below its button.
     let mut code_tip: Option<(SharedString, Bounds<Pixels>)> = None;
     for index in layout.visible_items(f32::from(clip.top() - origin.y) - 12.0, f32::from(clip.bottom() - origin.y)) {

@@ -1645,6 +1645,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         .collect();
     let nav = crate::page::StepNav {
         names,
+        steps: if builder.cx.preloading { Vec::new().into() } else { deck.steps.iter().map(|step| format!("{}\n\n{}", step.label, step.body)).collect::<Vec<_>>().into() },
         body_items,
         slide_items,
         deck: number,

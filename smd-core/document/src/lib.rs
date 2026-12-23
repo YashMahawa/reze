@@ -755,6 +755,21 @@ pub fn is_line_break(html: &str) -> bool {
     rest.is_empty() && tag.ends_with('>')
 }
 
+/// The words `source` shows once rendered, a line a block: what Find looks
+/// through in text that is not on the page (a step deck's hidden steps).
+pub fn shown_text(source: &str) -> String {
+    let mut out = String::new();
+    for event in Parser::new_ext(source, markdown_options()) {
+        match event {
+            Event::Text(text) | Event::Code(text) | Event::InlineMath(text) | Event::DisplayMath(text) => out.push_str(&text),
+            Event::SoftBreak => out.push(' '),
+            Event::HardBreak | Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::TableCell | TagEnd::CodeBlock) => out.push('\n'),
+            _ => {}
+        }
+    }
+    out
+}
+
 fn markdown_options() -> Options {
     Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
