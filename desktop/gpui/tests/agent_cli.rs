@@ -219,7 +219,7 @@ fn live_tabs_over_the_bridge() {
         home.run(&all)
     };
     let (_, listed) = live(&["list"]);
-    let tab = listed["result"]["tabs"][0]["id"].as_str().unwrap().to_owned();
+    let tab = listed["result"]["tabs"][0]["id"].as_str().unwrap_or_else(|| panic!("{listed}")).to_owned();
     assert_eq!((tab.as_str(), &listed["result"]["tabs"][0]["format"]), ("s1:w:7", &json!("reze")));
     let (_, read) = live(&["read", &tab]);
     let revision = read["result"]["revision"].as_str().unwrap().to_owned();
