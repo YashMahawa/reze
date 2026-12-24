@@ -681,6 +681,34 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_drawing_in_a_card_is_under_the_pointer_wherever_it_stands(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, _| {
+            for (wide, presenting) in [(480, false), (1100, false), (480, true), (1100, true)] {
+                let pages = steps(&trees(wide), 1.0, presenting);
+                let pane = if presenting { (1920.0, 1080.0) } else { (1808.0, 904.0) };
+                let column = if presenting { 1766.0 } else { 1555.0 };
+                let plan = plan_deck(&pages.iter().collect::<Vec<_>>(), Room { pane, column, presenting }, window);
+                let mut page = pages[0].clone();
+                page.decks.insert(0, plan);
+                page.refit();
+                let layout = page.layout(column, window);
+                let index = page.items.iter().position(|item| matches!(item.kind, ItemKind::Figure { .. })).unwrap();
+                let item = &layout.items[index];
+                let middle = point(item.x + item.width / 2.0, item.y + item.height / 2.0);
+                assert_eq!(layout.figure_index_at(&page, middle), Some(index), "{wide} {presenting} {plan:?}");
+                assert!(layout.figure_at(&page, middle).is_some());
+                // Its Copy button is on it, so reaching it keeps it.
+                let (x, y, side) = layout.figure_copy_rect(&page, index).expect("a Copy button");
+                assert_eq!(layout.figure_index_at(&page, point(x + side / 2.0, y + side / 2.0)), Some(index), "{wide} {presenting}");
+                // The words are not the drawing.
+                let words = layout.items.iter().zip(&page.items).rev().find(|(_, item)| matches!(item.kind, ItemKind::Text(_))).unwrap().0;
+                assert_eq!(layout.figure_index_at(&page, point(words.x + 5.0, words.y + words.height / 2.0)), None);
+            }
+        });
+    }
+
+    #[gpui::test]
     fn a_presented_deck_stands_whole_in_the_middle_of_the_screen(cx: &mut TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|window, _| {

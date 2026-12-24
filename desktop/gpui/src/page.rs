@@ -1743,8 +1743,8 @@ impl PageLayout {
             link.starts_with(crate::read::DETAILS_LINK).then(|| (link, self.items[index].y + top + title.height))
         };
         let card = self.cards.iter().rev().find(|&&(_, x, y, w, h)| at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h);
-        if let Some(&(card, _, y, _, h)) = card.filter(|(card, ..)| matches!(page.cards[*card].kind, CardKind::Callout { .. })) {
-            let first = self.items.partition_point(|item| item.y < y);
+        if let Some(&(card, x, y, w, h)) = card.filter(|(card, ..)| matches!(page.cards[*card].kind, CardKind::Callout { .. })) {
+            let first = self.first_on(x, y, w);
             if let Some((link, bottom)) = header(first).filter(|_| page.items[first].card == Some(card)) {
                 // Folded, nothing but the title is in the box.
                 let alone = page.items.get(first + 1).is_none_or(|next| next.card.is_none_or(|inner| {
@@ -1831,14 +1831,23 @@ impl PageLayout {
         Some((view.clone(), image))
     }
 
+    /// The first item on a card's box. Columns side by side are not in the
+    /// order of their tops.
+    fn first_on(&self, x: f32, y: f32, w: f32) -> usize {
+        if !self.slide { return self.items.partition_point(|item| item.y < y); }
+        let on = |item: &&PlacedItem| item.y >= y && item.x >= x && item.x <= x + w;
+        let top = self.items.iter().filter(on).map(|item| item.y).fold(f32::MAX, f32::min);
+        self.items.iter().position(|item| on(&item) && item.y == top).unwrap_or(self.items.len())
+    }
+
     /// The picture or diagram (one the viewer opens) under `at`, by index.
     pub fn figure_index_at(&self, page: &Page, at: Point<f32>) -> Option<usize> {
         // Anywhere in a drawing's box is the drawing.
         let boxed = self.cards.iter().find(|&&(card, x, y, w, h)| {
             matches!(page.cards.get(card).map(|card| &card.kind), Some(CardKind::Diagram { .. })) && at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h
         });
-        if let Some(&(card, _, y, ..)) = boxed {
-            let index = self.items.partition_point(|item| item.y < y);
+        if let Some(&(card, x, y, w, _)) = boxed {
+            let index = self.first_on(x, y, w);
             return page.items.get(index).filter(|item| item.card == Some(card) && matches!(item.kind, ItemKind::Figure { link: None, view: Some(_), .. })).map(|_| index);
         }
         let index = self.item_at_point(at)?;
@@ -2019,7 +2028,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                     // Drawn at twice the device density, so zoom stays sharp (GTK).
                     if let Some(image) = crate::pictures::icon(svg, ink, (side * scale * 2.0).round() as u32) {
                         // Centred on the title's first line, as GTK.
-                        let first = layout.items.partition_point(|item| item.y < *y);
+                        let first = layout.first_on(*x, *y, *w);
                         let title = layout.items.get(first).and_then(|item| match &item.placed {
                             Placed::Text(lines) => lines.first().map(|(_, paragraph)| (paragraph, item.x, item.width)),
                             _ => None,

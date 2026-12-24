@@ -600,7 +600,20 @@ impl Render for Viewer {
             .child(self.button("viewer-fit", tr("Fit"), None, |this, _, cx| this.fit(cx), cx))
             .child(self.button("viewer-actual", "1:1", None, |this, window, cx| this.actual(None, window, cx), cx))
             .child(divider())
-            .child(self.button("viewer-copy", tr("Copy picture"), Some("ContentCopy"), |this, window, cx| this.copy(window.mouse_position(), cx), cx))
+            .map(|d| {
+                // A drawing shows every way to copy it.
+                let ways = choices(&self.view, self.image.as_ref());
+                if ways.len() < 2 {
+                    return d.child(self.button("viewer-copy", tr("Copy picture"), Some("ContentCopy"), |this, window, cx| this.copy(window.mouse_position(), cx), cx));
+                }
+                let word = |text: &'static str| div().text_size(crate::theme::ui(crate::theme::LABEL)).font_weight(FontWeight(600.0)).child(text);
+                d.child(word(tr("Copy")).pl(px(10.0)).pr(px(2.0)).text_color(Palette::alpha(p.text, 0.7)))
+                    .children(ways.into_iter().map(|what| {
+                        let (id, icon, name) = what.button();
+                        self.button(id, what.label(), Some(icon), move |this, _, cx| this.copy_as(what, cx), cx).px(px(12.0)).gap(px(6.0)).child(word(name))
+                    }))
+                    .child(divider())
+            })
             .child(self.button("viewer-save", tr("Save a copy…"), Some("DownloadSimple"), |this, _, cx| this.save(cx), cx))
             .when(self.editable, |d| {
                 d.child(divider())
@@ -757,6 +770,17 @@ pub enum CopyAs {
 }
 
 impl CopyAs {
+    /// Its button in the viewer: id, icon and the word beside it.
+    fn button(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Source => ("viewer-copy-source", "Code", tr("Source")),
+            Self::Svg => ("viewer-copy-svg", "Polyline", "SVG"),
+            Self::Png => ("viewer-copy-png", "Image", "PNG"),
+            Self::Gif => ("viewer-copy-gif", "PlayArrow", "GIF"),
+            Self::Image => ("viewer-copy-image", "Image", tr("Picture")),
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Source => tr("Copy source"),
@@ -780,7 +804,8 @@ pub fn copy_choices(vector: bool, gif: bool) -> &'static [CopyAs] {
 /// What `view` offers: a drawn block gives its source as well as the drawing.
 pub fn choices(view: &Viewable, image: Option<&Arc<RenderImage>>) -> Vec<CopyAs> {
     match view.source {
-        Some(_) => vec![CopyAs::Source, CopyAs::Svg, CopyAs::Image],
+        Some(_) if view.svg.is_some() => vec![CopyAs::Png, CopyAs::Svg, CopyAs::Source],
+        Some(_) => vec![CopyAs::Source, CopyAs::Image],
         None => copy_choices(view.svg.is_some(), is_gif(view, image)).to_vec(),
     }
 }
@@ -877,4 +902,30 @@ fn copy_choices_follow_the_picture_and_png_sits_on_paper() {
     let mut pixels = [0, 0, 0, 0, 10, 20, 30, 255, 200, 0, 0, 51];
     on_paper(&mut pixels, [100, 110, 120]);
     assert_eq!(pixels, [100, 110, 120, 255, 10, 20, 30, 255, 120, 88, 96, 255]);
+}
+
+#[test]
+fn a_drawing_offers_png_svg_and_source_each_with_its_own_icon() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let markdown = "```reze-steps\n# Tree\n\n## One\n\n~~~reze-tree\n{\"values\":[\"5\",\"3\"]}\n~~~\nWords.\n```\n";
+    for presenting in [false, true] {
+        let mut cx = crate::read::Context::new(&palette, 18.0, 1.0, None);
+        cx.presenting = presenting;
+        let mut page = crate::read::build(markdown, &mut cx);
+        for _ in 0..3 {
+            crate::render_cache::run_now(cx.take_jobs());
+            page = crate::read::build(markdown, &mut cx);
+        }
+        let view = page.items.iter().find_map(|item| match &item.kind {
+            crate::page::ItemKind::Figure { view: Some(view), .. } => Some(view.clone()),
+            _ => None,
+        }).expect("a diagram in a card opens in the viewer");
+        let ways = choices(&view, None);
+        assert_eq!(ways, [CopyAs::Png, CopyAs::Svg, CopyAs::Source]);
+        let icons: std::collections::HashSet<_> = ways.iter().map(|what| what.button().1).collect();
+        assert_eq!(icons.len(), 3);
+        for what in ways {
+            assert!(clipboard_item(&view, None, (0.0, 0.0), palette.surface, what).is_some(), "{what:?}");
+        }
+    }
 }
