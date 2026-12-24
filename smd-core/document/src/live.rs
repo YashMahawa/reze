@@ -8,6 +8,8 @@ pub enum LiveStyle {
     Bold,
     Italic,
     Strike,
+    /// `==highlighted==` words ([`crate::highlight_spans`] adds these).
+    Highlight,
     Code,
     Math,
     MathCommand,

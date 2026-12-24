@@ -135,6 +135,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     } else {
         smd_document::live_layout(source, true)
     };
+    spans.extend(smd_document::highlight_spans(source));
     if at > 0 {
         for span in &mut spans {
             span.bytes = span.bytes.start + at..span.bytes.end + at;
@@ -846,6 +847,7 @@ fn apply(look: &mut Look, style: LiveStyle, palette: &Palette, flavor: Flavor, e
         LiveStyle::Bold => look.weight = FontWeight(look.weight.0.max(700.0)),
         LiveStyle::Italic => look.italic = true,
         LiveStyle::Strike => look.strike = true,
+        LiveStyle::Highlight => look.background = Some(palette.highlight()),
         LiveStyle::Code => {
             look.family = crate::fonts::MONO.into();
             look.size *= 0.9;

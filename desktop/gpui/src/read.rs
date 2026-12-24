@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{FontWeight, Hsla, SharedString, TextAlign};
-use smd_document::{Block, BlockKind, Run, RunKind, BOLD, ITALIC, KBD, STRIKE, SUB, SUP};
+use smd_document::{Block, BlockKind, Run, RunKind, BOLD, ITALIC, KBD, MARK, STRIKE, SUB, SUP};
 
 use crate::page::{Card, CardKind, Cell, CodeShape, EquationTag, Item, ItemKind, Page, Table};
 use crate::palette::Palette;
@@ -1205,6 +1205,9 @@ fn run_look(cx: &Context, base: &Look, run: &Run) -> (Look, Option<SharedString>
     }
     if run.marks & STRIKE != 0 {
         look.strike = true;
+    }
+    if run.marks & MARK != 0 {
+        look.background = Some(cx.palette.highlight());
     }
     if run.marks & (SUB | SUP) != 0 {
         look.size *= 0.75;
@@ -2547,6 +2550,9 @@ fn cell_markdown(runs: &[smd_document::Run], header: bool) -> String {
                 }
                 if run.marks & STRIKE != 0 && !text.trim().is_empty() {
                     text = format!("~~{text}~~");
+                }
+                if run.marks & smd_document::MARK != 0 && !text.trim().is_empty() {
+                    text = format!("=={text}==");
                 }
                 text
             }

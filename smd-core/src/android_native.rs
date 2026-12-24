@@ -3,7 +3,8 @@
 //! app needs no web engine. Platform-free so it is tested on the host; the
 //! JNI wrappers live in `lib.rs`.
 use resvg::{tiny_skia, usvg};
-use smd_document::{rich_presentation_html, MathSnippet};
+// Android does not draw highlights yet: its reader keeps the `==`.
+use smd_document::{rich_presentation_html_literal_highlights as rich_presentation_html, MathSnippet};
 use std::sync::OnceLock;
 
 /// One bitmap never exceeds this, whatever the zoom (16 MiB).
@@ -84,6 +85,7 @@ pub fn live_json(source: &str) -> String {
             LiveStyle::Bold => ("bold", 0, 0),
             LiveStyle::Italic => ("italic", 0, 0),
             LiveStyle::Strike => ("strike", 0, 0),
+            LiveStyle::Highlight => ("highlight", 0, 0),
             LiveStyle::Code => ("code", 0, 0),
             // `a` 1: a `\command` inside the formula (Source colours it apart).
             LiveStyle::Math => ("math", 0, 0),

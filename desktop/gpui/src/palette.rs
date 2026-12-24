@@ -261,6 +261,12 @@ impl Palette {
         self.surface_low.blend(Self::alpha(self.surface_high, 0.5))
     }
 
+    /// The wash behind `==highlighted==` text: the PDF's marker yellow, thin
+    /// enough that the theme's ink stays readable on it, light or dark.
+    pub fn highlight(&self) -> Hsla {
+        Self::alpha(gpui::rgb(0xf6c945).into(), if self.dark { 0.32 } else { 0.48 })
+    }
+
     pub fn alpha(color: Hsla, alpha: f32) -> Hsla {
         Hsla { a: alpha, ..color }
     }

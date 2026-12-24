@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 // Lets files shared with smd-core (visual.rs's diagram.rs) name this crate the same way.
 extern crate self as smd_document;
+mod highlight;
+pub use highlight::{highlight_spans, highlights, Highlight};
 mod live;
 pub use live::{
     task_box,
@@ -54,6 +56,8 @@ pub const STRIKE: u8 = 4;
 pub const SUB: u8 = 8;
 pub const SUP: u8 = 16;
 pub const KBD: u8 = 32;
+/// `==highlighted==`.
+pub const MARK: u8 = 64;
 
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MathSnippet {
@@ -188,6 +192,7 @@ struct Reader {
     html_trim: bool,
     code: u32,
     kbd: u32,
+    mark: bool,
     sub: u32,
     sup: u32,
 }
@@ -322,7 +327,8 @@ impl Reader {
             | if self.strike > 0 { STRIKE } else { 0 }
             | if self.sub > 0 { SUB } else { 0 }
             | if self.sup > 0 { SUP } else { 0 }
-            | if self.kbd > 0 { KBD } else { 0 };
+            | if self.kbd > 0 { KBD } else { 0 }
+            | if self.mark { MARK } else { 0 };
         let kind = if kind == RunKind::Text && (self.code > 0 || self.kbd > 0) && text != "\n" {
             RunKind::Code
         } else {
@@ -800,6 +806,12 @@ pub fn rich_presentation_html(source: &str) -> Vec<Block> {
     parse_presentation(source, true, true)
 }
 
+/// [`rich_presentation_html`] with `==` left as text, for a host that does
+/// not draw highlights yet.
+pub fn rich_presentation_html_literal_highlights(source: &str) -> Vec<Block> {
+    parse_presentation_marking(source, true, true, false)
+}
+
 /// The leading YAML body, recognized with the same parser as the reader.
 pub fn yaml_metadata(source: &str) -> Option<&str> {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
@@ -1114,12 +1126,37 @@ fn table_math_pipes(input: &str) -> Vec<usize> {
 }
 
 fn parse_presentation(source: &str, callouts: bool, html: bool) -> Vec<Block> {
+    parse_presentation_marking(source, callouts, html, true)
+}
+
+fn parse_presentation_marking(source: &str, callouts: bool, html: bool, marking: bool) -> Vec<Block> {
     let prepared = Prepared::new(source);
+    let highlights = if marking && source.contains("==") { highlight::highlights_in(source, &prepared) } else { Vec::new() };
     let mut reader = Reader { html, ..Reader::default() };
     let mut metadata = false;
     let mut open_callout: Option<(usize, String, bool)> = None;
     for (event, span) in prepared.events() {
         reader.at = span.start;
+        reader.mark = highlights.iter().any(|mark| mark.body().start <= span.start && span.start < mark.body().end);
+        // Text holding a marker is read piece by piece, the markers left out.
+        let event = match event {
+            Event::Text(text) if !metadata && highlights.iter().any(|mark| [&mark.open, &mark.close].iter().any(|m| m.start < span.end && span.start < m.end)) && source.get(span.clone()) == Some(&*text) => {
+                let mut markers: Vec<_> = highlights.iter().flat_map(|mark| [mark.open.clone(), mark.close.clone()]).filter(|m| m.start < span.end && span.start < m.end).collect();
+                markers.sort_by_key(|m| m.start);
+                let mut at = span.start;
+                for cut in markers.iter().map(|m| (m.start, m.end)).chain([(span.end, span.end)]) {
+                    let piece = at..cut.0.max(at);
+                    if !piece.is_empty() {
+                        reader.at = piece.start;
+                        reader.mark = highlights.iter().any(|mark| mark.body().start <= piece.start && piece.start < mark.body().end);
+                        reader.event(Event::Text(source[piece].into()), None);
+                    }
+                    at = cut.1.max(at);
+                }
+                continue;
+            }
+            event => event,
+        };
         match event {
             Event::Start(Tag::MetadataBlock(_)) => metadata = true,
             Event::End(TagEnd::MetadataBlock(_)) => metadata = false,
