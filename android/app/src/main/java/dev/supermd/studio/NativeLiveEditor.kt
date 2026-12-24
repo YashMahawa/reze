@@ -1448,7 +1448,7 @@ internal class NativeLiveEditor(
     fun editAt(x: Float, y: Float) = startEditing(x, y, select = true)
 
     /** Settings › Reading width, so Live's column is Read's. */
-    var widthPercent = 100f
+    var widthPercent = 90f
     override fun pageSide(gutter: Int): Int {
         if (sourceMode || width == 0) return gutter
         val density = resources.displayMetrics.density

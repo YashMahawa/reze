@@ -30,6 +30,6 @@ internal fun readingFontFamily(font: String, imported: (String) -> java.io.File?
     else -> imported(font)?.let { file -> runCatching { FontFamily(Font(file)) }.getOrNull() } ?: MANROPE
 }
 
-/** The reading column: [percent] of a 720 dp measure, never wider than the screen less 12 dp margins. */
+/** The reading column: [percent] of the screen, or of a 720 dp measure on wider ones, never closer than 12 dp to the edges. */
 internal fun readingColumn(available: Float, percent: Float): Float =
-    minOf(available - 24f, 720f * percent.coerceIn(50f, 150f) / 100f).coerceAtLeast(200f.coerceAtMost(available))
+    minOf(available - 24f, minOf(available, 720f) * percent.coerceIn(50f, 150f) / 100f).coerceAtLeast(200f.coerceAtMost(available))

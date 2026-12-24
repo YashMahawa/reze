@@ -353,7 +353,7 @@ internal fun NativeDocumentRead(
     lineHeight: Float,
     query: String,
     fontFamily: FontFamily = FontFamily.Default,
-    widthPercent: Float = 100f,
+    widthPercent: Float = 90f,
     searchRequest: Int,
     searchDirection: Int,
     jump: Int?,
