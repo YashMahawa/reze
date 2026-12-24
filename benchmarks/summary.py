@@ -25,6 +25,8 @@ MAC = [("window_s", "window_s", "Window shown", "s", 1), ("cpu_settled_s", "cpu_
        ("idle_cpu_pct", "idle_cpu_pct", "Idle CPU", "%", 1), ("wakeups_s", "idle_wakeups_s", "Idle wakeups", "/s", 1)]
 WINDOWS = [("window_ms", "window_s", "Window shown", "s", 0.001), ("ready_ms", "ready_s", "Note fully drawn", "s", 0.001),
            ("private_ws_mb", "memory_mb", "Memory (private working set)", "MB", 1),
+           ("gpu_mb", "gpu_mb", "GPU memory", "MB", 1),
+           ("scroll_gpu_pct", "scroll_gpu_pct", "GPU busy while scrolling", "%", 1),
            ("commit_mb", "commit_mb", "Committed memory", "MB", 1),
            ("idle_cpu_pct", "idle_cpu_pct", "Idle CPU", "%", 1), ("idle_wakeups_s", "idle_wakeups_s", "Idle wakeups", "/s", 1),
            ("scroll_cpu_pct", "scroll_cpu_pct", "CPU while scrolling", "%", 1),

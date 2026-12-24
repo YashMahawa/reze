@@ -1,913 +1,1159 @@
 {
- "label": "arm64",
- "commit": "a1bb3b4d",
- "system": {
-  "os": "Microsoft Windows 11 Pro 10.0.26100",
-  "arch": "ARM64",
-  "cores": 6,
-  "ram_gb": 6,
-  "screen": "800x600",
-  "video": [],
-  "note": "Virtual machine on an Apple silicon Mac mini, no GPU: software rendering"
- },
- "versions": {
-  "reze": "0.9.0-beta.1",
-  "obsidian": "1.16.2.0"
- },
- "settings": {
-  "runs": 5,
-  "idle_s": 30,
-  "settle_s": 3,
-  "scroll_s": 10,
-  "scroll_hz": 10
- },
- "started": "2026-12-24T05:49:11.3412207+05:30",
- "results": {
-  "small": {
-   "reze": {
-    "runs": [
-     {
-      "started_at": "05:52:04",
-      "busy_before_pct": 10,
-      "window_ms": 105,
-      "first_paint_ms": 171,
-      "ready_ms": 1052,
-      "capture_interval_ms": 53,
-      "idle_cpu_pct": 0.1,
-      "idle_wakeups_s": 10.3,
-      "private_ws_mb": 23.8,
-      "ws_mb": 75.8,
-      "commit_mb": 41.4,
-      "scroll_cpu_pct": 29.7,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0,
-      "private_ws_after_scroll_mb": 24,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "05:54:55",
-      "busy_before_pct": 7,
-      "window_ms": 190,
-      "first_paint_ms": 156,
-      "ready_ms": 1093,
-      "capture_interval_ms": 61,
-      "idle_cpu_pct": 0.1,
-      "idle_wakeups_s": 9.1,
-      "private_ws_mb": 24,
-      "ws_mb": 76,
-      "commit_mb": 41.6,
-      "scroll_cpu_pct": 30.5,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0,
-      "private_ws_after_scroll_mb": 24.1,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "05:55:51",
-      "busy_before_pct": 8,
-      "window_ms": 101,
-      "first_paint_ms": 160,
-      "ready_ms": 1049,
-      "capture_interval_ms": 59,
-      "idle_cpu_pct": 0.05,
-      "idle_wakeups_s": 8.8,
-      "private_ws_mb": 24,
-      "ws_mb": 77.8,
-      "commit_mb": 41.1,
-      "scroll_cpu_pct": 31.7,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0,
-      "private_ws_after_scroll_mb": 24.2,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "05:58:42",
-      "busy_before_pct": 11,
-      "window_ms": 86,
-      "first_paint_ms": 136,
-      "ready_ms": 1104,
-      "capture_interval_ms": 61,
-      "idle_cpu_pct": 0,
-      "idle_wakeups_s": 8.8,
-      "private_ws_mb": 23.8,
-      "ws_mb": 75.8,
-      "commit_mb": 41.4,
-      "scroll_cpu_pct": 32.9,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0,
-      "private_ws_after_scroll_mb": 23.9,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "05:59:44",
-      "busy_before_pct": 6,
-      "window_ms": 79,
-      "first_paint_ms": 218,
-      "ready_ms": 1087,
-      "capture_interval_ms": 61,
-      "idle_cpu_pct": 0.1,
-      "idle_wakeups_s": 9.7,
-      "private_ws_mb": 24,
-      "ws_mb": 76,
-      "commit_mb": 42.5,
-      "scroll_cpu_pct": 31.5,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0,
-      "private_ws_after_scroll_mb": 24.1,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     }
-    ]
-   },
-   "obsidian": {
-    "runs": [
-     {
-      "started_at": "05:53:01",
-      "busy_before_pct": 7,
-      "window_ms": 384,
-      "first_paint_ms": 445,
-      "ready_ms": 1250,
-      "capture_interval_ms": 60,
-      "idle_cpu_pct": 1.76,
-      "idle_wakeups_s": 49.7,
-      "private_ws_mb": 137.7,
-      "ws_mb": 386.9,
-      "commit_mb": 236.1,
-      "scroll_cpu_pct": 1.9,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.02,
-      "private_ws_after_scroll_mb": 138.3,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "05:53:58",
-      "busy_before_pct": 6,
-      "window_ms": 318,
-      "first_paint_ms": 522,
-      "ready_ms": 1316,
-      "capture_interval_ms": 64,
-      "idle_cpu_pct": 1.35,
-      "idle_wakeups_s": 103.7,
-      "private_ws_mb": 140.1,
-      "ws_mb": 391.2,
-      "commit_mb": 238.8,
-      "scroll_cpu_pct": 2.5,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.02,
-      "private_ws_after_scroll_mb": 140.8,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "05:56:48",
-      "busy_before_pct": 6,
-      "window_ms": 311,
-      "first_paint_ms": 467,
-      "ready_ms": 1257,
-      "capture_interval_ms": 64,
-      "idle_cpu_pct": 1.14,
-      "idle_wakeups_s": 133.3,
-      "private_ws_mb": 140.5,
-      "ws_mb": 389.5,
-      "commit_mb": 238.2,
-      "scroll_cpu_pct": 2.3,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.02,
-      "private_ws_after_scroll_mb": 141,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "05:57:45",
-      "busy_before_pct": 13,
-      "window_ms": 296,
-      "first_paint_ms": 441,
-      "ready_ms": 1210,
-      "capture_interval_ms": 56,
-      "idle_cpu_pct": 1.19,
-      "idle_wakeups_s": 147.4,
-      "private_ws_mb": 138.1,
-      "ws_mb": 389.1,
-      "commit_mb": 237.4,
-      "scroll_cpu_pct": 1.7,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.02,
-      "private_ws_after_scroll_mb": 138.7,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:00:41",
-      "busy_before_pct": 8,
-      "window_ms": 400,
-      "first_paint_ms": 464,
-      "ready_ms": 1371,
-      "capture_interval_ms": 62,
-      "idle_cpu_pct": 1.71,
-      "idle_wakeups_s": 175.2,
-      "private_ws_mb": 138.3,
-      "ws_mb": 388,
-      "commit_mb": 236.4,
-      "scroll_cpu_pct": 1.7,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.02,
-      "private_ws_after_scroll_mb": 138.8,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     }
-    ]
-   }
-  },
-  "medium": {
-   "reze": {
-    "runs": [
-     {
-      "started_at": "06:03:37",
-      "busy_before_pct": 2,
-      "window_ms": 82,
-      "first_paint_ms": 154,
-      "ready_ms": 1052,
-      "capture_interval_ms": 58,
-      "idle_cpu_pct": 0.1,
-      "idle_wakeups_s": 9.7,
-      "private_ws_mb": 29.5,
-      "ws_mb": 83.6,
-      "commit_mb": 43.7,
-      "scroll_cpu_pct": 54,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.323,
-      "private_ws_after_scroll_mb": 44.6,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:06:32",
-      "busy_before_pct": 12,
-      "window_ms": 192,
-      "first_paint_ms": 260,
-      "ready_ms": 1085,
-      "capture_interval_ms": 62,
-      "idle_cpu_pct": 0.21,
-      "idle_wakeups_s": 9.9,
-      "private_ws_mb": 29.7,
-      "ws_mb": 83.8,
-      "commit_mb": 43,
-      "scroll_cpu_pct": 46.5,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.323,
-      "private_ws_after_scroll_mb": 44.5,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:07:29",
-      "busy_before_pct": 14,
-      "window_ms": 157,
-      "first_paint_ms": 224,
-      "ready_ms": 1102,
-      "capture_interval_ms": 57,
-      "idle_cpu_pct": 0,
-      "idle_wakeups_s": 9.1,
-      "private_ws_mb": 29.5,
-      "ws_mb": 83.6,
-      "commit_mb": 42.9,
-      "scroll_cpu_pct": 47,
-      "scroll_notches": 101,
-      "scroll_changed_frac": 0.214,
-      "private_ws_after_scroll_mb": 44.8,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:10:24",
-      "busy_before_pct": 1,
-      "window_ms": 82,
-      "first_paint_ms": 239,
-      "ready_ms": 1093,
-      "capture_interval_ms": 63,
-      "idle_cpu_pct": 0,
-      "idle_wakeups_s": 9.8,
-      "private_ws_mb": 29.4,
-      "ws_mb": 83.4,
-      "commit_mb": 42.7,
-      "scroll_cpu_pct": 61.5,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.323,
-      "private_ws_after_scroll_mb": 44.1,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:11:21",
-      "busy_before_pct": 7,
-      "window_ms": 76,
-      "first_paint_ms": 193,
-      "ready_ms": 1063,
-      "capture_interval_ms": 56,
-      "idle_cpu_pct": 0,
-      "idle_wakeups_s": 9.8,
-      "private_ws_mb": 29.4,
-      "ws_mb": 83.6,
-      "commit_mb": 42.7,
-      "scroll_cpu_pct": 51.9,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.323,
-      "private_ws_after_scroll_mb": 45.3,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     }
-    ]
-   },
-   "obsidian": {
-    "runs": [
-     {
-      "started_at": "06:04:33",
-      "busy_before_pct": 0,
-      "window_ms": 370,
-      "first_paint_ms": 522,
-      "ready_ms": 1294,
-      "capture_interval_ms": 62,
-      "idle_cpu_pct": 1.25,
-      "idle_wakeups_s": 68.5,
-      "private_ws_mb": 185.5,
-      "ws_mb": 437.7,
-      "commit_mb": 286.6,
-      "scroll_cpu_pct": 10.1,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.139,
-      "private_ws_after_scroll_mb": 203,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:05:35",
-      "busy_before_pct": 7,
-      "window_ms": 286,
-      "first_paint_ms": 417,
-      "ready_ms": 1268,
-      "capture_interval_ms": 60,
-      "idle_cpu_pct": 1.13,
-      "idle_wakeups_s": 85.3,
-      "private_ws_mb": 182.9,
-      "ws_mb": 435.6,
-      "commit_mb": 284.1,
-      "scroll_cpu_pct": 9.1,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.138,
-      "private_ws_after_scroll_mb": 200.4,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:08:25",
-      "busy_before_pct": 11,
-      "window_ms": 377,
-      "first_paint_ms": 430,
-      "ready_ms": 1213,
-      "capture_interval_ms": 58,
-      "idle_cpu_pct": 1.76,
-      "idle_wakeups_s": 199.9,
-      "private_ws_mb": 187.3,
-      "ws_mb": 439,
-      "commit_mb": 287.9,
-      "scroll_cpu_pct": 9.7,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.133,
-      "private_ws_after_scroll_mb": 203.2,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:09:28",
-      "busy_before_pct": 4,
-      "window_ms": 338,
-      "first_paint_ms": 467,
-      "ready_ms": 1303,
-      "capture_interval_ms": 61,
-      "idle_cpu_pct": 1.55,
-      "idle_wakeups_s": 131.8,
-      "private_ws_mb": 186.2,
-      "ws_mb": 440,
-      "commit_mb": 286.6,
-      "scroll_cpu_pct": 8.3,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.138,
-      "private_ws_after_scroll_mb": 202.1,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:12:18",
-      "busy_before_pct": 7,
-      "window_ms": 414,
-      "first_paint_ms": 487,
-      "ready_ms": 1244,
-      "capture_interval_ms": 63,
-      "idle_cpu_pct": 1.5,
-      "idle_wakeups_s": 139.8,
-      "private_ws_mb": 184.2,
-      "ws_mb": 439.1,
-      "commit_mb": 284.4,
-      "scroll_cpu_pct": 8.6,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.136,
-      "private_ws_after_scroll_mb": 200.1,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     }
-    ]
-   }
-  },
-  "large": {
-   "reze": {
-    "runs": [
-     {
-      "started_at": "06:15:09",
-      "busy_before_pct": 10,
-      "window_ms": 179,
-      "first_paint_ms": 143,
-      "ready_ms": 1064,
-      "capture_interval_ms": 62,
-      "idle_cpu_pct": 0.05,
-      "idle_wakeups_s": 8.4,
-      "private_ws_mb": 60.8,
-      "ws_mb": 115.9,
-      "commit_mb": 74.5,
-      "scroll_cpu_pct": 56,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.21,
-      "private_ws_after_scroll_mb": 85.2,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:17:59",
-      "busy_before_pct": 8,
-      "window_ms": 93,
-      "first_paint_ms": 156,
-      "ready_ms": 1091,
-      "capture_interval_ms": 60,
-      "idle_cpu_pct": 0.16,
-      "idle_wakeups_s": 9.1,
-      "private_ws_mb": 60.8,
-      "ws_mb": 115.8,
-      "commit_mb": 75.3,
-      "scroll_cpu_pct": 57.1,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.21,
-      "private_ws_after_scroll_mb": 81.2,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:18:56",
-      "busy_before_pct": 7,
-      "window_ms": 78,
-      "first_paint_ms": 157,
-      "ready_ms": 1044,
-      "capture_interval_ms": 59,
-      "idle_cpu_pct": 0.1,
-      "idle_wakeups_s": 9.6,
-      "private_ws_mb": 60.7,
-      "ws_mb": 115.7,
-      "commit_mb": 75.4,
-      "scroll_cpu_pct": 55.2,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.21,
-      "private_ws_after_scroll_mb": 81.1,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:21:51",
-      "busy_before_pct": 9,
-      "window_ms": 180,
-      "first_paint_ms": 144,
-      "ready_ms": 1083,
-      "capture_interval_ms": 59,
-      "idle_cpu_pct": 0.18,
-      "idle_wakeups_s": 10.1,
-      "private_ws_mb": 60.9,
-      "ws_mb": 116,
-      "commit_mb": 75.5,
-      "scroll_cpu_pct": 54.8,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.21,
-      "private_ws_after_scroll_mb": 85.1,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:22:47",
-      "busy_before_pct": 6,
-      "window_ms": 94,
-      "first_paint_ms": 177,
-      "ready_ms": 1068,
-      "capture_interval_ms": 59,
-      "idle_cpu_pct": 0.26,
-      "idle_wakeups_s": 8.3,
-      "private_ws_mb": 61.2,
-      "ws_mb": 116.2,
-      "commit_mb": 75,
-      "scroll_cpu_pct": 51.4,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.21,
-      "private_ws_after_scroll_mb": 80.5,
-      "process_count": 1,
-      "processes": [
-       "reze"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     }
-    ]
-   },
-   "obsidian": {
-    "runs": [
-     {
-      "started_at": "06:16:05",
-      "busy_before_pct": 2,
-      "window_ms": 429,
-      "first_paint_ms": 489,
-      "ready_ms": 1312,
-      "capture_interval_ms": 63,
-      "idle_cpu_pct": 2.12,
-      "idle_wakeups_s": 145.5,
-      "private_ws_mb": 258.4,
-      "ws_mb": 511.3,
-      "commit_mb": 361.1,
-      "scroll_cpu_pct": 10.8,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.123,
-      "private_ws_after_scroll_mb": 281,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:17:02",
-      "busy_before_pct": 2,
-      "window_ms": 325,
-      "first_paint_ms": 445,
-      "ready_ms": 1209,
-      "capture_interval_ms": 61,
-      "idle_cpu_pct": 2.18,
-      "idle_wakeups_s": 163.4,
-      "private_ws_mb": 264.3,
-      "ws_mb": 516.2,
-      "commit_mb": 366,
-      "scroll_cpu_pct": 10.6,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.125,
-      "private_ws_after_scroll_mb": 283,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:19:53",
-      "busy_before_pct": 5,
-      "window_ms": 359,
-      "first_paint_ms": 512,
-      "ready_ms": 1266,
-      "capture_interval_ms": 61,
-      "idle_cpu_pct": 1.55,
-      "idle_wakeups_s": 175.5,
-      "private_ws_mb": 265.4,
-      "ws_mb": 519.9,
-      "commit_mb": 368.1,
-      "scroll_cpu_pct": 10.8,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.128,
-      "private_ws_after_scroll_mb": 283.9,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:20:50",
-      "busy_before_pct": 4,
-      "window_ms": 296,
-      "first_paint_ms": 430,
-      "ready_ms": 1188,
-      "capture_interval_ms": 63,
-      "idle_cpu_pct": 2.59,
-      "idle_wakeups_s": 174.2,
-      "private_ws_mb": 270.8,
-      "ws_mb": 524.1,
-      "commit_mb": 371.8,
-      "scroll_cpu_pct": 10.1,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.128,
-      "private_ws_after_scroll_mb": 291.9,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     },
-     {
-      "started_at": "06:23:44",
-      "busy_before_pct": 11,
-      "window_ms": 292,
-      "first_paint_ms": 361,
-      "ready_ms": 1285,
-      "capture_interval_ms": 63,
-      "idle_cpu_pct": 1.61,
-      "idle_wakeups_s": 175.8,
-      "private_ws_mb": 263.2,
-      "ws_mb": 516.7,
-      "commit_mb": 365.1,
-      "scroll_cpu_pct": 7.7,
-      "scroll_notches": 100,
-      "scroll_changed_frac": 0.128,
-      "private_ws_after_scroll_mb": 280.2,
-      "process_count": 4,
-      "processes": [
-       "Obsidian",
-       "Obsidian",
-       "Obsidian",
-       "Obsidian"
-      ],
-      "window": [
-       -8,
-       -8,
-       816,
-       616
-      ]
-     }
-    ]
-   }
-  }
- },
- "finished": "2026-12-24T06:23:44.8906627+05:30"
+    "label":  "arm64-gpu",
+    "commit":  "4e6ae936",
+    "system":  {
+                   "os":  "Microsoft Windows 11 Pro 10.0.26100",
+                   "arch":  "ARM64",
+                   "cores":  6,
+                   "ram_gb":  6,
+                   "screen":  "1920x1080",
+                   "video":  [
+                                 "Red Hat VirtIO GPU 3D controller"
+                             ],
+                   "dpi":  120,
+                   "refresh_hz":  [
+                                      60
+                                  ],
+                   "note":  "Virtual machine on an Apple silicon Mac mini; GPU passed through by UTM (virtio, viogpu3d)"
+               },
+    "versions":  {
+                     "reze":  "1.0.0",
+                     "obsidian":  "1.16.2.0"
+                 },
+    "settings":  {
+                     "runs":  5,
+                     "idle_s":  30,
+                     "settle_s":  3,
+                     "scroll_s":  10,
+                     "scroll_hz":  10
+                 },
+    "started":  "2026-12-24T11:57:57.2105888+05:30",
+    "results":  {
+                    "small":  {
+                                  "reze":  {
+                                               "runs":  [
+                                                            {
+                                                                "started_at":  "12:00:55",
+                                                                "busy_before_pct":  10,
+                                                                "window_ms":  215,
+                                                                "first_paint_ms":  260,
+                                                                "ready_ms":  1098,
+                                                                "capture_interval_ms":  53,
+                                                                "idle_cpu_pct":  0.16,
+                                                                "idle_wakeups_s":  9.8,
+                                                                "private_ws_mb":  16.9,
+                                                                "ws_mb":  87.7,
+                                                                "commit_mb":  42.8,
+                                                                "scroll_cpu_pct":  2.7,
+                                                                "scroll_notches":  100,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.5,
+                                                                "scroll_changed_frac":  0,
+                                                                "private_ws_after_scroll_mb":  17,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            },
+                                                            {
+                                                                "started_at":  "12:03:46",
+                                                                "busy_before_pct":  5,
+                                                                "window_ms":  223,
+                                                                "first_paint_ms":  272,
+                                                                "ready_ms":  1086,
+                                                                "capture_interval_ms":  54,
+                                                                "idle_cpu_pct":  0.21,
+                                                                "idle_wakeups_s":  10.1,
+                                                                "private_ws_mb":  16.9,
+                                                                "ws_mb":  87.8,
+                                                                "commit_mb":  42.8,
+                                                                "scroll_cpu_pct":  3.1,
+                                                                "scroll_notches":  100,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.5,
+                                                                "scroll_changed_frac":  0,
+                                                                "private_ws_after_scroll_mb":  17,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            },
+                                                            {
+                                                                "started_at":  "12:04:42",
+                                                                "busy_before_pct":  11,
+                                                                "window_ms":  198,
+                                                                "first_paint_ms":  256,
+                                                                "ready_ms":  1119,
+                                                                "capture_interval_ms":  53,
+                                                                "idle_cpu_pct":  0,
+                                                                "idle_wakeups_s":  9.5,
+                                                                "private_ws_mb":  16.8,
+                                                                "ws_mb":  87.6,
+                                                                "commit_mb":  42.6,
+                                                                "scroll_cpu_pct":  3.1,
+                                                                "scroll_notches":  100,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.5,
+                                                                "scroll_changed_frac":  0,
+                                                                "private_ws_after_scroll_mb":  16.9,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            },
+                                                            {
+                                                                "started_at":  "12:07:33",
+                                                                "busy_before_pct":  12,
+                                                                "window_ms":  222,
+                                                                "first_paint_ms":  274,
+                                                                "ready_ms":  1088,
+                                                                "capture_interval_ms":  53,
+                                                                "idle_cpu_pct":  0.16,
+                                                                "idle_wakeups_s":  9.5,
+                                                                "private_ws_mb":  16.9,
+                                                                "ws_mb":  87.8,
+                                                                "commit_mb":  42.9,
+                                                                "scroll_cpu_pct":  3.1,
+                                                                "scroll_notches":  100,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.5,
+                                                                "scroll_changed_frac":  0,
+                                                                "private_ws_after_scroll_mb":  17,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            },
+                                                            {
+                                                                "started_at":  "12:08:30",
+                                                                "busy_before_pct":  6,
+                                                                "window_ms":  219,
+                                                                "first_paint_ms":  265,
+                                                                "ready_ms":  1129,
+                                                                "capture_interval_ms":  53,
+                                                                "idle_cpu_pct":  0.16,
+                                                                "idle_wakeups_s":  8.8,
+                                                                "private_ws_mb":  16.7,
+                                                                "ws_mb":  87.6,
+                                                                "commit_mb":  42.6,
+                                                                "scroll_cpu_pct":  3,
+                                                                "scroll_notches":  100,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.5,
+                                                                "scroll_changed_frac":  0,
+                                                                "private_ws_after_scroll_mb":  16.8,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            }
+                                                        ]
+                                           },
+                                  "obsidian":  {
+                                                   "runs":  [
+                                                                {
+                                                                    "started_at":  "12:01:52",
+                                                                    "busy_before_pct":  8,
+                                                                    "window_ms":  386,
+                                                                    "first_paint_ms":  469,
+                                                                    "ready_ms":  1298,
+                                                                    "capture_interval_ms":  58,
+                                                                    "idle_cpu_pct":  1.66,
+                                                                    "idle_wakeups_s":  128.6,
+                                                                    "private_ws_mb":  140.2,
+                                                                    "ws_mb":  390.6,
+                                                                    "commit_mb":  259.2,
+                                                                    "scroll_cpu_pct":  3.4,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  15.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  15.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  15.8,
+                                                                    "scroll_gpu_pct":  0,
+                                                                    "scroll_changed_frac":  0,
+                                                                    "private_ws_after_scroll_mb":  140.6,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                },
+                                                                {
+                                                                    "started_at":  "12:02:49",
+                                                                    "busy_before_pct":  5,
+                                                                    "window_ms":  380,
+                                                                    "first_paint_ms":  435,
+                                                                    "ready_ms":  1281,
+                                                                    "capture_interval_ms":  55,
+                                                                    "idle_cpu_pct":  1.14,
+                                                                    "idle_wakeups_s":  74.3,
+                                                                    "private_ws_mb":  142.3,
+                                                                    "ws_mb":  411.9,
+                                                                    "commit_mb":  261.7,
+                                                                    "scroll_cpu_pct":  3.1,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  34.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  34.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  34.8,
+                                                                    "scroll_gpu_pct":  0,
+                                                                    "scroll_changed_frac":  0,
+                                                                    "private_ws_after_scroll_mb":  142.3,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                },
+                                                                {
+                                                                    "started_at":  "12:05:39",
+                                                                    "busy_before_pct":  5,
+                                                                    "window_ms":  373,
+                                                                    "first_paint_ms":  439,
+                                                                    "ready_ms":  1252,
+                                                                    "capture_interval_ms":  57,
+                                                                    "idle_cpu_pct":  0.88,
+                                                                    "idle_wakeups_s":  45,
+                                                                    "private_ws_mb":  144.6,
+                                                                    "ws_mb":  419.2,
+                                                                    "commit_mb":  264.1,
+                                                                    "scroll_cpu_pct":  4.7,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  34.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  34.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  34.8,
+                                                                    "scroll_gpu_pct":  0,
+                                                                    "scroll_changed_frac":  0,
+                                                                    "private_ws_after_scroll_mb":  144.9,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                },
+                                                                {
+                                                                    "started_at":  "12:06:36",
+                                                                    "busy_before_pct":  5,
+                                                                    "window_ms":  368,
+                                                                    "first_paint_ms":  432,
+                                                                    "ready_ms":  1229,
+                                                                    "capture_interval_ms":  56,
+                                                                    "idle_cpu_pct":  1.35,
+                                                                    "idle_wakeups_s":  43.3,
+                                                                    "private_ws_mb":  139.4,
+                                                                    "ws_mb":  389,
+                                                                    "commit_mb":  258.4,
+                                                                    "scroll_cpu_pct":  4.1,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  15.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  15.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  15.8,
+                                                                    "scroll_gpu_pct":  0,
+                                                                    "scroll_changed_frac":  0,
+                                                                    "private_ws_after_scroll_mb":  139.6,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                },
+                                                                {
+                                                                    "started_at":  "12:09:27",
+                                                                    "busy_before_pct":  5,
+                                                                    "window_ms":  368,
+                                                                    "first_paint_ms":  417,
+                                                                    "ready_ms":  1283,
+                                                                    "capture_interval_ms":  55,
+                                                                    "idle_cpu_pct":  1.5,
+                                                                    "idle_wakeups_s":  197.3,
+                                                                    "private_ws_mb":  144.7,
+                                                                    "ws_mb":  413.8,
+                                                                    "commit_mb":  264.1,
+                                                                    "scroll_cpu_pct":  4.2,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  34.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  34.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  34.8,
+                                                                    "scroll_gpu_pct":  0,
+                                                                    "scroll_changed_frac":  0,
+                                                                    "private_ws_after_scroll_mb":  144.7,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                }
+                                                            ]
+                                               }
+                              },
+                    "medium":  {
+                                   "reze":  {
+                                                "runs":  [
+                                                             {
+                                                                 "started_at":  "12:12:18",
+                                                                 "busy_before_pct":  7,
+                                                                 "window_ms":  218,
+                                                                 "first_paint_ms":  269,
+                                                                 "ready_ms":  1048,
+                                                                 "capture_interval_ms":  53,
+                                                                 "idle_cpu_pct":  0.1,
+                                                                 "idle_wakeups_s":  9.9,
+                                                                 "private_ws_mb":  23.5,
+                                                                 "ws_mb":  94.7,
+                                                                 "commit_mb":  49.6,
+                                                                 "scroll_cpu_pct":  11.8,
+                                                                 "scroll_notches":  100,
+                                                                 "gpu_mb":  23.7,
+                                                                 "gpu_dedicated_mb":  0,
+                                                                 "gpu_shared_mb":  23.7,
+                                                                 "gpu_adapters":  [
+                                                                                      "0x00000000_0x00005F78_phys_0"
+                                                                                  ],
+                                                                 "gpu_after_scroll_mb":  23.7,
+                                                                 "scroll_gpu_pct":  1,
+                                                                 "scroll_changed_frac":  0.331,
+                                                                 "private_ws_after_scroll_mb":  35,
+                                                                 "process_count":  1,
+                                                                 "processes":  [
+                                                                                   "reze"
+                                                                               ],
+                                                                 "window":  [
+                                                                                -9,
+                                                                                -9,
+                                                                                1938,
+                                                                                1098
+                                                                            ]
+                                                             },
+                                                             {
+                                                                 "started_at":  "12:15:13",
+                                                                 "busy_before_pct":  8,
+                                                                 "window_ms":  200,
+                                                                 "first_paint_ms":  271,
+                                                                 "ready_ms":  1086,
+                                                                 "capture_interval_ms":  52,
+                                                                 "idle_cpu_pct":  0.1,
+                                                                 "idle_wakeups_s":  9.5,
+                                                                 "private_ws_mb":  23.8,
+                                                                 "ws_mb":  94.9,
+                                                                 "commit_mb":  49.7,
+                                                                 "scroll_cpu_pct":  10.9,
+                                                                 "scroll_notches":  100,
+                                                                 "gpu_mb":  23.7,
+                                                                 "gpu_dedicated_mb":  0,
+                                                                 "gpu_shared_mb":  23.7,
+                                                                 "gpu_adapters":  [
+                                                                                      "0x00000000_0x00005F78_phys_0"
+                                                                                  ],
+                                                                 "gpu_after_scroll_mb":  23.7,
+                                                                 "scroll_gpu_pct":  0.9,
+                                                                 "scroll_changed_frac":  0.331,
+                                                                 "private_ws_after_scroll_mb":  34.6,
+                                                                 "process_count":  1,
+                                                                 "processes":  [
+                                                                                   "reze"
+                                                                               ],
+                                                                 "window":  [
+                                                                                -9,
+                                                                                -9,
+                                                                                1938,
+                                                                                1098
+                                                                            ]
+                                                             },
+                                                             {
+                                                                 "started_at":  "12:16:10",
+                                                                 "busy_before_pct":  9,
+                                                                 "window_ms":  223,
+                                                                 "first_paint_ms":  279,
+                                                                 "ready_ms":  1101,
+                                                                 "capture_interval_ms":  54,
+                                                                 "idle_cpu_pct":  0.21,
+                                                                 "idle_wakeups_s":  8.9,
+                                                                 "private_ws_mb":  23.7,
+                                                                 "ws_mb":  94.8,
+                                                                 "commit_mb":  49.7,
+                                                                 "scroll_cpu_pct":  9.7,
+                                                                 "scroll_notches":  100,
+                                                                 "gpu_mb":  23.7,
+                                                                 "gpu_dedicated_mb":  0,
+                                                                 "gpu_shared_mb":  23.7,
+                                                                 "gpu_adapters":  [
+                                                                                      "0x00000000_0x00005F78_phys_0"
+                                                                                  ],
+                                                                 "gpu_after_scroll_mb":  23.7,
+                                                                 "scroll_gpu_pct":  1,
+                                                                 "scroll_changed_frac":  0.331,
+                                                                 "private_ws_after_scroll_mb":  34.8,
+                                                                 "process_count":  1,
+                                                                 "processes":  [
+                                                                                   "reze"
+                                                                               ],
+                                                                 "window":  [
+                                                                                -9,
+                                                                                -9,
+                                                                                1938,
+                                                                                1098
+                                                                            ]
+                                                             },
+                                                             {
+                                                                 "started_at":  "12:19:00",
+                                                                 "busy_before_pct":  14,
+                                                                 "window_ms":  209,
+                                                                 "first_paint_ms":  271,
+                                                                 "ready_ms":  1098,
+                                                                 "capture_interval_ms":  53,
+                                                                 "idle_cpu_pct":  0.21,
+                                                                 "idle_wakeups_s":  9.7,
+                                                                 "private_ws_mb":  23.5,
+                                                                 "ws_mb":  94.7,
+                                                                 "commit_mb":  49.5,
+                                                                 "scroll_cpu_pct":  10.9,
+                                                                 "scroll_notches":  100,
+                                                                 "gpu_mb":  23.7,
+                                                                 "gpu_dedicated_mb":  0,
+                                                                 "gpu_shared_mb":  23.7,
+                                                                 "gpu_adapters":  [
+                                                                                      "0x00000000_0x00005F78_phys_0"
+                                                                                  ],
+                                                                 "gpu_after_scroll_mb":  23.7,
+                                                                 "scroll_gpu_pct":  0.9,
+                                                                 "scroll_changed_frac":  0.331,
+                                                                 "private_ws_after_scroll_mb":  34.5,
+                                                                 "process_count":  1,
+                                                                 "processes":  [
+                                                                                   "reze"
+                                                                               ],
+                                                                 "window":  [
+                                                                                -9,
+                                                                                -9,
+                                                                                1938,
+                                                                                1098
+                                                                            ]
+                                                             },
+                                                             {
+                                                                 "started_at":  "12:19:57",
+                                                                 "busy_before_pct":  6,
+                                                                 "window_ms":  212,
+                                                                 "first_paint_ms":  267,
+                                                                 "ready_ms":  1120,
+                                                                 "capture_interval_ms":  53,
+                                                                 "idle_cpu_pct":  0.05,
+                                                                 "idle_wakeups_s":  9.9,
+                                                                 "private_ws_mb":  23.7,
+                                                                 "ws_mb":  94.8,
+                                                                 "commit_mb":  49.7,
+                                                                 "scroll_cpu_pct":  10,
+                                                                 "scroll_notches":  100,
+                                                                 "gpu_mb":  23.7,
+                                                                 "gpu_dedicated_mb":  0,
+                                                                 "gpu_shared_mb":  23.7,
+                                                                 "gpu_adapters":  [
+                                                                                      "0x00000000_0x00005F78_phys_0"
+                                                                                  ],
+                                                                 "gpu_after_scroll_mb":  23.7,
+                                                                 "scroll_gpu_pct":  1,
+                                                                 "scroll_changed_frac":  0.331,
+                                                                 "private_ws_after_scroll_mb":  35,
+                                                                 "process_count":  1,
+                                                                 "processes":  [
+                                                                                   "reze"
+                                                                               ],
+                                                                 "window":  [
+                                                                                -9,
+                                                                                -9,
+                                                                                1938,
+                                                                                1098
+                                                                            ]
+                                                             }
+                                                         ]
+                                            },
+                                   "obsidian":  {
+                                                    "runs":  [
+                                                                 {
+                                                                     "started_at":  "12:13:15",
+                                                                     "busy_before_pct":  5,
+                                                                     "window_ms":  389,
+                                                                     "first_paint_ms":  451,
+                                                                     "ready_ms":  1299,
+                                                                     "capture_interval_ms":  56,
+                                                                     "idle_cpu_pct":  1.4,
+                                                                     "idle_wakeups_s":  60.6,
+                                                                     "private_ws_mb":  193.4,
+                                                                     "ws_mb":  456.1,
+                                                                     "commit_mb":  314.5,
+                                                                     "scroll_cpu_pct":  46.2,
+                                                                     "scroll_notches":  100,
+                                                                     "gpu_mb":  34.8,
+                                                                     "gpu_dedicated_mb":  0,
+                                                                     "gpu_shared_mb":  34.8,
+                                                                     "gpu_adapters":  [
+                                                                                          "0x00000000_0x00005F78_phys_0"
+                                                                                      ],
+                                                                     "gpu_after_scroll_mb":  15.8,
+                                                                     "scroll_gpu_pct":  1.7,
+                                                                     "scroll_changed_frac":  0.096,
+                                                                     "private_ws_after_scroll_mb":  211.3,
+                                                                     "process_count":  4,
+                                                                     "processes":  [
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian"
+                                                                                   ],
+                                                                     "window":  [
+                                                                                    -9,
+                                                                                    -9,
+                                                                                    1938,
+                                                                                    1098
+                                                                                ]
+                                                                 },
+                                                                 {
+                                                                     "started_at":  "12:14:16",
+                                                                     "busy_before_pct":  7,
+                                                                     "window_ms":  372,
+                                                                     "first_paint_ms":  433,
+                                                                     "ready_ms":  1277,
+                                                                     "capture_interval_ms":  57,
+                                                                     "idle_cpu_pct":  1.55,
+                                                                     "idle_wakeups_s":  51.2,
+                                                                     "private_ws_mb":  193,
+                                                                     "ws_mb":  467.1,
+                                                                     "commit_mb":  314.7,
+                                                                     "scroll_cpu_pct":  40.7,
+                                                                     "scroll_notches":  100,
+                                                                     "gpu_mb":  34.8,
+                                                                     "gpu_dedicated_mb":  0,
+                                                                     "gpu_shared_mb":  34.8,
+                                                                     "gpu_adapters":  [
+                                                                                          "0x00000000_0x00005F78_phys_0"
+                                                                                      ],
+                                                                     "gpu_after_scroll_mb":  15.8,
+                                                                     "scroll_gpu_pct":  1.1,
+                                                                     "scroll_changed_frac":  0.095,
+                                                                     "private_ws_after_scroll_mb":  211,
+                                                                     "process_count":  4,
+                                                                     "processes":  [
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian"
+                                                                                   ],
+                                                                     "window":  [
+                                                                                    -9,
+                                                                                    -9,
+                                                                                    1938,
+                                                                                    1098
+                                                                                ]
+                                                                 },
+                                                                 {
+                                                                     "started_at":  "12:17:07",
+                                                                     "busy_before_pct":  2,
+                                                                     "window_ms":  399,
+                                                                     "first_paint_ms":  472,
+                                                                     "ready_ms":  1315,
+                                                                     "capture_interval_ms":  56,
+                                                                     "idle_cpu_pct":  1.92,
+                                                                     "idle_wakeups_s":  50.1,
+                                                                     "private_ws_mb":  192.6,
+                                                                     "ws_mb":  457.3,
+                                                                     "commit_mb":  314.6,
+                                                                     "scroll_cpu_pct":  41.5,
+                                                                     "scroll_notches":  100,
+                                                                     "gpu_mb":  15.8,
+                                                                     "gpu_dedicated_mb":  0,
+                                                                     "gpu_shared_mb":  15.8,
+                                                                     "gpu_adapters":  [
+                                                                                          "0x00000000_0x00005F78_phys_0"
+                                                                                      ],
+                                                                     "gpu_after_scroll_mb":  15.8,
+                                                                     "scroll_gpu_pct":  1.5,
+                                                                     "scroll_changed_frac":  0.094,
+                                                                     "private_ws_after_scroll_mb":  209.5,
+                                                                     "process_count":  4,
+                                                                     "processes":  [
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian"
+                                                                                   ],
+                                                                     "window":  [
+                                                                                    -9,
+                                                                                    -9,
+                                                                                    1938,
+                                                                                    1098
+                                                                                ]
+                                                                 },
+                                                                 {
+                                                                     "started_at":  "12:18:04",
+                                                                     "busy_before_pct":  10,
+                                                                     "window_ms":  371,
+                                                                     "first_paint_ms":  432,
+                                                                     "ready_ms":  1224,
+                                                                     "capture_interval_ms":  56,
+                                                                     "idle_cpu_pct":  1.55,
+                                                                     "idle_wakeups_s":  171.4,
+                                                                     "private_ws_mb":  191.6,
+                                                                     "ws_mb":  468.6,
+                                                                     "commit_mb":  313.1,
+                                                                     "scroll_cpu_pct":  43.7,
+                                                                     "scroll_notches":  100,
+                                                                     "gpu_mb":  34.8,
+                                                                     "gpu_dedicated_mb":  0,
+                                                                     "gpu_shared_mb":  34.8,
+                                                                     "gpu_adapters":  [
+                                                                                          "0x00000000_0x00005F78_phys_0"
+                                                                                      ],
+                                                                     "gpu_after_scroll_mb":  15.8,
+                                                                     "scroll_gpu_pct":  1.6,
+                                                                     "scroll_changed_frac":  0.092,
+                                                                     "private_ws_after_scroll_mb":  209.4,
+                                                                     "process_count":  4,
+                                                                     "processes":  [
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian"
+                                                                                   ],
+                                                                     "window":  [
+                                                                                    -9,
+                                                                                    -9,
+                                                                                    1938,
+                                                                                    1098
+                                                                                ]
+                                                                 },
+                                                                 {
+                                                                     "started_at":  "12:20:54",
+                                                                     "busy_before_pct":  13,
+                                                                     "window_ms":  365,
+                                                                     "first_paint_ms":  419,
+                                                                     "ready_ms":  1240,
+                                                                     "capture_interval_ms":  55,
+                                                                     "idle_cpu_pct":  1.71,
+                                                                     "idle_wakeups_s":  23.7,
+                                                                     "private_ws_mb":  186.8,
+                                                                     "ws_mb":  449.8,
+                                                                     "commit_mb":  309.7,
+                                                                     "scroll_cpu_pct":  41.4,
+                                                                     "scroll_notches":  100,
+                                                                     "gpu_mb":  34.8,
+                                                                     "gpu_dedicated_mb":  0,
+                                                                     "gpu_shared_mb":  34.8,
+                                                                     "gpu_adapters":  [
+                                                                                          "0x00000000_0x00005F78_phys_0"
+                                                                                      ],
+                                                                     "gpu_after_scroll_mb":  15.8,
+                                                                     "scroll_gpu_pct":  1.6,
+                                                                     "scroll_changed_frac":  0.096,
+                                                                     "private_ws_after_scroll_mb":  204.9,
+                                                                     "process_count":  4,
+                                                                     "processes":  [
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian",
+                                                                                       "Obsidian"
+                                                                                   ],
+                                                                     "window":  [
+                                                                                    -9,
+                                                                                    -9,
+                                                                                    1938,
+                                                                                    1098
+                                                                                ]
+                                                                 }
+                                                             ]
+                                                }
+                               },
+                    "large":  {
+                                  "reze":  {
+                                               "runs":  [
+                                                            {
+                                                                "started_at":  "12:23:46",
+                                                                "busy_before_pct":  7,
+                                                                "window_ms":  222,
+                                                                "first_paint_ms":  281,
+                                                                "ready_ms":  1009,
+                                                                "capture_interval_ms":  53,
+                                                                "idle_cpu_pct":  0.26,
+                                                                "idle_wakeups_s":  9.7,
+                                                                "private_ws_mb":  52.3,
+                                                                "ws_mb":  124.6,
+                                                                "commit_mb":  79.4,
+                                                                "scroll_cpu_pct":  10.5,
+                                                                "scroll_notches":  100,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.9,
+                                                                "scroll_changed_frac":  0.406,
+                                                                "private_ws_after_scroll_mb":  64.7,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            },
+                                                            {
+                                                                "started_at":  "12:26:39",
+                                                                "busy_before_pct":  7,
+                                                                "window_ms":  219,
+                                                                "first_paint_ms":  269,
+                                                                "ready_ms":  1143,
+                                                                "capture_interval_ms":  53,
+                                                                "idle_cpu_pct":  0.05,
+                                                                "idle_wakeups_s":  10,
+                                                                "private_ws_mb":  52.1,
+                                                                "ws_mb":  124.5,
+                                                                "commit_mb":  79.4,
+                                                                "scroll_cpu_pct":  11.7,
+                                                                "scroll_notches":  100,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.9,
+                                                                "scroll_changed_frac":  0.406,
+                                                                "private_ws_after_scroll_mb":  64.5,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            },
+                                                            {
+                                                                "started_at":  "12:27:36",
+                                                                "busy_before_pct":  11,
+                                                                "window_ms":  214,
+                                                                "first_paint_ms":  268,
+                                                                "ready_ms":  1164,
+                                                                "capture_interval_ms":  53,
+                                                                "idle_cpu_pct":  0.1,
+                                                                "idle_wakeups_s":  9.9,
+                                                                "private_ws_mb":  52.2,
+                                                                "ws_mb":  124.6,
+                                                                "commit_mb":  79.4,
+                                                                "scroll_cpu_pct":  11.9,
+                                                                "scroll_notches":  101,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.8,
+                                                                "scroll_changed_frac":  0.218,
+                                                                "private_ws_after_scroll_mb":  64.1,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            },
+                                                            {
+                                                                "started_at":  "12:30:33",
+                                                                "busy_before_pct":  4,
+                                                                "window_ms":  220,
+                                                                "first_paint_ms":  276,
+                                                                "ready_ms":  1169,
+                                                                "capture_interval_ms":  55,
+                                                                "idle_cpu_pct":  0.05,
+                                                                "idle_wakeups_s":  9.7,
+                                                                "private_ws_mb":  52.2,
+                                                                "ws_mb":  124.5,
+                                                                "commit_mb":  79.4,
+                                                                "scroll_cpu_pct":  12,
+                                                                "scroll_notches":  100,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.9,
+                                                                "scroll_changed_frac":  0.406,
+                                                                "private_ws_after_scroll_mb":  65.6,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            },
+                                                            {
+                                                                "started_at":  "12:31:30",
+                                                                "busy_before_pct":  3,
+                                                                "window_ms":  210,
+                                                                "first_paint_ms":  263,
+                                                                "ready_ms":  1141,
+                                                                "capture_interval_ms":  54,
+                                                                "idle_cpu_pct":  0.1,
+                                                                "idle_wakeups_s":  9.4,
+                                                                "private_ws_mb":  52.1,
+                                                                "ws_mb":  124.5,
+                                                                "commit_mb":  79.4,
+                                                                "scroll_cpu_pct":  11.7,
+                                                                "scroll_notches":  100,
+                                                                "gpu_mb":  23.7,
+                                                                "gpu_dedicated_mb":  0,
+                                                                "gpu_shared_mb":  23.7,
+                                                                "gpu_adapters":  [
+                                                                                     "0x00000000_0x00005F78_phys_0"
+                                                                                 ],
+                                                                "gpu_after_scroll_mb":  23.7,
+                                                                "scroll_gpu_pct":  0.8,
+                                                                "scroll_changed_frac":  0.406,
+                                                                "private_ws_after_scroll_mb":  64.5,
+                                                                "process_count":  1,
+                                                                "processes":  [
+                                                                                  "reze"
+                                                                              ],
+                                                                "window":  [
+                                                                               -9,
+                                                                               -9,
+                                                                               1938,
+                                                                               1098
+                                                                           ]
+                                                            }
+                                                        ]
+                                           },
+                                  "obsidian":  {
+                                                   "runs":  [
+                                                                {
+                                                                    "started_at":  "12:24:44",
+                                                                    "busy_before_pct":  9,
+                                                                    "window_ms":  373,
+                                                                    "first_paint_ms":  437,
+                                                                    "ready_ms":  2416,
+                                                                    "capture_interval_ms":  57,
+                                                                    "idle_cpu_pct":  1.5,
+                                                                    "idle_wakeups_s":  74,
+                                                                    "private_ws_mb":  289.9,
+                                                                    "ws_mb":  544.7,
+                                                                    "commit_mb":  412.8,
+                                                                    "scroll_cpu_pct":  40.9,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  15.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  15.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  15.8,
+                                                                    "scroll_gpu_pct":  1.6,
+                                                                    "scroll_changed_frac":  0.11,
+                                                                    "private_ws_after_scroll_mb":  313.1,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                },
+                                                                {
+                                                                    "started_at":  "12:25:42",
+                                                                    "busy_before_pct":  4,
+                                                                    "window_ms":  370,
+                                                                    "first_paint_ms":  424,
+                                                                    "ready_ms":  2347,
+                                                                    "capture_interval_ms":  56,
+                                                                    "idle_cpu_pct":  2.02,
+                                                                    "idle_wakeups_s":  116.9,
+                                                                    "private_ws_mb":  283.9,
+                                                                    "ws_mb":  543.2,
+                                                                    "commit_mb":  406.1,
+                                                                    "scroll_cpu_pct":  44.9,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  15.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  15.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  15.8,
+                                                                    "scroll_gpu_pct":  1.7,
+                                                                    "scroll_changed_frac":  0.113,
+                                                                    "private_ws_after_scroll_mb":  309.2,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                },
+                                                                {
+                                                                    "started_at":  "12:28:34",
+                                                                    "busy_before_pct":  8,
+                                                                    "window_ms":  374,
+                                                                    "first_paint_ms":  422,
+                                                                    "ready_ms":  2387,
+                                                                    "capture_interval_ms":  57,
+                                                                    "idle_cpu_pct":  1.61,
+                                                                    "idle_wakeups_s":  111.6,
+                                                                    "private_ws_mb":  281.2,
+                                                                    "ws_mb":  540.6,
+                                                                    "commit_mb":  403.5,
+                                                                    "scroll_cpu_pct":  46.2,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  15.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  15.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  15.8,
+                                                                    "scroll_gpu_pct":  1.6,
+                                                                    "scroll_changed_frac":  0.112,
+                                                                    "private_ws_after_scroll_mb":  300.2,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                },
+                                                                {
+                                                                    "started_at":  "12:29:32",
+                                                                    "busy_before_pct":  14,
+                                                                    "window_ms":  363,
+                                                                    "first_paint_ms":  432,
+                                                                    "ready_ms":  2415,
+                                                                    "capture_interval_ms":  57,
+                                                                    "idle_cpu_pct":  1.86,
+                                                                    "idle_wakeups_s":  76,
+                                                                    "private_ws_mb":  280.8,
+                                                                    "ws_mb":  539.9,
+                                                                    "commit_mb":  403.2,
+                                                                    "scroll_cpu_pct":  42.7,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  15.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  15.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  15.8,
+                                                                    "scroll_gpu_pct":  1.7,
+                                                                    "scroll_changed_frac":  0.109,
+                                                                    "private_ws_after_scroll_mb":  305.8,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                },
+                                                                {
+                                                                    "started_at":  "12:32:28",
+                                                                    "busy_before_pct":  3,
+                                                                    "window_ms":  376,
+                                                                    "first_paint_ms":  433,
+                                                                    "ready_ms":  2416,
+                                                                    "capture_interval_ms":  55,
+                                                                    "idle_cpu_pct":  1.61,
+                                                                    "idle_wakeups_s":  102.9,
+                                                                    "private_ws_mb":  280.7,
+                                                                    "ws_mb":  538.6,
+                                                                    "commit_mb":  402.2,
+                                                                    "scroll_cpu_pct":  43.8,
+                                                                    "scroll_notches":  100,
+                                                                    "gpu_mb":  15.8,
+                                                                    "gpu_dedicated_mb":  0,
+                                                                    "gpu_shared_mb":  15.8,
+                                                                    "gpu_adapters":  [
+                                                                                         "0x00000000_0x00005F78_phys_0"
+                                                                                     ],
+                                                                    "gpu_after_scroll_mb":  15.8,
+                                                                    "scroll_gpu_pct":  1.7,
+                                                                    "scroll_changed_frac":  0.114,
+                                                                    "private_ws_after_scroll_mb":  300.7,
+                                                                    "process_count":  4,
+                                                                    "processes":  [
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian",
+                                                                                      "Obsidian"
+                                                                                  ],
+                                                                    "window":  [
+                                                                                   -9,
+                                                                                   -9,
+                                                                                   1938,
+                                                                                   1098
+                                                                               ]
+                                                                }
+                                                            ]
+                                               }
+                              }
+                },
+    "finished":  "2026-12-24T12:32:28.6584111+05:30"
 }
