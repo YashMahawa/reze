@@ -263,7 +263,7 @@ fn sequence(keys: &[Keyframe], repeats: bool) -> Result<Vec<(Cow<'_, str>, u64)>
 }
 
 fn tree(svg: &str, at: usize) -> Result<usvg::Tree> {
-    let inert = smd_portable::inert_svg_bytes(svg.as_bytes())
+    let inert = reze_portable::inert_svg_bytes(svg.as_bytes())
         .ok_or_else(|| bad(format!("Frame {at} is not a self-contained SVG image (no scripts, handlers or outside links)")))?;
     let mut options = usvg::Options::default();
     let (fonts, family) = crate::render_cache::svg_fonts();
@@ -495,9 +495,9 @@ pub fn render(spec: &Map<String, Value>, read: &dyn Fn(&str) -> Result<String>) 
 /// looked at), as PNG, with what is shown.
 pub fn sheet(name: &str, bytes: &[u8]) -> Result<(Vec<u8>, Map<String, Value>)> {
     let broken = |_| bad("This picture could not be decoded");
-    let mime = smd_portable::sniff_image(bytes);
+    let mime = reze_portable::sniff_image(bytes);
     let (picture, facts) = if mime == Some("image/gif") {
-        let (w, h, count) = smd_portable::gif_frames(bytes).ok_or_else(|| bad("This GIF is damaged or cut short"))?;
+        let (w, h, count) = reze_portable::gif_frames(bytes).ok_or_else(|| bad("This GIF is damaged or cut short"))?;
         if u32::from(w) > 4096 || u32::from(h) > 4096 || count == 0 || count > 2000
             || usize::from(w) * usize::from(h) * count > 500_000_000
         {
@@ -554,7 +554,7 @@ pub fn file_name(name: Option<&str>) -> Result<String> {
         Some(extension) if extension.eq_ignore_ascii_case("gif") => name.to_owned(),
         Some(_) => return Err(bad("An animation's name must end in .gif")),
     };
-    if !smd_portable::new_asset_name(&format!("assets/{name}")) {
+    if !reze_portable::new_asset_name(&format!("assets/{name}")) {
         return Err(bad("Asset name must be a simple filename (letters, digits, dot, underscore, hyphen)"));
     }
     Ok(name)
@@ -598,7 +598,7 @@ mod tests {
         let none = |_: &str| Err(bad("no files"));
         let made = render(spec.as_object().unwrap(), &none).unwrap();
         assert_eq!((made.width, made.height, made.frames, made.duration_ms), (160, 80, 5, 1120));
-        assert_eq!(smd_portable::gif_frames(&made.gif), Some((160, 80, 5)));
+        assert_eq!(reze_portable::gif_frames(&made.gif), Some((160, 80, 5)));
         let (png, facts) = sheet("a.gif", &made.gif).unwrap();
         assert!(png.starts_with(b"\x89PNG") && facts["frames"] == 5);
         // The last shown frame matches what a decoder composes.

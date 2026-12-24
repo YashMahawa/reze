@@ -2,5 +2,5 @@
 # AndroidX libraries ship their own profiles). Without it the app runs
 # interpreted and JIT-compiles while opening and scrolling the first note,
 # which costs startup time, scroll frames and battery.
-HSPLdev/supermd/studio/**->**(**)**
-Ldev/supermd/studio/**;
+HSPLdev/agichaos/reze/**->**(**)**
+Ldev/agichaos/reze/**;

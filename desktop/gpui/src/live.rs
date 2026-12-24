@@ -1,6 +1,6 @@
 //! Live and Source: the note's own text as the editor lays it out, one
 //! page item per line, styled by the shared engine's Live layout
-//! (`smd_document::live_layout`). Live hides Markdown markers away from
+//! (`reze_document::live_layout`). Live hides Markdown markers away from
 //! the caret's line, draws bullets and task boxes, and shows formulas,
 //! tables, pictures and diagrams in place until the caret enters them, as
 //! the GTK editor does. Source shows every character, coloured.
@@ -11,7 +11,7 @@
 use std::ops::Range;
 
 use gpui::{FontWeight, Hsla, SharedString, TextAlign};
-use smd_document::{LiveDecoration, LiveElement, LiveStyle};
+use reze_document::{LiveDecoration, LiveElement, LiveStyle};
 
 use crate::page::{Card, CardKind, CodeShape, Item, ItemKind, Page};
 use crate::palette::Palette;
@@ -131,11 +131,11 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     let at = part.start;
     let mut breaks = Vec::new();
     let (mut spans, mut decorations) = if flavor == Flavor::Live {
-        smd_document::live_layout_with_breaks(source, true, |end| breaks.push(at + end))
+        reze_document::live_layout_with_breaks(source, true, |end| breaks.push(at + end))
     } else {
-        smd_document::live_layout(source, true)
+        reze_document::live_layout(source, true)
     };
-    spans.extend(smd_document::highlight_spans(source));
+    spans.extend(reze_document::highlight_spans(source));
     if at > 0 {
         for span in &mut spans {
             span.bytes = span.bytes.start + at..span.bytes.end + at;
@@ -155,7 +155,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     // Live's widgets, by byte range.
     let mut elements: Vec<Element> = Vec::new();
     if flavor == Flavor::Live {
-        let raw = smd_document::live_elements_html(source);
+        let raw = reze_document::live_elements_html(source);
         let bounds: Vec<i32> = raw.iter().flat_map(|(range, _)| [range.start, range.end]).collect();
         let bytes = char_to_byte(source, &bounds);
         for (index, (_, element)) in raw.into_iter().enumerate() {
@@ -277,7 +277,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
             *decks += 1;
             if !block_open(&element.range) && line.start == element.range.start {
                 if let LiveElement::Steps(body) = &element.element {
-                    if let Some(deck) = smd_document::parse_steps(body) {
+                    if let Some(deck) = reze_document::parse_steps(body) {
                         let widget = read::live_deck(cx, &deck, number);
                         let base = page.cards.len();
                         page.cards.extend(widget.cards.into_iter().map(|mut card| {
@@ -468,7 +468,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         }
         // GTK's `code_fence`: Live keeps a fence line quiet, caret or not.
         let quiet_fence = fence && flavor == Flavor::Live;
-        let task = smd_document::task_box(line_text).map(|(range, done)| (line.start + range.start..line.start + range.end, done));
+        let task = reze_document::task_box(line_text).map(|(range, done)| (line.start + range.start..line.start + range.end, done));
         if let Some((range, _)) = &task {
             cuts.push(range.start);
             cuts.push(range.end);
@@ -554,11 +554,11 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 apply(&mut look, *style, palette, flavor, em);
             }
             if marker {
-                look.color = if flavor == Flavor::Source { source_color(smd_document::syntax::source_ink(palette.dark).marker) } else { Palette::alpha(palette.muted, 0.8) };
+                look.color = if flavor == Flavor::Source { source_color(reze_document::syntax::source_ink(palette.dark).marker) } else { Palette::alpha(palette.muted, 0.8) };
                 look.background = None;
             }
             if in_code && flavor == Flavor::Source && !fence {
-                look.color = source_color(smd_document::syntax::source_ink(palette.dark).code);
+                look.color = source_color(reze_document::syntax::source_ink(palette.dark).code);
             }
             if let Some(kind) = syntax_at(&syntax, from, to) {
                 syntax_look(&mut look, kind, flavor, palette);
@@ -653,7 +653,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
 
 /// Fenced code blocks (sorted, disjoint byte ranges without their trailing
 /// newline), from the parser's code spans. Indented code is not one.
-fn code_ranges(text: &str, spans: &[smd_document::LiveSpan]) -> Vec<Range<usize>> {
+fn code_ranges(text: &str, spans: &[reze_document::LiveSpan]) -> Vec<Range<usize>> {
     spans
         .iter()
         .filter(|span| span.style == LiveStyle::Code)
@@ -722,14 +722,14 @@ fn code_wells(page: &mut Page, code: &[Range<usize>], palette: &Palette) {
 /// Every link's target by its byte range (sorted, disjoint), for the
 /// pieces it covers: GTK's `link_preview::editor_href`, worked out once per
 /// layout rather than on each pointer move. Each link's own source is
-/// parsed with `smd_document::link_at`; images give no target.
-fn link_targets(text: &str, spans: &[smd_document::LiveSpan]) -> Vec<(Range<usize>, SharedString)> {
+/// parsed with `reze_document::link_at`; images give no target.
+fn link_targets(text: &str, spans: &[reze_document::LiveSpan]) -> Vec<(Range<usize>, SharedString)> {
     let mut out: Vec<(Range<usize>, SharedString)> = spans
         .iter()
         .filter(|span| span.style == LiveStyle::Link)
         .filter_map(|span| {
             let source = text.get(span.bytes.clone())?;
-            let href = smd_document::link_at(source, 0)?;
+            let href = reze_document::link_at(source, 0)?;
             Some((span.bytes.clone(), SharedString::from(href)))
         })
         .collect();
@@ -746,7 +746,7 @@ fn link_for(links: &[(Range<usize>, SharedString)], from: usize, to: usize) -> O
 
 /// GTK `live.rs` `fenced_blocks`: each fenced code block (without its
 /// trailing newline) and its fence lines, in bytes, in document order.
-fn fenced_blocks(text: &str, spans: &[smd_document::LiveSpan]) -> Vec<(Range<usize>, Vec<Range<usize>>)> {
+fn fenced_blocks(text: &str, spans: &[reze_document::LiveSpan]) -> Vec<(Range<usize>, Vec<Range<usize>>)> {
     spans
         .iter()
         .filter(|span| span.style == LiveStyle::Code)
@@ -774,7 +774,7 @@ fn fenced_blocks(text: &str, spans: &[smd_document::LiveSpan]) -> Vec<(Range<usi
 /// GTK `live.rs` `syntax_ranges`: fenced code coloured by its language, as
 /// Read colours it. Byte ranges of the note (the lexer counts characters),
 /// sorted and disjoint.
-fn syntax_ranges(text: &str, blocks: &[(Range<usize>, Vec<Range<usize>>)]) -> Vec<(Range<usize>, smd_document::syntax::Kind)> {
+fn syntax_ranges(text: &str, blocks: &[(Range<usize>, Vec<Range<usize>>)]) -> Vec<(Range<usize>, reze_document::syntax::Kind)> {
     let mut out = Vec::new();
     let mut last = 0usize;
     for (block, fences) in blocks {
@@ -791,7 +791,7 @@ fn syntax_ranges(text: &str, blocks: &[(Range<usize>, Vec<Range<usize>>)]) -> Ve
             .next()
             .unwrap_or_default();
         last = body_start;
-        let spans = smd_document::syntax::spans(language, body);
+        let spans = reze_document::syntax::spans(language, body);
         if spans.is_empty() {
             continue;
         }
@@ -809,22 +809,22 @@ fn syntax_ranges(text: &str, blocks: &[(Range<usize>, Vec<Range<usize>>)]) -> Ve
 }
 
 /// The coloured code ranges that reach into `line`.
-fn syntax_on(syntax: &[(Range<usize>, smd_document::syntax::Kind)], start: usize, end: usize) -> &[(Range<usize>, smd_document::syntax::Kind)] {
+fn syntax_on(syntax: &[(Range<usize>, reze_document::syntax::Kind)], start: usize, end: usize) -> &[(Range<usize>, reze_document::syntax::Kind)] {
     let first = syntax.partition_point(|(range, _)| range.end <= start);
     let rest = &syntax[first..];
     &rest[..rest.partition_point(|(range, _)| range.start < end)]
 }
 
 /// The colour kind of the piece `from..to`, when one range covers it.
-fn syntax_at(syntax: &[(Range<usize>, smd_document::syntax::Kind)], from: usize, to: usize) -> Option<smd_document::syntax::Kind> {
+fn syntax_at(syntax: &[(Range<usize>, reze_document::syntax::Kind)], from: usize, to: usize) -> Option<reze_document::syntax::Kind> {
     let at = syntax.partition_point(|(range, _)| range.end <= from);
     syntax.get(at).filter(|(range, _)| range.start <= from && to <= range.end).map(|(_, kind)| *kind)
 }
 
 /// Code colours as GTK's Live and Source tag them (`LiveEditor::colour`):
 /// Read's highlight.js colours, comments quiet and italic.
-fn syntax_look(look: &mut Look, kind: smd_document::syntax::Kind, flavor: Flavor, palette: &Palette) {
-    if kind == smd_document::syntax::Kind::Comment {
+fn syntax_look(look: &mut Look, kind: reze_document::syntax::Kind, flavor: Flavor, palette: &Palette) {
+    if kind == reze_document::syntax::Kind::Comment {
         look.italic = true;
     }
     look.color = palette.syntax(kind, flavor == Flavor::Source);
@@ -871,9 +871,9 @@ fn apply(look: &mut Look, style: LiveStyle, palette: &Palette, flavor: Flavor, e
         }
         _ => {}
     }
-    // GTK's Source colours (`smd_document::syntax::source_ink`).
+    // GTK's Source colours (`reze_document::syntax::source_ink`).
     if flavor == Flavor::Source {
-        let ink = smd_document::syntax::source_ink(palette.dark);
+        let ink = reze_document::syntax::source_ink(palette.dark);
         match style {
             LiveStyle::Heading(_) => look.color = ink.heading.map_or(palette.primary, source_color),
             LiveStyle::Code => look.color = source_color(ink.code),
@@ -889,7 +889,7 @@ fn apply(look: &mut Look, style: LiveStyle, palette: &Palette, flavor: Flavor, e
 }
 
 fn source_color(hex: &str) -> Hsla {
-    let [r, g, b] = smd_document::syntax::rgb(hex);
+    let [r, g, b] = reze_document::syntax::rgb(hex);
     gpui::rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).into()
 }
 
@@ -949,7 +949,7 @@ fn widget_item(element: &LiveElement, range: Range<usize>, text: &str, cx: &mut 
             let view = cx.viewable.take();
             // A raw `<img width height>` keeps its size here too (GTK's
             // `html_picture_sizes`).
-            let asked = text.get(range.clone()).and_then(smd_document::html::HtmlTag::parse)
+            let asked = text.get(range.clone()).and_then(reze_document::html::HtmlTag::parse)
                 .filter(|_| matches!(content, BoxContent::Image(Some(_))))
                 .and_then(|tag| crate::read::html_size((tag.pixels("width"), tag.pixels("height")), natural, em));
             natural = asked.unwrap_or(natural);
@@ -1037,7 +1037,7 @@ mod tests {
 
 /// Index once per build instead of rescanning every span on every line.
 /// Preserve parser order for overlapping styles and the newline of an empty row.
-fn spans_by_line<'a>(lines: &[Range<usize>], spans: &'a [smd_document::LiveSpan]) -> Vec<Vec<&'a smd_document::LiveSpan>> {
+fn spans_by_line<'a>(lines: &[Range<usize>], spans: &'a [reze_document::LiveSpan]) -> Vec<Vec<&'a reze_document::LiveSpan>> {
     let mut indexed = vec![Vec::new(); lines.len()];
     for span in spans {
         let start = lines.partition_point(|line| line.end.max(line.start + 1) <= span.bytes.start);
@@ -1052,7 +1052,7 @@ fn spans_by_line<'a>(lines: &[Range<usize>], spans: &'a [smd_document::LiveSpan]
 #[test]
 fn style_index_matches_intersection_in_parser_order() {
     let text = "# عربي\n\n- **one**\n  - two _italic_\n\n> quoted\n> second\n";
-    let (spans, _) = smd_document::live_layout(text, true);
+    let (spans, _) = reze_document::live_layout(text, true);
     let mut start = 0;
     let lines: Vec<_> = text.split('\n').map(|line| {
         let range = start..start + line.len();
@@ -1120,7 +1120,7 @@ fn live_reflows_soft_breaks_only_in_inactive_prose() {
 
 #[test]
 fn live_decks_preserve_step_numbers_while_editing_an_earlier_deck() {
-    let deck = "```smd-steps\n# Demo\n## One\nA\n## Two\nB\n```";
+    let deck = "```reze-steps\n# Demo\n## One\nA\n## Two\nB\n```";
     let text = format!("{deck}\n\n{deck}\n\nEnd");
     let palette = Palette::resolve(&serde_json::json!({}), true);
     let mut cx = Context::new(&palette, 18.0, 1.0, None);
@@ -1171,9 +1171,9 @@ fn nested_markers_stay_on_their_line_and_source_keeps_literal_text() {
 
 #[test]
 fn fenced_code_is_coloured_by_language_in_bytes() {
-    use smd_document::syntax::Kind;
+    use reze_document::syntax::Kind;
     let text = "Intro é\n\n```python {.cell}\ndéf = 1\ndef area(r):\n    return 2  # two\n```\n\n`inline` def";
-    let (spans, _) = smd_document::live_layout(text, true);
+    let (spans, _) = reze_document::live_layout(text, true);
     let blocks = fenced_blocks(text, &spans);
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].1.len(), 2);
@@ -1218,7 +1218,7 @@ fn live_and_source_paint_code_tokens_and_live_quiets_fences() {
     };
     for flavor in [Flavor::Live, Flavor::Source] {
         let mut keyword = Look::new(crate::fonts::MONO, 10.0, palette.text);
-        syntax_look(&mut keyword, smd_document::syntax::Kind::Keyword, flavor, &palette);
+        syntax_look(&mut keyword, reze_document::syntax::Kind::Keyword, flavor, &palette);
         let mut cx = Context::new(&palette, 18.0, 1.0, None);
         let page = build(text, flavor, 0..0, &mut cx);
         let all = pieces(&page);
@@ -1234,7 +1234,7 @@ fn live_and_source_paint_code_tokens_and_live_quiets_fences() {
 #[test]
 fn link_ranges_map_pieces_to_their_target() {
     let text = "See [the **docs**](https://example.com/a \"Title\") or <https://b.example>, ![pic](x.png).";
-    let (spans, _) = smd_document::live_layout(text, true);
+    let (spans, _) = reze_document::live_layout(text, true);
     let links = link_targets(text, &spans);
     let first = text.find('[').unwrap()..text.find(") or").unwrap() + 1;
     let auto = text.find('<').unwrap()..text.find('>').unwrap() + 1;

@@ -137,7 +137,7 @@
     <string name="navigate_up">উপরে যান</string>
     <string name="create_in_folder">ফোল্ডারে তৈরি করুন</string>
     <string name="new_md_note_menu">নতুন Markdown নোট (.md)</string>
-    <string name="new_smd_note_menu">নতুন পোর্টেবল নোট (.reze)</string>
+    <string name="new_reze_note_menu">নতুন পোর্টেবল নোট (.reze)</string>
     <string name="new_subfolder">নতুন সাবফোল্ডার</string>
     <string name="close_folder">ফোল্ডার বন্ধ করুন</string>
     <string name="up_to">%1$s-এ উঠুন</string>
@@ -190,13 +190,13 @@
     <string name="export_your_note">আপনার নোট এক্সপোর্ট করুন</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">পোর্টেবল Reze</string>
+    <string name="format_reze">পোর্টেবল Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">ভেক্টর সমীকরণ, গ্রাফ ও প্রকৃত পৃষ্ঠাবিন্যাস। এই ডিভাইসে স্থানীয়ভাবে তৈরি।</string>
     <string name="export_zip_description">ছবিসহ Obsidian-উপযোগী Markdown, একটি ZIP-এ। স্লাইডার স্থির চিত্র হয়; ডায়াগ্রাম ও গ্রাফ লিংক করা SVG হয়।</string>
     <string name="export_md_description">SVG ও ডায়াগ্রামের সোর্স Markdown-এ এমবেড করা থাকে। ছবি ও GIF পাঠযোগ্য আপেক্ষিক ফাইলনাম রাখে।</string>
-    <string name="export_smd_title">আপনার Markdown ও ছবি, একটি সম্পাদনাযোগ্য ফাইলে।</string>
-    <string name="export_smd_description">সম্পাদনা, ছবি যোগ, বা কোনো ছবি বেছে প্রতিস্থাপন বা সরাতে Reze-তে আবার খুলুন। সোর্স মোড Markdown লেখা দেখায়, কখনো ছবির বাইট নয়।</string>
+    <string name="export_reze_title">আপনার Markdown ও ছবি, একটি সম্পাদনাযোগ্য ফাইলে।</string>
+    <string name="export_reze_description">সম্পাদনা, ছবি যোগ, বা কোনো ছবি বেছে প্রতিস্থাপন বা সরাতে Reze-তে আবার খুলুন। সোর্স মোড Markdown লেখা দেখায়, কখনো ছবির বাইট নয়।</string>
     <string name="saves_to_downloads">সরাসরি Downloads/Reze-তে সংরক্ষণ করে।</string>
     <string name="saves_to_folder">সরাসরি আপনার বেছে নেওয়া নোট ফোল্ডারে সংরক্ষণ করে।</string>
     <string name="prepare_share">প্রস্তুত করে শেয়ার করুন</string>

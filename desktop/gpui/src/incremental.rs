@@ -749,7 +749,7 @@ mod tests {
             text.push_str("> [!note] Title\n> body line\n\n> plain quote\n> more\n\nText.\n\n");
             text.push_str("$$\nk = \\frac{7}{9}\n$$\n\n<!-- a comment\n\nthat spans -->\n\nPara after comment.\n\n");
             text.push_str("    indented code\n\n    more indented\n\nSetext title\n===\n\n***\n\n---\n\nAfter rule.\n\n");
-            text.push_str("```smd-steps\n# Demo\n## One\nA\n## Two\nB\n```\n\nAfter deck.\n\n");
+            text.push_str("```reze-steps\n# Demo\n## One\nA\n## Two\nB\n```\n\nAfter deck.\n\n");
             text.push_str("~~~~\nfour tildes\n\n~~~\nstill code\n~~~~\n\nOut of code.\n\n");
         }
         text.push_str("The end");
@@ -897,7 +897,7 @@ mod tests {
             edit(&mut text, &mut cache, &mut last, para, 6, "", "drop comment");
             // A deck before the others.
             let start = text.find("## Section 0").unwrap();
-            edit(&mut text, &mut cache, &mut last, start, 0, "```smd-steps\n# First\n## A\nx\n## B\ny\n```\n\n", "deck");
+            edit(&mut text, &mut cache, &mut last, start, 0, "```reze-steps\n# First\n## A\nx\n## B\ny\n```\n\n", "deck");
             // The front matter's end, then the very start.
             let close = text.find("\n---\n\n# Parts").unwrap() + 1;
             edit(&mut text, &mut cache, &mut last, close, 3, "", "front matter");

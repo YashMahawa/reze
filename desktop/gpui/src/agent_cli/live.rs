@@ -24,18 +24,6 @@ fn failed(message: impl Into<String>) -> Error {
     Error::kind("LiveBridgeError", message)
 }
 
-/// The bridge's names say `smd` for the portable format; agents see `reze`.
-fn wire_format(value: &str) -> &str {
-    if value == "reze" { "smd" } else { value }
-}
-
-fn agent_format(mut value: Value) -> Value {
-    if value["format"] == "smd" {
-        value["format"] = "reze".into();
-    }
-    value
-}
-
 #[derive(Clone)]
 struct Session {
     port: u16,
@@ -238,7 +226,7 @@ impl Live {
                 row.insert("id".into(), qualified.clone().into());
                 row.insert("windowId".into(), window.clone().into());
                 row.insert("sessionId".into(), id.clone().into());
-                rows.push(agent_format(row.into()));
+                rows.push(row.into());
                 found.tabs.insert(qualified, Tab { session: session.clone(), local: local.to_owned(), window });
             }
             found.sessions.push((id, session));
@@ -291,7 +279,7 @@ impl Live {
         let tab = self.route(id)?;
         extra.insert("tabId".into(), tab.local.into());
         extra.insert("windowId".into(), tab.window.into());
-        Ok(agent_format(tab.session.call(action, extra)?))
+        tab.session.call(action, extra)
     }
 
     /// A result naming a tab, with the target agents address it by.
@@ -306,9 +294,6 @@ impl Live {
 
     /// create, save, open, activate and close, with the bridge's names.
     pub fn document(&self, tab: Option<&str>, action: &str, mut payload: Map<String, Value>) -> Result<Value> {
-        if let Some(Value::String(format)) = payload.get_mut("format") {
-            *format = wire_format(format).to_owned();
-        }
         if let Some(tab) = tab {
             let result = self.tab_call(tab, action, payload)?;
             let session = tab.strip_prefix("tab:").unwrap_or(tab).split(':').next().unwrap_or("");
@@ -318,7 +303,7 @@ impl Live {
         let session = self.found.lock().unwrap_or_else(|e| e.into_inner()).sessions.first().cloned();
         let (id, session) = session.ok_or_else(|| failed("No live desktop session is available"))?;
         payload.insert("tabId".into(), "".into());
-        Ok(Self::targeted(&id, agent_format(session.call(action, payload)?)))
+        Ok(Self::targeted(&id, session.call(action, payload)?))
     }
 
     /// The tab's note: its source, its file (empty when never saved) and

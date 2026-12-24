@@ -182,7 +182,7 @@ Android reverification; do not broaden reuse based on these timings alone.
 
 ## Rust release-profile experiment gate
 
-The current `smd-core` release profile uses `opt-level = "s"`,
+The current `reze-core` release profile uses `opt-level = "s"`,
 `codegen-units = 8`, with debug info disabled and stripping enabled. Recent
 successful CI logs show cached host release engine build steps of only a few
 seconds, but those runs cannot estimate a clean compile or compare profiles.
@@ -195,7 +195,7 @@ experiment against or rewrite a developer's dirty Rust source tree.
 
 A clean full-source archive of commit `55af0a3` was subsequently tested in an
 experiment-owned target directory. The dependency profile stayed unchanged;
-only the `smd-core` package's optimization level and codegen units differed.
+only the `reze-core` package's optimization level and codegen units differed.
 All three variants explicitly used `strip=true` and `debug=0`. The initial cold
 dependency build took 264.78 s; that is not a candidate cold-build comparison.
 The table reports cached-dependency **package rebuilds**, not clean builds.

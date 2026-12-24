@@ -222,10 +222,10 @@ mod tests {
         let rows = rows(CHART);
         let source = r#"{"x":{"min":0,"max":6},"y":{"min":-3,"max":3},"series":[{"expression":"a*sin(x)"}],"sliders":[{"name":"a","min":0,"max":3,"step":0.5,"value":1}]}"#;
         let own = super::rows(source);
-        let drawn = |value: f64| smd_core::render_visual_block("smd-chart", &at_values(source, &own, &[value]).unwrap()).unwrap();
+        let drawn = |value: f64| reze_core::render_visual_block("reze-chart", &at_values(source, &own, &[value]).unwrap()).unwrap();
         assert_ne!(drawn(1.0), drawn(2.5));
         assert!(!drawn(1.0).contains("a = 1"), "the rows name the values");
-        assert!(smd_core::render_visual_block("smd-chart", source).unwrap().contains("a = 1"), "a still picture does");
+        assert!(reze_core::render_visual_block("reze-chart", source).unwrap().contains("a = 1"), "a still picture does");
         assert!(at_values(CHART, &rows, &[1.0, 2.0]).unwrap().contains("\"value\":2.0"));
     }
 }

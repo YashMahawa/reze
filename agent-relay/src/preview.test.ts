@@ -119,7 +119,7 @@ test("boundedDiagrams and viewportContexts preserve StepCards active slide metad
     visibleSource: { text: "# Clustering", start: 0, end: 12, total_chars: 500, next_offset: 12, truncated: true },
     diagrams: [
       { id: "diagram:step:14:0", kind: "image", sourceStart: 14, sourceEnd: 120, sourceChars: 40, preview: "K-means — Step 1", deckTitle: "K-means", stepLabel: "Step 1", stepIndex: 0, stepCount: 3, activeStep: false, assetReference: "assets/step1.png" },
-      { id: "diagram:step:14:2", kind: "smd-diagram", sourceStart: 14, sourceEnd: 120, sourceChars: 64, preview: "K-means — Step 3: Converge", deckTitle: "K-means", stepLabel: "Step 3: Converge", stepIndex: 2, stepCount: 3, activeStep: true, assetReference: "image/png;base64,AAAA" },
+      { id: "diagram:step:14:2", kind: "reze-diagram", sourceStart: 14, sourceEnd: 120, sourceChars: 64, preview: "K-means — Step 3: Converge", deckTitle: "K-means", stepLabel: "Step 3: Converge", stepIndex: 2, stepCount: 3, activeStep: true, assetReference: "image/png;base64,AAAA" },
       { id: "diagram:python:200:0", kind: "python-figure", sourceStart: 200, sourceEnd: 260, sourceChars: 50, preview: "Python cell 1 — Figure 1", assetReference: "(embedded image)" },
     ],
     pythonCells: [

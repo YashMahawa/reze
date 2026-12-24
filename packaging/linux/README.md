@@ -18,37 +18,6 @@ client setup; see `docs/AGENT-INTERFACE.md`) and `reze engine …`.
 | AppImage | `package.py appimage` (appimagetool 1.9.1) | in-app: download, verify the Ed25519-signed `SHA256SUMS-linux`, swap |
 | tarball | `package.py tarball` | by hand; source for the packages above |
 
-### Rename from Super MD
-
-Until 0.7.0 beta.4 the app was called Super MD (package `super-md`, app ID `dev.supermd.SuperMD`,
-command `super-md`). Reze keeps it working for one release:
-
-- the `reze` package declares `Provides`/`Replaces`/`Breaks` (deb),
-  `provides`/`conflicts`/`replaces` (pacman) and `Provides`/`Obsoletes` (rpm)
-  `super-md`, so the package manager swaps the old package out;
-- `/usr/bin/super-md` is a link to `reze`;
-- `dev.supermd.SuperMD.desktop` stays as a hidden alias (no file types) for
-  launchers and docks pinned to it, and the AppStream data `replaces` the old ID;
-- `~/.config/super-md`, `~/.local/share/super-md` and `~/.cache/super-md` move
-  to `…/reze` on the first start (launcher, installer or app), leaving a link
-  under the old name; when both exist, what `reze` lacks is moved over and the
-  rest is kept in `reze/super-md-leftovers-DATE`;
-- `mimeapps.list` defaults for the old entry follow it to the new one;
-- the Pages repositories keep answering Super MD's entries for one release:
-  apt lists a transitional `super-md` package that depends on `reze`, pacman
-  serves the same database as `[super-md]` too, dnf's `Obsoletes` swaps the
-  package, and `super-md.asc` / `apt/super-md-archive-keyring.gpg` stay (same
-  key, fingerprint `7F2F 4DE0 749F CB6C F258 F571 E103 6308 6D93 4BF4`);
-- the release carries a `Super-MD-<version>-x86_64.AppImage` copy so Super MD
-  AppImages can update themselves into Reze;
-- `install.sh` replaces the old repository entries (`super-md.sources`,
-  `super-md.repo`, `[super-md]` and the old keyring), the old AppImage under
-  `~/.local/lib/super-md` and its desktop files; `--uninstall` removes both
-  names;
-- `.reze` notes get their own type, `application/vnd.reze`; the old
-  `.smd`/`.fmd` types (`application/vnd.supermd.*`) stay so older notes still
-  open in Reze.
-
 ## Install
 
 Every route is a full desktop install: Reze shows up in the app
@@ -102,7 +71,7 @@ signed (`gpgcheck=1`) and so is the repository metadata (`repo_gpgcheck=1`).
 **AppImage:** `chmod +x Reze-*-x86_64.AppImage` and run it. On its first
 start (and after each self-update) it adds itself to the launcher, icons and
 file types under `~/.local/share`; `./Reze-….AppImage desktop-integration
---remove` takes that out again. `SUPERMD_NO_DESKTOP_INTEGRATION=1` opts out.
+--remove` takes that out again. `REZE_NO_DESKTOP_INTEGRATION=1` opts out.
 
 **Tarball:** unpack it anywhere (e.g. `~/.local/opt`) and run
 `usr/bin/reze`, or `usr/bin/reze desktop-integration` to add it to
@@ -185,17 +154,17 @@ symlink: a `~/.local/bin/reze` it did not write is moved aside, not
 overwritten, and `--uninstall` leaves it alone. Test it without touching your HOME:
 
 ```sh
-HOME=~/.cache/supermd-installer-test/h sh packaging/linux/install.sh --from dist/linux --yes
+HOME=~/.cache/reze-installer-test/h sh packaging/linux/install.sh --from dist/linux --yes
 ```
 
 CI installs from local repositories signed with a throwaway key through
-`SUPERMD_TEST_PAGES=file://…` and `SUPERMD_TEST_REPO_KEY=<fingerprint>`.
+`REZE_TEST_PAGES=file://…` and `REZE_TEST_REPO_KEY=<fingerprint>`.
 
 ## Keys
 
 - **Update signing (Ed25519):** public key `packaging/keys/update-signing.pub`
   (built into the app and the installer). The private key stays with the
-  maintainer and in the `SUPERMD_UPDATE_SIGNING_KEY` secret.
+  maintainer and in the `REZE_UPDATE_SIGNING_KEY` secret.
 - **Repositories (GPG, ed25519, `7F2F4DE0749FCB6CF258F571E10363086D934BF4`):**
   the `APT_GPG_PRIVATE_KEY` / `APT_GPG_PASSPHRASE` secrets sign the apt
   repository, the pacman packages and database, and the RPMs and dnf

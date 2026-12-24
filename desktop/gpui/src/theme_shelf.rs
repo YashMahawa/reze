@@ -1,13 +1,13 @@
 //! Settings › Appearance › Custom theme: the imported themes, to choose,
 //! rename and remove, and the one-file Import and Export. The library and
-//! the file format are `smd_core::theme_library`, shared with Android.
+//! the file format are `reze_core::theme_library`, shared with Android.
 
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, ClickEvent, Context, Entity, FontWeight, SharedString, Subscription, Window};
 use serde_json::{json, Value};
-use smd_core::theme_library::{self, Entry};
+use reze_core::theme_library::{self, Entry};
 
 use crate::a11y::Named;
 use crate::focus_ring::KeyFocus;

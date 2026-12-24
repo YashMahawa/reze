@@ -41,7 +41,7 @@ test("relay auth, bounded device RPC, Streamable HTTP, legacy SSE and disconnect
   assert.equal((await enroll(pairingKey, token())).status, 401);
   assert.equal((await enroll()).status, 200);
   const wrongDevice = new WebSocket("ws://" + host + "/device?groupId=" + groupId + "&deviceId=" + deviceId, {
-    headers: { authorization: "Bearer " + token(), "x-supermd-connector-hash": connectorHash },
+    headers: { authorization: "Bearer " + token(), "x-reze-connector-hash": connectorHash },
   });
   const denied = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("device authentication timeout")), 2000);
@@ -51,8 +51,8 @@ test("relay auth, bounded device RPC, Streamable HTTP, legacy SSE and disconnect
   assert.equal(denied, 401, "unpaired device keys cannot register through the WebSocket route");
 
   const ws = new WebSocket("ws://" + host + "/device?groupId=" + groupId + "&deviceId=" + deviceId, {
-    headers: { authorization: "Bearer " + deviceKey, "x-supermd-connector-hash": connectorHash,
-      "x-supermd-display-name": "Test Android", "x-supermd-platform": "android", "x-supermd-preview-formats": "png,jpeg" },
+    headers: { authorization: "Bearer " + deviceKey, "x-reze-connector-hash": connectorHash,
+      "x-reze-display-name": "Test Android", "x-reze-platform": "android", "x-reze-preview-formats": "png,jpeg" },
   });
   const firstRegistered = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("registration timeout")), 2000);
@@ -373,7 +373,7 @@ test("relay auth, bounded device RPC, Streamable HTTP, legacy SSE and disconnect
     reading: { offset: 0, heading: "Walkthrough", visibleText: "Gradient Descent — Step 3: Optimum\nZero slope reached." },
     activeStep: { deckTitle: "Gradient Descent", stepLabel: "Step 3: Optimum", stepIndex: 2, stepCount: 3, activeStep: true, expanded: true },
     visibleSource: { text: "# Walkthrough", start: 0, end: 13, total_chars: 13, next_offset: null },
-    diagrams: [{ id: "diagram:step:2:2", kind: "smd-diagram", sourceStart: 2, sourceEnd: 13, sourceChars: 11, preview: "Gradient Descent — Step 3: Optimum", deckTitle: "Gradient Descent", stepLabel: "Step 3: Optimum", stepIndex: 2, stepCount: 3, activeStep: true }],
+    diagrams: [{ id: "diagram:step:2:2", kind: "reze-diagram", sourceStart: 2, sourceEnd: 13, sourceChars: 11, preview: "Gradient Descent — Step 3: Optimum", deckTitle: "Gradient Descent", stepLabel: "Step 3: Optimum", stepIndex: 2, stepCount: 3, activeStep: true }],
     pythonCells: [{ ordinal: 0, sourceStart: 0, sourceEnd: 13, ok: true, stdout: "converged\n", stderr: "", figureIds: ["diagram:python:0:0"] }],
   };
   const stepPortalView = await http.callTool({ name: "view_current", arguments: { deviceId, tabId: qualifiedDesktopTab, includeImage: true } });
@@ -521,9 +521,9 @@ test("relay auth, bounded device RPC, Streamable HTTP, legacy SSE and disconnect
   });
   const connectSecond = async (previewFormats?: string) => {
     second = new WebSocket("ws://" + host + "/device?groupId=" + groupId + "&deviceId=" + secondId, {
-      headers: { authorization: "Bearer " + secondKey, "x-supermd-connector-hash": connectorHash,
-        "x-supermd-display-name": "Test Desktop", "x-supermd-platform": "desktop",
-        ...(previewFormats ? { "x-supermd-preview-formats": previewFormats } : {}) },
+      headers: { authorization: "Bearer " + secondKey, "x-reze-connector-hash": connectorHash,
+        "x-reze-display-name": "Test Desktop", "x-reze-platform": "desktop",
+        ...(previewFormats ? { "x-reze-preview-formats": previewFormats } : {}) },
     });
     const registered = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("second device registration timeout")), 2000);
@@ -571,7 +571,7 @@ test("relay auth, bounded device RPC, Streamable HTTP, legacy SSE and disconnect
   assert.deepEqual(await (await revoke(pairingKey)).json(),{revoked:true,groupId});
   await closed;
   assert.equal((await revoke(pairingKey)).status,200,"revocation is idempotent");
-  const stolen = new WebSocket("ws://" + host + "/device?groupId=" + groupId + "&deviceId=" + secondId, {headers:{authorization:"Bearer " + secondKey,"x-supermd-connector-hash":connectorHash}});
+  const stolen = new WebSocket("ws://" + host + "/device?groupId=" + groupId + "&deviceId=" + secondId, {headers:{authorization:"Bearer " + secondKey,"x-reze-connector-hash":connectorHash}});
   const revokedStatus = await new Promise<number>((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("revocation timeout")),2000);stolen.on("unexpected-response",(_request,response)=>{clearTimeout(timer);resolve(response.statusCode??0);});stolen.on("error",()=>undefined);});
   assert.equal(revokedStatus,401,"a copied device key cannot reconnect after revocation");
 

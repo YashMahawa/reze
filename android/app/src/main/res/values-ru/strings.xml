@@ -139,7 +139,7 @@
     <string name="navigate_up">На уровень выше</string>
     <string name="create_in_folder">Создать в папке</string>
     <string name="new_md_note_menu">Новая заметка Markdown (.md)</string>
-    <string name="new_smd_note_menu">Новая переносимая заметка (.reze)</string>
+    <string name="new_reze_note_menu">Новая переносимая заметка (.reze)</string>
     <string name="new_subfolder">Новая вложенная папка</string>
     <string name="close_folder">Закрыть папку</string>
     <string name="up_to">Вверх: %1$s</string>
@@ -192,13 +192,13 @@
     <string name="export_your_note">Экспорт заметки</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Переносимый Reze</string>
+    <string name="format_reze">Переносимый Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Векторные формулы, графики и настоящая разбивка на страницы. Вёрстка выполняется локально на этом устройстве.</string>
     <string name="export_zip_description">Markdown для Obsidian и изображения в одном ZIP. Ползунки становятся статичными рисунками, диаграммы и графики — связанными SVG.</string>
     <string name="export_md_description">SVG и исходники диаграмм встраиваются в Markdown. Изображения и GIF сохраняют понятные относительные имена файлов.</string>
-    <string name="export_smd_title">Ваш Markdown и изображения в одном редактируемом файле.</string>
-    <string name="export_smd_description">Откройте его снова в Reze, чтобы редактировать, добавлять изображения или выбрать изображение для замены или удаления. Режим Исходник показывает Markdown, а не байты изображений.</string>
+    <string name="export_reze_title">Ваш Markdown и изображения в одном редактируемом файле.</string>
+    <string name="export_reze_description">Откройте его снова в Reze, чтобы редактировать, добавлять изображения или выбрать изображение для замены или удаления. Режим Исходник показывает Markdown, а не байты изображений.</string>
     <string name="saves_to_downloads">Сохраняется прямо в Downloads/Reze.</string>
     <string name="saves_to_folder">Сохраняется прямо в выбранную папку для заметок.</string>
     <string name="prepare_share">Подготовить и отправить</string>

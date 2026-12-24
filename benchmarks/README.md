@@ -194,7 +194,7 @@ wheel step (see `scroll_changed_frac` in the raw file).
 
 ## Earlier run: the GTK app (7 and 8 December)
 
-> **Published run: 7–8 December 2026.** Super MD for Linux built from commit
+> **Published run: 7–8 December 2026** (the app was then named Super MD). Reze for Linux built from commit
 > `adf2b986` against Obsidian 1.15.1. Medians of five runs per app and note;
 > every run is in [`results/`](results/).
 
@@ -204,7 +204,7 @@ how hard it works while you scroll, and how quiet it is while you read.
 
 ## What is compared
 
-| | Super MD | Obsidian |
+| | Reze | Obsidian |
 |---|---|---|
 | Build | Linux GTK4 app, commit `adf2b986` (`--version` prints `0.7.0-beta.3+fcd8ab0b`, the last release stamp) | 1.15.1, Arch `obsidian` 1.15.1-1 on system Electron 43.8.9 |
 | Profile | empty, isolated `XDG_*` directories | empty, isolated `XDG_*` directories, a fresh vault, updates off |
@@ -287,7 +287,7 @@ goes first. The tables report the **median**; `results.json` keeps every run.
 | Memory | 16 GB (15.6 GiB usable) |
 | Graphics | Intel UHD Graphics (Raptor Lake-P, Xe), Sway's GLES2 renderer |
 | System | Arch Linux, kernel 7.4 |
-| Super MD | commit `adf2b986` (0.7.0 beta) |
+| Reze | commit `adf2b986` (0.7.0 beta) |
 | Obsidian | 1.15.1 (Electron 43.8.9) |
 
 Both apps run full-screen on the same 1920×1080 headless output at scale 1.
@@ -302,42 +302,42 @@ launching the app with the note.
 <!-- bench:md -->
 #### Small note (0.1 KB)
 
-| Measurement | Super MD | Obsidian | |
+| Measurement | Reze | Obsidian | |
 |---|---:|---:|---|
-| Memory (PSS) | 50 MB | 402 MB | Super MD 8.1× lower |
-| Note fully drawn | 0.37 s | 1.07 s | Super MD 2.9× faster |
-| First paint | 0.37 s | 0.72 s | Super MD 1.9× faster |
+| Memory (PSS) | 50 MB | 402 MB | Reze 8.1× lower |
+| Note fully drawn | 0.37 s | 1.07 s | Reze 2.9× faster |
+| First paint | 0.37 s | 0.72 s | Reze 1.9× faster |
 | CPU while scrolling | 2.1 % | 1.7 % | Obsidian 1.2× lower |
-| CPU while idle | 0.0 % | 0.6 % | Super MD lower |
-| Idle wakeups | 0.4 /s | 21.0 /s | Super MD 52.5× lower |
-| Memory (RSS) | 88 MB | 887 MB | Super MD 10.1× lower |
+| CPU while idle | 0.0 % | 0.6 % | Reze lower |
+| Idle wakeups | 0.4 /s | 21.0 /s | Reze 52.5× lower |
+| Memory (RSS) | 88 MB | 887 MB | Reze 10.1× lower |
 
 #### Medium note (35 KB)
 
-| Measurement | Super MD | Obsidian | |
+| Measurement | Reze | Obsidian | |
 |---|---:|---:|---|
-| Memory (PSS) | 56 MB | 413 MB | Super MD 7.4× lower |
-| Note fully drawn | 0.52 s | 1.30 s | Super MD 2.5× faster |
-| First paint | 0.46 s | 0.70 s | Super MD 1.5× faster |
-| CPU while scrolling | 7.4 % | 52.3 % | Super MD 7.1× lower |
-| CPU while idle | 0.0 % | 0.9 % | Super MD lower |
-| Idle wakeups | 0.5 /s | 26.8 /s | Super MD 53.6× lower |
-| Memory (RSS) | 98 MB | 923 MB | Super MD 9.4× lower |
+| Memory (PSS) | 56 MB | 413 MB | Reze 7.4× lower |
+| Note fully drawn | 0.52 s | 1.30 s | Reze 2.5× faster |
+| First paint | 0.46 s | 0.70 s | Reze 1.5× faster |
+| CPU while scrolling | 7.4 % | 52.3 % | Reze 7.1× lower |
+| CPU while idle | 0.0 % | 0.9 % | Reze lower |
+| Idle wakeups | 0.5 /s | 26.8 /s | Reze 53.6× lower |
+| Memory (RSS) | 98 MB | 923 MB | Reze 9.4× lower |
 
 #### Large note (241 KB)
 
-| Measurement | Super MD | Obsidian | |
+| Measurement | Reze | Obsidian | |
 |---|---:|---:|---|
-| Memory (PSS) | 73 MB | 462 MB | Super MD 6.3× lower |
-| Note fully drawn | 0.65 s | 1.38 s | Super MD 2.1× faster |
-| First paint | 0.58 s | 0.80 s | Super MD 1.4× faster |
-| CPU while scrolling | 8.7 % | 50.6 % | Super MD 5.8× lower |
-| CPU while idle | 0.0 % | 1.2 % | Super MD lower |
-| Idle wakeups | 0.5 /s | 25.7 /s | Super MD 51.4× lower |
-| Memory (RSS) | 115 MB | 973 MB | Super MD 8.4× lower |
+| Memory (PSS) | 73 MB | 462 MB | Reze 6.3× lower |
+| Note fully drawn | 0.65 s | 1.38 s | Reze 2.1× faster |
+| First paint | 0.58 s | 0.80 s | Reze 1.4× faster |
+| CPU while scrolling | 8.7 % | 50.6 % | Reze 5.8× lower |
+| CPU while idle | 0.0 % | 1.2 % | Reze lower |
+| Idle wakeups | 0.5 /s | 25.7 /s | Reze 51.4× lower |
+| Memory (RSS) | 115 MB | 973 MB | Reze 8.4× lower |
 <!-- /bench:md -->
 
-**What this shows.** With the same note open, Super MD uses about a sixth to an
+**What this shows.** With the same note open, Reze uses about a sixth to an
 eighth of Obsidian's memory (PSS), draws the note in about half the time, and
 uses five to seven times less CPU while scrolling. Idle, it wakes up about once
 every two seconds; Obsidian wakes about 25 times a second.
@@ -345,7 +345,7 @@ every two seconds; Obsidian wakes about 25 times a second.
 **Where Obsidian wins or ties.** On the small note, Obsidian used slightly less
 CPU while scrolling (1.7 % against 2.1 %). That note fits on one screen, so
 neither app had anything to scroll and the figure is noise. Everywhere else
-Super MD is ahead. Super MD's memory grows faster with note size in relative
+Reze is ahead. Reze's memory grows faster with note size in relative
 terms (50 → 73 MB from the small to the large note, Obsidian 402 → 462 MB),
 though less in absolute terms.
 
@@ -383,14 +383,14 @@ export WAYLAND_DISPLAY=$(ls -t "$XDG_RUNTIME_DIR" | grep -m1 '^wayland-[0-9]*$')
 swaymsg output HEADLESS-1 resolution 1920x1080
 
 # 3. Run (about 25 minutes for three notes, five runs each)
-SMD_BENCH_HEADLESS_SWAY=1 python3 benchmarks/run_bench.py \
+REZE_BENCH_HEADLESS_SWAY=1 python3 benchmarks/run_bench.py \
     --note small=notes/small.md --note medium=notes/medium.md \
     --note large=notes/large.md --runs 5 \
-    --supermd /usr/bin/super-md --obsidian /usr/bin/obsidian \
+    --reze /usr/bin/reze --obsidian /usr/bin/obsidian \
     --out results.json
 ```
 
-Useful options: `--apps supermd` to measure one app, `--obsidian-mode source`
+Useful options: `--apps reze` to measure one app, `--obsidian-mode source`
 for Obsidian's editor, `--shots DIR` to save one screenshot per app and note so
 you can check what was on screen, and `BENCH_IDLE_S` / `BENCH_SCROLL_S` to
 change the windows. In plain-Sway mode the wheel is sent with
@@ -401,12 +401,12 @@ change the windows. In plain-Sway mode the wheel is sent with
 ```text
 {
   "system":   { CPU, memory, kernel, compositor },
-  "versions": { "supermd": "...", "obsidian": "..." },
+  "versions": { "reze": "...", "obsidian": "..." },
   "settings": { runs, idle_s, scroll_s, settle_s, scroll_hz, change_frac, paint_frac, obsidian_mode },
   "started", "finished",
   "results": {
     "large": {
-      "supermd":  { "median": { ready_ms, pss_mb, ... }, "runs": [ every run, with its process list ] },
+      "reze":  { "median": { ready_ms, pss_mb, ... }, "runs": [ every run, with its process list ] },
       "obsidian": { ... }
     }
   }
@@ -425,10 +425,10 @@ change the windows. In plain-Sway mode the wheel is sent with
   apps open the note in a read-only view to avoid the caret.
 - **Fresh profiles.** Each app starts with an empty profile and a one-note
   folder. A large vault or many plugins will make Obsidian start slower.
-- **Features are not compared.** Obsidian can do things Super MD cannot
+- **Features are not compared.** Obsidian can do things Reze cannot
   (plugins, graph view, sync). This compares the cost of reading and scrolling
   a note.
-- **Who wrote it.** The benchmark is written by the Super MD author. The
+- **Who wrote it.** The benchmark is written by the Reze author. The
   script, the notes and every raw run are public so that anyone can check or
   rerun it.
 
@@ -438,7 +438,7 @@ The published figures above are from the old GTK app on Linux. The scripts below
 measure the current apps.
 
 - **Linux**: `run_bench.py` (above). Build the scroll helper once with
-  `sh benchmarks/linux/build-wheel.sh`, and pass the GPUI binary as `--supermd`.
+  `sh benchmarks/linux/build-wheel.sh`, and pass the GPUI binary as `--reze`.
   It also prints `BENCH_GPU` lines with graphics memory, which PSS leaves out.
 - **macOS**: `macos/bench_mac.py`, with `vdisplay.m` (a temporary virtual
   monitor, so your screen stays free) and `wins.m`. Put them in `~/reze-bench/`

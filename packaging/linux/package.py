@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Super MD's Linux packages from release binaries.
+"""Build Reze's Linux packages from release binaries.
 
     package.py deb       --out dist            Debian/Ubuntu .deb
     package.py appimage  --out dist [--tool T] AppImage (needs appimagetool)
@@ -50,7 +50,7 @@ REPO = "YashMahawa/reze"
 HOMEPAGE = f"https://github.com/{REPO}"
 PAGES = "https://yashmahawa.github.io/reze"
 MAINTAINER = "Yash Mahawar <yashmahawar4338@gmail.com>"
-SUMMARY = "Reze — beautiful, fast native Markdown notes (formerly Super MD)"
+SUMMARY = "Reze — beautiful, fast native Markdown notes"
 DESCRIPTION = (
     "Reze writes, reads and typesets Markdown and portable .reze study notes "
     "with maths, diagrams and slides. It includes an MCP server and skill so AI "
@@ -123,11 +123,6 @@ def build_deb(args) -> Path:
         debian.mkdir()
         control = "\n".join([
             "Package: reze",
-            # Super MD was renamed Reze: this package takes over from it (the
-            # repository's transitional super-md package pulls it in).
-            f"Provides: super-md (= {staging.deb_version(ver)})",
-            f"Replaces: super-md (<< {staging.deb_version(ver)})",
-            f"Breaks: super-md (<< {staging.deb_version(ver)})",
             f"Version: {staging.deb_version(ver)}",
             "Architecture: amd64",
             f"Maintainer: {MAINTAINER}",
@@ -296,11 +291,11 @@ def build_pkgbuild(args) -> Path:
     sha = tarball_sha(args, ver)
     common = dict(VERSION=staging.arch_version(ver), UPSTREAM_VERSION=ver, URL=HOMEPAGE,
                   SOURCE=release_url(ver, tarball_name(ver)), SHA256=sha, SUMMARY=SUMMARY, MAINTAINER=MAINTAINER)
-    aur = dict(common, PKGNAME="reze-bin", PROVIDES="'reze' 'super-md'", CONFLICTS="'reze' 'super-md' 'super-md-bin'",
-               REPLACES="'super-md-bin'", INSTALL_KIND="arch",
+    aur = dict(common, PKGNAME="reze-bin", PROVIDES="'reze'", CONFLICTS="'reze'",
+               REPLACES="", INSTALL_KIND="arch",
                PURPOSE="AUR package: updated by an AUR helper.")
-    repo = dict(common, PKGNAME="reze", PROVIDES="'super-md'", CONFLICTS="'reze-bin' 'super-md' 'super-md-bin'",
-                REPLACES="'super-md'", INSTALL_KIND="pacman",
+    repo = dict(common, PKGNAME="reze", PROVIDES="", CONFLICTS="'reze-bin'",
+                REPLACES="", INSTALL_KIND="pacman",
                 PURPOSE="Reze's pacman repository (https://yashmahawa.github.io/reze/arch): updated by pacman -Syu.")
     folder = args.out / "aur"
     folder.mkdir(exist_ok=True)
@@ -327,7 +322,7 @@ def build_sums(args) -> Path:
                    if p.is_file() and not p.name.startswith(".") and p.name not in (SUMS, SUMS + ".sig"))
     sums = folder / SUMS
     sums.write_text("".join(f"{sha256(folder / name)}  {name}\n" for name in names))
-    key = args.key or os.environ.get("SUPERMD_UPDATE_SIGNING_KEY_FILE")
+    key = args.key or os.environ.get("REZE_UPDATE_SIGNING_KEY_FILE")
     if key:
         signature = folder / (SUMS + ".sig")
         subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key,
@@ -359,36 +354,6 @@ def deb_fields(deb: Path) -> str:
     return subprocess.run(["dpkg-deb", "-f", str(deb)], check=True, capture_output=True, text=True).stdout.rstrip("\n")
 
 
-TRANSITIONAL = "super-md"
-
-
-def build_transitional_deb(reze_deb: Path, pool: Path) -> Path:
-    """An empty super-md package that depends on reze, so `apt upgrade` on a
-    machine with Super MD's package moves it to Reze (Super MD's old name,
-    kept in the repository only, for the release after the rename)."""
-    version = subprocess.run(["dpkg-deb", "-f", str(reze_deb), "Version"], check=True, capture_output=True,
-                             text=True).stdout.strip()
-    with tempfile.TemporaryDirectory() as work:
-        root = Path(work) / "root"
-        (root / "DEBIAN").mkdir(parents=True)
-        (root / "DEBIAN/control").write_text("\n".join([
-            f"Package: {TRANSITIONAL}",
-            f"Version: {version}",
-            "Architecture: all",
-            f"Maintainer: {MAINTAINER}",
-            f"Depends: reze (>= {version})",
-            "Section: oldlibs",
-            "Priority: optional",
-            f"Homepage: {HOMEPAGE}",
-            "Description: transitional package: Super MD is now Reze",
-            " This empty package installs reze and can be removed afterwards.",
-        ]) + "\n")
-        out = pool / f"{TRANSITIONAL}_{version.replace('~', '-')}_all.deb"
-        subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", str(root), str(out)], check=True,
-                       capture_output=True)
-    return out
-
-
 def build_apt_repo(args) -> Path:
     repo: Path = args.repo
     pool = repo / "pool/main/r/reze"
@@ -401,10 +366,6 @@ def build_apt_repo(args) -> Path:
     debs = debs[-args.keep:]
     if not debs:
         sys.exit("No .deb files to publish")
-    for old in pool.glob(f"{TRANSITIONAL}_*_all.deb"):
-        old.unlink()
-    if args.transitional:
-        debs.append(build_transitional_deb(debs[-1], pool))
 
     entries = []
     for deb in debs:
@@ -518,8 +479,6 @@ def build_pacman_repo(args) -> Path:
         if package in added or not signature.is_file():
             subprocess.run([*gpg_command(args), "--detach-sign", "--no-armor", "--output", str(signature), str(package)],
                            check=True)
-    for old in repo.glob(f"{TRANSITIONAL}-[0-9]*.pkg.tar.zst*"):
-        old.unlink()  # Super MD's packages; reze replaces them
     # The database lists the newest package; older files stay for downgrades.
     for old in repo.glob(f"{args.name}.db*"):
         old.unlink()
@@ -533,14 +492,6 @@ def build_pacman_repo(args) -> Path:
         target = link.resolve()
         link.unlink()
         shutil.copy2(target, link)
-    # A pacman.conf still naming Super MD's [super-md] section reads the same
-    # database under that name; reze replaces=('super-md'), so -Syu moves it.
-    for alias in args.alias:
-        for suffix in (".db", ".db.sig", ".db.tar.gz", ".db.tar.gz.sig", ".files", ".files.sig",
-                       ".files.tar.gz", ".files.tar.gz.sig"):
-            source = repo / f"{args.name}{suffix}"
-            if source.is_file():
-                shutil.copy2(source, repo / f"{alias}{suffix}")
     return repo
 
 
@@ -549,9 +500,6 @@ def build_rpm_repo(args) -> Path:
     packages, added = collect(args.rpms, repo, RPM_PACKAGE, rpm_key, args.keep)
     if added:
         subprocess.run(["rpmsign", "--addsign", "--define", f"_gpg_name {args.key_id}", *map(str, added)], check=True)
-    # Super MD's packages: reze obsoletes them, and the index lists every file.
-    for old in repo.glob(f"{TRANSITIONAL}-[0-9]*.rpm"):
-        old.unlink()
     shutil.rmtree(repo / "repodata", ignore_errors=True)
     subprocess.run(["createrepo_c", "--quiet", str(repo)], check=True)
     repomd = repo / "repodata/repomd.xml"
@@ -608,7 +556,7 @@ def main(argv: list[str]) -> int:
         command(name).add_argument("--sha256", help="tarball SHA-256 (default: hash dist's tarball)")
     sums = command("sums", out=False)
     sums.add_argument("--dir", type=Path, default=ROOT / "dist/linux")
-    sums.add_argument("--key", help="Ed25519 private key (PEM) to sign with; or $SUPERMD_UPDATE_SIGNING_KEY_FILE")
+    sums.add_argument("--key", help="Ed25519 private key (PEM) to sign with; or $REZE_UPDATE_SIGNING_KEY_FILE")
     sums.add_argument("--public", help="check against this DER public key (base64) instead of the release key; for tests")
     apt = command("apt-repo", out=False)
     apt.add_argument("--debs", type=Path, default=ROOT / "dist/linux")
@@ -617,14 +565,10 @@ def main(argv: list[str]) -> int:
     apt.add_argument("--passphrase-file", type=Path)
     apt.add_argument("--keep", type=int, default=3, help="versions to keep in the pool")
     apt.add_argument("--url", default="https://yashmahawa.github.io/reze/apt")
-    apt.add_argument("--no-transitional", dest="transitional", action="store_false",
-                     help="leave out the transitional super-md package (once the rename is a release behind)")
     pacman = command("pacman-repo", out=False)
     pacman.add_argument("--pkgs", type=Path, default=ROOT / "dist/linux", help="folder with reze-*.pkg.tar.zst")
     pacman.add_argument("--repo", type=Path, required=True, help="the arch/x86_64/ folder of the Pages site")
     pacman.add_argument("--name", default="reze", help="repository name ([reze] in pacman.conf)")
-    pacman.add_argument("--alias", action="append", default=["super-md"],
-                        help="also serve the database under this repository name (Super MD's, for one release)")
     rpm = command("rpm-repo", out=False)
     rpm.add_argument("--rpms", type=Path, default=ROOT / "dist/linux", help="folder with reze-*.x86_64.rpm")
     rpm.add_argument("--repo", type=Path, required=True, help="the rpm/fedora/x86_64/ folder of the Pages site")

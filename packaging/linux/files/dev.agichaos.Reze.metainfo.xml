@@ -10,7 +10,7 @@
   </developer>
   <description>
     <p>
-      Reze — beautiful, fast native Markdown notes. Reze (formerly Super MD) is a
+      Reze — beautiful, fast native Markdown notes. Reze is a
       Markdown editor and reader for study notes with a Material 3 Expressive
       design, in your colour or a whole palette, and a native GTK4 interface with
       no web engine, so it starts quickly and stays light. It typesets
@@ -24,23 +24,17 @@
     </p>
   </description>
   <launchable type="desktop-id">dev.agichaos.Reze.desktop</launchable>
-  <replaces>
-    <id>dev.supermd.SuperMD</id>
-  </replaces>
   <url type="homepage">https://reze.vexlor.dev/</url>
   <url type="vcs-browser">https://github.com/YashMahawa/reze</url>
   <url type="bugtracker">https://github.com/YashMahawa/reze/issues</url>
   <provides>
-    <id>dev.supermd.SuperMD</id>
     <binary>reze</binary>
-    <binary>super-md</binary>
     <mediatype>application/vnd.reze</mediatype>
     <mediatype>application/vnd.supermd.smd</mediatype>
   </provides>
   <keywords>
     <keyword>Markdown</keyword>
     <keyword>notes</keyword>
-    <keyword>Super MD</keyword>
   </keywords>
   <content_rating type="oars-1.1"/>
   <releases>

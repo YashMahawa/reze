@@ -13,7 +13,7 @@
   label(); tint();
   toggle.addEventListener('click', () => {
     root.dataset.theme = isDark() ? 'light' : 'dark';
-    localStorage.setItem('smd-theme', root.dataset.theme);
+    localStorage.setItem('reze-theme', root.dataset.theme);
     label(); tint();
   });
 

@@ -45,7 +45,7 @@ Paper forest.zip
 
 ```json
 {
-  "format": "supermd-theme",
+  "format": "reze-theme",
   "version": 1,
   "name": "Paper forest",
   "assets": { "forest": "images/forest.jpg", "leaf": "images/leaf.svg" },
@@ -69,7 +69,7 @@ Paper forest.zip
 
 ```json
 {
-  "format": "supermd-theme",
+  "format": "reze-theme",
   "version": 1,
   "name": "Copper grid",
   "accent": "amber",
@@ -109,7 +109,7 @@ Paper forest.zip
 
 | Field | Meaning |
 |---|---|
-| `format` | Required: exactly `supermd-theme`. |
+| `format` | Required: exactly `reze-theme`. |
 | `version` | Required: integer `1`. |
 | `name` | Required: 1–80 printable characters; no control characters or `<`/`>` brackets. Plain text, not markup. |
 | `accent` | Optional base palette: `blue` (default), `violet`, `rose`, or `amber`. |
@@ -138,7 +138,7 @@ Each variant accepts `colors`, `background` and `artwork`. Colors must be opaque
 The following additional roles require Reze 0.6.3 or newer. Put them inside
 each variant's `colors`, alongside the existing roles—not inside a CSS string or
 an extra `components` object. Desktop and Android use the same names. The
-[Lazy Sunday cats example](../public/themes/lazy-sunday-cats.supermd-theme.json)
+[Lazy Sunday cats example](../public/themes/lazy-sunday-cats.reze-theme.json)
 supplies a complete light/dark theme to start from.
 
 | Roles | Scope |
@@ -294,7 +294,7 @@ Give an AI this guide plus a template, then describe your desired palette and pa
 Validation errors identify the unsupported field/range. Fix the file and retry; there is no need to alter the application or a document. Developers can validate without launching the GUI:
 
 ```sh
-reze engine validate-theme < "My theme.supermd-theme.json"
+reze engine validate-theme < "My theme.reze-theme.json"
 ```
 
 The result contains either `theme` (canonical, default-filled JSON) or `error`. Both desktop and Android use this same native validator.

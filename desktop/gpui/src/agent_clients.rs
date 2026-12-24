@@ -34,7 +34,7 @@ pub fn sessions_dir() -> PathBuf {
         return local.join("Reze/agent-sessions");
     }
     env_path("XDG_DATA_HOME", home().join(".local/share"))
-        .join("SuperMD/super-md/qt-studio/agent-sessions")
+        .join("reze/agent-sessions")
 }
 
 /// AppImage mounts disappear on exit. Store the persistent executable path.
@@ -241,14 +241,9 @@ fn install_config(path: &Path, client: Client, exe: &str) -> anyhow::Result<()> 
 /// `agent_integrations.py` uses.
 pub(crate) fn backup_once(path: &Path) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
-    let older = path.with_file_name({
-        let mut older = name.clone();
-        older.push(".before-super-md");
-        older
-    });
     name.push(".before-reze");
     let backup = path.with_file_name(name);
-    if path.is_file() && !backup.exists() && !older.exists() {
+    if path.is_file() && !backup.exists() {
         fs::copy(path, backup)?;
     }
     Ok(())
@@ -355,7 +350,7 @@ pub(crate) fn skill_hash() -> String {
 /// Where installed skills are noted (shared with GTK and the `reze agent
 /// integrations` commands).
 pub(crate) fn record_path() -> PathBuf {
-    env_path("XDG_CONFIG_HOME", home().join(".config")).join("super-md/agent-integrations.json")
+    env_path("XDG_CONFIG_HOME", home().join(".config")).join("reze/agent-integrations.json")
 }
 
 /// The record, an empty one when there is none, `None` when it can't be

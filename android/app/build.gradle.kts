@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.plugin.compose
 android {
     namespace = "dev.agichaos.reze"
     compileSdk { version = release(37) }
-    defaultConfig { applicationId = "dev.agichaos.reze"; minSdk = 26; targetSdk = 36; versionCode = 1066; versionName = "1.0.0"; ndk { abiFilters += (System.getenv("SUPERMD_ABIS") ?: "arm64-v8a").split(',') }; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; buildConfigField("String", "UPDATE_KEY", "\"${rootProject.file("../packaging/keys/update-signing.pub").readText().trim()}\"") }
+    defaultConfig { applicationId = "dev.agichaos.reze"; minSdk = 26; targetSdk = 36; versionCode = 1066; versionName = "1.0.0"; ndk { abiFilters += (System.getenv("REZE_ABIS") ?: "arm64-v8a").split(',') }; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; buildConfigField("String", "UPDATE_KEY", "\"${rootProject.file("../packaging/keys/update-signing.pub").readText().trim()}\"") }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     signingConfigs {
@@ -10,12 +10,12 @@ android {
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true
-            val path = System.getenv("SUPERMD_KEYSTORE")
-            if (path != null) { storeFile = file(path); storePassword = System.getenv("SUPERMD_STORE_PASSWORD"); keyAlias = System.getenv("SUPERMD_KEY_ALIAS"); keyPassword = System.getenv("SUPERMD_KEY_PASSWORD") }
+            val path = System.getenv("REZE_KEYSTORE")
+            if (path != null) { storeFile = file(path); storePassword = System.getenv("REZE_STORE_PASSWORD"); keyAlias = System.getenv("REZE_KEY_ALIAS"); keyPassword = System.getenv("REZE_KEY_PASSWORD") }
         }
     }
     buildTypes {
-        release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"); signingConfig = if (System.getenv("SUPERMD_KEYSTORE") != null) signingConfigs.getByName("distribution") else null }
+        release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"); signingConfig = if (System.getenv("REZE_KEYSTORE") != null) signingConfigs.getByName("distribution") else null }
     }
     // Compress native libraries for the normal download. Keep aligned ELF files;
     // Android extracts them at installation, rather than inflating APK size.
@@ -24,7 +24,7 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
 kotlin { jvmToolchain(17) }
-chaquopy { defaultConfig { version = System.getenv("SUPERMD_PYTHON") ?: "3.13"; System.getenv("SUPERMD_BUILD_PYTHON")?.let { buildPython(it) } } }
+chaquopy { defaultConfig { version = System.getenv("REZE_PYTHON") ?: "3.13"; System.getenv("REZE_BUILD_PYTHON")?.let { buildPython(it) } } }
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation(platform("androidx.compose:compose-bom:2025.09.00"))

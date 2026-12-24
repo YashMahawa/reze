@@ -147,7 +147,7 @@ pub fn slash_rows(query: &str) -> Vec<Row> {
         .iter()
         .filter_map(|&(label, snippet)| {
             let title = crate::i18n::tr(label).to_owned();
-            let score = smd_document::editing::fuzzy_score(query, &title)?;
+            let score = reze_document::editing::fuzzy_score(query, &title)?;
             let choice = if snippet.is_empty() { Choice::InsertMedia } else { Choice::Snippet(snippet.to_owned()) };
             Some((score, Row { title, detail: String::new(), choice }))
         })

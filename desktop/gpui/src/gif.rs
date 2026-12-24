@@ -72,7 +72,7 @@ thread_local! {
 
 /// Whether `bytes` are a GIF of more than one frame within the budget.
 pub fn animated(bytes: &[u8]) -> bool {
-    smd_portable::gif_frames(bytes)
+    reze_portable::gif_frames(bytes)
         .is_some_and(|(w, h, frames)| frames > 1 && usize::from(w) * usize::from(h) * 4 * frames <= MAX_FRAMES_BYTES)
 }
 
@@ -339,7 +339,7 @@ fn load(source: &Source) -> Option<Arc<RenderImage>> {
         Source::Bytes(bytes) => decode(bytes),
         Source::File(path) => {
             let meta = path.metadata().ok()?;
-            if !meta.is_file() || meta.len() > smd_portable::MAX_FILE as u64 {
+            if !meta.is_file() || meta.len() > reze_portable::MAX_FILE as u64 {
                 return None;
             }
             decode(&std::fs::read(path).ok()?)

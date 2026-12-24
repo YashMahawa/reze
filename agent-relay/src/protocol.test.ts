@@ -57,7 +57,3 @@ test("audit lifecycle and paged read options preserve write guards", () => {
   assert.throws(()=>validateRpcRequest({requestId:"flags",action:"search_tab",tabId:"window:tab",query:"x",wholeWord:"yes"}),/Invalid wholeWord/);
 });
 
-test("agents may say reze; the wire carries smd", () => {
-  const request = validateRpcRequest({ requestId: "r-reze-1", action: "document_action", documentAction: "create", format: "reze" });
-  assert.equal(request.format, "smd");
-});

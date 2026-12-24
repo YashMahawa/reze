@@ -30,14 +30,14 @@ test -f "$data/mime/packages/$APP_ID.xml" || fail "MIME definition missing"
 grep -q 'application/vnd\.reze:\*\.reze' "$data/mime/globs2" || fail "the MIME cache does not know *.reze"
 grep -q 'application/vnd\.supermd\.smd:\*\.smd' "$data/mime/globs2" || fail "the MIME cache does not know *.smd"
 grep -q 'application/vnd\.supermd\.fmd:\*\.fmd' "$data/mime/globs2" || fail "the MIME cache does not know *.fmd"
-for type in reze:reze supermd.smd:smd; do
+for type in reze:reze reze.smd:smd; do
     grep -q "^application/vnd\.$(echo "${type%:*}" | sed 's/\./\\./g')=.*$APP_ID\.desktop" "$data/applications/mimeinfo.cache" ||
         fail "the desktop cache does not offer Reze for .${type#*:} (Open with)"
 done
 # The installer and the AppImage make Reze the .reze and .smd default
 # (nothing else claims them in a clean container); a bare package install does not.
-if { [ "$scope" = user ] || [ -n "${SUPERMD_CHECK_DEFAULT-}" ]; } && command -v xdg-mime >/dev/null 2>&1; then
-    for type in reze:reze supermd.smd:smd; do
+if { [ "$scope" = user ] || [ -n "${REZE_CHECK_DEFAULT-}" ]; } && command -v xdg-mime >/dev/null 2>&1; then
+    for type in reze:reze reze.smd:smd; do
         default=$(xdg-mime query default "application/vnd.${type%:*}" 2>/dev/null || true)
         test "$default" = "$APP_ID.desktop" || fail "xdg-mime default for .${type#*:} is '$default'"
     done

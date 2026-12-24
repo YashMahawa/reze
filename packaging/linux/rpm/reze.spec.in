@@ -13,9 +13,6 @@ License:        MIT AND OFL-1.1 AND Apache-2.0
 URL:            @URL@
 Source0:        @SOURCE@
 ExclusiveArch:  x86_64
-# Super MD was renamed Reze: this package takes over from it.
-Provides:       super-md = %{version}-%{release}
-Obsoletes:      super-md < %{version}-%{release}
 
 # Linked libraries are found by rpm; these are opened at run time.
 Requires:       libwayland-client
@@ -46,16 +43,13 @@ rm -rf %{buildroot}%{_datadir}/licenses/reze
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/dev.agichaos.Reze.desktop
-desktop-file-validate %{buildroot}%{_datadir}/applications/dev.supermd.SuperMD.desktop
 appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/dev.agichaos.Reze.metainfo.xml
 
 %files
 %license usr/share/licenses/reze/*
 %{_bindir}/reze
-%{_bindir}/super-md
 %{_prefix}/lib/reze/
 %{_datadir}/applications/dev.agichaos.Reze.desktop
-%{_datadir}/applications/dev.supermd.SuperMD.desktop
 %{_datadir}/mime/packages/dev.agichaos.Reze.xml
 %{_metainfodir}/dev.agichaos.Reze.metainfo.xml
 %{_datadir}/icons/hicolor/*/apps/dev.agichaos.Reze.*

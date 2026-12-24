@@ -72,9 +72,9 @@ def main(date):
         rows = lambda note, app: data["results"][note][app]["runs"]
         for name, other in (("linux", "obsidian"), ("linux-obsidian-1.16.2", "obsidian_latest")):
             if other in data["results"]["small"]:
-                platforms[name] = {"commit": data["commit"], "versions": {"reze": data["versions"]["supermd"],
+                platforms[name] = {"commit": data["commit"], "versions": {"reze": data["versions"]["reze"],
                                    "obsidian": data["versions"][other]},
-                                   "notes": {n: compare(rows(n, "supermd"), rows(n, other), LINUX, n != "small") for n in NOTES}}
+                                   "notes": {n: compare(rows(n, "reze"), rows(n, other), LINUX, n != "small") for n in NOTES}}
     if data := load(date, "macos"):
         rows = lambda note, app: [r for r in data["runs"] if r["note"] == note + ".md" and r["app"] == app and not r.get("invalid")]
         platforms["macos"] = {"commit": data["commit"], "versions": data["versions"],

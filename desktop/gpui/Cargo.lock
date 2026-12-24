@@ -6499,9 +6499,9 @@ dependencies = [
  "sigilbuzz-subset",
  "simplecss",
  "smallvec",
- "smd-core",
- "smd-document",
- "smd-portable",
+ "reze-core",
+ "reze-document",
+ "reze-portable",
  "spellbook",
  "subtle",
  "svgtypes",
@@ -6528,7 +6528,7 @@ dependencies = [
  "libc",
  "serde_json",
  "sha2 0.10.9",
- "smd-document",
+ "reze-document",
  "windows-sys 0.61.2",
 ]
 
@@ -7163,7 +7163,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
-name = "smd-core"
+name = "reze-core"
 version = "1.0.0"
 dependencies = [
  "anyhow",
@@ -7179,8 +7179,8 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
- "smd-document",
- "smd-portable",
+ "reze-document",
+ "reze-portable",
  "typst",
  "typst-kit",
  "typst-layout",
@@ -7192,7 +7192,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "smd-document"
+name = "reze-document"
 version = "1.0.0"
 dependencies = [
  "anyhow",
@@ -7204,13 +7204,13 @@ dependencies = [
  "serde",
  "serde_json",
  "simplecss",
- "smd-portable",
+ "reze-portable",
  "svgtypes",
  "unicode-normalization",
 ]
 
 [[package]]
-name = "smd-portable"
+name = "reze-portable"
 version = "1.0.0"
 dependencies = [
  "anyhow",

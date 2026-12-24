@@ -9,11 +9,11 @@
 //! * Windows: a copy the setup program didn't install gets a Start menu
 //!   shortcut (the setup program makes its own).
 //!
-//! `SUPERMD_NO_DESKTOP_INTEGRATION` turns all of it off.
+//! `REZE_NO_DESKTOP_INTEGRATION` turns all of it off.
 
 /// At startup, off the UI thread.
 pub fn integrate() {
-    if std::env::var_os("SUPERMD_NO_DESKTOP_INTEGRATION").is_some_and(|value| !value.is_empty()) {
+    if std::env::var_os("REZE_NO_DESKTOP_INTEGRATION").is_some_and(|value| !value.is_empty()) {
         return;
     }
     let outcome: Result<(), String> = {
@@ -53,7 +53,7 @@ pub fn command(args: &[String]) -> i32 {
                 }
             }
         }
-        if mode == linux::Mode::IfNeeded && std::env::var_os("SUPERMD_NO_DESKTOP_INTEGRATION").is_some_and(|value| !value.is_empty()) {
+        if mode == linux::Mode::IfNeeded && std::env::var_os("REZE_NO_DESKTOP_INTEGRATION").is_some_and(|value| !value.is_empty()) {
             return 0;
         }
         if let Err(error) = linux::run(mode, exec) {
@@ -95,9 +95,9 @@ mod linux {
     use std::process::{Command, Stdio};
 
     const APP_ID: &str = "dev.agichaos.Reze";
+    /// The hidden alias entry earlier builds wrote beside the menu entry.
     const OLD_APP_ID: &str = "dev.supermd.SuperMD";
     const ENTRY: &str = include_str!("../../../packaging/linux/files/dev.agichaos.Reze.desktop");
-    const OLD_ENTRY: &str = include_str!("../../../packaging/linux/files/dev.supermd.SuperMD.desktop");
     const MIME: &str = include_str!("../../../packaging/linux/files/dev.agichaos.Reze.xml");
     const ICON: &[u8] = include_bytes!("../../brand/icon-source.png");
     const TYPES: [&str; 3] = ["application/vnd.reze", "application/vnd.supermd.smd", "application/vnd.supermd.fmd"];
@@ -109,18 +109,14 @@ mod linux {
             .ok_or_else(|| std::io::Error::other("no home folder"))?;
         let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute())
             .unwrap_or_else(|| home.join(".local/share"));
-        let mut files: Vec<PathBuf> = [".local/bin/reze", ".local/bin/super-md", ".local/lib/reze/Reze.AppImage",
-            ".local/lib/reze/Reze.AppImage.previous", ".local/lib/super-md/Super-MD.AppImage",
-            ".local/lib/super-md/Super-MD.AppImage.previous"]
+        let mut files: Vec<PathBuf> = [".local/bin/reze", ".local/lib/reze/Reze.AppImage", ".local/lib/reze/Reze.AppImage.previous"]
             .iter().map(|path| home.join(path)).collect();
-        for id in [APP_ID, OLD_APP_ID] {
-            files.push(data.join(format!("applications/{id}.desktop")));
-            files.push(data.join(format!("mime/packages/{id}.xml")));
-        }
+        files.push(data.join(format!("applications/{APP_ID}.desktop")));
+        files.push(data.join(format!("mime/packages/{APP_ID}.xml")));
         for size in fs::read_dir(data.join("icons/hicolor")).into_iter().flatten().flatten() {
             for icon in fs::read_dir(size.path().join("apps")).into_iter().flatten().flatten() {
                 let name = icon.file_name().to_string_lossy().into_owned();
-                let ours = [APP_ID, OLD_APP_ID].iter().any(|id| name.starts_with(&format!("{id}.")))
+                let ours = name.starts_with(&format!("{APP_ID}."))
                     || name == format!("{APP_ID}-symbolic.svg");
                 if ours {
                     files.push(icon.path());
@@ -140,7 +136,6 @@ mod linux {
         }
         let _ = fs::remove_file(data.join("reze/desktop-integration"));
         let _ = fs::remove_dir(home.join(".local/lib/reze"));
-        let _ = fs::remove_dir(home.join(".local/lib/super-md"));
         if !moved {
             return Ok(None);
         }
@@ -192,14 +187,11 @@ mod linux {
         let old_entry = data.join(format!("applications/{OLD_APP_ID}.desktop"));
         let mime = data.join(format!("mime/packages/{APP_ID}.xml"));
         let icon = |size: u32| data.join(format!("icons/hicolor/{size}x{size}/apps/{APP_ID}.png"));
-        let ours = |path: &Path| fs::read_to_string(path).is_ok_and(|text| text.lines().any(|line| line.starts_with("X-SuperMD-Source=")));
+        let ours = |path: &Path| fs::read_to_string(path).is_ok_and(|text| text.lines().any(|line| line.starts_with("X-Reze-Source=")));
 
         if mode == Mode::Remove {
             let _ = fs::remove_file(&entry);
             let _ = fs::remove_file(&mime);
-            if ours(&old_entry) {
-                let _ = fs::remove_file(&old_entry);
-            }
             if let Ok(folders) = fs::read_dir(data.join("icons/hicolor")) {
                 for folder in folders.flatten() {
                     for name in [format!("{APP_ID}.png"), format!("{APP_ID}.svg"), format!("{APP_ID}-symbolic.svg")] {
@@ -225,7 +217,7 @@ mod linux {
         }
         let want = format!("{source_text} {version}\n");
         let mut command = exec.unwrap_or_else(|| source_text.clone());
-        let marker = format!("X-SuperMD-Source={source_text}");
+        let marker = format!("X-Reze-Source={source_text}");
         if mode == Mode::IfNeeded {
             if places.system.iter().any(|folder| folder.join(format!("{APP_ID}.desktop")).is_file()) {
                 return Ok(());
@@ -244,8 +236,9 @@ mod linux {
             }
         }
         write(&entry, desktop_entry(ENTRY, &command, &source_text).as_bytes())?;
-        if ours(&old_entry) {
-            write(&old_entry, desktop_entry(OLD_ENTRY, &command, &source_text).as_bytes())?;
+        // Our own leftover alias would go on pointing at an old copy.
+        if fs::read_to_string(&old_entry).is_ok_and(|text| text.contains("\nX-SuperMD-Source=")) {
+            let _ = fs::remove_file(&old_entry);
         }
         write(&mime, MIME.as_bytes())?;
         let art = image::load_from_memory(ICON).map_err(std::io::Error::other)?;
@@ -306,7 +299,7 @@ mod linux {
                 out.push('\n');
             }
         }
-        out.push_str(&format!("X-SuperMD-Source={source}\n"));
+        out.push_str(&format!("X-Reze-Source={source}\n"));
         out
     }
 
@@ -387,7 +380,7 @@ mod linux {
             integrate(&places, image, "0.9.0-beta.1", Mode::IfNeeded, None).unwrap();
             let text = fs::read_to_string(&entry).unwrap();
             assert!(text.contains("Exec=/home/a/.local/bin/reze %F\n"), "{text}");
-            assert_eq!(text.matches("X-SuperMD-Source=").count(), 1);
+            assert_eq!(text.matches("X-Reze-Source=").count(), 1);
         }
 
         #[test]

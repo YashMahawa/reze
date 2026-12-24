@@ -139,7 +139,7 @@
     <string name="navigate_up">На рівень вище</string>
     <string name="create_in_folder">Створити в папці</string>
     <string name="new_md_note_menu">Нова нотатка Markdown (.md)</string>
-    <string name="new_smd_note_menu">Нова переносна нотатка (.reze)</string>
+    <string name="new_reze_note_menu">Нова переносна нотатка (.reze)</string>
     <string name="new_subfolder">Нова вкладена папка</string>
     <string name="close_folder">Закрити папку</string>
     <string name="up_to">Угору: %1$s</string>
@@ -192,13 +192,13 @@
     <string name="export_your_note">Експорт нотатки</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Переносний Reze</string>
+    <string name="format_reze">Переносний Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Векторні формули, графіки й справжня розбивка на сторінки. Верстається локально на цьому пристрої.</string>
     <string name="export_zip_description">Markdown для Obsidian і зображення в одному ZIP. Повзунки стають статичними рисунками, діаграми й графіки — пов’язаними SVG.</string>
     <string name="export_md_description">SVG і коди діаграм вбудовуються в Markdown. Зображення та GIF зберігають зрозумілі відносні назви файлів.</string>
-    <string name="export_smd_title">Ваш Markdown і зображення в одному редагованому файлі.</string>
-    <string name="export_smd_description">Відкрийте його знову в Reze, щоб редагувати, додавати зображення або вибрати зображення для заміни чи видалення. Режим Код показує Markdown, а не байти зображень.</string>
+    <string name="export_reze_title">Ваш Markdown і зображення в одному редагованому файлі.</string>
+    <string name="export_reze_description">Відкрийте його знову в Reze, щоб редагувати, додавати зображення або вибрати зображення для заміни чи видалення. Режим Код показує Markdown, а не байти зображень.</string>
     <string name="saves_to_downloads">Зберігається просто в Downloads/Reze.</string>
     <string name="saves_to_folder">Зберігається просто у вибрану папку для нотаток.</string>
     <string name="prepare_share">Підготувати й поділитися</string>

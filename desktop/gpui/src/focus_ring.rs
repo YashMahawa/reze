@@ -52,7 +52,7 @@ pub fn ring(focus: FocusHandle, when: When, color: Hsla, radius: f32, offset: f3
 }
 
 /// The ring for the box a text field sits in (GTK: `entry:focus-within {
-/// outline: 3px solid @smd_accent; outline-offset: 1px }`), in the field's
+/// outline: 3px solid @reze_accent; outline-offset: 1px }`), in the field's
 /// accent. `radius` is the box's corner radius.
 pub fn field(field: &Entity<TextField>, radius: f32, cx: &App) -> impl IntoElement {
     let field = field.read(cx);

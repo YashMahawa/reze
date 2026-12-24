@@ -123,7 +123,7 @@ function Prepare($app, $note) {
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         WriteText "$cfg\settings.json" (@{ gpuiMode = 'read'; startup = 'new'; updateLastCheck = $now } | ConvertTo-Json)
         $env:REZE_CONFIG_DIR = $cfg
-        $env:SUPERMD_NO_DESKTOP_INTEGRATION = '1'
+        $env:REZE_NO_DESKTOP_INTEGRATION = '1'
         return @("`"$file`"")
     }
     $data = Join-Path $dir 'userdata'

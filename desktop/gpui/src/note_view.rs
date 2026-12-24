@@ -374,7 +374,7 @@ impl EventEmitter<NoteEvent> for NoteView {}
 pub struct NoteView {
     pub dock: dock::Dock,
     /// The formats last found, by revision and selection.
-    formats: std::cell::Cell<Option<((u64, usize, usize), smd_document::editing::Formats)>>,
+    formats: std::cell::Cell<Option<((u64, usize, usize), reze_document::editing::Formats)>>,
     pub path: Option<PathBuf>,
     /// Shared with the writer thread while a save is on its way.
     pub container: Option<Arc<Container>>,
@@ -541,7 +541,7 @@ pub struct NoteView {
 }
 
 /// How long a hidden tab or mode keeps its pages: `REZE_RELEASE_AFTER`
-/// seconds when set (GTK's `SUPERMD_RELEASE_AFTER`), else 90 s.
+/// seconds when set (GTK's `REZE_RELEASE_AFTER`), else 90 s.
 fn release_delay(setting: Option<&str>) -> Duration {
     Duration::from_secs(setting.and_then(|seconds| seconds.trim().parse().ok()).unwrap_or(90))
 }
@@ -1117,7 +1117,7 @@ impl NoteView {
         let block = source_at.and_then(|offset| {
             let offset = offset.min(self.text.len());
             let characters = self.text[..self.text.floor_char_boundary(offset)].chars().count();
-            smd_document::copyable_at(&self.text, characters as i32)
+            reze_document::copyable_at(&self.text, characters as i32)
         });
         self.link_hover.hide(Instant::now());
         self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling, selection, link, picture, table, tools: false, block, steps: None, serial: crate::menu::serial() });
@@ -1311,11 +1311,11 @@ impl NoteView {
         }
 
         match menu.block.clone() {
-            Some(smd_document::Copyable::Code(code)) => sections.push(vec![("ctx-code".into(), tr("Copy code").into(), false, Some(Box::new(move |_, _, cx| {
+            Some(reze_document::Copyable::Code(code)) => sections.push(vec![("ctx-code".into(), tr("Copy code").into(), false, Some(Box::new(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
                 cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the code.").into(), None));
             })))]),
-            Some(smd_document::Copyable::Math { tex, display }) => {
+            Some(reze_document::Copyable::Math { tex, display }) => {
                 let formula = tex.clone();
                 sections.push(vec![
                     ("ctx-latex".into(), tr("Copy LaTeX").into(), false, Some(Box::new(move |_, _, cx| {
@@ -1843,11 +1843,11 @@ impl NoteView {
     /// Apply LaTeX repairs made against `snapshot` as one undo step; `None`
     /// when the note has changed since. Each repair whose text no longer
     /// matches is skipped. Returns how many were applied.
-    pub fn apply_repairs(&mut self, snapshot: &str, repairs: &[&smd_document::repair::Repair], cx: &mut Context<Self>) -> Option<usize> {
+    pub fn apply_repairs(&mut self, snapshot: &str, repairs: &[&reze_document::repair::Repair], cx: &mut Context<Self>) -> Option<usize> {
         if self.text != snapshot {
             return None;
         }
-        let mut ordered: Vec<&&smd_document::repair::Repair> = repairs.iter().collect();
+        let mut ordered: Vec<&&reze_document::repair::Repair> = repairs.iter().collect();
         ordered.sort_by_key(|repair| std::cmp::Reverse(repair.from));
         let mut text = self.text.clone();
         let mut applied = 0;
@@ -1906,7 +1906,7 @@ impl NoteView {
             let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
             let extension = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
             let relative = folder.as_deref().and_then(|folder| file.strip_prefix(folder).ok()).map(Path::to_path_buf);
-            if smd_portable::asset_mime(&extension).is_some() {
+            if reze_portable::asset_mime(&extension).is_some() {
                 if let Some(markdown) = self.picture_markdown(&file, cx) {
                     links.push(markdown);
                 }
@@ -1929,7 +1929,7 @@ impl NoteView {
         // Pictures and attachments go into the note; anything else is
         // opened in tabs.
         let (files, opened): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|file| {
-            !file.is_dir() && file.extension().and_then(|e| e.to_str()).and_then(|e| smd_portable::asset_mime(&e.to_ascii_lowercase())).is_some()
+            !file.is_dir() && file.extension().and_then(|e| e.to_str()).and_then(|e| reze_portable::asset_mime(&e.to_ascii_lowercase())).is_some()
         });
         if !opened.is_empty() {
             cx.emit(NoteEvent::Drop(opened));
@@ -1964,7 +1964,7 @@ impl NoteView {
         let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let extension = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-        smd_portable::asset_mime(&extension)?;
+        reze_portable::asset_mime(&extension)?;
         let relative = folder.as_deref().and_then(|folder| file.strip_prefix(folder).ok()).map(Path::to_path_buf);
         let markdown_note = !matches!(self.container.as_deref(), Some(Container::Portable { .. }));
         let target = match relative.filter(|_| markdown_note && self.path.is_some()) {
@@ -1983,11 +1983,11 @@ impl NoteView {
     /// The viewer's Remove: take the picture (its whole line when it stood
     /// alone) out of the note, as one undoable edit.
     pub fn remove_image(&mut self, target: &str, occurrence: usize, cx: &mut Context<Self>) {
-        let Some(link) = smd_document::editing::image_links(&self.text, target).into_iter().nth(occurrence) else {
+        let Some(link) = reze_document::editing::image_links(&self.text, target).into_iter().nth(occurrence) else {
             cx.emit(NoteEvent::Notify(crate::i18n::tr("Couldn't locate this image in the source. Use Source mode to edit its reference.").to_owned(), None));
             return;
         };
-        let taken = smd_document::editing::image_removal(&self.text, link);
+        let taken = reze_document::editing::image_removal(&self.text, link);
         self.edit(taken, "", None, "image", cx);
         cx.emit(NoteEvent::Notify(crate::i18n::tr("Removed the image. Undo brings it back.").to_owned(), None));
     }
@@ -1995,13 +1995,13 @@ impl NoteView {
     /// The viewer's Replace: point the picture at `file` instead, keeping
     /// its description.
     pub fn replace_image(&mut self, target: &str, occurrence: usize, file: &Path, cx: &mut Context<Self>) {
-        let Some(link) = smd_document::editing::image_links(&self.text, target).into_iter().nth(occurrence) else {
+        let Some(link) = reze_document::editing::image_links(&self.text, target).into_iter().nth(occurrence) else {
             cx.emit(NoteEvent::Notify(crate::i18n::tr("The note changed; the image was not replaced.").to_owned(), None));
             return;
         };
         let expected = self.text[link.clone()].to_owned();
         let Some(markdown) = self.picture_markdown(file, cx) else { return };
-        let markdown = smd_document::editing::replaced_image(&expected, markdown);
+        let markdown = reze_document::editing::replaced_image(&expected, markdown);
         self.edit(link, &markdown, None, "image", cx);
     }
 
@@ -2015,30 +2015,30 @@ impl NoteView {
     /// GTK's `store`: picture bytes kept with the note under
     /// `stem-YYYYMMDD-HHMMSS.ext`. Returns the link target.
     fn store_bytes(&mut self, bytes: &[u8], extension: &str, stem: &str) -> anyhow::Result<String> {
-        if bytes.len() > smd_portable::MAX_IMAGE {
+        if bytes.len() > reze_portable::MAX_IMAGE {
             anyhow::bail!(crate::i18n::tr("Images up to 25 MB can be added to a note."));
         }
         // A kept SVG is made inert first, as exports make theirs.
         let bytes: std::borrow::Cow<[u8]> = if extension == "svg" {
-            smd_portable::inert_svg_bytes(bytes).ok_or_else(|| anyhow::anyhow!(crate::i18n::tr("It is not a self-contained SVG image.")))?.into()
+            reze_portable::inert_svg_bytes(bytes).ok_or_else(|| anyhow::anyhow!(crate::i18n::tr("It is not a self-contained SVG image.")))?.into()
         } else {
             bytes.into()
         };
         let extension = if extension == "jpeg" { "jpg" } else { extension };
         let stamp = crate::paste::asset_stamp();
         let unique = |taken: &dyn Fn(&str) -> bool| {
-            let mut name = smd_document::editing::asset_file_name(stem, &stamp, extension);
+            let mut name = reze_document::editing::asset_file_name(stem, &stamp, extension);
             let mut count = 2;
             while taken(&name) {
-                name = smd_document::editing::asset_file_name(&format!("{stem}-{count}"), &stamp, extension);
+                name = reze_document::editing::asset_file_name(&format!("{stem}-{count}"), &stamp, extension);
                 count += 1;
             }
             name
         };
-        if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = self.container.as_mut().map(Arc::make_mut) {
+        if let Some(Container::Portable { note: reze_portable::Note::Portable { document, .. } }) = self.container.as_mut().map(Arc::make_mut) {
             let name = unique(&|name: &str| document.assets.contains_key(&format!("assets/{name}")));
             let key = format!("assets/{name}");
-            document.assets.insert(key.clone(), smd_portable::asset_data(&key, &bytes)?);
+            document.assets.insert(key.clone(), reze_portable::asset_data(&key, &bytes)?);
             // The note changed even before its words do.
             self.saved_text.clear();
             if let Some(writing) = &mut self.writing {
@@ -2731,7 +2731,7 @@ impl NoteView {
         let mut rebuilt = false;
         if pane.built.as_ref() != Some(&key) {
             let mut cx = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
-            if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = container {
+            if let Some(Container::Portable { note: reze_portable::Note::Portable { document, .. } }) = container {
                 cx.assets = Some(&document.assets);
             }
             cx.note = path.clone();
@@ -2918,7 +2918,7 @@ impl NoteView {
                 sizing.toggled = self.toggled.clone();
                 sizing.cells = self.cells.clone();
                 sizing.charts = flavor.is_none().then(|| self.charts.clone());
-                if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = container {
+                if let Some(Container::Portable { note: reze_portable::Note::Portable { document, .. } }) = container {
                     sizing.assets = Some(&document.assets);
                 }
                 let stamp = {
@@ -4034,13 +4034,13 @@ impl NoteView {
             let start = self.line_start(caret);
             let line = &self.text[start..self.line_end(caret)];
             // A list marker goes in one step, as GTK.
-            if let Some(chars) = smd_document::editing::backspace_marker(line, self.text[start..caret].chars().count()) {
+            if let Some(chars) = reze_document::editing::backspace_marker(line, self.text[start..caret].chars().count()) {
                 let marker_bytes: usize = self.text[..caret].chars().rev().take(chars).map(char::len_utf8).sum();
                 self.edit(caret - marker_bytes..caret, "", None, "delete", cx);
                 return;
             }
             // An empty pair goes together: (|) → |.
-            if let Some((before, after)) = smd_document::editing::backspace_pair(&self.text[..caret], &self.text[caret..]) {
+            if let Some((before, after)) = reze_document::editing::backspace_pair(&self.text[..caret], &self.text[caret..]) {
                 let back: usize = self.text[..caret].chars().rev().take(before).map(char::len_utf8).sum();
                 let forward: usize = self.text[caret..].chars().take(after).map(char::len_utf8).sum();
                 self.edit(caret - back..caret + forward, "", None, "delete", cx);
@@ -4094,18 +4094,18 @@ impl NoteView {
         let line = self.text[start..end].to_owned();
         let column = self.text[start..caret].chars().count();
         if self.selection.is_empty() {
-            match smd_document::editing::enter(&line, column) {
-                smd_document::editing::Enter::Insert(insert) => {
+            match reze_document::editing::enter(&line, column) {
+                reze_document::editing::Enter::Insert(insert) => {
                     self.edit(caret..caret, &insert, None, "enter", cx);
                     return;
                 }
-                smd_document::editing::Enter::Replace { len, with } => {
+                reze_document::editing::Enter::Replace { len, with } => {
                     let bytes: usize = line.chars().take(len).map(char::len_utf8).sum();
                     let at = start + with.len();
                     self.edit(start..start + bytes, &with, Some(at..at), "enter", cx);
                     return;
                 }
-                smd_document::editing::Enter::Default => {}
+                reze_document::editing::Enter::Default => {}
             }
         }
         self.replace_selection("\n", "enter", cx);
@@ -4131,7 +4131,7 @@ impl NoteView {
         let lines = self.text[start..end].to_owned();
         let after = self.text[end..].to_owned();
         let selection = (self.text[start..self.selection.start].chars().count(), self.text[start..self.selection.end].chars().count());
-        match smd_document::editing::indent_lines(&before, &lines, &after, selection, out) {
+        match reze_document::editing::indent_lines(&before, &lines, &after, selection, out) {
             Some(edit) => {
                 // `Edit` offsets are characters within the block.
                 let to_bytes = |text: &str, chars: usize| text.char_indices().nth(chars).map_or(text.len(), |(at, _)| at);
@@ -4325,7 +4325,7 @@ impl NoteView {
             return;
         }
         let to_char = |text: &str, byte: usize| text[..byte].chars().count();
-        let edit = smd_document::editing::make_link(&self.text, to_char(&self.text, self.selection.start), to_char(&self.text, self.selection.end));
+        let edit = reze_document::editing::make_link(&self.text, to_char(&self.text, self.selection.start), to_char(&self.text, self.selection.end));
         let byte = |chars: usize, text: &str| text.char_indices().nth(chars).map_or(text.len(), |(at, _)| at);
         let s = byte(edit.start, &self.text);
         let e = byte(edit.end, &self.text);
@@ -4388,7 +4388,7 @@ impl NoteView {
         }
         let start = self.line_start(self.caret());
         let end = self.line_end(self.caret());
-        let line = smd_document::editing::toggle_task(&self.text[start..end]);
+        let line = reze_document::editing::toggle_task(&self.text[start..end]);
         let caret = (self.caret() + line.len()).saturating_sub(end - start).max(start);
         self.edit(start..end, &line, Some(caret..caret), "format", cx);
     }
@@ -4696,7 +4696,7 @@ impl EntityInputHandler for NoteView {
             }
             if range.is_empty() && self.marked.is_none() && crate::settings::auto_pair() {
                 let (before, after) = (&self.text[..range.start], &self.text[range.start..]);
-                if let Some(pair) = smd_document::editing::type_pair(ch, before, after) {
+                if let Some(pair) = reze_document::editing::type_pair(ch, before, after) {
                     let back: usize = before.chars().rev().take(pair.delete_before).map(char::len_utf8).sum();
                     let forward: usize = after.chars().take(pair.delete_after).map(char::len_utf8).sum();
                     let start = range.start - back;
@@ -5024,9 +5024,9 @@ impl Render for NoteView {
                     .on_action(cx.listener(Self::inline_math))
                     .on_action(cx.listener(|view, _: &Highlight, window, cx| view.format_key(Tool::Highlight, window, cx)))
                     .on_action(cx.listener(|view, _: &NoteLink, window, cx| view.format_key(Tool::NoteLink, window, cx)))
-                    .on_action(cx.listener(|view, _: &BulletList, window, cx| view.format_key(Tool::Block(smd_document::editing::Block::Bullet), window, cx)))
-                    .on_action(cx.listener(|view, _: &TaskList, window, cx| view.format_key(Tool::Block(smd_document::editing::Block::Task), window, cx)))
-                    .on_action(cx.listener(|view, _: &QuoteLines, window, cx| view.format_key(Tool::Block(smd_document::editing::Block::Quote), window, cx)))
+                    .on_action(cx.listener(|view, _: &BulletList, window, cx| view.format_key(Tool::Block(reze_document::editing::Block::Bullet), window, cx)))
+                    .on_action(cx.listener(|view, _: &TaskList, window, cx| view.format_key(Tool::Block(reze_document::editing::Block::Task), window, cx)))
+                    .on_action(cx.listener(|view, _: &QuoteLines, window, cx| view.format_key(Tool::Block(reze_document::editing::Block::Quote), window, cx)))
                     .on_action(cx.listener(Self::paste_plain_action))
             })
             .on_action(cx.listener(Self::undo_action))
@@ -5932,11 +5932,11 @@ fn snap_zoom(from: f32, zoom: f32) -> f32 {
 /// a task whose box shows `done`. As GTK's `tick_task`, a click never
 /// turns a plain line into a task: only the box's mark changes.
 fn ticked_line(line: &str, done: bool) -> Option<String> {
-    let (brackets, checked) = smd_document::task_box(line)?;
+    let (brackets, checked) = reze_document::task_box(line)?;
     if checked != done {
         return None;
     }
-    let toggled = smd_document::editing::toggle_task(line);
+    let toggled = reze_document::editing::toggle_task(line);
     if toggled != line && toggled.len() == line.len() {
         return Some(toggled);
     }
@@ -6148,7 +6148,7 @@ pub struct ContextMenu {
     table: Option<(usize, SharedString, SharedString)>,
     /// Opened from a table's Copy button: only its copies are offered.
     tools: bool,
-    block: Option<smd_document::Copyable>,
+    block: Option<reze_document::Copyable>,
     /// A deck's steps, listed from its counter: (deck, shown, names).
     steps: Option<(usize, usize, Vec<SharedString>)>,
     serial: u64,
@@ -6179,7 +6179,7 @@ fn note_input_rejects_binary_text_and_non_files_before_decoding() {
     std::fs::write(&path, b"first\0second").unwrap();
     assert!(open_note(&path).is_err());
     assert!(open_note(dir.path()).is_err());
-    std::fs::File::create(&path).unwrap().set_len(smd_portable::MAX_FILE as u64 + 1).unwrap();
+    std::fs::File::create(&path).unwrap().set_len(reze_portable::MAX_FILE as u64 + 1).unwrap();
     assert!(check_note_file(&path).is_err());
     std::fs::write(&path, "valid").unwrap();
     assert_eq!(open_note(&path).unwrap().0, "valid");
@@ -6291,7 +6291,7 @@ fn open_note(path: &Path) -> anyhow::Result<(String, Container)> {
 fn check_note_file(path: &Path) -> anyhow::Result<()> {
     let meta = path.metadata()?;
     anyhow::ensure!(meta.is_file(), "{}", crate::i18n::tr("Choose a regular note file."));
-    anyhow::ensure!(meta.len() <= smd_portable::MAX_FILE as u64, "{}", crate::i18n::tr("Note exceeds 120 MB."));
+    anyhow::ensure!(meta.len() <= reze_portable::MAX_FILE as u64, "{}", crate::i18n::tr("Note exceeds 120 MB."));
     Ok(())
 }
 
@@ -6328,7 +6328,7 @@ fn a_release_frees_the_panes_nobody_sees() {
 }
 
 fn draft_picture(extension: &str, bytes: &[u8]) -> anyhow::Result<String> {
-    smd_portable::asset_data(&format!("assets/draft.{extension}"), bytes)
+    reze_portable::asset_data(&format!("assets/draft.{extension}"), bytes)
 }
 
 #[test]
@@ -6343,7 +6343,7 @@ fn untitled_picture_survives_markdown_without_a_base_folder() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="16"/>"#;
     let uri = draft_picture("svg", svg).unwrap();
     assert!(uri.starts_with("data:image/svg+xml;base64,"));
-    assert!(smd_portable::image_bytes(&uri).is_ok());
+    assert!(reze_portable::image_bytes(&uri).is_ok());
     assert!(draft_picture("png", b"bad").is_err());
 }
 

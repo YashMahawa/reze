@@ -376,7 +376,7 @@ pub fn meow() {
 pub fn presets() -> &'static [Value] {
     static PRESETS: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
     PRESETS.get_or_init(|| {
-        [include_str!("../../../public/themes/lazy-sunday-cats.supermd-theme.json")].iter().filter_map(|text| serde_json::from_str(text).ok()).collect()
+        [include_str!("../../../public/themes/lazy-sunday-cats.reze-theme.json")].iter().filter_map(|text| serde_json::from_str(text).ok()).collect()
     })
 }
 

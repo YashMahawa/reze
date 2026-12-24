@@ -189,9 +189,8 @@ fn token(args: &Args, quick_tunnel: bool) -> Result<String> {
     // Taken out of the environment, so no program this server starts
     // (cloudflared) inherits it.
     // The name before the rename is still read.
-    let mut token = std::env::var("REZE_MCP_TOKEN").or_else(|_| std::env::var("SUPERMD_MCP_TOKEN")).unwrap_or_default();
+    let mut token = std::env::var("REZE_MCP_TOKEN").unwrap_or_default();
     std::env::remove_var("REZE_MCP_TOKEN");
-    std::env::remove_var("SUPERMD_MCP_TOKEN");
     if let Some(path) = args.value("--token-file") {
         token = token_file(&store::expand(path))?;
     } else if let Some(given) = args.value("--token") {

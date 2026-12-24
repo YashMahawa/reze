@@ -27,7 +27,7 @@ pub struct Category {
 /// The picture caches, as GTK's `preview_caches`: web pictures and
 /// YouTube thumbnails.
 fn caches() -> Vec<PathBuf> {
-    smd_portable::web_image_dir().into_iter().chain(crate::youtube::cache_folder()).collect()
+    reze_portable::web_image_dir().into_iter().chain(crate::youtube::cache_folder()).collect()
 }
 
 /// GTK's background artwork cache, in the cache folder Reze shares with it.
@@ -327,16 +327,13 @@ pub fn installation() -> Installation {
     } else {
         marker.as_deref().and_then(package_command)
     };
-    let system = ["/usr/lib/reze/install-kind", "/usr/lib/super-md/install-kind",
-        "/usr/share/applications/dev.agichaos.Reze.desktop", "/usr/share/applications/dev.supermd.SuperMD.desktop"]
+    let system = ["/usr/lib/reze/install-kind", "/usr/share/applications/dev.agichaos.Reze.desktop"]
         .iter().any(|path| std::path::Path::new(path).is_file());
     let duplicate = system && std::env::var_os("HOME").map(PathBuf::from).is_some_and(|home| {
         let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from)
             .filter(|path| path.is_absolute()).unwrap_or_else(|| home.join(".local/share"));
         home.join(".local/lib/reze/Reze.AppImage").is_file()
-            || home.join(".local/lib/super-md/Super-MD.AppImage").is_file()
             || data.join("applications/dev.agichaos.Reze.desktop").is_file()
-            || data.join("applications/dev.supermd.SuperMD.desktop").is_file()
     });
     Installation { command, duplicate }
 }

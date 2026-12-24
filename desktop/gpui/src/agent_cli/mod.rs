@@ -359,7 +359,7 @@ fn text_in_root(store: &store::Store, file: &str, limit: usize, what: &str) -> R
 
 fn export_command(store: &store::Store, args: &Args, at: &[String]) -> Result<Value> {
     let (note, format, output) = (&at[0], at[1].as_str(), &at[2]);
-    if !matches!(format, "reze" | "smd" | "md" | "pdf" | "obsidian") {
+    if !matches!(format, "reze" | "md" | "pdf" | "obsidian") {
         return Err(Error::usage("argument format: choose from reze, md, pdf, obsidian"));
     }
     if args.value("--engine").is_some() {

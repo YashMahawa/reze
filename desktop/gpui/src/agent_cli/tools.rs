@@ -48,7 +48,7 @@ fn definitions() -> Vec<(&'static str, &'static str, &'static [&'static str], Va
         ("document_search", "Find paginated source matches with optional word, case, regex and diagram filters.", &["path", "query"],
             json!({"path": path(), "query": text(), "limit": number(), "context": number(), "offset": number(),
                 "case_sensitive": flag(), "whole_word": flag(), "regex": flag(), "exclude_diagrams": flag()})),
-        ("document_action", "Create/open/save/export notes, read context/diagrams, review fixes, list links, or poll. format: md or reze for create_document/save_document; pdf, reze, md or mdzip for export; save_document writes the note's own file, or with save_as, another filename or format a new copy the tab moves to (nothing is overwritten); a tab export writes a new file beside its note (or output_path) and is finished on return (\"reze\" is the portable note with its images; \"smd\" is its old name). action=\"links\" (path, offset, limit): the note's [[wikilinks]] and relative note links, each with the workspace note it resolves to, or null.", &["action"],
+        ("document_action", "Create/open/save/export notes, read context/diagrams, review fixes, list links, or poll. format: md or reze for create_document/save_document; pdf, reze, md or mdzip for export; save_document writes the note's own file, or with save_as, another filename or format a new copy the tab moves to (nothing is overwritten); a tab export writes a new file beside its note (or output_path) and is finished on return (\"reze\" is the portable note with its images). action=\"links\" (path, offset, limit): the note's [[wikilinks]] and relative note links, each with the workspace note it resolves to, or null.", &["action"],
             json!({"action": {"type": "string", "enum": ["links", "create", "create_document", "save_document", "open_document",
                     "activate_document", "close_document", "export", "export_document", "job_status", "list_diagrams",
                     "outline", "get_diagram", "get_context", "latex_review", "latex_apply", "list_devices"]},
@@ -143,7 +143,7 @@ fn note_suffix(name: &str) -> bool {
 fn create_format(format: Option<&str>) -> Result<Option<&str>> {
     match format {
         None => Ok(None),
-        Some("md" | "reze" | "smd") => Ok(format.map(|f| if f == "smd" { "reze" } else { f })),
+        Some("md" | "reze") => Ok(format),
         Some(_) => Err(bad("format must be md or reze")),
     }
 }
@@ -226,7 +226,7 @@ fn unrooted_scope(note: &Path) -> PathBuf {
 pub fn picture_outside_scope(text: &str, note: &str, roots: &[PathBuf]) -> Option<String> {
     let note = (!note.is_empty()).then(|| Path::new(note));
     let mut scope: Option<Store> = None;
-    for destination in smd_core::image_sources(text) {
+    for destination in reze_core::image_sources(text) {
         let lower = destination.to_ascii_lowercase();
         if ["data:", "http://", "https://", "//"].iter().any(|p| lower.starts_with(p)) {
             continue;
@@ -234,13 +234,13 @@ pub fn picture_outside_scope(text: &str, note: &str, roots: &[PathBuf]) -> Optio
         let raw = if lower.starts_with("file:") {
             let rest = destination[5..].trim_start_matches('/');
             let rest = rest.split(['?', '#']).next().unwrap_or("");
-            let decoded = smd_document::links::percent_decode(rest).unwrap_or_else(|| rest.to_owned());
+            let decoded = reze_document::links::percent_decode(rest).unwrap_or_else(|| rest.to_owned());
             if decoded.as_bytes().get(1) == Some(&b':') { decoded } else { format!("/{decoded}") }
         } else if destination.contains("://") {
             continue; // Another scheme: the app loads no such picture.
         } else {
             let local = destination.split(['#', '?']).next().unwrap_or("");
-            smd_document::links::percent_decode(local).unwrap_or_else(|| local.to_owned())
+            reze_document::links::percent_decode(local).unwrap_or_else(|| local.to_owned())
         };
         if raw.is_empty() {
             continue;
@@ -839,7 +839,7 @@ impl Toolbox {
             }
             "export" | "export_document" => {
                 let (path, format) = match (path, format) {
-                    (Some(path), Some(format @ ("pdf" | "reze" | "smd" | "md" | "mdzip"))) => (path, if format == "smd" { "reze" } else { format }),
+                    (Some(path), Some(format @ ("pdf" | "reze" | "md" | "mdzip"))) => (path, format),
                     _ => return Err(bad("export requires a source path and format pdf, reze, md, or mdzip")),
                 };
                 let options = args.get("options");

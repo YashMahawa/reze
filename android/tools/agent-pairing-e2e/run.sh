@@ -20,7 +20,7 @@ sleep 2
 adb -s "$serial" reverse tcp:8443 tcp:8443
 pairing="$(python3 "$here/agent.py" pair)"; cert="$(base64 -w0 "$E2E_DIR/cert.pem")"
 adb -s "$serial" shell am instrument -w -e relayPairing "$pairing" -e relayCert "$cert" \
-  -e class dev.supermd.studio.AgentPairingEndToEndTest dev.supermd.studio.test/androidx.test.runner.AndroidJUnitRunner > "$E2E_DIR/instrument.log" 2>&1 & test=$!
+  -e class dev.agichaos.reze.AgentPairingEndToEndTest dev.agichaos.reze.test/androidx.test.runner.AndroidJUnitRunner > "$E2E_DIR/instrument.log" 2>&1 & test=$!
 sleep 8
 python3 "$here/agent.py" run
 wait $test; cat "$E2E_DIR/instrument.log"; grep -q "^OK (1 test)" "$E2E_DIR/instrument.log"

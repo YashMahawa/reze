@@ -26,18 +26,18 @@ test("stable and dotted pre-release tags are accepted; malformed ones are not", 
   }
   assert.throws(() => validateVersions("v0.3.0", { android: "0.2.0" }));
 });
-test("versions CLI checks package.json, smd-core, smd-document, smd-portable, the desktop app and Android", () => {
-  const fixture = mkdtempSync(path.join(os.tmpdir(), "supermd-release-guards-"));
+test("versions CLI checks package.json, reze-core, reze-document, reze-portable, the desktop app and Android", () => {
+  const fixture = mkdtempSync(path.join(os.tmpdir(), "reze-release-guards-"));
   try {
-    for (const dir of ["smd-core/document", "smd-core/portable", "desktop/gpui", "android/app"]) mkdirSync(path.join(fixture, dir), { recursive: true });
+    for (const dir of ["reze-core/document", "reze-core/portable", "desktop/gpui", "android/app"]) mkdirSync(path.join(fixture, dir), { recursive: true });
     const version = "0.7.0-beta.3";
     const writeManifests = (overrides = {}) => {
       const v = (name) => overrides[name] ?? version;
       const cargo = (name) => `[package]\nname = "${name}"\nversion = "${v(name)}"\n`;
       writeFileSync(path.join(fixture, "package.json"), JSON.stringify({ version: v("package") }));
-      writeFileSync(path.join(fixture, "smd-core/Cargo.toml"), cargo("smd-core"));
-      writeFileSync(path.join(fixture, "smd-core/document/Cargo.toml"), cargo("smd-document"));
-      writeFileSync(path.join(fixture, "smd-core/portable/Cargo.toml"), cargo("smd-portable"));
+      writeFileSync(path.join(fixture, "reze-core/Cargo.toml"), cargo("reze-core"));
+      writeFileSync(path.join(fixture, "reze-core/document/Cargo.toml"), cargo("reze-document"));
+      writeFileSync(path.join(fixture, "reze-core/portable/Cargo.toml"), cargo("reze-portable"));
       writeFileSync(path.join(fixture, "desktop/gpui/Cargo.toml"), `[package]\nname = "reze-gpui"\nversion = "${v("desktop")}"\n`);
       writeFileSync(path.join(fixture, "android/app/build.gradle.kts"), `defaultConfig { versionCode = 1060; versionName = "${v("android")}" }\n`);
     };
@@ -46,7 +46,7 @@ test("versions CLI checks package.json, smd-core, smd-document, smd-portable, th
     const run = (tag) => execFileSync(process.execPath, [guardScript, "versions", tag], { cwd: fixture, encoding: "utf8", stdio: "pipe" }).trim();
     assert.equal(run(`v${version}`), version);
     assert.throws(() => run("v0.0.0"), /does not match v0\.0\.0/);
-    for (const name of ["package", "smd-core", "smd-document", "smd-portable", "desktop", "android"]) {
+    for (const name of ["package", "reze-core", "reze-document", "reze-portable", "desktop", "android"]) {
       writeManifests({ [name]: "0.1.0" });
       assert.throws(() => run(`v${version}`), new RegExp(`${name === "desktop" ? "linux" : name} version 0\\.1\\.0 does not match`));
     }

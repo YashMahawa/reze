@@ -111,7 +111,7 @@ def prepare(app, note, display_x):
         (cfg / "settings.json").write_text(json.dumps(
             {"gpuiMode": "read", "startup": "new", "updateLastCheck": int(time.time())}))
         return ["open", "-n", "-g", "-a", str(B / "Reze Bench.app"), "--env", f"REZE_CONFIG_DIR={cfg}",
-                "--env", "REZE_BENCH_DISPLAY=1", "--env", "SUPERMD_NO_DESKTOP_INTEGRATION=1",
+                "--env", "REZE_BENCH_DISPLAY=1", "--env", "REZE_NO_DESKTOP_INTEGRATION=1",
                 "--args", str(vault / note)]
     data = work / "userdata"; data.mkdir()
     (vault / ".obsidian").mkdir()

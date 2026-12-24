@@ -157,7 +157,7 @@ struct Heading {
 }
 
 fn scan(text: &str) -> (Vec<Heading>, Vec<Fence>) {
-    let front = smd_core::frontmatter::parse_frontmatter(text).map_or(0, |front| front.end);
+    let front = reze_core::frontmatter::parse_frontmatter(text).map_or(0, |front| front.end);
     let (mut headings, mut fences) = (Vec::new(), Vec::new());
     let (mut offset, mut number) = (0, 1);
     let mut open: Option<Open> = None;
@@ -178,7 +178,7 @@ fn scan(text: &str) -> (Vec<Heading>, Vec<Fence>) {
                             body_start: next,
                             line_start: number + 1,
                             svg,
-                            diagram: svg || matches!(language.as_str(), "mermaid" | "smd-chart" | "reze-chart"),
+                            diagram: svg || matches!(language.as_str(), "mermaid" | "reze-chart" | "reze-chart"),
                             probe: String::new(),
                             probed: 0,
                         });

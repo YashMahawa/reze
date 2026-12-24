@@ -68,7 +68,7 @@ pub fn drop_offset(y: f32, content_bottom: Option<f32>, hit: usize, len: usize) 
 /// text and, inside it, the range to select (`inner` again, so `*` typed
 /// twice makes `**bold**`). `None` when `typed` opens no pair.
 pub fn wrap_pair(typed: char, inner: &str) -> Option<(String, Range<usize>)> {
-    let close = smd_document::editing::pair(typed)?;
+    let close = reze_document::editing::pair(typed)?;
     let open = typed.len_utf8();
     Some((format!("{typed}{inner}{close}"), open..open + inner.len()))
 }

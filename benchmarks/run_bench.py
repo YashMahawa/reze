@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Super MD vs Obsidian: startup, memory and CPU on the same notes.
+"""Reze vs Obsidian: startup, memory and CPU on the same notes.
 
 Runs on a private, headless wlroots desktop (Sway with WLR_BACKENDS=headless),
 never on the user's own display. Each app gets an isolated config directory
@@ -23,14 +23,14 @@ What one run measures (see benchmarks/README.md for the full method):
   rss_after_scroll_mb, pss_after_scroll_mb
 
 Usage, inside a headless Sway (any machine; see benchmarks/README.md):
-  SMD_BENCH_HEADLESS_SWAY=1 SWAYSOCK=... WAYLAND_DISPLAY=... \
+  REZE_BENCH_HEADLESS_SWAY=1 SWAYSOCK=... WAYLAND_DISPLAY=... \
       python3 benchmarks/run_bench.py --note small=notes/small.md \
       --note large=notes/large.md --runs 5 --out results.json
 
 or through the author's private test desktop:
   caelestia-agent-desktop exec -- python3 benchmarks/run_bench.py ...
 
-A note given as A:B uses A for Super MD and B for Obsidian (for example a
+A note given as A:B uses A for Reze and B for Obsidian (for example a
 portable .smd and the same note unpacked to Markdown with its assets).
 """
 from __future__ import annotations
@@ -79,9 +79,9 @@ def sway(*args: str) -> str:
                           check=True, capture_output=True, text=True).stdout
 
 
-# With SMD_BENCH_HEADLESS_SWAY=1 the script drives a plain headless Sway through
+# With REZE_BENCH_HEADLESS_SWAY=1 the script drives a plain headless Sway through
 # swaymsg; otherwise it expects the author's private test desktop.
-PLAIN_SWAY = os.environ.get("SMD_BENCH_HEADLESS_SWAY") == "1"
+PLAIN_SWAY = os.environ.get("REZE_BENCH_HEADLESS_SWAY") == "1"
 SCROLL_CHECK_BYTES = 20_000
 
 
@@ -96,7 +96,7 @@ def require_private_desktop() -> None:
         if "caelestia-agent-desktop" not in os.environ.get("WAYLAND_DISPLAY", ""):
             sys.exit("refusing to run: WAYLAND_DISPLAY is not the private desktop "
                      "(run through `caelestia-agent-desktop exec --`, or start a "
-                     "headless Sway and set SMD_BENCH_HEADLESS_SWAY=1)")
+                     "headless Sway and set REZE_BENCH_HEADLESS_SWAY=1)")
     outputs = json.loads(sway("-t", "get_outputs"))
     if not outputs or not all(o["name"].startswith("HEADLESS") for o in outputs):
         sys.exit("refusing to run: the compositor has a non-headless output")
@@ -185,7 +185,7 @@ def tagged_pids(tag: str, root: int | None = None) -> tuple[list[int], list[int]
     rewrites its process title over the original environment block, so the
     tag alone does not find Electron processes.
     """
-    needle = f"SMD_BENCH_TAG={tag}".encode()
+    needle = f"REZE_BENCH_TAG={tag}".encode()
     parent: dict[int, int] = {}
     members: set[int] = set()
     for entry in os.scandir("/proc"):
@@ -348,7 +348,7 @@ class App:
                          ("XDG_STATE_HOME", "state"), ("XDG_DATA_HOME", "data")):
             (root / sub).mkdir(parents=True, exist_ok=True)
             env[key] = str(root / sub)
-        env["SMD_BENCH_TAG"] = tag
+        env["REZE_BENCH_TAG"] = tag
         env.update(self.extra_env(root))
         return env
 
@@ -362,15 +362,15 @@ class App:
         raise NotImplementedError
 
 
-class SuperMD(App):
+class Reze(App):
     """Reze (GPUI), or the older GTK app: both settings layouts are written."""
-    name = "supermd"
+    name = "reze"
 
     def extra_env(self, root: Path) -> dict:
         return {"REZE_CONFIG_DIR": str(root / "config" / "reze")}
 
     def prepare(self, note: Path) -> list[str]:
-        copy = self.work / "supermd-notes" / note.name
+        copy = self.work / "reze-notes" / note.name
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(note, copy)  # a fresh copy: no state carried over
         assets = note.parent / "assets"
@@ -378,7 +378,7 @@ class SuperMD(App):
             shutil.copytree(assets, copy.parent / "assets")
         # Open only this note: forget the tabs restored from the previous run
         # (Obsidian's workspace.json is reset the same way).
-        config = self.work / f"{self.name}-home" / "config" / "super-md"
+        config = self.work / f"{self.name}-home" / "config" / "reze"
         for name in ("native-gtk-session.json", "native-gtk-recent.json", "session.json", "recent.json"):
             (config / name).unlink(missing_ok=True)
         # Read mode, like Obsidian's Reading view; no session restore.
@@ -423,7 +423,7 @@ class Obsidian(App):
         state["updateDisabled"] = True  # no update download during a run
         state_file.write_text(json.dumps(state))
         # Open exactly this note on start: "preview" is Reading view (like
-        # Super MD's default Read mode), "source" is Live Preview editing.
+        # Reze's default Read mode), "source" is Live Preview editing.
         workspace = {
             "main": {"id": "smdmain", "type": "split", "direction": "vertical",
                      "children": [{"id": "smdtabs", "type": "tabs", "children": [{
@@ -452,7 +452,7 @@ def run_once(app: App, note: Path, shots: Path | None) -> dict:
     busy = wait_for_quiet()
     cmd = app.prepare(note)
     env = app.env(tag)
-    ws = "smd-bench"
+    ws = "reze-bench"
     sway("workspace", ws)
     time.sleep(0.5)
     baseline = capture()
@@ -627,16 +627,16 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--note", action="append", required=True,
-                    help="LABEL=PATH or LABEL=SUPERMD_PATH:OBSIDIAN_PATH")
+                    help="LABEL=PATH or LABEL=REZE_PATH:OBSIDIAN_PATH")
     ap.add_argument("--runs", type=int, default=5)
-    ap.add_argument("--apps", default="supermd,obsidian")
-    ap.add_argument("--supermd", default="/usr/bin/super-md")
+    ap.add_argument("--apps", default="reze,obsidian")
+    ap.add_argument("--reze", default="/usr/bin/reze")
     ap.add_argument("--obsidian", default="/usr/bin/obsidian")
     ap.add_argument("--obsidian-latest", default="",
                     help="a second Obsidian (the official tarball), measured in the same alternation")
     ap.add_argument("--obsidian-mode", default="preview", choices=["preview", "source"],
                     help="preview = Reading view (default), source = Live Preview editing")
-    ap.add_argument("--work", default=str(Path.home() / ".local/share/supermd-bench/work"))
+    ap.add_argument("--work", default=str(Path.home() / ".local/share/reze-bench/work"))
     ap.add_argument("--shots", default="", help="folder for one screenshot per app and note")
     ap.add_argument("--commit", default="", help="commit of the Reze build, recorded in the results")
     ap.add_argument("--out", required=True)
@@ -646,7 +646,7 @@ def main() -> None:
     require_mains()
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
-    apps = {"supermd": SuperMD(work, args.supermd), "obsidian": Obsidian(work, args.obsidian, args.obsidian_mode)}
+    apps = {"reze": Reze(work, args.reze), "obsidian": Obsidian(work, args.obsidian, args.obsidian_mode)}
     if args.obsidian_latest:
         latest = Obsidian(work, args.obsidian_latest, args.obsidian_mode)
         latest.name = "obsidian_latest"
@@ -657,7 +657,7 @@ def main() -> None:
     for spec in args.note:
         label, paths = spec.split("=", 1)
         a, _, b = paths.partition(":")
-        notes[label] = {"supermd": Path(a), "obsidian": Path(b or a)}
+        notes[label] = {"reze": Path(a), "obsidian": Path(b or a)}
 
     previous_ws = next(w["name"] for w in json.loads(sway("-t", "get_workspaces")) if w["focused"])
     result = {"system": system_info(),

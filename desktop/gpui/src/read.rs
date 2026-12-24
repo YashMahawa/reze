@@ -1,5 +1,5 @@
 //! Read: the note drawn from the shared document model
-//! (`smd_document::rich_presentation_html`), as the GTK reader lays it
+//! (`reze_document::rich_presentation_html`), as the GTK reader lays it
 //! out: headings by GTK's scale and weight table, lists with hanging
 //! markers, callout and quote cards, code wells with syntax colours,
 //! tables, rules, display formulas and pictures, and the properties card.
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{FontWeight, Hsla, SharedString, TextAlign};
-use smd_document::{Block, BlockKind, Run, RunKind, BOLD, ITALIC, KBD, MARK, STRIKE, SUB, SUP};
+use reze_document::{Block, BlockKind, Run, RunKind, BOLD, ITALIC, KBD, MARK, STRIKE, SUB, SUP};
 
 use crate::page::{Card, CardKind, Cell, CodeShape, EquationTag, Item, ItemKind, Page, Table};
 use crate::palette::Palette;
@@ -37,7 +37,7 @@ fn portable_picture<'a>(assets: Option<&'a std::collections::BTreeMap<String, St
     let assets = assets?;
     let target = target.trim().split(['?', '#']).next()?;
     let name = crate::layout::percent_decode(target.strip_prefix("./").unwrap_or(target));
-    if !smd_portable::asset_name(&name) { return None; }
+    if !reze_portable::asset_name(&name) { return None; }
     let data = assets.get(&name)?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     data.hash(&mut hasher);
@@ -56,7 +56,7 @@ fn inline_picture(target: &str) -> Option<(render_cache::FileKey, &str)> {
     let data = target.trim();
     let (header, _) = data.split_once(',')?;
     let extension = match header.strip_prefix("data:")?.strip_suffix(";base64")? {
-        // The types `smd_portable::image_bytes` decodes.
+        // The types `reze_portable::image_bytes` decodes.
         "image/png" => "png",
         "image/jpeg" => "jpg",
         "image/gif" => "gif",
@@ -82,7 +82,7 @@ fn inline_data_pictures_are_keyed_by_their_type() {
     assert!(png.path.to_string_lossy().ends_with("/inline.png"));
     assert_ne!(png.path, inline_picture("data:image/png;base64,AAAB").unwrap().0.path, "one entry per picture");
     assert!(inline_picture("data:text/html;base64,AAAA").is_none());
-    assert!(inline_picture("data:image/png,raw").is_none(), "only base64, as smd_portable::image_bytes");
+    assert!(inline_picture("data:image/png,raw").is_none(), "only base64, as reze_portable::image_bytes");
     assert!(inline_picture("pictures/a.png").is_none());
 }
 
@@ -241,7 +241,7 @@ pub fn reveal_sections(blocks: &[Block], target: usize, toggled: &mut std::colle
 
 /// A foldable callout's title runs with its chevron's place (see
 /// `fold_carets`), folded to the title.
-fn fold_callout_title(runs: &[smd_document::Run], open: bool) -> Vec<smd_document::Run> {
+fn fold_callout_title(runs: &[reze_document::Run], open: bool) -> Vec<reze_document::Run> {
     let chevron = if open { '▾' } else { '▸' };
     let mut out = Vec::with_capacity(runs.len() + 1);
     for (index, run) in runs.iter().enumerate() {
@@ -438,7 +438,7 @@ impl<'a> Context<'a> {
         }
     }
 
-    pub fn measure_step(&mut self, deck: &smd_document::StepDeck, step: usize) -> Page {
+    pub fn measure_step(&mut self, deck: &reze_document::StepDeck, step: usize) -> Page {
         self.preloading = true;
         std::rc::Rc::make_mut(&mut self.steps).insert(0, step);
         let page = live_deck(self, deck, 0);
@@ -621,7 +621,7 @@ impl<'a> Context<'a> {
     /// A Python cell's plot, on its output card.
     fn plot(&mut self, svg: &str) -> Option<(BoxContent, (f32, f32))> {
         let ink = crate::media::plots_themed().then(|| self.palette.plot_ink());
-        self.figure_as("svg", &smd_core::plot::paint(svg, ink.as_ref()), 680.0, crate::media::Mode::Original, crate::i18n::tr("Plot"))
+        self.figure_as("svg", &reze_core::plot::paint(svg, ink.as_ref()), 680.0, crate::media::Mode::Original, crate::i18n::tr("Plot"))
     }
 
     /// The page a drawing is themed for.
@@ -686,7 +686,7 @@ impl<'a> Context<'a> {
     }
 }
 
-/// `smd_core::shown_scale`, remembered: a page lays its figures out often.
+/// `reze_core::shown_scale`, remembered: a page lays its figures out often.
 fn label_scale(id: u64, svg: &str, body: f32) -> f64 {
     thread_local! {
         static SEEN: std::cell::RefCell<std::collections::HashMap<(u64, u32), f64>> = Default::default();
@@ -695,7 +695,7 @@ fn label_scale(id: u64, svg: &str, body: f32) -> f64 {
         if seen.len() >= 512 {
             seen.clear();
         }
-        *seen.entry((id, body.to_bits())).or_insert_with(|| smd_core::shown_scale(svg, f64::from(body)))
+        *seen.entry((id, body.to_bits())).or_insert_with(|| reze_core::shown_scale(svg, f64::from(body)))
     })
 }
 
@@ -880,7 +880,7 @@ impl Builder<'_, '_> {
 
 /// Build Read's page for `markdown`.
 pub fn build(markdown: &str, cx: &mut Context) -> Page {
-    build_blocks(markdown, &smd_document::rich_presentation_html(markdown), cx)
+    build_blocks(markdown, &reze_document::rich_presentation_html(markdown), cx)
 }
 
 /// Only the Markdown revision affects parsing. Layout, zoom, deck selection
@@ -898,7 +898,7 @@ impl ParsedNote {
         if self.0.as_ref().is_some_and(|(previous, _)| *previous != revision) {
             self.0 = None;
         }
-        &self.0.get_or_insert_with(|| (revision, smd_document::rich_presentation_html(markdown))).1
+        &self.0.get_or_insert_with(|| (revision, reze_document::rich_presentation_html(markdown))).1
     }
 }
 
@@ -1260,7 +1260,7 @@ fn a_read_line_is_as_tall_as_gtks() {
 
 fn paragraph(builder: &mut Builder, block: &Block) {
     let trimmed;
-    let mut runs: &[smd_document::Run] = &block.runs;
+    let mut runs: &[reze_document::Run] = &block.runs;
     // A trailing `^block-id` is an anchor, not text.
     if let Some(cut) = without_block_id(runs) {
         if cut.iter().all(|run| run.text.trim().is_empty() && run.kind == RunKind::Text) {
@@ -1291,7 +1291,7 @@ fn paragraph(builder: &mut Builder, block: &Block) {
 }
 
 /// `runs` without the `^block-id` that ends them, if one does.
-fn without_block_id(runs: &[smd_document::Run]) -> Option<Vec<smd_document::Run>> {
+fn without_block_id(runs: &[reze_document::Run]) -> Option<Vec<reze_document::Run>> {
     let last = runs.last().filter(|run| run.kind == RunKind::Text && run.target.is_none())?;
     let text = last.text.trim_end();
     let at = text.rfind('^')?;
@@ -1372,7 +1372,7 @@ fn embedded_body(builder: &mut Builder, found: &crate::embeds::Target) -> Result
 }
 
 fn render_embed(builder: &mut Builder, card: usize, path: PathBuf, fragment: String, text: &str, assets: Option<Arc<std::collections::BTreeMap<String, String>>>) {
-    let mut blocks = smd_document::rich_presentation_html(text);
+    let mut blocks = reze_document::rich_presentation_html(text);
     // Its links lead from where they were written.
     if let Some(host) = builder.cx.note.clone() {
         for block in &mut blocks {
@@ -1440,7 +1440,7 @@ pub fn live_embed(cx: &mut Context, found: Result<crate::embeds::Target, String>
 }
 
 /// A paragraph of `block` showing `runs` (its own, or a folded title's).
-fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Run]) {
+fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[reze_document::Run]) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
     let mut base = builder.cx.body();
@@ -1633,10 +1633,10 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[smd_document::Ru
                 for line in &mut lines {
                     line.first_indent = 0.0;
                     line.indent = 0.0;
-                    if block.align != smd_document::Align::Start {
+                    if block.align != reze_document::Align::Start {
                         line.align = match block.align {
-                            smd_document::Align::Center => TextAlign::Center,
-                            smd_document::Align::End => TextAlign::Right,
+                            reze_document::Align::Center => TextAlign::Center,
+                            reze_document::Align::End => TextAlign::Right,
                             _ => TextAlign::Left,
                         };
                     }
@@ -1723,10 +1723,10 @@ fn marker_pieces(marker: &str, depth: u8, source: std::ops::Range<usize>, base: 
 fn code_block(builder: &mut Builder, block: &Block) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
-    let language = smd_document::fence_language(&block.language);
+    let language = reze_document::fence_language(&block.language);
     let body: String = block.runs.iter().map(|run| run.text.as_str()).collect();
     if crate::visual::kind(&language) == Some(crate::visual::Kind::Steps) {
-        if let Some(deck) = smd_document::parse_steps(&body) {
+        if let Some(deck) = reze_document::parse_steps(&body) {
             step_deck(builder, &deck);
             return;
         }
@@ -1736,7 +1736,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
         let column = 720.0;
         let fill = diagram_fill(builder);
         builder.cx.figure_paper = Some(fill);
-        let live = builder.cx.charts.clone().filter(|_| language == "smd-chart").and_then(|charts| {
+        let live = builder.cx.charts.clone().filter(|_| language == "reze-chart").and_then(|charts| {
             let rows = crate::chart_controls::rows(&body);
             let written: Vec<f64> = rows.iter().map(|row| row.value).collect();
             let source = (!rows.is_empty()).then(|| crate::chart_controls::at_values(&body, &rows, &written))??;
@@ -1790,7 +1790,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
     builder.card = Some(builder.page.cards.len() - 1);
     let mut look = builder.cx.mono(0.88);
     look.color = palette.legible_on(palette.code_text, fill);
-    let spans = smd_document::syntax::spans(&language, &body);
+    let spans = reze_document::syntax::spans(&language, &body);
     let start = builder.page.text.len();
     let mut lines = Vec::new();
     // GTK's code header: the language, Run (or Stop) on a Python cell, Copy.
@@ -1806,7 +1806,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
         *shape = CodeShape::Block { open, joined: has_output };
     }
     {
-        // Reze's own fences show by their Reze names (`smd-tree` → `reze-tree`).
+        // Reze's own fences show by their Reze names (`reze-tree` → `reze-tree`).
         let mut name = language_name(&language);
         // A visual fence that reaches here could not be drawn and shows as
         // its code (GTK marks the chip).
@@ -1847,7 +1847,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
             }
             let mut colored = look.clone();
             colored.color = palette.syntax(kind, on_step);
-            colored.italic = kind == smd_document::syntax::Kind::Comment;
+            colored.italic = kind == reze_document::syntax::Kind::Comment;
             pieces.push(builder.text_piece(&body[s..e], colored, None));
             at = e;
         }
@@ -1927,7 +1927,7 @@ pub(crate) fn code_hang(line: &str, size: f32) -> f32 {
 }
 
 /// A fence's language as its header names it. One not known here shows as
-/// written, and Reze's own fences by their Reze names (`smd-tree` →
+/// written, and Reze's own fences by their Reze names (`reze-tree` →
 /// `reze-tree`).
 fn language_name(language: &str) -> String {
     let lower = language.to_lowercase();
@@ -1982,7 +1982,7 @@ fn language_name(language: &str) -> String {
         "graphql" => "GraphQL",
         "asm" | "assembly" => "Assembly",
         "txt" | "text" | "plaintext" => "Text",
-        _ => return lower.strip_prefix("smd-").map_or_else(|| language.to_owned(), |rest| format!("reze-{rest}")),
+        _ => return lower.strip_prefix("reze-").map_or_else(|| language.to_owned(), |rest| format!("reze-{rest}")),
     };
     known.to_owned()
 }
@@ -1992,14 +1992,14 @@ fn code_names_and_wrapped_rows() {
     assert_eq!(language_name("py"), "Python");
     assert_eq!(language_name("C++"), "C++");
     assert_eq!(language_name("Brainfuck"), "Brainfuck");
-    assert_eq!(language_name("smd-tree"), "reze-tree");
+    assert_eq!(language_name("reze-tree"), "reze-tree");
     assert_eq!(code_hang("x", 10.0), 12.0);
     assert_eq!(code_hang("    return x", 10.0), 36.0);
     assert_eq!(code_hang(&" ".repeat(90), 10.0), code_hang(&" ".repeat(24), 10.0));
 }
 
 /// Render a single inactive Live widget through the same builder as Read.
-pub fn live_deck(cx: &mut Context, deck: &smd_document::StepDeck, number: usize) -> Page {
+pub fn live_deck(cx: &mut Context, deck: &reze_document::StepDeck, number: usize) -> Page {
     let page = Page { zoom: cx.zoom, ..Page::default() };
     let mut builder = Builder {
         cx, page, list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None,
@@ -2018,15 +2018,15 @@ fn preload_step(cx: &mut Context, body: &str) {
     scratch.charts = cx.charts.clone();
     scratch.preloading = true;
     scratch.in_deck = cx.presenting.is_none();
-    let blocks = smd_document::rich_presentation_html(body);
+    let blocks = reze_document::rich_presentation_html(body);
     build_blocks(body, &blocks, &mut scratch);
     cx.preloads.append(&mut scratch.jobs);
 }
 
-/// A step deck (`smd-steps`) as GTK's slide card: the title and intro,
+/// A step deck (`reze-steps`) as GTK's slide card: the title and intro,
 /// one step at a time with its label and full Markdown body, and Previous,
 /// dots and Next to move between steps.
-fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
+fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
     let em = builder.cx.size;
     let palette = builder.cx.palette;
     let number = builder.decks;
@@ -2097,7 +2097,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
     }
     // Android's presenter leaves the introduction to the page.
     if !deck.intro.trim().is_empty() && builder.cx.presenting.is_none() {
-        let blocks = smd_document::rich_presentation_html(&deck.intro);
+        let blocks = reze_document::rich_presentation_html(&deck.intro);
         let whole = std::mem::replace(&mut builder.markdown, deck.intro.as_str().into());
         render_blocks(builder, &blocks, card);
         builder.markdown = whole;
@@ -2119,7 +2119,7 @@ fn step_deck(builder: &mut Builder, deck: &smd_document::StepDeck) {
         text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.55 * em);
     }
     let start = builder.page.items.len();
-    let blocks = smd_document::rich_presentation_html(&step.body);
+    let blocks = reze_document::rich_presentation_html(&step.body);
     let whole = std::mem::replace(&mut builder.markdown, step.body.as_str().into());
     render_blocks(builder, &blocks, card);
     builder.markdown = whole;
@@ -2351,9 +2351,9 @@ fn table(builder: &mut Builder, rows: &[Block]) {
     let markdown = rows.first().and_then(|row| row.source_start)
         .and_then(|at| {
             if !builder.tables.as_ref().is_some_and(|(of, _)| std::rc::Rc::ptr_eq(of, &builder.markdown)) {
-                builder.tables = Some((builder.markdown.clone(), smd_document::table_ranges(&builder.markdown)));
+                builder.tables = Some((builder.markdown.clone(), reze_document::table_ranges(&builder.markdown)));
             }
-            smd_document::table_source_in(&builder.markdown, &builder.tables.as_ref()?.1, at)
+            reze_document::table_source_in(&builder.markdown, &builder.tables.as_ref()?.1, at)
         })
         .unwrap_or_else(|| table_markdown(rows));
     let mut table = Table { rows: Vec::new(), border: Palette::alpha(palette.outline, 0.8), header_fill: palette.surface_high, body_fill: palette.surface_low, scale: builder.cx.zoom, markdown: markdown.into(), html: table_html(rows).into() };
@@ -2412,7 +2412,7 @@ fn table(builder: &mut Builder, rows: &[Block]) {
 }
 
 /// A formula as the note writes it.
-fn written_math(run: &smd_document::Run) -> String {
+fn written_math(run: &reze_document::Run) -> String {
     run.source_syntax.clone().unwrap_or_else(|| {
         let mark = if run.kind == RunKind::DisplayMath { "$$" } else { "$" };
         format!("{mark}{}{mark}", run.text)
@@ -2484,7 +2484,7 @@ fn a_broken_table_formula_covers_its_source() {
 /// A table as Markdown, as GTK copies it: a header row, its rule, then the
 /// rows, with formulas, code, links and marks written back.
 pub fn table_markdown(rows: &[Block]) -> String {
-    let rows: Vec<Vec<Vec<smd_document::Run>>> = rows.iter().map(|row| crate::layout::cells(&row.runs)).collect();
+    let rows: Vec<Vec<Vec<reze_document::Run>>> = rows.iter().map(|row| crate::layout::cells(&row.runs)).collect();
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let mut out = String::new();
     for (index, row) in rows.iter().enumerate() {
@@ -2532,7 +2532,7 @@ pub fn table_html(rows: &[Block]) -> String {
     out
 }
 
-fn cell_markdown(runs: &[smd_document::Run], header: bool) -> String {
+fn cell_markdown(runs: &[reze_document::Run], header: bool) -> String {
     let mut out = String::new();
     for run in runs {
         let text = match run.kind {
@@ -2551,7 +2551,7 @@ fn cell_markdown(runs: &[smd_document::Run], header: bool) -> String {
                 if run.marks & STRIKE != 0 && !text.trim().is_empty() {
                     text = format!("~~{text}~~");
                 }
-                if run.marks & smd_document::MARK != 0 && !text.trim().is_empty() {
+                if run.marks & reze_document::MARK != 0 && !text.trim().is_empty() {
                     text = format!("=={text}==");
                 }
                 text
@@ -2699,7 +2699,7 @@ fn a_vector_figure_keeps_its_size_unless_its_labels_outgrow_the_text() {
 fn step_decks_queue_their_neighbours_pictures_without_showing_them() {
     let palette = Palette::resolve(&serde_json::json!({}), true);
     let mut cx = Context::new(&palette, 18.0, 1.0, None);
-    let deck = "````smd-steps\n## One\n\n$$a_1$$\n\n## Two\n\n$$b_2$$\n\n```python\nprint(2)\n```\n\n## Three\n\n$$c_3$$\n````\n\nAfter\n\n$$z_{visible}$$\n\n```python\nprint(9)\n```\n";
+    let deck = "````reze-steps\n## One\n\n$$a_1$$\n\n## Two\n\n$$b_2$$\n\n```python\nprint(2)\n```\n\n## Three\n\n$$c_3$$\n````\n\nAfter\n\n$$z_{visible}$$\n\n```python\nprint(9)\n```\n";
     let page = build(deck, &mut cx);
     let queued: Vec<String> = cx.take_jobs().iter().filter_map(|job| if let Job::Formula(key) = job { Some(key.tex.clone()) } else { None }).collect();
     let at = |tex: &str| queued.iter().position(|queued| queued.contains(tex));
@@ -2752,7 +2752,7 @@ fn read_task_boxes_map_to_their_own_markdown_line() {
 
 #[test]
 fn tables_copy_as_markdown_like_gtk() {
-    let blocks = smd_document::rich_presentation_html("| Kind | Form |\n|---|---|\n| **Finite** | $a$ |\n| `x` | a\\|b [w](https://e.com) |\n");
+    let blocks = reze_document::rich_presentation_html("| Kind | Form |\n|---|---|\n| **Finite** | $a$ |\n| `x` | a\\|b [w](https://e.com) |\n");
     let rows: Vec<Block> = blocks.into_iter().filter(|block| block.kind == BlockKind::TableRow).collect();
     let markdown = table_markdown(&rows);
     assert!(markdown.starts_with("| Kind | Form |\n| --- | --- |\n"), "{markdown}");
@@ -2777,7 +2777,7 @@ fn a_tables_copy_button_takes_the_written_source() {
 fn a_visual_fence_that_fails_is_marked_on_its_header() {
     let palette = Palette::resolve(&serde_json::json!({}), true);
     let mut cx = Context::new(&palette, 18.0, 1.0, None);
-    let page = build("```smd-steps\nno headings here\n```\n", &mut cx);
+    let page = build("```reze-steps\nno headings here\n```\n", &mut cx);
     let name = page.items.iter().find_map(|item| match &item.kind {
         ItemKind::CodeHead(head) => Some(head.language.to_string()),
         _ => None,
@@ -2881,7 +2881,7 @@ fn read_bullets_vary_by_depth_and_text_starts_forty_pixels_a_level() {
 #[test]
 fn jumping_into_a_folded_section_opens_only_its_own() {
     let note = "> [!faq]- Folded\n> Hidden line\n\n> [!tip]- Other\n> Elsewhere\n\n<details>\n<summary>More</summary>\n\n## Deep\n\n</details>\n\n## Out\n";
-    let blocks = smd_document::rich_presentation_html(note);
+    let blocks = reze_document::rich_presentation_html(note);
     let target = |needle: &str| block_at(&blocks, note.find(needle).unwrap()).unwrap();
     let mut toggled = std::collections::HashSet::new();
     assert!(reveal_sections(&blocks, target("Hidden line"), &mut toggled));
@@ -2952,7 +2952,7 @@ fn settled_math_uses_device_pixels_at_each_zoom() {
 fn measuring_hidden_steps_neither_copies_the_deck_nor_loses_their_figures() {
     let palette = Palette::resolve(&serde_json::json!({}), true);
     let mut cx = Context::new(&palette, 18.0, 1.0, None);
-    let deck = smd_document::parse_steps("## One\n\nFirst\n\n## Two\n\nSecond $x$\n").unwrap();
+    let deck = reze_document::parse_steps("## One\n\nFirst\n\n## Two\n\nSecond $x$\n").unwrap();
     let page = cx.measure_step(&deck, 1);
     assert!(page.text.contains("Second"));
     assert!(page.items.iter().any(|item| matches!(&item.kind, ItemKind::StepHead(head) if head.source.is_empty())));

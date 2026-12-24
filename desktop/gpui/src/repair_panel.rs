@@ -1,5 +1,5 @@
 //! "Review LaTeX repairs", as the GTK build's (`linux-gtk/src/repair_panel.rs`):
-//! smd-document's validated formula, delimiter and Markdown fixes listed
+//! reze-document's validated formula, delimiter and Markdown fixes listed
 //! for review, each with its line, the repaired source and the original on
 //! request. Nothing changes until they're applied, and applying is one
 //! undo step.
@@ -14,7 +14,7 @@ use gpui::{
     MouseButton, SharedString, Window,
 };
 use gpui_material_components::{Checkbox, CheckboxState};
-use smd_document::repair::Repair;
+use reze_document::repair::Repair;
 
 use crate::focus_ring::KeyFocus;
 use crate::motion;
@@ -22,7 +22,7 @@ use crate::palette::Palette;
 
 /// Whether the wrench has anything to offer (GTK's `watch_button`).
 pub fn fixable(text: &str) -> bool {
-    !smd_document::repair::suggest_repairs(text).is_empty()
+    !reze_document::repair::suggest_repairs(text).is_empty()
 }
 
 #[test]

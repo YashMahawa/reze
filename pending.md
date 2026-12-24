@@ -49,7 +49,7 @@ Rules:
 - Implement finger-tracking horizontal swipe gestures on Step Decks (two-finger touchpad `ScrollDelta::Pixels` with horizontal axis lock) that smoothly slide the current and adjacent card under the fingers and spring-snap to next/previous/current on release. Respect `crate::theme::expressive()` / reduced motion.
 
 ### 1.4 Preload previous & next Step Deck cards + unified rolling cache
-- Currently, GPUI only builds and submits render jobs for the **active** step (`current`) of an `smd-steps` deck (`desktop/gpui/src/read.rs:step_deck`). Switching to Next/Previous stalls while LaTeX, SVGs, Mermaid diagrams, and images in the newly opened step are typeset/rasterized for the first time.
+- Currently, GPUI only builds and submits render jobs for the **active** step (`current`) of an `reze-steps` deck (`desktop/gpui/src/read.rs:step_deck`). Switching to Next/Previous stalls while LaTeX, SVGs, Mermaid diagrams, and images in the newly opened step are typeset/rasterized for the first time.
 - GTK reference: `desktop/linux-gtk/src/step_cards.rs:202` (`graphics.preload()` preloads adjacent slides!).
 - Fix both:
   1. **Preload `current - 1` and `current + 1` steps** in the background (enqueue their `Formula` / `Svg` / `Raster` / `File` jobs at lower priority behind the visible step, without rendering them on screen until switched).

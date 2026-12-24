@@ -3,7 +3,7 @@
 `.md` is plain Markdown and `.reze` is a portable container holding Markdown
 and images (called `.smd` from 0.4.0 until 0.7.0). Older `.smd` files, text or
 portable, and portable `.fmd` files remain readable. Portable files keep the
-`"format":"supermd-smd"` marker inside; their source editor shows Markdown only. The complete current guide is
+`"format":"reze-note"` marker (older files say `supermd-smd`, which still opens) inside; their source editor shows Markdown only. The complete current guide is
 [docs/AUTHORING.md](docs/AUTHORING.md). The Markdown features below work in
 plain `.md` and inside portable `.reze` alike.
 
@@ -50,7 +50,7 @@ Expressions receive `x`, each slider name, and JavaScript's `Math` object. A ser
 ## Step-by-step cards
 
 > Reze 0.7.0-beta.5 renamed the fenced blocks to `reze-steps`, `reze-step-grid`,
-> `reze-tree`, `reze-chart` and `reze-diagram`. The older `smd-` names keep working
+> `reze-tree`, `reze-chart` and `reze-diagram`. The older `reze-` names keep working
 > everywhere, so existing notes need no change.
 
 Use a `reze-steps` fenced block for a walkthrough that is best read one stage at
@@ -242,7 +242,7 @@ The file is a UTF-8 JSON envelope, not a renamed Markdown file:
 
 ```json
 {
-  "format": "supermd-fmd",
+  "format": "reze-note",
   "version": 1,
   "markdown": "![Diagram](assets/image-example.svg)",
   "assets": {

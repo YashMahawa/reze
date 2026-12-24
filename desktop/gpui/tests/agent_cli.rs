@@ -27,7 +27,7 @@ impl Home {
             .env("XDG_DATA_HOME", home.join("data")).env("XDG_CONFIG_HOME", home.join("config"))
             .env("APPDATA", home.join("roaming")).env("LOCALAPPDATA", home.join("local"))
             .env("REZE_CONFIG_DIR", home.join("reze-config"));
-        for key in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "CURSOR_HOME", "APPIMAGE", "SUPERMD_MCP_TOKEN", "REZE_MCP_TOKEN"] {
+        for key in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "CURSOR_HOME", "APPIMAGE", "REZE_MCP_TOKEN", "REZE_MCP_TOKEN"] {
             command.env_remove(key);
         }
         command
@@ -193,7 +193,7 @@ fn bridge(sessions: &Path, note: &Path) {
             let request: Value = serde_json::from_slice(&body).unwrap();
             let revision = |text: &str| format!("{:064x}", text.len());
             let result = match request["action"].as_str().unwrap() {
-                "list_tabs" => json!({"tabs":[{"id":"7","windowId":"w","title":"Live","path":note,"format":"smd","active":true,"revision":revision(&source)}]}),
+                "list_tabs" => json!({"tabs":[{"id":"7","windowId":"w","title":"Live","path":note,"format":"reze","active":true,"revision":revision(&source)}]}),
                 "get_source" => json!({"tabId":"7","source":source,"revision":revision(&source),"isDirty":false}),
                 "set_source" => {
                     source = request["source"].as_str().unwrap().to_owned();
@@ -441,7 +441,6 @@ fn integrations_rename_their_old_entry() {
     assert_eq!(code, 0, "{value}");
     for file in [".cursor/mcp.json", ".codex/config.toml"] {
         let text = read(file);
-        // The sessions folder keeps its old path; only the server is renamed.
         let old = ["\"super-md\"", "mcp_servers.super-md", "> super-md"];
         assert!(text.contains("reze") && !old.iter().any(|name| text.contains(name)), "{text}");
         assert_eq!(text.matches("\"agent\"").count(), 1, "replaced, not duplicated: {text}");

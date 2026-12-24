@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use smd_document::links::{classify, Link};
+use reze_document::links::{classify, Link};
 
 /// GTK's browser-focus helper (Hyprland may keep a browser from taking focus).
 #[cfg(target_os = "linux")]
@@ -52,7 +52,7 @@ impl Destination {
 }
 
 pub fn is_note_path(path: &Path) -> bool {
-    path.extension().is_some_and(|suffix| smd_document::links::NOTE_EXTENSIONS.iter().any(|extension| suffix.eq_ignore_ascii_case(extension)))
+    path.extension().is_some_and(|suffix| reze_document::links::NOTE_EXTENSIONS.iter().any(|extension| suffix.eq_ignore_ascii_case(extension)))
 }
 
 fn resolve_note(source: &Path, workspace: &Path, relative: &str) -> Option<PathBuf> {
@@ -76,8 +76,8 @@ pub fn resolve_file(source: &Path, workspace: &Path, relative: &str) -> Option<P
         return None;
     }
     let folder = source.parent()?;
-    match smd_document::links::resolve_local(folder, relative, &[folder, workspace])? {
-        (path, smd_document::links::LocalKind::Picture) => Some(path),
+    match reze_document::links::resolve_local(folder, relative, &[folder, workspace])? {
+        (path, reze_document::links::LocalKind::Picture) => Some(path),
         _ => None,
     }
 }
@@ -87,7 +87,7 @@ pub fn resolve_file(source: &Path, workspace: &Path, relative: &str) -> Option<P
 pub(crate) fn names_other_file(name: &str) -> bool {
     Path::new(name).extension().and_then(|suffix| suffix.to_str()).is_some_and(|suffix| {
         let suffix = suffix.to_ascii_lowercase();
-        smd_portable::asset_mime(&suffix).is_some() || ["pdf", "zip", "docx", "pptx", "xlsx", "csv", "mp4", "mp3", "html", "ipynb", "py"].contains(&suffix.as_str())
+        reze_portable::asset_mime(&suffix).is_some() || ["pdf", "zip", "docx", "pptx", "xlsx", "csv", "mp4", "mp3", "html", "ipynb", "py"].contains(&suffix.as_str())
     })
 }
 
@@ -108,10 +108,10 @@ fn named(root: &Path, key: &str) -> Vec<PathBuf> {
         }
     }
     let mut folders = Vec::new();
-    let paths = smd_document::switcher::walk_with(root, is_note_path, |path| folders.push((path.to_owned(), stamp(path))));
+    let paths = reze_document::switcher::walk_with(root, is_note_path, |path| folders.push((path.to_owned(), stamp(path))));
     let mut names: HashMap<String, Vec<PathBuf>> = HashMap::new();
     for path in paths {
-        names.entry(smd_document::editing::note_key(&path.to_string_lossy())).or_default().push(path);
+        names.entry(reze_document::editing::note_key(&path.to_string_lossy())).or_default().push(path);
     }
     let result = names.get(key).cloned().unwrap_or_default();
     *cache = Some((root.to_owned(), folders, names));
@@ -133,7 +133,7 @@ pub fn resolve_link(source: &Path, workspace: &Path, relative: &str) -> Option<P
             return Some(path);
         }
     }
-    let key = smd_document::editing::note_key(relative);
+    let key = reze_document::editing::note_key(relative);
     let folder = source.parent()?;
     let workspace = workspace.canonicalize().ok()?;
     named(&workspace, &key)
@@ -190,13 +190,13 @@ pub fn preview(source: &Path, workspace: &Path, relative: &str, heading: &str) -
         let path = resolve_link(source, workspace, relative)?;
         let bytes = std::fs::read(&path).ok()?;
         let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_owned();
-        let text = smd_portable::Note::searchable_text(bytes, &extension).ok()?;
+        let text = reze_portable::Note::searchable_text(bytes, &extension).ok()?;
         let name = path.file_stem()?.to_string_lossy().into_owned();
         let title = if heading.is_empty() { name } else { format!("{name} › {heading}") };
         // A nested `#A#B` is previewed from B's own section.
         let excerpt = match heading.rsplit_once('#').and_then(|(_, last)| Some((crate::embeds::heading_range(&text, heading)?, last))) {
-            Some((section, last)) => smd_document::editing::link_excerpt(&text[section], last),
-            None => smd_document::editing::link_excerpt(&text, heading),
+            Some((section, last)) => reze_document::editing::link_excerpt(&text[section], last),
+            None => reze_document::editing::link_excerpt(&text, heading),
         };
         Some((title, excerpt))
     })();
@@ -208,7 +208,7 @@ pub fn preview(source: &Path, workspace: &Path, relative: &str, heading: &str) -
 pub fn heading_offset(text: &str, fragment: &str) -> Option<usize> {
     let fragment = fragment.trim();
     if let Some(id) = fragment.strip_prefix('^') {
-        let offset = smd_document::editing::block_offset(text, id)?;
+        let offset = reze_document::editing::block_offset(text, id)?;
         return Some(text.char_indices().nth(offset).map_or(text.len(), |(byte, _)| byte));
     }
     // `#A#B`: B inside A.
@@ -217,14 +217,14 @@ pub fn heading_offset(text: &str, fragment: &str) -> Option<usize> {
             return Some(range.start);
         }
     }
-    let slug = smd_document::anchors::fragment_slug(fragment).unwrap_or_default();
-    let mut ids = smd_document::anchors::HeadingIds::default();
+    let slug = reze_document::anchors::fragment_slug(fragment).unwrap_or_default();
+    let mut ids = reze_document::anchors::HeadingIds::default();
     let mut matched = None;
-    for block in smd_document::rich_presentation_html(text) {
+    for block in reze_document::rich_presentation_html(text) {
         if block.runs.iter().any(|run| run.anchors.iter().any(|id| id == fragment)) {
             return block.source_start;
         }
-        if block.kind != smd_document::BlockKind::Heading {
+        if block.kind != reze_document::BlockKind::Heading {
             continue;
         }
         let title: String = block.runs.iter().map(|run| run.text.as_str()).collect();

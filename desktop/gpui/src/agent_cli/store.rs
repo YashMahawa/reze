@@ -1,9 +1,9 @@
 //! Root-confined, revision-guarded note operations on disk (0.8's
-//! `agent_documents.py`), on the shared note codec (`smd_portable`).
+//! `agent_documents.py`), on the shared note codec (`reze_portable`).
 
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use smd_portable::{Note, PortableDocument, MAX_FILE, MAX_IMAGE};
+use reze_portable::{Note, PortableDocument, MAX_FILE, MAX_IMAGE};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
@@ -170,7 +170,7 @@ fn lock(path: &Path) -> Result<fs::File> {
     let user = unsafe { libc::getuid() }.to_string();
     #[cfg(not(unix))]
     let user = "user".to_owned();
-    let folder = std::env::temp_dir().join(format!("supermd-agent-locks-{user}"));
+    let folder = std::env::temp_dir().join(format!("reze-agent-locks-{user}"));
     #[allow(unused_mut)]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -262,12 +262,12 @@ impl Entry {
 }
 
 fn mime_of(path: &Path) -> Option<&'static str> {
-    smd_portable::asset_mime(&format!("x.{}", extension(path)))
+    reze_portable::asset_mime(&format!("x.{}", extension(path)))
 }
 
 fn gif_info(result: &mut Map<String, Value>, mime: &str, data: &[u8]) {
     if mime == "image/gif" {
-        let frames = smd_portable::gif_frames(data).map(|(_, _, frames)| frames);
+        let frames = reze_portable::gif_frames(data).map(|(_, _, frames)| frames);
         result.insert("frames".into(), json!(frames));
         result.insert("animated".into(), json!(frames.is_some_and(|frames| frames > 1)));
     }
@@ -302,7 +302,7 @@ fn safe_name(name: &str, sha: &str) -> String {
 }
 
 fn valid_asset(filename: &str) -> bool {
-    smd_portable::new_asset_name(&format!("assets/{filename}"))
+    reze_portable::new_asset_name(&format!("assets/{filename}"))
 }
 
 /// A picture read for attaching: checked bytes and their type.
@@ -311,10 +311,10 @@ fn picture(path: &Path) -> Result<(&'static str, Vec<u8>)> {
     let mime = mime_of(path).ok_or_else(|| bad("Asset type must be PNG, JPEG, SVG, GIF, WebP, or AVIF"))?;
     if mime == "image/svg+xml" {
         // Attached SVG is inert: no scripts, handlers or external fetches.
-        let inert = smd_portable::inert_svg_bytes(&data).ok_or_else(|| bad("The SVG file is not a self-contained SVG image"))?;
+        let inert = reze_portable::inert_svg_bytes(&data).ok_or_else(|| bad("The SVG file is not a self-contained SVG image"))?;
         return Ok((mime, inert));
     }
-    if smd_portable::sniff_image(&data) != Some(mime) {
+    if reze_portable::sniff_image(&data) != Some(mime) {
         return Err(bad("Asset contents do not match its extension; convert or rename the image first"));
     }
     Ok((mime, data))
@@ -510,12 +510,12 @@ impl Store {
     fn linked_pictures(&self, note: &Path, text: &str) -> Vec<(String, PathBuf)> {
         let folder = note.parent().unwrap_or(note);
         let mut found: Vec<(String, PathBuf)> = Vec::new();
-        for link in smd_core::image_sources(text) {
-            if link.contains("://") || link.starts_with("//") || link.starts_with("data:") || smd_core::is_note_target(&link) {
+        for link in reze_core::image_sources(text) {
+            if link.contains("://") || link.starts_with("//") || link.starts_with("data:") || reze_core::is_note_target(&link) {
                 continue;
             }
             let local = link.split(['#', '?']).next().unwrap_or("");
-            let Some(relative) = smd_document::links::percent_decode(local) else { continue };
+            let Some(relative) = reze_document::links::percent_decode(local) else { continue };
             if relative.is_empty() || Path::new(&relative).is_absolute() || relative.starts_with(['/', '\\']) {
                 continue;
             }
@@ -530,7 +530,7 @@ impl Store {
     /// One page of a note's pictures, and how many there are.
     fn asset_page(&self, note: &Path, entry: &Entry, offset: usize, limit: usize) -> (Vec<Value>, usize) {
         if entry.portable {
-            let page = entry.assets.iter().skip(offset).take(limit).map(|(name, data)| match smd_portable::image_bytes(data) {
+            let page = entry.assets.iter().skip(offset).take(limit).map(|(name, data)| match reze_portable::image_bytes(data) {
                 Ok((mime, bytes)) => asset_record(name, Some((mime, &bytes))),
                 Err(_) => asset_record(name, None),
             }).collect();
@@ -551,7 +551,7 @@ impl Store {
         let missing = || bad("Asset not found; call document_assets for exact names");
         if entry.portable {
             let data = entry.assets.get(name).ok_or_else(missing)?;
-            let (mime, bytes) = smd_portable::image_bytes(data).map_err(|error| bad(error.to_string()))?;
+            let (mime, bytes) = reze_portable::image_bytes(data).map_err(|error| bad(error.to_string()))?;
             return Ok((mime.to_owned(), bytes));
         }
         let (_, file) = self.linked_pictures(note, &entry.text).into_iter()
@@ -610,7 +610,7 @@ impl Store {
                     return Err(bad(simple));
                 }
             }
-            Some(_) if smd_portable::asset_mime(&filename) != Some(mime) => {
+            Some(_) if reze_portable::asset_mime(&filename) != Some(mime) => {
                 return Err(bad("Asset name extension must match the image type"));
             }
             Some(_) => {}
@@ -627,7 +627,7 @@ impl Store {
                 return Err(bad(format!("An asset named {link} already exists; choose another name")));
             }
             let mut assets = entry.assets.clone();
-            assets.insert(link.clone(), smd_portable::asset_data(&link, &bytes).map_err(|e| bad(e.to_string()))?);
+            assets.insert(link.clone(), reze_portable::asset_data(&link, &bytes).map_err(|e| bad(e.to_string()))?);
             let data = serialize(&entry.text, &assets, true, false)?;
             let next = Self::commit(&path, revision, &data, "Document changed during the edit; no changes were saved")?;
             result.insert("revision".into(), next.into());
@@ -660,7 +660,7 @@ impl Store {
         let bytes = read_limited(asset, MAX_IMAGE, "Replacement asset")?;
         let mime = mime_of(asset).ok_or_else(|| bad("Replacement type must be PNG, JPEG, SVG, GIF, WebP, or AVIF"))?;
         let bytes = if mime == "image/svg+xml" {
-            smd_portable::inert_svg_bytes(&bytes).ok_or_else(|| bad("The replacement SVG is not a self-contained SVG image"))?
+            reze_portable::inert_svg_bytes(&bytes).ok_or_else(|| bad("The replacement SVG is not a self-contained SVG image"))?
         } else {
             bytes
         };
@@ -677,7 +677,7 @@ impl Store {
             if mime_of(&file) != Some(mime) {
                 return Err(bad("Replacement image must keep the current asset MIME type and extension"));
             }
-            if mime != "image/svg+xml" && smd_portable::sniff_image(&bytes) != Some(mime) {
+            if mime != "image/svg+xml" && reze_portable::sniff_image(&bytes) != Some(mime) {
                 return Err(bad("Asset contents do not match its extension; convert or rename the image first"));
             }
             let changed = read_limited(&file, MAX_IMAGE, "Asset")? != bytes;
@@ -693,13 +693,13 @@ impl Store {
             entry.assets.keys().find(|name| digest(name.as_bytes()) == id).cloned()
                 .ok_or_else(|| bad("Asset ID is not present in the current document"))?
         };
-        if smd_portable::asset_mime(&name) != Some(mime) {
+        if reze_portable::asset_mime(&name) != Some(mime) {
             return Err(bad("Replacement image must keep the current asset MIME type and extension"));
         }
-        if mime != "image/svg+xml" && smd_portable::sniff_image(&bytes) != Some(mime) {
+        if mime != "image/svg+xml" && reze_portable::sniff_image(&bytes) != Some(mime) {
             return Err(bad("Asset contents do not match its extension; convert or rename the image first"));
         }
-        let (old_mime, old) = smd_portable::image_bytes(&entry.assets[&name]).map_err(|e| bad(e.to_string()))?;
+        let (old_mime, old) = reze_portable::image_bytes(&entry.assets[&name]).map_err(|e| bad(e.to_string()))?;
         if old_mime != mime {
             return Err(bad("Asset reference MIME type is inconsistent with its extension"));
         }
@@ -728,7 +728,7 @@ impl Store {
         }
         if mime == "image/svg+xml" {
             // A standalone .svg opens in browsers: write only inert SVG.
-            bytes = smd_portable::inert_svg_bytes(&bytes).ok_or_else(|| bad("This SVG asset is not a self-contained SVG image"))?;
+            bytes = reze_portable::inert_svg_bytes(&bytes).ok_or_else(|| bad("This SVG asset is not a self-contained SVG image"))?;
         }
         create_once(&output, &bytes).map_err(|error| match error.kind {
             "FileExists" => Error::exists("Extraction never overwrites an existing file"),
@@ -761,7 +761,7 @@ impl Store {
     }
 
     fn linked(&self, target: &str, wiki: bool, parent: &Path, root: &Path, notes: &mut Option<Vec<PathBuf>>) -> Option<PathBuf> {
-        let target = if wiki { target.to_owned() } else { smd_document::links::percent_decode(target)? };
+        let target = if wiki { target.to_owned() } else { reze_document::links::percent_decode(target)? };
         let relative = Path::new(&target);
         if relative.is_absolute() {
             return None;
@@ -782,7 +782,7 @@ impl Store {
         if !wiki {
             return None;
         }
-        let notes = notes.get_or_insert_with(|| smd_document::switcher::walk_with(root, crate::switcher::is_note, |_| {}));
+        let notes = notes.get_or_insert_with(|| reze_document::switcher::walk_with(root, crate::switcher::is_note, |_| {}));
         let fold = |text: &str| text.chars().filter(|c| !matches!(c, ' ' | '-' | '_')).flat_map(char::to_lowercase).collect::<String>();
         let wanted: Vec<String> = names.iter().map(|name| fold(&name.replace('\\', "/"))).collect();
         notes.iter()
@@ -802,7 +802,7 @@ fn base64_encode(bytes: &[u8]) -> String {
 
 /// The front matter's title, authors and tags.
 pub fn properties(text: &str) -> Option<Value> {
-    let metadata = smd_core::frontmatter::parse_frontmatter(text)?.metadata;
+    let metadata = reze_core::frontmatter::parse_frontmatter(text)?.metadata;
     let mut result = Map::new();
     let short = |text: &str, limit: usize| text.chars().take(limit).collect::<String>();
     if let Some(title) = metadata.title.filter(|t| !t.is_empty()) {

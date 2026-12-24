@@ -179,40 +179,6 @@ Packages and repositories are signed with key
 `7F2F 4DE0 749F CB6C F258 F571 E103 6308 6D93 4BF4`. More detail, including the
 AppImage and tarball, is in [packaging/linux](packaging/linux/README.md).
 
-<details>
-<summary>Moving from Super MD</summary>
-
-Reze was called Super MD, and its package repositories moved with the GitHub
-rename from `yashmahawa.github.io/super-md` (which no longer resolves) to
-`yashmahawa.github.io/reze`. Until 0.7.0 beta.4 the packages keep their
-`super-md` names: only the repository address changes. Switch it with the
-command for your distribution, then update as usual.
-
-```sh
-# Debian and Ubuntu
-sudo sed -i 's#github.io/super-md/#github.io/reze/#' /etc/apt/sources.list.d/super-md.sources
-sudo apt update && sudo apt install super-md
-
-# Fedora
-sudo sed -i 's#github.io/super-md/#github.io/reze/#g' /etc/yum.repos.d/super-md.repo
-sudo dnf upgrade --refresh super-md
-
-# Arch Linux
-sudo sed -i 's#github.io/super-md/#github.io/reze/#' /etc/pacman.conf
-sudo pacman -Syu super-md
-```
-
-Or run the one-line installer again; it updates the address for you. From
-beta.4 the package is called `reze` and replaces `super-md` on its own
-(`apt install reze`, `dnf install reze` or `pacman -S reze` after the
-installer switches the repository entry). Your notes, settings and agent
-setup carry over: Reze moves `~/.config/super-md` and `~/.local/share/super-md`
-to `…/reze` on its first start and leaves a link under the old name, and the
-`super-md` command keeps working as an alias for one release. On Android,
-Reze installs as a new app; see the release notes.
-
-</details>
-
 ### Android
 
 Download
@@ -316,7 +282,7 @@ background pattern, and Lazy Sunday is for cat people.
 Custom themes go further: separate reader, sidebar and toolbar artwork and
 styles for code, tables and callouts; see
 [artwork credits](docs/media/themes/ARTWORK.md). Start from
-[Lazy Sunday cats](public/themes/lazy-sunday-cats.supermd-theme.json), or give
+[Lazy Sunday cats](public/themes/lazy-sunday-cats.reze-theme.json), or give
 the [theme authoring guide](docs/THEMING.md) to an AI.
 
 ## AI agents: MCP and authoring skill
@@ -346,7 +312,7 @@ app. See [the skill](skills/README.md).
 
 Every Reze app is native; there is no web engine. The repository holds the
 desktop app for Linux, Windows and macOS (`desktop/gpui`, Rust and GPUI), the
-Android app (`android/`, Kotlin and Compose) and the shared Rust core and PDF engine (`smd-core/`). The agent CLI
+Android app (`android/`, Kotlin and Compose) and the shared Rust core and PDF engine (`reze-core/`). The agent CLI
 and MCP server are part of the desktop app (`desktop/gpui/src/agent_cli`), and
 `agent-relay/` (TypeScript)
 is the small relay server for agent connections. Start with the [development guide](docs/DEVELOPMENT.md), the

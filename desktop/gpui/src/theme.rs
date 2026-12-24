@@ -64,7 +64,7 @@ const PALETTE_SOURCES: [(&str, &str); 9] = [
     ("lagoon", include_str!("../../../public/palettes/lagoon.json")),
     ("fuchsia", include_str!("../../../public/palettes/fuchsia.json")),
     ("marigold", include_str!("../../../public/palettes/marigold.json")),
-    ("lazy-sunday", include_str!("../../../public/themes/lazy-sunday-cats.supermd-theme.json")),
+    ("lazy-sunday", include_str!("../../../public/themes/lazy-sunday-cats.reze-theme.json")),
 ];
 
 /// A palette's document, parsed the first time it is asked for.
@@ -474,7 +474,7 @@ pub fn accent(value: &Value) -> &str {
 }
 
 /// A starter theme document, as Windows' and GTK's Export template….
-pub const TEMPLATE: &str = r##"{"format":"supermd-theme","version":1,"name":"My theme","accent":"violet","variants":{"light":{"colors":{},"background":{"pattern":"dots","color":"#7255a5","opacity":0.05,"spacing":24,"angle":0}},"dark":{"colors":{},"background":{"pattern":"dots","color":"#d4bbfc","opacity":0.04,"spacing":24,"angle":0}}},"metrics":{"controlRadius":22,"contentRadius":16,"paragraphSpacing":1.2,"codePadding":18,"headingWeight":700,"headingTracking":-0.02,"textTracking":0,"tableBorderWidth":1}}"##;
+pub const TEMPLATE: &str = r##"{"format":"reze-theme","version":1,"name":"My theme","accent":"violet","variants":{"light":{"colors":{},"background":{"pattern":"dots","color":"#7255a5","opacity":0.05,"spacing":24,"angle":0}},"dark":{"colors":{},"background":{"pattern":"dots","color":"#d4bbfc","opacity":0.04,"spacing":24,"angle":0}}},"metrics":{"controlRadius":22,"contentRadius":16,"paragraphSpacing":1.2,"codePadding":18,"headingWeight":700,"headingTracking":-0.02,"textTracking":0,"tableBorderWidth":1}}"##;
 pub const GUIDE: &str = include_str!("../../../docs/THEMING.md");
 
 /// The theme in use when it is a theme document, else the template.
@@ -581,7 +581,7 @@ pub fn role(value: &Value, scheme: &str, role: &str) -> Option<Rgb> {
 type SystemPalette = (String, Vec<(String, Rgb)>);
 
 /// Caelestia's palette, as GTK's `system_color` reads it (once): the file
-/// named by `SUPERMD_SYSTEM_PALETTE`, else `$XDG_STATE_HOME/caelestia/
+/// named by `REZE_SYSTEM_PALETTE`, else `$XDG_STATE_HOME/caelestia/
 /// scheme.json`. Only on Linux; elsewhere `None`.
 fn system_palette() -> Option<&'static SystemPalette> {
     static PALETTE: OnceLock<Option<SystemPalette>> = OnceLock::new();
@@ -590,7 +590,7 @@ fn system_palette() -> Option<&'static SystemPalette> {
             if !cfg!(target_os = "linux") {
                 return None;
             }
-            let path = std::env::var_os("SUPERMD_SYSTEM_PALETTE").filter(|path| !path.is_empty()).map(PathBuf::from).or_else(|| {
+            let path = std::env::var_os("REZE_SYSTEM_PALETTE").filter(|path| !path.is_empty()).map(PathBuf::from).or_else(|| {
                 std::env::var_os("XDG_STATE_HOME")
                     .filter(|dir| !dir.is_empty())
                     .map(PathBuf::from)
@@ -716,7 +716,7 @@ mod tests {
                 }
             }
             let shared = document(&json!({ "accent": id })).to_string();
-            assert!(smd_core::theme::parse(&shared).is_ok(), "{id}: {:?}", smd_core::theme::parse(&shared).err());
+            assert!(reze_core::theme::parse(&shared).is_ok(), "{id}: {:?}", reze_core::theme::parse(&shared).err());
         }
     }
 

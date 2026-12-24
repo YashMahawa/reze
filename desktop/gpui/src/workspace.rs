@@ -1244,7 +1244,7 @@ impl Workspace {
             }
             // GTK's review before typesetting: broken delimiters otherwise
             // print as raw TeX or fail the export.
-            let count = smd_document::repair::suggest_repairs(&view.read(cx).text).len();
+            let count = reze_document::repair::suggest_repairs(&view.read(cx).text).len();
             if count > 0 {
                 window.focus(&self.focus, cx);
                 self.pdf_review = Some((count, options));
@@ -1268,8 +1268,8 @@ impl Workspace {
             if let Some(view) = self.current().cloned() {
                 view.update(cx, |view, cx| {
                     let text = view.text.clone();
-                    let repairs = smd_document::repair::suggest_repairs(&text);
-                    let all: Vec<&smd_document::repair::Repair> = repairs.iter().collect();
+                    let repairs = reze_document::repair::suggest_repairs(&text);
+                    let all: Vec<&reze_document::repair::Repair> = repairs.iter().collect();
                     view.apply_repairs(&text, &all, cx);
                 });
             }
@@ -1379,7 +1379,7 @@ impl Workspace {
         let source = {
             let view = view.read(cx);
             let held = match view.container.as_deref() {
-                Some(crate::note::Container::Portable { note: smd_portable::Note::Portable { document, .. } }) => document.assets.clone(),
+                Some(crate::note::Container::Portable { note: reze_portable::Note::Portable { document, .. } }) => document.assets.clone(),
                 _ => Default::default(),
             };
             crate::export::Source {
@@ -2521,7 +2521,7 @@ impl Workspace {
         }
         let Some(view) = self.current().cloned() else { return };
         let text = view.read(cx).text.clone();
-        let repairs = smd_document::repair::suggest_repairs(&text);
+        let repairs = reze_document::repair::suggest_repairs(&text);
         if repairs.is_empty() {
             self.notify_text(crate::i18n::tr(crate::repair_panel::NOTHING_TO_FIX), window, cx);
             return;
@@ -2532,7 +2532,7 @@ impl Workspace {
             if let crate::repair_panel::RepairEvent::Apply = event {
                 let applied = panel.update(cx, |panel, cx| {
                     let (text, selected) = (panel.text.clone(), panel.selected().into_iter().cloned().collect::<Vec<_>>());
-                    let selected: Vec<&smd_document::repair::Repair> = selected.iter().collect();
+                    let selected: Vec<&reze_document::repair::Repair> = selected.iter().collect();
                     view.update(cx, |view, cx| view.apply_repairs(&text, &selected, cx))
                 });
                 let message = match applied {
@@ -2692,8 +2692,8 @@ impl Workspace {
         if self.presenter.is_some() {
             return;
         }
-        let fence = smd_document::steps::fence_for(source);
-        let text = format!("{fence}smd-steps\n{source}\n{fence}\n");
+        let fence = reze_document::steps::fence_for(source);
+        let text = format!("{fence}reze-steps\n{source}\n{fence}\n");
         let palette = self.palette.clone();
         let view = cx.new(|cx| {
             let mut view = NoteView::new(None, text, None, Mode::Read, palette, cx);
@@ -2791,7 +2791,7 @@ impl Workspace {
             return;
         }
         self.folder_search = None;
-        use smd_document::switcher::Candidate;
+        use reze_document::switcher::Candidate;
         let root = self.folder.clone().map(|folder| folder.canonicalize().unwrap_or(folder));
         let mut known = Vec::new();
         for (index, tab) in self.tabs.iter().enumerate() {

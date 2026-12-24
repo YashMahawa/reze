@@ -2,7 +2,7 @@
 //! subtitle, then author, date, description, tags and aliases as GTK's, then
 //! every other property in the order written, as Obsidian's.
 
-use smd_core::frontmatter::{parse_frontmatter, YamlValue};
+use reze_core::frontmatter::{parse_frontmatter, YamlValue};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Properties {

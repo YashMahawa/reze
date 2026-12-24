@@ -137,7 +137,7 @@
     <string name="navigate_up">ऊपर जाएँ</string>
     <string name="create_in_folder">फ़ोल्डर में बनाएँ</string>
     <string name="new_md_note_menu">नया Markdown नोट (.md)</string>
-    <string name="new_smd_note_menu">नया पोर्टेबल नोट (.reze)</string>
+    <string name="new_reze_note_menu">नया पोर्टेबल नोट (.reze)</string>
     <string name="new_subfolder">नया सबफ़ोल्डर</string>
     <string name="close_folder">फ़ोल्डर बंद करें</string>
     <string name="up_to">%1$s पर जाएँ</string>
@@ -190,13 +190,13 @@
     <string name="export_your_note">अपना नोट एक्सपोर्ट करें</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">पोर्टेबल Reze</string>
+    <string name="format_reze">पोर्टेबल Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">वेक्टर समीकरण, प्लॉट और असली पेज विभाजन। इसी डिवाइस पर स्थानीय रूप से टाइपसेट।</string>
     <string name="export_zip_description">Obsidian के लिए तैयार Markdown और चित्र एक ZIP में। स्लाइडर स्थिर चित्र बन जाते हैं; आरेख और चार्ट लिंक की गई SVG छवियाँ बनते हैं।</string>
     <string name="export_md_description">SVG और आरेखों का सोर्स Markdown में ही रहता है। चित्र और GIF पढ़ने योग्य रिलेटिव फ़ाइल नाम रखते हैं।</string>
-    <string name="export_smd_title">आपका Markdown और चित्र, एक संपादन-योग्य फ़ाइल में।</string>
-    <string name="export_smd_description">संपादित करने, चित्र डालने, या किसी चित्र को बदलने या हटाने के लिए इसे Reze में फिर खोलें। सोर्स मोड Markdown दिखाता है, चित्रों के बाइट कभी नहीं।</string>
+    <string name="export_reze_title">आपका Markdown और चित्र, एक संपादन-योग्य फ़ाइल में।</string>
+    <string name="export_reze_description">संपादित करने, चित्र डालने, या किसी चित्र को बदलने या हटाने के लिए इसे Reze में फिर खोलें। सोर्स मोड Markdown दिखाता है, चित्रों के बाइट कभी नहीं।</string>
     <string name="saves_to_downloads">सीधे Downloads/Reze में सहेजता है।</string>
     <string name="saves_to_folder">सीधे आपके तय नोट फ़ोल्डर में सहेजता है।</string>
     <string name="prepare_share">तैयार करें और शेयर करें</string>

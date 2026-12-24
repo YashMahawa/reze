@@ -15,8 +15,8 @@ held equal everywhere:
 
 ## What is shared
 
-One Rust core (`smd-core`) parses Markdown and portable SMD into the same
-document model (`smd_document`), typesets formulas, renders Mermaid and SVG,
+One Rust core (`reze-core`) parses Markdown and portable SMD into the same
+document model (`reze_document`), typesets formulas, renders Mermaid and SVG,
 runs the PDF engine and checks LaTeX. Features built on that model behave
 the same everywhere by construction: callouts and their folding, equation
 numbers and `\ref` links, footnotes, tables, task lists, `<details>`,

@@ -12,7 +12,7 @@ name: Linux packages
 #
 # Secrets used when publishing (added by the maintainer, in the `release`
 # environment):
-#   SUPERMD_UPDATE_SIGNING_KEY  Ed25519 private key (PEM) that signs
+#   REZE_UPDATE_SIGNING_KEY  Ed25519 private key (PEM) that signs
 #                               SHA256SUMS-linux for the in-app updater and
 #                               the installer; its public half is
 #                               packaging/keys/update-signing.pub
@@ -206,9 +206,9 @@ jobs:
           rm /etc/apt/sources.list.d/reze.sources /usr/share/keyrings/reze-archive-keyring.gpg
       - name: One-line installer (apt repository), then --uninstall
         run: |
-          export SUPERMD_TEST_PAGES="file://$RUNNER_TEMP/site" SUPERMD_TEST_REPO_KEY="$REPO_KEY" SUPERMD_CHECK_DEFAULT=1
+          export REZE_TEST_PAGES="file://$RUNNER_TEMP/site" REZE_TEST_REPO_KEY="$REPO_KEY" REZE_CHECK_DEFAULT=1
           export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
-          # An earlier AppImage install and a foreign super-md link (Super MD era) must not shadow the package.
+          # An earlier AppImage install and a foreign reze link must not shadow the package.
           sh packaging/linux/check-user-migration.sh plant
           sh packaging/linux/install.sh --yes --no-agents
           sh packaging/linux/check-user-migration.sh verify
@@ -219,7 +219,7 @@ jobs:
           ! dpkg -s reze >/dev/null 2>&1
           test ! -e /etc/apt/sources.list.d/reze.sources
           test ! -e /usr/share/keyrings/reze-archive-keyring.gpg
-          ! grep -q supermd "$HOME/.config/mimeapps.list" 2>/dev/null
+          ! grep -q reze "$HOME/.config/mimeapps.list" 2>/dev/null
 
   test-arch:
     needs: arch
@@ -268,9 +268,9 @@ jobs:
           pacman-key --delete "$REPO_KEY"
       - name: One-line installer (pacman repository), then --uninstall
         run: |
-          export SUPERMD_TEST_PAGES="file://$RUNNER_TEMP/site" SUPERMD_TEST_REPO_KEY="$REPO_KEY" SUPERMD_CHECK_DEFAULT=1
+          export REZE_TEST_PAGES="file://$RUNNER_TEMP/site" REZE_TEST_REPO_KEY="$REPO_KEY" REZE_CHECK_DEFAULT=1
           export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
-          # An earlier AppImage install and a foreign super-md link (Super MD era) must not shadow the package.
+          # An earlier AppImage install and a foreign reze link must not shadow the package.
           sh packaging/linux/check-user-migration.sh plant
           sh packaging/linux/install.sh --yes --no-agents
           sh packaging/linux/check-user-migration.sh verify
@@ -284,7 +284,7 @@ jobs:
           ! pacman -Q reze 2>/dev/null
           cmp /etc/pacman.conf "$RUNNER_TEMP/pacman.conf.orig"
           ! pacman-key --list-keys "$REPO_KEY" >/dev/null 2>&1
-          ! grep -q supermd "$HOME/.config/mimeapps.list" 2>/dev/null
+          ! grep -q reze "$HOME/.config/mimeapps.list" 2>/dev/null
 
   test-rpm:
     needs: rpm
@@ -333,9 +333,9 @@ jobs:
           rpmkeys --delete "$REPO_KEY" 2>/dev/null || rpm -e --allmatches "gpg-pubkey-$(printf '%s' "$REPO_KEY" | tail -c 8 | tr A-F a-f)"
       - name: One-line installer (dnf repository), then --uninstall
         run: |
-          export SUPERMD_TEST_PAGES="file://$RUNNER_TEMP/site" SUPERMD_TEST_REPO_KEY="$REPO_KEY" SUPERMD_CHECK_DEFAULT=1
+          export REZE_TEST_PAGES="file://$RUNNER_TEMP/site" REZE_TEST_REPO_KEY="$REPO_KEY" REZE_CHECK_DEFAULT=1
           export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
-          # An earlier AppImage install and a foreign super-md link (Super MD era) must not shadow the package.
+          # An earlier AppImage install and a foreign reze link must not shadow the package.
           sh packaging/linux/check-user-migration.sh plant
           sh packaging/linux/install.sh --yes --no-agents
           sh packaging/linux/check-user-migration.sh verify
@@ -348,7 +348,7 @@ jobs:
           ! rpm -q reze
           test ! -e /etc/yum.repos.d/reze.repo
           ! { rpmkeys --list 2>/dev/null; rpm -q gpg-pubkey --qf '%{SUMMARY}\n' 2>/dev/null; } | grep -qi 'reze ci test key'
-          ! grep -q supermd "$HOME/.config/mimeapps.list" 2>/dev/null
+          ! grep -q reze "$HOME/.config/mimeapps.list" 2>/dev/null
 
   test-appimage:
     needs: build
@@ -372,8 +372,8 @@ jobs:
       - name: One-line installer in a fresh HOME (AppImage path, throwaway release key)
         run: |
           openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/test.pem"
-          export SUPERMD_TEST_RELEASE_KEY="$(openssl pkey -in "$RUNNER_TEMP/test.pem" -pubout -outform DER | base64 -w0)"
-          python3 packaging/linux/package.py sums --dir dist --key "$RUNNER_TEMP/test.pem" --public "$SUPERMD_TEST_RELEASE_KEY"
+          export REZE_TEST_RELEASE_KEY="$(openssl pkey -in "$RUNNER_TEMP/test.pem" -pubout -outform DER | base64 -w0)"
+          python3 packaging/linux/package.py sums --dir dist --key "$RUNNER_TEMP/test.pem" --public "$REZE_TEST_RELEASE_KEY"
           export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
           sh packaging/linux/install.sh --from dist --appimage
           "$HOME/.local/bin/reze" --version
@@ -388,7 +388,7 @@ jobs:
           test ! -e "$HOME/.local/share/applications/dev.agichaos.Reze.desktop"
           test ! -e "$HOME/.local/share/mime/packages/dev.agichaos.Reze.xml"
           ! ls "$HOME"/.local/share/icons/hicolor/*/apps/dev.agichaos.Reze.* 2>/dev/null
-          ! grep -q supermd "$HOME/.config/mimeapps.list" 2>/dev/null
+          ! grep -q reze "$HOME/.config/mimeapps.list" 2>/dev/null
       - name: A downloaded AppImage integrates itself on first start, and after an update
         run: |
           export HOME="$RUNNER_TEMP/home-appimage" APPIMAGE_EXTRACT_AND_RUN=1
@@ -405,7 +405,7 @@ jobs:
           grep -qx "$image $("$image" --version)" "$HOME/.local/share/reze/desktop-integration"
           "$image" desktop-integration --remove
           test ! -e "$HOME/.local/share/applications/dev.agichaos.Reze.desktop"
-          ! grep -q supermd "$HOME/.config/mimeapps.list" 2>/dev/null
+          ! grep -q reze "$HOME/.config/mimeapps.list" 2>/dev/null
 
   test-distros:
     # The oldest distributions people use and newer ones, in clean containers:
@@ -436,10 +436,10 @@ jobs:
       - name: One-line installer (AppImage, throwaway release key), then start Reze
         run: |
           openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/test.pem"
-          export SUPERMD_TEST_RELEASE_KEY="$(openssl pkey -in "$RUNNER_TEMP/test.pem" -pubout -outform DER | base64 -w0)"
+          export REZE_TEST_RELEASE_KEY="$(openssl pkey -in "$RUNNER_TEMP/test.pem" -pubout -outform DER | base64 -w0)"
           # Containers have no /dev/fuse.
           export APPIMAGE_EXTRACT_AND_RUN=1
-          python3 packaging/linux/package.py sums --dir release --key "$RUNNER_TEMP/test.pem" --public "$SUPERMD_TEST_RELEASE_KEY"
+          python3 packaging/linux/package.py sums --dir release --key "$RUNNER_TEMP/test.pem" --public "$REZE_TEST_RELEASE_KEY"
           export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
           sh packaging/linux/install.sh --from release --appimage --yes
           "$HOME/.local/bin/reze" --version
@@ -485,10 +485,10 @@ jobs:
           path: arch
       - name: Sign the checksums for the in-app updater and installer
         env:
-          SUPERMD_UPDATE_SIGNING_KEY: ${{ secrets.SUPERMD_UPDATE_SIGNING_KEY }}
+          REZE_UPDATE_SIGNING_KEY: ${{ secrets.SUPERMD_UPDATE_SIGNING_KEY }}
         run: |
           umask 077
-          printf '%s\n' "$SUPERMD_UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.pem"
+          printf '%s\n' "$REZE_UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.pem"
           mkdir release
           cp dist/*.AppImage dist/*.deb dist/*.tar.gz rpm/*.rpm arch/*.pkg.tar.zst release/
           python3 packaging/linux/package.py sums --dir release --key "$RUNNER_TEMP/update.pem"
@@ -520,9 +520,6 @@ jobs:
           python3 packaging/linux/package.py apt-repo --debs dist --repo site/apt --key-id "$REPO_KEY" \
             --passphrase-file "$RUNNER_TEMP/passphrase"
           python3 packaging/linux/package.py repo-key --key-id "$REPO_KEY" --out site/reze.asc
-          # Super MD's key paths (same key) stay served for setups made before the rename.
-          cp site/reze.asc site/super-md.asc
-          cp site/apt/reze-archive-keyring.gpg site/apt/super-md-archive-keyring.gpg
           # The containers below start their own gpg-agent on the same keyring.
           gpgconf --kill gpg-agent
       - name: Update the signed pacman repository (repo-add in Arch)

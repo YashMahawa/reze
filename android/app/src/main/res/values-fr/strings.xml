@@ -138,7 +138,7 @@
     <string name="navigate_up">Remonter</string>
     <string name="create_in_folder">Créer dans le dossier</string>
     <string name="new_md_note_menu">Nouvelle note Markdown (.md)</string>
-    <string name="new_smd_note_menu">Nouvelle note portable (.reze)</string>
+    <string name="new_reze_note_menu">Nouvelle note portable (.reze)</string>
     <string name="new_subfolder">Nouveau sous-dossier</string>
     <string name="close_folder">Fermer le dossier</string>
     <string name="up_to">Remonter à %1$s</string>
@@ -191,13 +191,13 @@
     <string name="export_your_note">Exporter votre note</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Reze portable</string>
+    <string name="format_reze">Reze portable</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Équations vectorielles, graphiques et vraie pagination. Composé localement sur cet appareil.</string>
     <string name="export_zip_description">Markdown prêt pour Obsidian et images dans un ZIP. Les curseurs deviennent des figures statiques ; diagrammes et graphiques deviennent des images SVG liées.</string>
     <string name="export_md_description">Les SVG et les sources des diagrammes sont intégrés au Markdown. Les images et GIF gardent des noms de fichiers relatifs lisibles.</string>
-    <string name="export_smd_title">Votre Markdown et vos images dans un seul fichier modifiable.</string>
-    <string name="export_smd_description">Rouvrez-le dans Reze pour le modifier, y déposer des images, ou sélectionner une image pour la remplacer ou la supprimer. Le mode Source affiche le Markdown, jamais les octets des images.</string>
+    <string name="export_reze_title">Votre Markdown et vos images dans un seul fichier modifiable.</string>
+    <string name="export_reze_description">Rouvrez-le dans Reze pour le modifier, y déposer des images, ou sélectionner une image pour la remplacer ou la supprimer. Le mode Source affiche le Markdown, jamais les octets des images.</string>
     <string name="saves_to_downloads">Enregistre directement dans Downloads/Reze.</string>
     <string name="saves_to_folder">Enregistre directement dans votre dossier de notes configuré.</string>
     <string name="prepare_share">Préparer et partager</string>

@@ -24,7 +24,7 @@ test('discovers every standalone scripts/*.test.mjs suite in deterministic order
 });
 
 test('walks nested directories, skips node_modules and hidden directories, and fails closed when empty', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'supermd-node-test-discovery-'));
+  const root = await mkdtemp(path.join(os.tmpdir(), 'reze-node-test-discovery-'));
   try {
     assert.throws(() => discoverNodeScriptTests(root), /No standalone Node \*\.test\.mjs suites found/);
 

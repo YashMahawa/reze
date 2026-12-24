@@ -4,7 +4,7 @@ Reze is native on every platform. There is no web engine and no Qt app any more.
 
 | Part | Language | Folder |
 | --- | --- | --- |
-| Shared engine: Markdown model, maths, PDF export, portable notes | Rust | `smd-core/` |
+| Shared engine: Markdown model, maths, PDF export, portable notes | Rust | `reze-core/` |
 | Desktop app for Linux, Windows and macOS (GPUI) | Rust | `desktop/gpui/` |
 | Android app (Jetpack Compose) | Kotlin + Rust (JNI) | `android/` |
 | Agent CLI and MCP server (`reze agent …`, built into the desktop app) | Rust | `desktop/gpui/src/agent_cli/` |
@@ -21,7 +21,7 @@ sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvul
 ```
 
 ```sh
-cargo test --locked --manifest-path smd-core/Cargo.toml
+cargo test --locked --manifest-path reze-core/Cargo.toml
 cargo test --locked --manifest-path desktop/gpui/Cargo.toml
 cargo run --release --manifest-path desktop/gpui/Cargo.toml
 ```
@@ -37,13 +37,13 @@ Install JDK 17, SDK platform 37, build tools 36, NDK 27.1.12297006, host Python 
 ```sh
 rustup target add aarch64-linux-android
 export ANDROID_HOME=/path/to/android-sdk
-export SUPERMD_BUILD_PYTHON=/path/to/python3.13
+export REZE_BUILD_PYTHON=/path/to/python3.13
 npm run android:release
 ```
 
-The build script locks concurrent builds, limits Cargo jobs to four and Gradle workers to two, and caps the Gradle heap at 1536 MB. Set `SUPERMD_BUILD_CPUS` to restrict CPU affinity when desired.
+The build script locks concurrent builds, limits Cargo jobs to four and Gradle workers to two, and caps the Gradle heap at 1536 MB. Set `REZE_BUILD_CPUS` to restrict CPU affinity when desired.
 
-Output: `android/app/build/outputs/apk/release/`. Distribution signing uses `SUPERMD_KEYSTORE`, `SUPERMD_STORE_PASSWORD`, `SUPERMD_KEY_ALIAS`, and `SUPERMD_KEY_PASSWORD`. Do not commit keystores or credentials. Without signing variables, the artifact is unsigned and must not be distributed.
+Output: `android/app/build/outputs/apk/release/`. Distribution signing uses `REZE_KEYSTORE`, `REZE_STORE_PASSWORD`, `REZE_KEY_ALIAS`, and `REZE_KEY_PASSWORD`. Do not commit keystores or credentials. Without signing variables, the artifact is unsigned and must not be distributed.
 
 CI publication requires distribution signing secrets or a locally signed release APK attached to the release draft. It verifies the upgrade certificate, non-debuggable variant, 16-KB alignment, and clean tagged source before publication. Never replace the signing identity to work around an installation failure.
 

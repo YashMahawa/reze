@@ -71,7 +71,7 @@ if want readme; then
     $d move 960 700 >/dev/null; $d scroll "${THEME_SCROLL:-2}" >/dev/null; sleep 1.5; park; sleep 1; shot plain-$accent
   done
   extra=',"agentAccess":true'; start light red "$damped" "$fourier"
-  agent() { "$app" agent live --sessions-dir "$work/home/d/SuperMD/super-md/qt-studio/agent-sessions" "$@"; }
+  agent() { "$app" agent live --sessions-dir "$work/home/d/reze/agent-sessions" "$@"; }
   tab=$(agent list | python3 -c 'import json,sys; t=[t for t in json.load(sys.stdin)["result"]["tabs"] if t["active"]][0]; print(t["id"], t["revision"])')
   python3 - >"$work/edit.json" <<'P'
 import json

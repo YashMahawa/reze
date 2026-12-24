@@ -137,7 +137,7 @@
     <string name="navigate_up">Nach oben</string>
     <string name="create_in_folder">Im Ordner erstellen</string>
     <string name="new_md_note_menu">Neue Markdown-Notiz (.md)</string>
-    <string name="new_smd_note_menu">Neue portable Notiz (.reze)</string>
+    <string name="new_reze_note_menu">Neue portable Notiz (.reze)</string>
     <string name="new_subfolder">Neuer Unterordner</string>
     <string name="close_folder">Ordner schließen</string>
     <string name="up_to">Hoch zu %1$s</string>
@@ -190,13 +190,13 @@
     <string name="export_your_note">Notiz exportieren</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Portables Reze</string>
+    <string name="format_reze">Portables Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Vektorgleichungen, Diagramme und echte Seitenumbrüche. Lokal auf diesem Gerät gesetzt.</string>
     <string name="export_zip_description">Obsidian-taugliches Markdown und Bilder in einer ZIP-Datei. Schieberegler werden zu statischen Abbildungen; Diagramme werden zu verknüpften SVG-Bildern.</string>
     <string name="export_md_description">SVGs und Diagrammquellen werden ins Markdown eingebettet. Bilder und GIFs behalten lesbare relative Dateinamen.</string>
-    <string name="export_smd_title">Dein Markdown und deine Bilder in einer bearbeitbaren Datei.</string>
-    <string name="export_smd_description">Öffne sie erneut in Reze, um sie zu bearbeiten, Bilder hinzuzufügen oder ein Bild auszuwählen und zu ersetzen oder zu entfernen. Der Quelltextmodus zeigt Markdown, niemals Bilddaten.</string>
+    <string name="export_reze_title">Dein Markdown und deine Bilder in einer bearbeitbaren Datei.</string>
+    <string name="export_reze_description">Öffne sie erneut in Reze, um sie zu bearbeiten, Bilder hinzuzufügen oder ein Bild auszuwählen und zu ersetzen oder zu entfernen. Der Quelltextmodus zeigt Markdown, niemals Bilddaten.</string>
     <string name="saves_to_downloads">Speichert direkt unter Downloads/Reze.</string>
     <string name="saves_to_folder">Speichert direkt in deinem eingestellten Notizordner.</string>
     <string name="prepare_share">Vorbereiten &amp; teilen</string>

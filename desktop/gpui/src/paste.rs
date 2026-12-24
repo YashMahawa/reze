@@ -44,7 +44,7 @@ fn rank(format: ImageFormat) -> u8 {
 
 /// Whether `path` names a picture a note can hold (by its extension).
 pub fn is_picture(path: &Path) -> bool {
-    path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| smd_portable::asset_mime(extension).is_some())
+    path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| reze_portable::asset_mime(extension).is_some())
 }
 
 /// What to paste from `item`, GTK's order: a list of picture files; an
@@ -82,7 +82,7 @@ pub fn choose(item: &ClipboardItem, before: &str, is_file: impl Fn(&Path) -> boo
         }
         return None;
     }
-    if !smd_document::editing::in_code(before) {
+    if !reze_document::editing::in_code(before) {
         if let Some(mut files) = text_file_list(&text).filter(|files| files.iter().all(|file| is_picture(file) && is_file(file.as_path()))) {
             files.truncate(MAX_FILES);
             return Some(Pasted::Files(files));
@@ -101,7 +101,7 @@ pub fn text_file_list(text: &str) -> Option<Vec<PathBuf>> {
             if !rest.starts_with('/') {
                 return None;
             }
-            let decoded = smd_document::links::percent_decode(rest)?;
+            let decoded = reze_document::links::percent_decode(rest)?;
             // `file:///C:/x.png` on Windows is `C:/x.png`.
             if cfg!(windows) && decoded.as_bytes().get(2) == Some(&b':') {
                 PathBuf::from(&decoded[1..])
@@ -151,17 +151,17 @@ pub fn asset_stamp() -> String {
 /// outside code becomes Markdown unless it says no more than the text;
 /// else the text, its LaTeX repaired when `autofix`. `None`: nothing.
 pub fn text_insert(text: Option<&str>, html: Option<&str>, selection: &str, before: &str, cards: bool, autofix: bool) -> Option<String> {
-    let insert = if let Some(link) = text.and_then(|text| smd_document::editing::paste_text(text, selection, before, cards)) {
+    let insert = if let Some(link) = text.and_then(|text| reze_document::editing::paste_text(text, selection, before, cards)) {
         link
     } else if let Some(markdown) = html
-        .filter(|_| !smd_document::editing::in_code(before))
-        .map(smd_document::editing::html_to_markdown)
+        .filter(|_| !reze_document::editing::in_code(before))
+        .map(reze_document::editing::html_to_markdown)
         .filter(|markdown| !markdown.is_empty() && !text.is_some_and(|text| text.trim() == markdown))
     {
         markdown
     } else if let Some(text) = text {
         if autofix {
-            smd_document::repair::repair_pasted(text, before)
+            reze_document::repair::repair_pasted(text, before)
         } else {
             text.to_owned()
         }
@@ -215,7 +215,7 @@ pub fn fetch_title(url: &str) -> Option<String> {
 /// `card` with `title` in place of the generic one; `None` when that
 /// changes nothing.
 pub fn titled_card(card: &str, title: &str) -> Option<String> {
-    smd_document::editing::youtube_markdown(card_url(card)?, title).filter(|titled| titled != card)
+    reze_document::editing::youtube_markdown(card_url(card)?, title).filter(|titled| titled != card)
 }
 
 /// Where `card` still stands unchanged: at `at`, where it was pasted, or,
@@ -374,7 +374,7 @@ mod tests {
         assert_eq!(stamp.len(), 15);
         assert_eq!(stamp.as_bytes()[8], b'-');
         assert!(stamp.chars().filter(|c| *c != '-').all(|c| c.is_ascii_digit()));
-        let name = smd_document::editing::asset_file_name("pasted", &stamp, "png");
+        let name = reze_document::editing::asset_file_name("pasted", &stamp, "png");
         assert_eq!(name, format!("pasted-{stamp}.png"));
     }
 
@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn html_becomes_markdown_unless_it_adds_nothing() {
         let html = "<p>Hello <b>bold</b></p>";
-        let markdown = smd_document::editing::html_to_markdown(html);
+        let markdown = reze_document::editing::html_to_markdown(html);
         assert_ne!(markdown, "Hello bold");
         assert_eq!(text_insert(Some("Hello bold"), Some(html), "", "", true, false), Some(markdown.clone()));
         assert_eq!(text_insert(None, Some(html), "", "", true, false), Some(markdown));

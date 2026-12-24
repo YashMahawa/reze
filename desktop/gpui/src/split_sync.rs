@@ -60,7 +60,7 @@ pub fn target(top: f32, lead_bottom: f32, other_bottom: f32, points: &[(f64, f64
     } else if top >= lead_bottom - 0.5 {
         other_bottom
     } else {
-        (smd_document::editing::interpolate(around(points, after), f64::from(top)) as f32).clamp(0.0, other_bottom)
+        (reze_document::editing::interpolate(around(points, after), f64::from(top)) as f32).clamp(0.0, other_bottom)
     }
 }
 

@@ -103,8 +103,7 @@ immediately (see below).
 
 For a full document or one selected heading section, export Markdown, a portable
 Reze note, or PDF with the cloud `document_action(documentAction="export", deviceId,
-tabId, expectedRevision=REV, options:{format:"smd", section:"7.4"})`; the cloud
-relay still names the portable format `smd`, while local tools take `reze`. Omit
+tabId, expectedRevision=REV, options:{format:"reze", section:"7.4"})`. Omit
 `section` to export the whole note. Use the current SHA-256 revision from
 `view_current` or `read_tab`; do not export from an old revision. Poll
 `document_action(documentAction="job_status", options:{jobId:JOB})` until it
@@ -212,7 +211,7 @@ which renders as a playable-looking thumbnail and stays a plain link elsewhere.
 To create a live note, use local `document_action(action="create_document",
 content, title, filename, format="reze", background=true)` or cloud
 `document_action(documentAction="create", deviceId, content,
-options={"format":"smd", "background":true})` (the relay's name for `reze`). The filename is a naming hint;
+options={"format":"reze", "background":true})`. The filename is a naming hint;
 creation does not write to disk. Save it before attaching embedded images. Preserve
 an existing note's format and assets unless the user asks for conversion.
 

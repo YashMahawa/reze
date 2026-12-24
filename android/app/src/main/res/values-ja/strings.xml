@@ -136,7 +136,7 @@
     <string name="navigate_up">上の階層へ</string>
     <string name="create_in_folder">フォルダ内に作成</string>
     <string name="new_md_note_menu">新しい Markdown ノート (.md)</string>
-    <string name="new_smd_note_menu">新しいポータブルノート (.reze)</string>
+    <string name="new_reze_note_menu">新しいポータブルノート (.reze)</string>
     <string name="new_subfolder">新しいサブフォルダ</string>
     <string name="close_folder">フォルダを閉じる</string>
     <string name="up_to">%1$s へ上がる</string>
@@ -189,13 +189,13 @@
     <string name="export_your_note">ノートをエクスポート</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">ポータブル Reze</string>
+    <string name="format_reze">ポータブル Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">ベクター数式、グラフ、本物のページ割り。この端末上でローカルに組版します。</string>
     <string name="export_zip_description">Obsidian 用の Markdown と画像を 1 つの ZIP に。スライダーは静止画に、図とグラフはリンクされた SVG 画像になります。</string>
     <string name="export_md_description">SVG と図のソースは Markdown に埋め込まれます。画像と GIF は読みやすい相対ファイル名を保ちます。</string>
-    <string name="export_smd_title">Markdown と画像を、編集できる 1 つのファイルに。</string>
-    <string name="export_smd_description">Reze で再び開くと、編集、画像の追加、画像の差し替えや削除ができます。ソースモードには Markdown だけが表示され、画像のバイトは表示されません。</string>
+    <string name="export_reze_title">Markdown と画像を、編集できる 1 つのファイルに。</string>
+    <string name="export_reze_description">Reze で再び開くと、編集、画像の追加、画像の差し替えや削除ができます。ソースモードには Markdown だけが表示され、画像のバイトは表示されません。</string>
     <string name="saves_to_downloads">Downloads/Reze に直接保存します。</string>
     <string name="saves_to_folder">設定したノートフォルダに直接保存します。</string>
     <string name="prepare_share">準備して共有</string>

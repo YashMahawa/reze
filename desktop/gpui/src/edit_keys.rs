@@ -39,7 +39,7 @@ fn byte_of(text: &str, chars: usize) -> usize {
 
 /// A character-offset edit of `context` (which starts at byte `base` of
 /// the note) as a byte-offset edit of the note.
-fn from_chars(base: usize, context: &str, edit: smd_document::editing::Edit) -> TextEdit {
+fn from_chars(base: usize, context: &str, edit: reze_document::editing::Edit) -> TextEdit {
     let start = byte_of(context, edit.start);
     let end = byte_of(context, edit.end);
     let mut next = context.to_owned();
@@ -57,7 +57,7 @@ pub fn toggle_marker(text: &str, selection: Range<usize>, marker: &str) -> TextE
     let span = line_span(text, from, to);
     let context = &text[span.clone()];
     let chars = |at: usize| context[..at - span.start].chars().count();
-    let edit = smd_document::editing::toggle_inline(context, chars(from), chars(to), marker);
+    let edit = reze_document::editing::toggle_inline(context, chars(from), chars(to), marker);
     from_chars(span.start, context, edit)
 }
 
@@ -69,7 +69,7 @@ pub fn heading_lines(text: &str, selection: Range<usize>, level: usize) -> TextE
     let (from, to) = ordered(text, &selection);
     let span = line_span(text, from, to);
     let old = &text[span.clone()];
-    let new = old.split('\n').map(|line| smd_document::editing::set_heading(line, level)).collect::<Vec<_>>().join("\n");
+    let new = old.split('\n').map(|line| reze_document::editing::set_heading(line, level)).collect::<Vec<_>>().join("\n");
     let select = if from == to {
         let mut caret = ((to - span.start) + new.len()).saturating_sub(old.len()).min(new.len());
         while !new.is_char_boundary(caret) {
@@ -88,28 +88,28 @@ pub fn wikilink(text: &str, selection: Range<usize>) -> TextEdit {
     let span = line_span(text, from, to);
     let context = &text[span.clone()];
     let chars = |at: usize| context[..at - span.start].chars().count();
-    let edit = smd_document::editing::toggle_wikilink(context, chars(from), chars(to));
+    let edit = reze_document::editing::toggle_wikilink(context, chars(from), chars(to));
     from_chars(span.start, context, edit)
 }
 
 /// Lists, tasks and quotes on or off for the selected lines.
-pub fn block_lines(text: &str, selection: Range<usize>, kind: smd_document::editing::Block) -> TextEdit {
+pub fn block_lines(text: &str, selection: Range<usize>, kind: reze_document::editing::Block) -> TextEdit {
     let (from, to) = ordered(text, &selection);
-    let edit = smd_document::editing::toggle_block_lines(text, text[..from].chars().count(), text[..to].chars().count(), kind);
+    let edit = reze_document::editing::toggle_block_lines(text, text[..from].chars().count(), text[..to].chars().count(), kind);
     from_chars(0, text, edit)
 }
 
 /// Code block, maths block and callout on or off.
-pub fn fence(text: &str, selection: Range<usize>, fence: smd_document::editing::Fence) -> TextEdit {
+pub fn fence(text: &str, selection: Range<usize>, fence: reze_document::editing::Fence) -> TextEdit {
     let (from, to) = ordered(text, &selection);
-    let edit = smd_document::editing::toggle_fence(text, text[..from].chars().count(), text[..to].chars().count(), fence);
+    let edit = reze_document::editing::toggle_fence(text, text[..from].chars().count(), text[..to].chars().count(), fence);
     from_chars(0, text, edit)
 }
 
 /// A block put in at the caret's line.
 pub fn snippet(text: &str, caret: usize, snippet: &str) -> TextEdit {
     let (caret, _) = ordered(text, &(caret..caret));
-    from_chars(0, text, smd_document::editing::insert_snippet(text, text[..caret].chars().count(), snippet))
+    from_chars(0, text, reze_document::editing::insert_snippet(text, text[..caret].chars().count(), snippet))
 }
 
 /// The link the caret is on, as GTK's `editor_href`: Ctrl+Enter follows it
@@ -119,7 +119,7 @@ pub fn link_at_caret(text: &str, caret: usize) -> Option<String> {
     let span = line_span(text, caret, caret);
     let line = &text[span.clone()];
     let character = line[..caret - span.start].chars().count();
-    smd_document::link_at(line, i32::try_from(character).ok()?)
+    reze_document::link_at(line, i32::try_from(character).ok()?)
 }
 
 #[cfg(test)]
@@ -136,10 +136,10 @@ mod tests {
     #[test]
     fn list_toggles_keep_the_selection_on_its_words() {
         let text = "intro\none two\nthree\nend";
-        let on = block_lines(text, 10..19, smd_document::editing::Block::Bullet);
+        let on = block_lines(text, 10..19, reze_document::editing::Block::Bullet);
         let (next, selected) = apply(text, &on);
         assert_eq!((next.as_str(), selected.as_str()), ("intro\n- one two\n- three\nend", "two\n- three"));
-        let off = block_lines(&next, on.select.clone(), smd_document::editing::Block::Bullet);
+        let off = block_lines(&next, on.select.clone(), reze_document::editing::Block::Bullet);
         assert_eq!(apply(&next, &off).0, text);
     }
 

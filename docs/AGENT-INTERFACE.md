@@ -210,8 +210,7 @@ viewport image unless `includeImage=false`. `document_action` handles filesystem
 create/export, live tab create/open/save/activate/close/export, reading context,
 LaTeX review/apply, device listing and diagram-source listing/chunks. Formats
 are `md`, `reze` (the portable note with its images), `pdf` and `mdzip` (live
-tabs; on disk the CLI calls it `obsidian`); `smd` is still accepted as the old
-name for `reze`.
+tabs; on disk the CLI calls it `obsidian`).
 
 Exports finish within the call and return the written file: there are no job
 IDs, and `job_status` (and CLI `job`/`download`) only says so. Disk exports
@@ -328,7 +327,7 @@ Through the cloud relay, export is a job (local MCP and CLI exports finish
 immediately). Export the whole note or one heading section as Markdown, a
 portable Reze note, or PDF
 with `document_action(documentAction:"export", tabId,
-expectedRevision:REV, options:{format:"smd", section:"7.4"})` (the cloud relay still names the portable format `smd`; local tools take `reze`). Omit `section`
+expectedRevision:REV, options:{format:"reze", section:"7.4"})`. Omit `section`
 for a whole-document export. Use the latest revision from the current view or
 read result; exports reject a stale revision. Poll
 `document_action(documentAction:"job_status", options:{jobId:JOB})` until the

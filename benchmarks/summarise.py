@@ -37,8 +37,8 @@ METRICS = [
     ("rss_mb", "Memory (RSS)", "MB", 0, "How much memory does it take, counted the simple way?",
      "Resident set size summed over every app process. Shared libraries count once per process."),
 ]
-APPS = ("supermd", "obsidian")
-NAMES = {"supermd": "Super MD", "obsidian": "Obsidian"}
+APPS = ("reze", "obsidian")
+NAMES = {"reze": "Reze", "obsidian": "Obsidian"}
 
 
 def value(metric: str, raw: float) -> float:
@@ -53,7 +53,7 @@ def compare(metric_id: str, s: float, o: float) -> str:
     if s == o:
         return "same"
     lower, higher = (s, o) if s < o else (o, s)
-    winner = "Super MD" if s < o else "Obsidian"
+    winner = "Reze" if s < o else "Obsidian"
     word = "faster" if metric_id.endswith("_ms") else "lower"
     if lower <= 0:
         return f"{winner} {word}"
@@ -87,9 +87,9 @@ def main() -> None:
         r = res["results"][note]
         size = {"small": "0.1 KB", "medium": "35 KB", "large": "241 KB"}.get(note, "")
         md.append(f"#### {note.capitalize()} note ({size})\n")
-        md.append(f"| Measurement | Super MD | Obsidian | |\n|---|---:|---:|---|")
+        md.append(f"| Measurement | Reze | Obsidian | |\n|---|---:|---:|---|")
         for mid, label, unit, dec, *_ in METRICS:
-            s = value(mid, r["supermd"]["median"][mid])
+            s = value(mid, r["reze"]["median"][mid])
             o = value(mid, r["obsidian"]["median"][mid])
             md.append(f"| {label} | {fmt(s, dec)} {unit} | {fmt(o, dec)} {unit} | {compare(mid, s, o)} |")
         md.append("")

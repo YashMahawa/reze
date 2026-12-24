@@ -2,7 +2,7 @@
 
 A chart drawn by the engine:
 
-```smd-chart
+```reze-chart
 {"title":"Normal modes","x":{"min":0,"max":12.56,"label":"time"},"y":{"label":"angle"},"series":[{"name":"in phase","expression":"sin(x)"},{"name":"out of phase","expression":"0.6*sin(1.73*x)"}]}
 ```
 
@@ -14,7 +14,7 @@ A heap as a tree, with two nodes highlighted:
 
 A state diagram:
 
-```smd-diagram
+```reze-diagram
 {"title":"Search","width":520,"height":200,"nodes":[{"id":"a","label":"Start","x":80,"y":100,"state":"visited"},{"id":"b","label":"Open","x":260,"y":100,"state":"active","shape":"box"},{"id":"c","label":"Goal","x":440,"y":100}],"edges":[{"from":"a","to":"b"},{"from":"b","to":"c","dashed":true}]}
 ```
 
@@ -54,17 +54,17 @@ Only the left pendulum swings: $E_1 = E$, $E_2 = 0$.
 
 The right pendulum swings alone.
 
-```smd-tree
+```reze-tree
 {"values":["E","0","E"]}
 ```
 ````
 
-```smd-step-grid
+```reze-step-grid
 {"title":"Insert into a heap","steps":[{"label":"Append","description":"Add **4** at the end."},{"label":"Sift up","chart":{"title":"Comparisons","series":[{"points":[[0,0],[1,1],[2,2]]}]}}]}
 ```
 
 A chart that does not parse stays as code:
 
-```smd-chart
+```reze-chart
 {"series": not json}
 ```

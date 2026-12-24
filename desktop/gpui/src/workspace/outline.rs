@@ -56,10 +56,10 @@ pub(super) struct OutlineState {
 }
 
 fn headings(markdown: &str) -> Vec<Heading> {
-    let mut ids = smd_document::anchors::HeadingIds::default();
-    smd_document::rich_presentation_html(markdown)
+    let mut ids = reze_document::anchors::HeadingIds::default();
+    reze_document::rich_presentation_html(markdown)
         .iter()
-        .filter(|block| block.kind == smd_document::BlockKind::Heading)
+        .filter(|block| block.kind == reze_document::BlockKind::Heading)
         .map(|block| {
             let title: String = block.runs.iter().map(|run| run.text.as_str()).collect::<String>().replace('\n', " ");
             let id = ids.next(&title);

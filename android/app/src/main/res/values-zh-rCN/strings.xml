@@ -136,7 +136,7 @@
     <string name="navigate_up">返回上一级</string>
     <string name="create_in_folder">在文件夹中创建</string>
     <string name="new_md_note_menu">新建 Markdown 笔记 (.md)</string>
-    <string name="new_smd_note_menu">新建便携笔记 (.reze)</string>
+    <string name="new_reze_note_menu">新建便携笔记 (.reze)</string>
     <string name="new_subfolder">新建子文件夹</string>
     <string name="close_folder">关闭文件夹</string>
     <string name="up_to">返回到 %1$s</string>
@@ -189,13 +189,13 @@
     <string name="export_your_note">导出笔记</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">便携 Reze</string>
+    <string name="format_reze">便携 Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">矢量公式、绘图和真正的分页。在这台设备上本地排版。</string>
     <string name="export_zip_description">适用于 Obsidian 的 Markdown 和图片打包为一个 ZIP。滑块会变为静态图，图表会变为链接的 SVG 图片。</string>
     <string name="export_md_description">SVG 和图表源码会嵌入 Markdown。图片和 GIF 保留易读的相对文件名。</string>
-    <string name="export_smd_title">将您的 Markdown 和图片合成一个可编辑文件。</string>
-    <string name="export_smd_description">在 Reze 中重新打开即可编辑、添加图片，或选中图片进行替换或删除。源码模式只显示 Markdown，不会显示图片字节。</string>
+    <string name="export_reze_title">将您的 Markdown 和图片合成一个可编辑文件。</string>
+    <string name="export_reze_description">在 Reze 中重新打开即可编辑、添加图片，或选中图片进行替换或删除。源码模式只显示 Markdown，不会显示图片字节。</string>
     <string name="saves_to_downloads">直接保存到 Downloads/Reze。</string>
     <string name="saves_to_folder">直接保存到您设置的笔记文件夹。</string>
     <string name="prepare_share">准备并分享</string>

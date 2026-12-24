@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use smd_document::BlockKind;
+use reze_document::BlockKind;
 
 use crate::links::Destination;
 
@@ -75,9 +75,9 @@ pub fn load(path: &Path) -> Option<(String, Option<Arc<BTreeMap<String, String>>
         return None;
     }
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("md").to_ascii_lowercase();
-    Some(match smd_portable::Note::decode(std::fs::read(path).ok()?, &extension).ok()? {
-        smd_portable::Note::Markdown { text, .. } => (text, None),
-        smd_portable::Note::Portable { document, .. } => (document.markdown, Some(Arc::new(document.assets))),
+    Some(match reze_portable::Note::decode(std::fs::read(path).ok()?, &extension).ok()? {
+        reze_portable::Note::Markdown { text, .. } => (text, None),
+        reze_portable::Note::Portable { document, .. } => (document.markdown, Some(Arc::new(document.assets))),
     })
 }
 
@@ -105,7 +105,7 @@ struct Heading {
 }
 
 fn headings(text: &str) -> Vec<Heading> {
-    smd_document::rich_presentation_html(text)
+    reze_document::rich_presentation_html(text)
         .into_iter()
         .filter(|block| block.kind == BlockKind::Heading)
         .filter_map(|block| {
@@ -121,7 +121,7 @@ fn headings(text: &str) -> Vec<Heading> {
 pub fn heading_range(text: &str, fragment: &str) -> Option<Range<usize>> {
     let all = headings(text);
     let same = |title: &str, wanted: &str| {
-        title.trim().eq_ignore_ascii_case(wanted) || smd_document::anchors::fragment_slug(wanted).is_some_and(|slug| smd_document::anchors::heading_slug(title) == slug)
+        title.trim().eq_ignore_ascii_case(wanted) || reze_document::anchors::fragment_slug(wanted).is_some_and(|slug| reze_document::anchors::heading_slug(title) == slug)
     };
     let section_end = |index: usize| all[index + 1..].iter().find(|next| next.level <= all[index].level).map_or(text.len(), |next| next.start);
     let walk = |parts: &[&str]| {
@@ -160,7 +160,7 @@ fn indent(line: &str) -> usize {
 /// paragraph it ends, or, on a line of its own, the block before it.
 pub fn block_range(text: &str, id: &str) -> Option<Range<usize>> {
     let id = id.trim_start_matches('^');
-    let offset = smd_document::editing::block_offset(text, id)?;
+    let offset = reze_document::editing::block_offset(text, id)?;
     let at = text.char_indices().nth(offset).map_or(text.len(), |(byte, _)| byte);
     let lines: Vec<(usize, &str)> = text.split_inclusive('\n').scan(0, |from, line| {
         let start = *from;

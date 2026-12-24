@@ -67,13 +67,13 @@ fn first_use(config: &Path) -> bool {
 /// from the session (which keeps words only). `None` when it shows none.
 pub fn container(text: &str) -> Option<Container> {
     static DATA: LazyLock<Vec<(&str, String)>> =
-        LazyLock::new(|| ASSETS.iter().filter_map(|(name, bytes)| Some((*name, smd_portable::asset_data(name, bytes).ok()?))).collect());
+        LazyLock::new(|| ASSETS.iter().filter_map(|(name, bytes)| Some((*name, reze_portable::asset_data(name, bytes).ok()?))).collect());
     if !text.contains("assets/welcome-") {
         return None;
     }
     let shown: std::collections::BTreeMap<_, _> = DATA.iter().filter(|(name, _)| text.contains(name)).map(|(name, data)| (name.to_string(), data.clone())).collect();
     (!shown.is_empty()).then(|| Container::Portable {
-        note: smd_portable::Note::Portable { document: smd_portable::PortableDocument::new(String::new(), shown), compressed: true },
+        note: reze_portable::Note::Portable { document: reze_portable::PortableDocument::new(String::new(), shown), compressed: true },
     })
 }
 
@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn every_picture_in_the_note_is_bundled_and_used() {
-        let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = container(TEXT) else { panic!("no pictures") };
+        let Some(Container::Portable { note: reze_portable::Note::Portable { document, .. } }) = container(TEXT) else { panic!("no pictures") };
         assert_eq!(document.assets.len(), ASSETS.len(), "a bundled picture the note does not show");
         for link in TEXT.split("](").skip(1).filter_map(|rest| rest.split(')').next()).filter(|link| link.starts_with("assets/")) {
             assert!(document.assets.contains_key(link), "{link} is not bundled");

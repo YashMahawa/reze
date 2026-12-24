@@ -132,7 +132,7 @@ pub fn export(roots: &[PathBuf], note: &TabNote, format: &str, revision: &str, o
 }
 
 fn ask(text: &str, request: Value) -> Result<Value> {
-    smd_core::agent_ops::handle(&request, text).map_err(bad)
+    reze_core::agent_ops::handle(&request, text).map_err(bad)
 }
 
 /// `list_diagrams` or `get_diagram` over a note's text.
@@ -159,7 +159,7 @@ pub fn diagram_image(text: &str, current: &str, id: &str, revision: &str, width:
     }
     // A drawing must not pull other files into its picture.
     let checked = if kind == "svg" {
-        let inert = smd_portable::inert_svg_bytes(source.as_bytes()).ok_or_else(|| bad("This SVG is not a self-contained drawing"))?;
+        let inert = reze_portable::inert_svg_bytes(source.as_bytes()).ok_or_else(|| bad("This SVG is not a self-contained drawing"))?;
         String::from_utf8(inert).map_err(|_| bad("SVG source must be valid UTF-8"))?
     } else {
         source.to_owned()

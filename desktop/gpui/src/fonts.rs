@@ -1,4 +1,4 @@
-//! The fonts Reze bundles (`smd-core/fonts`), registered with GPUI at
+//! The fonts Reze bundles (`reze-core/fonts`), registered with GPUI at
 //! start so every platform draws the same Manrope reading text and
 //! JetBrains Mono code, as the GTK and AppKit apps do.
 
@@ -37,11 +37,11 @@ pub static FONTS: [&[u8]; 18] = [
     include_bytes!("../fonts/JetBrainsMono-Bold.ttf"),
     // Code comments are italic, as GTK's; leaned the same way as Manrope.
     include_bytes!("../fonts/JetBrainsMono-Italic.ttf"),
-    include_bytes!("../../../smd-core/fonts/NotoSans-Regular.ttf"),
-    include_bytes!("../../../smd-core/fonts/NotoSans-Bold.ttf"),
-    include_bytes!("../../../smd-core/fonts/NotoSans-Italic.ttf"),
-    include_bytes!("../../../smd-core/fonts/NotoSans-BoldItalic.ttf"),
-    include_bytes!("../../../smd-core/fonts/NotoEmoji.ttf"),
+    include_bytes!("../../../reze-core/fonts/NotoSans-Regular.ttf"),
+    include_bytes!("../../../reze-core/fonts/NotoSans-Bold.ttf"),
+    include_bytes!("../../../reze-core/fonts/NotoSans-Italic.ttf"),
+    include_bytes!("../../../reze-core/fonts/NotoSans-BoldItalic.ttf"),
+    include_bytes!("../../../reze-core/fonts/NotoEmoji.ttf"),
 ];
 
 pub fn register(cx: &gpui::App) {

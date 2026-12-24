@@ -1,11 +1,11 @@
 //! Fenced blocks Read draws as pictures, as the other Reze apps do: `svg`
 //! as written, `mermaid` through the shared Mermaid renderer in the page's
-//! colours, and `smd-chart`, `smd-tree` and `smd-diagram` through the
-//! engine's own renderer (`smd_core::render_visual_block`, the code behind
-//! `smd-engine visual-blocks-json`). SVGs are recoloured for the page with
+//! colours, and `reze-chart`, `reze-tree` and `reze-diagram` through the
+//! engine's own renderer (`reze_core::render_visual_block`, the code behind
+//! `reze-engine visual-blocks-json`). SVGs are recoloured for the page with
 //! the GTK app's `svg_theme`, as GTK and Windows do in their default Auto
-//! mode. Step decks (`smd-steps`, `smd-step-grid`) are parsed by
-//! `smd_document::parse_steps`.
+//! mode. Step decks (`reze-steps`, `reze-step-grid`) are parsed by
+//! `reze_document::parse_steps`.
 
 /// What a fenced block's language asks Read to draw.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,13 +18,13 @@ pub enum Kind {
 }
 
 /// The kind for a block's language (already through `fence_language`, so
-/// `reze-chart` reads as `smd-chart`).
+/// `reze-chart` reads as `reze-chart`).
 pub fn kind(language: &str) -> Option<Kind> {
     match language.to_ascii_lowercase().as_str() {
         "svg" => Some(Kind::Svg),
         "mermaid" => Some(Kind::Mermaid),
-        "smd-chart" | "smd-tree" | "smd-diagram" => Some(Kind::Engine),
-        "smd-steps" | "smd-step-grid" => Some(Kind::Steps),
+        "reze-chart" | "reze-tree" | "reze-diagram" => Some(Kind::Engine),
+        "reze-steps" | "reze-step-grid" => Some(Kind::Steps),
         _ => None,
     }
 }
@@ -94,7 +94,7 @@ impl Look {
     }
 
     /// GTK's `Look::mermaid`: greys stepped from the paper toward the text.
-    fn mermaid(&self) -> smd_document::mermaid::Palette {
+    fn mermaid(&self) -> reze_document::mermaid::Palette {
         let text = if self.dark { [255.0; 3] } else { [0.0; 3] };
         let mix = |amount: f64| {
             let c: Vec<u8> = (0..3)
@@ -102,7 +102,7 @@ impl Look {
                 .collect();
             format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
         };
-        smd_document::mermaid::Palette {
+        reze_document::mermaid::Palette {
             background: mix(0.0),
             foreground: mix(0.82),
             surface: mix(0.08),
@@ -146,8 +146,8 @@ pub fn themed(svg: &str, look: &Look) -> String {
 pub fn svg(language: &str, source: &str, look: &Look) -> Option<String> {
     match kind(language)? {
         Kind::Svg => source.contains("<svg").then(|| themed(source, look)),
-        Kind::Mermaid => smd_document::mermaid::render_with(source, &look.mermaid()),
-        Kind::Engine => smd_core::render_visual_block(&language.to_ascii_lowercase(), source)
+        Kind::Mermaid => reze_document::mermaid::render_with(source, &look.mermaid()),
+        Kind::Engine => reze_core::render_visual_block(&language.to_ascii_lowercase(), source)
             .ok()
             .map(|svg| titled(svg, source))
             .map(|svg| themed(&svg, look)),
@@ -240,35 +240,35 @@ mod tests {
     fn languages_map_to_kinds() {
         assert_eq!(kind("SVG"), Some(Kind::Svg));
         assert_eq!(kind("mermaid"), Some(Kind::Mermaid));
-        for name in ["smd-chart", "smd-tree", "smd-diagram"] {
+        for name in ["reze-chart", "reze-tree", "reze-diagram"] {
             assert_eq!(kind(name), Some(Kind::Engine));
         }
-        assert_eq!(kind(&smd_document::fence_language("reze-steps")), Some(Kind::Steps));
-        assert_eq!(kind("smd-step-grid"), Some(Kind::Steps));
+        assert_eq!(kind(&reze_document::fence_language("reze-steps")), Some(Kind::Steps));
+        assert_eq!(kind("reze-step-grid"), Some(Kind::Steps));
         assert_eq!(kind("rust"), None);
     }
 
     #[test]
     fn engine_blocks_render_and_follow_the_page() {
         let chart = r#"{"title":"Modes","x":{"min":0,"max":6.28},"series":[{"name":"slow","expression":"sin(x)"}]}"#;
-        let light = svg("smd-chart", chart, &LIGHT).expect("chart");
+        let light = svg("reze-chart", chart, &LIGHT).expect("chart");
         assert!(light.contains("<svg") && light.contains("Modes"));
-        let night = svg("smd-chart", chart, &dark()).expect("dark chart");
+        let night = svg("reze-chart", chart, &dark()).expect("dark chart");
         assert_ne!(light, night, "the chart is recoloured for a dark page");
         let tree = r#"{"title":"Heap","values":["9","5","7","1"]}"#;
-        assert!(svg("smd-tree", tree, &LIGHT).is_some_and(|svg| svg.contains("<svg")));
-        assert!(svg("smd-chart", "not json", &LIGHT).is_none());
+        assert!(svg("reze-tree", tree, &LIGHT).is_some_and(|svg| svg.contains("<svg")));
+        assert!(svg("reze-chart", "not json", &LIGHT).is_none());
     }
 
     #[test]
     fn trees_and_diagrams_show_their_title() {
-        let tree = svg("smd-tree", r#"{"title":"Max <heap>","values":["9","7"]}"#, &LIGHT).unwrap();
+        let tree = svg("reze-tree", r#"{"title":"Max <heap>","values":["9","7"]}"#, &LIGHT).unwrap();
         assert!(tree.contains(">Max &lt;heap&gt;</text>"));
         let tree = resvg::usvg::Tree::from_str(&tree, &resvg::usvg::Options::default()).unwrap();
         assert!(tree.size().height() > 40.0);
-        let untitled = svg("smd-tree", r#"{"values":["9","7"]}"#, &LIGHT).unwrap();
+        let untitled = svg("reze-tree", r#"{"values":["9","7"]}"#, &LIGHT).unwrap();
         assert!(!untitled.contains("font-size=\"17\""));
-        let chart = svg("smd-chart", r#"{"title":"Modes","x":{"min":0,"max":6},"series":[{"expression":"x"}]}"#, &LIGHT).unwrap();
+        let chart = svg("reze-chart", r#"{"title":"Modes","x":{"min":0,"max":6},"series":[{"expression":"x"}]}"#, &LIGHT).unwrap();
         assert_eq!(chart.matches(">Modes</text>").count(), 1);
     }
 
@@ -299,18 +299,18 @@ mod tests {
         let note = include_str!("../tests/fixtures/diagrams.md");
         let chars: Vec<_> = note.chars().collect();
         let mut fences = Vec::new();
-        for (span, element) in smd_document::live_elements_html(note) {
+        for (span, element) in reze_document::live_elements_html(note) {
             if !element.display() { continue; }
-            let smd_document::LiveElement::Diagram { source, .. } = element else { continue };
+            let reze_document::LiveElement::Diagram { source, .. } = element else { continue };
             let block: String = chars[span.start as usize..span.end as usize].iter().collect();
             let language = block.lines().next().unwrap().trim_start_matches('`');
-            if matches!(kind(&smd_document::fence_language(language)), Some(Kind::Engine)) {
+            if matches!(kind(&reze_document::fence_language(language)), Some(Kind::Engine)) {
                 assert!(source.contains("<svg"));
                 fences.push(language.to_owned());
             }
         }
         // Includes the renamed tree fence, excludes the malformed chart.
-        assert_eq!(fences, ["smd-chart", "reze-tree", "smd-diagram"]);
+        assert_eq!(fences, ["reze-chart", "reze-tree", "reze-diagram"]);
     }
 
     /// The probe's fixture: every figure renders, both decks parse, and only
@@ -319,11 +319,11 @@ mod tests {
     fn probe_fixture_renders() {
         let note = include_str!("../tests/fixtures/diagrams.md");
         let mut drawn = Vec::new();
-        for block in smd_document::rich_presentation(note) {
-            let Some(kind) = (block.kind == smd_document::BlockKind::Code).then(|| kind(&block.language)).flatten() else { continue };
+        for block in reze_document::rich_presentation(note) {
+            let Some(kind) = (block.kind == reze_document::BlockKind::Code).then(|| kind(&block.language)).flatten() else { continue };
             let source: String = block.runs.iter().map(|run| run.text.as_str()).collect();
             let ok = match kind {
-                Kind::Steps => smd_document::parse_steps(&source).is_some(),
+                Kind::Steps => reze_document::parse_steps(&source).is_some(),
                 _ => svg(&block.language, &source, &LIGHT).is_some(),
             };
             drawn.push((block.language.clone(), ok));
@@ -331,7 +331,7 @@ mod tests {
         let names: Vec<_> = drawn.iter().map(|(name, ok)| format!("{name}:{ok}")).collect();
         assert_eq!(
             names,
-            ["smd-chart:true", "smd-tree:true", "smd-diagram:true", "mermaid:true", "svg:true", "smd-steps:true", "smd-step-grid:true", "smd-chart:false"]
+            ["reze-chart:true", "reze-tree:true", "reze-diagram:true", "mermaid:true", "svg:true", "reze-steps:true", "reze-step-grid:true", "reze-chart:false"]
         );
     }
 }

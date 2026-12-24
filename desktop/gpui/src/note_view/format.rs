@@ -1,7 +1,7 @@
 //! The formatting buttons' and their keys' edits, and what they light.
 
 use gpui::{Context, Window};
-use smd_document::editing::{Block, Fence, Formats};
+use reze_document::editing::{Block, Fence, Formats};
 
 use super::NoteView;
 
@@ -38,13 +38,13 @@ impl NoteView {
         let (from, to) = (self.clamp(self.selection.start), self.clamp(self.selection.end));
         let (start, end) = (self.line_start(from), self.line_end(to));
         let line = self.text[..start].matches('\n').count();
-        let fenced = matches!(smd_document::editing::enclosing_fence(&self.text, line), Some((Fence::Code | Fence::Maths, ..)));
+        let fenced = matches!(reze_document::editing::enclosing_fence(&self.text, line), Some((Fence::Code | Fence::Maths, ..)));
         let formats = if fenced || end - start > MOST_PARSED {
             Formats::default()
         } else {
             let context = &self.text[start..end];
             let chars = |at: usize| context[..at - start].chars().count();
-            smd_document::editing::formats_at(context, chars(from), chars(to))
+            reze_document::editing::formats_at(context, chars(from), chars(to))
         };
         self.formats.set(Some((key, formats)));
         formats

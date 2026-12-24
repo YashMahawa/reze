@@ -1,5 +1,5 @@
 //! Export through the shared engine, in-process (what the other apps run
-//! as `smd-engine`): PDF with GTK's options, a portable Reze note, Markdown
+//! as `reze-engine`): PDF with GTK's options, a portable Reze note, Markdown
 //! with its pictures in `assets/` beside it, and an Obsidian-ready ZIP.
 //! Every picture the note shows goes with it: held in a portable note, or
 //! a file beside the note.
@@ -77,23 +77,23 @@ pub fn save_options(options: &serde_json::Value) -> std::io::Result<()> {
 
 fn picture(source: &Source, target: &str, remote: bool) -> Option<Vec<u8>> {
     if target.starts_with("data:") {
-        return smd_portable::image_bytes(target).ok().map(|(_, bytes)| bytes);
+        return reze_portable::image_bytes(target).ok().map(|(_, bytes)| bytes);
     }
-    if let Some(url) = smd_portable::web_image_url(target) {
+    if let Some(url) = reze_portable::web_image_url(target) {
         if !crate::web_images::enabled() { return None; }
-        let folder = smd_portable::web_image_dir()?;
+        let folder = reze_portable::web_image_dir()?;
         let cached = if remote {
-            smd_portable::load_web_image(&folder, &url, crate::web_images::fetch)
+            reze_portable::load_web_image(&folder, &url, crate::web_images::fetch)
         } else {
-            smd_portable::cached_web_image(&folder, &url)
+            reze_portable::cached_web_image(&folder, &url)
         }?;
         return std::fs::read(cached).ok();
     }
     if let Some(data) = source.held.get(target) {
-        return smd_core::portable::image_bytes(data).ok().map(|(_, bytes)| bytes);
+        return reze_core::portable::image_bytes(data).ok().map(|(_, bytes)| bytes);
     }
-    let data = smd_core::portable::local_image(source.folder.as_deref()?, target).ok()?;
-    smd_portable::image_bytes(&data).ok().map(|(_, bytes)| bytes)
+    let data = reze_core::portable::local_image(source.folder.as_deref()?, target).ok()?;
+    reze_portable::image_bytes(&data).ok().map(|(_, bytes)| bytes)
 }
 
 fn check_target(target: &Path) -> anyhow::Result<()> {
@@ -136,16 +136,16 @@ impl ExportJob {
     }
 }
 
-/// The PDF through `smd_core::pdf_assets::export_note`, the one path every
+/// The PDF through `reze_core::pdf_assets::export_note`, the one path every
 /// app shares; only reading a picture is this app's own.
 fn pdf(source: &Source, options: &serde_json::Value, target: &Path, job: &ExportJob) -> anyhow::Result<()> {
-    let mut parsed: smd_core::PdfOptions = serde_json::from_value(options.clone()).unwrap_or_default();
+    let mut parsed: reze_core::PdfOptions = serde_json::from_value(options.clone()).unwrap_or_default();
     if parsed.validate().is_err() {
-        parsed = smd_core::PdfOptions::default();
+        parsed = reze_core::PdfOptions::default();
     }
     let mut read = |name: &str| {
         let bytes = picture(source, name, true);
-        if bytes.is_none() && crate::web_images::enabled() && smd_portable::web_image_url(name).is_some() {
+        if bytes.is_none() && crate::web_images::enabled() && reze_portable::web_image_url(name).is_some() {
             anyhow::bail!("{}", crate::i18n::tr("Could not download the image {target}.").replace("{target}", name));
         }
         Ok(bytes)
@@ -155,8 +155,8 @@ fn pdf(source: &Source, options: &serde_json::Value, target: &Path, job: &Export
         Some(folder) => crate::embeds::expand(&source.text, &folder.join(format!("{}.md", source.stem)), source.workspace.as_deref()),
         None => source.text.clone(),
     };
-    let bytes = smd_core::pdf_assets::export_note(&text, &parsed, HashMap::new(), &mut read, &|| job.cancelled()).map_err(|error| {
-        if error.is::<smd_core::pdf_assets::TooManyPictures>() {
+    let bytes = reze_core::pdf_assets::export_note(&text, &parsed, HashMap::new(), &mut read, &|| job.cancelled()).map_err(|error| {
+        if error.is::<reze_core::pdf_assets::TooManyPictures>() {
             anyhow::anyhow!("{}", crate::i18n::tr("The export contains too many images or exceeds the image size budget."))
         } else {
             error
@@ -165,15 +165,15 @@ fn pdf(source: &Source, options: &serde_json::Value, target: &Path, job: &Export
     job.publish(target, &bytes)
 }
 
-fn packed(source: &Source, cached: bool) -> anyhow::Result<smd_core::portable::PortableDocument> {
-    smd_core::portable::pack_into(&source.text, source.held.clone(), |name| {
-        if cached && smd_portable::web_image_url(name).is_some() {
+fn packed(source: &Source, cached: bool) -> anyhow::Result<reze_core::portable::PortableDocument> {
+    reze_core::portable::pack_into(&source.text, source.held.clone(), |name| {
+        if cached && reze_portable::web_image_url(name).is_some() {
             let Some(bytes) = picture(source, name, false) else { return Ok(None) };
-            if let Some((extension, bytes)) = smd_portable::accept_web_image(&bytes) {
-                return Ok(Some(smd_portable::asset_data(&format!("assets/web.{extension}"), &bytes)?));
+            if let Some((extension, bytes)) = reze_portable::accept_web_image(&bytes) {
+                return Ok(Some(reze_portable::asset_data(&format!("assets/web.{extension}"), &bytes)?));
             }
         }
-        Ok(source.folder.as_deref().and_then(|folder| smd_core::portable::local_image(folder, name).ok()))
+        Ok(source.folder.as_deref().and_then(|folder| reze_core::portable::local_image(folder, name).ok()))
     })
 }
 
@@ -190,7 +190,7 @@ pub fn run(format: Format, source: &Source, options: &serde_json::Value, target:
             let folder = target.parent().unwrap_or(Path::new("."));
             // write_assets checks path types and returns only files created
             // by this call. Never remove an existing shared picture on failure.
-            let created = smd_core::portable::write_assets(folder, &packed.assets)?;
+            let created = reze_core::portable::write_assets(folder, &packed.assets)?;
             let result = write_atomically(target, packed.markdown.as_bytes());
             if result.is_err() {
                 for file in created { let _ = std::fs::remove_file(file); }
@@ -198,10 +198,10 @@ pub fn run(format: Format, source: &Source, options: &serde_json::Value, target:
             result
         }
         Format::Zip => {
-            let mut vault = smd_core::obsidian::Vault::default();
+            let mut vault = reze_core::obsidian::Vault::default();
             let resolve = |name: &str| -> Option<(String, Vec<u8>)> {
                 let bytes = picture(source, name, false)?;
-                let mime = smd_core::portable::sniff_image(&bytes).or_else(|| smd_core::portable::asset_mime(name))?;
+                let mime = reze_core::portable::sniff_image(&bytes).or_else(|| reze_core::portable::asset_mime(name))?;
                 Some((mime.to_owned(), bytes))
             };
             vault.add_note(&source.stem, &source.text, &resolve)?;

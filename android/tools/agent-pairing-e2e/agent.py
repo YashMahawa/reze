@@ -5,7 +5,7 @@ ORIGIN = "https://localhost:8443"
 if sys.argv[1] == "pair":
     pk, ck = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     gid = hashlib.sha256(f"supermd-group-v1\0{pk}\0{hashlib.sha256(ck.encode()).hexdigest()}".encode()).hexdigest()[:32]
-    pairing = {"format": "supermd-agent-pairing", "version": 1, "serverOrigin": ORIGIN, "groupId": gid, "pairingKey": pk, "connectorKey": ck}
+    pairing = {"format": "reze-agent-pairing", "version": 1, "serverOrigin": ORIGIN, "groupId": gid, "pairingKey": pk, "connectorKey": ck}
     json.dump(pairing, open(f"{S}/pairing.json", "w"))
     print(base64.b64encode(json.dumps(pairing).encode()).decode()); sys.exit()
 p = json.load(open(f"{S}/pairing.json"))

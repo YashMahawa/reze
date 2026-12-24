@@ -61,7 +61,7 @@ extracted asset separately. For edits, use `reze agent patch` and `replace-asset
 assets intact without unpacking or rewriting a document through a script. The GUI handles
 image insertion, drag/drop, replacement/removal and portable Save in-place.
 
-The v1 portable envelope has `format: "supermd-smd"`, `version: 1`, `markdown` and
+The v1 portable envelope has `format: "reze-note"`, `version: 1`, `markdown` and
 `assets`. Only the assets map holds base64 image data URLs. Names are bounded,
 safe `assets/<filename>` references. Use the packer instead of synthesizing binary
 JSON. Limits: 20 MB Markdown, 25 MB per image, 75 MB total images, 512 assets,

@@ -1,6 +1,6 @@
 name: CI
 
-# Tests what this branch ships: the shared Rust core (smd-core, smd-document),
+# Tests what this branch ships: the shared Rust core (reze-core, reze-document),
 # the desktop app on Linux, macOS and Windows (desktop.yml), the Android app and the agent relay. Each family runs only when
 # its sources change (every family runs when this file changes), and the gate
 # treats a family skipped by its path filter as passing.
@@ -43,7 +43,7 @@ jobs:
               - .github/workflows/ci.yml
             core:
               - *ci
-              - smd-core/**
+              - reze-core/**
             desktop:
               - *ci
               - .github/workflows/desktop.yml
@@ -52,7 +52,7 @@ jobs:
               - desktop/*.rs
               - desktop/icons/**
               - desktop/brand/**
-              - smd-core/**
+              - reze-core/**
               - public/**
               - docs/THEMING.md
               - skills/**
@@ -62,7 +62,7 @@ jobs:
             android:
               - *ci
               - android/**
-              - smd-core/**
+              - reze-core/**
               - skills/**
               - public/themes/**
               - public/licenses/**
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Every shipped version agrees (package.json, smd-core, smd-document, smd-portable, desktop, Android)
+      - name: Every shipped version agrees (package.json, reze-core, reze-document, reze-portable, desktop, Android)
         run: node scripts/release-guards.mjs versions "v$(node -p 'require("./package.json").version')"
       - name: Script tests (release guards, asset staging)
         run: node scripts/run-node-tests.mjs
@@ -109,7 +109,7 @@ jobs:
           "$RUNNER_TEMP/py311/bin/python" -m unittest discover -s android/app/src/test/python
 
   core:
-    name: smd-core and smd-document
+    name: reze-core and reze-document
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-24.04
@@ -122,18 +122,18 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: |
-            smd-core -> target
-            smd-core/document -> target
+            reze-core -> target
+            reze-core/document -> target
       - name: Poppler for the PDF layout tests
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Clippy
         run: |
-          (cd smd-core && cargo clippy --locked --all-targets)
-          (cd smd-core/document && cargo clippy --locked --all-targets)
+          (cd reze-core && cargo clippy --locked --all-targets)
+          (cd reze-core/document && cargo clippy --locked --all-targets)
       - name: Tests (PDF golden notes, maths, layout, CLI)
-        run: cargo test --locked --manifest-path smd-core/Cargo.toml
+        run: cargo test --locked --manifest-path reze-core/Cargo.toml
       - name: Tests (document model, LaTeX repair idempotency)
-        run: cargo test --locked --manifest-path smd-core/document/Cargo.toml
+        run: cargo test --locked --manifest-path reze-core/document/Cargo.toml
 
   desktop:
     name: Desktop app
@@ -196,7 +196,7 @@ jobs:
           targets: aarch64-linux-android
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: ./smd-core -> target
+          workspaces: ./reze-core -> target
           shared-key: android
       - run: npm ci
       - name: Configure distribution signing when the keystore is available
@@ -204,18 +204,18 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/supermd-distribution.jks"
-            echo "SUPERMD_KEYSTORE=$RUNNER_TEMP/supermd-distribution.jks" >> "$GITHUB_ENV"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/reze-distribution.jks"
+            echo "REZE_KEYSTORE=$RUNNER_TEMP/reze-distribution.jks" >> "$GITHUB_ENV"
           fi
       - name: Unit tests, lint and the release variant
         env:
-          SUPERMD_GRADLE_BUILD_CACHE: 'false'
-          SUPERMD_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          SUPERMD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          SUPERMD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REZE_GRADLE_BUILD_CACHE: 'false'
+          REZE_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          REZE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          REZE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          export SUPERMD_BUILD_PYTHON="$(command -v python)"
-          export SUPERMD_BUILD_CPUS="$(awk '/Cpus_allowed_list/ {print $2}' /proc/self/status)"
+          export REZE_BUILD_PYTHON="$(command -v python)"
+          export REZE_BUILD_CPUS="$(awk '/Cpus_allowed_list/ {print $2}' /proc/self/status)"
           npm run android:release
       - uses: actions/upload-artifact@v4
         if: always()

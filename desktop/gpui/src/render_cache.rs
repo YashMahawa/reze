@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use resvg::{tiny_skia, usvg};
-use smd_document::{FormulaImage, MathSnippet};
+use reze_document::{FormulaImage, MathSnippet};
 
 /// GTK and Windows draw the engine's formulas 1.19× larger to match the text.
 pub const FORMULA_FIT: f64 = 1.19;
@@ -596,7 +596,7 @@ fn wrap_of(tex: &str) -> Option<(f64, &str)> {
 fn draw_wrapped(wanted: &[(String, f64, String)]) {
     for chunk in wanted.chunks(32) {
         let items: Vec<(String, f64)> = chunk.iter().map(|(_, width, tex)| (tex.clone(), *width)).collect();
-        let images = smd_core::reader_plan::wrapped_formula_images(&items).unwrap_or_else(|_| chunk.iter().map(|_| None).collect());
+        let images = reze_core::reader_plan::wrapped_formula_images(&items).unwrap_or_else(|_| chunk.iter().map(|_| None).collect());
         let mut store = store();
         for ((keyed, width, tex), image) in chunk.iter().zip(images) {
             let image = image
@@ -633,7 +633,7 @@ fn draw_formulas(keys: &[FormulaKey]) {
     unseen.dedup_by(|a, b| a.tex == b.tex && a.display == b.display);
     let mut typeset = Vec::with_capacity(unseen.len());
     for chunk in unseen.chunks(128) {
-        match smd_core::reader_plan::formula_images_partial(chunk) {
+        match reze_core::reader_plan::formula_images_partial(chunk) {
             Ok(images) => typeset.extend(images),
             Err(_) => typeset.extend(chunk.iter().map(|_| None)),
         }
@@ -715,7 +715,7 @@ pub fn embed(path: PathBuf, data: Arc<str>) {
 fn read_file(path: &std::path::Path) -> Option<Vec<u8>> {
     let data = embedded().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).cloned();
     match data {
-        Some(data) => smd_portable::image_bytes(&data).ok().map(|(_, bytes)| bytes),
+        Some(data) => reze_portable::image_bytes(&data).ok().map(|(_, bytes)| bytes),
         None => std::fs::read(path).ok(),
     }
 }

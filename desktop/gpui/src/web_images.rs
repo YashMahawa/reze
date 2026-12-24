@@ -1,6 +1,6 @@
 //! Pictures linked from the web (`![…](https://…)`), as GTK shows them:
 //! with Writing › Show web images on (the default), each is fetched once
-//! into the shared cache (`smd_portable::web_image_dir`) and then
+//! into the shared cache (`reze_portable::web_image_dir`) and then
 //! drawn like a local picture; meanwhile, when it fails or with the setting
 //! off, a card shows its description and the site. Nothing else is fetched.
 
@@ -36,9 +36,9 @@ thread_local! {
 
 /// The picture for `target` when it is a web address, else `None`.
 pub fn shown(target: &str, alt: &str, palette: &crate::palette::Palette, em: f32, column: f32) -> Option<Shown> {
-    let url = smd_portable::web_image_url(target)?;
-    let dir = smd_portable::web_image_dir()?;
-    let failed = match smd_portable::request_web_image(dir, &url, enabled(), |job| {
+    let url = reze_portable::web_image_url(target)?;
+    let dir = reze_portable::web_image_dir()?;
+    let failed = match reze_portable::request_web_image(dir, &url, enabled(), |job| {
         PENDING.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         std::thread::spawn(move || {
             job.run(fetch);
@@ -46,8 +46,8 @@ pub fn shown(target: &str, alt: &str, palette: &crate::palette::Palette, em: f32
             PENDING.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         });
     }) {
-        smd_portable::WebImage::Cached(path) => return Some(Shown::File(path)),
-        smd_portable::WebImage::Placeholder { failed } => failed,
+        reze_portable::WebImage::Cached(path) => return Some(Shown::File(path)),
+        reze_portable::WebImage::Placeholder { failed } => failed,
     };
     // As wide as the reading column (640 while it is not known).
     let width = if column > 0.0 { f64::from(column.floor()) } else { 640.0 };
@@ -60,8 +60,8 @@ pub fn shown(target: &str, alt: &str, palette: &crate::palette::Palette, em: f32
         [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]
     };
     let key = (url.clone(), alt.to_owned(), failed, colors, width as u32);
-    let card = smd_portable::web_image_card_text(&url, alt, failed, crate::i18n::tr("Image could not be loaded"));
-    let svg = smd_portable::web_image_card(&card, width, f64::from(em), &hex(palette.surface_high), &hex(palette.text), &hex(palette.muted));
+    let card = reze_portable::web_image_card_text(&url, alt, failed, crate::i18n::tr("Image could not be loaded"));
+    let svg = reze_portable::web_image_card(&card, width, f64::from(em), &hex(palette.surface_high), &hex(palette.text), &hex(palette.muted));
     let size = crate::render_cache::natural_size(&svg)?;
     let png = CARDS.with(|cards| {
         if let Some(found) = cards.borrow().get(&key) {

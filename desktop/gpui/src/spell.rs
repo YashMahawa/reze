@@ -172,7 +172,7 @@ pub fn proofread_in(text: &str, window: Range<usize>, settings: (bool, bool)) ->
     if window.start >= window.end {
         return (Vec::new(), Vec::new());
     }
-    let languages = languages_or_default(smd_document::note_language::declared(text));
+    let languages = languages_or_default(reze_document::note_language::declared(text));
     let english = crate::proofread::is_english(&languages);
     let skip = crate::proofread::protected(text);
     let grammar = if grammar && english { grammar_in(text, &skip, window.clone()) } else { Vec::new() };
@@ -268,7 +268,7 @@ fn grammar_in(text: &str, skip: &[Range<usize>], window: Range<usize>) -> Vec<Ra
 /// for a check in progress, at most half a second).
 pub fn suggestions(word: &str, text: &str) -> Vec<String> {
     let (reply, answer) = std::sync::mpsc::channel();
-    send(Request::Suggest { word: word.to_owned(), declared: smd_document::note_language::declared(text), reply });
+    send(Request::Suggest { word: word.to_owned(), declared: reze_document::note_language::declared(text), reply });
     answer.recv_timeout(std::time::Duration::from_millis(500)).unwrap_or_default()
 }
 
@@ -289,7 +289,7 @@ fn suggest_with(word: &str, declared: Vec<String>) -> Vec<String> {
 /// Add `word` to the personal dictionary, on the spell thread, ahead of
 /// any check asked for after it.
 pub fn learn(word: &str, text: &str) {
-    send(Request::Learn { word: word.to_owned(), declared: smd_document::note_language::declared(text) });
+    send(Request::Learn { word: word.to_owned(), declared: reze_document::note_language::declared(text) });
 }
 
 fn learn_with(word: &str, declared: Vec<String>) {

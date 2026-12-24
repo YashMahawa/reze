@@ -51,7 +51,7 @@ log="$out/$name.log"
 run_app() {
     HOME="$work/home" REZE_CONFIG_DIR="$work/home/.config/reze" XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" \
         XDG_CACHE_HOME="$work/home/.cache" RUST_BACKTRACE=1 \
-        SUPERMD_NO_DESKTOP_INTEGRATION=1 "$@" "$note"
+        REZE_NO_DESKTOP_INTEGRATION=1 "$@" "$note"
 }
 if command -v dbus-run-session >/dev/null 2>&1; then
     run_app dbus-run-session -- "$@" > "$log" 2>&1 &

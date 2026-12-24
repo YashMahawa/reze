@@ -138,7 +138,7 @@
     <string name="navigate_up">Livello superiore</string>
     <string name="create_in_folder">Crea nella cartella</string>
     <string name="new_md_note_menu">Nuova nota Markdown (.md)</string>
-    <string name="new_smd_note_menu">Nuova nota portatile (.reze)</string>
+    <string name="new_reze_note_menu">Nuova nota portatile (.reze)</string>
     <string name="new_subfolder">Nuova sottocartella</string>
     <string name="close_folder">Chiudi cartella</string>
     <string name="up_to">Su a %1$s</string>
@@ -191,13 +191,13 @@
     <string name="export_your_note">Esporta la tua nota</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Reze portatile</string>
+    <string name="format_reze">Reze portatile</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Equazioni vettoriali, grafici e vera impaginazione. Composto in locale su questo dispositivo.</string>
     <string name="export_zip_description">Markdown pronto per Obsidian e immagini in un unico ZIP. I cursori diventano figure statiche; diagrammi e grafici diventano immagini SVG collegate.</string>
     <string name="export_md_description">Gli SVG e i sorgenti dei diagrammi sono incorporati nel Markdown. Immagini e GIF mantengono nomi di file relativi leggibili.</string>
-    <string name="export_smd_title">Il tuo Markdown e le tue immagini in un unico file modificabile.</string>
-    <string name="export_smd_description">Riaprilo in Reze per modificarlo, aggiungere immagini o selezionare un\'immagine da sostituire o rimuovere. La modalità Sorgente mostra il Markdown, mai i byte delle immagini.</string>
+    <string name="export_reze_title">Il tuo Markdown e le tue immagini in un unico file modificabile.</string>
+    <string name="export_reze_description">Riaprilo in Reze per modificarlo, aggiungere immagini o selezionare un\'immagine da sostituire o rimuovere. La modalità Sorgente mostra il Markdown, mai i byte delle immagini.</string>
     <string name="saves_to_downloads">Salva direttamente in Downloads/Reze.</string>
     <string name="saves_to_folder">Salva direttamente nella cartella delle note configurata.</string>
     <string name="prepare_share">Prepara e condividi</string>

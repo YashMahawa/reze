@@ -1,6 +1,6 @@
 //! Platform-free pieces of the Read layout: table cells and picture paths.
 
-use smd_document::{Run, RunKind};
+use reze_document::{Run, RunKind};
 use std::path::{Path, PathBuf};
 
 /// A table row's runs split into its cells. The shared model separates
@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn rows_split_at_tabs_keeping_other_runs() {
-        let blocks = smd_document::rich_presentation("| a | **b** | `c` |\n|---|---|---|\n| 1 | $x$ |  |\n");
+        let blocks = reze_document::rich_presentation("| a | **b** | `c` |\n|---|---|---|\n| 1 | $x$ |  |\n");
         let rows: Vec<_> = blocks.iter().map(|block| cells(&block.runs)).collect();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].len(), 3);

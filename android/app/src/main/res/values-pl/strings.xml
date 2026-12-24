@@ -139,7 +139,7 @@
     <string name="navigate_up">Poziom wyżej</string>
     <string name="create_in_folder">Utwórz w folderze</string>
     <string name="new_md_note_menu">Nowa notatka Markdown (.md)</string>
-    <string name="new_smd_note_menu">Nowa notatka przenośna (.reze)</string>
+    <string name="new_reze_note_menu">Nowa notatka przenośna (.reze)</string>
     <string name="new_subfolder">Nowy podfolder</string>
     <string name="close_folder">Zamknij folder</string>
     <string name="up_to">W górę do %1$s</string>
@@ -192,13 +192,13 @@
     <string name="export_your_note">Eksportuj notatkę</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Przenośny Reze</string>
+    <string name="format_reze">Przenośny Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Wektorowe równania, wykresy i prawdziwy podział na strony. Skład lokalnie na tym urządzeniu.</string>
     <string name="export_zip_description">Markdown gotowy dla Obsidiana i obrazy w jednym pliku ZIP. Suwaki stają się statycznymi rysunkami, a diagramy i wykresy połączonymi obrazami SVG.</string>
     <string name="export_md_description">Pliki SVG i źródła diagramów są osadzone w Markdown. Obrazy i GIF-y zachowują czytelne względne nazwy plików.</string>
-    <string name="export_smd_title">Twój Markdown i obrazy w jednym edytowalnym pliku.</string>
-    <string name="export_smd_description">Otwórz go ponownie w Reze, aby edytować, dodać obrazy albo zaznaczyć obraz do zamiany lub usunięcia. Tryb Źródło pokazuje Markdown, nigdy bajty obrazów.</string>
+    <string name="export_reze_title">Twój Markdown i obrazy w jednym edytowalnym pliku.</string>
+    <string name="export_reze_description">Otwórz go ponownie w Reze, aby edytować, dodać obrazy albo zaznaczyć obraz do zamiany lub usunięcia. Tryb Źródło pokazuje Markdown, nigdy bajty obrazów.</string>
     <string name="saves_to_downloads">Zapisuje bezpośrednio w Downloads/Reze.</string>
     <string name="saves_to_folder">Zapisuje bezpośrednio w skonfigurowanym folderze notatek.</string>
     <string name="prepare_share">Przygotuj i udostępnij</string>

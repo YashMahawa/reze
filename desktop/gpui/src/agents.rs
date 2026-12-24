@@ -139,7 +139,7 @@ fn request(payload: &Value) -> Result<Value, String> {
             let given = |key: &str| payload[key].as_str().filter(|value| !value.is_empty());
             let name = given("title")
                 .or_else(|| given("filename").and_then(|name| Path::new(name).file_stem()?.to_str()))
-                .map(|title| (title.to_owned(), if payload["format"] == "smd" { "reze" } else { "md" }));
+                .map(|title| (title.to_owned(), if payload["format"] == "reze" { "reze" } else { "md" }));
             front(|workspace, window, cx| {
                 let view = workspace.agent_new(text, name, background, window, cx);
                 let mut result = opened(cx.entity().entity_id().as_u64(), view.entity_id().as_u64(), &view.read(cx).text, None);
@@ -323,7 +323,7 @@ impl agent_bridge::Tab for Tab {
     /// (`NoteView::apply_repairs`, GTK's `repair_panel::apply`), as one
     /// "repair" undo step that keeps the caret, skipping any repair whose
     /// text no longer matches or that overlaps one already applied.
-    fn apply(&self, source: &str, repairs: &[&smd_document::repair::Repair]) -> Result<(String, usize), String> {
+    fn apply(&self, source: &str, repairs: &[&reze_document::repair::Repair]) -> Result<(String, usize), String> {
         with_app(|cx| {
             self.view.update(cx, |view, cx| -> Result<(String, usize), String> {
                 let applied = view

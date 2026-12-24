@@ -83,7 +83,7 @@ pub fn with_hidden(page: &Page, find: &dyn Fn(&str) -> Vec<Range<usize>>, ranges
     for deck in decks(page) {
         for (step, source) in deck.steps.iter().enumerate().filter(|(step, _)| *step != deck.current) {
             let at = if step < deck.current { deck.text.start } else { deck.text.end };
-            let count = find(&smd_document::shown_text(source)).iter().filter(|found| !found.is_empty()).count().min(1_000);
+            let count = find(&reze_document::shown_text(source)).iter().filter(|found| !found.is_empty()).count().min(1_000);
             hidden.extend((0..count).map(|nth| (at, Turn { deck: deck.number, step, nth })));
         }
     }
@@ -119,7 +119,7 @@ pub fn word_rects(svg: &str, find: &dyn Fn(&str) -> Vec<Range<usize>>) -> Vec<[f
     let mut out = Vec::new();
     if svg.len() <= 1_000_000 && svg.contains("<text") {
         if let Some(tree) = crate::render_cache::parse(svg) {
-            out = smd_core::svg_find::rects(&tree, find);
+            out = reze_core::svg_find::rects(&tree, find);
         }
     }
     out

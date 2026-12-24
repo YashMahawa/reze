@@ -214,13 +214,13 @@ impl NoteView {
         let blocks = match self.reader.parsed.current(self.revision) {
             Some(blocks) => blocks,
             None => {
-                parsed = smd_document::rich_presentation_html(&self.text);
+                parsed = reze_document::rich_presentation_html(&self.text);
                 &parsed
             }
         };
         let sections = blocks
             .iter()
-            .filter(|block| block.kind == smd_document::BlockKind::Heading)
+            .filter(|block| block.kind == reze_document::BlockKind::Heading)
             .map(|block| (block.source_start.or(block.heading_source).unwrap_or(0), block.runs.iter().map(|run| run.text.as_str()).collect()))
             .collect();
         let pane = self.pane_mut(kind);

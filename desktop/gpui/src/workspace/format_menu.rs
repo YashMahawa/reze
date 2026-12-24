@@ -1,7 +1,7 @@
 //! The formatting dock's menus, as the window's popups opening upward.
 
 use gpui::{Context, Pixels, Point, Window};
-use smd_document::editing::{Block, Fence, Formats};
+use reze_document::editing::{Block, Fence, Formats};
 
 use super::popup::Item;
 use super::Workspace;

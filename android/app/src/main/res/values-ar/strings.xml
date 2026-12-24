@@ -141,7 +141,7 @@
     <string name="navigate_up">الانتقال للأعلى</string>
     <string name="create_in_folder">إنشاء في المجلد</string>
     <string name="new_md_note_menu">ملاحظة Markdown جديدة (.md)</string>
-    <string name="new_smd_note_menu">ملاحظة محمولة جديدة (.reze)</string>
+    <string name="new_reze_note_menu">ملاحظة محمولة جديدة (.reze)</string>
     <string name="new_subfolder">مجلد فرعي جديد</string>
     <string name="close_folder">إغلاق المجلد</string>
     <string name="up_to">أعلى إلى %1$s</string>
@@ -194,13 +194,13 @@
     <string name="export_your_note">صدّر ملاحظتك</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Reze محمول</string>
+    <string name="format_reze">Reze محمول</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">معادلات متجهية ورسوم بيانية وترقيم صفحات حقيقي. تنضيد محلي على هذا الجهاز.</string>
     <string name="export_zip_description">Markdown جاهز لـ Obsidian مع الصور في ملف ZIP واحد. تصبح أشرطة التمرير أشكالًا ثابتة، والمخططات والرسوم البيانية صور SVG مرتبطة.</string>
     <string name="export_md_description">تُضمَّن ملفات SVG ومصادر المخططات في Markdown. وتحتفظ الصور وملفات GIF بأسماء ملفات نسبية مقروءة.</string>
-    <string name="export_smd_title">ملف Markdown وصورك في ملف واحد قابل للتحرير.</string>
-    <string name="export_smd_description">أعد فتحه في Reze لتحريره أو إضافة صور أو تحديد صورة لاستبدالها أو إزالتها. يعرض وضع المصدر نص Markdown، ولا يعرض بايتات الصور أبدًا.</string>
+    <string name="export_reze_title">ملف Markdown وصورك في ملف واحد قابل للتحرير.</string>
+    <string name="export_reze_description">أعد فتحه في Reze لتحريره أو إضافة صور أو تحديد صورة لاستبدالها أو إزالتها. يعرض وضع المصدر نص Markdown، ولا يعرض بايتات الصور أبدًا.</string>
     <string name="saves_to_downloads">يُحفظ مباشرة في Downloads/Reze.</string>
     <string name="saves_to_folder">يُحفظ مباشرة في مجلد الملاحظات الذي حددته.</string>
     <string name="prepare_share">التجهيز والمشاركة</string>

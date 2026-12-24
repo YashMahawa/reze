@@ -177,7 +177,7 @@ impl Palette {
     /// The syntax colours for a dark or light `ground`, each moved just far
     /// enough from it to be read comfortably. Comments keep the theme's tint.
     fn syntax_on(&self, ground: Hsla) -> [Hsla; 7] {
-        use smd_document::syntax::{self, Kind};
+        use reze_document::syntax::{self, Kind};
         let dark = !is_light(ground);
         syntax::KINDS.map(|kind| {
             let ink = if kind == Kind::Comment {
@@ -191,8 +191,8 @@ impl Palette {
     }
 
     /// A syntax colour on a code card, or (`page`) on the bare page.
-    pub fn syntax(&self, kind: smd_document::syntax::Kind, page: bool) -> Hsla {
-        let at = smd_document::syntax::KINDS.iter().position(|known| *known == kind).unwrap_or(0);
+    pub fn syntax(&self, kind: reze_document::syntax::Kind, page: bool) -> Hsla {
+        let at = reze_document::syntax::KINDS.iter().position(|known| *known == kind).unwrap_or(0);
         if page { self.source_syntax[at] } else { self.syntax[at] }
     }
 
@@ -220,13 +220,13 @@ impl Palette {
     }
 
     /// A cell's plot on its output card.
-    pub fn plot_ink(&self) -> smd_core::plot::Ink {
+    pub fn plot_ink(&self) -> reze_core::plot::Ink {
         let (paper, text, axis) = self.code_output();
-        let others = smd_document::syntax::KINDS.iter().filter(|kind| **kind != smd_document::syntax::Kind::Comment);
+        let others = reze_document::syntax::KINDS.iter().filter(|kind| **kind != reze_document::syntax::Kind::Comment);
         let others: Vec<_> = others.map(|kind| Self::bytes(self.syntax(*kind, false))).collect();
         let line = Self::bytes(paper.blend(Self::alpha(self.outline, 0.8)));
         let [paper, text, axis, primary] = [paper, text, axis, self.primary].map(Self::bytes);
-        smd_core::plot::Ink { paper, text, axis, line, cycle: smd_core::plot::cycle(primary, &others) }
+        reze_core::plot::Ink { paper, text, axis, line, cycle: reze_core::plot::cycle(primary, &others) }
     }
 
     /// A seed's, the desktop's or an imported theme's colours without glare:
@@ -329,8 +329,8 @@ fn legible(ink: Hsla, ground: Hsla, least: f64) -> Hsla {
 
 #[test]
 fn code_reads_comfortably_in_every_theme() {
-    use smd_document::syntax::KINDS;
-    let cats: Value = serde_json::from_str(include_str!("../../../public/themes/lazy-sunday-cats.supermd-theme.json")).unwrap();
+    use reze_document::syntax::KINDS;
+    let cats: Value = serde_json::from_str(include_str!("../../../public/themes/lazy-sunday-cats.reze-theme.json")).unwrap();
     // A theme whose own code roles are all too close to one another.
     let murky = serde_json::json!({"accent": "blue", "theme": {"variants": {
         "light": {"colors": {"code-bg": "#8fa8b8", "code-text": "#7d95a5", "code-header-bg": "#7f98a8", "code-header-text": "#90a0b0"}},
@@ -443,7 +443,7 @@ fn android_is_checked_against_these_colours() {
             ] {
                 colors.insert(name.into(), hex(ink).into());
             }
-            for (at, kind) in smd_document::syntax::KINDS.into_iter().enumerate() {
+            for (at, kind) in reze_document::syntax::KINDS.into_iter().enumerate() {
                 colors.insert(format!("syntax-{at}"), hex(p.syntax(kind, false)).into());
                 colors.insert(format!("page-syntax-{at}"), hex(p.syntax(kind, true)).into());
             }

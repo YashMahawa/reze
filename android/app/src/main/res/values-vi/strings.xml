@@ -136,7 +136,7 @@
     <string name="navigate_up">Lên trên</string>
     <string name="create_in_folder">Tạo trong thư mục</string>
     <string name="new_md_note_menu">Ghi chú Markdown mới (.md)</string>
-    <string name="new_smd_note_menu">Ghi chú di động mới (.reze)</string>
+    <string name="new_reze_note_menu">Ghi chú di động mới (.reze)</string>
     <string name="new_subfolder">Thư mục con mới</string>
     <string name="close_folder">Đóng thư mục</string>
     <string name="up_to">Lên %1$s</string>
@@ -189,13 +189,13 @@
     <string name="export_your_note">Xuất ghi chú của bạn</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Reze di động</string>
+    <string name="format_reze">Reze di động</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Phương trình vector, đồ thị và phân trang thực. Dàn trang cục bộ trên thiết bị này.</string>
     <string name="export_zip_description">Markdown sẵn dùng cho Obsidian kèm hình ảnh trong một tệp ZIP. Thanh trượt thành hình tĩnh; sơ đồ và đồ thị thành SVG được liên kết.</string>
     <string name="export_md_description">SVG và mã nguồn sơ đồ được nhúng trong Markdown. Hình ảnh và GIF giữ tên tệp tương đối dễ đọc.</string>
-    <string name="export_smd_title">Markdown và hình ảnh của bạn trong một tệp có thể chỉnh sửa.</string>
-    <string name="export_smd_description">Mở lại trong Reze để chỉnh sửa, thêm hình ảnh, hoặc chọn một hình để thay thế hay xóa. Chế độ Mã nguồn hiển thị văn bản Markdown, không bao giờ hiển thị byte hình ảnh.</string>
+    <string name="export_reze_title">Markdown và hình ảnh của bạn trong một tệp có thể chỉnh sửa.</string>
+    <string name="export_reze_description">Mở lại trong Reze để chỉnh sửa, thêm hình ảnh, hoặc chọn một hình để thay thế hay xóa. Chế độ Mã nguồn hiển thị văn bản Markdown, không bao giờ hiển thị byte hình ảnh.</string>
     <string name="saves_to_downloads">Lưu thẳng vào Downloads/Reze.</string>
     <string name="saves_to_folder">Lưu thẳng vào thư mục ghi chú bạn đã chọn.</string>
     <string name="prepare_share">Chuẩn bị và chia sẻ</string>

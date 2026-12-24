@@ -136,7 +136,7 @@
     <string name="navigate_up">상위 폴더로</string>
     <string name="create_in_folder">폴더에 만들기</string>
     <string name="new_md_note_menu">새 Markdown 노트 (.md)</string>
-    <string name="new_smd_note_menu">새 휴대용 노트 (.reze)</string>
+    <string name="new_reze_note_menu">새 휴대용 노트 (.reze)</string>
     <string name="new_subfolder">새 하위 폴더</string>
     <string name="close_folder">폴더 닫기</string>
     <string name="up_to">%1$s(으)로 이동</string>
@@ -189,13 +189,13 @@
     <string name="export_your_note">노트 내보내기</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">휴대용 Reze</string>
+    <string name="format_reze">휴대용 Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">벡터 수식, 그래프, 실제 페이지 나눔. 이 기기에서 로컬로 조판합니다.</string>
     <string name="export_zip_description">Obsidian용 Markdown과 이미지를 하나의 ZIP으로. 슬라이더는 정적인 그림이 되고, 다이어그램과 차트는 연결된 SVG 이미지가 됩니다.</string>
     <string name="export_md_description">SVG와 다이어그램 소스가 Markdown에 포함됩니다. 이미지와 GIF는 읽기 쉬운 상대 파일 이름을 유지합니다.</string>
-    <string name="export_smd_title">Markdown과 이미지를 편집 가능한 하나의 파일로.</string>
-    <string name="export_smd_description">Reze에서 다시 열어 편집하거나, 이미지를 추가하거나, 이미지를 선택해 바꾸거나 삭제하세요. 소스 모드에는 Markdown만 표시되고 이미지 바이트는 표시되지 않습니다.</string>
+    <string name="export_reze_title">Markdown과 이미지를 편집 가능한 하나의 파일로.</string>
+    <string name="export_reze_description">Reze에서 다시 열어 편집하거나, 이미지를 추가하거나, 이미지를 선택해 바꾸거나 삭제하세요. 소스 모드에는 Markdown만 표시되고 이미지 바이트는 표시되지 않습니다.</string>
     <string name="saves_to_downloads">Downloads/Reze에 바로 저장합니다.</string>
     <string name="saves_to_folder">설정한 노트 폴더에 바로 저장합니다.</string>
     <string name="prepare_share">준비 후 공유</string>

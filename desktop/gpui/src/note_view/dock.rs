@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{div, point, px, AnyElement, Bounds, ClickEvent, Context, FocusHandle, MouseButton, Pixels, SharedString, Window};
-use smd_document::editing::{Block, Formats};
+use reze_document::editing::{Block, Formats};
 
 use super::{NoteEvent, NoteView, Tool};
 use crate::a11y::Named;

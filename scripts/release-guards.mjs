@@ -111,9 +111,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     console.log(validateVersions(tag, {
       // package.json still versions the Android build info and the skill bundle.
       package: JSON.parse(readFileSync("package.json", "utf8")).version,
-      "smd-core": cargo("smd-core/Cargo.toml"),
-      "smd-document": cargo("smd-core/document/Cargo.toml"),
-      "smd-portable": cargo("smd-core/portable/Cargo.toml"),
+      "reze-core": cargo("reze-core/Cargo.toml"),
+      "reze-document": cargo("reze-core/document/Cargo.toml"),
+      "reze-portable": cargo("reze-core/portable/Cargo.toml"),
       linux: cargo("desktop/gpui/Cargo.toml"),
       windows: cargo("desktop/gpui/Cargo.toml"),
       macos: cargo("desktop/gpui/Cargo.toml"),

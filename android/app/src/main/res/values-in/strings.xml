@@ -136,7 +136,7 @@
     <string name="navigate_up">Naik</string>
     <string name="create_in_folder">Buat di folder</string>
     <string name="new_md_note_menu">Catatan Markdown baru (.md)</string>
-    <string name="new_smd_note_menu">Catatan portabel baru (.reze)</string>
+    <string name="new_reze_note_menu">Catatan portabel baru (.reze)</string>
     <string name="new_subfolder">Subfolder baru</string>
     <string name="close_folder">Tutup folder</string>
     <string name="up_to">Naik ke %1$s</string>
@@ -189,13 +189,13 @@
     <string name="export_your_note">Ekspor catatan Anda</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Reze portabel</string>
+    <string name="format_reze">Reze portabel</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Persamaan vektor, grafik, dan penomoran halaman sungguhan. Disusun secara lokal di perangkat ini.</string>
     <string name="export_zip_description">Markdown siap Obsidian beserta gambar dalam satu ZIP. Penggeser menjadi gambar statis; diagram dan grafik menjadi SVG tertaut.</string>
     <string name="export_md_description">SVG dan sumber diagram disematkan di Markdown. Gambar dan GIF mempertahankan nama file relatif yang mudah dibaca.</string>
-    <string name="export_smd_title">Markdown dan gambar Anda dalam satu file yang dapat disunting.</string>
-    <string name="export_smd_description">Buka kembali di Reze untuk menyunting, menambah gambar, atau memilih gambar untuk diganti atau dihapus. Mode Sumber menampilkan teks Markdown, tidak pernah byte gambar.</string>
+    <string name="export_reze_title">Markdown dan gambar Anda dalam satu file yang dapat disunting.</string>
+    <string name="export_reze_description">Buka kembali di Reze untuk menyunting, menambah gambar, atau memilih gambar untuk diganti atau dihapus. Mode Sumber menampilkan teks Markdown, tidak pernah byte gambar.</string>
     <string name="saves_to_downloads">Langsung disimpan ke Downloads/Reze.</string>
     <string name="saves_to_folder">Langsung disimpan ke folder catatan yang Anda pilih.</string>
     <string name="prepare_share">Siapkan dan bagikan</string>

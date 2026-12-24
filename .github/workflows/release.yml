@@ -88,8 +88,8 @@ jobs:
           - { abi: armeabi-v7a, asset: armeabi-v7a, python: '3.11', rust: armv7-linux-androideabi }
     env:
       ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
-      SUPERMD_ABIS: ${{ matrix.abi }}
-      SUPERMD_PYTHON: ${{ matrix.python }}
+      REZE_ABIS: ${{ matrix.abi }}
+      REZE_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -117,7 +117,7 @@ jobs:
           targets: ${{ matrix.rust }}
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: ./smd-core -> target
+          workspaces: ./reze-core -> target
           shared-key: android-${{ matrix.asset }}
       - name: Install the APK verifier's dependency
         run: sudo apt-get update && sudo apt-get install -y ripgrep
@@ -126,16 +126,16 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then echo 'No Android signing keystore: the release ships without an APK.' >&2; exit 1; fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/supermd-distribution.jks"
-          echo "SUPERMD_KEYSTORE=$RUNNER_TEMP/supermd-distribution.jks" >> "$GITHUB_ENV"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/reze-distribution.jks"
+          echo "REZE_KEYSTORE=$RUNNER_TEMP/reze-distribution.jks" >> "$GITHUB_ENV"
       - name: Unit tests, lint and the signed release build
         env:
-          SUPERMD_GRADLE_BUILD_CACHE: 'false'
-          SUPERMD_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          SUPERMD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          SUPERMD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REZE_GRADLE_BUILD_CACHE: 'false'
+          REZE_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          REZE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          REZE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          export SUPERMD_BUILD_PYTHON="$(command -v python)"
+          export REZE_BUILD_PYTHON="$(command -v python)"
           npm ci
           npm run android:release
           cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Reze-${{ needs.prepare.outputs.version }}-${{ matrix.asset }}-release.apk"
@@ -222,7 +222,7 @@ jobs:
           mount=$(hdiutil attach -nobrowse -readonly "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')
           app="$mount/Reze.app/Contents/MacOS/Reze"
           test "$("$app" --version)" = "${{ needs.prepare.outputs.version }}"
-          HOME="$RUNNER_TEMP/home" SUPERMD_NO_DESKTOP_INTEGRATION=1 "$app" "$PWD/examples/physics-notes.smd" > launch.log 2>&1 & pid=$!
+          HOME="$RUNNER_TEMP/home" REZE_NO_DESKTOP_INTEGRATION=1 "$app" "$PWD/examples/physics-notes.smd" > launch.log 2>&1 & pid=$!
           sleep 15
           kill -0 $pid || { cat launch.log; exit 1; }
           kill $pid; wait $pid 2>/dev/null || true
@@ -284,10 +284,10 @@ jobs:
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/SHA256SUMS" --clobber
       - name: Sign the combined checksums for the macOS and Windows updaters
         env:
-          SUPERMD_UPDATE_SIGNING_KEY: ${{ secrets.SUPERMD_UPDATE_SIGNING_KEY }}
+          REZE_UPDATE_SIGNING_KEY: ${{ secrets.SUPERMD_UPDATE_SIGNING_KEY }}
         run: |
           umask 077
-          printf '%s\n' "$SUPERMD_UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.pem"
+          printf '%s\n' "$REZE_UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.pem"
           openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/update.pem" -in "$RUNNER_TEMP/SHA256SUMS" -out "$RUNNER_TEMP/SHA256SUMS.sig"
           rm -f "$RUNNER_TEMP/update.pem"
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/SHA256SUMS.sig" --clobber
@@ -309,7 +309,7 @@ jobs:
     steps:
       - name: Refresh the combined checksums and add the APK to the notes
         env:
-          SUPERMD_UPDATE_SIGNING_KEY: ${{ secrets.SUPERMD_UPDATE_SIGNING_KEY }}
+          REZE_UPDATE_SIGNING_KEY: ${{ secrets.SUPERMD_UPDATE_SIGNING_KEY }}
         run: |
           mkdir "$RUNNER_TEMP/packages" && cd "$RUNNER_TEMP/packages"
           gh release download "$RELEASE_TAG"
@@ -318,7 +318,7 @@ jobs:
           done > "$RUNNER_TEMP/SHA256SUMS"
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/SHA256SUMS" --clobber
           umask 077
-          printf '%s\n' "$SUPERMD_UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.pem"
+          printf '%s\n' "$REZE_UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.pem"
           openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/update.pem" -in "$RUNNER_TEMP/SHA256SUMS" -out "$RUNNER_TEMP/SHA256SUMS.sig"
           rm -f "$RUNNER_TEMP/update.pem"
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/SHA256SUMS.sig" --clobber

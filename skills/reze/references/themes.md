@@ -14,7 +14,7 @@ A theme is one JSON file, or a `.zip` holding `theme.json` and its pictures. It 
 
 ```json
 {
-  "format": "supermd-theme",
+  "format": "reze-theme",
   "version": 1,
   "name": "Quiet forest",
   "variants": {

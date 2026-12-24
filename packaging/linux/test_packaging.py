@@ -44,14 +44,13 @@ class Templates(unittest.TestCase):
         self.assertIn(f"_upver={version}", pkgbuild)
         self.assertIn("ab" * 32, (self.folder / "aur/.SRCINFO").read_text())
         self.assertIn("pkgname=reze-bin", pkgbuild)
-        self.assertIn("provides=('reze' 'super-md')", pkgbuild)
-        self.assertIn("replaces=('super-md-bin')", pkgbuild)
+        self.assertIn("provides=('reze')", pkgbuild)
+        self.assertIn("replaces=()", pkgbuild)
         self.assertIn("echo arch >", pkgbuild)
         repo = (self.folder / "arch/PKGBUILD").read_text()
         self.assertIn("pkgname=reze\n", repo)
-        self.assertIn("conflicts=('reze-bin' 'super-md' 'super-md-bin')", repo)
-        self.assertIn("replaces=('super-md')", repo)
-        self.assertIn("Obsoletes:      super-md <", spec)
+        self.assertIn("conflicts=('reze-bin')", repo)
+        self.assertIn("replaces=()", repo)
         self.assertIn("echo pacman >", repo)
         self.assertIn("sha256: " + "ab" * 32, (self.folder / "dev.agichaos.Reze.yml").read_text())
 
@@ -99,22 +98,13 @@ class DesktopIntegration(unittest.TestCase):
     @unittest.skipUnless(shutil.which("desktop-file-validate"), "needs desktop-file-utils")
     def test_desktop_entry_validates(self):
         with tempfile.TemporaryDirectory() as folder:
-            for name in ("dev.agichaos.Reze.desktop", "dev.supermd.SuperMD.desktop"):
+            for name in ("dev.agichaos.Reze.desktop",):
                 path = Path(folder) / name
                 path.write_text((HERE / "files" / name).read_text().replace("@EXEC@", "reze").replace("@TRYEXEC@", "reze"))
                 result = subprocess.run(["desktop-file-validate", str(path)], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertNotIn("error", result.stdout.lower())
                 self.assertNotIn("more than one main category", result.stdout)
-
-    def test_old_id_is_a_hidden_alias_without_file_types(self):
-        alias = (HERE / "files/dev.supermd.SuperMD.desktop").read_text()
-        self.assertIn("NoDisplay=true", alias)
-        self.assertIn("Icon=dev.agichaos.Reze", alias)
-        self.assertNotIn("MimeType=", alias)
-        metainfo = (HERE / "files/dev.agichaos.Reze.metainfo.xml").read_text()
-        self.assertIn("<id>dev.agichaos.Reze</id>", metainfo)
-        self.assertIn("<replaces>\n    <id>dev.supermd.SuperMD</id>", metainfo)
 
     @unittest.skipUnless(shutil.which("appstreamcli"), "needs appstreamcli")
     def test_metainfo_validates(self):
@@ -169,7 +159,7 @@ class CliInstaller(unittest.TestCase):
 
     def test_it_uses_install_sh_s_key_and_finds_the_appimage(self):
         cli = self.load()
-        self.assertIn(f'UPDATE_KEY="${{SUPERMD_TEST_RELEASE_KEY:-{cli.RELEASE_KEY}}}"', (HERE / "install.sh").read_text())
+        self.assertIn(f'UPDATE_KEY="${{REZE_TEST_RELEASE_KEY:-{cli.RELEASE_KEY}}}"', (HERE / "install.sh").read_text())
         sums = "1" * 64 + "  reze_0.8.0_amd64.deb\n" + "a" * 64 + "  Reze-0.8.0-beta.1-x86_64.AppImage\n"
         self.assertEqual(cli.pick_appimage(sums), ("Reze-0.8.0-beta.1-x86_64.AppImage", "a" * 64))
         with self.assertRaises(SystemExit):
@@ -252,7 +242,7 @@ class PacmanRepository(unittest.TestCase):
         for version in ("0.7.0beta.1", "0.7.0beta.2", "0.7.0rc.1", "0.7.0"):
             pkgs = self.build(folder, version)
             package.build_pacman_repo(argparse.Namespace(pkgs=pkgs, repo=repo, key_id=key, passphrase_file=None,
-                                                         keep=3, name="reze", alias=["super-md"]))
+                                                         keep=3, name="reze"))
         names = sorted(p.name for p in repo.iterdir())
         self.assertNotIn("reze-0.7.0beta.1-1-x86_64.pkg.tar.zst", names)
         for version in ("0.7.0beta.2", "0.7.0rc.1", "0.7.0"):
@@ -267,15 +257,11 @@ class PacmanRepository(unittest.TestCase):
                                  text=True).stdout
         self.assertIn("reze-0.7.0-1/desc", listing)
         self.assertNotIn("rc.1", listing)
-        # A pacman.conf still naming [super-md] reads the same signed database.
-        self.assertEqual((repo / "super-md.db").read_bytes(), (repo / "reze.db").read_bytes())
-        subprocess.run(["gpg", "--verify", str(repo / "super-md.db.sig"), str(repo / "super-md.db")],
-                       check=True, capture_output=True)
 
 
 @unittest.skipUnless(shutil.which("dpkg-deb") and shutil.which("gpg"), "needs dpkg-deb and gpg")
 class AptRepository(unittest.TestCase):
-    def test_signed_repository_with_a_transitional_super_md_package(self):
+    def test_signed_repository(self):
         key = throwaway_gpg_key(self)
         cache = Path.home() / ".cache"
         cache.mkdir(exist_ok=True)  # absent on a fresh CI runner
@@ -290,19 +276,12 @@ class AptRepository(unittest.TestCase):
                         str(folder / "debs/reze_0.7.0-beta.4_amd64.deb")], check=True, capture_output=True)
         repo = folder / "site/apt"
         package.build_apt_repo(argparse.Namespace(debs=folder / "debs", repo=repo, key_id=key, passphrase_file=None,
-                                                  keep=3, url="file:///x", transitional=True))
+                                                  keep=3, url="file:///x"))
         packages = (repo / "dists/stable/main/binary-amd64/Packages").read_text()
         self.assertIn("Package: reze\nVersion: 0.7.0~beta.4", packages)
-        self.assertIn("Package: super-md\nVersion: 0.7.0~beta.4", packages)
-        self.assertIn("Depends: reze (>= 0.7.0~beta.4)", packages)
-        self.assertTrue((repo / "pool/main/r/reze/super-md_0.7.0-beta.4_all.deb").is_file())
         self.assertTrue((repo / "reze-archive-keyring.gpg").is_file())
         self.assertIn("reze-archive-keyring.gpg", (repo / "reze.sources").read_text())
         subprocess.run(["gpg", "--verify", str(repo / "dists/stable/InRelease")], check=True, capture_output=True)
-        # Without the transitional package (a release later) only reze is listed.
-        package.build_apt_repo(argparse.Namespace(debs=folder / "debs", repo=repo, key_id=key, passphrase_file=None,
-                                                  keep=3, url="file:///x", transitional=False))
-        self.assertNotIn("super-md", (repo / "dists/stable/main/binary-amd64/Packages").read_text())
 
 
 FAKE_APPIMAGE = """#!/bin/sh
@@ -320,14 +299,12 @@ class InstallerHome(unittest.TestCase):
 
     def setUp(self):
         import base64
-        self.root = Path(tempfile.mkdtemp(prefix="supermd-home-"))
+        self.root = Path(tempfile.mkdtemp(prefix="reze-home-"))
         self.addCleanup(shutil.rmtree, self.root)
         share = self.root / "share"
         (share / "applications").mkdir(parents=True)
         (share / "applications/dev.agichaos.Reze.desktop").write_text(
             (HERE / "files/dev.agichaos.Reze.desktop").read_text().replace("@EXEC@", "reze").replace("@TRYEXEC@", "reze"))
-        (share / "applications/dev.supermd.SuperMD.desktop").write_text(
-            (HERE / "files/dev.supermd.SuperMD.desktop").read_text().replace("@EXEC@", "reze").replace("@TRYEXEC@", "reze"))
         (share / "mime/packages").mkdir(parents=True)
         shutil.copy2(HERE / "files/dev.agichaos.Reze.xml", share / "mime/packages")
         (share / "icons/hicolor/48x48/apps").mkdir(parents=True)
@@ -352,8 +329,8 @@ class InstallerHome(unittest.TestCase):
         tools.mkdir()
         (tools / "xdg-mime").write_text("#!/bin/sh\nexit 0\n")  # keep the real one out of the test
         (tools / "xdg-mime").chmod(0o755)
-        self.env = {"HOME": str(self.home), "PATH": f"{tools}:/usr/bin:/bin", "SUPERMD_TEST_RELEASE_KEY": public,
-                    "SUPERMD_TEST_SYSTEM_ROOT": str(self.system), "LC_ALL": "C"}
+        self.env = {"HOME": str(self.home), "PATH": f"{tools}:/usr/bin:/bin", "REZE_TEST_RELEASE_KEY": public,
+                    "REZE_TEST_SYSTEM_ROOT": str(self.system), "LC_ALL": "C"}
 
     def install(self, *args, **env):
         result = subprocess.run(["sh", str(HERE / "install.sh"), "--from", str(self.root / "release"), "--no-agents", *args],
@@ -373,11 +350,11 @@ class InstallerHome(unittest.TestCase):
     def test_check_needs_only_a_new_enough_glibc(self):
         # Ubuntu 22.04, Debian 12 and RHEL 9 included.
         for libc in ("2.31", "2.34", "2.35", "2.36", "2.39"):
-            self.assertTrue(self.check(SUPERMD_TEST_GLIBC_VERSION=libc).startswith("package:"), libc)
-        self.assertIn("glibc 2.28 is older than 2.31", self.check(SUPERMD_TEST_GLIBC_VERSION="2.28"))
+            self.assertTrue(self.check(REZE_TEST_GLIBC_VERSION=libc).startswith("package:"), libc)
+        self.assertIn("glibc 2.28 is older than 2.31", self.check(REZE_TEST_GLIBC_VERSION="2.28"))
 
     def test_a_foreign_launcher_link_is_moved_aside_not_written_through(self):
-        other = self.root / "qt/super-md"
+        other = self.root / "qt/reze"
         other.parent.mkdir()
         other.write_text("#!/bin/sh\nexec qt-app\n")
         self.bin.mkdir(parents=True)
@@ -400,45 +377,6 @@ class InstallerHome(unittest.TestCase):
         launcher.write_text("#!/bin/sh\nexec qt-app\n")
         self.assertIn("did not write it", self.install("--uninstall"))
         self.assertTrue(launcher.exists())
-
-    def test_a_super_md_appimage_install_becomes_reze(self):
-        # What the Super MD installer left in ~/.local before the rename.
-        old_lib = self.home / ".local/lib/super-md"
-        old_lib.mkdir(parents=True)
-        (old_lib / "Super-MD.AppImage").write_text("old")
-        self.bin.mkdir(parents=True)
-        (self.bin / "super-md").write_text(f"#!/bin/sh\n# Installed by the Super MD installer; runs the AppImage.\nexec {old_lib}/Super-MD.AppImage\n")
-        (self.data / "applications").mkdir(parents=True)
-        (self.data / "applications/dev.supermd.SuperMD.desktop").write_text(
-            f"[Desktop Entry]\nType=Application\nName=Super MD\nExec={self.bin}/super-md %F\nX-SuperMD-Source={old_lib}/Super-MD.AppImage\n")
-        (self.data / "super-md/agent-runtime").mkdir(parents=True)
-        (self.data / "super-md/agent-runtime/marker").write_text("runtime")
-        config = self.home / ".config/super-md"
-        config.mkdir(parents=True)
-        (config / "native-gtk.ini").write_text("[Session]\n")
-        self.install()
-        # Settings and data moved, old paths still lead there.
-        self.assertEqual((self.home / ".config/reze/native-gtk.ini").read_text(), "[Session]\n")
-        self.assertEqual(os.readlink(self.home / ".config/super-md"), "reze")
-        self.assertEqual((self.data / "reze/agent-runtime/marker").read_text(), "runtime")
-        self.assertEqual(os.readlink(self.data / "super-md"), "reze")
-        # The new launcher, and the old command kept as the same launcher.
-        for name in ("reze", "super-md"):
-            text = (self.bin / name).read_text()
-            self.assertIn("# Installed by the Reze installer", text)
-            self.assertIn(".local/lib/reze/Reze.AppImage", text)
-        self.assertFalse(old_lib.exists())
-        self.assertTrue((self.home / ".local/lib/reze/Reze.AppImage").exists())
-        alias = (self.data / "applications/dev.supermd.SuperMD.desktop").read_text()
-        self.assertIn("NoDisplay=true", alias)
-        self.assertIn(f"TryExec={self.bin}/reze", alias)
-        self.assertIn(f"TryExec={self.bin}/reze", (self.data / "applications/dev.agichaos.Reze.desktop").read_text())
-        # Uninstalling removes both commands and both entries, keeps the data.
-        self.install("--uninstall")
-        for path in (self.bin / "reze", self.bin / "super-md", self.data / "applications/dev.supermd.SuperMD.desktop",
-                     self.data / "applications/dev.agichaos.Reze.desktop"):
-            self.assertFalse(path.exists(), path)
-        self.assertEqual((self.home / ".config/reze/native-gtk.ini").read_text(), "[Session]\n")
 
     def test_a_user_install_shadowing_the_package_is_moved_aside(self):
         self.install()

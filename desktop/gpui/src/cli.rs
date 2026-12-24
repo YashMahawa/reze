@@ -1,6 +1,6 @@
 //! `reze`'s commands, which open no window: the offline engine, and the agent
 //! tools and MCP server AI agents start. The 0.8 packages' commands of the same names (a
-//! Python agent and `smd-engine`) are what agent settings, scripts and the
+//! Python agent and `reze-engine`) are what agent settings, scripts and the
 //! website still say.
 
 use std::ffi::OsString;
@@ -97,7 +97,7 @@ pub fn run() -> Option<i32> {
             0
         }
         Command::Desktop(args) => crate::launcher::command(&args),
-        Command::Engine(args) => failed("reze engine", smd_core::engine_cli::run(args)),
+        Command::Engine(args) => failed("reze engine", reze_core::engine_cli::run(args)),
         Command::RemoveUserInstall => crate::launcher::remove_user_install(),
         Command::Agent(args) => crate::agent_cli::run(&args),
         Command::Mcp(args) => crate::agent_cli::mcp(&args),

@@ -155,7 +155,7 @@
     <string name="navigate_up">Navigate up</string>
     <string name="create_in_folder">Create in folder</string>
     <string name="new_md_note_menu">New Markdown note (.md)</string>
-    <string name="new_smd_note_menu">New portable note (.reze)</string>
+    <string name="new_reze_note_menu">New portable note (.reze)</string>
     <string name="new_subfolder">New subfolder</string>
     <string name="close_folder">Close folder</string>
     <string name="up_to">Up to %1$s</string>
@@ -216,13 +216,13 @@
     <string name="export_your_note">Export your note</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Portable Reze</string>
+    <string name="format_reze">Portable Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Vector equations, plots and real pagination. Typeset locally on this device.</string>
     <string name="export_zip_description">Obsidian-ready Markdown and images in one ZIP. Sliders become static figures; diagrams and charts become linked SVG images.</string>
     <string name="export_md_description">SVGs and diagram sources are embedded in the Markdown. Images and GIFs keep readable relative filenames.</string>
-    <string name="export_smd_title">Your Markdown and images in one editable file.</string>
-    <string name="export_smd_description">Reopen it in Reze to edit, drop in images, or select an image to replace or remove it. Source mode shows Markdown, never image bytes.</string>
+    <string name="export_reze_title">Your Markdown and images in one editable file.</string>
+    <string name="export_reze_description">Reopen it in Reze to edit, drop in images, or select an image to replace or remove it. Source mode shows Markdown, never image bytes.</string>
     <string name="saves_to_downloads">Saves directly to Downloads/Reze.</string>
     <string name="saves_to_folder">Saves directly to your configured note folder.</string>
     <string name="prepare_share">Prepare &amp; share</string>

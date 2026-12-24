@@ -1,6 +1,6 @@
 //! Quick switcher (Ctrl/Cmd+P): jump to any note by name, or type `>` for
 //! commands, as the GTK build's (`linux-gtk/src/quick_switcher.rs`). The
-//! ranking and the folder walk are smd-document's, shared by every desktop.
+//! ranking and the folder walk are reze-document's, shared by every desktop.
 
 use crate::a11y::Named;
 use crate::i18n::UiLayout;
@@ -11,7 +11,7 @@ use gpui::{
     div, prelude::*, px, svg, Animation, AnimationExt, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
     Focusable, FontWeight, IntoElement, MouseButton, ScrollHandle, SharedString, Subscription, Window,
 };
-use smd_document::switcher::{rank, walk_with, Candidate, MAX_RESULTS};
+use reze_document::switcher::{rank, walk_with, Candidate, MAX_RESULTS};
 
 use crate::motion;
 use crate::palette::Palette;

@@ -37,7 +37,7 @@ fn asset_input(path: &str, what: &str) -> Result<String> {
     let path = store::expand(path);
     let meta = fs::symlink_metadata(&path).ok().filter(|meta| meta.is_file())
         .ok_or_else(|| usage(format!("{what} must be a regular local file")))?;
-    if smd_portable::asset_mime(&format!("x.{}", store::extension(&path))).is_none() {
+    if reze_portable::asset_mime(&format!("x.{}", store::extension(&path))).is_none() {
         return Err(usage(format!("{what} must be PNG, JPEG, SVG, GIF, WebP, or AVIF")));
     }
     if meta.len() == 0 || meta.len() > 25 * 1024 * 1024 {
@@ -87,8 +87,8 @@ const ASSETS: [(&str, &str); 6] = [("image/png", "png"), ("image/jpeg", "jpg"), 
 fn create_format(args: &Args) -> Result<Option<&str>> {
     match args.value("--format") {
         None => Ok(None),
-        Some(format @ ("md" | "reze" | "smd")) => Ok(Some(format)),
-        Some(_) => Err(usage("argument --format: choose from md, reze, smd")),
+        Some(format @ ("md" | "reze")) => Ok(Some(format)),
+        Some(_) => Err(usage("argument --format: choose from md, reze")),
     }
 }
 
@@ -226,8 +226,8 @@ pub fn run(words: &[String]) -> Result<Value> {
         "open" => live.document(None, "open_document", params(json!({"filename": at[0], "background": flag("--background")})))?,
         "export" => {
             let format = at[1].as_str();
-            if !matches!(format, "pdf" | "reze" | "smd" | "md" | "mdzip") {
-                return Err(usage("argument format: choose from pdf, reze, smd, md, mdzip"));
+            if !matches!(format, "pdf" | "reze" | "md" | "mdzip") {
+                return Err(usage("argument format: choose from pdf, reze, md, mdzip"));
             }
             let text = match (args.value("--options-json"), args.value("--options-file")) {
                 (Some(_), Some(_)) => return Err(usage("Provide only one of --options-json or --options-file")),

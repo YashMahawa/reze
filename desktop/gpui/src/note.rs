@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use smd_portable::Note;
+use reze_portable::Note;
 
 /// What a note was stored as, so saving keeps its format.
 pub enum Container {
@@ -15,7 +15,7 @@ impl Container {
     /// A new portable note (gzip JSON, as Reze saves `.reze`), no pictures yet.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn portable() -> Self {
-        let document = smd_portable::PortableDocument::new(String::new(), Default::default());
+        let document = reze_portable::PortableDocument::new(String::new(), Default::default());
         Self::Portable { note: Note::Portable { document, compressed: true } }
     }
 }
@@ -27,7 +27,7 @@ impl Clone for Container {
             Self::Markdown { bom } => Self::Markdown { bom: *bom },
             Self::Portable { note } => {
                 let Note::Portable { document, compressed } = note else { unreachable!() };
-                let mut copy = smd_portable::PortableDocument::new(document.markdown.clone(), document.assets.clone());
+                let mut copy = reze_portable::PortableDocument::new(document.markdown.clone(), document.assets.clone());
                 copy.format = document.format.clone();
                 copy.version = document.version;
                 Self::Portable { note: Note::Portable { document: copy, compressed: *compressed } }
@@ -51,15 +51,15 @@ pub fn save_as(path: &Path, from: Option<&Path>, container: Option<&Container>, 
     if portable {
         let compressed = !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fmd"));
         let assets = held.map(|document| document.assets.clone()).unwrap_or_default();
-        let packed = smd_core::portable::pack_into(text, assets, |source| {
-            Ok(from.and_then(|folder| smd_core::portable::local_image(folder, source).ok()))
+        let packed = reze_core::portable::pack_into(text, assets, |source| {
+            Ok(from.and_then(|folder| reze_core::portable::local_image(folder, source).ok()))
         })?;
         let text = packed.markdown.clone();
         return Ok((Container::Portable { note: Note::Portable { document: packed, compressed } }, text));
     }
     if let Some(document) = held {
         let folder = path.parent().unwrap_or(Path::new("."));
-        smd_core::portable::write_assets(folder, &document.assets)?;
+        reze_core::portable::write_assets(folder, &document.assets)?;
         return Ok((Container::Markdown { bom: false }, text.to_owned()));
     }
     let bom = matches!(container, Some(Container::Markdown { bom: true }));
@@ -161,7 +161,7 @@ fn encode(container: &Container, text: &str) -> anyhow::Result<Vec<u8>> {
             let Note::Portable { document, compressed } = note else { unreachable!() };
             // A copy with these words: the note's own is shared with the
             // view, and this runs off the UI thread.
-            let document = smd_portable::PortableDocument {
+            let document = reze_portable::PortableDocument {
                 format: document.format.clone(),
                 version: document.version,
                 markdown: text.to_owned(),
@@ -271,7 +271,7 @@ mod save_as_tests {
     const SVG: &[u8] = b"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>";
 
     fn data() -> String {
-        smd_portable::asset_data("assets/p.svg", SVG).unwrap()
+        reze_portable::asset_data("assets/p.svg", SVG).unwrap()
     }
 
     #[test]
@@ -294,7 +294,7 @@ mod save_as_tests {
     #[test]
     fn a_portable_note_saved_as_markdown_writes_its_pictures_beside_it() {
         let dir = tempfile::tempdir().unwrap();
-        let document = smd_portable::PortableDocument::new("![p](assets/p.svg)".into(), [("assets/p.svg".to_owned(), data())].into());
+        let document = reze_portable::PortableDocument::new("![p](assets/p.svg)".into(), [("assets/p.svg".to_owned(), data())].into());
         let container = Container::Portable { note: Note::Portable { document, compressed: true } };
         let target = dir.path().join("note.md");
         let (saved, text) = save_as(&target, None, Some(&container), "![p](assets/p.svg)").unwrap();

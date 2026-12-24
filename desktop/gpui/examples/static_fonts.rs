@@ -56,7 +56,7 @@ fn main() -> Result<()> {
             .context("Pass an output directory")?,
     );
     fs::create_dir_all(&out)?;
-    let fonts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../smd-core/fonts");
+    let fonts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reze-core/fonts");
     for family in ["Manrope", "JetBrains Mono"] {
         let stem = family.replace(' ', "");
         let bytes = fs::read(fonts.join(format!("{stem}.ttf")))?;

@@ -12,7 +12,7 @@ from PIL import Image
 
 def build(source, output):
     root=Path(__file__).resolve().parent.parent
-    theme=json.loads((root/'public/themes/study-desk.supermd-theme.json').read_text())
+    theme=json.loads((root/'public/themes/study-desk.reze-theme.json').read_text())
     palettes=json.loads((root/'scripts/lazy-cat-palette.json').read_text())
     image=Image.open(source).convert('RGBA')
     if image.getchannel('A').getextrema()[0]!=0:raise ValueError('Expected transparent artwork')
@@ -27,7 +27,7 @@ def build(source, output):
         variant['artwork']={area:{'image':'asset:cats','fit':'cover','opacity':opacity} for area,opacity in [('reader',.06 if mode=='light' else .05),('sidebar',.045 if mode=='light' else .035),('toolbar',.03 if mode=='light' else .025)]}
     output.mkdir(parents=True,exist_ok=True)
     (output/'lazy-sunday-cats.webp').write_bytes(data.getvalue())
-    target=output/'lazy-sunday-cats.supermd-theme.json'
+    target=output/'lazy-sunday-cats.reze-theme.json'
     target.write_text(json.dumps(theme,indent=2)+'\n',encoding='utf-8')
     print(json.dumps({'theme':str(target),'artBytes':len(data.getvalue()),'size':image.size}))
 

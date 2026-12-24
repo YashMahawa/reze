@@ -139,7 +139,7 @@ fn rows<'a>(nodes: &'a [Node], query: &str, open: &dyn Fn(&Path) -> bool, depth:
             if !filtering {
                 return Some((0, node, Vec::new()));
             }
-            let (score, letters) = smd_document::switcher::match_name(&node.name, query)?;
+            let (score, letters) = reze_document::switcher::match_name(&node.name, query)?;
             Some((score, node, letters))
         })
         .collect();

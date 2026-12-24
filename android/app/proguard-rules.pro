@@ -1,2 +1,2 @@
--keep class dev.supermd.studio.PdfEngine { *; }
+-keep class dev.agichaos.reze.PdfEngine { *; }
 -dontwarn org.bouncycastle.**

@@ -1,5 +1,5 @@
 //! Reze on GPUI: one desktop app for macOS, Linux and Windows,
-//! drawn on the GPU, on the shared Rust document engine (`smd-core`).
+//! drawn on the GPU, on the shared Rust document engine (`reze-core`).
 //!
 //! Comments that name `linux-gtk/…` or `macos-native/…` point at the 0.8
 //! apps, whose sources are at the tag `v0.8.0-beta.3`.
@@ -12,7 +12,7 @@ mod agent_cli;
 mod agent_clients;
 mod agents;
 mod agents_page;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod app_dirs;
 mod app_pages;
 mod chart_controls;
@@ -138,7 +138,7 @@ mod properties;
 mod closed_tabs;
 // Wide-equation breaking, SVG theming and the folder walker.
 mod math_break;
-use smd_document::svg_theme;
+use reze_document::svg_theme;
 #[allow(dead_code)]
 mod workspace_tree;
 
@@ -248,8 +248,7 @@ pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate:
 }
 
 fn main() {
-    // Super MD's settings folders become Reze's before anything reads them.
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     app_dirs::migrate();
     // Before any thread starts (GTK's main does the same first).
     memory::tune_allocator();

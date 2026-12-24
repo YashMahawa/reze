@@ -31,7 +31,7 @@ def install_mac():
 # Ed25519 release key (DER, base64), as packaging/linux/install.sh: it signs
 # SHA256SUMS-linux, which lists the AppImage's SHA-256.
 RELEASE_KEY='MCowBQYDK2VwAyEAn4frX4LdcGGQSjIpP+IJx2Xg0laH3xsrY9a502/dlTw='
-APPIMAGE=re.compile(r'(?:Reze|Super-MD)-[0-9][0-9A-Za-z.+~-]*-x86_64\.AppImage')
+APPIMAGE=re.compile(r'Reze-[0-9][0-9A-Za-z.+~-]*-x86_64\.AppImage')
 def fetch(url):
     return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Reze-CLI-installer'}),timeout=60)
 def pick_appimage(sums_text):

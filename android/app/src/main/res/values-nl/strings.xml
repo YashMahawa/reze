@@ -137,7 +137,7 @@
     <string name="navigate_up">Omhoog</string>
     <string name="create_in_folder">Maken in map</string>
     <string name="new_md_note_menu">Nieuwe Markdown-notitie (.md)</string>
-    <string name="new_smd_note_menu">Nieuwe draagbare notitie (.reze)</string>
+    <string name="new_reze_note_menu">Nieuwe draagbare notitie (.reze)</string>
     <string name="new_subfolder">Nieuwe submap</string>
     <string name="close_folder">Map sluiten</string>
     <string name="up_to">Omhoog naar %1$s</string>
@@ -190,13 +190,13 @@
     <string name="export_your_note">Exporteer je notitie</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Draagbare Reze</string>
+    <string name="format_reze">Draagbare Reze</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Vectorvergelijkingen, grafieken en echte paginering. Lokaal gezet op dit apparaat.</string>
     <string name="export_zip_description">Markdown voor Obsidian en afbeeldingen in één ZIP. Schuifregelaars worden statische figuren; diagrammen en grafieken worden gekoppelde SVG-afbeeldingen.</string>
     <string name="export_md_description">SVG\'s en diagrambronnen worden in de Markdown ingesloten. Afbeeldingen en GIF\'s houden leesbare relatieve bestandsnamen.</string>
-    <string name="export_smd_title">Je Markdown en afbeeldingen in één bewerkbaar bestand.</string>
-    <string name="export_smd_description">Open het opnieuw in Reze om te bewerken, afbeeldingen toe te voegen of een afbeelding te kiezen om te vervangen of te verwijderen. De bronmodus toont Markdown, nooit afbeeldingsbytes.</string>
+    <string name="export_reze_title">Je Markdown en afbeeldingen in één bewerkbaar bestand.</string>
+    <string name="export_reze_description">Open het opnieuw in Reze om te bewerken, afbeeldingen toe te voegen of een afbeelding te kiezen om te vervangen of te verwijderen. De bronmodus toont Markdown, nooit afbeeldingsbytes.</string>
     <string name="saves_to_downloads">Slaat direct op in Downloads/Reze.</string>
     <string name="saves_to_folder">Slaat direct op in je ingestelde notitiemap.</string>
     <string name="prepare_share">Voorbereiden en delen</string>

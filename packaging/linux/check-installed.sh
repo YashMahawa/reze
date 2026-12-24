@@ -7,19 +7,16 @@ lib=/usr/lib/reze
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 reze --version
-# Super MD's command name stays as an alias.
-test "$(super-md --version)" = "$(reze --version)" || fail "super-md alias missing"
 kind=$(cat "$lib/install-kind")
 case "$kind" in deb|rpm|arch|pacman) echo "install-kind: $kind" ;; *) fail "install-kind is $kind" ;; esac
 if ldd "$lib/bin/reze" | grep 'not found'; then fail "missing shared libraries"; fi
 for file in /usr/share/applications/dev.agichaos.Reze.desktop /usr/share/mime/packages/dev.agichaos.Reze.xml \
-    /usr/share/metainfo/dev.agichaos.Reze.metainfo.xml /usr/share/icons/hicolor/scalable/apps/dev.agichaos.Reze.svg \
-    /usr/share/applications/dev.supermd.SuperMD.desktop; do
+    /usr/share/metainfo/dev.agichaos.Reze.metainfo.xml /usr/share/icons/hicolor/scalable/apps/dev.agichaos.Reze.svg; do
     test -f "$file" || fail "$file missing"
 done
 if [ -f /usr/share/mime/mime.cache ]; then
     grep -q 'vnd.reze' /usr/share/mime/globs2 || fail ".reze MIME type not registered"
-    grep -q 'vnd.supermd.smd' /usr/share/mime/globs2 || fail ".smd MIME type not registered"
+    grep -q 'vnd.reze.smd' /usr/share/mime/globs2 || fail ".smd MIME type not registered"
 fi
 HOME=$(mktemp -d "${RUNNER_TEMP:-/var/tmp}/home.XXXXXX")
 export HOME

@@ -271,7 +271,7 @@ impl Layer {
 #[test]
 fn cats_share_one_bitmap_and_stay_in_bounds() {
     let theme: Value = serde_json::from_str(include_str!(
-        "../../../public/themes/lazy-sunday-cats.supermd-theme.json"
+        "../../../public/themes/lazy-sunday-cats.reze-theme.json"
     ))
     .unwrap();
     let value = serde_json::json!({"theme":theme});

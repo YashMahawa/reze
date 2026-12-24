@@ -25,10 +25,10 @@ gpui-material-components = "0.7.0"
 gpui-material-foundation = "0.7.0"
 gpui-material-theme = { version = "0.7.0", features = ["dynamic-color"] }
 gpui-base = "1.0.0"
-reze-services = { path = "../../smd-core/services" }
-smd-document = { path = "../../smd-core/document", features = ["mermaid", "visuals"] }
-smd-core = { path = "../../smd-core" }
-smd-portable = { path = "../../smd-core/portable" }
+reze-services = { path = "../../reze-core/services" }
+reze-document = { path = "../../reze-core/document", features = ["mermaid", "visuals"] }
+reze-core = { path = "../../reze-core" }
+reze-portable = { path = "../../reze-core/portable" }
 anyhow = "1"
 base64 = "0.22"
 regex = "1"
@@ -96,7 +96,7 @@ debug = 0
 
 # Code the process touches is memory it holds, so size counts here too:
 # whole-program LTO, and the PDF/formula engine built for size as the engine
-# GTK ships is (`smd-core`'s own release profile).
+# GTK ships is (`reze-core`'s own release profile).
 [profile.release]
 lto = "fat"
 codegen-units = 1

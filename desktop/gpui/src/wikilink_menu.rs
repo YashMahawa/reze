@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{Context, Task};
-use smd_document::editing::{fuzzy_score, note_key};
+use reze_document::editing::{fuzzy_score, note_key};
 
 use crate::note_view::{NoteEvent, NoteView};
 use crate::slash_menu::{Choice, Row};
@@ -104,7 +104,7 @@ pub fn empty_text(query: &str, loading: bool) -> &'static str {
 
 /// A note's headings, as their text reads (GTK's `headings_of`).
 pub fn headings_in(markdown: &str) -> Vec<String> {
-    smd_document::rich_presentation(markdown)
+    reze_document::rich_presentation(markdown)
         .into_iter()
         .filter(|block| block.heading_source.is_some())
         .map(|block| block.runs.iter().map(|run| run.text.as_str()).collect::<String>())
@@ -115,9 +115,9 @@ pub fn headings_in(markdown: &str) -> Vec<String> {
 fn headings_of(path: &Path) -> Vec<String> {
     let Ok(bytes) = std::fs::read(path) else { return Vec::new() };
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    match smd_portable::Note::decode(bytes, extension) {
-        Ok(smd_portable::Note::Markdown { text, .. }) => headings_in(&text),
-        Ok(smd_portable::Note::Portable { document, .. }) => headings_in(&document.markdown),
+    match reze_portable::Note::decode(bytes, extension) {
+        Ok(reze_portable::Note::Markdown { text, .. }) => headings_in(&text),
+        Ok(reze_portable::Note::Portable { document, .. }) => headings_in(&document.markdown),
         Err(_) => Vec::new(),
     }
 }
@@ -148,7 +148,7 @@ impl NoteView {
             let notes = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut notes: Vec<String> = smd_document::switcher::walk_with(&root, crate::switcher::is_note, |_| {})
+                    let mut notes: Vec<String> = reze_document::switcher::walk_with(&root, crate::switcher::is_note, |_| {})
                         .iter()
                         .filter_map(|path| relative(path, &root))
                         .collect();

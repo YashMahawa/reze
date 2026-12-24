@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use smd_document::reading_place::ReadingPlace;
+use reze_document::reading_place::ReadingPlace;
 
 const FILE: &str = "native-gtk-positions.json";
 /// GTK's `POSITION_LIMIT`.

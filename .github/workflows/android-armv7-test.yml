@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      SUPERMD_ABIS: armeabi-v7a
+      REZE_ABIS: armeabi-v7a
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,7 +46,7 @@ jobs:
           targets: armv7-linux-androideabi
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: ./smd-core -> target
+          workspaces: ./reze-core -> target
           shared-key: android-armv7
       - run: npm ci
       - name: Configure distribution signing when the keystore is available
@@ -54,19 +54,19 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/supermd-distribution.jks"
-            echo "SUPERMD_KEYSTORE=$RUNNER_TEMP/supermd-distribution.jks" >> "$GITHUB_ENV"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/reze-distribution.jks"
+            echo "REZE_KEYSTORE=$RUNNER_TEMP/reze-distribution.jks" >> "$GITHUB_ENV"
           fi
       - name: Unit tests, lint and the release variant
         env:
-          SUPERMD_GRADLE_BUILD_CACHE: 'false'
-          SUPERMD_PYTHON: '3.11'
-          SUPERMD_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          SUPERMD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          SUPERMD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REZE_GRADLE_BUILD_CACHE: 'false'
+          REZE_PYTHON: '3.11'
+          REZE_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          REZE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          REZE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          export SUPERMD_BUILD_PYTHON="$(command -v python)"
-          export SUPERMD_BUILD_CPUS="$(awk '/Cpus_allowed_list/ {print $2}' /proc/self/status)"
+          export REZE_BUILD_PYTHON="$(command -v python)"
+          export REZE_BUILD_CPUS="$(awk '/Cpus_allowed_list/ {print $2}' /proc/self/status)"
           npm run android:release
           ls -la android/app/build/outputs/apk/release/
       - name: Keep the armeabi-v7a test APK for a day

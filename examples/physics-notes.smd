@@ -22,7 +22,7 @@ $$
 
 ## Explore
 
-```smd-chart
+```reze-chart
 {
   "title": "Two normal modes",
   "x": { "min": 0, "max": 12.56, "label": "time" },

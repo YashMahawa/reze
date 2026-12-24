@@ -44,7 +44,7 @@ const probe = async (base: string, w: Workspace) => (await fetch(connector(base,
 
 async function connectDevice(host: string, w: Workspace): Promise<WebSocket> {
   const ws = new WebSocket("ws://" + host + "/device?groupId=" + w.groupId + "&deviceId=" + w.deviceId, {
-    headers: { authorization: "Bearer " + w.deviceKey, "x-supermd-connector-hash": w.connectorHash },
+    headers: { authorization: "Bearer " + w.deviceKey, "x-reze-connector-hash": w.connectorHash },
   });
   const [raw] = await once(ws, "message");
   assert.equal(JSON.parse(String(raw)).type, "registered");

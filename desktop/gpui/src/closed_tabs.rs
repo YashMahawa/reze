@@ -1,10 +1,10 @@
 //! "Reopen closed tab" (⇧⌘T): the notes closed in this run, across the
-//! app's windows, kept by the shared `smd_document::switcher::ClosedTabs`.
+//! app's windows, kept by the shared `reze_document::switcher::ClosedTabs`.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use smd_document::switcher::ClosedTabs;
+use reze_document::switcher::ClosedTabs;
 
 thread_local! {
     static CLOSED: RefCell<ClosedTabs> = RefCell::new(ClosedTabs::default());

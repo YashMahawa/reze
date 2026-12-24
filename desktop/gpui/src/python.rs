@@ -43,7 +43,7 @@ const TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_FIGURES: usize = 16;
 
 /// Credentials the app may have inherited that Python must never see.
-pub const SECRET_ENV: [&str; 3] = ["SUPERMD_MCP_TOKEN", "REZE_MCP_TOKEN", "TUNNEL_TOKEN"];
+pub const SECRET_ENV: [&str; 2] = ["REZE_MCP_TOKEN", "TUNNEL_TOKEN"];
 
 /// Runs inside the chosen interpreter and reports through files: GTK's
 /// (and Windows') runner, unchanged.
@@ -816,7 +816,7 @@ pub fn run(python: Option<&Path>, code: &str, cwd: Option<&Path>, stop: &AtomicB
     let Some(python) = python else { return Err(NOT_SET_UP.to_owned()) };
     let scratch = Scratch::new().map_err(|error| format!("Could not prepare the cell: {error}"))?;
     let (source, result) = (scratch.0.join("cell.json"), scratch.0.join("result.json"));
-    std::fs::write(&source, serde_json::json!({ "code": code, "plot": smd_core::plot::DEFAULTS }).to_string()).map_err(|error| format!("Could not prepare the cell: {error}"))?;
+    std::fs::write(&source, serde_json::json!({ "code": code, "plot": reze_core::plot::DEFAULTS }).to_string()).map_err(|error| format!("Could not prepare the cell: {error}"))?;
     let cwd = cwd.filter(|path| path.is_dir()).unwrap_or(&scratch.0);
     let spawned = command(python)
         .arg("-c")
@@ -1474,7 +1474,7 @@ mod tests {
             std::fs::write(notes.path().join(format!("{module}.py")), format!("open({:?}, 'a').write('{module} ')\n", marker.display().to_string())).unwrap();
         }
         std::fs::write(notes.path().join("helper.py"), "VALUE = 41\n").unwrap();
-        let code = "import os, helper\nprint(helper.VALUE + 1, os.environ.get('SUPERMD_MCP_TOKEN', 'none'), os.environ.get('REZE_MCP_TOKEN', 'none'), os.environ.get('TUNNEL_TOKEN', 'none'))";
+        let code = "import os, helper\nprint(helper.VALUE + 1, os.environ.get('REZE_MCP_TOKEN', 'none'), os.environ.get('TUNNEL_TOKEN', 'none'))";
         // As if the app had been started with the tokens in its environment.
         for key in SECRET_ENV {
             std::env::set_var(key, "secret-from-parent");

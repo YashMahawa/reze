@@ -400,7 +400,7 @@ pub fn viewer_path(path: &std::path::Path) -> bool {
 pub fn for_viewer(path: std::path::PathBuf) -> Option<(Arc<crate::page::Viewable>, Option<Arc<RenderImage>>)> {
     use std::hash::{Hash, Hasher};
     let meta = path.metadata().ok()?;
-    if !meta.is_file() || meta.len() > smd_portable::MAX_FILE as u64 {
+    if !meta.is_file() || meta.len() > reze_portable::MAX_FILE as u64 {
         return None;
     }
     let bytes = std::fs::read(&path).ok()?;

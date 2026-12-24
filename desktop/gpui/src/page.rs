@@ -9,7 +9,7 @@ use std::ops::Range;
 use gpui::{point, px, size, App, Bounds, Hsla, Pixels, Point, SharedString, Window};
 
 use crate::richtext::{self, BoxContent, Layout, Paragraph};
-use smd_document::table_layout::{table_column_widths, ColumnMeasure};
+use reze_document::table_layout::{table_column_widths, ColumnMeasure};
 
 #[derive(Clone)]
 pub enum CardKind {
@@ -25,7 +25,7 @@ pub enum CardKind {
     /// The box a drawing (a diagram, tree, chart or SVG) stands in: a step
     /// card's surface and edge.
     Diagram { fill: Hsla, border: Hsla },
-    /// A step deck (`smd-steps`) slide card.
+    /// A step deck (`reze-steps`) slide card.
     StepDeck { fill: Hsla, border: Hsla },
 }
 

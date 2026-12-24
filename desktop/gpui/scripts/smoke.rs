@@ -140,7 +140,7 @@ fn main() -> io::Result<()> {
             command
                 .env("HOME", &home)
                 .env("XDG_CONFIG_HOME", home.join(".config"))
-                .env("SUPERMD_ENGINE_PATH", engine);
+                .env("REZE_ENGINE_PATH", engine);
         } else {
             fs::write(
                 config.join("native-gtk-theme.json"),

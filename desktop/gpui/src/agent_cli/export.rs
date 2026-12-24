@@ -2,7 +2,7 @@
 //! engine built into `reze`. Outputs are new files inside the roots.
 
 use serde_json::{json, Value};
-use smd_core::PdfOptions;
+use reze_core::PdfOptions;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -60,7 +60,7 @@ fn remote(source: &str) -> bool {
 /// note's folder, never hidden or through a link.
 fn local_picture(note_dir: &Path, source: &str) -> Result<PathBuf> {
     let local = source.split(['#', '?']).next().unwrap_or("");
-    let relative = smd_document::links::percent_decode(local).ok_or_else(|| bad("Image path is not valid"))?;
+    let relative = reze_document::links::percent_decode(local).ok_or_else(|| bad("Image path is not valid"))?;
     let path = Path::new(&relative);
     if relative.is_empty() || path.is_absolute() || relative.starts_with(['/', '\\']) || relative.as_bytes().get(1) == Some(&b':') {
         return Err(bad("Image path must be relative to its note"));
@@ -86,9 +86,9 @@ fn note_dir(source: &Path) -> Result<PathBuf> {
 /// The local pictures of a note, checked before anything reads them.
 fn check_local_images(note: &Path, markdown: &str, embedded: &std::collections::BTreeMap<String, String>) -> Result<()> {
     let folder = note_dir(note)?;
-    for source in smd_core::image_sources(markdown) {
+    for source in reze_core::image_sources(markdown) {
         if embedded.contains_key(&source) || source.starts_with("data:") || source.contains("://")
-            || source.starts_with("//") || smd_core::is_note_target(&source)
+            || source.starts_with("//") || reze_core::is_note_target(&source)
         {
             continue;
         }
@@ -134,25 +134,25 @@ pub fn portable(store: &Store, source: &str, output: &str) -> Result<Value> {
 pub fn portable_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf) -> Result<Value> {
     check_local_images(&source, &entry.text, &entry.assets)?;
     let folder = note_dir(&source)?;
-    let unresolved = smd_core::image_sources(&entry.text).into_iter()
-        .any(|s| !entry.assets.contains_key(&s) && !s.starts_with("data:") && !smd_core::is_note_target(&s));
+    let unresolved = reze_core::image_sources(&entry.text).into_iter()
+        .any(|s| !entry.assets.contains_key(&s) && !s.starts_with("data:") && !reze_core::is_note_target(&s));
     let document = if unresolved {
-        let packed = smd_core::portable::pack_into(&entry.text, entry.assets, |picture| {
-            if smd_core::is_note_target(picture) {
+        let packed = reze_core::portable::pack_into(&entry.text, entry.assets, |picture| {
+            if reze_core::is_note_target(picture) {
                 return Ok(None);
             }
             if remote(picture) || picture.contains("://") {
                 anyhow::bail!("Remote image requires explicit download in the app: {picture}");
             }
-            smd_core::portable::local_image(&folder, picture).map(Some)
+            reze_core::portable::local_image(&folder, picture).map(Some)
         })
         .map_err(|error| bad(format!("{error:#}")))?;
         packed
     } else {
-        smd_portable::PortableDocument::new(entry.text, entry.assets)
+        reze_portable::PortableDocument::new(entry.text, entry.assets)
     };
     let data = document.encode_compressed().map_err(|error| bad(error.to_string()))?;
-    let mut result = published(store, &target, &data, smd_portable::MAX_FILE)?;
+    let mut result = published(store, &target, &data, reze_portable::MAX_FILE)?;
     result.insert("source".into(), store.display(&source).into());
     result.insert("format".into(), "reze".into());
     result.insert("assets".into(), document.assets.len().into());
@@ -182,12 +182,12 @@ pub fn markdown_entry(store: &Store, source: PathBuf, entry: Entry, target: Path
         let folder = target.parent().ok_or_else(|| bad("Invalid output path"))?;
         for (name, data) in &entry.assets {
             let shown: String = name.chars().take(160).collect();
-            if !smd_portable::asset_name(name) {
+            if !reze_portable::asset_name(name) {
                 return Err(bad(format!("Unsafe portable asset name: {shown:?}")));
             }
-            let (mime, mut payload) = smd_portable::image_bytes(data).map_err(|error| bad(error.to_string()))?;
+            let (mime, mut payload) = reze_portable::image_bytes(data).map_err(|error| bad(error.to_string()))?;
             if mime == "image/svg+xml" {
-                payload = smd_portable::inert_svg_bytes(&payload)
+                payload = reze_portable::inert_svg_bytes(&payload)
                     .ok_or_else(|| bad(format!("This SVG is not a self-contained image: {shown:?}")))?;
             }
             let path = folder.join(name);
@@ -235,26 +235,26 @@ pub fn obsidian_entry(store: &Store, source: PathBuf, entry: Entry, target: Path
     let folder = note_dir(&source)?;
     let resolve = |picture: &str| -> Option<(String, Vec<u8>)> {
         if let Some(data) = entry.assets.get(picture).map(String::as_str).or(picture.starts_with("data:").then_some(picture)) {
-            return smd_portable::image_bytes(data).ok().map(|(mime, bytes)| (mime.to_owned(), bytes));
+            return reze_portable::image_bytes(data).ok().map(|(mime, bytes)| (mime.to_owned(), bytes));
         }
         if picture.contains("://") || picture.starts_with("//") {
             return None;
         }
         let file = local_picture(&folder, picture).ok()?;
-        if fs::metadata(&file).ok()?.len() > smd_portable::MAX_IMAGE as u64 {
+        if fs::metadata(&file).ok()?.len() > reze_portable::MAX_IMAGE as u64 {
             return None;
         }
-        let mime = smd_portable::asset_mime(file.to_str()?)?;
+        let mime = reze_portable::asset_mime(file.to_str()?)?;
         Some((mime.to_owned(), fs::read(file).ok()?))
     };
-    let mut vault = smd_core::obsidian::Vault::default();
+    let mut vault = reze_core::obsidian::Vault::default();
     let stem: String = source.file_stem().unwrap_or_default().to_string_lossy()
         .chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '-' } else { c }).collect();
     let stem = stem.trim().trim_end_matches(['.', ' ']);
     vault.add_note(if stem.is_empty() { "Note" } else { stem }, &entry.text, &resolve).map_err(|e| bad(format!("{e:#}")))?;
     let data = vault.zip().map_err(|e| bad(format!("{e:#}")))?;
     let assets = vault.files.keys().filter(|name| name.starts_with("assets/")).count();
-    let mut result = published(store, &target, &data, smd_portable::MAX_FILE)?;
+    let mut result = published(store, &target, &data, reze_portable::MAX_FILE)?;
     result.insert("source".into(), store.display(&source).into());
     result.insert("format".into(), "obsidian-zip".into());
     result.insert("assets".into(), assets.into());
@@ -296,11 +296,11 @@ pub fn pdf_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf, 
     let (options, normalized) = pdf_options(options)?;
     let folder = note_dir(&source)?;
     let mut assets = HashMap::new();
-    for picture in smd_core::image_sources(&entry.text) {
+    for picture in reze_core::image_sources(&entry.text) {
         let held = entry.assets.get(&picture).map(String::as_str).or(picture.starts_with("data:").then_some(picture.as_str()));
         let bytes = if let Some(data) = held {
-            smd_portable::image_bytes(data).map_err(|e| bad(e.to_string()))?.1
-        } else if smd_core::is_note_target(&picture) {
+            reze_portable::image_bytes(data).map_err(|e| bad(e.to_string()))?.1
+        } else if reze_core::is_note_target(&picture) {
             continue;
         } else {
             let shown: String = picture.chars().take(180).collect();
@@ -314,10 +314,10 @@ pub fn pdf_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf, 
             if !file.is_file() {
                 return Err(bad(format!("Local image is unavailable: {shown:?}")));
             }
-            if smd_portable::asset_mime(&file.to_string_lossy()).is_none() {
+            if reze_portable::asset_mime(&file.to_string_lossy()).is_none() {
                 return Err(bad("Local image type must be PNG, JPEG, SVG, GIF, WebP, or AVIF"));
             }
-            store::read_limited(&file, smd_portable::MAX_IMAGE, "Local image")?
+            store::read_limited(&file, reze_portable::MAX_IMAGE, "Local image")?
         };
         assets.insert(picture, bytes);
     }
@@ -325,7 +325,7 @@ pub fn pdf_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf, 
         // A caller's font folder is read like any other input.
         fonts(&store.resolve(folder, true)?, &mut assets)?;
     }
-    let data = smd_core::export(&entry.text, &options, &assets).map_err(|e| bad(format!("{e:#}")))?;
+    let data = reze_core::export(&entry.text, &options, &assets).map_err(|e| bad(format!("{e:#}")))?;
     if !data.starts_with(b"%PDF-") {
         return Err(bad("Native PDF export produced an invalid PDF"));
     }

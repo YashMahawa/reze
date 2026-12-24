@@ -109,7 +109,7 @@ pub fn scan(snapshots: &[(PathBuf, String)], root: Option<&Path>, query: &Query,
 }
 
 fn note_text(path: &Path) -> Option<String> {
-    use smd_portable::{Note, MAX_FILE};
+    use reze_portable::{Note, MAX_FILE};
     let file = fs::File::open(path).ok()?;
     let metadata = file.metadata().ok()?;
     if !metadata.is_file() || metadata.len() > MAX_FILE as u64 {

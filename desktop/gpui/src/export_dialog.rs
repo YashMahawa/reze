@@ -292,9 +292,9 @@ pub(crate) fn enter(card: gpui::Stateful<gpui::Div>, id: &'static str) -> gpui::
     if !crate::theme::expressive() {
         return card.mt(px(14.0)).into_any_element();
     }
-    let seconds = smd_document::motion::SPRING_SECONDS;
+    let seconds = reze_document::motion::SPRING_SECONDS;
     card.with_animation(id, Animation::new(Duration::from_secs_f64(seconds)), move |el, delta| {
-        let value = smd_document::motion::spring(f64::from(delta) * seconds) as f32;
+        let value = reze_document::motion::spring(f64::from(delta) * seconds) as f32;
         el.mt(px((14.0 + 34.0 * (1.0 - value)).max(0.0))).opacity((0.45 + value * 0.55).clamp(0.0, 1.0))
     })
     .into_any_element()

@@ -6,11 +6,9 @@
 Produces DIR/usr/… exactly as it is installed under /usr:
 
     usr/bin/reze                           → ../lib/reze/bin/reze
-    usr/bin/super-md                       the same, under Reze's former name
     usr/lib/reze/                          bin/reze (the GPUI app), VERSION,
                                            install-kind, licences
     usr/share/applications/dev.agichaos.Reze.desktop
-    usr/share/applications/dev.supermd.SuperMD.desktop   hidden alias (old ID)
     usr/share/metainfo/dev.agichaos.Reze.metainfo.xml
     usr/share/mime/packages/dev.agichaos.Reze.xml
     usr/share/icons/hicolor/*/apps/dev.agichaos.Reze{.png,.svg,-symbolic.svg}
@@ -33,8 +31,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FILES = Path(__file__).resolve().parent / "files"
 APP_ID = "dev.agichaos.Reze"
-# Super MD's ID before the rename; its desktop entry stays as a hidden alias.
-OLD_APP_ID = "dev.supermd.SuperMD"
 KINDS = ("deb", "rpm", "arch", "flatpak", "appimage", "tarball")
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 
@@ -115,15 +111,12 @@ def stage(out: Path, kind: str, app: Path, exec_name: str = "reze") -> Path:
 
     bin_dir = usr / "bin"
     bin_dir.mkdir()
-    for name in ("reze", "super-md"):
-        (bin_dir / name).symlink_to("../lib/reze/bin/reze")
+    (bin_dir / "reze").symlink_to("../lib/reze/bin/reze")
 
     share = usr / "share"
     desktop = (FILES / f"{APP_ID}.desktop").read_text().replace("@EXEC@", exec_name).replace("@TRYEXEC@", exec_name)
     (share / "applications").mkdir(parents=True)
     (share / f"applications/{APP_ID}.desktop").write_text(desktop)
-    alias = (FILES / f"{OLD_APP_ID}.desktop").read_text().replace("@EXEC@", exec_name).replace("@TRYEXEC@", exec_name)
-    (share / f"applications/{OLD_APP_ID}.desktop").write_text(alias)
     (share / "mime/packages").mkdir(parents=True)
     shutil.copyfile(FILES / f"{APP_ID}.xml", share / f"mime/packages/{APP_ID}.xml")
     (share / "metainfo").mkdir(parents=True)
@@ -135,9 +128,9 @@ def stage(out: Path, kind: str, app: Path, exec_name: str = "reze") -> Path:
 
     licenses = share / "licenses/reze"
     licenses.mkdir(parents=True)
-    for source in (ROOT / "LICENSE", ROOT / "smd-core/fonts/OFL.txt",
+    for source in (ROOT / "LICENSE", ROOT / "reze-core/fonts/OFL.txt",
                    ROOT / "desktop/licenses/Material-Symbols-Apache-2.0.txt",
-                   ROOT / "smd-core/document/licenses/ONDINE-LICENSE.txt"):
+                   ROOT / "reze-core/document/licenses/ONDINE-LICENSE.txt"):
         shutil.copyfile(source, licenses / source.name)
         shutil.copyfile(source, lib / source.name)
     return out

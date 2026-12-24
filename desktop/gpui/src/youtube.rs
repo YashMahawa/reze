@@ -67,9 +67,9 @@ fn valid(id: &str) -> bool {
 
 /// The cached thumbnail's bytes, or `None` (and a fetch begins).
 fn thumbnail(id: &str) -> Option<Vec<u8>> {
-    let path = folder()?.join(smd_document::editing::youtube_thumbnail_file(id));
+    let path = folder()?.join(reze_document::editing::youtube_thumbnail_file(id));
     if let Ok(bytes) = std::fs::read(&path) {
-        if smd_document::editing::youtube_thumbnail_usable(&bytes) {
+        if reze_document::editing::youtube_thumbnail_usable(&bytes) {
             return Some(bytes);
         }
     }
@@ -96,7 +96,7 @@ fn fetch(id: &str, path: PathBuf) {
     let id = id.to_owned();
     std::thread::spawn(move || {
         let get = |url: &str| crate::http::get(url, 2_000_000, 10, "*/*");
-        let output = smd_document::editing::youtube_best_thumbnail(&id, get);
+        let output = reze_document::editing::youtube_best_thumbnail(&id, get);
         let saved = output.is_some_and(|output| {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
@@ -180,7 +180,7 @@ thread_local! {
 /// The card for a thumbnail target, when it is one and cards are on: its
 /// picture and natural size.
 pub fn card(target: &str, title: &str) -> Option<(Arc<Png>, (f32, f32))> {
-    let id = smd_document::editing::youtube_thumbnail_id(target)?;
+    let id = reze_document::editing::youtube_thumbnail_id(target)?;
     if !valid(id) || !crate::settings::youtube_cards() {
         return None;
     }
@@ -202,7 +202,7 @@ pub fn card(target: &str, title: &str) -> Option<(Arc<Png>, (f32, f32))> {
     })?;
     // The widest a card gets follows Text size (GTK's `reading_zoom`).
     let zoom = reading_zoom(crate::reading::text_percent(), crate::theme::system_text_scale());
-    let (width, height) = smd_document::editing::youtube_card_size(f64::INFINITY, zoom);
+    let (width, height) = reze_document::editing::youtube_card_size(f64::INFINITY, zoom);
     Some((png, (width as f32, height as f32)))
 }
 

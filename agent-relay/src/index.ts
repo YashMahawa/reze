@@ -328,7 +328,7 @@ server.on("upgrade", (req, socket, head) => {
   const authorization = req.headers.authorization ?? "";
   const deviceKey = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
   const group = groups.get(groupId);
-  const connectorHash = req.headers["x-supermd-connector-hash"];
+  const connectorHash = req.headers["x-reze-connector-hash"];
   const host = (req.headers.host ?? "").toLowerCase();
   const origin = req.headers.origin;
   let originOk = !origin;
@@ -340,8 +340,8 @@ server.on("upgrade", (req, socket, head) => {
   }
   const client = upgradeClient(req);
   if (trustProxyHops !== null && (clientSockets.get(client) ?? 0) >= SOCKETS_PER_CLIENT) { deny("429 Too Many Requests"); return; }
-  const displayName = safeHeader(req.headers["x-supermd-display-name"], 80) || "Reze device";
-  const platformHeader = req.headers["x-supermd-platform"];
+  const displayName = safeHeader(req.headers["x-reze-display-name"], 80) || "Reze device";
+  const platformHeader = req.headers["x-reze-platform"];
   const platform = platformHeader === "android" ? "android" : "desktop";
   device.displayName = displayName;
   device.platform = platform;
@@ -364,7 +364,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, groupId: string, devi
   if (device.socket && device.socket !== ws) device.socket.close(4001, "Reconnected elsewhere");
   device.socket = ws;
   device.connectedOnce = true;
-  const previewFormats = safeHeader(req.headers["x-supermd-preview-formats"], 64).split(",").map((value) => value.trim().toLowerCase());
+  const previewFormats = safeHeader(req.headers["x-reze-preview-formats"], 64).split(",").map((value) => value.trim().toLowerCase());
   device.jpegPreview = previewFormats.includes("jpeg");
   device.lastSeen = Date.now();
   ws.on("message", (raw: RawData) => {

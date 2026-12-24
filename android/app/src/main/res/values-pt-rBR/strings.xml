@@ -138,7 +138,7 @@
     <string name="navigate_up">Subir um nível</string>
     <string name="create_in_folder">Criar na pasta</string>
     <string name="new_md_note_menu">Nova nota Markdown (.md)</string>
-    <string name="new_smd_note_menu">Nova nota portátil (.reze)</string>
+    <string name="new_reze_note_menu">Nova nota portátil (.reze)</string>
     <string name="new_subfolder">Nova subpasta</string>
     <string name="close_folder">Fechar pasta</string>
     <string name="up_to">Subir para %1$s</string>
@@ -191,13 +191,13 @@
     <string name="export_your_note">Exporte sua nota</string>
     <string name="format_pdf">PDF</string>
     <string name="format_markdown">Markdown</string>
-    <string name="format_smd">Reze portátil</string>
+    <string name="format_reze">Reze portátil</string>
     <string name="format_zip">ZIP</string>
     <string name="export_pdf_description">Equações vetoriais, gráficos e paginação real. Composto localmente neste aparelho.</string>
     <string name="export_zip_description">Markdown pronto para o Obsidian e imagens em um ZIP. Controles deslizantes viram figuras estáticas; diagramas e gráficos viram imagens SVG vinculadas.</string>
     <string name="export_md_description">SVGs e códigos de diagramas ficam embutidos no Markdown. Imagens e GIFs mantêm nomes de arquivo relativos legíveis.</string>
-    <string name="export_smd_title">Seu Markdown e suas imagens em um único arquivo editável.</string>
-    <string name="export_smd_description">Reabra no Reze para editar, adicionar imagens ou selecionar uma imagem para substituí-la ou removê-la. O modo Código mostra Markdown, nunca os bytes das imagens.</string>
+    <string name="export_reze_title">Seu Markdown e suas imagens em um único arquivo editável.</string>
+    <string name="export_reze_description">Reabra no Reze para editar, adicionar imagens ou selecionar uma imagem para substituí-la ou removê-la. O modo Código mostra Markdown, nunca os bytes das imagens.</string>
     <string name="saves_to_downloads">Salva diretamente em Downloads/Reze.</string>
     <string name="saves_to_folder">Salva diretamente na pasta de notas configurada.</string>
     <string name="prepare_share">Preparar e compartilhar</string>
