@@ -237,8 +237,13 @@ and is not code-signed yet, so SmartScreen may ask you to confirm.
 Download
 [`Reze-1.0.0-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/tag/v1.0.0),
 one native app (GPUI, on the same Rust engine) for Apple silicon and Intel,
-macOS 11 or newer. Drag Reze to Applications. It is not notarized yet, so open
-it the first time with right-click → Open.
+macOS 11 or newer. Drag Reze to Applications. Apple has not notarized it yet, so
+the first launch is blocked once:
+
+1. Open Reze. On the warning, click **Done**, not **Move to Bin**.
+2. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+
+After that it opens normally.
 
 The last Qt build, **0.6.34**, stays on the
 [0.6.34 release](https://github.com/YashMahawa/reze/releases/tag/v0.6.34).
