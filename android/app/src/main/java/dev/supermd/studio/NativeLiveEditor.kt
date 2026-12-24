@@ -2154,6 +2154,8 @@ internal class NativeLiveEditor(
                 }
             }
             items("spans") { if (it.kind == "marker") markers += it else styles += it }
+            // Highlight marks come after the parser's; the marker walk reads in text order.
+            markers.sortBy { it.start }
             items("decorations") { if (it.kind == "rule" || it.kind == "callout" || it.kind == "quoteCard" || it.kind == "headingRule") styles += it }
             val list = layout.getJSONArray("elements")
             val elements = List(list.length()) { val item = list.getJSONArray(it); Element(item.getInt(0), item.getInt(1), item.getString(2), item) }
