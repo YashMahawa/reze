@@ -191,7 +191,7 @@ for most phones (Android 8 or newer, ARM64), or
 `Reze-1.0.1-armeabi-v7a-release.apk` from the same release for older
 32-bit ARM phones.
 
-<img src="docs/assets/readme/android-reading.webp" width="240" alt="Reze on Android: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-reading-dark.webp" width="240" alt="Reze on Android: Read mode in dark Reze red, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-tools.gif" width="240" alt="Editing on Android: the plus button swaps the keyboard for the formatting tools, Highlight marks the selected word, and the keyboard comes back">
+<img src="docs/assets/readme/android-reading.webp" width="240" alt="Reze on Android: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-reading-dark.webp" width="240" alt="Reze on Android: Read mode in dark Reze red, with a callout, a display equation and a chart">
 
 ### Windows
 
