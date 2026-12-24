@@ -369,6 +369,12 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                         item.left += crate::page::CODE_PAD * k;
                         item.right += crate::page::CODE_PAD * k;
                     }
+                    if !drawing && matches!(&item.kind, ItemKind::Figure { natural, frame: Some(_), view: Some(_), .. } if !small(*natural)) {
+                        page.cards.push(read::photo_card(palette, palette.surface_low, item.card));
+                        item.card = Some(page.cards.len() - 1);
+                        item.left += crate::page::PHOTO_PAD * k;
+                        item.right += crate::page::PHOTO_PAD * k;
+                    }
                     cx.claim(&mut item);
                     page.items.push(item);
                     // The rest of the widget's last line is skipped with it.

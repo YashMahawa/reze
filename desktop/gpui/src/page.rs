@@ -23,8 +23,8 @@ pub enum CardKind {
     /// The properties (front matter) card.
     Properties { fill: Hsla, border: Hsla },
     /// The box a drawing (a diagram, tree, chart or SVG) stands in: a step
-    /// card's surface and edge.
-    Diagram { fill: Hsla, border: Hsla },
+    /// card's surface and edge. A `photo`'s box is no wider than the photo.
+    Diagram { fill: Hsla, border: Hsla, photo: bool },
     /// A step deck (`reze-steps`) slide card.
     /// `em` is its text size as built, `scale` how it has been resized since
     /// (`page::deck`).
@@ -832,6 +832,8 @@ pub const CARD_PAD: f32 = 16.0;
 pub const CALLOUT_INSET: f32 = 24.0;
 /// The same for code, on both sides, and the room below it.
 pub const CODE_PAD: f32 = 24.0;
+/// The space between a photo and the box round it.
+pub const PHOTO_PAD: f32 = 10.0;
 
 /// A card's padding above and below its content: GTK's `close_callout`
 /// (13 and 14 px, plus the callout's last child's .3em), else `CARD_PAD`.
@@ -844,6 +846,7 @@ pub fn card_pads(kind: &CardKind, k: f32) -> (f32, f32) {
         // The header band is the card's own top.
         CardKind::Code { shape: CodeShape::Block { open, .. }, .. } => (0.0, if *open { 20.0 * k } else { 0.0 }),
         CardKind::Code { shape: CodeShape::Output, .. } => (12.0 * k, 18.0 * k),
+        CardKind::Diagram { photo: true, .. } => (PHOTO_PAD * k, PHOTO_PAD * k),
         CardKind::Diagram { .. } => (CODE_PAD * k, CODE_PAD * k),
         _ => (CARD_PAD * k, CARD_PAD * k),
     }
@@ -1038,6 +1041,11 @@ impl Page {
             let (pad_top, pad_bottom) = card_pads(&self.cards[card].kind, k);
             let top = out.items[first].y - pad_top - self.nested_pads(first, card, k).0;
             let bottom = out.items[last].y + out.items[last].height + pad_bottom + self.nested_pads(last, card, k).1;
+            if let (CardKind::Diagram { photo: true, .. }, Placed::Figure { width, .. }) = (&self.cards[card].kind, &out.items[first].placed) {
+                let left = out.items[first].x + figure_left(&out.items[first], *width) - PHOTO_PAD * k;
+                out.cards.push((card, left, top, width + 2.0 * PHOTO_PAD * k, bottom - top));
+                continue;
+            }
             let (left_side, right_side) = match self.cards[card].kind {
                 CardKind::Callout { .. } | CardKind::Quote { .. } => (CALLOUT_INSET, CARD_PAD),
                 CardKind::Code { .. } | CardKind::Diagram { .. } => (CODE_PAD, CODE_PAD),
@@ -1846,8 +1854,8 @@ impl PageLayout {
         let boxed = self.cards.iter().find(|&&(card, x, y, w, h)| {
             matches!(page.cards.get(card).map(|card| &card.kind), Some(CardKind::Diagram { .. })) && at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h
         });
-        if let Some(&(card, x, y, w, _)) = boxed {
-            let index = self.first_on(x, y, w);
+        if let Some(&(card, ..)) = boxed {
+            let index = page.items.iter().position(|item| item.card == Some(card))?;
             return page.items.get(index).filter(|item| item.card == Some(card) && matches!(item.kind, ItemKind::Figure { link: None, view: Some(_), .. })).map(|_| index);
         }
         let index = self.item_at_point(at)?;
@@ -2062,7 +2070,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             CardKind::Properties { fill, border } => {
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
             }
-            CardKind::Diagram { fill, border } => {
+            CardKind::Diagram { fill, border, .. } => {
                 // On whole device pixels, so every side is as clear.
                 let scale = window.scale_factor();
                 let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
@@ -2115,7 +2123,9 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                         Some(sharp) => crate::crisp::paint(bounds, sharp, if frame.is_some() { radius } else { px(0.0) }, window, base),
                         None => base(window),
                     }
-                    if let Some(edge) = frame {
+                    // In a box, the box is the edge.
+                    let boxed = item.card.is_some_and(|card| matches!(page.cards[card].kind, CardKind::Diagram { .. }));
+                    if let Some(edge) = frame.as_ref().filter(|_| !boxed) {
                         window.paint_quad(gpui::outline(bounds, *edge, gpui::BorderStyle::Solid).corner_radii(radius));
                     }
                     if overflow > 0.0 {

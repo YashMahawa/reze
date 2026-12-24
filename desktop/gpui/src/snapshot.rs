@@ -232,7 +232,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 }
             }
             CardKind::Properties { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),
-            CardKind::StepDeck { fill, border, .. } | CardKind::Diagram { fill, border } => {
+            CardKind::StepDeck { fill, border, .. } | CardKind::Diagram { fill, border, .. } => {
                 let radius = k * if matches!(card.kind, CardKind::StepDeck { .. }) { crate::page::DECK_RADIUS } else { crate::page::PANEL_RADIUS };
                 rect(&mut svg, x, *y, *w, *h, *fill, radius);
                 let (stroke, _) = color(*border);

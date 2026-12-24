@@ -107,7 +107,8 @@ impl Column {
     }
 
     /// Give the picture in `block` a frame `tall`, itself in the middle.
-    fn stretch(&mut self, block: &Block, tall: f32) {
+    /// A photo's box (`hug`) keeps to the photo and moves with it.
+    fn stretch(&mut self, block: &Block, tall: f32, hug: bool) {
         let extra = tall - self.outer(block);
         if extra.abs() < 0.01 { return; }
         let last = *block.items.last().unwrap_or(&0);
@@ -117,7 +118,7 @@ impl Column {
         }
         let end = self.cards.iter().find(|card| Some(card.0) == block.card).map(|card| card.2);
         for card in &mut self.cards {
-            if Some(card.0) == block.card { card.4 += extra; }
+            if Some(card.0) == block.card { if hug { card.2 += extra / 2.0; } else { card.4 += extra; } }
             else if end.is_some_and(|top| card.2 > top) { card.2 += extra; }
         }
         self.height += extra;
@@ -252,6 +253,11 @@ impl Page {
         blocks
     }
 
+    /// Whether `block`'s card is a photo's.
+    fn hugged(&self, block: &Block) -> bool {
+        block.card.is_some_and(|card| matches!(self.cards[card].kind, CardKind::Diagram { photo: true, .. }))
+    }
+
     /// `items` laid out by themselves, `width` across.
     fn column(&self, own: Option<usize>, items: impl Iterator<Item = usize>, width: f32, plan: &DeckPlan, u: f32, window: &mut Window) -> Column {
         let k = self.k_of(own);
@@ -328,7 +334,7 @@ impl Page {
             let mut beside = self.column(own, (parts.slide..parts.rule).filter(shown), media, plan, u, window);
             let mut words = self.column(own, (parts.slide..parts.rule).filter(|index| !shown(index)), inner - media - gap, plan, u, window);
             deepest = deepest.max(beside.height).max(words.height);
-            if let [block] = &pictures[..] { beside.stretch(block, (plan.frame * u).max(beside.outer(block))); }
+            if let [block] = &pictures[..] { beside.stretch(block, (plan.frame * u).max(beside.outer(block)), self.hugged(block)); }
             deepest = deepest.max(beside.height);
             // Android's slide: both in the middle of its height.
             let middle = |height: f32| if plan.top > 0.0 { (deepest - height) / 2.0 } else { 0.0 };
@@ -339,7 +345,7 @@ impl Page {
             let mut step = self.column(own, parts.slide..parts.rule, inner, plan, u, window);
             if let [block] = &pictures[..] {
                 let frame = (plan.frame * u).max(step.outer(block));
-                step.stretch(block, frame);
+                step.stretch(block, frame, self.hugged(block));
             }
             deepest = deepest.max(step.height + 2.0 * plan.drop * u);
             step.shift(x, top + plan.drop * u);
@@ -706,6 +712,78 @@ mod tests {
                 assert_eq!(layout.figure_index_at(&page, point(words.x + 5.0, words.y + words.height / 2.0)), None);
             }
         });
+    }
+
+    #[gpui::test]
+    fn a_photo_stands_in_a_box_that_hugs_it(cx: &mut TestAppContext) {
+        let folder = std::env::temp_dir().join(format!("reze-photo-box-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, w, h) in [("tall.png", 300, 500), ("wide.jpg", 1600, 400), ("anim.gif", 320, 240), ("tiny.png", 40, 40)] {
+            image::RgbImage::from_pixel(w, h, image::Rgb([90, 120, 60])).save(folder.join(name)).unwrap();
+        }
+        let cx = cx.add_empty_window();
+        cx.update(|window, _| {
+            let palette = crate::palette::Palette::resolve(&serde_json::json!({}), true);
+            let photo = |page: &Page| page.items.iter().position(|item| matches!(item.kind, ItemKind::Figure { .. }));
+            for (name, zoom) in [("tall.png", 1.0), ("wide.jpg", 1.0), ("wide.jpg", 1.6), ("anim.gif", 1.0), ("tiny.png", 1.0)] {
+                for live in [false, true] {
+                    for text in [format!("Before\n\n![Photo]({name})\n\nAfter\n"), format!("> Quoted\n>\n> ![Photo]({name})\n")] {
+                        // Live keeps a quoted picture in its line.
+                        if live && text.starts_with('>') { continue; }
+                        let mut cx = crate::read::Context::new(&palette, 18.0 * zoom, 1.0, Some(folder.clone()));
+                        cx.zoom = zoom;
+                        cx.column = 900.0;
+                        let mut page = Page::default();
+                        for _ in 0..3 {
+                            page = if live { crate::live::build(&text, crate::live::Flavor::Live, usize::MAX..usize::MAX, &mut cx) } else { crate::read::build(&text, &mut cx) };
+                            crate::render_cache::run_now(cx.take_jobs());
+                        }
+                        let layout = page.layout(900.0, window);
+                        let index = photo(&page).unwrap_or_else(|| panic!("no picture: {name} {live} {text:?} {:?}", page.text));
+                        let own = page.items[index].card.filter(|card| matches!(page.cards[*card].kind, CardKind::Diagram { photo: true, .. }));
+                        assert_eq!(own.is_some(), name != "tiny.png", "{name} {live}");
+                        let Some(own) = own else { continue };
+                        let (_, x, y, w, h) = *layout.cards.iter().find(|card| card.0 == own).unwrap();
+                        let Placed::Figure { width, height } = layout.items[index].placed else { panic!() };
+                        let pad = PHOTO_PAD * zoom;
+                        assert!((w - width - 2.0 * pad).abs() < 0.1 && (h - height - 2.0 * pad).abs() < 0.1, "{name} {live}: {w} x {h} round {width} x {height}");
+                        assert!((layout.figure_x(index, width) - x - pad).abs() < 0.1 && (layout.items[index].y - y - pad).abs() < 0.1);
+                        assert!(x >= -0.1 && x + w <= 900.1, "{name} {live}: {x} {w}");
+                        assert!(layout.figure_at(&page, point(x + w / 2.0, y + h / 2.0)).is_some(), "a click opens it");
+                        assert_eq!(layout.figure_index_at(&page, point(x - 5.0, y + h / 2.0)), None);
+                    }
+                }
+            }
+            // On a step card, beside its words and over them.
+            for (name, side) in [("tall.png", true), ("wide.jpg", false)] {
+                let markdown = format!("# Deck\n\n## One\n\n![Photo]({name})\n\nWords about it.\n\n## Two\n\n![Photo](tall.png)\n\nMore words.\n");
+                let deck = reze_document::parse_steps(&markdown).unwrap();
+                let mut cx = crate::read::Context::new(&palette, EM, 1.0, Some(folder.clone()));
+                cx.column = 1400.0;
+                for _ in 0..3 {
+                    for step in 0..2 { cx.measure_step(&deck, step); }
+                    crate::render_cache::run_now(cx.take_jobs());
+                }
+                let pages: Vec<Page> = (0..2).map(|step| cx.measure_step(&deck, step)).collect();
+                let plan = plan_deck(&pages.iter().collect::<Vec<_>>(), Room { pane: (1808.0, 904.0), column: 1555.0, presenting: false }, window);
+                assert_eq!(plan.side, side, "{name} {plan:?}");
+                for page in &pages {
+                    let mut page = page.clone();
+                    page.decks.insert(0, plan);
+                    page.refit();
+                    let layout = page.layout(1555.0, window);
+                    let index = photo(&page).unwrap();
+                    let own = page.items[index].card.unwrap();
+                    let (_, x, y, w, h) = *layout.cards.iter().find(|card| card.0 == own).unwrap();
+                    let Placed::Figure { width, height } = layout.items[index].placed else { panic!() };
+                    let pad = PHOTO_PAD * page.k_of(Some(own));
+                    assert!((w - width - 2.0 * pad).abs() < 0.1 && (h - height - 2.0 * pad).abs() < 0.1, "{name}: {w} x {h} round {width} x {height}");
+                    assert!((layout.items[index].y - y - pad).abs() < 0.1);
+                    assert!(layout.figure_at(&page, point(x + w / 2.0, y + h / 2.0)).is_some());
+                }
+            }
+        });
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[gpui::test]

@@ -1678,6 +1678,20 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[reze_document::R
                 // Only photos are framed, and display maths never, however
                 // wide (`scrolls` marks display maths here).
                 let frame = if scrolls || bare { None } else { framed(builder.cx.palette, &content, view.as_deref(), (natural.0 / k, natural.1 / k)) };
+                // A photo has the drawing's box too; a video's or a page's
+                // preview (nothing to view) is a card already.
+                if frame.is_some() && view.is_some() && !builder.cx.presenting && boxes_drawing(natural, k) {
+                    let (outer, fill) = (builder.card, diagram_fill(builder));
+                    builder.page.cards.push(photo_card(palette, fill, outer));
+                    builder.card = Some(builder.page.cards.len() - 1);
+                    let pad = crate::page::PHOTO_PAD;
+                    builder.item(ItemKind::Figure { content, natural, caption: number, link, view, frame }, source, gap, gap, left + (pad - crate::page::CALLOUT_INSET) * k);
+                    if let Some(item) = builder.page.items.last_mut() {
+                        item.right += (pad - 8.0) * k;
+                    }
+                    builder.card = outer;
+                    continue;
+                }
                 builder.item(ItemKind::Figure { content, natural, caption: number, link, view, frame }, source, gap, gap, left).scrolls = scrolls;
             }
         }
@@ -1902,7 +1916,12 @@ fn diagram_fill(builder: &Builder) -> Hsla {
 
 /// The box around a drawing on `fill`, in the card `parent`.
 pub fn diagram_card(palette: &Palette, fill: Hsla, parent: Option<usize>) -> Card {
-    Card { kind: CardKind::Diagram { fill, border: palette.outline }, fill, parent }
+    Card { kind: CardKind::Diagram { fill, border: palette.outline, photo: false }, fill, parent }
+}
+
+/// The same box round a photo, hugging it.
+pub fn photo_card(palette: &Palette, fill: Hsla, parent: Option<usize>) -> Card {
+    Card { kind: CardKind::Diagram { fill, border: palette.outline, photo: true }, fill, parent }
 }
 
 /// Whether a picture's address is a drawing's (an SVG file).
