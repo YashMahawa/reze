@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::live::{params, Live, Picture};
-use super::source::{self, object};
+use super::source;
 use super::store;
 use super::{tab_files, Args, Error, Result};
 
@@ -119,8 +119,8 @@ fn shape(command: &str) -> Option<(&'static [&'static str], &'static [&'static s
         "close" => (&["--revision"], &["--discard-changes"], 1),
         "open" => (&[], &["--background"], 1),
         "export" => (&["--revision", "--filename", "--options-json", "--options-file"], &[], 2),
-        // Exports finish within their own call: there is never a job.
-        "job" | "download" => return Err(super::live::no_job(&at[0])),
+        "job" => (&[], &[], 1),
+        "download" => (&[], &[], 2),
         "latex-review" => (&[], &[], 1),
         "latex-apply" => (&["--revision", "--indices"], &[], 1),
         "diagrams" => (&["--revision", "--offset", "--limit"], &[], 1),
@@ -238,10 +238,8 @@ pub fn run(words: &[String]) -> Result<Value> {
             let note = live.note(tab()?)?;
             tab_files::export(&[], &note, format, revision()?, Some(&options), args.value("--filename").unwrap_or(""), None)?
         }
-        "job" => live.job(&at[0], "job_status", Default::default())?,
-        // The app's bridge hands the file over in pieces once it has an
-        // export job; this edition's bridge has none.
-        "download" => live.job(&at[0], "export_chunk", params(json!({"offset": 0, "limit": 262_144})))?,
+        // Exports finish within their own call: there is never a job.
+        "job" | "download" => return Err(super::live::no_job(&at[0])),
         "latex-review" => live.tab_call(tab()?, "latex_review", Default::default())?,
         "latex-apply" => {
             let chosen = indices(args.required("--indices")?)?;

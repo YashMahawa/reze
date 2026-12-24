@@ -553,7 +553,7 @@ impl Toolbox {
             return if mime == "image/svg+xml" {
                 svg_reply(&data, object(metadata), offset, limit)
             } else {
-                image_reply(&data, mime, metadata)
+                image_reply(&data, &mime, metadata)
             };
         }
         let revision = args.text("expected_revision")?.filter(|s| !s.is_empty())

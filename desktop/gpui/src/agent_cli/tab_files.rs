@@ -54,7 +54,7 @@ pub fn assets(roots: &[PathBuf], note: &TabNote, offset: i64, limit: i64) -> Res
     Ok(page)
 }
 
-pub fn picture(roots: &[PathBuf], note: &TabNote, name: &str, revision: &str) -> Result<(&'static str, Vec<u8>)> {
+pub fn picture(roots: &[PathBuf], note: &TabNote, name: &str, revision: &str) -> Result<(String, Vec<u8>)> {
     current(note, revision)?;
     let (store, entry) = opened(roots, note)?;
     store.note_picture(&note.path, &entry, name)

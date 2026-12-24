@@ -537,15 +537,16 @@ impl Store {
     }
 
     /// A picture of the note, held in it or (Markdown) linked beside it.
-    pub fn note_picture(&self, note: &Path, entry: &Entry, name: &str) -> Result<(&'static str, Vec<u8>)> {
+    pub fn note_picture(&self, note: &Path, entry: &Entry, name: &str) -> Result<(String, Vec<u8>)> {
         let missing = || bad("Asset not found; call document_assets for exact names");
         if entry.portable {
             let data = entry.assets.get(name).ok_or_else(missing)?;
-            return smd_portable::image_bytes(data).map_err(|error| bad(error.to_string()));
+            let (mime, bytes) = smd_portable::image_bytes(data).map_err(|error| bad(error.to_string()))?;
+            return Ok((mime.to_owned(), bytes));
         }
         let (_, file) = self.linked_pictures(note, &entry.text).into_iter()
             .find(|(link, _)| link == name || digest(link.as_bytes()) == name).ok_or_else(missing)?;
-        Ok((mime_of(&file).ok_or_else(missing)?, read_limited(&file, MAX_IMAGE, "Asset")?))
+        Ok((mime_of(&file).ok_or_else(missing)?.to_owned(), read_limited(&file, MAX_IMAGE, "Asset")?))
     }
 
     pub fn page_of_assets(&self, note: &Path, entry: &Entry, offset: i64, limit: i64) -> Result<Map<String, Value>> {
@@ -569,8 +570,7 @@ impl Store {
         if entry.revision != revision {
             return Err(Error::conflict("Document changed since it was read; inspect again before extracting"));
         }
-        let (mime, bytes) = self.note_picture(&path, &entry, name)?;
-        Ok((mime.to_owned(), bytes))
+        self.note_picture(&path, &entry, name)
     }
 
     pub fn attach(&self, value: &str, asset: &str, revision: &str, name: Option<&str>) -> Result<Value> {
@@ -698,7 +698,7 @@ impl Store {
         }
         let entry = self.expect(&path, revision, "Document changed since it was read; inspect it again before extracting")?;
         let (mime, mut bytes) = self.note_picture(&path, &entry, name)?;
-        if mime_of(&output) != Some(mime) {
+        if mime_of(&output) != Some(mime.as_str()) {
             return Err(bad("Extraction output must keep the image's extension (for example .png)"));
         }
         if mime == "image/svg+xml" {
