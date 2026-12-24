@@ -5,7 +5,7 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: Reze — beautiful, fast native Markdown notes (formerly Super MD)
-Date: Wed, 16 Dec 2026 16:06:54 GMT
+Date: Thu, 24 Dec 2026 00:02:06 GMT
 SHA256:
- 3d31841f6ea2f9381c23a0566fdf46adb51d2867b854524ef8799ff4d9ff0180       3764 main/binary-amd64/Packages
- 1998a0b85a76078de08497d4da30b6a175dd0d51f51909bd2bceb82834039d37       1115 main/binary-amd64/Packages.gz
+ 31184fa26eac8ec331f0f534c10ed89ced8e9710af13ab80e1a304dc7d206908       3725 main/binary-amd64/Packages
+ 220470523e831a6ed10f548293acfecc8cf586868226bd1a786ffa1e8c78a04e       1181 main/binary-amd64/Packages.gz
