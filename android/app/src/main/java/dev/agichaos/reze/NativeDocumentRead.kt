@@ -337,6 +337,8 @@ internal data class ReadContext(
     val toggleTask: ((Int) -> Unit)? = null,
     /** Tallest a picture is drawn, in px (the page's or step's room); diagrams are drawn again at that size, not scaled down. */
     val pictureMaxHeight: Float = Float.POSITIVE_INFINITY,
+    /** The page's height under the bars, in px: a landscape step card fits it. */
+    val pageHeight: Float = Float.POSITIVE_INFINITY,
     /** Labelled diagrams are sized to the text, as in the PDF; not in the presenter. */
     val sizeByLabels: Boolean = true,
     /** On a step card, not the page. */
@@ -537,14 +539,15 @@ internal fun NativeDocumentRead(
     // A picture or diagram is on screen whole: no taller than the page under the
     // bars (the viewer has the detail). The window's height, so the keyboard
     // coming up does not redraw them all.
-    val pictureRoom = ((androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height - chromeHeightPx) * PICTURE_SHARE)
+    val pageHeight = (androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height - chromeHeightPx).toFloat()
+    val pictureRoom = (pageHeight * PICTURE_SHARE)
         .let { if (it > 0f) it else Float.POSITIVE_INFINITY }
     val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, inks, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance, plotsThemed, ticks, pictureRoom) {
         ReadContext(size, lineHeight, dark, palette.onSurface, palette.primary, { openLink(it) }, openAsset, runPython, openViewer, peekLink, presentSteps, motion,
             query.trim(), inks.find, imageAppearance, svgAppearance, palette.surface,
             toggleDetails = { number -> toggledDetails = if (number in toggledDetails) toggledDetails - number else toggledDetails + number },
             toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null,
-            pictureMaxHeight = pictureRoom, plotsThemed = plotsThemed)
+            pictureMaxHeight = pictureRoom, pageHeight = if (pageHeight > 0f) pageHeight else Float.POSITIVE_INFINITY, plotsThemed = plotsThemed)
     }
     val magnified = formulaSharpness(zoom) > 1f
     LaunchedEffect(magnified) {
@@ -1072,8 +1075,13 @@ internal fun svgSize(head: String): Pair<Float, Float>? {
     return (length("width") ?: box?.getOrNull(2) ?: return null) to (length("height") ?: box?.getOrNull(3) ?: return null)
 }
 
+/** The size an SVG file asks for, read from its start. */
+internal fun drawingSize(asset: ReaderAssetSource): Pair<Float, Float>? = asset.open().use { stream ->
+    svgSize(ByteArray(4096).let { head -> String(head, 0, stream.read(head).coerceAtLeast(0), Charsets.UTF_8) })
+}
+
 /** Drawings already measured as icons, so they start without a box. */
-private object DrawingSizes {
+internal object DrawingSizes {
     private val small = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     fun remember(source: String, isSmall: Boolean) { small[source] = isSmall }
     fun isSmall(source: String): Boolean = small[source] ?: false
@@ -1090,7 +1098,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         val small = if (htmlSize != null) (htmlSize.widthFor(1f) ?: 120f) < 120f
             else remember(source) { mutableStateOf(DrawingSizes.isSmall(source)) }.let { state ->
                 if (mermaid == null && svg == null) LaunchedEffect(source, density) {
-                    val size = withContext(Dispatchers.IO) { runCatching { context.openAsset(source)?.let { it.open().use { stream -> svgSize(ByteArray(4096).let { head -> String(head, 0, stream.read(head).coerceAtLeast(0), Charsets.UTF_8) }) } } }.getOrNull() }
+                    val size = withContext(Dispatchers.IO) { runCatching { context.openAsset(source)?.let(::drawingSize) }.getOrNull() }
                     if (size != null) { DrawingSizes.remember(source, size.first < 120f || size.second < 60f); state.value = DrawingSizes.isSmall(source) }
                 }
                 state.value
@@ -1554,6 +1562,27 @@ internal fun hasPictures(markdown: String): Boolean {
         }
     } }
     return found
+}
+
+/** The shape (width over height) of [markdown]'s pictures one under the other; null when none tells. */
+internal fun pictureShape(markdown: String, openAsset: (String) -> ReaderAssetSource?): Float? {
+    var tall = 0f
+    StepItems.parse(markdown).filter(::isPictureItem).forEach { item ->
+        val block = (item as ReadItem.Single).block
+        val size = runCatching {
+            if (block.kind == "code") fenceSvg(fenceLanguage(block.language), block.plainText)?.let(::svgSize)
+            else block.runs[0].target?.let(openAsset)?.let { asset ->
+                if (asset.mime.contains("svg")) drawingSize(asset)
+                else android.graphics.BitmapFactory.Options().let { bounds ->
+                    bounds.inJustDecodeBounds = true
+                    asset.open().use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+                    bounds.outWidth.toFloat() to bounds.outHeight.toFloat()
+                }
+            }
+        }.getOrNull()
+        if (size != null && size.first > 0f && size.second > 0f) tall += size.second / size.first
+    }
+    return if (tall > 0f) 1f / tall else null
 }
 
 /** Step bodies as Read items, parsed once and kept for the steps around the one shown. */

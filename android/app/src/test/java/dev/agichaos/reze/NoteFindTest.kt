@@ -18,4 +18,23 @@ class NoteFindTest {
         assertEquals("x^{1}", replacementFor("x_1", pattern, "x^{$1}", regex = true))
     }
     @Test fun unfinishedRegexMatchesNothing() = assertNull(findPattern("(", false, false, true))
+
+    @Test fun aCopiedFormulaIsFoundWithOrWithoutItsDelimiters() {
+        // Read is searched by the formula alone; Copy gives it in dollars.
+        val read = "so O(\\log n) repair sites"
+        for (copied in listOf("\$O(\\log n)\$", "\$\$O(\\log n)\$\$", "\\(O(\\log n)\\)", "O(\\log n)"))
+            assertEquals(copied, listOf(3 until 12), findMatches(read, findPattern(copied, false, false, false)))
+        // Source and Live hold the delimiters, and the line breaks of display maths.
+        val source = "**Link:** see:\n\n\$\$\n\\frac{1}{x}\n\$\$\n"
+        assertEquals(1, starts(source, "\$\$\\frac{1}{x}\$\$").size)
+        assertEquals(listOf(2), starts(source, "Link: see: \$\$\\frac{1}{x}\$\$"))
+        assertEquals(listOf(3), starts("so \$O(1)\$ amortised", "\$O(1)\$"))
+        assertEquals(listOf(0), starts("so O(1) amortised", "so \$O(1)\$ amortised"))
+        assertEquals(emptyList<Int>(), starts(read, "\$O(n)\$"))
+    }
+    @Test fun aPastedCopyIsNeverARegexNorOnlyDelimiters() {
+        assertEquals(emptyList<Int>(), starts("a x b", "\$x\$", regex = true))
+        assertEquals(emptyList<Int>(), starts("a x b", "\$\$"))
+        assertEquals(emptyList<Int>(), starts("a X b", "\$x\$", case = true))
+    }
 }

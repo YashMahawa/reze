@@ -33,7 +33,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -82,7 +85,7 @@ internal fun ReadStepFence(source: String, context: ReadContext, fallback: @Comp
     val result = deck.value
     if (result != null) {
         val parsed = result.getOrNull()
-        if (parsed == null) fallback() else StepDeckContent(parsed, context, motion = context.motion, source = source)
+        if (parsed == null) fallback() else StepCard(parsed, context, source)
     }
 }
 
@@ -96,7 +99,74 @@ private fun tinted(text: String, context: ReadContext) = androidx.compose.ui.tex
 
 /** A deck as it stands in the page, for Live to lay over its source. */
 @Composable
-internal fun ReadStepDeck(deck: StepDeck, context: ReadContext) = StepDeckContent(deck, context, motion = context.motion)
+internal fun ReadStepDeck(deck: StepDeck, context: ReadContext) = StepCard(deck, context)
+
+/** From this width a card on a landscape screen lays its steps out as the presenter does. */
+private val BESIDE_WIDTH = 560.dp
+
+@Composable
+private fun StepCard(deck: StepDeck, context: ReadContext, source: String? = null) {
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        StepDeckContent(deck, context, motion = context.motion, source = source, landscape = window.width > window.height && maxWidth >= BESIDE_WIDTH)
+    }
+}
+
+/**
+ * Whether pictures [shape] times as wide as tall show larger beside the text
+ * than above it, on a card [width] by [room] whose picture boxes take [frame]
+ * by [rim]. Any one unit. Pictures of unknown shape go beside.
+ */
+internal fun picturesBeside(shape: Float?, width: Float, room: Float, frame: Float, rim: Float): Boolean {
+    if (shape == null) return true
+    val beside = minOf((width * PICTURE_COLUMN - frame) / shape, room - rim)
+    val above = minOf((width - frame) / shape, room * PICTURE_ABOVE - rim)
+    return beside >= above
+}
+
+/** The share of a landscape slide's width its pictures take beside the text, and of its height above it. */
+private const val PICTURE_COLUMN = 1.15f / 2.15f
+private const val PICTURE_ABOVE = 0.55f
+
+/** The shapes of step pictures already worked out, so a card seen before is laid out at once. */
+private val pictureShapes = java.util.concurrent.ConcurrentHashMap<String, Float>()
+
+/**
+ * One step of a landscape card, as the presenter's: pictures beside the text
+ * unless they are so wide that they show larger above it. A step taller than
+ * [room] (px) is scaled down a little, and past that scrolls.
+ */
+@Composable
+private fun LandscapeStep(step: DeckStep, context: ReadContext, width: androidx.compose.ui.unit.Dp, room: Float, heading: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pictured = hasPictures(step.body)
+    val shape = if (!pictured) null else key(step.body) { produceState(pictureShapes[step.body]) {
+        if (value == null) value = withContext(Dispatchers.Default) { runCatching { pictureShape(step.body, context.openAsset) }.getOrNull() }
+            ?.also { pictureShapes[step.body] = it }
+    } }.value
+    // A drawing's box: 16 dp either side, 14 and 4 above and below.
+    val rim = with(density) { 36.dp.toPx() }
+    val beside = pictured && with(density) { picturesBeside(shape, width.toPx(), room, 32.dp.toPx(), rim) }
+    val tallest = ((if (beside) room else room * PICTURE_ABOVE) - rim).coerceAtLeast(rim)
+    val pictures = remember(context, tallest) { context.copy(pictureMaxHeight = tallest) }
+    if (beside) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        FitToHeight(Modifier.weight(1.15f), room) { Column { ReadStepMarkdown(step.body, pictures, part = true) } }
+        FitToHeight(Modifier.weight(1f), room) { Column { heading(); ReadStepMarkdown(step.body, context, part = false) } }
+    } else FitToHeight(Modifier.fillMaxWidth(), room) { Column { heading(); ReadStepMarkdown(step.body, pictures) } }
+}
+
+/** Lays [pager] out as tall as the tallest of [steps], measured but never shown, up to [room] px: one size for the deck. */
+@Composable
+private fun TallestStep(room: Float, steps: @Composable () -> Unit, pager: @Composable () -> Unit) {
+    // Unseen text must not join a selection.
+    val unseen: @Composable () -> Unit = { androidx.compose.foundation.text.selection.DisableSelection { steps() } }
+    androidx.compose.ui.layout.Layout(listOf(unseen, pager)) { (measured, shown), constraints ->
+        val natural = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)
+        val height = (measured.maxOfOrNull { it.measure(natural).height } ?: 0).coerceIn(1, room.toInt().coerceAtLeast(1))
+        val placeable = shown.first().measure(androidx.compose.ui.unit.Constraints.fixed(constraints.maxWidth, height))
+        layout(constraints.maxWidth, height) { placeable.place(0, 0) }
+    }
+}
 
 @Composable
 internal fun StepPresenter(request: StepPresentation, motion: Boolean, onClose: () -> Unit) {
@@ -123,6 +193,9 @@ internal fun StepPresenter(request: StepPresentation, motion: Boolean, onClose: 
     }
 }
 
+/** A landscape card's buttons: room is short there. */
+private val CARD_BUTTON = 40.dp
+
 @Composable
 private fun StepDeckContent(
     deck: StepDeck,
@@ -132,6 +205,8 @@ private fun StepDeckContent(
     motion: Boolean = true,
     /** Its fence's text, by which Find turns it to the step holding a match. */
     source: String? = null,
+    /** A card on a landscape screen: whole on it, laid out as the presenter. */
+    landscape: Boolean = false,
 ) {
     val presenting = onClose != null
     val context = if (presenting) readContext else remember(readContext) { readContext.copy(onCard = true) }
@@ -146,7 +221,13 @@ private fun StepDeckContent(
     Surface(modifier, shape = if (presenting) MaterialTheme.shapes.extraSmall else androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         color = if (presenting) colors.surface else colors.surfaceContainerLow,
         border = if (presenting) null else androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
-        Column(Modifier.padding(if (presenting) 16.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        // The title and introduction as laid out; a landscape card's steps get what they leave.
+        var above by remember { androidx.compose.runtime.mutableIntStateOf(with(density) { CARD_BUTTON.roundToPx() }) }
+        val button = if (landscape) Modifier.size(CARD_BUTTON) else Modifier
+        Column(if (landscape) Modifier.padding(horizontal = 12.dp, vertical = 8.dp) else Modifier.padding(if (presenting) 16.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (landscape) 6.dp else 10.dp)) {
+            Column(Modifier.onSizeChanged { above = it.height }, verticalArrangement = Arrangement.spacedBy(if (landscape) 6.dp else 10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(deck.title, Modifier.weight(1f).semantics { heading() },
                     style = if (presenting) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
@@ -157,13 +238,36 @@ private fun StepDeckContent(
                 if (onClose != null) FilledTonalIconButton(onClick = onClose) {
                     Icon(Icons.Filled.Close, stringResource(R.string.close))
                 } else context.presentSteps?.let { present ->
-                    androidx.compose.material3.IconButton(onClick = { present(StepPresentation(deck, pager.currentPage, context)) }) {
+                    androidx.compose.material3.IconButton(onClick = { present(StepPresentation(deck, pager.currentPage, context)) }, modifier = button) {
                         Icon(Icons.Filled.Fullscreen, stringResource(R.string.present_steps))
                     }
                 }
             }
             if (!presenting && deck.intro.isNotEmpty()) ReadStepMarkdown(deck.intro, context)
-            HorizontalPager(
+            }
+            @Composable fun stepHeading(index: Int) {
+                val step = deck.steps[index]
+                // As on Linux: a small accent "STEP n" over the step's title.
+                Text(stringResource(R.string.step_label, index + 1).toUpperCase(LocaleList.current),
+                    style = MaterialTheme.typography.labelMedium, color = colors.primary,
+                    letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
+                if (step.label.isNotBlank()) Text(remember(step.label, context.highlight, context.highlightColor) { tinted(step.label, context) }, Modifier.semantics { heading() }.padding(top = 2.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
+            }
+            if (landscape) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val width = maxWidth
+                // The page less the card's own title, buttons and margins, and a little page around it.
+                val room = with(density) { (context.pageHeight - above - (CARD_BUTTON + 40.dp).toPx()).coerceIn(140.dp.toPx(), 440.dp.toPx()) }
+                TallestStep(room, steps = {
+                    deck.steps.forEachIndexed { index, step -> Box { LandscapeStep(step, context, width, room) { stepHeading(index) } } }
+                }) {
+                    HorizontalPager(state = pager, beyondViewportPageCount = 0, verticalAlignment = Alignment.CenterVertically) { index ->
+                        Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            LandscapeStep(deck.steps[index], context, width, room) { stepHeading(index) }
+                        }
+                    }
+                }
+            } else HorizontalPager(
                 state = pager,
                 // Presented, the neighbours are ready before a swipe reaches them
                 // (in the page that would be three diagrams composed per card).
@@ -172,14 +276,6 @@ private fun StepDeckContent(
                 verticalAlignment = Alignment.Top,
             ) { index ->
                 val step = deck.steps[index]
-                @Composable fun stepHeading() {
-                    // As on Linux: a small accent "STEP n" over the step's title.
-                    Text(stringResource(R.string.step_label, index + 1).toUpperCase(LocaleList.current),
-                        style = MaterialTheme.typography.labelMedium, color = colors.primary,
-                        letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
-                    if (step.label.isNotBlank()) Text(remember(step.label, context.highlight, context.highlightColor) { tinted(step.label, context) }, Modifier.semantics { heading() }.padding(top = 2.dp, bottom = 8.dp),
-                        style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
-                }
                 if (presenting) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                     // As the Linux presenter: in landscape the picture sits left and
                     // the text right; the whole slide is scaled to fit the height,
@@ -193,26 +289,26 @@ private fun StepDeckContent(
                         verticalAlignment = Alignment.CenterVertically) {
                         val pictures = remember(context, room) { context.copy(pictureMaxHeight = room) }
                         FitToHeight(Modifier.weight(1.15f).fillMaxSize()) { Column { ReadStepMarkdown(step.body, pictures, part = true) } }
-                        FitToHeight(Modifier.weight(1f).fillMaxSize()) { Column { stepHeading(); ReadStepMarkdown(step.body, context, part = false) } }
-                    } else if (wide) FitToHeight(Modifier.fillMaxSize()) { Column { stepHeading(); ReadStepMarkdown(step.body, context) } }
+                        FitToHeight(Modifier.weight(1f).fillMaxSize()) { Column { stepHeading(index); ReadStepMarkdown(step.body, context, part = false) } }
+                    } else if (wide) FitToHeight(Modifier.fillMaxSize()) { Column { stepHeading(index); ReadStepMarkdown(step.body, context) } }
                     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                         // Upright, a diagram keeps most of the screen and its text
                         // starts below it (as GTK's 60% rule).
                         val pictures = remember(context, room) { context.copy(pictureMaxHeight = room * 0.6f) }
-                        stepHeading(); ReadStepMarkdown(step.body, pictures)
+                        stepHeading(index); ReadStepMarkdown(step.body, pictures)
                     }
                 } else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                     // On the card the picture leaves room for its heading and buttons.
                     val tallest = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
                     val pictures = remember(context, tallest) { context.copy(pictureMaxHeight = minOf(context.pictureMaxHeight * 0.65f, tallest)) }
-                    stepHeading(); ReadStepMarkdown(step.body, pictures)
+                    stepHeading(index); ReadStepMarkdown(step.body, pictures)
                 }
             }
             fun navigate(page: Int) {
                 scope.launch { if (motion) pager.animateScrollToPage(page) else pager.scrollToPage(page) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = { navigate(pager.currentPage - 1) }, enabled = pager.currentPage > 0) {
+                FilledTonalIconButton(onClick = { navigate(pager.currentPage - 1) }, modifier = button, enabled = pager.currentPage > 0) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.previous_step))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -225,7 +321,7 @@ private fun StepDeckContent(
                         }
                     }
                 }
-                FilledTonalIconButton(onClick = { navigate(pager.currentPage + 1) }, enabled = pager.currentPage < deck.steps.lastIndex) {
+                FilledTonalIconButton(onClick = { navigate(pager.currentPage + 1) }, modifier = button, enabled = pager.currentPage < deck.steps.lastIndex) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.next_step))
                 }
             }
@@ -236,14 +332,23 @@ private fun StepDeckContent(
 /**
  * Lays [content] out at the full width and its natural height; when that is
  * taller than the space, the whole of it is scaled down (centred) to fit.
+ * On a card the space is [room] px, it is only as tall as its content, and it
+ * is never scaled past reading size (the card scrolls then).
  */
 @Composable
-private fun FitToHeight(modifier: Modifier, content: @Composable () -> Unit) {
+private fun FitToHeight(modifier: Modifier, room: Float? = null, content: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout(content, modifier.then(Modifier.clipToBounds())) { measurables, constraints ->
         val width = constraints.maxWidth
         val placeable = measurables.first().measure(androidx.compose.ui.unit.Constraints(maxWidth = width))
-        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else placeable.height
-        val scale = if (placeable.height > height && height > 0) height.toFloat() / placeable.height else 1f
+        val scale: Float
+        val height: Int
+        if (room != null) {
+            scale = if (placeable.height > room) (room / placeable.height).coerceAtLeast(0.75f) else 1f
+            height = (placeable.height * scale).toInt()
+        } else {
+            height = if (constraints.hasBoundedHeight) constraints.maxHeight else placeable.height
+            scale = if (placeable.height > height && height > 0) height.toFloat() / placeable.height else 1f
+        }
         val top = ((height - placeable.height * scale) / 2).toInt().coerceAtLeast(0)
         layout(width, height) {
             placeable.placeWithLayer(((width - placeable.width * scale) / 2).toInt(), top) {

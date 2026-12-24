@@ -41,18 +41,21 @@ internal fun drawingSvg(source: String, mermaid: String?, svg: String?, openAsse
     }
 }.getOrNull()
 
+/** What a diagram's fence draws, or null for any other fence. */
+internal fun fenceSvg(language: String, source: String): String? = when (language) {
+    "mermaid" -> drawingSvg("", source, null) { null }
+    "svg", "reze-tree", "reze-diagram" -> runCatching { org.json.JSONTokener(NativeRender.edit(
+        JSONObject().put("op", "diagramSvg").put("kind", language).put("text", source).toString())).nextValue() as? String }.getOrNull()
+    else -> null
+}
+
 /** The rows (and steps) of a page that hold [pattern], as they read: a drawing by its words, not its source. */
-internal suspend fun findHits(items: List<ReadItem>, pattern: Regex, query: String, openAsset: (String) -> ReaderAssetSource?): List<FindHit> = withContext(Dispatchers.Default) {
+internal suspend fun findHits(items: List<ReadItem>, pattern: FindPattern, query: String, openAsset: (String) -> ReaderAssetSource?): List<FindHit> = withContext(Dispatchers.Default) {
     fun count(item: ReadItem): Int {
         val block = (item as? ReadItem.Single)?.block
         if (block?.kind == "code") {
             val language = fenceLanguage(block.language)
-            val svg = when (language) {
-                "mermaid" -> drawingSvg("", block.plainText, null, openAsset)
-                "svg", "reze-tree", "reze-diagram" -> runCatching { org.json.JSONTokener(NativeRender.edit(
-                    JSONObject().put("op", "diagramSvg").put("kind", language).put("text", block.plainText).toString())).nextValue() as? String }.getOrNull()
-                else -> null
-            }
+            val svg = fenceSvg(language, block.plainText)
             if (svg != null) return wordsInDrawing(svg, query).size
         }
         val pictures = when (item) {

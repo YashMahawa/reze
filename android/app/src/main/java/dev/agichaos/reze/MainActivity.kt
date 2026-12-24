@@ -1579,7 +1579,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         val liveSize = with(density) { (maxOf(16f, state.size) * state.zoom / 100f).sp.toPx() }
                         val look = LiveLook(palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), palette.primary.toArgb(),
                             palette.surfaceContainerHigh.toArgb(), palette.primaryContainer.copy(alpha = .45f).toArgb(), dark,
-                            palette.surface.toArgb(), state.imageAppearance, state.svgAppearance, LiveInk.of(inks, palette))
+                            palette.surface.toArgb(), state.imageAppearance, state.svgAppearance, LiveInk.of(inks, palette),
+                            palette.surfaceContainerLow.toArgb(), palette.outlineVariant.toArgb())
                         // Full screen: a plain tap on Live's text shows the toolbar, as in Read.
                         val plainTap = rememberUpdatedState<() -> Unit> { if (state.fullscreen) { readingChromeVisible = true; chromeRevealTick++ } }
                         val onOffset = rememberUpdatedState<(Int) -> Unit> { offset ->
@@ -1599,12 +1600,13 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         val deckInk = rememberUpdatedState(inks)
                         val deckType = rememberUpdatedState(MaterialTheme.typography to MaterialTheme.shapes)
                         val deckFont = rememberUpdatedState(remember(state.font, state.customFonts) { readingFontFamily(state.font) { model.importedFontFile(it) } })
+                        val deckRoom = (androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height - chromeHeight).toFloat()
                         val deckContext = rememberUpdatedState(ReadContext(
                             maxOf(16f, state.size) * state.zoom / 100f, state.lineHeight, dark, palette.onSurface, palette.primary,
                             { followLink.value(it) }, { asset -> runCatching { model.resolveReaderAsset(id, asset).second }.getOrNull() },
                             { code -> PythonCellRunner.run(activity.application, scope, code) }, { viewer = it }, { peekLink.value(it) },
                             { stepPresentation = it }, motion, imageMode = state.imageAppearance, svgMode = state.svgAppearance, paper = palette.surface,
-                            plotsThemed = state.plotAppearance == "theme",
+                            pageHeight = if (deckRoom > 0f) deckRoom else Float.POSITIVE_INFINITY, plotsThemed = state.plotAppearance == "theme",
                         ))
                         AndroidView(
                             factory = { context ->
