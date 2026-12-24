@@ -149,6 +149,19 @@ pub struct Picture {
     pub meta: Value,
 }
 
+pub struct TabNote {
+    pub source: String,
+    pub revision: String,
+    pub path: PathBuf,
+    pub dirty: bool,
+}
+
+/// Exports finish within the call that asks for them, so there are no jobs.
+pub fn no_job(job: &str) -> Error {
+    let shown: String = job.chars().take(80).collect();
+    Error::usage(format!("Unknown job id {shown:?}: exports finish immediately and return their result, so there is no job to poll"))
+}
+
 #[derive(Clone)]
 struct Tab {
     session: Session,
@@ -308,16 +321,16 @@ impl Live {
         Ok(Self::targeted(&id, agent_format(session.call(action, payload)?)))
     }
 
-    /// Job ids are `session:raw`.
-    pub fn job(&self, job: &str, action: &str, mut extra: Map<String, Value>) -> Result<Value> {
-        let (session, raw) = job.split_once(':').filter(|(s, r)| !s.is_empty() && !r.is_empty())
-            .ok_or_else(|| Error::usage("Job ID must be copied from a live create, open, or export result"))?;
-        self.refresh();
-        let found = self.found.lock().unwrap_or_else(|e| e.into_inner()).sessions.iter()
-            .find(|(id, _)| id == session).map(|(_, s)| s.clone());
-        let session = found.ok_or_else(|| Error::usage("Export session is no longer available"))?;
-        extra.insert("jobId".into(), raw.into());
-        Ok(agent_format(session.call(action, extra)?))
+    /// The tab's note: its source, its file (empty when never saved) and
+    /// whether it has unsaved edits.
+    pub fn note(&self, id: &str) -> Result<TabNote> {
+        let id = id.strip_prefix("tab:").unwrap_or(id);
+        let row = self.refresh().into_iter().find(|row| row["id"] == id)
+            .ok_or_else(|| failed("Live tab is no longer open; call list_sessions again"))?;
+        let (source, snapshot) = self.source(id)?;
+        let revision = snapshot["revision"].as_str().unwrap_or("").to_owned();
+        Ok(TabNote { source, revision, path: row["path"].as_str().unwrap_or("").into(),
+            dirty: snapshot["isDirty"].as_bool().unwrap_or(true) })
     }
 
     /// The tab's whole raw source.

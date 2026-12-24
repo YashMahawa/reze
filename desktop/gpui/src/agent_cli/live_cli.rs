@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use super::live::{params, Live, Picture};
 use super::source::{self, object};
 use super::store;
-use super::{Args, Error, Result};
+use super::{tab_files, Args, Error, Result};
 
 const MAX_IMAGE: usize = 8 * 1024 * 1024;
 
@@ -119,8 +119,8 @@ fn shape(command: &str) -> Option<(&'static [&'static str], &'static [&'static s
         "close" => (&["--revision"], &["--discard-changes"], 1),
         "open" => (&[], &["--background"], 1),
         "export" => (&["--revision", "--filename", "--options-json", "--options-file"], &[], 2),
-        "job" => (&[], &[], 1),
-        "download" => (&[], &[], 2),
+        // Exports finish within their own call: there is never a job.
+        "job" | "download" => return Err(super::live::no_job(&at[0])),
         "latex-review" => (&[], &[], 1),
         "latex-apply" => (&["--revision", "--indices"], &[], 1),
         "diagrams" => (&["--revision", "--offset", "--limit"], &[], 1),
@@ -235,9 +235,8 @@ pub fn run(words: &[String]) -> Result<Value> {
             if !options.is_object() || options.to_string().len() > 8000 {
                 return Err(usage("Export options must be a JSON object smaller than 8 KB"));
             }
-            live.tab_call(tab()?, "export_document", params(json!({
-                "format": if format == "reze" { "smd" } else { format }, "options": options,
-                "expectedRevision": revision()?, "filename": args.value("--filename").unwrap_or("")})))?
+            let note = live.note(tab()?)?;
+            tab_files::export(&[], &note, format, revision()?, Some(&options), args.value("--filename").unwrap_or(""), None)?
         }
         "job" => live.job(&at[0], "job_status", Default::default())?,
         // The app's bridge hands the file over in pieces once it has an
@@ -252,48 +251,46 @@ pub fn run(words: &[String]) -> Result<Value> {
             live.tab_call(tab()?, "latex_apply", params(json!({"expectedRevision": revision()?, "repairIndices": chosen})))?
         }
         "diagrams" => {
-            let mut extra = params(json!({"offset": range("--offset", 0, 0, 20_000_000)?, "limit": range("--limit", 80, 1, 80)?}));
+            let mut request = params(json!({"action": "list_diagrams", "offset": range("--offset", 0, 0, 20_000_000)?, "limit": range("--limit", 80, 1, 80)?}));
             if args.value("--revision").is_some() {
-                extra.insert("expectedRevision".into(), revision()?.into());
+                request.insert("expectedRevision".into(), revision()?.into());
             }
-            live.tab_call(tab()?, "list_diagrams", extra)?
+            let note = live.note(tab()?)?;
+            tab_files::diagrams(&note.source, &note.revision, request)?
         }
-        "diagram" => live.tab_call(tab()?, "get_diagram", params(json!({"diagramId": at[1], "expectedRevision": revision()?,
-            "offset": range("--offset", 0, 0, 20_000_000)?, "limit": range("--limit", 12_000, 1, 12_000)?})))?,
+        "diagram" => {
+            let request = params(json!({"action": "get_diagram", "diagramId": at[1], "expectedRevision": revision()?,
+                "offset": range("--offset", 0, 0, 20_000_000)?, "limit": range("--limit", 12_000, 1, 12_000)?}));
+            let note = live.note(tab()?)?;
+            tab_files::diagrams(&note.source, &note.revision, request)?
+        }
         "diagram-image" => {
             let width = range("--width", 1600, 64, 1600)?;
-            let picture = live.picture(tab()?, "get_diagram_image",
-                params(json!({"diagramId": at[1], "expectedRevision": revision()?, "width": width})))?;
-            write_media(&at[2], &picture, &ASSETS[..1], "diagram image")?
+            let note = live.note(tab()?)?;
+            let (data, shown, height) = tab_files::diagram_image(&note.source, &note.revision, &at[1], revision()?, width as u32)?;
+            let meta = json!({"mime_type": "image/png", "width": shown, "height": height, "revision": note.revision});
+            write_media(&at[2], &Picture { data, meta }, &ASSETS[..1], "diagram image")?
         }
         "assets" => {
             let (offset, limit) = (range("--offset", 0, 0, i64::MAX)?, range("--limit", 50, 1, 50)?);
-            let page = live.tab_call(tab()?, "get_source", params(json!({"assetOffset": offset, "assetLimit": limit})))?;
-            let mut result = object(page);
-            result.retain(|key, _| matches!(key.as_str(), "revision" | "assets" | "assetCount" | "assetsNextOffset"));
-            result.into()
+            Value::from(tab_files::assets(&[], &live.note(tab()?)?, offset, limit)?)
         }
         "extract" => {
-            let picture = live.picture(tab()?, "get_tab_image", params(json!({"assetName": at[1], "expectedRevision": revision()?})))?;
+            let (mime, data) = tab_files::picture(&[], &live.note(tab()?)?, &at[1], revision()?)?;
+            let sha = store::digest(&data);
+            let picture = Picture { data, meta: json!({"mime_type": mime}) };
             let mut result = write_media(&at[2], &picture, &ASSETS, "embedded asset")?;
-            for key in ["asset", "sha256"] {
-                if let Some(value) = picture.meta.get(key) {
-                    result[key] = value.clone();
-                }
-            }
+            result["asset"] = at[1].clone().into();
+            result["sha256"] = sha.into();
             result
         }
         "attach" => {
             let asset = asset_input(&at[1], "Asset")?;
-            let mut extra = params(json!({"assetAction": "attach", "assetPath": asset, "expectedRevision": revision()?}));
-            if let Some(name) = args.value("--name") {
-                extra.insert("assetName".into(), name.into());
-            }
-            live.tab_call(tab()?, "asset_action", extra)?
+            tab_files::attach(&[], &live.note(tab()?)?, &asset, revision()?, args.value("--name"))?
         }
         "replace-asset" => {
             let asset = asset_input(&at[2], "Replacement asset")?;
-            live.tab_call(tab()?, "replace_tab_asset", params(json!({"assetName": at[1], "assetPath": asset, "expectedRevision": revision()?})))?
+            tab_files::replace(&[], &live.note(tab()?)?, &at[1], &asset, revision()?)?
         }
         "snapshot" => {
             let width = range("--width", 1600, 64, 1600)?;

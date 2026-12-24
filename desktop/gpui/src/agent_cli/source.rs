@@ -501,6 +501,7 @@ pub fn search(source: &str, query: &str, options: Search) -> Result<Map<String, 
             counted = start;
             last_end = last;
             matches.push(json!({"offset": first, "line": line, "start": from, "end": to, "snippet": chars.slice(from, to),
+                "match": chars.slice(first, last.min(first + 500)),
                 "matchOffset": first, "matchLength": last - first, "snippetOffset": from}));
         }
     }
@@ -606,9 +607,15 @@ pub fn apply(source: &str, operations: &Value) -> Result<(String, Vec<Value>)> {
                     return Err(fail(format!("insert.line must be between 1 and {}", parts.len() + 1)));
                 }
                 let mut text = text.to_owned();
-                if line == parts.len() + 1 && parts.last().is_some_and(|last| !last.ends_with(['\r', '\n', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'])) {
-                    let delimiter = if edited.contains("\r\n") { "\r\n" } else { "\n" };
-                    text.insert_str(0, delimiter);
+                let breaks = ['\r', '\n', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'];
+                let delimiter = if edited.contains("\r\n") { "\r\n" } else { "\n" };
+                if line == parts.len() + 1 {
+                    if parts.last().is_some_and(|last| !last.ends_with(breaks)) {
+                        text.insert_str(0, delimiter);
+                    }
+                } else if !text.is_empty() && !text.ends_with(breaks) {
+                    // Inserted before a line: keep it on a line of its own.
+                    text.push_str(delimiter);
                 }
                 let at = offset_of(line - 1);
                 let next = [parts[..line - 1].concat(), text, parts[line - 1..].concat()].concat();
@@ -638,4 +645,16 @@ pub fn apply(source: &str, operations: &Value) -> Result<(String, Vec<Value>)> {
             "deltaChars": edited.chars().count() as i64 - before as i64}));
     }
     Ok((edited, summaries))
+}
+
+#[test]
+fn inserted_text_keeps_lines_apart() {
+    let insert = |source: &str, line: usize, text: &str| apply(source, &json!([{"type":"insert","line":line,"text":text}])).unwrap().0;
+    assert_eq!(insert("one\ntwo\n", 1, "NEW"), "NEW\none\ntwo\n");
+    assert_eq!(insert("one\ntwo\n", 2, "NEW"), "one\nNEW\ntwo\n");
+    assert_eq!(insert("one\ntwo\n", 2, "NEW\n"), "one\nNEW\ntwo\n");
+    assert_eq!(insert("one\ntwo", 3, "NEW"), "one\ntwo\nNEW");
+    assert_eq!(insert("one\ntwo\n", 3, "NEW"), "one\ntwo\nNEW");
+    assert_eq!(insert("one\r\ntwo\r\n", 2, "NEW"), "one\r\nNEW\r\ntwo\r\n");
+    assert_eq!(insert("one\ntwo", 2, ""), "one\ntwo");
 }

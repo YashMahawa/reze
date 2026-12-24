@@ -228,8 +228,22 @@ fn live_tabs_over_the_bridge() {
     assert_eq!((code, &patched["result"]["changed"]), (0, &json!(true)), "{patched}");
     let (code, stale) = live(&["patch", &tab, "--revision", &revision, "--operations-json", &edit]);
     assert_eq!((code, &stale["error"]["type"]), (2, &json!("RevisionConflict")), "{stale}");
-    let (code, missing) = live(&["diagrams", &tab]);
-    assert!(code == 2 && missing["error"]["message"].as_str().unwrap().contains("not available"), "{missing}");
+    let (_, diagrams) = live(&["diagrams", &tab]);
+    assert_eq!(diagrams["result"]["total"], 0, "{diagrams}");
+    let (_, job) = live(&["job", "s1:9"]);
+    assert!(job["error"]["message"].as_str().unwrap().contains("Unknown job id"), "{job}");
+    // Exports and pictures of a tab use its words and the note's folder.
+    std::fs::write(home.path("notes/live.md"), "# Live\n\nDraft.\n").unwrap();
+    std::fs::write(home.path("dot.png"), PNG).unwrap();
+    let now = format!("{:064x}", "# Live\n\nFinished.\n".len());
+    let (_, exported) = live(&["export", &tab, "md", "--revision", &now]);
+    assert_eq!(exported["result"]["filename"], "live-2.md", "{exported}");
+    assert_eq!(std::fs::read_to_string(home.path("notes/live-2.md")).unwrap(), "# Live\n\nFinished.\n");
+    let (_, attached) = live(&["attach", &tab, home.path("dot.png").to_str().unwrap(), "--revision", &now]);
+    assert_eq!(attached["result"]["link"], "assets/dot.png", "{attached}");
+    assert!(home.path("notes/assets/dot.png").is_file());
+    let (_, assets) = live(&["assets", &tab]);
+    assert_eq!(assets["result"]["total"], 0, "{assets}");
 
     // With roots, a tab outside them is neither listed nor reachable.
     std::fs::create_dir(home.path("elsewhere")).unwrap();
@@ -295,4 +309,28 @@ fn a_user_install_is_moved_aside() {
     let backup = std::fs::read_dir(home.path("data/reze")).unwrap().flatten().next().unwrap().path();
     assert_eq!(std::fs::read_to_string(backup.join(".local/bin/reze")).unwrap(), "wrapper");
     assert!(say().starts_with("There is no user install"));
+}
+
+#[test]
+fn a_markdown_note_shows_its_linked_pictures_and_diagrams() {
+    let home = Home::new();
+    std::fs::write(home.path("notes/dot.png"), PNG).unwrap();
+    std::fs::write(home.path("outside.png"), "x").unwrap();
+    let svg = "```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\"><rect width=\"20\" height=\"10\"/></svg>\n```\n";
+    std::fs::write(home.path("notes/a.md"), format!("![d](dot.png) ![o](../outside.png) ![m](none.png)\n\n{svg}")).unwrap();
+    let inspected = home.ok(&["inspect", "a.md"]);
+    assert_eq!((&inspected["asset_count"], &inspected["assets"][0]["name"]), (&json!(1), &json!("dot.png")), "{inspected}");
+    let revision = inspected["revision"].as_str().unwrap().to_owned();
+    assert_eq!(home.ok(&["assets", "a.md"])["total"], 1);
+    home.ok(&["extract", "a.md", "dot.png", "out.png", "--revision", &revision]);
+    let (_, replaced) = home.agent(&["replace-asset", "a.md", "dot.png", "out.png", "--revision", &revision]);
+    assert!(replaced["error"]["message"].as_str().unwrap().contains("ordinary files"), "{replaced}");
+    let call = |tool: &str, arguments: Value| home.agent(&["call", tool, "--arguments-json", &arguments.to_string()]).1;
+    let listed = call("document_action", json!({"action":"list_diagrams","path":"a.md"}));
+    let id = listed["result"]["structured_content"]["diagrams"].as_array().unwrap().iter()
+        .find(|d| d["kind"] == "svg").unwrap_or_else(|| panic!("{listed}"))["id"].as_str().unwrap().to_owned();
+    let got = call("document_action", json!({"action":"get_diagram","path":"a.md","diagram_id":id,"expected_revision":revision}));
+    assert!(got["result"]["structured_content"]["text"].as_str().unwrap().contains("<rect"), "{got}");
+    let drawn = call("document_view", json!({"path":"a.md","diagram_id":id,"expected_revision":revision}));
+    assert_eq!(drawn["result"]["is_error"], false, "{drawn}");
 }

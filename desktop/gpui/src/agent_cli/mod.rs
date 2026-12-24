@@ -10,6 +10,7 @@ mod live_cli;
 mod server;
 mod source;
 mod store;
+mod tab_files;
 mod tools;
 
 use base64::{engine::general_purpose::STANDARD, Engine};

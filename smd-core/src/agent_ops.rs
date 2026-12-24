@@ -423,7 +423,13 @@ fn patch(source: &str, operations: &Value) -> Result<(String, usize, Vec<Value>)
                     let newline = if count >= 2 { rows[0].strip_prefix(rows[0].trim_end_matches(is_break)).unwrap_or("\n") } else { "\n" };
                     replacement.insert_str(0, if newline.is_empty() { "\n" } else { newline });
                 }
-                if !replacement.is_empty() && !ends_break(&replacement) && !insert && last <= count && ends_break(rows[last - 1]) { replacement.push('\n'); }
+                if !replacement.is_empty() && !ends_break(&replacement) {
+                    if insert && first <= count {
+                        replacement.push_str(if text.contains("\r\n") { "\r\n" } else { "\n" });
+                    } else if !insert && last <= count && ends_break(rows[last - 1]) {
+                        replacement.push('\n');
+                    }
+                }
                 start = rows[..from].iter().map(|line| line.chars().count()).sum();
                 let removed: usize = rows[from..to].iter().map(|line| line.chars().count()).sum();
                 end = start + removed;

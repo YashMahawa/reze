@@ -36,7 +36,7 @@ Name=Reze
 Exec=reze %F
 Icon=dev.agichaos.Reze
 Terminal=false
-Categories=Office;
+Categories=Office;Utility;TextEditor;
 DESKTOP
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$work/appimagetool.run" --runtime-file "$work/runtime" --no-appstream "$app" "$out"
 # Verify the executable in the archive without needing FUSE or a display.

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use super::store::{self, Store};
+use super::store::{self, Entry, Store};
 use super::{Error, Result};
 
 const MAX_PDF: usize = 250_000_000;
@@ -128,11 +128,15 @@ fn pair(store: &Store, source: &str, output: &str, extensions: &[&str], what: &s
 pub fn portable(store: &Store, source: &str, output: &str) -> Result<Value> {
     let (source, target) = pair(store, source, output, &["reze", "smd"], "Portable export")?;
     let entry = store::load(&source)?;
+    portable_entry(store, source, entry, target)
+}
+
+pub fn portable_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf) -> Result<Value> {
     check_local_images(&source, &entry.text, &entry.assets)?;
     let folder = note_dir(&source)?;
     let unresolved = smd_core::image_sources(&entry.text).into_iter()
         .any(|s| !entry.assets.contains_key(&s) && !s.starts_with("data:") && !smd_core::is_note_target(&s));
-    let (document, format) = if unresolved {
+    let document = if unresolved {
         let packed = smd_core::portable::pack_into(&entry.text, entry.assets, |picture| {
             if smd_core::is_note_target(picture) {
                 return Ok(None);
@@ -143,14 +147,14 @@ pub fn portable(store: &Store, source: &str, output: &str) -> Result<Value> {
             smd_core::portable::local_image(&folder, picture).map(Some)
         })
         .map_err(|error| bad(format!("{error:#}")))?;
-        (packed, "supermd-smd")
+        packed
     } else {
-        (smd_portable::PortableDocument::new(entry.text, entry.assets), "supermd-smd")
+        smd_portable::PortableDocument::new(entry.text, entry.assets)
     };
     let data = document.encode_compressed().map_err(|error| bad(error.to_string()))?;
     let mut result = published(&target, &data, smd_portable::MAX_FILE)?;
     result.insert("source".into(), store.display(&source).into());
-    result.insert("format".into(), format.into());
+    result.insert("format".into(), "reze".into());
     result.insert("assets".into(), document.assets.len().into());
     Ok(result.into())
 }
@@ -169,6 +173,10 @@ pub fn markdown(store: &Store, source: &str, output: &str) -> Result<Value> {
         return Err(Error::conflict("Export never overwrites an existing file"));
     }
     let entry = store::load(&source)?;
+    markdown_entry(store, source, entry, target)
+}
+
+pub fn markdown_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf) -> Result<Value> {
     let mut written = Vec::new();
     let result = (|| -> Result<Value> {
         let folder = target.parent().ok_or_else(|| bad("Invalid output path"))?;
@@ -197,7 +205,7 @@ pub fn markdown(store: &Store, source: &str, output: &str) -> Result<Value> {
                 written.push(path);
             }
         }
-        store.create(output, &entry.text)
+        store.create(&target.to_string_lossy(), &entry.text)
     })();
     match result {
         Ok(mut result) => {
@@ -219,6 +227,10 @@ pub fn markdown(store: &Store, source: &str, output: &str) -> Result<Value> {
 pub fn obsidian(store: &Store, source: &str, output: &str) -> Result<Value> {
     let (source, target) = pair(store, source, output, &["zip"], "Obsidian export")?;
     let entry = store::load(&source)?;
+    obsidian_entry(store, source, entry, target)
+}
+
+pub fn obsidian_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf) -> Result<Value> {
     check_local_images(&source, &entry.text, &entry.assets)?;
     let folder = note_dir(&source)?;
     let resolve = |picture: &str| -> Option<(String, Vec<u8>)> {
@@ -276,8 +288,12 @@ fn fonts(folder: &Path, assets: &mut HashMap<String, Vec<u8>>) -> Result<()> {
 
 pub fn pdf(store: &Store, source: &str, output: &str, options: Option<&Value>, font_dir: Option<&str>) -> Result<Value> {
     let (source, target) = pair(store, source, output, &["pdf"], "PDF")?;
-    let (options, normalized) = pdf_options(options)?;
     let entry = store::load(&source)?;
+    pdf_entry(store, source, entry, target, options, font_dir)
+}
+
+pub fn pdf_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf, options: Option<&Value>, font_dir: Option<&str>) -> Result<Value> {
+    let (options, normalized) = pdf_options(options)?;
     let folder = note_dir(&source)?;
     let mut assets = HashMap::new();
     for picture in smd_core::image_sources(&entry.text) {

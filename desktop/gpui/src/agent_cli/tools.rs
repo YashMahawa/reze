@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use super::live::{params, Live, UNAVAILABLE_REASON};
 use super::source::{self, object};
 use super::store::{self, Store};
-use super::{export, Error, Result};
+use super::{export, tab_files, Error, Result};
 
 pub const INSTRUCTIONS: &str = "Use bounded reads and search before editing. Every edit requires the current SHA-256 revision; inspect again after a revision conflict.";
 const MAX_IMAGE: usize = 8 * 1024 * 1024;
@@ -48,7 +48,7 @@ fn definitions() -> Vec<(&'static str, &'static str, &'static [&'static str], Va
         ("document_search", "Find paginated source matches with optional word, case, regex and diagram filters.", &["path", "query"],
             json!({"path": path(), "query": text(), "limit": number(), "context": number(), "offset": number(),
                 "case_sensitive": flag(), "whole_word": flag(), "regex": flag(), "exclude_diagrams": flag()})),
-        ("document_action", "Create/open/save/export notes, read context/diagrams, review fixes, list links, or poll. format: md or reze for create_document/save_document; pdf, reze, md or mdzip for export (\"reze\" is the portable note with its images; \"smd\" is its old name). action=\"links\" (path, offset, limit): the note's [[wikilinks]] and relative note links, each with the workspace note it resolves to, or null.", &["action"],
+        ("document_action", "Create/open/save/export notes, read context/diagrams, review fixes, list links, or poll. format: md or reze for create_document/save_document; pdf, reze, md or mdzip for export; a tab export writes a new file beside its note (or output_path) and is finished on return (\"reze\" is the portable note with its images; \"smd\" is its old name). action=\"links\" (path, offset, limit): the note's [[wikilinks]] and relative note links, each with the workspace note it resolves to, or null.", &["action"],
             json!({"action": {"type": "string", "enum": ["links", "create", "create_document", "save_document", "open_document",
                     "activate_document", "close_document", "export", "export_document", "job_status", "list_diagrams",
                     "outline", "get_diagram", "get_context", "latex_review", "latex_apply", "list_devices"]},
@@ -493,14 +493,10 @@ impl Toolbox {
         let Some(tab) = Self::live_id(path)? else { return self.store.attach(path, asset, revision, name) };
         let asset = self.live_asset_path(asset)?;
         check(store::valid_revision(revision), "expected_revision must be the SHA-256 from the current tab")?;
-        let mut extra = params(json!({"assetAction": "attach", "assetPath": asset, "expectedRevision": revision}));
-        if let Some(name) = name {
-            extra.insert("assetName".into(), name.into());
-        }
-        let result = self.guard(tab, Use::Edit)?.tab_call(tab, "asset_action", extra)?;
-        let mut status = pick(&result, &["asset", "revision", "previous_revision", "saved", "title"]);
-        status.insert("target".into(), path.into());
-        bounded(status.into(), 64_000)
+        let note = self.guard(tab, Use::Edit)?.note(tab)?;
+        let mut result = tab_files::attach(&self.store.roots, &note, &asset, revision, name)?;
+        result["target"] = path.into();
+        bounded(result, 64_000)
     }
 
     /// A host file a live tab is given: inside the roots when there are any.
@@ -522,7 +518,12 @@ impl Toolbox {
         if action == "list" {
             let (offset, limit) = (args.number("offset", 0)?, args.number("limit", 50)?);
             return match tab {
-                Some(_) => Err(bad("Live bridge does not expose asset metadata for this tab yet")),
+                Some(tab) => {
+                    let note = self.guard(tab, Use::Picture)?.note(tab)?;
+                    let mut page = tab_files::assets(&self.store.roots, &note, offset, limit)?;
+                    page.insert("target".into(), path.into());
+                    Self::value(bounded(page.into(), 64_000)?)
+                }
                 None => Self::value(self.store.assets(path, offset, limit)?),
             };
         }
@@ -534,26 +535,25 @@ impl Toolbox {
                 return Self::value(self.store.replace_asset(path, id.or(name).unwrap_or(""), asset, revision)?);
             };
             let which = id.or(name).ok_or_else(|| bad("replace requires asset_id from document_assets"))?;
-            let extra = params(json!({"assetName": which, "assetPath": self.live_asset_path(asset)?, "expectedRevision": revision}));
-            let result = self.guard(tab, Use::Edit)?.tab_call(tab, "replace_tab_asset", extra)?;
-            let mut status = pick(&result, &["asset", "assetName", "assetId", "revision", "previous_revision", "saved", "changed", "bytes", "mimeType"]);
-            status.insert("target".into(), path.into());
-            return Self::value(bounded(status.into(), 64_000)?);
+            let asset = self.live_asset_path(asset)?;
+            let note = self.guard(tab, Use::Edit)?.note(tab)?;
+            let mut result = tab_files::replace(&self.store.roots, &note, which, &asset, revision)?;
+            result["target"] = path.into();
+            return Self::value(bounded(result, 64_000)?);
         }
         let name = name.filter(|_| action == "extract")
             .ok_or_else(|| bad("action must be 'list', 'replace', or 'extract' with an asset_id/name"))?;
         let (offset, limit) = (args.number("source_offset", 0)?, args.number("source_limit", 12_000)?);
         if let Some(tab) = tab {
             let revision = args.revision("Image extraction requires the SHA-256 from document_inspect")?;
-            let image = self.guard(tab, Use::Picture)?
-                .picture(tab, "get_tab_image", params(json!({"assetName": name, "expectedRevision": revision})))?;
-            let mut metadata = pick(&image.meta, &["asset", "mime_type", "bytes", "sha256", "revision"]);
-            metadata.insert("target".into(), path.into());
-            let mime = image.meta["mime_type"].as_str().unwrap_or("").to_owned();
+            let note = self.guard(tab, Use::Picture)?.note(tab)?;
+            let (mime, data) = tab_files::picture(&self.store.roots, &note, name, revision)?;
+            let metadata = json!({"target": path, "asset": name, "mime_type": mime, "bytes": data.len(),
+                "sha256": store::digest(&data), "revision": revision});
             return if mime == "image/svg+xml" {
-                svg_reply(&image.data, metadata, offset, limit)
+                svg_reply(&data, object(metadata), offset, limit)
             } else {
-                image_reply(&image.data, &mime, metadata.into())
+                image_reply(&data, mime, metadata)
             };
         }
         let revision = args.text("expected_revision")?.filter(|s| !s.is_empty())
@@ -568,20 +568,35 @@ impl Toolbox {
         }
     }
 
+    /// A note's text and revision: an open tab's, or a file's.
+    fn text_of(&self, path: &str, what: Use) -> Result<(String, String)> {
+        match Self::live_id(path)? {
+            Some(tab) => {
+                let note = self.guard(tab, what)?.note(tab)?;
+                Ok((note.source, note.revision))
+            }
+            None => {
+                let entry = store::load(&self.store.resolve(path, true)?)?;
+                Ok((entry.text, entry.revision))
+            }
+        }
+    }
+
     fn view(&self, args: &Args) -> Result<Reply> {
         let path = args.required("path")?;
-        let tab = Self::live_id(path)?.ok_or_else(|| bad("Open the note in Reze to view it; for its text use document_read, and document_assets for original images"))?;
         let width = args.number("width", 1600)?;
         check((64..=1600).contains(&width), "width must be between 64 and 1,600 pixels")?;
-        let image = match args.text("diagram_id")? {
-            Some(diagram) => {
-                check(valid_diagram_id(diagram), "diagram_id must come from list_diagrams")?;
-                let revision = args.revision("Diagram image requires expected_revision from list_diagrams")?;
-                self.guard(tab, Use::Picture)?.picture(tab, "get_diagram_image",
-                    params(json!({"diagramId": diagram, "expectedRevision": revision, "width": width})))?
-            }
-            None => self.guard(tab, Use::Picture)?.picture(tab, "render_tab", params(json!({"width": width, "imageFormat": "png"})))?,
-        };
+        if let Some(diagram) = args.text("diagram_id")? {
+            check(valid_diagram_id(diagram), "diagram_id must come from list_diagrams")?;
+            let revision = args.revision("Diagram image requires expected_revision from list_diagrams")?;
+            let (text, current) = self.text_of(path, Use::Read)?;
+            let (data, shown, height) = tab_files::diagram_image(&text, &current, diagram, revision, width as u32)?;
+            let metadata = json!({"target": path, "revision": revision, "diagramId": diagram, "width": shown, "height": height,
+                "mime_type": "image/png", "bytes": data.len()});
+            return image_reply(&data, "image/png", metadata);
+        }
+        let tab = Self::live_id(path)?.ok_or_else(|| bad("Open the note in Reze to view it; for its text use document_read, and document_assets for original images"))?;
+        let image = self.guard(tab, Use::Picture)?.picture(tab, "render_tab", params(json!({"width": width, "imageFormat": "png"})))?;
         let mut metadata = pick(&image.meta, &["revision", "diagramId", "width", "height", "title", "mime_type", "bytes"]);
         metadata.insert("target".into(), path.into());
         let mime = image.meta["mime_type"].as_str().unwrap_or("").to_owned();
@@ -759,10 +774,11 @@ impl Toolbox {
                     let revision = args.revision("Live export requires expected_revision from document_inspect")?;
                     check(options.is_none_or(|o| o.is_object() && o.to_string().len() <= 8000), "Export options must be an object no larger than 8 KB")?;
                     check(filename.is_none_or(basename), "filename must be a safe basename")?;
-                    let payload = params(json!({"format": if format == "reze" { "smd" } else { format }, "options": options.cloned().unwrap_or(json!({})),
-                        "expectedRevision": revision, "filename": filename.unwrap_or("")}));
-                    let result = self.guard(tab, Use::Picture)?.tab_call(tab, "export_document", payload)?;
-                    return bounded(pick(&result, &["jobId", "status", "filename", "format", "bytes", "sha256", "path"]).into(), 64_000);
+                    let note = self.guard(tab, Use::Picture)?.note(tab)?;
+                    let mut result = tab_files::export(&self.store.roots, &note, format, revision, options,
+                        filename.unwrap_or(""), args.text("output_path")?)?;
+                    result["target"] = path.into();
+                    return bounded(result, 64_000);
                 }
                 check(format != "mdzip", "Filesystem export supports pdf, reze, or md; mdzip requires a live tab")?;
                 let output = args.text("output_path")?.ok_or_else(|| bad("Filesystem export requires output_path inside an allowed root"))?;
@@ -776,33 +792,38 @@ impl Toolbox {
             }
             "job_status" => {
                 let job = args.text("job_id")?.filter(|j| !j.is_empty() && j.len() <= 300).ok_or_else(|| bad("job_status requires a live jobId"))?;
-                bounded(self.live()?.job(job, "job_status", Map::new())?, 64_000)
+                Err(super::live::no_job(job))
             }
-            "list_diagrams" | "outline" => {
-                let tab = tab.ok_or_else(|| bad(format!("{action} requires an open desktop tab target")))?;
+            "outline" => {
+                let tab = tab.ok_or_else(|| bad("outline requires an open desktop tab target"))?;
                 let (offset, limit) = (args.number("offset", 0)?, args.number("limit", 80)?);
                 check((0..=20_000_000).contains(&offset) && (1..=80).contains(&limit), "offset must be nonnegative and limit must be 1–80")?;
-                let live = self.guard(tab, Use::Read)?;
-                let mut result = if action == "outline" {
-                    live.outline(tab, offset, limit)?
-                } else {
-                    let mut extra = params(json!({"offset": offset, "limit": limit}));
-                    if args.get("expected_revision").is_some() {
-                        extra.insert("expectedRevision".into(), args.revision("list_diagrams expected_revision must be a SHA-256 revision")?.into());
-                    }
-                    live.tab_call(tab, "list_diagrams", extra)?
-                };
+                let mut result = self.guard(tab, Use::Read)?.outline(tab, offset, limit)?;
+                result["target"] = path.into();
+                bounded(result, 64_000)
+            }
+            "list_diagrams" => {
+                let path = path.ok_or_else(|| bad("list_diagrams requires a note path or tab target"))?;
+                let (offset, limit) = (args.number("offset", 0)?, args.number("limit", 80)?);
+                check((0..=20_000_000).contains(&offset) && (1..=80).contains(&limit), "offset must be nonnegative and limit must be 1–80")?;
+                let mut request = params(json!({"action": "list_diagrams", "offset": offset, "limit": limit}));
+                if args.get("expected_revision").is_some() {
+                    request.insert("expectedRevision".into(), args.revision("list_diagrams expected_revision must be a SHA-256 revision")?.into());
+                }
+                let (text, current) = self.text_of(path, Use::Read)?;
+                let mut result = tab_files::diagrams(&text, &current, request)?;
                 result["target"] = path.into();
                 bounded(result, 64_000)
             }
             "get_diagram" => {
-                let tab = tab.ok_or_else(|| bad("get_diagram requires an open desktop tab target"))?;
+                let path = path.ok_or_else(|| bad("get_diagram requires a note path or tab target"))?;
                 let diagram = args.text("diagram_id")?.filter(|d| valid_diagram_id(d)).ok_or_else(|| bad("diagram_id must come from list_diagrams"))?;
                 let revision = args.revision("get_diagram requires expected_revision from list_diagrams or document_inspect")?;
                 let (offset, limit) = (args.number("offset", 0)?, args.number("limit", 12_000)?);
                 check((0..=20_000_000).contains(&offset) && (1..=12_000).contains(&limit), "diagram offset must be nonnegative and limit must be 1–12,000")?;
-                let mut result = self.guard(tab, Use::Read)?.tab_call(tab, "get_diagram",
-                    params(json!({"diagramId": diagram, "expectedRevision": revision, "offset": offset, "limit": limit})))?;
+                let request = params(json!({"action": "get_diagram", "diagramId": diagram, "expectedRevision": revision, "offset": offset, "limit": limit}));
+                let (text, current) = self.text_of(path, Use::Read)?;
+                let mut result = tab_files::diagrams(&text, &current, request)?;
                 result["target"] = path.into();
                 bounded(result, 64_000)
             }

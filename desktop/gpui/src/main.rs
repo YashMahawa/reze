@@ -295,7 +295,10 @@ fn main() {
         actions::bind(cx);
         cx.background_executor().spawn(async { launcher::integrate() }).detach();
         // Skill copies installed into agents follow this version (GTK).
-        cx.background_executor().spawn(async { agent_clients::sync_installed_skills() }).detach();
+        cx.background_executor().spawn(async {
+            agent_clients::install_skills_once();
+            agent_clients::sync_installed_skills();
+        }).detach();
         menus::set(cx);
         text_field::bind(cx);
         viewer::bind(cx);

@@ -16,6 +16,7 @@ use super::{Error, Result};
 /// pictures): never a script that happens to sit in a workspace.
 pub const NOTE_SUFFIXES: [&str; 6] = ["md", "markdown", "reze", "smd", "fmd", "txt"];
 const MAX_MARKDOWN: usize = 20_000_000;
+pub const MARKDOWN_REPLACE: &str = "A Markdown note's pictures are ordinary files, so there is nothing to replace inside it: attach the new image with document_attach_asset, then point the note at it with document_patch";
 
 fn bad(message: impl Into<String>) -> Error {
     Error::document(message)
@@ -244,11 +245,13 @@ pub fn asset_record(name: &str, data: Option<(&str, &[u8])>) -> Value {
     }
 }
 
-fn asset_page(entry: &Entry, offset: usize, limit: usize) -> Vec<Value> {
-    entry.assets.iter().skip(offset).take(limit).map(|(name, data)| match smd_portable::image_bytes(data) {
-        Ok((mime, bytes)) => asset_record(name, Some((mime, &bytes))),
-        Err(_) => asset_record(name, None),
-    }).collect()
+impl Entry {
+    /// A note as an open tab holds it: its text now, its file's pictures.
+    pub fn live(text: String, assets: BTreeMap<String, String>, portable: bool) -> Self {
+        let size = text.len();
+        let revision = digest(text.as_bytes());
+        Self { text, assets, portable, bom: false, revision, size }
+    }
 }
 
 fn mime_of(path: &Path) -> Option<&'static str> {
@@ -424,8 +427,9 @@ impl Store {
             "revision": entry.revision, "sha256": entry.revision, "bytes": entry.size,
             "characters": entry.text.chars().count(), "lines": source::lines(&entry.text).count(),
             "heading_count": outline["total"], "headings": outline["headings"],
-            "headings_truncated": outline["truncated"], "next_heading_offset": outline["nextOffset"],
-            "assets": asset_page(&entry, 0, 40), "asset_count": entry.assets.len()}));
+            "headings_truncated": outline["truncated"], "next_heading_offset": outline["nextOffset"]}));
+        let (assets, count) = self.asset_page(&path, &entry, 0, 40);
+        result.extend(object(json!({"assets": assets, "asset_count": count})));
         if let Some(properties) = properties(&entry.text) {
             result.insert("properties".into(), properties);
         }
@@ -491,33 +495,94 @@ impl Store {
             "operation_results": results, "saved": true}))
     }
 
-    pub fn assets(&self, value: &str, offset: i64, limit: i64) -> Result<Value> {
-        let (path, entry) = self.entry(value)?;
+    /// A Markdown note's pictures are files its links name: those that
+    /// exist and may be read (inside the roots, not hidden or linked).
+    fn linked_pictures(&self, note: &Path, text: &str) -> Vec<(String, PathBuf)> {
+        let folder = note.parent().unwrap_or(note);
+        let mut found: Vec<(String, PathBuf)> = Vec::new();
+        for link in smd_core::image_sources(text) {
+            if link.contains("://") || link.starts_with("//") || link.starts_with("data:") || smd_core::is_note_target(&link) {
+                continue;
+            }
+            let local = link.split(['#', '?']).next().unwrap_or("");
+            let Some(relative) = smd_document::links::percent_decode(local) else { continue };
+            if relative.is_empty() || Path::new(&relative).is_absolute() || relative.starts_with(['/', '\\']) {
+                continue;
+            }
+            let Ok(file) = self.resolve(&folder.join(&relative).to_string_lossy(), true) else { continue };
+            if file.is_file() && mime_of(&file).is_some() && !found.iter().any(|(name, _)| *name == link) {
+                found.push((link, file));
+            }
+        }
+        found
+    }
+
+    /// One page of a note's pictures, and how many there are.
+    fn asset_page(&self, note: &Path, entry: &Entry, offset: usize, limit: usize) -> (Vec<Value>, usize) {
+        if entry.portable {
+            let page = entry.assets.iter().skip(offset).take(limit).map(|(name, data)| match smd_portable::image_bytes(data) {
+                Ok((mime, bytes)) => asset_record(name, Some((mime, &bytes))),
+                Err(_) => asset_record(name, None),
+            }).collect();
+            return (page, entry.assets.len());
+        }
+        let linked = self.linked_pictures(note, &entry.text);
+        let page = linked.iter().skip(offset).take(limit).map(|(name, file)| {
+            let data = read_limited(file, MAX_IMAGE, "Asset").ok();
+            let mut record = asset_record(name, data.as_deref().zip(mime_of(file)).map(|(data, mime)| (mime, data)));
+            record["file"] = self.display(file).into();
+            record
+        }).collect();
+        (page, linked.len())
+    }
+
+    /// A picture of the note, held in it or (Markdown) linked beside it.
+    pub fn note_picture(&self, note: &Path, entry: &Entry, name: &str) -> Result<(&'static str, Vec<u8>)> {
+        let missing = || bad("Asset not found; call document_assets for exact names");
+        if entry.portable {
+            let data = entry.assets.get(name).ok_or_else(missing)?;
+            return smd_portable::image_bytes(data).map_err(|error| bad(error.to_string()));
+        }
+        let (_, file) = self.linked_pictures(note, &entry.text).into_iter()
+            .find(|(link, _)| link == name || digest(link.as_bytes()) == name).ok_or_else(missing)?;
+        Ok((mime_of(&file).ok_or_else(missing)?, read_limited(&file, MAX_IMAGE, "Asset")?))
+    }
+
+    pub fn page_of_assets(&self, note: &Path, entry: &Entry, offset: i64, limit: i64) -> Result<Map<String, Value>> {
         if offset < 0 || !(1..=50).contains(&limit) {
             return Err(bad("asset offset must be nonnegative and limit must be 1–50"));
         }
-        let page = asset_page(&entry, offset as usize, limit as usize);
+        let (page, total) = self.asset_page(note, entry, offset as usize, limit as usize);
         let next = offset as usize + page.len();
-        Ok(json!({"path": self.display(&path), "revision": entry.revision, "assets": page,
-            "total": entry.assets.len(), "next_offset": (next < entry.assets.len()).then_some(next)}))
+        Ok(object(json!({"assets": page, "total": total, "next_offset": (next < total).then_some(next)})))
+    }
+
+    pub fn assets(&self, value: &str, offset: i64, limit: i64) -> Result<Value> {
+        let (path, entry) = self.entry(value)?;
+        let page = self.page_of_assets(&path, &entry, offset, limit)?;
+        Ok(self.about(&path, &entry.revision, page))
     }
 
     /// An asset's bytes, only when asked for by name.
     pub fn read_asset(&self, value: &str, name: &str, revision: &str) -> Result<(String, Vec<u8>)> {
-        let (_, entry) = self.entry(value)?;
+        let (path, entry) = self.entry(value)?;
         if entry.revision != revision {
             return Err(Error::conflict("Document changed since it was read; inspect again before extracting"));
         }
-        let data = entry.assets.get(name).ok_or_else(|| bad("Asset not found; call document_assets for exact names"))?;
-        let (mime, bytes) = smd_portable::image_bytes(data).map_err(|error| bad(error.to_string()))?;
+        let (mime, bytes) = self.note_picture(&path, &entry, name)?;
         Ok((mime.to_owned(), bytes))
     }
 
     pub fn attach(&self, value: &str, asset: &str, revision: &str, name: Option<&str>) -> Result<Value> {
         let path = self.resolve_note(value, true)?;
         let asset = self.resolve(asset, true)?;
-        let (mime, bytes) = picture(&asset)?;
-        let extension = extension(&asset);
+        self.attach_file(path, &asset, revision, name)
+    }
+
+    /// `attach` with both files already checked.
+    pub fn attach_file(&self, path: PathBuf, asset: &Path, revision: &str, name: Option<&str>) -> Result<Value> {
+        let (mime, bytes) = picture(asset)?;
+        let extension = extension(asset);
         let sha = digest(&bytes);
         let original = asset.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut filename = name.filter(|n| !n.is_empty()).unwrap_or(&original).to_owned();
@@ -577,8 +642,13 @@ impl Store {
     pub fn replace_asset(&self, value: &str, id: &str, asset: &str, revision: &str) -> Result<Value> {
         let path = self.resolve_note(value, true)?;
         let asset = self.resolve(asset, true)?;
-        let bytes = read_limited(&asset, MAX_IMAGE, "Replacement asset")?;
-        let mime = mime_of(&asset).ok_or_else(|| bad("Replacement type must be PNG, JPEG, SVG, GIF, WebP, or AVIF"))?;
+        self.replace_file_asset(path, id, &asset, revision)
+    }
+
+    /// `replace_asset` with both files already checked.
+    pub fn replace_file_asset(&self, path: PathBuf, id: &str, asset: &Path, revision: &str) -> Result<Value> {
+        let bytes = read_limited(asset, MAX_IMAGE, "Replacement asset")?;
+        let mime = mime_of(asset).ok_or_else(|| bad("Replacement type must be PNG, JPEG, SVG, GIF, WebP, or AVIF"))?;
         let bytes = if mime == "image/svg+xml" {
             smd_portable::inert_svg_bytes(&bytes).ok_or_else(|| bad("The replacement SVG is not a self-contained SVG image"))?
         } else {
@@ -589,15 +659,15 @@ impl Store {
         }
         let _lock = lock(&path)?;
         let entry = self.expect(&path, revision, "Document changed since it was read; inspect again before replacing an asset")?;
+        if !entry.portable {
+            return Err(bad(MARKDOWN_REPLACE));
+        }
         let name = if entry.assets.contains_key(id) {
             id.to_owned()
         } else {
             entry.assets.keys().find(|name| digest(name.as_bytes()) == id).cloned()
                 .ok_or_else(|| bad("Asset ID is not present in the current document"))?
         };
-        if !entry.portable {
-            return Err(bad("Asset replacement requires a portable .reze note"));
-        }
         if smd_portable::asset_mime(&name) != Some(mime) {
             return Err(bad("Replacement image must keep the current asset MIME type and extension"));
         }
@@ -627,8 +697,7 @@ impl Store {
             return Err(bad("Extraction output must be a separate path"));
         }
         let entry = self.expect(&path, revision, "Document changed since it was read; inspect it again before extracting")?;
-        let data = entry.assets.get(name).ok_or_else(|| bad("Asset not found; call document_assets for exact names"))?;
-        let (mime, mut bytes) = smd_portable::image_bytes(data).map_err(|error| bad(error.to_string()))?;
+        let (mime, mut bytes) = self.note_picture(&path, &entry, name)?;
         if mime_of(&output) != Some(mime) {
             return Err(bad("Extraction output must keep the image's extension (for example .png)"));
         }

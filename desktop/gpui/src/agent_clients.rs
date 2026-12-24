@@ -357,6 +357,73 @@ fn record_skill(path: &Path, client: Client, folder: &Path) -> anyhow::Result<()
     write_record(path, record)
 }
 
+/// On the first run, give the skill to the agents already set up on this
+/// computer (their settings folder exists). Once only, so a removed copy stays
+/// removed; a skill already there is never touched, and no settings are.
+pub fn install_skills_once() {
+    // A separate settings folder is a test or a probe: keep out of real homes.
+    if std::env::var_os("REZE_CONFIG_DIR").is_some_and(|dir| !dir.is_empty()) {
+        return;
+    }
+    let agents: Vec<_> = CLIENTS.into_iter().filter(|&client| client != Client::ClaudeDesktop)
+        .map(|client| (client, client_home(client))).collect();
+    install_first_run(&record_path(), &agents);
+}
+
+fn install_first_run(path: &Path, agents: &[(Client, PathBuf)]) {
+    let Some(mut record) = read_record(path) else {
+        return;
+    };
+    if record["firstRunSkills"] == true {
+        return;
+    }
+    for (client, home) in agents {
+        let folder = skill_folder(&home.join("skills"));
+        if !home.is_dir() || folder.exists() || folder.is_symlink() {
+            continue;
+        }
+        match replace_skill(&folder) {
+            Ok(()) => {
+                let entry = &mut record["clients"][client.key()];
+                if !entry.is_object() {
+                    *entry = json!({});
+                }
+                entry["skillDir"] = json!(folder.display().to_string());
+                entry["skillHash"] = json!(skill_hash());
+            }
+            Err(error) => log::warn!("could not add the skill for {}: {error:#}", client.name()),
+        }
+    }
+    record["firstRunSkills"] = json!(true);
+    if let Err(error) = write_record(path, record) {
+        log::warn!("could not note the added skills: {error}");
+    }
+}
+
+#[test]
+fn the_skill_is_added_once_to_the_agents_present() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = |name: &str| dir.path().join(name);
+    for name in [".claude", ".cursor/skills/reze"] {
+        fs::create_dir_all(home(name)).unwrap();
+    }
+    fs::write(home(".cursor/skills/reze/SKILL.md"), "someone else's").unwrap();
+    let agents = [(Client::ClaudeCode, home(".claude")), (Client::Codex, home(".codex")), (Client::Cursor, home(".cursor"))];
+    let record = home("record.json");
+    install_first_run(&record, &agents);
+    assert!(home(".claude/skills/reze/SKILL.md").is_file());
+    assert!(!home(".codex").exists(), "an agent that is not there gets nothing");
+    assert_eq!(fs::read_to_string(home(".cursor/skills/reze/SKILL.md")).unwrap(), "someone else's");
+    // Removed by hand: neither the next start nor the refresh brings it back.
+    fs::remove_dir_all(home(".claude/skills/reze")).unwrap();
+    install_first_run(&record, &agents);
+    let mut noted = read_record(&record).unwrap();
+    noted["clients"]["claude-code"]["skillHash"] = json!("old");
+    write_record(&record, noted).unwrap();
+    sync_skills(&record);
+    assert!(!home(".claude/skills/reze").exists());
+}
+
 /// Refresh the recorded skill copies that this version's skill differs
 /// from (GTK's `sync_installed_skills`, at startup, off the UI thread).
 pub fn sync_installed_skills() {
@@ -378,8 +445,9 @@ fn sync_skills(path: &Path) {
         };
         // Only Reze's own folder is ever replaced.
         let ours = folder.is_absolute() && own_skill(&folder);
-        let current = entry["skillHash"].as_str() == Some(wanted.as_str()) && folder.is_dir();
-        if !ours || current || !folder.parent().is_some_and(Path::is_dir) {
+        let current = entry["skillHash"].as_str() == Some(wanted.as_str());
+        // A removed copy stays removed.
+        if !ours || current || !folder.is_dir() {
             continue;
         }
         match replace_skill(&folder) {
