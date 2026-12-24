@@ -136,7 +136,7 @@ pub(crate) fn details(button: Button) -> (&'static str, &'static str, &'static s
         Italic => ("Italic", tr("Italic"), keys("Ctrl+I", "⌘I")),
         Strike => ("Strikethrough", tr("Strikethrough"), keys("Ctrl+Shift+X", "⇧⌘X")),
         Highlight => ("Highlight", tr("Highlight"), keys("Ctrl+Shift+E", "⇧⌘E")),
-        Code => ("Code", tr("Inline code"), keys("Ctrl+E", "⌘E")),
+        Code => ("InlineCode", tr("Inline code"), keys("Ctrl+E", "⌘E")),
         Link => ("Link", tr("Link"), keys("Ctrl+K", "⌘K")),
         NoteLink => ("NoteLink", tr("Link to note"), keys("Ctrl+Shift+K", "⇧⌘K")),
         List => ("BulletList", tr("List"), ""),
@@ -282,6 +282,7 @@ impl NoteView {
         let p = self.palette.clone();
         let plan = self.dock.plan.clone();
         let formats = self.formats();
+        let tips = self.focus.is_focused(window) || self.dock.focus.is_focused(window);
         let focused = self.dock.focus.is_focused(window);
         let stops = plan.stops();
         let at = stops.get(self.dock.index.min(stops.len().saturating_sub(1))).copied();
@@ -339,7 +340,7 @@ impl NoteView {
                 .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.08))))
                 .child(crate::chrome::icon(icon, 22.0).text_color(ink))
                 .when(chevron, |d| d.child(crate::chrome::icon("CaretDown", 12.0).text_color(ink)))
-                .tooltip(tip(with_keys(label, keys)))
+                .when(tips, |d| d.tooltip(tip(with_keys(label, keys))))
                 // A press leaves the note its focus and selection.
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| view.press_dock(button, window, cx)));

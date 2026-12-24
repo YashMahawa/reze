@@ -76,6 +76,8 @@ pub(super) struct Popup {
     centred: bool,
     /// `at` is its bottom left corner: it opens upward.
     up: bool,
+    /// The row the arrow keys are on.
+    cursor: Option<usize>,
     body: Body,
     focus: FocusHandle,
     prior: Option<FocusHandle>,
@@ -186,8 +188,39 @@ impl Workspace {
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.popup = Some(Popup { at, centred, up: false, body, focus, prior, serial: crate::menu::serial(), leaving: false });
+        self.popup = Some(Popup { at, centred, up: false, cursor: None, body, focus, prior, serial: crate::menu::serial(), leaving: false });
         cx.notify();
+    }
+
+    /// The menu's rows, if a menu is up.
+    fn menu_items(&self) -> Option<&[Item]> {
+        match &self.popup.as_ref().filter(|popup| !popup.leaving)?.body {
+            Body::Menu(items) | Body::Note(items, _) => Some(items),
+            Body::Name { .. } => None,
+        }
+    }
+
+    fn menu_step(&mut self, down: bool, cx: &mut Context<Self>) {
+        let Some(open): Option<Vec<bool>> = self.menu_items().map(|items| items.iter().map(|item| !item.disabled).collect()) else { return };
+        let count = open.len();
+        let Some(popup) = self.popup.as_mut() else { return };
+        let mut at = popup.cursor.unwrap_or(if down { count.saturating_sub(1) } else { 0 });
+        for _ in 0..count {
+            at = if down { (at + 1) % count } else { (at + count - 1) % count };
+            if open[at] {
+                popup.cursor = Some(at);
+                break;
+            }
+        }
+        cx.notify();
+    }
+
+    fn menu_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.popup.as_ref().and_then(|popup| popup.cursor) else { return };
+        let Some(run) = self.menu_items().and_then(|items| items.get(at)).map(|item| item.run.clone()) else { return };
+        if self.close_popup(window, cx) {
+            run(self, window, cx);
+        }
     }
 
     /// True when there was a popup to close. It fades out after its focus
@@ -220,15 +253,15 @@ impl Workspace {
     }
 
     /// The rows as cards, one per section.
-    fn menu_cards(items: &[Item], p: &Palette, cx: &mut Context<Self>) -> Vec<Vec<AnyElement>> {
+    fn menu_cards(items: &[Item], cursor: Option<usize>, p: &Palette, cx: &mut Context<Self>) -> Vec<Vec<AnyElement>> {
         let mut groups: Vec<Vec<AnyElement>> = Vec::new();
-        for item in items {
+        for (index, item) in items.iter().enumerate() {
             if item.section || groups.is_empty() {
                 groups.push(Vec::new());
             }
             let run = item.run.clone();
             let row = crate::menu::row(item.id, item.label.clone(), item.icon, item.keys.clone(), !item.disabled, p);
-            let row = row.when(item.checked, |d| d.bg(Palette::alpha(p.text, 0.1)));
+            let row = row.when(cursor == Some(index), |d| d.bg(Palette::alpha(p.text, 0.16))).when(item.checked && cursor != Some(index), |d| d.bg(Palette::alpha(p.text, 0.1)));
             let row = if item.disabled {
                 row.into_any_element()
             } else {
@@ -250,7 +283,7 @@ impl Workspace {
     pub(super) fn popup_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.palette.clone();
         let popup = self.popup.as_ref()?;
-        let (at, centred, up, serial, leaving) = (popup.at, popup.centred, popup.up, popup.serial, popup.leaving);
+        let (at, centred, up, serial, leaving, cursor) = (popup.at, popup.centred, popup.up, popup.serial, popup.leaving, popup.cursor);
         // A press inside is not a press outside.
         let guard = |panel: gpui::Stateful<gpui::Div>| {
             panel
@@ -320,12 +353,17 @@ impl Workspace {
                 )
             }
             Body::Menu(items) => {
-                let cards = crate::menu::stack(Self::menu_cards(items, &p, cx), &p);
+                let cards = crate::menu::stack(Self::menu_cards(items, cursor, &p, cx), &p);
                 // Up and Down walk the rows.
-                crate::menu::moving(guard(cards.id("popup")).key_context("Menu").min_w(px(if items.iter().any(|item| item.id.starts_with("format-")) { 330.0 } else { 260.0 })), serial, leaving)
+                let panel = guard(cards.id("popup"))
+                    .key_context("Menu")
+                    .on_action(cx.listener(|this, _: &crate::actions::FormatPrevious, _, cx| this.menu_step(false, cx)))
+                    .on_action(cx.listener(|this, _: &crate::actions::FormatNext, _, cx| this.menu_step(true, cx)))
+                    .on_action(cx.listener(|this, _: &crate::actions::FormatActivate, window, cx| this.menu_run(window, cx)));
+                crate::menu::moving(panel.min_w(px(if items.iter().any(|item| item.id.starts_with("format-")) { 330.0 } else { 260.0 })), serial, leaving)
             }
             Body::Note(items, counts) => {
-                let mut groups = Self::menu_cards(items, &p, cx);
+                let mut groups = Self::menu_cards(items, cursor, &p, cx);
                 groups.push(vec![crate::menu::row("menu-counts", counts.clone(), Some("Info"), None, true, &p).cursor_default().into_any_element()]);
                 crate::menu::moving(guard(crate::menu::stack(groups, &p).id("popup")).min_w(px(352.0)), serial, leaving)
             }

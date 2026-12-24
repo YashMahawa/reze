@@ -521,6 +521,10 @@ pub fn toggle_fence(text: &str, start: usize, end: usize, fence: Fence) -> Edit 
         last -= 1;
     }
     let span = |a: usize, b: usize| (starts[a], starts[b] + lines[b].chars().count());
+    // A code or maths block inside a quote or callout stays inside it.
+    if fence != Fence::Callout && !line_prefix(lines[first]).quote.is_empty() {
+        return fence_in_quote(&lines, start, end, fence);
+    }
     if let Some((kind, open, close)) = enclosing_fence(text, first) {
         if kind == fence {
             let (from, to) = span(open, close);
@@ -558,6 +562,57 @@ pub fn toggle_fence(text: &str, start: usize, end: usize, fence: Fence) -> Edit 
     let tail = head + inner.chars().count();
     let select = if blank || start == end { (tail, tail) } else { (head, tail) };
     Edit { start: from, end: to, text: format!("{before}{open}{inner}{close}{after}"), select }
+}
+
+/// `toggle_fence` on the quoted lines around the selection with one level
+/// of quoting taken off, then quoted again.
+fn fence_in_quote(lines: &[&str], start: usize, end: usize, fence: Fence) -> Edit {
+    let quoted = |line: &str| line.trim_start().starts_with('>');
+    let mut at = 0;
+    let line = lines.iter().position(|line| {
+        at += line.chars().count() + 1;
+        start < at
+    }).unwrap_or(lines.len() - 1);
+    let open = (0..=line).rev().take_while(|i| quoted(lines[*i])).last().unwrap_or(line);
+    let close = (line..lines.len()).take_while(|i| quoted(lines[*i])).last().unwrap_or(line);
+    let base: usize = lines[..open].iter().map(|line| line.chars().count() + 1).sum();
+    let bare: Vec<&str> = lines[open..=close].iter().map(|line| {
+        let rest = line.trim_start().strip_prefix('>').unwrap_or(line);
+        rest.strip_prefix(' ').unwrap_or(rest)
+    }).collect();
+    let inner = bare.join("\n");
+    // Where a place in the note falls among the unquoted lines.
+    let unquoted = |place: usize| {
+        let (mut old, mut new) = (base, 0);
+        for (was, is) in lines[open..=close].iter().zip(&bare) {
+            let (was, is) = (was.chars().count(), is.chars().count());
+            if place <= old + was {
+                return new + place.saturating_sub(old + was - is);
+            }
+            old += was + 1;
+            new += is + 1;
+        }
+        new.saturating_sub(1)
+    };
+    let edit = toggle_fence(&inner, unquoted(start), unquoted(end), fence);
+    let chars: Vec<char> = inner.chars().collect();
+    let next: String = chars[..edit.start].iter().copied().chain(edit.text.chars()).chain(chars[edit.end..].iter().copied()).collect();
+    let requoted = next.split('\n').map(|line| if line.is_empty() { ">".to_owned() } else { format!("> {line}") }).collect::<Vec<_>>().join("\n");
+    // Two more characters for the quote on every line up to the place.
+    let quoted_at = |place: usize| {
+        let mut seen = 0;
+        let mut added = 0;
+        for line in next.split('\n') {
+            added += if line.is_empty() { 1 } else { 2 };
+            seen += line.chars().count() + 1;
+            if place < seen {
+                break;
+            }
+        }
+        base + place + added
+    };
+    let to = base + lines[open..=close].join("\n").chars().count();
+    Edit { start: base, end: to, text: requoted, select: (quoted_at(edit.select.0), quoted_at(edit.select.1)) }
 }
 
 /// Table and divider: a block of its own at the caret's line (in place of
@@ -1996,6 +2051,16 @@ mod tests {
             assert_eq!(apply(on, &back), "x");
         }
         assert_eq!(apply("a\n\nb", &toggle_fence("a\n\nb", 2, 2, Fence::Code)), "a\n\n```\n\n```\n\nb");
+    }
+
+    #[test]
+    fn fences_stay_inside_a_callout() {
+        let text = "> [!note]\n> x";
+        let on = toggle_fence(text, 12, 12, Fence::Code);
+        let wrapped = apply(text, &on);
+        assert_eq!(wrapped, "> [!note]\n>\n> ```\n> x\n> ```");
+        let off = toggle_fence(&wrapped, on.select.0, on.select.0, Fence::Code);
+        assert_eq!(apply(&wrapped, &off), "> [!note]\n>\n> x");
     }
 
     #[test]
