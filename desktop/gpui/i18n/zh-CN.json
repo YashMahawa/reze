@@ -835,5 +835,6 @@
  "Shown at the bottom of the note while you write in Live, Source and Split.": "在实时、源码和分屏模式下写作时显示在笔记底部。",
  "Show formatting buttons": "显示格式按钮",
  "Hide formatting buttons": "隐藏格式按钮",
- "Show or hide formatting buttons": "显示或隐藏格式按钮"
+ "Show or hide formatting buttons": "显示或隐藏格式按钮",
+ "Format": "格式"
 }

@@ -1,6 +1,6 @@
 //! The formatting dock: a pill at the bottom centre of the writing pane,
-//! over the note. What doesn't fit goes into »; the chevron folds it into
-//! a small round button. Menus open upward (the window's popups).
+//! over the note. "+" holds the inserts and whatever doesn't fit. The "A" in
+//! the tool bar shows or hides it. Menus open upward (the window's popups).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -23,8 +23,6 @@ const GAP_BELOW: f32 = 10.0;
 pub(super) const COVER: f32 = HEIGHT + GAP_BELOW + 8.0;
 /// Margins beside the pill and its own padding.
 const SIDES: f32 = 2.0 * 10.0 + 2.0 * 8.0;
-/// The hide button and the hairline before it.
-const HIDE: f32 = 32.0 + 2.0;
 
 const GAP: f32 = 2.0;
 const DIVIDER: f32 = 17.0;
@@ -44,19 +42,18 @@ pub enum Button {
     Quote,
     Math,
     Insert,
-    More,
 }
 
 use Button::*;
 
 /// The bar's order, group by group.
-const GROUPS: [&[Button]; 4] = [&[Heading, Bold, Italic, Strike, Highlight, Code], &[Link, NoteLink], &[List, Task, Quote], &[Math, Insert]];
-/// Once some are in », the common ones stand in this order.
-const CROWDED: [Button; 13] = [Heading, Bold, Italic, Strike, Highlight, Code, List, Link, NoteLink, Task, Quote, Math, Insert];
-/// Which go into » first.
-const DROPPED: [Button; 11] = [Insert, Math, Quote, Task, NoteLink, Code, Highlight, Strike, Link, List, Heading];
+const GROUPS: [&[Button]; 4] = [&[Heading, Bold, Italic, Strike, Highlight, Code], &[Link, NoteLink], &[List, Task, Quote, Math], &[Insert]];
+/// Once some are under "+", the common ones stand in this order.
+const CROWDED: [Button; 13] = [Heading, Bold, Italic, Strike, List, Link, Highlight, Code, NoteLink, Task, Quote, Math, Insert];
+/// Which go under "+" first; "+" itself stays.
+const DROPPED: [Button; 10] = [Math, Quote, Task, NoteLink, Code, Highlight, Strike, Link, List, Heading];
 
-/// What the bar shows: the buttons with their group dividers, and » 's.
+/// What the bar shows: the buttons with their group dividers, and "+"'s.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
     pub shown: Vec<Button>,
@@ -68,7 +65,6 @@ fn button_width(button: Button, crowded: bool) -> f32 {
     match button {
         Heading => if crowded { 50.0 } else { 56.0 },
         List if !crowded => 52.0,
-        Insert => 52.0,
         _ => 40.0,
     }
 }
@@ -76,8 +72,7 @@ fn button_width(button: Button, crowded: bool) -> f32 {
 impl Plan {
     pub(crate) fn width(&self) -> f32 {
         let crowded = !self.overflow.is_empty();
-        let more = crowded.then_some(More);
-        let buttons: f32 = self.shown.iter().copied().chain(more).map(|button| button_width(button, crowded) + GAP).sum();
+        let buttons: f32 = self.shown.iter().map(|button| button_width(*button, crowded) + GAP).sum();
         // Between the groups.
         buttons - GAP + if self.dividers { DIVIDER * (GROUPS.len() - 1) as f32 } else { 0.0 }
     }
@@ -100,14 +95,6 @@ impl Plan {
         choices.into_iter().find(|plan| plan.width() <= room).unwrap_or_else(|| Self::without(DROPPED.len(), false))
     }
 
-    /// Every button that can take the keyboard, in the bar's order.
-    fn stops(&self) -> Vec<Button> {
-        let mut stops = self.shown.clone();
-        if !self.overflow.is_empty() {
-            stops.push(More);
-        }
-        stops
-    }
 }
 
 pub struct Dock {
@@ -143,8 +130,7 @@ pub(crate) fn details(button: Button) -> (&'static str, &'static str, &'static s
         Task => ("TaskBox", tr("Task"), keys("Ctrl+Shift+C", "⇧⌘C")),
         Quote => ("Quote", tr("Quote"), keys("Ctrl+Shift+Q", "⇧⌘.")),
         Math => ("Function", tr("Inline maths"), keys("Ctrl+Shift+M", "⇧⌘M")),
-        Insert => ("AddCircle", tr("Insert"), ""),
-        More => ("MoreTools", tr("More formatting"), ""),
+        Insert => ("Plus", tr("Insert"), ""),
     }
 }
 
@@ -162,7 +148,7 @@ pub(crate) fn lit(button: Button, formats: Formats) -> bool {
         Task => formats.task,
         Quote => formats.quote,
         Math => formats.math,
-        Insert | More => false,
+        Insert => false,
     }
 }
 
@@ -178,7 +164,7 @@ pub(crate) fn tool(button: Button) -> Option<Tool> {
         Task => Tool::Block(Block::Task),
         Quote => Tool::Block(Block::Quote),
         Math => Tool::Math,
-        Heading | List | Insert | More => return None,
+        Heading | List | Insert => return None,
     })
 }
 
@@ -208,49 +194,29 @@ impl NoteView {
 
     /// The dock for the writing pane, and the room the page leaves it.
     pub(super) fn dock_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let applies = self.dock_applies(window);
-        let open = crate::settings::format_buttons();
+        let applies = self.dock_applies(window) && crate::settings::format_buttons();
         self.editor.cover = if applies { COVER } else { 0.0 };
         if !applies {
             return None;
         }
         let p = self.palette.clone();
+        let width = f32::from(self.editor.viewport.size.width);
+        // Before the pane is first painted, the window's width stands in.
+        let width = if width > 0.0 { width } else { f32::from(window.viewport_size().width) };
+        self.dock.plan = Plan::fit(width - SIDES);
         let pill = div()
             .occlude()
             .ui_row()
             .items_center()
             .h(px(HEIGHT))
+            .px(px(8.0))
             .rounded_full()
             .bg(p.surface_high)
             .shadow(Palette::drop_shadow(6.0, 22.0, 0.34))
-            .text_color(p.text);
-        let content = if open {
-            let width = f32::from(self.editor.viewport.size.width);
-            // Before the pane is first painted, the window's width stands in.
-            let width = if width > 0.0 { width } else { f32::from(window.viewport_size().width) };
-            self.dock.plan = Plan::fit(width - SIDES - HIDE);
-            pill.px(px(8.0)).child(self.dock_buttons(window, cx))
-        } else {
-            let tip_text = with_keys(tr("Show formatting buttons"), toggle_keys());
-            pill.w(px(HEIGHT)).justify_center().child(
-                div()
-                    .id("format-dock-show")
-                    .named(gpui::Role::Button, tr("Show formatting buttons"))
-                    .size(px(44.0))
-                    .ui_row()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
-                    .child(crate::chrome::icon("Title", 22.0).text_color(p.text))
-                    .tooltip(tip(tip_text))
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                    .on_click(cx.listener(|view, _: &ClickEvent, window, cx| view.toggle_dock(window, cx))),
-            )
-        };
+            .text_color(p.text)
+            .child(self.dock_buttons(window, cx));
         // Centred over the pane; only the pill itself takes the pointer.
-        Some(div().absolute().left_0().right_0().bottom(px(GAP_BELOW)).flex().justify_center().child(content).into_any_element())
+        Some(div().absolute().left_0().right_0().bottom(px(GAP_BELOW)).flex().justify_center().child(pill).into_any_element())
     }
 
     /// Hide or show the buttons: the Settings › Writing choice.
@@ -284,7 +250,7 @@ impl NoteView {
         let formats = self.formats();
         let tips = self.focus.is_focused(window) || self.dock.focus.is_focused(window);
         let focused = self.dock.focus.is_focused(window);
-        let stops = plan.stops();
+        let stops = plan.shown.clone();
         let at = stops.get(self.dock.index.min(stops.len().saturating_sub(1))).copied();
         let crowded = !plan.overflow.is_empty();
         let divider = || div().flex_none().w(px(1.0)).h(px(20.0)).mx(px(6.0)).bg(Palette::alpha(p.outline, 0.8));
@@ -306,7 +272,7 @@ impl NoteView {
                 cx.notify();
             }))
             .on_action(cx.listener(|view, _: &FormatActivate, window, cx| {
-                let stops = view.dock.plan.stops();
+                let stops = view.dock.plan.shown.clone();
                 if let Some(button) = stops.get(view.dock.index.min(stops.len().saturating_sub(1))).copied() {
                     view.press_dock(button, window, cx);
                 }
@@ -318,9 +284,10 @@ impl NoteView {
             let (icon, label, keys) = details(button);
             let on = lit(button, formats);
             let ring = focused && at == Some(button);
-            let chevron = matches!(button, Button::Heading | Button::Insert) || button == Button::List && !crowded;
+            let chevron = button == Button::Heading || button == Button::List && !crowded;
             let anchors = self.dock.anchors.clone();
-            let ink = if on { p.on_secondary_container } else { p.text };
+            let plus = button == Button::Insert;
+            let ink = if plus { p.on_primary } else if on { p.on_secondary_container } else { p.text };
             let element = div()
                 .id(("format", button as usize))
                 .named(gpui::Role::Button, label)
@@ -335,9 +302,10 @@ impl NoteView {
                 .rounded_full()
                 .cursor_pointer()
                 .border_2()
-                .border_color(if ring { p.primary } else { gpui::transparent_black() })
+                .border_color(if ring { if plus { p.text } else { p.primary } } else { gpui::transparent_black() })
                 .when(on, |d| d.bg(p.secondary_container))
-                .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.08))))
+                .when(plus, |d| d.bg(p.primary).hover(|s| s.opacity(0.9)))
+                .when(!on && !plus, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.08))))
                 .child(crate::chrome::icon(icon, 22.0).text_color(ink))
                 .when(chevron, |d| d.child(crate::chrome::icon("CaretDown", 12.0).text_color(ink)))
                 .when(tips, |d| d.tooltip(tip(with_keys(label, keys))))
@@ -355,27 +323,11 @@ impl NoteView {
                     .child(element),
             );
         }
-        let hide = div()
-            .id("format-dock-hide")
-            .named(gpui::Role::Button, tr("Hide formatting buttons"))
-            .flex_none()
-            .w(px(28.0))
-            .h(px(40.0))
-            .ui_row()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
-            .child(crate::chrome::icon("CaretDown", 16.0).text_color(p.muted))
-            .tooltip(tip(with_keys(tr("Hide formatting buttons"), toggle_keys())))
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .on_click(cx.listener(|view, _: &ClickEvent, window, cx| view.toggle_dock(window, cx)));
-        row.child(div().flex_none().pl(px(2.0)).child(hide)).into_any_element()
+        row.into_any_element()
     }
 
     fn dock_step(&mut self, by: isize, cx: &mut Context<Self>) {
-        let count = self.dock.plan.stops().len() as isize;
+        let count = self.dock.plan.shown.len() as isize;
         if count > 0 {
             let at = (self.dock.index as isize).min(count - 1);
             // Arrows wrap; Home and End ask for far past the ends.
@@ -405,9 +357,12 @@ mod tests {
         use Button::*;
         assert_eq!(Plan::fit(1000.0), Plan::full());
         assert!(Plan::full().overflow.is_empty());
-        let core = Plan::without(8, false);
-        assert_eq!(core.shown, [Heading, Bold, Italic, List, Link]);
+        assert_eq!(Plan::fit(0.0).shown, [Bold, Italic, Insert]);
+        let core = Plan::without(7, false);
+        assert_eq!(core.shown, [Heading, Bold, Italic, List, Link, Insert]);
+        let split = Plan::without(6, false);
+        assert_eq!(split.shown, [Heading, Bold, Italic, Strike, List, Link, Insert]);
+        assert_eq!(split.overflow, [Highlight, Code, NoteLink, Task, Quote, Math]);
         assert_eq!(Plan::fit(core.width()), core);
-        assert_eq!(Plan::fit(0.0).shown, [Bold, Italic]);
     }
 }

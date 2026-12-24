@@ -5,6 +5,7 @@
 //! (`workspace.rs` `ask_name`). One at a time; Esc or a press outside
 //! closes it, and focus goes back where it was.
 
+use crate::a11y::Named;
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -29,12 +30,14 @@ pub(super) struct Item {
     disabled: bool,
     /// Lit, as the format the caret is in.
     checked: bool,
+    /// An icon tile named by its tooltip, several to a row.
+    tile: bool,
     run: Run,
 }
 
 impl Item {
     pub(super) fn new(id: &'static str, label: impl Into<SharedString>, run: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> Self {
-        Self { id, label: label.into(), section: false, icon: None, keys: None, disabled: false, checked: false, run: Rc::new(run) }
+        Self { id, label: label.into(), section: false, icon: None, keys: None, disabled: false, checked: false, tile: false, run: Rc::new(run) }
     }
 
     pub(super) fn section(mut self) -> Self {
@@ -49,6 +52,11 @@ impl Item {
 
     pub(super) fn keys(mut self, keys: String) -> Self {
         self.keys = Some(keys).filter(|keys| !keys.is_empty() && keys != "Disabled");
+        self
+    }
+
+    pub(super) fn tile(mut self) -> Self {
+        self.tile = true;
         self
     }
 
@@ -255,11 +263,54 @@ impl Workspace {
     /// The rows as cards, one per section.
     fn menu_cards(items: &[Item], cursor: Option<usize>, p: &Palette, cx: &mut Context<Self>) -> Vec<Vec<AnyElement>> {
         let mut groups: Vec<Vec<AnyElement>> = Vec::new();
+        let mut tiles: Vec<AnyElement> = Vec::new();
         for (index, item) in items.iter().enumerate() {
             if item.section || groups.is_empty() {
                 groups.push(Vec::new());
             }
             let run = item.run.clone();
+            if item.tile {
+                let text: SharedString = match item.keys.as_deref().filter(|keys| !keys.is_empty()) {
+                    Some(keys) => format!("{} ({keys})", item.label).into(),
+                    None => item.label.clone(),
+                };
+                let tile = div()
+                    .id(item.id)
+                    .named(gpui::Role::MenuItem, item.label.clone())
+                    .w(px(62.0))
+                    .h(px(44.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(16.0))
+                    .cursor_pointer()
+                    .bg(Palette::alpha(p.text, if cursor == Some(index) { 0.16 } else { 0.05 }))
+                    .when(item.checked && cursor != Some(index), |d| d.bg(p.secondary_container))
+                    .hover(|s| s.bg(Palette::alpha(p.text, 0.12)))
+                    .child(crate::chrome::icon(item.icon.unwrap_or("Plus"), 20.0).text_color(p.text))
+                    .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(text.clone(), 4.0)).into())
+                    .key_focus(p.primary)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        if this.close_popup(window, cx) {
+                            run(this, window, cx);
+                        }
+                    }));
+                tiles.push(tile.into_any_element());
+                // The last tile closes the grid.
+                if !items.get(index + 1).is_some_and(|next| next.tile) {
+                    let grid = div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .p(px(6.0))
+                        .child(div().px(px(6.0)).text_size(crate::theme::ui(12.0)).text_color(p.muted).child(crate::i18n::tr("Format")))
+                        .child(div().flex().flex_wrap().gap(px(6.0)).w(px(266.0)).children(std::mem::take(&mut tiles)));
+                    if let Some(group) = groups.last_mut() {
+                        group.push(grid.into_any_element());
+                    }
+                }
+                continue;
+            }
             let row = crate::menu::row(item.id, item.label.clone(), item.icon, item.keys.clone(), !item.disabled, p);
             let row = row.when(cursor == Some(index), |d| d.bg(Palette::alpha(p.text, 0.16))).when(item.checked && cursor != Some(index), |d| d.bg(Palette::alpha(p.text, 0.1)));
             let row = if item.disabled {
@@ -360,7 +411,7 @@ impl Workspace {
                     .on_action(cx.listener(|this, _: &crate::actions::FormatPrevious, _, cx| this.menu_step(false, cx)))
                     .on_action(cx.listener(|this, _: &crate::actions::FormatNext, _, cx| this.menu_step(true, cx)))
                     .on_action(cx.listener(|this, _: &crate::actions::FormatActivate, window, cx| this.menu_run(window, cx)));
-                crate::menu::moving(panel.min_w(px(if items.iter().any(|item| item.id.starts_with("format-")) { 330.0 } else { 260.0 })), serial, leaving)
+                crate::menu::moving(panel.min_w(px(if items.iter().any(|item| item.id.starts_with("format-h") || item.id == "format-bullets") { 330.0 } else if items.iter().any(|item| item.id.starts_with("format-")) { 290.0 } else { 260.0 })), serial, leaving)
             }
             Body::Note(items, counts) => {
                 let mut groups = Self::menu_cards(items, cursor, &p, cx);

@@ -594,7 +594,16 @@ fn fence_in_quote(lines: &[&str], start: usize, end: usize, fence: Fence) -> Edi
         }
         new.saturating_sub(1)
     };
-    let edit = toggle_fence(&inner, unquoted(start), unquoted(end), fence);
+    let mut edit = toggle_fence(&inner, unquoted(start), unquoted(end), fence);
+    // A fence needs no blank line around it inside a quote, and one would
+    // stay behind as an empty quoted line when the block is taken off again.
+    if let Some(rest) = edit.text.strip_prefix('\n').filter(|rest| rest.starts_with("```") || rest.starts_with("$$")) {
+        edit.text = rest.to_owned();
+        edit.select = (edit.select.0 - 1, edit.select.1 - 1);
+    }
+    if let Some(rest) = edit.text.strip_suffix('\n').filter(|rest| rest.ends_with("```") || rest.ends_with("$$")) {
+        edit.text = rest.to_owned();
+    }
     let chars: Vec<char> = inner.chars().collect();
     let next: String = chars[..edit.start].iter().copied().chain(edit.text.chars()).chain(chars[edit.end..].iter().copied()).collect();
     let requoted = next.split('\n').map(|line| if line.is_empty() { ">".to_owned() } else { format!("> {line}") }).collect::<Vec<_>>().join("\n");
@@ -2058,9 +2067,9 @@ mod tests {
         let text = "> [!note]\n> x";
         let on = toggle_fence(text, 12, 12, Fence::Code);
         let wrapped = apply(text, &on);
-        assert_eq!(wrapped, "> [!note]\n>\n> ```\n> x\n> ```");
+        assert_eq!(wrapped, "> [!note]\n> ```\n> x\n> ```");
         let off = toggle_fence(&wrapped, on.select.0, on.select.0, Fence::Code);
-        assert_eq!(apply(&wrapped, &off), "> [!note]\n>\n> x");
+        assert_eq!(apply(&wrapped, &off), "> [!note]\n> x");
     }
 
     #[test]

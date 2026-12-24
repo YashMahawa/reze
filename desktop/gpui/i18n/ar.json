@@ -835,5 +835,6 @@
  "Shown at the bottom of the note while you write in Live, Source and Split.": "تظهر أسفل الملاحظة أثناء الكتابة في أوضاع المباشر والمصدر والمقسوم.",
  "Show formatting buttons": "إظهار أزرار التنسيق",
  "Hide formatting buttons": "إخفاء أزرار التنسيق",
- "Show or hide formatting buttons": "إظهار أزرار التنسيق أو إخفاؤها"
+ "Show or hide formatting buttons": "إظهار أزرار التنسيق أو إخفاؤها",
+ "Format": "تنسيق"
 }

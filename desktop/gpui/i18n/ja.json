@@ -835,5 +835,6 @@
  "Shown at the bottom of the note while you write in Live, Source and Split.": "ライブ、ソース、分割で書いている間、ノートの下部に表示します。",
  "Show formatting buttons": "書式ボタンを表示",
  "Hide formatting buttons": "書式ボタンを隠す",
- "Show or hide formatting buttons": "書式ボタンの表示を切り替え"
+ "Show or hide formatting buttons": "書式ボタンの表示を切り替え",
+ "Format": "書式"
 }

@@ -2072,11 +2072,7 @@ impl Render for Workspace {
                     view.update(cx, |view, cx| view.focus_dock(window, cx));
                 }
             }))
-            .on_action(cx.listener(|this, _: &crate::actions::ToggleFormatBar, window, cx| {
-                if let Some(view) = this.current().cloned() {
-                    view.update(cx, |view, cx| view.toggle_dock(window, cx));
-                }
-            }))
+            .on_action(cx.listener(|this, _: &crate::actions::ToggleFormatBar, window, cx| this.toggle_format_bar(window, cx)))
             .on_action(cx.listener(|this, _: &ShareNote, window, cx| this.open_export(true, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)))
             .on_action(cx.listener(|this, _: &TypewriterScroll, window, cx| {
@@ -2549,6 +2545,14 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Show or hide the formatting buttons, from the tool bar, More or a key.
+    fn toggle_format_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.current().cloned() {
+            view.update(cx, |view, cx| view.toggle_dock(window, cx));
+        }
+        cx.notify();
+    }
+
     /// The More button, noting where it is for the menu under it.
     fn more_button(&self, p: &Palette, layout: bars::BarLayout, cx: &mut Context<Self>) -> impl IntoElement {
         let slot = self.more_anchor.clone();
@@ -2581,6 +2585,10 @@ impl Workspace {
         }
         if !layout.save {
             items.push(Item::new("more-save", tr("Save note"), |this, window, cx| this.save(window, cx)).icon("FloppyDisk"));
+        }
+        if !layout.save && self.current().is_some_and(|view| view.read(cx).mode != Mode::Read) && !window.is_fullscreen() {
+            let label = tr(if crate::settings::format_buttons() { "Hide formatting buttons" } else { "Show formatting buttons" });
+            items.push(Item::new("more-format", label, |this, window, cx| this.toggle_format_bar(window, cx)).icon("FormatA").keys(crate::note_view::dock::toggle_keys().to_owned()));
         }
         if !layout.find {
             items.push(Item::new("more-find", tr("Find in note"), |this, window, cx| this.open_find(false, window, cx)).icon("MagnifyingGlass"));

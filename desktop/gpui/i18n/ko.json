@@ -835,5 +835,6 @@
  "Shown at the bottom of the note while you write in Live, Source and Split.": "라이브, 소스, 분할 모드에서 글을 쓰는 동안 노트 아래쪽에 표시됩니다.",
  "Show formatting buttons": "서식 버튼 보기",
  "Hide formatting buttons": "서식 버튼 숨기기",
- "Show or hide formatting buttons": "서식 버튼 보기 또는 숨기기"
+ "Show or hide formatting buttons": "서식 버튼 보기 또는 숨기기",
+ "Format": "서식"
 }

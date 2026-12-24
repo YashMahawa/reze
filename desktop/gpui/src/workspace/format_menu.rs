@@ -27,13 +27,18 @@ impl Workspace {
     }
 
     /// The menu of `button`, its bottom left corner at `at`; `overflow` is
-    /// what » holds.
+    /// what did not fit in the bar.
     pub(super) fn open_format_menu(&mut self, button: Button, at: Point<Pixels>, overflow: &[Button], window: &mut Window, cx: &mut Context<Self>) {
         let items = match button {
             Button::Heading => self.heading_items(cx),
             Button::List => self.list_items(cx),
-            Button::Insert => self.insert_items(),
-            _ => self.overflow_items(at, overflow, cx),
+            // "+": what did not fit, as tiles, over the inserts.
+            _ => {
+                let mut items = self.overflow_items(at, overflow, cx);
+                let split = !items.is_empty();
+                items.extend(self.insert_items().into_iter().enumerate().map(|(index, item)| if split && index == 0 { item.section() } else { item }));
+                items
+            }
         };
         self.open_menu_above(at, items, window, cx);
     }
@@ -76,35 +81,26 @@ impl Workspace {
         ]
     }
 
-    /// » : the buttons that did not fit, in the bar's groups.
+    /// The buttons that did not fit, as tiles named by their tooltips.
     fn overflow_items(&self, at: Point<Pixels>, gone: &[Button], cx: &gpui::App) -> Vec<Item> {
         let formats = self.formats(cx);
-        let mut items = Vec::new();
         use Button::*;
-        for group in [&[Heading, Strike, Highlight, Code][..], &[Link, NoteLink, List, Task, Quote], &[Math, Insert]] {
-            let mut first = true;
-            for button in group.iter().copied().filter(|button| gone.contains(button)) {
-                let (icon, label, keys) = details(button);
-                let id = ["format-o-heading", "", "", "format-o-strike", "format-o-highlight", "format-o-code", "format-o-link", "format-o-note", "format-o-list", "format-o-task", "format-o-quote", "format-o-math", "format-o-insert", ""][button as usize];
-                let item = match tool(button) {
-                    Some(tool) => self.item(id, icon, label, keys, tool),
-                    // These open their own menu where this one was.
-                    None => Item::new(id, format!("{label} ›"), move |this, window, cx| {
-                        let items = match button {
-                            Heading => this.heading_items(cx),
-                            List => this.list_items(cx),
-                            _ => this.insert_items(),
-                        };
-                        this.open_menu_above(at, items, window, cx);
-                    })
-                    .icon(icon),
-                };
-                let item = item.checked(lit(button, formats));
-                items.push(if first { item.section() } else { item });
-                first = false;
-            }
-        }
-        items
+        gone.iter().copied().map(|button| {
+            let (icon, label, keys) = details(button);
+            let id = ["format-o-heading", "", "", "format-o-strike", "format-o-highlight", "format-o-code", "format-o-link", "format-o-note", "format-o-list", "format-o-task", "format-o-quote", "format-o-math", ""][button as usize];
+            let item = match tool(button) {
+                Some(tool) => self.item(id, icon, label, keys, tool),
+                // These open their own menu where this one was.
+                None => Item::new(id, label, move |this, window, cx| {
+                    let items = match button {
+                        Heading => this.heading_items(cx),
+                        _ => this.list_items(cx),
+                    };
+                    this.open_menu_above(at, items, window, cx);
+                })
+                .icon(icon),
+            };
+            item.checked(lit(button, formats)).tile()
+        }).collect()
     }
 }
-

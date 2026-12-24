@@ -256,6 +256,19 @@ impl Workspace {
                     .child(crate::chrome::icon_button("redo", "Redo", tr("Redo"), &p, crate::chrome::act(cx, |this, _, cx| this.redo(cx))))
             })
             .when(layout.save, |d| d.child(crate::chrome::icon_button("save", "FloppyDisk", tr("Save note"), &p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx)))))
+            // The formatting buttons' switch: only where a note is written.
+            .when(layout.save && shown_mode != Mode::Read && self.current().is_some(), |d| {
+                let on = crate::settings::format_buttons();
+                let label = tr(if on { "Hide formatting buttons" } else { "Show formatting buttons" });
+                let button = gpui_material_components::button_composition::ButtonPart::new("format-toggle", label, px(44.0))
+                    .height(px(44.0))
+                    .variant(if on { gpui_material_components::ButtonVariant::Filled } else { gpui_material_components::ButtonVariant::Text })
+                    .colors(gpui_material_components::ButtonColors { container: on.then_some(p.secondary_container), content: Some(if on { p.on_secondary_container } else { p.text }), ..Default::default() })
+                    .icon(crate::chrome::icon("FormatA", 24.0).text_color(if on { p.on_secondary_container } else { p.text }))
+                    .on_activate(crate::chrome::act(cx, |this: &mut Self, window, cx| this.toggle_format_bar(window, cx)));
+                let tip: gpui::SharedString = format!("{label} ({})", crate::note_view::dock::toggle_keys()).into();
+                d.child(div().id("format-toggle-tip").flex_none().child(button).tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone(), 4.0)).into()))
+            })
             .child(div().flex_1().min_w(px(0.0)))
             .child(zoom)
             .when(layout.fullscreen, |d| d.child(crate::chrome::icon_button("fullscreen", "Fullscreen", tr("Study fullscreen (F11)"), &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen())))

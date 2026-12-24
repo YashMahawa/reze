@@ -835,5 +835,6 @@
  "Shown at the bottom of the note while you write in Live, Source and Split.": "Se muestran al pie de la nota al escribir en los modos En vivo, Código fuente y Dividido.",
  "Show formatting buttons": "Mostrar botones de formato",
  "Hide formatting buttons": "Ocultar botones de formato",
- "Show or hide formatting buttons": "Mostrar u ocultar botones de formato"
+ "Show or hide formatting buttons": "Mostrar u ocultar botones de formato",
+ "Format": "Formato"
 }
