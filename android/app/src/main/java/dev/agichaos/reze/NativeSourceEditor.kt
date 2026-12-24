@@ -137,8 +137,9 @@ internal open class NativeSourceEditor(
         // a new ICU line breaker for every reflow, a fifth of each keystroke.
         // While a long note is still arriving, typing waits (a few frames):
         // an edit then would save the note without its unloaded end.
-        filters = filters + android.text.InputFilter { source, _, _, dest, dstart, dend ->
-            if (loading != null && !updating) dest.subSequence(dstart, dend) else null
+        filters = filters + android.text.InputFilter { source, start, end, dest, dstart, dend ->
+            // Loaded, pasted or put back by undo, a picture's data never reaches the layout as text.
+            if (loading != null && !updating) dest.subSequence(dstart, dend) else withEmbeddedData(source, start, end)
         }
     }
 
@@ -1065,7 +1066,10 @@ internal open class NativeSourceEditor(
             }
             return
         }
-        fun cut(at: Int): Int {
+        val embedded = embeddedData(content)
+        fun cut(wanted: Int): Int {
+            // Data under one chip comes in one piece.
+            val at = embedded.firstOrNull { wanted in it }?.let { it.last + 1 } ?: wanted
             if (at >= content.length) return content.length
             val line = TextUtils.indexOf(content, '\n', at)
             return if (line < 0 || line - at > 4_000) at else line + 1

@@ -715,7 +715,7 @@ internal class NativeLiveEditor(
                 if (drawn == null) {
                     // A picture that will not load shows its description, as Read.
                     if (element.kind != "image" || pictureKey(element) !in failed) return@forEach
-                    want(AltText(element.data.optString(4).ifBlank { element.data.getString(3) }, look), element.start, firstBreak)
+                    want(AltText(element.data.optString(4).ifBlank { element.data.getString(3).takeUnless { it.startsWith("data:", ignoreCase = true) }.orEmpty() }, look), element.start, firstBreak)
                     drawnRanges += element.start until element.end
                     return@forEach
                 }
@@ -1689,7 +1689,7 @@ internal class NativeLiveEditor(
         "formula" -> Pictures.mathKey(element.data.getString(3), element.data.getBoolean(4), pxPerPt, look.ink)
         "diagram" -> "live|d|$textSize|${look.dark}|${look.svgMode}|${look.paper}|${look.box}|$column|${element.data.getString(3).hashCode()}"
         "table" -> "live|t|${look.hashCode()}|$column|$textSize|${tableSource(element).hashCode()}"
-        else -> "live|i|$assetScope|$textSize|${look.imageMode}|${look.svgMode}|${look.dark}|${look.paper}|${look.box}|$column|${element.data.getString(3)}" +
+        else -> "live|i|$assetScope|$textSize|${look.imageMode}|${look.svgMode}|${look.dark}|${look.paper}|${look.box}|$column|${sourceKey(element.data.getString(3))}" +
             // A web picture looks again when a download ends or the setting changes.
             if (WebImages.maybeWeb(element.data.getString(3))) "|w${WebImages.generation.intValue}|$textSize|${look.hashCode()}" else ""
     }
@@ -1814,9 +1814,10 @@ internal class NativeLiveEditor(
         override val key = "alt$alt${look.faint}"
         private fun faint(paint: Paint) = TextPaint(paint).apply { textSize *= 0.9f; color = look.faint; isUnderlineText = false }
         override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
-            kotlin.math.ceil(faint(paint).measureText(alt)).toInt()
-        override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) =
-            c.drawText(alt, x, y.toFloat(), faint(paint))
+            if (startsAt(text, start)) kotlin.math.ceil(faint(paint).measureText(alt)).toInt() else 0
+        override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+            if (startsAt(text, start)) c.drawText(alt, x, y.toFloat(), faint(paint))
+        }
     }
 
     /** Room for a step card laid over the editor. */

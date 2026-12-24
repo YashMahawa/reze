@@ -1143,7 +1143,8 @@ internal object PictureSizes {
 }
 
 /** Whether a picture's address is a drawing's (an SVG file), as the desktop's `is_drawing`. */
-internal fun isDrawing(source: String): Boolean = source.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+internal fun isDrawing(source: String): Boolean = if (source.startsWith("data:", ignoreCase = true)) source.startsWith("data:image/svg", ignoreCase = true)
+    else source.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
     .let { it.endsWith(".svg") || it.startsWith("data:image/svg") }
 
 /** The size an SVG's opening tag asks for, in CSS px: its width and height, else its viewBox. */
@@ -1270,7 +1271,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         // until its page was rebuilt (in the presenter, until Next and Back).
         // A new place for a picture already on screen (the presenter, a step
         // page) starts from the last drawing, not from a placeholder.
-        val same = "$body|${context.dark}|${context.paper.toArgb()}|${context.imageMode}|${context.svgMode}|${vector?.hashCode() ?: 0}|$source"
+        val same = "$body|${context.dark}|${context.paper.toArgb()}|${context.imageMode}|${context.svgMode}|${vector?.hashCode() ?: 0}|${sourceKey(source)}"
         var drawn by remember(source, vector) { mutableStateOf(Pictures.cached(shown) ?: LastDrawn.get(same)) }
         LaunchedEffect(shown) {
             Pictures.cached(shown)?.let { drawn = it; return@LaunchedEffect }
