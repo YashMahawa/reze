@@ -3481,9 +3481,9 @@ impl NoteView {
             ScrollDelta::Lines(lines) => (lines.x * f32::from(line) * 3.0, lines.y * f32::from(line) * 3.0),
         };
         let pane = self.pane_mut(kind);
-        // A page magnified past the pane scrolls sideways, centre lock or
-        // not (GTK): the lock centres it again at the next zoom.
-        pane.pan_x += dx;
+        if !crate::reading::centered() {
+            pane.pan_x += dx;
+        }
         pane.zoom_hold = None;
         pane.preview = None;
         let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(pane.viewport.size.height)).max(0.0);
@@ -5241,6 +5241,9 @@ impl Element for PageElement {
                 pane.pan_x = 0.0;
             }
             if preview.is_none() && !pinching { pane.zoom_anchor_x = None; }
+            // Centre lock: a magnified page stays put, with no sideways
+            // scrolling or bar (as on Android).
+            let limit = if crate::reading::centered() { 0.0 } else { limit };
             pane.pan_x = pane.pan_x.clamp(-limit, limit);
             pane.pan_limit = limit;
             let left = bounds.origin.x + px(lead - overflow + pane.pan_x);
