@@ -178,7 +178,7 @@ fn scan(text: &str) -> (Vec<Heading>, Vec<Fence>) {
                             body_start: next,
                             line_start: number + 1,
                             svg,
-                            diagram: svg || matches!(language.as_str(), "mermaid" | "reze-chart" | "reze-chart"),
+                            diagram: svg || matches!(language.as_str(), "mermaid" | "reze-chart" | "smd-chart"),
                             probe: String::new(),
                             probed: 0,
                         });

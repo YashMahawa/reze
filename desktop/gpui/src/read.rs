@@ -1806,7 +1806,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
         *shape = CodeShape::Block { open, joined: has_output };
     }
     {
-        // Reze's own fences show by their Reze names (`reze-tree` → `reze-tree`).
+        // Reze's own fences show by their Reze names (`smd-tree` → `reze-tree`).
         let mut name = language_name(&language);
         // A visual fence that reaches here could not be drawn and shows as
         // its code (GTK marks the chip).
@@ -1927,7 +1927,7 @@ pub(crate) fn code_hang(line: &str, size: f32) -> f32 {
 }
 
 /// A fence's language as its header names it. One not known here shows as
-/// written, and Reze's own fences by their Reze names (`reze-tree` →
+/// written, and Reze's own fences by their Reze names (`smd-tree` →
 /// `reze-tree`).
 fn language_name(language: &str) -> String {
     let lower = language.to_lowercase();
@@ -1982,7 +1982,7 @@ fn language_name(language: &str) -> String {
         "graphql" => "GraphQL",
         "asm" | "assembly" => "Assembly",
         "txt" | "text" | "plaintext" => "Text",
-        _ => return lower.strip_prefix("reze-").map_or_else(|| language.to_owned(), |rest| format!("reze-{rest}")),
+        _ => return lower.strip_prefix("smd-").map_or_else(|| language.to_owned(), |rest| format!("reze-{rest}")),
     };
     known.to_owned()
 }
@@ -1992,7 +1992,7 @@ fn code_names_and_wrapped_rows() {
     assert_eq!(language_name("py"), "Python");
     assert_eq!(language_name("C++"), "C++");
     assert_eq!(language_name("Brainfuck"), "Brainfuck");
-    assert_eq!(language_name("reze-tree"), "reze-tree");
+    assert_eq!(language_name("smd-tree"), "reze-tree");
     assert_eq!(code_hang("x", 10.0), 12.0);
     assert_eq!(code_hang("    return x", 10.0), 36.0);
     assert_eq!(code_hang(&" ".repeat(90), 10.0), code_hang(&" ".repeat(24), 10.0));

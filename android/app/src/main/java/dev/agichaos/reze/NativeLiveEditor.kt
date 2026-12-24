@@ -2307,7 +2307,7 @@ internal fun detailsBlocks(text: String): List<IntRange> {
 
 /** A fence's language from its opening line, `reze-` read as `reze-`. */
 internal fun fenceLanguage(opening: String): String = opening.trim().trimStart('`', '~').trim()
-    .substringBefore(' ').substringBefore('{').lowercase().replace("reze-", "reze-")
+    .substringBefore(' ').substringBefore('{').lowercase().replace("smd-", "reze-")
 
 /** How a card's padding grows its first and last lines (pure, for tests). */
 internal object CardPadding {

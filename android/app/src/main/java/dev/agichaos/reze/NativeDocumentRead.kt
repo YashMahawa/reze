@@ -1320,7 +1320,7 @@ private fun ReadWebPicture(source: String, alt: String, context: ReadContext, li
 
 @Composable
 private fun ReadCode(block: NativeReadBlock, context: ReadContext) {
-    // reze-* is the current fence family; reze-* stays readable for older notes.
+    // reze-* is the current fence family; smd-* stays readable for older notes.
     val language = fenceLanguage(block.language)
     if (language == "reze-steps") {
         ReadStepFence(block.plainText, context) { CodeContents(block, context, language) }
@@ -1491,7 +1491,7 @@ internal fun readMargins(item: ReadItem, size: Float): Pair<Float, Float> {
         is ReadItem.Table -> both(1.4f)
         is ReadItem.Single -> {
             val block = item.block
-            val language = block.language.lowercase(Locale.ROOT).removePrefix("reze-").removePrefix("smd-")
+            val language = fenceLanguage(block.language).removePrefix("reze-")
             when {
                 block.kind == "heading" -> {
                     val level = (block.level - 1).coerceIn(0, 5)
@@ -1538,9 +1538,9 @@ private fun ReadItemView(item: ReadItem, context: ReadContext) = when (item) {
 internal fun isPictureItem(item: ReadItem): Boolean {
     val block = (item as? ReadItem.Single)?.block ?: return false
     if (block.kind == "code") {
-        val language = block.language.lowercase(Locale.ROOT)
+        val language = fenceLanguage(block.language)
         return language == "mermaid" || language == "svg" ||
-            (language.startsWith("reze-") || language.startsWith("reze-")) && !language.endsWith("-steps") && !language.endsWith("python")
+            language.startsWith("reze-") && !language.endsWith("-steps") && !language.endsWith("python")
     }
     return block.runs.size == 1 && block.runs[0].kind == "image"
 }

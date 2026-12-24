@@ -178,7 +178,7 @@ impl Context<'_, '_> {
                     }
                 }
                 Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
-                    let language = info.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+                    let language = reze_document::fence_language(info.split_whitespace().next().unwrap_or_default()).to_ascii_lowercase();
                     let mut code = String::new();
                     for (event, _) in events.by_ref() {
                         match event {
@@ -517,6 +517,8 @@ mod tests {
         assert!(text.contains("<!-- Reze tree source:"));
         assert!(text.contains("![C](assets/Lesson--one-chart-2.svg)"), "{text}");
         assert!(!text.contains("```reze-"));
+        let (older, _) = export("```smd-steps\n## One\n\nA\n```\n");
+        assert!(!older.contains("```smd-"), "{older}");
         assert!(vault.files.contains_key("assets/anim.gif"));
         assert!(vault.files.keys().any(|k| k.ends_with("-chart-2.svg")));
         let zip = vault.zip().unwrap();

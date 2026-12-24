@@ -69,7 +69,3 @@ internal suspend fun findHits(items: List<ReadItem>, pattern: Regex, query: Stri
         else deck.steps.mapIndexed { step, it -> FindHit(row, step, findMatches(it.label, pattern).size + StepItems.parse(it.body).sumOf(::count)) }
     }.filter { it.count > 0 }
 }
-
-/** A fence's language, with the `smd-` names older notes use read as today's. */
-internal fun fenceLanguage(language: String): String =
-    language.lowercase(java.util.Locale.ROOT).let { if (it.startsWith("smd-")) "reze-" + it.removePrefix("smd-") else it }

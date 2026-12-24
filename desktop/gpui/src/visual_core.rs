@@ -18,7 +18,7 @@ pub enum Kind {
 }
 
 /// The kind for a block's language (already through `fence_language`, so
-/// `reze-chart` reads as `reze-chart`).
+/// `smd-chart` reads as `reze-chart`).
 pub fn kind(language: &str) -> Option<Kind> {
     match language.to_ascii_lowercase().as_str() {
         "svg" => Some(Kind::Svg),
