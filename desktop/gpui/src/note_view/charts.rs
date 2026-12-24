@@ -93,8 +93,8 @@ impl NoteView {
         cx.spawn(async move |this, cx| loop {
             let Ok(Some(values)) = this.update(cx, |view, _| view.chart_sliders.get(&key).map(|moved| moved.values.clone())) else { return };
             let source = crate::chart_controls::at_values(&controls.source, &controls.rows, &values);
-            let (language, look) = (controls.language.clone(), controls.look);
-            let drawn = cx.background_executor().spawn(async move { draw(&language, source?, look, size) }).await;
+            let (language, title, look) = (controls.language.clone(), controls.title.clone(), controls.look);
+            let drawn = cx.background_executor().spawn(async move { draw(&language, title, source?, look, size) }).await;
             let more = this.update(cx, |view, cx| {
                 if let Some(drawn) = drawn {
                     view.show_chart(key, drawn);

@@ -221,6 +221,9 @@ pub fn bind(cx: &mut App) {
         key(cx, "shift-tab", FocusPrevious, Some("Workspace")),
     ];
     cx.bind_keys(bindings);
+    // On a chart's slider these keys move it, not the page's caret.
+    let slider = Some(crate::chart_controls::KEYS);
+    cx.bind_keys(["left", "right", "up", "down", "home", "end"].map(|keys| key(cx, keys, gpui::NoAction, slider)));
     // Word and document movement differ by platform, as each desktop has it.
     if cfg!(target_os = "macos") {
         cx.bind_keys([

@@ -135,12 +135,16 @@ impl Palette {
             pattern,
             artwork: crate::artwork::Artwork::resolve(value, scheme),
         };
-        if designed {
+        // A theme file names no tonal button colour: it follows the theme's
+        // own accent, never the app's.
+        let own_accent = theme::imported(value) && theme::variant(value, scheme)["colors"]["primary"].is_string();
+        if designed || own_accent {
             // Tonal buttons and chosen rows: the raised surface with a touch
             // of the accent, so only the main button is a strong colour.
             palette.secondary_container = surface_high.blend(Self::alpha(primary, if dark { 0.12 } else { 0.1 }));
             palette.on_secondary_container = text;
-        } else {
+        }
+        if !designed {
             palette.soften();
         }
         palette.separate();
@@ -484,6 +488,16 @@ fn fills_and_outlines_stand_out_in_every_theme() {
             }
         }
     }
+}
+
+#[test]
+fn an_imported_themes_buttons_follow_its_accent_not_the_apps() {
+    let colors = serde_json::json!({"surface": "#141a17", "surface-high": "#2a3630", "text": "#dfe7e0", "primary": "#9ed3b1"});
+    let palette = |accent: &str| Palette::with_scheme(&serde_json::json!({"accent": accent, "theme": {"variants": {"dark": {"colors": colors}}}}), "dark");
+    let [red, blue] = ["red", "blue"].map(|accent| palette(accent).secondary_container);
+    assert_eq!(Palette::bytes(red), Palette::bytes(blue));
+    let [r, g, _] = Palette::bytes(red);
+    assert!(g > r, "green, as the theme is");
 }
 
 /// GTK's `appearance::selection`: the strongest accent tint, up to 40%,

@@ -91,12 +91,17 @@ pub fn at_values(source: &str, rows: &[Row], values: &[f64]) -> Option<String> {
     Some(spec.to_string())
 }
 
+/// The rows' key context (`actions::bind`).
+pub const KEYS: &str = "ChartSliders";
+
 /// What a page holds of a chart's sliders.
 #[derive(Clone)]
 pub struct Controls {
     /// The chart, by what is written: the same chart twice moves together.
     pub key: u64,
     pub language: SharedString,
+    /// What the viewer calls it.
+    pub title: SharedString,
     pub source: SharedString,
     pub rows: Arc<[Row]>,
     pub look: crate::visual::Look,
@@ -123,9 +128,10 @@ impl Controls {
         self.row_height() * self.rows.len() as f32
     }
 
-    /// The rows, `width` across.
-    pub fn element(&self, id: usize, width: f32, moved: &Moved) -> AnyElement {
+    /// The rows in a card `card` wide: about as wide as the chart above.
+    pub fn element(&self, id: usize, card: f32, moved: &Moved) -> AnyElement {
         let size = 0.88 * self.em;
+        let width = card.min(self.natural.0.max(28.0 * self.em));
         // Names line up, and never take more than a third of the row.
         let longest = self.rows.iter().map(|row| row.label.chars().count()).max().unwrap_or(0) as f32;
         let names = (longest * size * 0.62 + 4.0).min(width / 3.0);
@@ -133,6 +139,8 @@ impl Controls {
         let numbers = widest * size * 0.64 + 4.0;
         div()
             .id(("chart-controls", id))
+            .key_context(KEYS)
+            .mx(px((card - width) / 2.0))
             .flex()
             .flex_col()
             .w(px(width))
@@ -181,12 +189,12 @@ pub struct Drawn {
 pub type Charts = HashMap<u64, Drawn>;
 
 /// Draw a chart `size` device pixels large. Slow: off the main thread.
-pub fn draw(language: &str, source: String, look: crate::visual::Look, size: (f64, f64)) -> Option<Drawn> {
+pub fn draw(language: &str, title: SharedString, source: String, look: crate::visual::Look, size: (f64, f64)) -> Option<Drawn> {
     let svg = crate::render_cache::draw_block(language, source, look)?;
     let pass = Some(crate::media::Look::new(look, true));
     let raster = crate::crisp::plan(size, [0.0, 0.0, 1.0, 1.0])?;
     let image = crate::crisp::render(&svg.text, raster, pass)?;
-    let view = crate::page::Viewable { title: crate::i18n::tr("Diagram").into(), svg: Some(Arc::new(svg)), pass, path: None, target: None };
+    let view = crate::page::Viewable { title, svg: Some(Arc::new(svg)), pass, path: None, target: None };
     Some(Drawn { image, view: Arc::new(view), look })
 }
 

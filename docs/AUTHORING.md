@@ -8,7 +8,7 @@ version before assuming a new feature is in a published release.
 Select text normally in Read, Live or Split. Scrolling during a text drag keeps
 the current magnification; Ctrl/Cmd-wheel and pinch still zoom. Held-button
 wheel zoom is available while holding the mouse still over the page, including
-text, and independently inside plots. Once a text drag starts, scrolling extends
+text. Once a text drag starts, scrolling extends
 the selection instead. Starting in a paragraph gap anchors to the following line.
 
 On desktop, Settings → Keyboard shortcuts lists the available commands. Select
@@ -186,12 +186,11 @@ The retired `surface3d` chart mode shows a compatibility notice without changing
 the source. It is not silently converted or executed. Replace those blocks with
 Matplotlib cells when you want a 3D figure.
 
-Pinch, Ctrl/Meta + trackpad wheel, or left-mouse-button + wheel over a plot changes
-only that plot's zoom (5–6400%), not the note's text size. Zoom is focal: the point
-under the pointer stays in place. Expressions are sampled beyond their initial
-domain when zooming out; explicit point sets remain finite data. Grid can be
-toggled and hover/tap shows coordinates. Zoom and grid state are included in PDF
-snapshots, without adding presentation settings to Markdown.
+On a computer the sliders sit under the chart in Read, and in Split's reader; the
+curves redraw as a slider moves. Arrow keys move a focused slider. Clicking the
+chart opens the picture viewer, which zooms and pans. Give `y` limits when a
+slider changes the height, or the axis rescales and hides the change. Moving a
+slider never changes the note; PDF exports draw the values written in it.
 
 Expressions accept `x`, named slider variables, `pi`, `e`,
 parentheses, `+ - * / % ^ **` and functions `sin cos tan asin acos atan sqrt abs

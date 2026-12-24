@@ -1746,6 +1746,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
             let label = if language == "mermaid" { "Mermaid diagram" } else { "Diagram" };
             let source = builder.push_text(&format!("{label}\n"));
             let mut view = builder.cx.viewable.take();
+            let title = view.as_ref().map(|view| view.title.clone()).unwrap_or_default();
             let key = crate::chart_controls::key(&body);
             if let Some(moved) = live.as_ref().and_then(|(charts, ..)| charts.get(&key)) {
                 content = BoxContent::Image(Some(moved.image.clone()));
@@ -1761,6 +1762,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
                 let controls = crate::chart_controls::Controls {
                     key,
                     language: language.clone().into(),
+                    title,
                     source: body.clone().into(),
                     rows: rows.into(),
                     look,
