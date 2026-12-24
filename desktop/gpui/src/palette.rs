@@ -204,9 +204,10 @@ impl Palette {
     fn on_deck(&self) -> Self {
         let solid = |color: Hsla| Self::alpha(color, 1.0);
         let page = solid(self.surface);
-        let card = stand_out(solid(self.surface_high), self.primary, &[page], LAYER_CONTRAST);
-        // Lighter paper on a light card, the page's own depth on a dark one.
-        let panel = if self.dark { page } else { page.blend(Self::alpha(gpui::white(), 0.6)) };
+        // The page's own depth; on a light page a breath of the accent, so it
+        // is never bare white.
+        let panel = if self.dark { page } else { page.blend(Self::alpha(self.primary, 0.025)) };
+        let card = stand_out(solid(self.surface_high), self.primary, &[page, panel], LAYER_CONTRAST);
         let mut deck = self.clone();
         deck.surface = card;
         deck.surface_low = panel;

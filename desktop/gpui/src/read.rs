@@ -2058,17 +2058,17 @@ fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
     if count == 0 {
         return;
     }
-    // Everything on the card is painted for the card. A slide is one plain
-    // page: its drawings stand on it bare (Android's presenter).
+    // Everything on the card is painted for the card. On a slide the
+    // drawings stand on it bare (Android's presenter).
     let outside = builder.cx.palette;
     let presenting = builder.cx.presenting;
-    let palette = if presenting { outside } else { outside.deck() };
+    let palette = outside.deck();
     builder.cx.palette = palette;
     let current = builder.cx.steps.get(&number).copied().unwrap_or(0).min(count - 1);
     let card_was = builder.card;
     let first_item = builder.page.items.len();
     let fill = palette.surface;
-    let border = if presenting { gpui::transparent_black() } else { palette.outline };
+    let border = palette.outline;
     builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border, em, scale: 1.0 }, fill, parent: card_was });
     let card = Some(builder.page.cards.len() - 1);
     builder.card = card;

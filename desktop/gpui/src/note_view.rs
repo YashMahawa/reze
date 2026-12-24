@@ -5363,7 +5363,7 @@ impl Element for PageElement {
         let origin = point(pane.origin.x, pane.origin.y - px(scroll));
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
             if let Some(layer) = &palette.artwork.reader { layer.paint(bounds, palette.surface, window); }
-            // A slide is plain: its card is the whole screen.
+            // Round a slide's card the page is plain.
             if let Some(pattern) = palette.pattern.as_ref().filter(|_| view.presenter_owner.is_none()) {
                 paint_pattern(pattern, bounds, 0.0, window);
             }

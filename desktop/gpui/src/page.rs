@@ -2065,8 +2065,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
             CardKind::StepDeck { fill, border, .. } => {
                 let radius = px(DECK_RADIUS * k);
                 let shadow = DECK_SHADOW.map(|(y, blur, alpha)| crate::palette::Palette::drop_shadow(y, blur, alpha).remove(0));
-                // A slide's card has no edge: it is the whole screen.
-                if border.a > 0.0 { window.paint_drop_shadows(bounds, gpui::Corners::all(radius), &shadow); }
+                window.paint_drop_shadows(bounds, gpui::Corners::all(radius), &shadow);
                 window.paint_quad(gpui::fill(bounds, *fill).corner_radii(radius).border_widths(px(1.0)).border_color(*border));
             }
         }
