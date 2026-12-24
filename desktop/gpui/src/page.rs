@@ -204,6 +204,8 @@ pub struct CodeHead {
     pub language: SharedString,
     pub lines: SharedString,
     pub open: bool,
+    /// A closed block's code, for Find.
+    pub hidden: Option<std::sync::Arc<str>>,
     pub python: bool,
     pub running: bool,
     /// The reading text size the header is sized from.

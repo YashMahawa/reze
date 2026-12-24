@@ -297,6 +297,16 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 }
             }
         }
+        if flavor == Flavor::Live && cx.fold_code {
+            let next = blocks.partition_point(|(block, _)| block.start < line.start);
+            if let Some((block, marks)) = blocks.get(next).filter(|(block, _)| block.start <= line.end) {
+                let outer = card_ranges.iter().find(|(r, _)| r.start <= line.start && r.end >= line.start).map(|(_, c)| *c);
+                if let Some(end) = code_widget(text, &line, block, marks, block_open(block), outer, &mut page, cx) {
+                    skip_until = end;
+                    continue;
+                }
+            }
+        }
         // An embedded note alone on its line, away from the caret.
         if let Some((element, target)) = elements.iter().find_map(|e| match &e.element {
             LiveElement::Image { target, display: true, .. } if !block_open(&e.range) => Some((e, target)),
@@ -651,6 +661,107 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
     page
 }
 
+/// Count the fenced `block` that starts on `line` among the note's code
+/// and, unless it is `active` (being edited), add it to the page as Read's:
+/// the header, and its lines when it is open, each still at its place in
+/// the note. Gives the offset the page goes on from.
+#[allow(clippy::too_many_arguments)]
+fn code_widget(text: &str, line: &Range<usize>, block: &Range<usize>, marks: &[Range<usize>], active: bool, outer: Option<usize>, page: &mut Page, cx: &mut Context) -> Option<usize> {
+    let opening = marks.first()?;
+    let info = text[opening.clone()].trim_start_matches(['`', '~', ' ']);
+    let language = reze_document::fence_language(info.split_whitespace().next().unwrap_or(""));
+    if crate::visual::kind(&language).is_some() {
+        return None;
+    }
+    let before = &text[line.start..block.start];
+    let nested = before.trim_start_matches([' ', '\t', '>']).is_empty();
+    // The code's lines without the quote marks and indent before them.
+    let body_start = (opening.end + 1).min(block.end);
+    let body_end = marks.get(1).map_or(block.end, |closing| closing.start);
+    let mut lines: Vec<Range<usize>> = Vec::new();
+    let mut at = body_start;
+    for found in text[body_start..body_end].split_inclusive('\n') {
+        let own = found.trim_end_matches(['\n', '\r']);
+        let strip: usize = own.chars().take(before.chars().count()).take_while(|c| matches!(c, ' ' | '\t' | '>')).map(char::len_utf8).sum();
+        lines.push(at + strip..at + own.len());
+        at += found.len();
+    }
+    let code: String = lines.iter().map(|line| format!("{}\n", &text[line.clone()])).collect();
+    if active || !nested {
+        cx.code.push(code);
+        return None;
+    }
+    // A fence longer than any in the code.
+    let number = cx.code.len();
+    let mark = "`".repeat(code.split(|c| c != '`').map(str::len).max().unwrap_or(0).max(2) + 1);
+    let widget = read::live_code(cx, &format!("{mark}{info}\n{code}{mark}\n"));
+    if cx.code.len() != number + 1 {
+        cx.code.truncate(number);
+        cx.code.push(code);
+        return None;
+    }
+    let k = cx.zoom;
+    let base = page.cards.len();
+    page.cards.extend(widget.cards.into_iter().map(|mut card| {
+        card.parent = card.parent.map(|id| base + id).or(outer);
+        card
+    }));
+    let blank = 0.55 * cx.size * cx.leading;
+    let first = page.items.len();
+    let mut open = false;
+    for mut item in widget.items {
+        item.card = item.card.map(|id| base + id);
+        if outer.is_some() {
+            item.left += crate::page::CALLOUT_INSET * k;
+            item.right += 8.0 * k;
+        }
+        let rows = match &mut item.kind {
+            ItemKind::CodeHead(head) => {
+                open = head.open;
+                item.source = if open { opening.clone() } else { block.clone() };
+                page.items.push(item);
+                continue;
+            }
+            ItemKind::Text(rows) if std::mem::take(&mut open) => std::mem::take(rows),
+            _ => {
+                // What a Python cell printed.
+                rebase(&mut item, block.end);
+                item.source = block.end..block.end;
+                cx.claim(&mut item);
+                page.items.push(item);
+                continue;
+            }
+        };
+        let last = rows.len().saturating_sub(1);
+        for (row, mut paragraph) in rows.into_iter().enumerate() {
+            let own = lines.get(row).cloned().unwrap_or(body_end..body_end);
+            let from = paragraph.pieces.iter().find_map(|piece| match piece {
+                Piece::Text { source, .. } => Some(source.start),
+                _ => None,
+            }).unwrap_or(0);
+            for piece in &mut paragraph.pieces {
+                if let Piece::Text { source, .. } = piece {
+                    *source = (own.start + source.start - from).min(own.end)..(own.start + source.end - from).min(own.end);
+                }
+            }
+            let mut shown = item.clone();
+            shown.kind = ItemKind::Text(vec![paragraph]);
+            shown.source = own;
+            if row > 0 { shown.above = 0.0; }
+            if row < last { shown.below = 0.0; }
+            page.items.push(shown);
+        }
+    }
+    // The blank lines around it stand in Live already.
+    if let Some(item) = page.items.get_mut(first).filter(|_| text[..line.start].ends_with("\n\n")) {
+        item.above = (item.above - blank).max(0.0);
+    }
+    if let Some(item) = page.items.last_mut().filter(|_| text[block.end..].starts_with("\n\n")) {
+        item.below = (item.below - blank).max(0.0);
+    }
+    Some(block.end + 1)
+}
+
 /// Fenced code blocks (sorted, disjoint byte ranges without their trailing
 /// newline), from the parser's code spans. Indented code is not one.
 fn code_ranges(text: &str, spans: &[reze_document::LiveSpan]) -> Vec<Range<usize>> {
@@ -688,9 +799,10 @@ fn code_wells(page: &mut Page, code: &[Range<usize>], palette: &Palette) {
         }
         // A step deck's rows stand for its whole fence: not a code well.
         let mut cursor = item.card;
+        // Nor do a widget's (`code_widget`), on its own card.
         let mut deck = false;
         while let Some(card) = cursor {
-            deck |= matches!(page.cards[card].kind, CardKind::StepDeck { .. });
+            deck |= matches!(page.cards[card].kind, CardKind::StepDeck { .. } | CardKind::Code { shape: CodeShape::Block { .. }, .. });
             cursor = page.cards[card].parent;
         }
         if deck {
@@ -1063,6 +1175,54 @@ fn style_index_matches_intersection_in_parser_order() {
         let expected: Vec<_> = spans.iter().filter(|s| s.bytes.start < line.end.max(line.start + 1) && s.bytes.end > line.start).collect();
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn code_starts_closed_in_live_and_read_and_opens_for_the_caret() {
+    let palette = crate::palette::Palette::resolve(&serde_json::json!({}), true);
+    let text = "Intro\n\n```python\nprint(1)\n\nx = 2\n```\n\nMiddle\n\n> ```rust\n> let y = 3;\n> ```\n\n```reze-tree\n{\"values\":[\"5\",\"3\"]}\n```\n\nEnd\n";
+    let make = |caret: Range<usize>, turned: &[usize], live: bool| {
+        let mut cx = Context::new(&palette, 18.0, 1.0, None);
+        cx.fold_code = true;
+        cx.toggled = std::rc::Rc::new(turned.iter().map(|number| read::CODE_TOGGLE + number).collect());
+        let page = if live { build(text, Flavor::Live, caret, &mut cx) } else { read::build(text, &mut cx) };
+        let heads: Vec<(usize, bool, String)> = page.items.iter().filter_map(|item| match &item.kind {
+            ItemKind::CodeHead(head) => Some((head.number, head.open, head.language.to_string())),
+            _ => None,
+        }).collect();
+        (page, heads, cx.code)
+    };
+    let away = usize::MAX..usize::MAX;
+    let code = ["print(1)\n\nx = 2\n", "let y = 3;\n"];
+    let head = |number: usize, open: bool| (number, open, ["Python", "Rust"][number].to_owned());
+    // Closed in both, a drawing no code block; the same block turns in both.
+    for live in [true, false] {
+        for turned in [vec![], vec![0], vec![1]] {
+            let (_, heads, found) = make(away.clone(), &turned, live);
+            assert_eq!(found, code, "{live}");
+            assert_eq!(heads, [head(0, turned.contains(&0)), head(1, turned.contains(&1))], "{live} {turned:?}");
+        }
+    }
+    // Open, each line is at its place in the note.
+    for turned in [0, 1] {
+        let (page, ..) = make(away.clone(), &[turned], true);
+        for line in [["print(1)", "x = 2"].as_slice(), &["let y = 3;"]][turned] {
+            let item = page.items.iter().find(|item| text.get(item.source.clone()) == Some(*line)).unwrap_or_else(|| panic!("{line}"));
+            let ItemKind::Text(rows) = &item.kind else { panic!("{line}") };
+            let shown: String = rows[0].pieces.iter().map(|piece| match piece {
+                Piece::Text { text: shown, source, .. } => { assert_eq!(text[source.clone()], **shown); shown.to_string() }
+                _ => String::new(),
+            }).collect();
+            assert_eq!(shown, *line);
+            let card = item.card.unwrap();
+            assert!(matches!(page.cards[card].kind, CardKind::Code { shape: CodeShape::Block { open: true, .. }, .. }), "on Read's card alone");
+        }
+    }
+    // Being edited it is its Markdown, and the count goes on.
+    let caret = text.find("x = 2").unwrap();
+    let (page, heads, found) = make(caret..caret, &[], true);
+    assert_eq!((heads, found), (vec![head(1, false)], code.map(str::to_owned).to_vec()));
+    assert!(page.items.iter().any(|item| &text[item.source.clone()] == "```python"));
 }
 
 #[test]

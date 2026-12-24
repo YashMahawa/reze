@@ -116,6 +116,8 @@ pub struct Context<'a> {
     /// `<details>` sections and foldable callouts toggled against how they
     /// start (GTK's numbering: callouts from `CALLOUT_FOLDS`).
     pub toggled: std::rc::Rc<std::collections::HashSet<usize>>,
+    /// Code blocks start closed, in Read and Live (the app's notes).
+    pub fold_code: bool,
     /// Python cells' runs, by the code block's number, with the code they ran.
     pub cells: std::rc::Rc<std::collections::HashMap<usize, (String, PyCell)>>,
     /// Every code block's text, by number, for Run and Copy.
@@ -376,6 +378,7 @@ impl<'a> Context<'a> {
             preloads: Vec::new(),
             preloading: false,
             toggled: Default::default(),
+            fold_code: false,
             cells: Default::default(),
             code: Vec::new(),
             math: Vec::new(),
@@ -1807,7 +1810,16 @@ fn code_block(builder: &mut Builder, block: &Block) {
     let cell = builder.cx.cells.get(&number).filter(|(code, _)| *code == body).map(|(_, cell)| cell.clone());
     let line_count = body.strip_suffix('\n').unwrap_or(&body).split('\n').count();
     // Short blocks start open, long ones folded (GTK: up to 12 lines).
-    let open = (line_count <= 12) != builder.cx.toggled.contains(&(CODE_TOGGLE + number));
+    // The app starts every block closed, but for those that are a step's own
+    // content.
+    let turned = builder.cx.toggled.contains(&(CODE_TOGGLE + number));
+    let mut around = card_was;
+    let mut on_deck = false;
+    while let Some(card) = around {
+        on_deck |= matches!(builder.page.cards[card].kind, CardKind::StepDeck { .. });
+        around = builder.page.cards[card].parent;
+    }
+    let open = (line_count <= 12 && (on_deck || !builder.cx.fold_code)) != turned;
     let has_output = cell.is_some();
     if let Some(CardKind::Code { shape, .. }) = builder.page.cards.last_mut().map(|card| &mut card.kind) {
         *shape = CodeShape::Block { open, joined: has_output };
@@ -1826,6 +1838,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
             language: name.into(),
             lines: lines_label.into(),
             open,
+            hidden: (!open).then(|| body.as_str().into()),
             python,
             running: matches!(cell, Some(PyCell::Running)),
             em,
@@ -2003,6 +2016,21 @@ pub fn live_deck(cx: &mut Context, deck: &reze_document::StepDeck, number: usize
         details_seen: 0, callouts_seen: 0, decks: number, markdown: "".into(), tables: None, live: true,
     };
     step_deck(&mut builder, deck);
+    builder.page
+}
+
+/// A code block away from the caret in Live, as Read draws it: `markdown`
+/// is the block alone. It takes the note's next code number.
+pub fn live_code(cx: &mut Context, markdown: &str) -> Page {
+    let blocks = reze_document::rich_presentation_html(markdown);
+    let page = Page { zoom: cx.zoom, ..Page::default() };
+    let mut builder = Builder {
+        cx, page, list_neighbours: (false, false), quote_inset: 0.0, card: None, callout_title: false, anchor: None,
+        details_seen: 0, callouts_seen: 0, decks: 0, markdown: "".into(), tables: None, live: true,
+    };
+    if let Some(block) = blocks.first() {
+        code_block(&mut builder, block);
+    }
     builder.page
 }
 

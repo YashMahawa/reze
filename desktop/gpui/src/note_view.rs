@@ -90,6 +90,8 @@ pub enum PaneKind {
 /// One pane's page, its layout and scroll.
 #[derive(Default)]
 pub struct Pane {
+    /// Its code blocks' text, by the number their headers carry.
+    code: Vec<String>,
     page: Page,
     layout: PageLayout,
     tracks: decks::Tracks,
@@ -450,8 +452,6 @@ pub struct NoteView {
     cells: std::rc::Rc<std::collections::HashMap<usize, (String, crate::read::PyCell)>>,
     stops: std::collections::HashMap<usize, std::sync::Arc<std::sync::atomic::AtomicBool>>,
     cells_generation: u64,
-    /// Read's code blocks, by number, from the last build.
-    code: Vec<String>,
     /// Read's formulas in its shown text, from the last build.
     read_math: Vec<(Range<usize>, String)>,
     /// The step each deck in Read shows.
@@ -682,7 +682,6 @@ impl NoteView {
             cells: Default::default(),
             stops: Default::default(),
             cells_generation: 0,
-            code: Vec::new(),
             read_math: Vec::new(),
             steps: Default::default(),
             charts: Default::default(),
@@ -1452,13 +1451,13 @@ impl NoteView {
 
     /// GTK's Run button: run code block `number` with the chosen Python in
     /// the note's folder; a second press stops it. Nothing runs on open.
-    fn run_cell(&mut self, number: usize, cx: &mut Context<Self>) {
+    fn run_cell(&mut self, kind: PaneKind, number: usize, cx: &mut Context<Self>) {
         use std::sync::atomic::{AtomicBool, Ordering};
         if let Some(stop) = self.stops.get(&number) {
             stop.store(true, Ordering::Relaxed);
             return;
         }
-        let Some(code) = self.code.get(number).cloned() else { return };
+        let Some(code) = self.pane(kind).code.get(number).cloned() else { return };
         let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         self.stops.insert(number, stop.clone());
@@ -2365,6 +2364,12 @@ impl NoteView {
         let Some(current) = state.read.current else { return };
         let Some(turn) = state.read.turns.iter().find(|(index, _)| *index == current).map(|(_, turn)| *turn) else { return };
         state.turning = Some(turn);
+        if turn.deck >= crate::read::CODE_TOGGLE {
+            // A closed code block: the search opens it.
+            flip(&mut self.toggled, turn.deck);
+            cx.notify();
+            return;
+        }
         self.turn(turn.deck, turn.step, cx);
     }
 
@@ -2750,6 +2755,7 @@ impl NoteView {
             cx.defer = wrap && self.presenter_owner.is_none();
             cx.landed = pictures;
             cx.toggled = self.toggled.clone();
+            cx.fold_code = true;
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
             cx.charts = flavor.is_none().then(|| self.charts.clone());
@@ -2816,8 +2822,8 @@ impl NoteView {
             if !jobs.is_empty() {
                 crate::render_cache::submit(jobs);
             }
+            pane.code = std::mem::take(&mut cx.code);
             if flavor.is_none() {
-                self.code = std::mem::take(&mut cx.code);
                 self.read_math = std::mem::take(&mut cx.math);
             }
             if flavor.is_none() {
@@ -2850,6 +2856,7 @@ impl NoteView {
                 sizing.presenting = self.presenter_owner.is_some();
                 sizing.column = if key.breaks > 0 { key.breaks as f32 * self.zoom } else { width.floor().max(0.0) };
                 sizing.toggled = self.toggled.clone();
+                sizing.fold_code = true;
                 sizing.cells = self.cells.clone();
                 sizing.charts = flavor.is_none().then(|| self.charts.clone());
                 if let Some(Container::Portable { note: reze_portable::Note::Portable { document, .. } }) = container {
@@ -3121,9 +3128,9 @@ impl NoteView {
                     flip(&mut self.toggled, key);
                     cx.notify();
                 }
-                crate::page::CodeHit::Run(number) => self.run_cell(number, cx),
+                crate::page::CodeHit::Run(number) => self.run_cell(kind, number, cx),
                 crate::page::CodeHit::Copy(number) => {
-                    if let Some(code) = self.code.get(number) {
+                    if let Some(code) = self.pane(kind).code.get(number) {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.trim_end_matches('\n').to_owned()));
                         self.show_copied(number, cx);
                     }
@@ -3190,11 +3197,11 @@ impl NoteView {
                     return;
                 }
                 if let Some(number) = link.strip_prefix(crate::read::RUN_LINK).and_then(|n| n.parse::<usize>().ok()) {
-                    self.run_cell(number, cx);
+                    self.run_cell(kind, number, cx);
                     return;
                 }
                 if let Some(number) = link.strip_prefix(crate::read::COPY_LINK).and_then(|n| n.parse::<usize>().ok()) {
-                    if let Some(code) = self.code.get(number) {
+                    if let Some(code) = self.pane(kind).code.get(number) {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.trim_end_matches('\n').to_owned()));
                         cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the code.").into(), None));
                     }

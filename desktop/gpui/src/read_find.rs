@@ -25,7 +25,8 @@ pub struct ReadFind {
     pub turns: Vec<(usize, Turn)>,
 }
 
-/// The `nth` match of step `step` of deck `deck`.
+/// The `nth` match of step `step` of deck `deck`, or in the closed code
+/// block whose fold is `deck` (from `read::CODE_TOGGLE` up).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Turn {
     pub deck: usize,
@@ -78,7 +79,7 @@ fn decks(page: &Page) -> impl Iterator<Item = Deck<'_>> {
 
 /// `ranges` with an entry for each match in the steps the decks hide, in
 /// reading order, and which entries those are.
-pub fn with_hidden(page: &Page, find: &dyn Fn(&str) -> Vec<Range<usize>>, ranges: Vec<Range<usize>>) -> (Vec<Range<usize>>, Vec<(usize, Turn)>) {
+pub fn with_hidden(page: &Page, find: &dyn Fn(&str) -> Vec<Range<usize>>, mut ranges: Vec<Range<usize>>) -> (Vec<Range<usize>>, Vec<(usize, Turn)>) {
     let mut hidden = Vec::new();
     for deck in decks(page) {
         for (step, source) in deck.steps.iter().enumerate().filter(|(step, _)| *step != deck.current) {
@@ -86,6 +87,15 @@ pub fn with_hidden(page: &Page, find: &dyn Fn(&str) -> Vec<Range<usize>>, ranges
             let count = find(&reze_document::shown_text(source)).iter().filter(|found| !found.is_empty()).count().min(1_000);
             hidden.extend((0..count).map(|nth| (at, Turn { deck: deck.number, step, nth })));
         }
+    }
+    for item in &page.items {
+        let ItemKind::CodeHead(head) = &item.kind else { continue };
+        let Some(code) = &head.hidden else { continue };
+        // The page's text has it (for copying), a line break before each line.
+        let unseen = item.source.start..item.source.start + code.trim_end_matches('\n').len() + 1;
+        ranges.retain(|range| !unseen.contains(&range.start));
+        let count = find(code).iter().filter(|found| !found.is_empty()).count().min(1_000);
+        hidden.extend((0..count).map(|nth| (item.source.start, Turn { deck: crate::read::CODE_TOGGLE + head.number, step: 0, nth })));
     }
     if hidden.is_empty() {
         return (ranges, Vec::new());
@@ -108,9 +118,14 @@ pub fn with_hidden(page: &Page, find: &dyn Fn(&str) -> Vec<Range<usize>>, ranges
 /// The match to show once `turn`'s step is on the page: its `nth` in that
 /// step (the last there is, else the next after it).
 pub fn landed(page: &Page, ranges: &[Range<usize>], turn: Turn) -> Option<Option<usize>> {
-    let deck = decks(page).find(|deck| deck.number == turn.deck && deck.current == turn.step)?;
-    let inside: Vec<usize> = (0..ranges.len()).filter(|&index| !ranges[index].is_empty() && deck.text.contains(&ranges[index].start)).collect();
-    Some(inside.get(turn.nth).or(inside.last()).copied().or_else(|| first_from(ranges, deck.text.end)))
+    let shown = if let Some(number) = turn.deck.checked_sub(crate::read::CODE_TOGGLE) {
+        let head = page.items.iter().position(|item| matches!(&item.kind, ItemKind::CodeHead(head) if head.number == number && head.open))?;
+        page.items.get(head + 1)?.source.clone()
+    } else {
+        decks(page).find(|deck| deck.number == turn.deck && deck.current == turn.step)?.text
+    };
+    let inside: Vec<usize> = (0..ranges.len()).filter(|&index| !ranges[index].is_empty() && shown.contains(&ranges[index].start)).collect();
+    Some(inside.get(turn.nth).or(inside.last()).copied().or_else(|| first_from(ranges, shown.end)))
 }
 
 /// Where each match shows in an SVG's words, as fractions of its size:
@@ -728,4 +743,27 @@ mod tests {
         assert_eq!(reveal_scroll(400.0, 500.0, 100.0, 120.0), Some(30.0));
         assert_eq!(reveal_scroll(400.0, 500.0, 20.0, 40.0), Some(0.0));
     }
+}
+
+#[test]
+fn find_reaches_into_closed_code_and_lands_once_it_is_open() {
+    let palette = crate::palette::Palette::resolve(&serde_json::json!({}), true);
+    let make = |open: bool| {
+        let mut cx = crate::read::Context::new(&palette, 18.0, 1.0, None);
+        cx.fold_code = true;
+        if open { cx.toggled = std::rc::Rc::new([crate::read::CODE_TOGGLE].into()); }
+        crate::read::build("needle\n\n```python\na = 1\nneedle = 2\nneedle = 3\n```\n\nneedle\n", &mut cx)
+    };
+    let find = |text: &str| text.match_indices("needle").map(|(at, found)| at..at + found.len()).collect::<Vec<_>>();
+    let closed = make(false);
+    let (ranges, turns) = with_hidden(&closed, &find, find(&closed.text));
+    assert_eq!(ranges.len(), 4);
+    let turn = Turn { deck: crate::read::CODE_TOGGLE, step: 0, nth: 1 };
+    assert_eq!(turns.iter().map(|(index, _)| *index).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(turns[1].1, turn);
+    assert_eq!(landed(&closed, &ranges, turn), None);
+    let open = make(true);
+    let (ranges, turns) = with_hidden(&open, &find, find(&open.text));
+    assert!(turns.is_empty() && ranges.len() == 4);
+    assert_eq!(landed(&open, &ranges, turn), Some(Some(2)));
 }
